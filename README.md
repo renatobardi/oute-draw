@@ -82,4 +82,4 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 ## Deploy
 
 Imagem arm64 no GHCR a cada merge na `main`; o `oute-server` puxa. O passo a passo para
-colocar no ar está em [`docs/deploy.md`](docs/deploy.md).
+colocar no ar (LXC, certificado, vhost) está em [`docs/deploy.md`](docs/deploy.md); o script que cria o LXC é `ops/provision_lxc.sh`.

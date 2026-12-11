@@ -2,126 +2,145 @@
 
 O oute-draw entra no host do mesmo jeito que o Backstage (oute-infra-ops ADR-0010, ADR-0011,
 ADR-0018): um LXC com Docker Compose, o oauth2-proxy na frente com login Google, estado no
-`oute-supabase-db` e deploy por pull da imagem do GHCR. Este repositório entrega a imagem e
-o `deploy/compose.yaml`; **o que existe** (LXC, vhost, certificado, tenant) é declarado no
-`oute-catalog` e **aplicado** pelo `oute-infra-ops`.
+`oute-supabase-db` e deploy por pull da imagem do GHCR. Este repositório entrega a imagem, o
+`deploy/compose.yaml` e o script que cria o LXC; **o que existe** (LXC, vhost, certificado, tenant) é
+declarado no `oute-catalog`, e o `oute-infra-ops` aplica o nginx, o deploy por pull e o monitor.
 
-Nada aqui foi aplicado ainda. A ordem abaixo é a que evita subir algo quebrado.
+A ordem abaixo é a que evita subir algo quebrado.
 
 ## 1. Imagem
 
-O merge na `main` publica `ghcr.io/renatobardi/oute-draw:latest` (arm64) e roda um smoke
-dela. Se o pacote do GHCR for privado, o LXC precisa de `docker login ghcr.io` com um token
-de leitura de pacotes, como o `backstage-prd`.
+O merge na `main` publica `ghcr.io/renatobardi/oute-draw:latest` (arm64) e roda um smoke dela.
+O repositório é público, mas o **pacote do GHCR costuma nascer privado** (confira): em
+`https://github.com/users/renatobardi/packages/container/oute-draw/settings`, deixe a
+visibilidade **Public**, ou faça `docker login ghcr.io` no LXC com um token de leitura de pacotes.
 
-## 2. Catálogo (`oute-catalog`)
+## 2. O que o Ansible faz e o que não faz
 
-Pelo template "register app" do Backstage (ADR-0013) ou por PR, uma entidade por arquivo:
+O `oute-infra-ops` só **renderiza** o nginx (`vhosts.yml`), o deploy por pull (`draw-deploy.yml`) e o
+monitor (`monitoring.yml`). Ele **não cria o LXC** nem **emite o certificado**:
 
-| Entidade | `spec.type` | Observações |
-|---|---|---|
-| `draw-prd` | `lxc` | 512 MiB de limite bastam (o processo usa dezenas de MiB); `dependsOn` host e rede; `partOf` o System do app |
-| `draw.oute.pro` | `vhost` | `upstream: resource:draw-prd`, porta do oauth2-proxy; `client_max_body_size` 50m (o padrão) |
-| `draw.oute.pro` | `certificate` | — |
-| `draw-prd` | `database` | tenant Postgres: schema `draw_prd`, papel `app_draw_prd`; `dependsOn` o LXC do `oute-supabase-db` |
-
-O `catalog-info.yaml` deste repositório já declara o Component; falta o System se você
-quiser agrupar.
+| Etapa | Quem faz |
+|---|---|
+| Registrar LXC, vhost, certificado e tenant no catálogo | PR no `oute-catalog` (feito) |
+| Criar o schema e o papel no banco | `utils/init-projects.sh` no LXC do banco (passo 3) |
+| Liberar o IP do LXC no firewall do banco | `./ops/provision_lxc.sh` do `oute-supabase-db` (passo 4) |
+| Criar o LXC, Docker, firewall do LXC, checkout e `.env` | `./ops/provision_lxc.sh` **deste** repositório (passo 6) |
+| DNS público e certificado | você, com `certbot` no host (passos 5 e 7) |
+| vhost, deploy por pull, monitor | Ansible (passos 8 e 10) |
 
 ## 3. Tenant no `oute-supabase-db`
 
-Formato padrão "um schema por app" (ADR-0003): papel `app_draw_prd` dono do schema
-`draw_prd`. O app **não cria schema nem extensão**: só tabelas dentro do schema que recebe,
-e aplica as próprias migrações ao subir. Defina `DRAW_DB_SCHEMA=draw_prd` (ou deixe o
-`search_path` do papel apontando para ele).
-
-O backup vem junto no dump do supabase (ADR-0015). Os desenhos, as imagens e o histórico
-estão todos nesse schema: é o único estado do app.
-
-## 4. Login Google
-
-Um cliente OAuth próprio no Google Cloud, com redirect
-`https://draw.oute.pro/oauth2/callback`. Client id, client secret e cookie secret vão para o
-Vaultwarden e daí para o `.env`.
-
-## 5. Comportamento do vhost (`oute-infra-ops`)
-
-Em `ansible/roles/vhosts/defaults/main.yml`, uma entrada em `vhosts_behaviour`, igual à do
-Backstage no essencial:
-
-```yaml
-  draw.oute.pro:
-    security_headers: true
-    websocket: true
-    http: ["limit_req_zone $binary_remote_addr zone=draw_ip:10m rate=20r/s;"]
-    server: ["limit_req zone=draw_ip burst=200 nodelay", "limit_req_status 429"]
-    # oauth2-proxy sets the identity headers; whatever a client sends is cleared first.
-    location:
-      - proxy_set_header X-Forwarded-Email ""
-      - proxy_set_header X-Forwarded-User ""
-      - proxy_set_header X-Forwarded-Preferred-Username ""
-      - proxy_set_header X-Forwarded-Groups ""
-      - proxy_set_header X-Forwarded-Access-Token ""
-      - proxy_set_header X-Oauth2-Proxy-Id-Token ""
-      - proxy_read_timeout 3600
-```
-
-Três pontos que não são opcionais:
-
-- **`websocket: true` e o `proxy_read_timeout` longo**: a colaboração ao vivo é um WebSocket
-  que fica aberto.
-- **Limpar os headers de identidade**: o app confia no `X-Forwarded-Email`. Sem isso, e sem
-  o oauth2-proxy na frente, qualquer um se passaria por você.
-- **`security_headers: true` manda `X-Frame-Options: DENY`**, o que desliga o "código de
-  incorporação" dos links (o iframe é recusado pelo navegador). Se quiser incorporar
-  desenhos em outros sites, este vhost precisa ficar sem esse header; o app já restringe o
-  enquadramento das páginas do workspace por conta própria (`frame-ancestors 'self'`) e
-  libera só as páginas `/s/…`.
-
-O firewall do LXC deve aceitar a porta do oauth2-proxy só do endereço da bridge do host,
-como no `backstage-prd` (`table inet oute_backstage`).
-
-## 6. No LXC
+Formato "um schema por app" (ADR-0003): papel `app_draw_prd` dono do schema `draw_prd`, mais o
+`ro_draw_prd` de leitura. No LXC do banco, acrescente `draw:prd` ao `PG_PROJECTS` do `.env` e rode o script
+(só cria o que falta; as senhas saem **uma vez**, guarde no Vaultwarden em
+`oute-supabase-db/draw_prd/app_draw_prd` e `.../ro_draw_prd`):
 
 ```sh
-git clone https://github.com/renatobardi/oute-draw /opt/app
-cd /opt/app
-cp deploy/env.example .env      # preencha com os valores do Vaultwarden
-printf '%s\n' voce@exemplo.com > emails.txt   # quem pode entrar
-docker compose -f deploy/compose.yaml --env-file .env up -d
-docker compose -f deploy/compose.yaml --env-file .env ps   # draw: healthy
+ssh oute-server "lxc exec oute-supabase-db -- sed -i.bak-draw 's/^PG_PROJECTS=\"\(.*\)\"\$/PG_PROJECTS=\"\1 draw:prd\"/' /opt/oute-supabase-db/docker/.env"
+ssh oute-server 'lxc exec oute-supabase-db -- bash -c "cd /opt/oute-supabase-db/docker && ./utils/init-projects.sh"' </dev/null
 ```
 
-O compose recusa subir sem `DRAW_DATABASE_URL`, `DRAW_SECRET`, `DRAW_PUBLIC_URL` e
-`DRAW_PUBLICAR`. O container do app não publica porta: só o oauth2-proxy o alcança.
+O app não cria schema nem extensão: só tabelas dentro do schema que recebe, e aplica as próprias
+migrações ao subir. O backup vem junto no dump do supabase (ADR-0015).
 
-Quem entra é a lista `emails.txt`. O que cada pessoa pode fazer é o papel dentro do app:
-`DRAW_ADMIN_EMAILS` define os admins, os demais entram com `DRAW_DEFAULT_ROLE`, e um admin
-muda papéis em **Membros**.
+## 4. Firewall do banco
 
-## 7. Deploy contínuo
+O banco só aceita conexões de LXCs listados. No repositório `oute-supabase-db`, o IP do `draw-prd`
+entra em `PG_CLIENT_IPS` de `ops/provision_lxc.sh` (PR), e depois do merge:
 
-O timer `oute-backstage-deploy` (ADR-0018) é específico do Backstage: imagem, container e
-arquivo de ambiente estão fixos no script. Para o draw, o caminho é generalizar esse role
-para receber o app como parâmetro (LXC, imagem, container, diretório) e instanciá-lo duas
-vezes; até lá, o deploy é `docker compose pull && up -d` à mão no LXC. O healthcheck do
-container (`/oute-draw -healthcheck`) já serve de portão para o rollback do script.
+```sh
+./ops/provision_lxc.sh
+```
 
-## 8. Monitoramento
+Isso reaplica o firewall e testa o negativo. Sem isso o app **não conecta** (a conexão dá timeout).
 
-Dois monitores no Uptime Kuma, sem rota nova sem login:
+## 5. DNS e login Google
 
-- `https://draw.oute.pro/ping` — o `/ping` do próprio oauth2-proxy (nginx, certificado, proxy);
-- o healthcheck do container, ou `GET /healthz` de dentro do LXC — o app e o banco.
+- **DNS público:** um registro `A` de `draw.oute.pro` apontando para o IP público do `oute-server`
+  (campo `ips.public` da entidade `oute-server` no catálogo). Precisa estar propagado antes do passo 7.
+- **Login Google:** um cliente OAuth com redirect `https://draw.oute.pro/oauth2/callback`. Client id e
+  secret vão para o Vaultwarden.
 
-## 9. Conferência depois de subir
+## 6. Criar o LXC
+
+Do computador com acesso ao host, na raiz deste repositório:
+
+```sh
+./ops/provision_lxc.sh --check   # só confere, não muda nada
+./ops/provision_lxc.sh           # cria o LXC e prepara tudo
+```
+
+O script cria o LXC `draw-prd` (IP fixo, 512 MiB, Docker aninhado), instala Docker e git, aplica um
+firewall **dentro** do LXC (a porta do app só aceita o endereço da bridge do host, de onde o nginx vem),
+clona o repositório em `/opt/app` e monta o `.env`. Ele **pergunta no terminal** (sem eco) a senha do
+`app_draw_prd`, o client id e o client secret do Google e o seu e-mail Google; envia por stdin, nunca em
+linha de comando, e grava com permissão 600. Os segredos do app e do cookie são gerados na hora. Rodar de
+novo mantém tudo o que já estiver preenchido.
+
+## 7. Certificado
+
+No host, com o DNS propagado. O nginx do host já responde ao desafio HTTP-01 de qualquer nome na porta 80
+(servidor padrão, webroot `/var/www/acme`):
+
+```sh
+sudo certbot certonly --webroot -w /var/www/acme -d draw.oute.pro
+```
+
+## 8. vhost (Ansible)
+
+O catálogo precisa já conter o draw (o Backstage relê o `oute-catalog` a cada 30 minutos). Em `ansible/`
+do `oute-infra-ops`, **sempre `--check` primeiro**, uma entidade por vez:
+
+```sh
+ansible-playbook playbooks/vhosts.yml --check --diff -K -e '{"vhosts_only": ["draw.oute.pro"]}'
+ansible-playbook playbooks/vhosts.yml -K -e '{"vhosts_only": ["draw.oute.pro"]}'
+```
+
+O vhost faz três coisas que não são opcionais:
+
+- **`websocket` e `proxy_read_timeout` longo**: a colaboração ao vivo é um WebSocket sempre aberto.
+- **Limpar os headers de identidade**: o app confia no `X-Forwarded-Email`. Sem isso, e sem o oauth2-proxy
+  na frente, qualquer um se passaria por você.
+- **`security_headers: true` manda `X-Frame-Options: DENY`**, o que desliga o "código de incorporação" dos
+  links (o iframe é recusado pelo navegador). É deliberado: desenhos não são enquadrados por outros sites.
+
+## 9. Subir o app
+
+```sh
+./ops/provision_lxc.sh --up
+```
+
+Baixa a imagem, sobe o compose, espera ficar saudável e confere o `/ping` do oauth2-proxy.
+Se o pull falhar, o pacote do GHCR está privado (passo 1).
+
+## 10. Deploy contínuo e monitor
+
+`playbooks/draw-deploy.yml` instala o timer `oute-draw-deploy`, que a cada 5 minutos atualiza `/opt/app`,
+puxa a imagem e só troca se o container ficar saudável (`/oute-draw -healthcheck`); se não ficar, volta
+para o par anterior e avisa o Uptime Kuma. Aplique **depois** do passo 9 (sem o LXC o timer só falha) e
+rode `monitoring.yml` em seguida, para criar o monitor `oute-draw-deploy`:
+
+```sh
+ansible-playbook playbooks/draw-deploy.yml --check --diff -K
+ansible-playbook playbooks/draw-deploy.yml -K
+ansible-playbook playbooks/monitoring.yml -K
+```
+
+Monitores no Uptime Kuma, sem rota nova sem login: `https://draw.oute.pro/ping` (nginx, certificado e
+proxy) e `GET /healthz` de dentro do LXC (o app e o banco).
+
+## 11. Conferência depois de subir
 
 1. `https://draw.oute.pro` pede login Google e abre o dashboard.
 2. Criar um desenho, desenhar, voltar: a miniatura aparece.
-3. Abrir o mesmo desenho em duas abas: o cursor de uma aparece na outra (WebSocket passando
-   pelo nginx).
+3. Abrir o mesmo desenho em duas abas: o cursor de uma aparece na outra (WebSocket passando pelo nginx).
 4. Criar um link de leitura e abri-lo numa janela anônima: abre sem login.
 5. Na janela anônima, `https://draw.oute.pro/api/scenes` deve responder 401 ou ir para o login.
+
+Quem entra é a lista `emails.txt` no LXC. O que cada pessoa pode fazer é o papel dentro do app:
+`DRAW_ADMIN_EMAILS` define os admins, os demais entram com `DRAW_DEFAULT_ROLE`, e um admin muda papéis em
+**Membros**.
 
 ## Migrando do Excalidraw+
 

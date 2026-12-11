@@ -15,6 +15,7 @@ test: ## Go tests; the server suite needs DRAW_TEST_DATABASE_URL
 check: ## everything CI checks
 	test -z "$$(gofmt -l .)"
 	go vet ./...
+	bash -n ops/provision_lxc.sh scripts/image-smoke.sh
 	cd web && npm run check
 	$(MAKE) test
 
