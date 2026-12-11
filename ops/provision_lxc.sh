@@ -15,7 +15,8 @@
 # LXC. The cookie and app secrets are generated here. Nothing is printed; the vault stays the source.
 #
 # Isolation: an nft table INSIDE the LXC drops everything to the app's ports except from the host bridge
-# address, where nginx comes from. Docker on the host and the other LXCs reach LXC addresses, so the app's
+# address, where nginx comes from, and from the Uptime Kuma LXC, whose per-LXC port monitor (generated from
+# the catalog) opens a TCP connection to the app's port. Docker on the host and the other LXCs reach LXC addresses, so the app's
 # trust in the X-Forwarded-Email header depends on this (same design as backstage-prd).
 
 set -euo pipefail
@@ -25,6 +26,7 @@ NAME="${LXC_NAME:-draw-prd}"
 IP="${LXC_IP:-10.173.117.45}"
 LXC_MEM="${LXC_MEM:-512MiB}"
 HOST_GW_IP="${HOST_GW_IP:-10.173.117.1}"      # lxdbr0 address of the host (nginx connects from here)
+MONITOR_IP="${MONITOR_IP:-10.173.117.31}"     # LXC uptime-kuma: its port monitor must reach ${PUBLISH_PORT:-3830}
 PUBLISH_PORT="${DRAW_PUBLISH_PORT:-3830}"     # oauth2-proxy, published by the compose file
 INNER_PORTS="4180, 8080"                      # the same services on the Docker side (after DNAT)
 DB_HOST="${DB_HOST:-10.173.117.51}"           # oute-supabase-db
@@ -148,7 +150,7 @@ systemctl enable --now docker >/dev/null 2>&1
 docker --version
 EOS
 
-echo ">> Firewall in the LXC (nft): ${PUBLISH_PORT}, ${INNER_PORTS} only from ${HOST_GW_IP}"
+echo ">> Firewall in the LXC (nft): ${PUBLISH_PORT}, ${INNER_PORTS} only from ${HOST_GW_IP} and ${MONITOR_IP}"
 x <<EOS
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -163,7 +165,7 @@ delete table inet oute_draw
 table inet oute_draw {
   chain draw_forward {
     type filter hook forward priority -10; policy accept;
-    iifname "eth0" tcp dport { ${PUBLISH_PORT}, ${INNER_PORTS} } ip saddr != ${HOST_GW_IP} counter drop
+    iifname "eth0" tcp dport { ${PUBLISH_PORT}, ${INNER_PORTS} } ip saddr != { ${HOST_GW_IP}, ${MONITOR_IP} } counter drop
   }
 }
 NFT

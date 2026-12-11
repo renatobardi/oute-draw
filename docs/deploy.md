@@ -72,7 +72,7 @@ Do computador com acesso ao host, na raiz deste repositório:
 ```
 
 O script cria o LXC `draw-prd` (IP fixo, 512 MiB, Docker aninhado), instala Docker e git, aplica um
-firewall **dentro** do LXC (a porta do app só aceita o endereço da bridge do host, de onde o nginx vem),
+firewall **dentro** do LXC (a porta do app só aceita o endereço da bridge do host, de onde o nginx vem, e o LXC do Uptime Kuma, que testa a porta),
 clona o repositório em `/opt/app` e monta o `.env`. Ele **pergunta no terminal** (sem eco) a senha do
 `app_draw_prd`, o client id e o client secret do Google e o seu e-mail Google; envia por stdin, nunca em
 linha de comando, e grava com permissão 600. Os segredos do app e do cookie são gerados na hora. Rodar de
