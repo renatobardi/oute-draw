@@ -46,6 +46,9 @@ esac
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new)
 r() { ssh "${SSH_OPTS[@]}" "${HOST}" "$@"; }
 x() { r "lxc exec ${NAME} -- bash -s"; }
+# Same as r, but with a pseudo-terminal. `lxc init` without one hung on oute-server (idle daemon, no
+# events, 13+ minutes) and finished in seconds with one, so that call goes through rt.
+rt() { ssh "${SSH_OPTS[@]}" -tt "${HOST}" "$@"; }
 
 ok()   { printf '  [ok]   %s\n' "$*"; }
 warn() { printf '  [WARN] %s\n' "$*"; }
@@ -112,7 +115,7 @@ fi
 
 echo ">> LXC ${NAME}"
 if [ "${EXISTS}" -eq 0 ]; then
-  r "lxc init ubuntu:24.04 ${NAME} -c security.nesting=true -c boot.autostart=true -c limits.memory=${LXC_MEM} -c snapshots.expiry=7d"
+  rt "lxc init ubuntu:24.04 ${NAME} -c security.nesting=true -c boot.autostart=true -c limits.memory=${LXC_MEM} -c snapshots.expiry=7d"
   ok "LXC created"
 fi
 r "lxc config set ${NAME} security.nesting=true boot.autostart=true limits.memory=${LXC_MEM} snapshots.expiry=7d"
