@@ -531,7 +531,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           <div className="flex min-w-0 flex-col">
             {isMember && canEdit ? (
               <input
-                className="h-6 w-56 min-w-0 rounded-md border border-transparent bg-transparent px-1 text-sm font-medium outline-none hover:border-border focus:border-border focus:bg-card"
+                className="editor-title h-6 w-56 min-w-0 text-sm font-medium"
                 value={title}
                 aria-label="Título do desenho"
                 maxLength={200}
@@ -573,7 +573,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
                 {call.sharing ? "Parar tela" : "Compartilhar tela"}
               </Button>
               <Button size="sm" variant="destructive" onClick={() => callRef.current?.leave()}>
-                Sair da chamada ({inCallCount})
+                <span className="text-destructive">Sair da chamada ({inCallCount})</span>
               </Button>
             </>
           ) : (
@@ -602,7 +602,8 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           </IconButton>
           {isMember && (
             <Button size="sm" onClick={() => setShareOpen(true)}>
-              Compartilhar
+              {/* styles.css sets `button { color: inherit }` unlayered; the label carries its own colour. */}
+              <span className="text-primary-foreground">Compartilhar</span>
             </Button>
           )}
           <IconButton label={dark ? "Tema claro" : "Tema escuro"} onClick={toggleTheme}>

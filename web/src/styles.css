@@ -520,6 +520,21 @@ textarea {
 
 /* ---------------------------------------------------------------- editor */
 
+/* The title field: the global input rule paints a white box, so the header sets its own. */
+.editor-title {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0 4px;
+  color: inherit;
+  outline: none;
+}
+
+.editor-title:hover,
+.editor-title:focus {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 20%, transparent);
+}
+
 .canvas {
   flex: 1;
   min-width: 0;
