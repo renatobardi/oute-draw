@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Entrar · Draw</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/kubo/styles.css">
+<link rel="stylesheet" href="ds/kubo/fonts/fonts.css">
+<link rel="stylesheet" href="ds/kubo/tokens/colors.css">
+<link rel="stylesheet" href="ds/kubo/tokens/typography.css">
+<link rel="stylesheet" href="ds/kubo/tokens/radius.css">
+<script src="ds/kubo/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.go:hover{background:color-mix(in oklab, var(--primary) 80%, transparent)}
+.go:active{transform:translateY(1px)}
+</style>
+</helmet>
+<div class="{{rootClass}}" style="min-height: 100%; background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 14px">
+<main style="min-height: 800px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; background: color-mix(in oklab, var(--muted) 40%, transparent)">
+<div style="width: 100%; max-width: 384px; padding: 24px; border-radius: var(--radius-2xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 20px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{32}}"></x-import>
+<span style="font-size: 17px; font-weight: 600; letter-spacing: -0.025em; flex-grow: 1">Draw</span>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="{{themeIcon}}" aria-label="Alternar tema" on-click="{{toggleTheme}}"></x-import>
+</div>
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.025em">Entrar</h1>
+<p style="margin: 4px 0 0; color: var(--muted-foreground)">Use a sua conta Google autorizada.</p>
+<sc-if value="{{showError}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="margin-top: 16px; padding: 8px 12px; border-radius: var(--radius-lg); background: color-mix(in oklab, var(--destructive) 10%, transparent); color: var(--destructive)">Este e-mail não está na lista de acesso. Peça a um admin para incluí-lo.</div>
+</sc-if>
+<div style="margin-top: 16px; display: flex; flex-direction: column; gap: 10px">
+<a class="go" href="Workspace.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; border-radius: var(--radius-4xl); background: var(--primary); color: var(--primary-foreground); font-weight: 500; text-decoration: none; transition: all 150ms">
+<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z" fill="currentColor"></path><path d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z" fill="currentColor" opacity="0.8"></path><path d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2z" fill="currentColor" opacity="0.6"></path><path d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10c.8-2.3 3-4 5.6-4z" fill="currentColor" opacity="0.9"></path></svg>
+<span>Entrar com Google</span>
+</a>
+</div>
+<p style="margin: 16px 0 0; font-size: 12px; color: var(--muted-foreground)">O papel (admin, editor ou leitor) é definido no primeiro acesso. Recebeu um link compartilhado? Ele abre sem login.</p>
+</div>
+<a href="Main.dc.html" style="font-size: 12px; color: var(--muted-foreground)">Voltar para o início</a>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"showError":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+var dark = this.state.dark ?? this.props.dark ?? false;
+var self = this;
+return {
+rootClass: dark ? "dark" : "",
+themeIcon: dark ? "sun" : "moon",
+toggleTheme: function () { self.setState({ dark: !dark }); },
+showError: this.props.showError ?? false
+};
+}
+}
+</script>
+</body>
+</html>

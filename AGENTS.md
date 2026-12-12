@@ -26,6 +26,11 @@ As regras valem para todos os repositórios do parque e estão em `oute-infra-op
 
 Um merge no `oute-catalog` não provisiona nada. No `oute-infra-ops` é preciso aplicar `dns.yml` (inclui o `/etc/hosts` das LXCs), `vhosts.yml`, `backup.yml`, `monitoring.yml` e `draw-deploy.yml`, e depois conferir com `site.yml --check` dando `changed=0`. Em 2026-12-11 o vhost do draw estava fora do `/etc/hosts` e do plano de backup até isso ser feito.
 
+## Design
+
+- A referência visual e de comportamento das telas é `docs/design/draw-v1/` (prints, especificação e fonte do mockup). Issues do épico #8 seguem esse material; em dúvida, vale o `README.md` de lá.
+- Nada na interface pode remeter ao motor de canvas usado por baixo (nome, cores, fontes, links). Abrir e salvar arquivos dele é permitido.
+
 ## Pendências
 
 - #5: importar draw.io e melhorar o texto para diagrama (diagram-design).

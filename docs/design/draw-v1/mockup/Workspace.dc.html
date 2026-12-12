@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Desenhos · Draw</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/kubo/styles.css">
+<link rel="stylesheet" href="ds/kubo/fonts/fonts.css">
+<link rel="stylesheet" href="ds/kubo/tokens/colors.css">
+<link rel="stylesheet" href="ds/kubo/tokens/typography.css">
+<link rel="stylesheet" href="ds/kubo/tokens/radius.css">
+<script src="ds/kubo/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+.nav-btn:hover{background:var(--sidebar-accent)}
+.mi:hover{background:var(--muted)}
+.card-link:hover .thumb{box-shadow:0 0 0 1px color-mix(in oklab, var(--primary) 30%, transparent)}
+.sinput{height:36px;width:100%;box-sizing:border-box;padding:4px 12px 4px 36px;background:color-mix(in oklab, var(--input) 30%, transparent);border:1px solid var(--input);border-radius:var(--radius-4xl);font:inherit;font-size:14px;color:var(--foreground);outline:none}
+.sinput:focus{border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent)}
+.row:hover{background:color-mix(in oklab, var(--muted) 50%, transparent)}
+</style>
+</helmet>
+<div class="{{rootClass}}" style="position: relative; min-height: 100%; background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 14px; display: flex; flex-wrap: wrap">
+
+<aside aria-label="Navegação" style="flex: 1 1 256px; max-width: 256px; min-height: 900px; background: var(--sidebar); color: var(--sidebar-foreground); border-right: 1px solid var(--sidebar-border); display: flex; flex-direction: column; padding: 12px; gap: 4px; box-sizing: border-box">
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 6px 8px 14px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{28}}"></x-import>
+<span style="font-weight: 600; font-size: 16px; letter-spacing: -0.025em">Draw</span>
+</a>
+<button type="button" onClick="{{openNew}}" style="display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; margin-bottom: 10px; border: 0; border-radius: var(--radius-4xl); background: var(--primary); color: var(--primary-foreground); font: inherit; font-weight: 500; cursor: pointer">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="plus"></x-import><span>Novo desenho</span></button>
+<sc-for list="{{navTop}}" as="n" hint-placeholder-count="2">
+<button type="button" class="nav-btn" onClick="{{n.go}}" style="{{n.style}}"><span style="flex-grow: 1; text-align: left">{{n.label}}</span><span style="font-size: 12px; color: var(--muted-foreground)">{{n.count}}</span></button>
+</sc-for>
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 8px 4px">
+<span style="font-size: 12px; font-weight: 500; color: var(--muted-foreground)">Coleções</span>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-xs" icon="plus" aria-label="Nova coleção" on-click="{{openNewCol}}"></x-import>
+</div>
+<sc-for list="{{navCols}}" as="n" hint-placeholder-count="3">
+<button type="button" class="nav-btn" onClick="{{n.go}}" style="{{n.style}}"><dc-import name="Ico" icon="folder" size="{{14}}" hint-size="14px,14px"></dc-import><span style="flex-grow: 1; text-align: left">{{n.label}}</span><span style="font-size: 12px; color: var(--muted-foreground)">{{n.count}}</span></button>
+</sc-for>
+<div style="height: 12px"></div>
+<sc-for list="{{navBottom}}" as="n" hint-placeholder-count="2">
+<button type="button" class="nav-btn" onClick="{{n.go}}" style="{{n.style}}"><span style="flex-grow: 1; text-align: left">{{n.label}}</span><span style="font-size: 12px; color: var(--muted-foreground)">{{n.count}}</span></button>
+</sc-for>
+<div style="flex-grow: 1"></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-top: 1px solid var(--sidebar-border)">
+<div style="width: 32px; height: 32px; border-radius: 999px; background: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">RB</div>
+<div style="display: flex; flex-direction: column; min-width: 0; flex-grow: 1; line-height: 1.3">
+<span style="font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">renato@oute.pro</span>
+<span style="font-size: 12px; color: var(--muted-foreground)">Admin</span>
+</div>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="{{themeIcon}}" aria-label="Alternar tema" on-click="{{toggleTheme}}"></x-import>
+<a href="Main.dc.html" aria-label="Sair" style="display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 999px; color: var(--muted-foreground)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="log-out"></x-import></a>
+</div>
+</aside>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<header style="height: 72px; flex-shrink: 0; border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent); display: flex; align-items: center; gap: 12px; padding: 0 24px; flex-wrap: wrap">
+<nav aria-label="Trilha" style="display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted-foreground)"><span>Desenhos</span><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="chevron-right" size="{{14}}"></x-import><span style="color: var(--foreground)">{{title}}</span></nav>
+<div style="flex-grow: 1"></div>
+<sc-if value="{{showSearch}}" hint-placeholder-val="{{ true }}">
+<div style="position: relative; width: 340px; max-width: 100%">
+<div style="position: absolute; left: 12px; top: 10px; color: var(--muted-foreground); pointer-events: none"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="search"></x-import></div>
+<input type="search" class="sinput" placeholder="Buscar no título e no texto dos desenhos" aria-label="Buscar desenhos" value="{{query}}" onChange="{{onQuery}}">
+</div>
+</sc-if>
+</header>
+
+<main style="padding: 24px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border)">
+<div style="display: flex; flex-direction: column; gap: 4px; flex-grow: 1">
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.025em">{{title}}</h1>
+<p style="margin: 0; color: var(--muted-foreground)">{{subtitle}}</p>
+</div>
+<sc-if value="{{isCollection}}" hint-placeholder-val="{{ false }}">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="sm" icon="pencil">Renomear coleção</x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="destructive" size="sm" icon="trash">Excluir coleção</x-import>
+</sc-if>
+<sc-if value="{{showScenesTools}}" hint-placeholder-val="{{ true }}">
+<div role="group" aria-label="Visualização" style="display: inline-flex; padding: 2px; border-radius: var(--radius-4xl); background: var(--muted)">
+<button type="button" onClick="{{setGrid}}" aria-label="Grade" aria-pressed="{{isGrid}}" style="{{gridBtn}}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="grid-2x2"></x-import></button>
+<button type="button" onClick="{{setList}}" aria-label="Lista" aria-pressed="{{isList}}" style="{{listBtn}}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="list"></x-import></button>
+</div>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm" on-click="{{openImport}}">Importar</x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" size="sm" icon="plus" on-click="{{openNew}}">Novo desenho</x-import>
+</sc-if>
+</div>
+
+<sc-if value="{{isTrash}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--radius-xl); background: var(--muted); color: var(--muted-foreground)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="triangle-alert"></x-import><span style="flex-grow: 1">Desenhos na lixeira saem da busca e dos links. Restaure ou exclua de vez.</span><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="destructive" size="sm">Esvaziar lixeira</x-import></div>
+</sc-if>
+
+<sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 24px; text-align: center">
+<div style="width: 48px; height: 48px; border-radius: 999px; background: var(--muted); display: flex; align-items: center; justify-content: center"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="search" size="{{20}}"></x-import></div>
+<span style="font-weight: 600">Nada encontrado</span>
+<span style="color: var(--muted-foreground)">Nenhum título ou texto de desenho tem “{{query}}”.</span>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm" on-click="{{clearQuery}}">Limpar busca</x-import>
+</div>
+</sc-if>
+
+<sc-if value="{{showGrid}}" hint-placeholder-val="{{ true }}">
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px">
+<sc-for list="{{scenes}}" as="s" hint-placeholder-count="6">
+<div style="position: relative; display: flex; flex-direction: column; gap: 10px">
+<a class="card-link" href="Editor.dc.html" style="display: block">
+<div class="thumb" style="height: 150px; border-radius: var(--radius-2xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); transition: box-shadow 150ms">
+<sc-if value="{{s.t1}}" hint-placeholder-val="{{ true }}"><svg width="180" height="96" viewBox="0 0 180 96" fill="none" stroke-width="1.2" aria-hidden="true"><rect x="58" y="12" width="118" height="72" rx="10" fill="color-mix(in oklab, oklch(0.52 0.13 250) 7%, transparent)" stroke="color-mix(in oklab, oklch(0.52 0.13 250) 45%, transparent)"></rect><rect x="6" y="34" width="28" height="28" rx="8" fill="color-mix(in oklab, oklch(0.5 0.012 60) 14%, transparent)" stroke="color-mix(in oklab, oklch(0.5 0.012 60) 45%, transparent)"></rect><rect x="76" y="34" width="28" height="28" rx="8" fill="color-mix(in oklab, oklch(0.55 0.17 27) 14%, transparent)" stroke="color-mix(in oklab, oklch(0.55 0.17 27) 50%, transparent)"></rect><rect x="132" y="34" width="28" height="28" rx="8" fill="color-mix(in oklab, oklch(0.52 0.13 250) 16%, transparent)" stroke="color-mix(in oklab, oklch(0.52 0.13 250) 55%, transparent)"></rect><path d="M34 48h40M104 48h26" stroke="currentColor"></path></svg></sc-if>
+<sc-if value="{{s.t2}}" hint-placeholder-val="{{ false }}"><svg width="180" height="96" viewBox="0 0 180 96" fill="none" stroke-width="1.2" aria-hidden="true"><path d="M90 6l24 18-24 18-24-18z" fill="color-mix(in oklab, oklch(0.6 0.13 70) 16%, transparent)" stroke="color-mix(in oklab, oklch(0.6 0.13 70) 60%, transparent)"></path><rect x="10" y="60" width="50" height="28" rx="8" fill="color-mix(in oklab, oklch(0.52 0.11 155) 14%, transparent)" stroke="color-mix(in oklab, oklch(0.52 0.11 155) 50%, transparent)"></rect><rect x="120" y="60" width="50" height="28" rx="8" fill="color-mix(in oklab, oklch(0.55 0.17 27) 12%, transparent)" stroke="color-mix(in oklab, oklch(0.55 0.17 27) 45%, transparent)"></rect><path d="M66 24H35V58M114 24H145V58" stroke="currentColor"></path></svg></sc-if>
+<sc-if value="{{s.t3}}" hint-placeholder-val="{{ false }}"><svg width="180" height="96" viewBox="0 0 180 96" fill="none" stroke-width="1.2" aria-hidden="true"><rect x="6" y="6" width="50" height="84" rx="8" fill="color-mix(in oklab, oklch(0.52 0.11 155) 8%, transparent)" stroke="color-mix(in oklab, oklch(0.52 0.11 155) 45%, transparent)"></rect><rect x="65" y="6" width="50" height="84" rx="8" fill="color-mix(in oklab, oklch(0.6 0.13 70) 8%, transparent)" stroke="color-mix(in oklab, oklch(0.6 0.13 70) 45%, transparent)"></rect><rect x="124" y="6" width="50" height="84" rx="8" fill="color-mix(in oklab, #f4c9d4 30%, transparent)" stroke="color-mix(in oklab, oklch(0.62 0.1 0) 45%, transparent)"></rect><rect x="13" y="20" width="36" height="14" rx="3" fill="color-mix(in oklab, oklch(0.52 0.11 155) 22%, transparent)"></rect><rect x="72" y="20" width="36" height="14" rx="3" fill="color-mix(in oklab, oklch(0.6 0.13 70) 22%, transparent)"></rect><rect x="131" y="20" width="36" height="14" rx="3" fill="#f4c9d4"></rect><rect x="13" y="40" width="36" height="14" rx="3" fill="color-mix(in oklab, oklch(0.52 0.11 155) 22%, transparent)"></rect></svg></sc-if>
+</div>
+</a>
+<div style="display: flex; align-items: flex-start; gap: 8px">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0; flex-grow: 1">
+<a href="Editor.dc.html" style="font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{s.title}}</a>
+<span style="font-size: 12px; color: var(--muted-foreground)">{{s.meta}}</span>
+<sc-if value="{{s.hasCol}}" hint-placeholder-val="{{ true }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="outline">{{s.colName}}</x-import></sc-if>
+</div>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="ellipsis" aria-label="Ações do desenho" on-click="{{s.toggle}}"></x-import>
+</div>
+<sc-if value="{{s.open}}" hint-placeholder-val="{{ false }}">
+<div role="menu" style="position: absolute; right: 0; top: 196px; z-index: 5; width: 220px; padding: 4px; border-radius: var(--radius-xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent), 0 8px 24px rgba(0,0,0,0.12); display: flex; flex-direction: column">
+<sc-if value="{{s.trash}}" hint-placeholder-val="{{ false }}">
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: left"><dc-import name="Ico" icon="restore" size="{{16}}" hint-size="16px,16px"></dc-import>Restaurar</button>
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--destructive); font: inherit; text-align: left"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="trash"></x-import>Excluir de vez</button>
+</sc-if>
+<sc-if value="{{s.live}}" hint-placeholder-val="{{ true }}">
+<a href="Editor.dc.html" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--radius-md)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="pencil"></x-import>Abrir</a>
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: left"><dc-import name="Ico" icon="type" size="{{16}}" hint-size="16px,16px"></dc-import>Renomear</button>
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: left"><dc-import name="Ico" icon="copy" size="{{16}}" hint-size="16px,16px"></dc-import>Duplicar</button>
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: left"><dc-import name="Ico" icon="download" size="{{16}}" hint-size="16px,16px"></dc-import>Exportar…</button>
+<div style="padding: 6px 8px 2px; font-size: 12px; color: var(--muted-foreground)">Mover para coleção</div>
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 24px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: left">Arquitetura</button>
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 24px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: left">Produto</button>
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 24px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; text-align: left">Sem coleção</button>
+<div style="height: 1px; margin: 4px 0; background: var(--border)"></div>
+<button type="button" role="menuitem" class="mi" style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--destructive); font: inherit; text-align: left"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="trash"></x-import>Mover para a lixeira</button>
+</sc-if>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{showList}}" hint-placeholder-val="{{ false }}">
+<div style="overflow-x: auto; border-radius: var(--radius-2xl); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); background: var(--card)">
+<table style="width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px">
+<thead><tr style="text-align: left; color: var(--muted-foreground); font-size: 12px"><th style="padding: 10px 16px; font-weight: 500">Título</th><th style="padding: 10px 16px; font-weight: 500">Coleção</th><th style="padding: 10px 16px; font-weight: 500">Editado</th><th style="padding: 10px 16px; font-weight: 500">Por</th><th style="padding: 10px 16px"></th></tr></thead>
+<tbody>
+<sc-for list="{{scenes}}" as="s" hint-placeholder-count="6">
+<tr class="row" style="border-top: 1px solid var(--border)"><td style="padding: 10px 16px; font-weight: 500"><a href="Editor.dc.html">{{s.title}}</a></td><td style="padding: 10px 16px; color: var(--muted-foreground)">{{s.colLabel}}</td><td style="padding: 10px 16px; color: var(--muted-foreground)">{{s.edited}}</td><td style="padding: 10px 16px; color: var(--muted-foreground)">{{s.by}}</td><td style="padding: 6px 16px; text-align: right"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="ellipsis" aria-label="Ações do desenho"></x-import></td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+
+<sc-if value="{{isMembers}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--radius-xl); background: var(--muted); color: var(--muted-foreground)"><dc-import name="Ico" icon="users" size="{{16}}" hint-size="16px,16px"></dc-import><span>Quem pode entrar é a lista de e-mails do login. Aqui você define o que cada um faz.</span></div>
+<div style="overflow-x: auto; border-radius: var(--radius-2xl); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); background: var(--card)">
+<table style="width: 100%; min-width: 600px; border-collapse: collapse">
+<thead><tr style="text-align: left; color: var(--muted-foreground); font-size: 12px"><th style="padding: 10px 16px; font-weight: 500">Pessoa</th><th style="padding: 10px 16px; font-weight: 500">Papel</th><th style="padding: 10px 16px; font-weight: 500">Último acesso</th></tr></thead>
+<tbody>
+<sc-for list="{{members}}" as="m" hint-placeholder-count="4">
+<tr style="border-top: 1px solid var(--border)">
+<td style="padding: 10px 16px"><div style="display: flex; align-items: center; gap: 10px"><div style="width: 28px; height: 28px; border-radius: 999px; background: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">{{m.ini}}</div><span>{{m.email}}</span><sc-if value="{{m.you}}" hint-placeholder-val="{{ false }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="secondary">você</x-import></sc-if></div></td>
+<td style="padding: 6px 16px"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Select" size="sm" options="{{roles}}" default-value="{{m.role}}" disabled="{{m.you}}"></x-import></td>
+<td style="padding: 10px 16px; color: var(--muted-foreground)">{{m.seen}}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</sc-if>
+</main>
+</div>
+
+<sc-if value="{{dlgNewCol}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 160px">
+<div role="dialog" aria-modal="true" aria-labelledby="ncol" style="width: 420px; max-width: calc(100% - 32px); padding: 24px; border-radius: var(--radius-4xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; gap: 16px">
+<div><h2 id="ncol" style="margin: 0; font-size: 16px; font-weight: 500">Nova coleção</h2><p style="margin: 4px 0 0; font-size: 12px; color: var(--muted-foreground)">Agrupe desenhos por assunto. Um desenho fica em uma coleção.</p></div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Nome<x-import component-from-global-scope="KoboDesignSystem_6efae6.Input" placeholder="Ex.: Arquitetura"></x-import></label>
+<div style="display: flex; justify-content: flex-end; gap: 8px"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" on-click="{{closeDlg}}">Cancelar</x-import><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" on-click="{{closeDlg}}">Criar coleção</x-import></div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{dlgNew}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 80px">
+<div role="dialog" aria-modal="true" aria-labelledby="nd" style="width: 800px; max-width: calc(100% - 32px); padding: 24px; border-radius: var(--radius-4xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: flex-start; gap: 8px"><div style="flex-grow: 1"><h2 id="nd" style="margin: 0; font-size: 16px; font-weight: 500">Novo desenho</h2><p style="margin: 4px 0 0; font-size: 12px; color: var(--muted-foreground)">Comece do zero, peça à IA, cole código ou use um modelo no estilo do time.</p></div><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="x" aria-label="Fechar" on-click="{{closeDlg}}"></x-import></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<a href="Novo.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: var(--radius-xl); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="square"></x-import><span style="font-weight: 500">Em branco</span><span style="font-size: 12px; color: var(--muted-foreground)">Quadro vazio no estilo do time.</span></a>
+<a href="Novo.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: var(--radius-xl); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="sparkles"></x-import><span style="font-weight: 500">Descrever para a IA</span><span style="font-size: 12px; color: var(--muted-foreground)">Texto, imagem ou PDF viram diagrama.</span></a>
+<a href="Novo.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: var(--radius-xl); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)"><dc-import name="Ico" icon="code" size="{{16}}" hint-size="16px,16px"></dc-import><span style="font-weight: 500">Colar código</span><span style="font-size: 12px; color: var(--muted-foreground)">Linguagem do Draw ou Mermaid.</span></a>
+</div>
+<div style="display: flex; align-items: center; gap: 10px"><span class="mono-lbl" style="font: 500 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground)">Modelos</span><div style="flex-grow: 1; height: 1px; background: var(--border)"></div></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{templates}}" as="tp" hint-placeholder-count="6">
+<a href="Editor.dc.html" style="display: flex; flex-direction: column; border-radius: var(--radius-xl); overflow: hidden; box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<div style="height: 108px; background: oklch(0.985 0.003 80); display: flex; align-items: center; justify-content: center">
+<svg width="200" height="84" viewBox="0 0 200 84" fill="none" aria-hidden="true"><sc-for list="{{tp.shapes}}" as="sh" hint-placeholder-count="4"><rect x="{{sh.x}}" y="{{sh.y}}" width="{{sh.w}}" height="{{sh.h}}" rx="{{sh.r}}" style="{{sh.style}}"></rect></sc-for><sc-for list="{{tp.lines}}" as="ln" hint-placeholder-count="2"><path d="{{ln}}" stroke="oklch(0.55 0.01 60)" stroke-width="1.2" stroke-linecap="round"></path></sc-for></svg>
+</div>
+<div style="padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent)"><span style="font-weight: 500">{{tp.name}}</span><span style="font-size: 12px; color: var(--muted-foreground)">{{tp.desc}}</span></div>
+</a>
+</sc-for>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{dlgImport}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 140px">
+<div role="dialog" aria-modal="true" aria-labelledby="imp" style="width: 480px; max-width: calc(100% - 32px); padding: 24px; border-radius: var(--radius-4xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; gap: 16px">
+<div><h2 id="imp" style="margin: 0; font-size: 16px; font-weight: 500">Importar desenhos</h2><p style="margin: 4px 0 0; font-size: 12px; color: var(--muted-foreground)">Vários arquivos de uma vez, com as imagens. Aceita o formato do Draw e o de outros quadros.</p></div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; border: 1.5px dashed var(--border); border-radius: var(--radius-2xl); color: var(--muted-foreground); text-align: center"><dc-import name="Ico" icon="upload" size="{{20}}" hint-size="20px,20px"></dc-import><span style="color: var(--foreground); font-weight: 500">Arraste os arquivos aqui</span><span style="font-size: 12px">ou</span><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm">Escolher arquivos</x-import></div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Coleção de destino<x-import component-from-global-scope="KoboDesignSystem_6efae6.Select" options="{{colOptions}}" default-value="none"></x-import></label>
+<div style="display: flex; justify-content: flex-end; gap: 8px"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" on-click="{{closeDlg}}">Cancelar</x-import><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" on-click="{{closeDlg}}">Importar</x-import></div>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+var self = this;
+var st = this.state;
+var dark = st.dark ?? this.props.dark ?? false;
+var view = st.view || "all";
+var q = (st.query || "").trim().toLowerCase();
+var layout = st.layout || "grid";
+var cols = [{ id: "arq", name: "Arquitetura" }, { id: "prod", name: "Produto" }, { id: "infra", name: "Infra" }];
+var all = [
+{ id: "s1", title: "Arquitetura oute-server", col: "arq", edited: "há 12 min", by: "Renato", t: 1, text: "nginx oauth2-proxy postgres draw_prd" },
+{ id: "s2", title: "Fluxo de decisão de crédito", col: "prod", edited: "há 2 h", by: "Ana", t: 2, text: "score motor regra aprovar recusar" },
+{ id: "s3", title: "Roadmap Q1 · Tribo", col: "prod", edited: "ontem", by: "Renato", t: 3, text: "kanban entregas squad decision engines" },
+{ id: "s4", title: "Rede do homelab", col: "infra", edited: "há 3 dias", by: "Lucas", t: 1, text: "lxc proxmox vlan uptime kuma" },
+{ id: "s5", title: "Brainstorm do Kubo", col: "", edited: "há 5 dias", by: "Renato", t: 3, text: "flows personas gate humano" },
+{ id: "s6", title: "Modelo de dados obo", col: "arq", edited: "há 1 semana", by: "Ana", t: 2, text: "surrealdb notebook fontes" }
+];
+var trash = [
+{ id: "t1", title: "Rascunho landing antiga", col: "", edited: "removido há 2 dias", by: "Renato", t: 3, text: "" },
+{ id: "t2", title: "Teste de colaboração", col: "infra", edited: "removido há 6 dias", by: "Lucas", t: 1, text: "" }
+];
+var colName = function (id) { var c = cols.find(function (x) { return x.id === id; }); return c ? c.name : ""; };
+var isTrash = view === "trash", isMembers = view === "members";
+var base = isTrash ? trash : all.filter(function (s) {
+if (view === "none") return !s.col;
+if (view.indexOf("col:") === 0) return s.col === view.slice(4);
+return true;
+});
+var list = base.filter(function (s) { return !q || s.title.toLowerCase().indexOf(q) >= 0 || s.text.indexOf(q) >= 0; });
+var scenes = list.map(function (s) {
+return { title: s.title, edited: s.edited, by: s.by, hasCol: !!s.col, colName: colName(s.col), colLabel: colName(s.col) || "—",
+meta: s.edited + " · " + s.by, t1: s.t === 1, t2: s.t === 2, t3: s.t === 3,
+open: st.menu === s.id, trash: isTrash, live: !isTrash,
+toggle: function () { self.setState({ menu: st.menu === s.id ? null : s.id }); } };
+});
+var navStyle = function (active) {
+return "display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md); font: inherit; font-size: 14px; color: " + (active ? "var(--sidebar-primary-foreground)" : "inherit") + "; background: " + (active ? "var(--sidebar-primary)" : "transparent") + "; cursor: pointer";
+};
+var mk = function (id, label, count) { return { label: label, count: count, style: navStyle(view === id), go: function () { self.setState({ view: id, menu: null, query: "" }); } }; };
+var titles = { all: "Todos os desenhos", none: "Sem coleção", trash: "Lixeira", members: "Membros" };
+var title = view.indexOf("col:") === 0 ? colName(view.slice(4)) : titles[view];
+var subtitle = isMembers ? "Pessoas com acesso ao workspace e o papel de cada uma." : isTrash ? "Desenhos removidos. Ficam aqui até você excluir de vez." : (list.length + " desenhos" + (q ? " para “" + st.query + "”" : "") + " · ordenados por edição recente");
+var btn = function (on) { return "display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 28px; border: 0; border-radius: var(--radius-4xl); color: var(--foreground); cursor: pointer; background: " + (on ? "var(--background)" : "transparent") + "; box-shadow: " + (on ? "0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)" : "none"); };
+var showScenes = !isMembers;
+return {
+rootClass: dark ? "dark" : "",
+themeIcon: dark ? "sun" : "moon",
+toggleTheme: function () { self.setState({ dark: !dark }); },
+navTop: [mk("all", "Todos os desenhos", "6"), mk("none", "Sem coleção", "1")],
+navCols: cols.map(function (c) { return mk("col:" + c.id, c.name, String(all.filter(function (s) { return s.col === c.id; }).length)); }),
+navBottom: [mk("trash", "Lixeira", "2"), mk("members", "Membros", "4")],
+title: title, subtitle: subtitle,
+isCollection: view.indexOf("col:") === 0, isTrash: isTrash, isMembers: isMembers,
+showSearch: !isMembers, showScenesTools: showScenes && !isTrash,
+query: st.query || "",
+onQuery: function (e) { self.setState({ query: e.target.value, menu: null }); },
+clearQuery: function () { self.setState({ query: "" }); },
+isEmpty: showScenes && list.length === 0,
+showGrid: showScenes && list.length > 0 && (layout === "grid" || isTrash),
+showList: showScenes && list.length > 0 && layout === "list" && !isTrash,
+scenes: scenes,
+isGrid: layout === "grid", isList: layout === "list",
+gridBtn: btn(layout === "grid"), listBtn: btn(layout === "list"),
+setGrid: function () { self.setState({ layout: "grid" }); },
+setList: function () { self.setState({ layout: "list" }); },
+members: [
+{ ini: "RB", email: "renato@oute.pro", role: "admin", seen: "agora", you: true },
+{ ini: "AL", email: "ana@oute.pro", role: "editor", seen: "há 2 h", you: false },
+{ ini: "LM", email: "lucas@oute.pro", role: "editor", seen: "há 3 dias", you: false },
+{ ini: "DS", email: "diego@oute.pro", role: "viewer", seen: "há 2 semanas", you: false }
+],
+roles: [{ value: "admin", label: "Admin" }, { value: "editor", label: "Editor" }, { value: "viewer", label: "Leitor" }],
+colOptions: [{ value: "none", label: "Sem coleção" }, { value: "arq", label: "Arquitetura" }, { value: "prod", label: "Produto" }, { value: "infra", label: "Infra" }],
+dlgNew: st.dlg === "new", openNew: function () { self.setState({ dlg: "new", menu: null }); },
+templates: (function () {
+var C = { svc: ["oklch(0.94 0.03 250)", "oklch(0.52 0.13 250)"], dat: ["oklch(0.94 0.035 155)", "oklch(0.52 0.11 155)"], sec: ["oklch(0.95 0.03 27)", "oklch(0.55 0.17 27)"], msg: ["oklch(0.95 0.04 80)", "oklch(0.6 0.13 70)"], acc: ["#f4c9d4", "oklch(0.62 0.1 0)"], ext: ["oklch(0.95 0.005 60)", "oklch(0.5 0.012 60)"] };
+var sh = function (x, y, w, h, r, role, grp) { var c = C[role]; return { x: x, y: y, w: w, h: h, r: r, style: grp ? "fill: color-mix(in oklab, " + c[1] + " 7%, transparent); stroke: color-mix(in oklab, " + c[1] + " 45%, transparent); stroke-width: 1" : "fill: " + c[0] + "; stroke: color-mix(in oklab, " + c[1] + " 40%, transparent); stroke-width: 1" }; };
+return [
+{ name: "Arquitetura", desc: "Serviços, grupos e dados", shapes: [sh(60, 10, 136, 64, 8, "svc", true), sh(10, 30, 26, 26, 7, "ext"), sh(76, 30, 26, 26, 7, "sec"), sh(154, 30, 26, 26, 7, "svc")], lines: ["M36 43H74", "M102 43H152"] },
+{ name: "Fluxo", desc: "Etapas e decisões", shapes: [sh(8, 30, 40, 24, 6, "ext"), sh(80, 26, 40, 32, 16, "msg"), sh(152, 30, 40, 24, 6, "dat")], lines: ["M48 42H78", "M120 42H150"] },
+{ name: "Sequência", desc: "Chamadas entre participantes", shapes: [sh(14, 6, 44, 16, 4, "ext"), sh(78, 6, 44, 16, 4, "svc"), sh(142, 6, 44, 16, 4, "dat")], lines: ["M36 22V80", "M100 22V80", "M164 22V80", "M36 38H98", "M100 54H162", "M162 68H38"] },
+{ name: "Modelo de dados", desc: "Entidades e relações", shapes: [sh(10, 12, 64, 60, 6, "dat"), sh(126, 12, 64, 60, 6, "dat")], lines: ["M74 42H124", "M18 30H66", "M18 42H58", "M134 30H182", "M134 42H170"] },
+{ name: "Roadmap", desc: "Fases, marcos e gates", shapes: [sh(8, 14, 60, 14, 7, "svc"), sh(56, 36, 80, 14, 7, "acc"), sh(120, 58, 72, 14, 7, "dat")], lines: ["M8 80H192"] },
+{ name: "Retro", desc: "Bom, a melhorar, ações", shapes: [sh(8, 8, 56, 68, 8, "dat", true), sh(72, 8, 56, 68, 8, "msg", true), sh(136, 8, 56, 68, 8, "acc", true), sh(16, 18, 40, 16, 3, "dat"), sh(80, 18, 40, 16, 3, "msg"), sh(144, 18, 40, 16, 3, "acc")], lines: [] }
+];
+})(),
+dlgNewCol: st.dlg === "col", dlgImport: st.dlg === "import",
+openNewCol: function () { self.setState({ dlg: "col" }); },
+openImport: function () { self.setState({ dlg: "import" }); },
+closeDlg: function () { self.setState({ dlg: null }); }
+};
+}
+}
+</script>
+</body>
+</html>

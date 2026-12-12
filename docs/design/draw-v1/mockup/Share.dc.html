@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Link compartilhado · Draw</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/kubo/styles.css">
+<link rel="stylesheet" href="ds/kubo/fonts/fonts.css">
+<link rel="stylesheet" href="ds/kubo/tokens/colors.css">
+<link rel="stylesheet" href="ds/kubo/tokens/typography.css">
+<link rel="stylesheet" href="ds/kubo/tokens/radius.css">
+<script src="ds/kubo/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:var(--radius-4xl);background:transparent;color:var(--foreground);cursor:pointer}
+.ib:hover{background:var(--muted)}
+.tool{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:var(--radius-lg);cursor:pointer}
+.tool:hover{background:var(--muted)}
+.seg{display:inline-flex;align-items:center;height:28px;padding:0 10px;border:0;border-radius:var(--radius-4xl);font:inherit;font-size:12px;cursor:pointer}
+.paper{background-color:oklch(0.985 0.003 80)}
+.dark .paper{background-color:oklch(0.18 0.005 50)}
+</style>
+</helmet>
+<div class="{{rootClass}}" style="position: relative; width: 100%; height: 860px; overflow: hidden; color: var(--foreground); font-family: var(--font-sans); font-size: 14px; background: var(--background)">
+
+<div style="position: absolute; left: 0; right: 0; top: 0; height: 44px; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--muted); border-bottom: 1px solid var(--border); flex-wrap: wrap">
+<span style="font-size: 12px; color: var(--muted-foreground)">Estado do link (controle do mockup)</span>
+<div role="group" aria-label="Estado do link" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-4xl); background: var(--background)">
+<sc-for list="{{states}}" as="s" hint-placeholder-count="5"><button type="button" class="seg" aria-pressed="{{s.on}}" onClick="{{s.pick}}" style="{{s.style}}">{{s.label}}</button></sc-for>
+</div>
+<div style="flex-grow: 1"></div>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="{{themeIcon}}" aria-label="Alternar tema" on-click="{{toggleTheme}}"></x-import>
+<a href="Editor.dc.html" style="font-size: 12px; color: var(--muted-foreground)">Voltar ao editor</a>
+</div>
+
+<sc-if value="{{isGate}}" hint-placeholder-val="{{ true }}">
+<main style="position: absolute; inset: 44px 0 0 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: color-mix(in oklab, var(--muted) 40%, transparent)">
+<div style="width: 100%; max-width: 384px; padding: 24px; border-radius: var(--radius-2xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 20px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{32}}"></x-import>
+<span style="font-size: 17px; font-weight: 600; letter-spacing: -0.025em">Draw</span>
+</div>
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.025em">Desenho protegido</h1>
+<p style="margin: 4px 0 0; color: var(--muted-foreground)">Renato compartilhou “Arquitetura oute-server”. Digite a senha do link.</p>
+<sc-if value="{{wrong}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="margin-top: 16px; padding: 8px 12px; border-radius: var(--radius-lg); background: color-mix(in oklab, var(--destructive) 10%, transparent); color: var(--destructive)">Senha incorreta. Tente de novo.</div>
+</sc-if>
+<div style="margin-top: 16px; display: flex; flex-direction: column; gap: 10px">
+<label for="pw" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Senha</label>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Input" id="pw" type="password" placeholder="Senha" autocomplete="off"></x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" on-click="{{unlock}}" style="width: 100%">Abrir desenho</x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="link" size="xs" on-click="{{tryWrong}}">Simular senha errada</x-import>
+</div>
+</div>
+</main>
+</sc-if>
+
+<sc-if value="{{isCanvas}}" hint-placeholder-val="{{ false }}">
+<div class="paper" style="position: absolute; inset: 44px 0 0 0"></div>
+<div style="position: absolute; left: 50%; top: 50%; width: 1100px; height: 620px; margin-left: -550px; margin-top: -278px; transform: scale(0.9)">
+<dc-import name="Diagram" selected="{{ false }}" cursors="{{isEdit}}" pins="{{ false }}" hint-size="1100px,620px"></dc-import>
+</div>
+<header style="position: absolute; left: 0; right: 0; top: 44px; height: 56px; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: color-mix(in oklab, var(--background) 92%, transparent); border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent)">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{22}}"></x-import>
+<div style="display: flex; flex-direction: column; line-height: 1.2"><span style="font-weight: 600; letter-spacing: -0.02em">Arquitetura oute-server</span><span style="font-size: 11px; color: var(--muted-foreground)">Compartilhado por Renato · Draw</span></div>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="{{permVar}}" icon="{{permIcon}}">{{permLabel}}</x-import>
+<div style="flex-grow: 1"></div>
+<sc-if value="{{isEdit}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; margin-right: 4px">
+<div title="Você (convidado)" style="width: 28px; height: 28px; border-radius: 999px; background: var(--muted); border: 2px solid var(--background); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">CV</div>
+<div title="Ana" style="width: 28px; height: 28px; margin-left: -6px; border-radius: 999px; background: oklch(0.5 0.12 245); color: #ffffff; border: 2px solid var(--background); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">AL</div>
+</div>
+</sc-if>
+<button type="button" class="ib" aria-label="Apresentar em tela cheia" title="Apresentar"><dc-import name="Ico" icon="presentation" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<button type="button" class="ib" aria-label="Exportar imagem" title="Exportar imagem"><dc-import name="Ico" icon="download" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<a href="Login.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--radius-4xl); border: 1px solid var(--border); background: color-mix(in oklab, var(--input) 30%, transparent); font-weight: 500">Entrar no Draw</a>
+</header>
+<sc-if value="{{isEdit}}" hint-placeholder-val="{{ false }}">
+<div role="toolbar" aria-label="Ferramentas" style="position: absolute; left: 50%; top: 112px; transform: translateX(-50%); z-index: 3; display: flex; gap: 2px; padding: 4px; border-radius: var(--radius-xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<sc-for list="{{tools}}" as="t" hint-placeholder-count="8"><button type="button" class="tool" aria-label="{{t.label}}" title="{{t.label}}" aria-pressed="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}"><dc-import name="Ico" icon="{{t.icon}}" size="{{16}}" hint-size="16px,16px"></dc-import></button></sc-for>
+</div>
+</sc-if>
+<div style="position: absolute; left: 12px; bottom: 12px; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-4xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<button type="button" class="ib" aria-label="Diminuir zoom"><dc-import name="Ico" icon="minus" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<span style="min-width: 52px; text-align: center; font-size: 12px">100%</span>
+<button type="button" class="ib" aria-label="Aumentar zoom"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="plus"></x-import></button>
+</div>
+<sc-if value="{{isView}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; right: 12px; bottom: 12px; z-index: 3; padding: 8px 14px; border-radius: var(--radius-4xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); font-size: 12px; color: var(--muted-foreground)">Este link permite só visualizar. Peça edição a quem compartilhou.</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{isDead}}" hint-placeholder-val="{{ false }}">
+<main style="position: absolute; inset: 44px 0 0 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: color-mix(in oklab, var(--muted) 40%, transparent)">
+<div style="width: 100%; max-width: 384px; padding: 24px; border-radius: var(--radius-2xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+<div style="width: 48px; height: 48px; border-radius: 999px; background: var(--muted); display: flex; align-items: center; justify-content: center"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="{{deadIcon}}" size="{{20}}"></x-import></div>
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.025em">{{deadTitle}}</h1>
+<p style="margin: 0; color: var(--muted-foreground)">{{deadText}}</p>
+<div style="display: flex; gap: 8px; margin-top: 6px"><a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: var(--radius-4xl); background: var(--primary); color: var(--primary-foreground); font-weight: 500">Conhecer o Draw</a></div>
+</div>
+</main>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+renderVals() {
+var self = this, st = this.state;
+var dark = st.dark ?? this.props.dark ?? false;
+var mode = st.mode || "gate";
+var tool = st.tool || "pointer";
+var S = [["gate", "Com senha"], ["view", "Pode ver"], ["edit", "Pode editar"], ["expired", "Expirado"], ["revoked", "Revogado"]];
+var segStyle = function (b) { return b ? "background: var(--primary); color: var(--primary-foreground)" : "background: transparent; color: var(--muted-foreground)"; };
+var T = [["pointer", "Selecionar"], ["hand", "Mover canvas"], ["rect", "Retângulo"], ["circle", "Elipse"], ["arrow-right", "Seta"], ["pen", "Desenho livre"], ["type", "Texto"], ["eraser", "Borracha"]];
+var expired = mode === "expired";
+return {
+rootClass: dark ? "dark" : "", themeIcon: dark ? "sun" : "moon",
+toggleTheme: function () { self.setState({ dark: !dark }); },
+states: S.map(function (s) { return { label: s[1], on: mode === s[0], style: segStyle(mode === s[0]), pick: function () { self.setState({ mode: s[0], wrong: false }); } }; }),
+isGate: mode === "gate", wrong: !!st.wrong,
+unlock: function () { self.setState({ mode: "view", wrong: false }); },
+tryWrong: function () { self.setState({ wrong: true }); },
+isCanvas: mode === "view" || mode === "edit", isView: mode === "view", isEdit: mode === "edit",
+permLabel: mode === "edit" ? "Pode editar" : "Somente leitura", permVar: mode === "edit" ? "default" : "secondary", permIcon: mode === "edit" ? "pencil" : "lock",
+tools: T.map(function (t) { return { icon: t[0], label: t[1], on: tool === t[0], style: tool === t[0] ? "background: var(--primary); color: var(--primary-foreground)" : "background: transparent; color: var(--foreground)", pick: function () { self.setState({ tool: t[0] }); } }; }),
+isDead: expired || mode === "revoked",
+deadIcon: expired ? "clock" : "lock",
+deadTitle: expired ? "Este link expirou" : "Este link foi revogado",
+deadText: expired ? "A validade definida por quem compartilhou terminou. Peça um link novo." : "Quem compartilhou desativou o acesso por este link. Peça um link novo."
+};
+}
+}
+</script>
+</body>
+</html>

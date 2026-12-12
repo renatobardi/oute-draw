@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Editor · Draw</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/kubo/styles.css">
+<link rel="stylesheet" href="ds/kubo/fonts/fonts.css">
+<link rel="stylesheet" href="ds/kubo/tokens/colors.css">
+<link rel="stylesheet" href="ds/kubo/tokens/typography.css">
+<link rel="stylesheet" href="ds/kubo/tokens/radius.css">
+<script src="ds/kubo/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:var(--radius-4xl);background:transparent;color:var(--foreground);cursor:pointer;transition:background 150ms}
+.ib:hover{background:var(--muted)}
+.ib:active{transform:translateY(1px)}
+.tool{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:var(--radius-lg);cursor:pointer;transition:background 150ms}
+.tool:hover{background:var(--muted)}
+.seg{display:inline-flex;align-items:center;justify-content:center;height:30px;min-width:30px;padding:0 8px;border:0;border-radius:var(--radius-md);font:inherit;font-size:12px;cursor:pointer}
+.mi{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 8px;border:0;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.mi:hover{background:var(--muted)}
+.lbl{font-size:12px;font-weight:500;color:var(--muted-foreground)}
+.paper{background-color:oklch(0.985 0.003 80)}.dark .paper{background-color:oklch(0.18 0.005 50)}
+.dots{background-color:oklch(0.985 0.003 80);background-image:radial-gradient(color-mix(in oklab, var(--foreground) 14%, transparent) 1px, transparent 1px);background-size:22px 22px}
+.dark .dots{background-color:oklch(0.18 0.005 50)}
+.sinput{height:36px;width:100%;box-sizing:border-box;padding:4px 12px 4px 36px;background:color-mix(in oklab, var(--input) 30%, transparent);border:1px solid var(--input);border-radius:var(--radius-4xl);font:inherit;font-size:14px;color:var(--foreground);outline:none}
+.sinput:focus{border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 8px;border:0;border-radius:var(--radius-4xl);font:inherit;font-size:12px;cursor:pointer}
+</style>
+</helmet>
+<div class="{{rootClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; color: var(--foreground); font-family: var(--font-sans); font-size: 14px">
+<div class="dots" style="position: absolute; inset: 0"></div>
+<button type="button" aria-label="Desmarcar seleção" onClick="{{deselect}}" style="position: absolute; inset: 0; border: 0; background: transparent; cursor: default"></button>
+
+<sc-if value="{{notPresenting}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 310px; top: 50%; width: 1100px; height: 620px; margin-top: -282px; transform: scale(0.92); transform-origin: 0 50%">
+<dc-import name="Diagram" color="{{dsColor}}" finish="{{dsFinish}}" face="{{dsFace}}" conn="{{dsConn}}" size="{{dsSize}}" selected="{{selected}}" cursors="{{ true }}" pins="{{ true }}" on-pick="{{pick}}" on-pin="{{openComments}}" hint-size="1100px,620px"></dc-import>
+</div>
+
+<header style="position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: color-mix(in oklab, var(--background) 92%, transparent); border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent); z-index: 4">
+<a href="Workspace.dc.html" class="ib" aria-label="Voltar aos desenhos"><dc-import name="Ico" icon="arrow-left" size="{{16}}" hint-size="16px,16px"></dc-import></a>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{22}}"></x-import>
+<div style="display: flex; flex-direction: column; line-height: 1.2; min-width: 0">
+<span style="font-weight: 600; letter-spacing: -0.02em; white-space: nowrap">Arquitetura oute-server</span>
+<span style="font-size: 11px; color: var(--muted-foreground); white-space: nowrap">Arquitetura · salvo agora</span>
+</div>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="secondary" icon="circle-check">Sincronizado</x-import>
+<div style="flex-grow: 1"></div>
+<div aria-label="Pessoas no desenho" style="display: flex; align-items: center; margin-right: 6px">
+<div title="Renato (você)" style="width: 28px; height: 28px; border-radius: 999px; background: var(--muted); border: 2px solid var(--background); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">RB</div>
+<div title="Ana" style="width: 28px; height: 28px; margin-left: -6px; border-radius: 999px; background: oklch(0.5 0.12 245); color: #ffffff; border: 2px solid var(--background); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">AL</div>
+<div title="Lucas" style="width: 28px; height: 28px; margin-left: -6px; border-radius: 999px; background: oklch(0.52 0.15 0); color: #ffffff; border: 2px solid var(--background); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">LM</div>
+</div>
+<button type="button" class="ib" title="Chamada de voz e tela" aria-label="Chamada de voz e tela" aria-pressed="{{inCall}}" onClick="{{toggleCall}}" style="{{callStyle}}"><dc-import name="Ico" icon="phone" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="{{vComments}}" size="sm" icon="message-square" on-click="{{openComments}}">3</x-import>
+<button type="button" class="ib" title="Código do diagrama" aria-label="Código do diagrama" onClick="{{openCode}}" style="{{codeStyle}}"><dc-import name="Ico" icon="code" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<button type="button" class="ib" title="Histórico de versões" aria-label="Histórico de versões" onClick="{{openHistory}}" style="{{historyStyle}}"><dc-import name="Ico" icon="history" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<button type="button" class="ib" title="Apresentação" aria-label="Apresentação" onClick="{{openSlides}}" style="{{slidesStyle}}"><dc-import name="Ico" icon="presentation" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" size="sm" on-click="{{openShare}}">Compartilhar</x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="{{themeIcon}}" aria-label="Alternar tema" on-click="{{toggleTheme}}"></x-import>
+<button type="button" class="ib" aria-label="Menu" aria-expanded="{{menuOpen}}" onClick="{{toggleMenu}}"><dc-import name="Ico" icon="menu" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+</header>
+
+<div role="toolbar" aria-label="Ferramentas" aria-orientation="vertical" style="position: absolute; left: 12px; top: 72px; z-index: 3; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--radius-xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<button type="button" class="tool" title="Manter ferramenta ativa" aria-label="Manter ferramenta ativa" aria-pressed="{{locked}}" onClick="{{toggleLock}}" style="{{lockStyle}}"><dc-import name="Ico" icon="lock-tool" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<div style="height: 1px; margin: 2px 4px; background: var(--border)"></div>
+<sc-for list="{{tools}}" as="t" hint-placeholder-count="13">
+<button type="button" class="tool" title="{{t.tip}}" aria-label="{{t.label}}" aria-pressed="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}">
+<sc-if value="{{t.ds}}" hint-placeholder-val="{{ false }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="{{t.icon}}"></x-import></sc-if>
+<sc-if value="{{t.ext}}" hint-placeholder-val="{{ true }}"><dc-import name="Ico" icon="{{t.icon}}" size="{{16}}" hint-size="16px,16px"></dc-import></sc-if>
+</button>
+</sc-for>
+<div style="height: 1px; margin: 2px 4px; background: var(--border)"></div>
+<button type="button" class="tool" title="Texto para diagrama (IA) e Mermaid" aria-label="Texto para diagrama" onClick="{{openAI}}" style="background: transparent; color: var(--foreground)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="sparkles"></x-import></button>
+<button type="button" class="tool" title="Biblioteca de formas" aria-label="Biblioteca" onClick="{{openLibrary}}" style="{{libStyle}}"><dc-import name="Ico" icon="library" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+</div>
+
+<sc-if value="{{showProps}}" hint-placeholder-val="{{ true }}">
+<div aria-label="Propriedades do elemento" style="position: absolute; left: 68px; top: 72px; z-index: 3; width: 232px; max-height: 760px; overflow: auto; padding: 14px; border-radius: var(--radius-xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">Papel</span>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px"><sc-for list="{{roles}}" as="r" hint-placeholder-count="6"><button type="button" class="chip" aria-pressed="{{r.on}}" onClick="{{r.pick}}" style="{{r.style}}"><span style="{{r.dot}}"></span>{{r.label}}</button></sc-for></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">Traço livre</span>
+<div style="display: flex; gap: 6px"><sc-for list="{{strokes}}" as="c" hint-placeholder-count="5"><button type="button" aria-label="{{c.label}}" aria-pressed="{{c.on}}" onClick="{{c.pick}}" style="{{c.style}}"></button></sc-for></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">Fundo livre</span>
+<div style="display: flex; gap: 6px"><sc-for list="{{fills}}" as="c" hint-placeholder-count="5"><button type="button" aria-label="{{c.label}}" aria-pressed="{{c.on}}" onClick="{{c.pick}}" style="{{c.style}}"></button></sc-for></div></div>
+<sc-for list="{{segs}}" as="g" hint-placeholder-count="5">
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">{{g.label}}</span>
+<div role="group" aria-label="{{g.label}}" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-lg); background: var(--muted); width: fit-content"><sc-for list="{{g.opts}}" as="o" hint-placeholder-count="3"><button type="button" class="seg" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button></sc-for></div></div>
+</sc-for>
+<div style="display: flex; flex-direction: column; gap: 6px"><label class="lbl" for="op">Opacidade</label><input id="op" type="range" min="0" max="100" value="100" style="width: 100%; accent-color: var(--primary)"></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">Camadas</span>
+<div style="display: flex; gap: 4px">
+<button type="button" class="ib" aria-label="Enviar para trás" title="Enviar para trás"><dc-import name="Ico" icon="layers" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<button type="button" class="ib" aria-label="Trazer para frente" title="Trazer para frente"><dc-import name="Ico" icon="chevron-up" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">Ações</span>
+<div style="display: flex; gap: 4px">
+<button type="button" class="ib" aria-label="Duplicar" title="Duplicar — Ctrl+D"><dc-import name="Ico" icon="copy" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="link" aria-label="Adicionar link" title="Link"></x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="message-square" aria-label="Comentar neste elemento" on-click="{{openComments}}"></x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="destructive" size="icon-sm" icon="trash" aria-label="Excluir elemento"></x-import>
+</div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{showDiagramStyle}}" hint-placeholder-val="{{ false }}">
+<div aria-label="Estilo do diagrama" style="position: absolute; left: 68px; top: 72px; z-index: 3; width: 248px; padding: 14px; border-radius: var(--radius-xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Estilo do diagrama</span><span style="font-size: 12px; color: var(--muted-foreground)">Vale para o quadro todo. Clique num elemento para editá-lo.</span></div>
+<label style="display: flex; flex-direction: column; gap: 6px" class="lbl">Estilo do time<x-import component-from-global-scope="KoboDesignSystem_6efae6.Select" size="sm" options="{{teamStyles}}" default-value="oute" style="width: 100%"></x-import></label>
+<sc-for list="{{dsSegs}}" as="g" hint-placeholder-count="5">
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">{{g.label}}</span>
+<div role="group" aria-label="{{g.label}}" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-lg); background: var(--muted); width: fit-content"><sc-for list="{{g.opts}}" as="o" hint-placeholder-count="3"><button type="button" class="seg" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button></sc-for></div></div>
+</sc-for>
+</div>
+</sc-if>
+
+<div style="position: absolute; left: 12px; bottom: 12px; z-index: 3; display: flex; gap: 8px">
+<div style="display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-4xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<button type="button" class="ib" aria-label="Diminuir zoom" onClick="{{zoomOut}}"><dc-import name="Ico" icon="minus" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<button type="button" onClick="{{zoomReset}}" title="Redefinir zoom" style="min-width: 52px; height: 32px; border: 0; background: transparent; color: var(--foreground); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer">{{zoom}}%</button>
+<button type="button" class="ib" aria-label="Aumentar zoom" onClick="{{zoomIn}}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="plus"></x-import></button>
+</div>
+<div style="display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-4xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<button type="button" class="ib" aria-label="Desfazer" title="Desfazer — Ctrl+Z"><dc-import name="Ico" icon="undo" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<button type="button" class="ib" aria-label="Refazer" title="Refazer — Ctrl+Shift+Z"><dc-import name="Ico" icon="redo" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+</div>
+</div>
+<div style="position: absolute; right: 12px; bottom: 12px; z-index: 3">
+<button type="button" class="ib" aria-label="Atalhos e ajuda" style="background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)"><dc-import name="Ico" icon="help" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+</div>
+
+<sc-if value="{{inCall}}" hint-placeholder-val="{{ false }}">
+<div aria-label="Chamada em andamento" style="position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: var(--radius-4xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent), 0 8px 24px rgba(0,0,0,0.12)">
+<span style="width: 8px; height: 8px; border-radius: 999px; background: oklch(0.6 0.13 155)"></span>
+<span style="font-size: 13px; font-variant-numeric: tabular-nums">Em chamada · 3 pessoas · 04:12</span>
+<button type="button" class="ib" aria-label="{{micLabel}}" aria-pressed="{{muted}}" onClick="{{toggleMic}}" style="{{micStyle}}"><dc-import name="Ico" icon="{{micIcon}}" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<button type="button" class="ib" aria-label="Compartilhar tela" aria-pressed="{{sharing}}" onClick="{{toggleScreen}}" style="{{screenStyle}}"><dc-import name="Ico" icon="screen" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<button type="button" onClick="{{toggleCall}}" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-4xl); background: color-mix(in oklab, var(--destructive) 10%, transparent); color: var(--destructive); font: inherit; font-weight: 500; cursor: pointer"><dc-import name="Ico" icon="phone-off" size="{{16}}" hint-size="16px,16px"></dc-import>Sair</button>
+</div>
+</sc-if>
+
+<sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+<div role="menu" aria-label="Menu" style="position: absolute; right: 12px; top: 60px; z-index: 6; width: 260px; padding: 4px; border-radius: var(--radius-xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent), 0 8px 24px rgba(0,0,0,0.12); display: flex; flex-direction: column">
+<button type="button" role="menuitem" class="mi"><dc-import name="Ico" icon="folder" size="{{16}}" hint-size="16px,16px"></dc-import><span style="flex-grow: 1">Abrir arquivo…</span><span style="font-size: 12px; color: var(--muted-foreground)">Ctrl+O</span></button>
+<button type="button" role="menuitem" class="mi"><dc-import name="Ico" icon="download" size="{{16}}" hint-size="16px,16px"></dc-import><span style="flex-grow: 1">Salvar no disco</span></button>
+<button type="button" role="menuitem" class="mi" onClick="{{openExport}}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="image"></x-import><span style="flex-grow: 1">Exportar imagem…</span><span style="font-size: 12px; color: var(--muted-foreground)">Ctrl+Shift+E</span></button>
+<button type="button" role="menuitem" class="mi"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="search"></x-import><span style="flex-grow: 1">Buscar no canvas</span><span style="font-size: 12px; color: var(--muted-foreground)">Ctrl+F</span></button>
+<button type="button" role="menuitem" class="mi" onClick="{{startPresent}}"><dc-import name="Ico" icon="presentation" size="{{16}}" hint-size="16px,16px"></dc-import><span style="flex-grow: 1">Apresentar</span></button>
+<button type="button" role="menuitem" class="mi"><dc-import name="Ico" icon="help" size="{{16}}" hint-size="16px,16px"></dc-import><span style="flex-grow: 1">Atalhos e ajuda</span><span style="font-size: 12px; color: var(--muted-foreground)">?</span></button>
+<div style="height: 1px; margin: 4px 0; background: var(--border)"></div>
+<div style="padding: 6px 8px 4px" class="lbl">Papel</div>
+<div style="display: flex; gap: 6px; padding: 2px 8px 8px">
+<button type="button" aria-label="Papel padrão" style="width: 24px; height: 24px; border-radius: 6px; border: 2px solid var(--primary); background: var(--background); cursor: pointer"></button>
+<button type="button" aria-label="Papel pedra" style="width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border); background: #f5f5f4; cursor: pointer"></button>
+<button type="button" aria-label="Papel areia" style="width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border); background: #fdf8f0; cursor: pointer"></button>
+<button type="button" aria-label="Papel azul claro" style="width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border); background: #f1f6fb; cursor: pointer"></button>
+</div>
+<div style="height: 1px; margin: 4px 0; background: var(--border)"></div>
+<button type="button" role="menuitem" class="mi" style="color: var(--destructive)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="trash"></x-import><span style="flex-grow: 1">Limpar canvas</span></button>
+</div>
+</sc-if>
+
+<sc-if value="{{showPanel}}" hint-placeholder-val="{{ false }}">
+<aside aria-label="{{panelTitle}}" style="position: absolute; right: 12px; top: 68px; bottom: 60px; z-index: 3; width: 340px; border-radius: var(--radius-2xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; overflow: hidden">
+<div style="display: flex; align-items: center; gap: 8px; padding: 14px 14px 12px 18px; border-bottom: 1px solid var(--border)">
+<h2 style="margin: 0; font-size: 16px; font-weight: 500; flex-grow: 1">{{panelTitle}}</h2>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="x" aria-label="Fechar painel" on-click="{{closePanel}}"></x-import>
+</div>
+
+<sc-if value="{{pComments}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 12px 18px 0; display: flex; gap: 2px">
+<div role="group" aria-label="Filtro" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-4xl); background: var(--muted)">
+<button type="button" class="seg" onClick="{{showOpen}}" style="{{openTab}}">Abertos · 2</button>
+<button type="button" class="seg" onClick="{{showResolved}}" style="{{resolvedTab}}">Resolvidos · 1</button>
+</div>
+</div>
+<div style="flex-grow: 1; overflow: auto; padding: 12px 18px; display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{threads}}" as="th" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--radius-xl); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<div style="display: flex; align-items: center; gap: 8px"><span style="width: 22px; height: 22px; border-radius: 11px 11px 11px 2px; background: var(--primary); color: var(--primary-foreground); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">{{th.n}}</span><span style="font-size: 12px; color: var(--muted-foreground); flex-grow: 1">{{th.anchor}}</span><sc-if value="{{th.resolved}}" hint-placeholder-val="{{ false }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="secondary" icon="check">Resolvido</x-import></sc-if></div>
+<sc-for list="{{th.msgs}}" as="m" hint-placeholder-count="2">
+<div style="display: flex; gap: 8px"><div style="width: 24px; height: 24px; flex-shrink: 0; border-radius: 999px; background: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600">{{m.ini}}</div><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-size: 12px"><b style="font-weight: 600">{{m.who}}</b> <span style="color: var(--muted-foreground)">· {{m.when}}</span></span><span style="font-size: 13px; line-height: 1.45">{{m.text}}</span></div></div>
+</sc-for>
+<div style="display: flex; gap: 6px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="xs">Responder</x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="xs" icon="{{th.actIcon}}">{{th.act}}</x-import>
+</div>
+</div>
+</sc-for>
+</div>
+<div style="padding: 12px 18px 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Textarea" rows="{{2}}" placeholder="Comentar… use C no canvas para fixar um pino" aria-label="Novo comentário"></x-import>
+<div style="display: flex; justify-content: flex-end"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" size="sm" icon="send">Enviar</x-import></div>
+</div>
+</sc-if>
+
+<sc-if value="{{pHistory}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 12px 18px; display: flex; gap: 8px; border-bottom: 1px solid var(--border)">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm" icon="pencil">Nomear versão atual</x-import>
+</div>
+<div style="flex-grow: 1; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{versions}}" as="v" hint-placeholder-count="6">
+<div style="{{v.style}}">
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-weight: 500; flex-grow: 1">{{v.title}}</span><sc-if value="{{v.named}}" hint-placeholder-val="{{ false }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="outline">nomeada</x-import></sc-if><sc-if value="{{v.current}}" hint-placeholder-val="{{ false }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge">atual</x-import></sc-if></div>
+<span style="font-size: 12px; color: var(--muted-foreground)">{{v.meta}}</span>
+<sc-if value="{{v.past}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 6px; margin-top: 4px"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="xs" on-click="{{v.preview}}">Prévia</x-import><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="xs">Restaurar</x-import></div></sc-if>
+</div>
+</sc-for>
+</div>
+<p style="margin: 0; padding: 12px 18px 16px; font-size: 12px; color: var(--muted-foreground); border-top: 1px solid var(--border)">Restaurar cria um ponto novo no histórico, então também dá para desfazer.</p>
+</sc-if>
+
+<sc-if value="{{pSlides}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border)">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" size="sm" icon="play" on-click="{{startPresent}}">Apresentar</x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm" icon="file">PDF</x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm" icon="file">PPTX</x-import>
+</div>
+<div style="flex-grow: 1; overflow: auto; padding: 12px 18px; display: flex; flex-direction: column; gap: 10px">
+<span class="lbl">Cada slide é uma área do quadro. Arraste para reordenar.</span>
+<sc-for list="{{slides}}" as="sl" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--radius-xl); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<span style="color: var(--muted-foreground); cursor: grab"><dc-import name="Ico" icon="grip" size="{{16}}" hint-size="16px,16px"></dc-import></span>
+<span style="width: 18px; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums">{{sl.n}}</span>
+<div style="width: 72px; height: 42px; flex-shrink: 0; border-radius: 6px; background: var(--muted); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground)"><svg width="48" height="24" viewBox="0 0 48 24" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="1" y="8" width="12" height="8" rx="1"></rect><rect x="18" y="8" width="12" height="8" rx="1"></rect><rect x="35" y="6" width="12" height="12" rx="1"></rect></svg></div>
+<span style="flex-grow: 1; font-size: 13px; font-weight: 500">{{sl.title}}</span>
+<button type="button" class="ib" aria-label="Subir slide"><dc-import name="Ico" icon="chevron-up" size="{{14}}" hint-size="14px,14px"></dc-import></button>
+</div>
+</sc-for>
+<div style="margin-top: 6px; display: flex; flex-direction: column; gap: 6px"><span class="lbl">Link de apresentação</span>
+<div style="display: flex; gap: 6px; align-items: center"><code style="flex-grow: 1; padding: 7px 12px; border-radius: var(--radius-4xl); background: var(--muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">draw.oute.pro/s/pR4x…?present</code><button type="button" class="ib" aria-label="Copiar link de apresentação"><dc-import name="Ico" icon="copy" size="{{16}}" hint-size="16px,16px"></dc-import></button></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{pCode}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 12px 18px; display: flex; flex-direction: column; gap: 10px; flex-grow: 1; overflow: auto">
+<span style="font-size: 12px; color: var(--muted-foreground)">Edite o código ou o desenho: os dois ficam em sincronia. O layout é automático.</span>
+<textarea aria-label="Código do diagrama" spellcheck="false" style="flex-grow: 1; min-height: 420px; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--input); border-radius: var(--radius-xl); background: color-mix(in oklab, var(--input) 30%, transparent); color: var(--foreground); font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; resize: none" defaultValue="{{dsl}}"></textarea>
+<div style="display: flex; gap: 8px; align-items: center"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" size="sm" icon="play">Aplicar</x-import><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="sm" icon="sparkles" on-click="{{openAI}}">Pedir à IA</x-import><span style="flex-grow: 1"></span><span style="font-size: 12px; color: var(--muted-foreground)">Ctrl+Enter</span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{pLibrary}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 12px 18px; display: flex; flex-direction: column; gap: 12px; flex-grow: 1; overflow: auto">
+<div style="position: relative"><div style="position: absolute; left: 12px; top: 10px; color: var(--muted-foreground)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="search"></x-import></div><input type="search" placeholder="Buscar formas e ícones" aria-label="Buscar na biblioteca" class="sinput"></div>
+<span class="lbl">Minha biblioteca · salva no servidor</span>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{libItems}}" as="li" hint-placeholder-count="6">
+<button type="button" aria-label="{{li}}" title="{{li}}" style="height: 76px; border: 0; border-radius: var(--radius-lg); background: var(--muted); color: var(--muted-foreground); display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="40" height="28" viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="4" width="36" height="20" rx="3"></rect><path d="M8 12h16M8 17h10"></path></svg></button>
+</sc-for>
+</div>
+<div style="display: flex; gap: 8px"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm" icon="plus">Adicionar seleção</x-import><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="sm">Importar biblioteca</x-import></div>
+</div>
+</sc-if>
+</aside>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{presenting}}" hint-placeholder-val="{{ false }}">
+<div class="paper" style="position: absolute; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center">
+<div style="position: relative; width: 1100px; height: 620px; transform: scale(1.05)">
+<dc-import name="Diagram" color="{{dsColor}}" finish="{{dsFinish}}" face="{{dsFace}}" conn="{{dsConn}}" size="{{dsSize}}" selected="{{ false }}" cursors="{{ false }}" pins="{{ false }}" hint-size="1100px,620px"></dc-import>
+<div style="position: absolute; left: 700px; top: 300px; width: 14px; height: 14px; border-radius: 999px; background: oklch(0.62 0.2 27); box-shadow: 0 0 12px 4px color-mix(in oklab, oklch(0.62 0.2 27) 55%, transparent); pointer-events: none"></div>
+</div>
+<div style="position: absolute; top: 16px; right: 16px; display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: var(--radius-4xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<button type="button" class="ib" aria-label="Laser" title="Laser" style="background: var(--muted)"><dc-import name="Ico" icon="laser" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="sm" icon="x" on-click="{{stopPresent}}">Sair · Esc</x-import>
+</div>
+<div style="position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: var(--radius-4xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<button type="button" class="ib" aria-label="Slide anterior" onClick="{{prevSlide}}"><dc-import name="Ico" icon="chevron-left" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<span style="min-width: 56px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums">{{slideNum}} / 3</span>
+<button type="button" class="ib" aria-label="Próximo slide" onClick="{{nextSlide}}"><dc-import name="Ico" icon="chevron-right" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{dlgShare}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 72px">
+<div role="dialog" aria-modal="true" aria-labelledby="shr" style="width: 560px; max-width: calc(100% - 32px); max-height: 780px; overflow: auto; padding: 24px; border-radius: var(--radius-4xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: flex-start; gap: 8px"><div style="flex-grow: 1"><h2 id="shr" style="margin: 0; font-size: 16px; font-weight: 500">Compartilhar “Arquitetura oute-server”</h2><p style="margin: 4px 0 0; font-size: 12px; color: var(--muted-foreground)">Membros do workspace já têm acesso. Links abrem sem login, só com um token válido.</p></div><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="x" aria-label="Fechar" on-click="{{closeDlg}}"></x-import></div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--radius-2xl); background: color-mix(in oklab, var(--muted) 50%, transparent)">
+<span style="font-weight: 500">Novo link</span>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<label style="display: flex; flex-direction: column; gap: 6px" class="lbl">Permissão<x-import component-from-global-scope="KoboDesignSystem_6efae6.Select" size="sm" options="{{permOpts}}" default-value="view" style="width: 100%"></x-import></label>
+<label style="display: flex; flex-direction: column; gap: 6px" class="lbl">Validade<x-import component-from-global-scope="KoboDesignSystem_6efae6.Select" size="sm" options="{{expOpts}}" default-value="7d" style="width: 100%"></x-import></label>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px" class="lbl">Senha (opcional)<x-import component-from-global-scope="KoboDesignSystem_6efae6.Input" type="password" placeholder="Sem senha" style="height: 32px"></x-import></label>
+<div style="display: flex; justify-content: flex-end"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" size="sm" icon="link">Criar link</x-import></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-weight: 500">Links ativos</span>
+<sc-for list="{{links}}" as="l" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-xl); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0; flex-grow: 1">
+<div style="display: flex; gap: 6px; flex-wrap: wrap"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="{{l.var}}">{{l.perm}}</x-import><sc-if value="{{l.pwd}}" hint-placeholder-val="{{ false }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="outline" icon="lock">senha</x-import></sc-if><span style="font-size: 12px; color: var(--muted-foreground)">{{l.exp}}</span></div>
+<code style="font-size: 12px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{l.url}}</code>
+</div>
+<button type="button" class="ib" aria-label="Copiar link"><dc-import name="Ico" icon="copy" size="{{16}}" hint-size="16px,16px"></dc-import></button>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="destructive" size="xs">Revogar</x-import>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-weight: 500">Incorporar</span>
+<code style="display: block; padding: 10px 12px; border-radius: var(--radius-xl); background: var(--muted); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all">&lt;iframe src="https://draw.oute.pro/s/pR4x…?embed" width="800" height="450"&gt;&lt;/iframe&gt;</code>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm">Copiar código</x-import><a href="Share.dc.html" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius-4xl); color: var(--foreground)"><dc-import name="Ico" icon="eye" size="{{16}}" hint-size="16px,16px"></dc-import>Ver como convidado</a></div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{dlgExport}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 64px">
+<div role="dialog" aria-modal="true" aria-labelledby="exp" style="width: 820px; max-width: calc(100% - 32px); padding: 24px; border-radius: var(--radius-4xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: flex-start; gap: 8px"><div style="flex-grow: 1"><h2 id="exp" style="margin: 0; font-size: 16px; font-weight: 500">Exportar imagem</h2><p style="margin: 4px 0 0; font-size: 12px; color: var(--muted-foreground)">Margem automática e acabamento de apresentação. Sem marca d'água.</p></div><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="x" aria-label="Fechar" on-click="{{closeDlg}}"></x-import></div>
+<div style="display: flex; gap: 20px; flex-wrap: wrap">
+<div style="flex: 1 1 440px; min-width: 0; border-radius: var(--radius-xl); background: var(--muted); padding: 16px; display: flex; align-items: center; justify-content: center">
+<div class="{{expWrapClass}}" style="{{expFrameStyle}}">
+<div style="width: 462px; height: 260px; overflow: hidden; position: relative"><div style="position: absolute; left: 0; top: 0; width: 1100px; height: 620px; transform: scale(0.42); transform-origin: 0 0"><dc-import name="Diagram" color="{{dsColor}}" finish="{{dsFinish}}" face="{{dsFace}}" conn="{{dsConn}}" size="{{dsSize}}" selected="{{ false }}" cursors="{{ false }}" pins="{{ false }}" hint-size="1100px,620px"></dc-import></div></div>
+<sc-if value="{{expFooter}}" hint-placeholder-val="{{ true }}"><div style="display: flex; justify-content: space-between; padding-top: 10px; margin-top: 8px; border-top: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent); font-size: 10px; color: var(--muted-foreground)"><span>Arquitetura oute-server</span><span>12/12/2026</span></div></sc-if>
+</div>
+</div>
+<div style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{expSegs}}" as="g" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">{{g.label}}</span>
+<div role="group" aria-label="{{g.label}}" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-lg); background: var(--muted); width: fit-content"><sc-for list="{{g.opts}}" as="o" hint-placeholder-count="3"><button type="button" class="seg" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button></sc-for></div></div>
+</sc-for>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span>Margem automática</span><x-import component-from-global-scope="KoboDesignSystem_6efae6.Switch" default-checked="{{ true }}"></x-import></div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span>Rodapé com título e data</span><x-import component-from-global-scope="KoboDesignSystem_6efae6.Switch" checked="{{expFooter}}" on-checked-change="{{toggleFooter}}"></x-import></div>
+<div style="display: flex; gap: 8px; margin-top: auto; justify-content: flex-end"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" on-click="{{closeDlg}}">Copiar</x-import><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" icon="arrow-up" on-click="{{closeDlg}}">Exportar</x-import></div>
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{dlgAI}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 110px">
+<div role="dialog" aria-modal="true" aria-labelledby="ai" style="width: 560px; max-width: calc(100% - 32px); padding: 24px; border-radius: var(--radius-4xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent); display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: flex-start; gap: 8px"><h2 id="ai" style="margin: 0; font-size: 16px; font-weight: 500; flex-grow: 1">Gerar diagrama</h2><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="x" aria-label="Fechar" on-click="{{closeDlg}}"></x-import></div>
+<div role="tablist" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-4xl); background: var(--muted); width: fit-content">
+<button type="button" role="tab" class="seg" aria-selected="{{aiText}}" onClick="{{tabText}}" style="{{aiTextStyle}}">Texto para diagrama</button>
+<button type="button" role="tab" class="seg" aria-selected="{{aiMermaid}}" onClick="{{tabMermaid}}" style="{{aiMermaidStyle}}">Mermaid</button>
+</div>
+<sc-if value="{{aiText}}" hint-placeholder-val="{{ true }}">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Textarea" rows="{{5}}" placeholder="Descreva o diagrama. Ex.: fluxo de login com oauth2-proxy, nginx e o app Go" aria-label="Descrição do diagrama"></x-import>
+<p style="margin: 0; font-size: 12px; color: var(--muted-foreground)">Usa a chave da Claude API do servidor · modelo claude-opus-5-5. Sem chave, só o Mermaid fica disponível.</p>
+</sc-if>
+<sc-if value="{{aiMermaid}}" hint-placeholder-val="{{ false }}">
+<textarea rows="6" aria-label="Código Mermaid" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input); border-radius: var(--radius-xl); background: color-mix(in oklab, var(--input) 30%, transparent); color: var(--foreground); font-family: ui-monospace, Menlo, monospace; font-size: 12px; resize: vertical; box-sizing: border-box">flowchart LR
+  navegador --&gt; nginx --&gt; proxy[oauth2-proxy] --&gt; app[oute-draw]
+  app --&gt; db[(Postgres)]</textarea>
+<p style="margin: 0; font-size: 12px; color: var(--muted-foreground)">Mermaid funciona sempre, sem IA.</p>
+</sc-if>
+<div style="display: flex; justify-content: flex-end; gap: 8px"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" on-click="{{closeDlg}}">Cancelar</x-import><x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" icon="sparkles" on-click="{{closeDlg}}">Inserir no canvas</x-import></div>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+var self = this;
+var st = this.state;
+var set = function (o) { return function () { self.setState(o); }; };
+var dark = st.dark ?? this.props.dark ?? false;
+var tool = st.tool || "pointer";
+var panel = st.panel || null;
+var selected = st.selected ?? false;
+var on = function (b) { return b ? "background: var(--primary); color: var(--primary-foreground)" : "background: transparent; color: var(--foreground)"; };
+var soft = function (b) { return b ? "background: var(--muted)" : ""; };
+var T = [
+["pointer", "Selecionar", "V", false], ["hand", "Mover canvas", "H", false], ["rect", "Retângulo", "R", false], ["diamond", "Losango", "Shift+R", false],
+["circle", "Elipse", "O", false], ["arrow-right", "Seta", "A", false], ["minus", "Linha", "L", false], ["pen", "Desenho livre", "P", false],
+["type", "Texto", "T", false], ["image", "Imagem", "I", true], ["eraser", "Borracha", "E", false], ["frame", "Slide", "S", false], ["laser", "Laser", "Shift+L", false]
+];
+var tools = T.map(function (t) {
+return { icon: t[0], label: t[1], tip: t[1] + " — " + t[2], ds: t[3], ext: !t[3], on: tool === t[0], style: on(tool === t[0]),
+pick: function () { self.setState({ tool: t[0], selected: t[0] === "pointer" ? selected : false }); } };
+});
+var drawing = ["rect", "diamond", "circle", "arrow-right", "minus", "pen", "type"].indexOf(tool) >= 0;
+var stroke = st.stroke || 0;
+var SC = [["var(--foreground)", "Tinta"], ["oklch(0.58 0.19 27)", "Vermelho"], ["oklch(0.55 0.12 155)", "Verde"], ["oklch(0.5 0.12 245)", "Azul"], ["oklch(0.66 0.14 65)", "Âmbar"]];
+var FC = [["transparent", "Sem fundo"], ["#f4c9d4", "Sakura"], ["oklch(0.9 0.06 155)", "Verde claro"], ["oklch(0.88 0.05 240)", "Azul claro"], ["oklch(0.93 0.07 85)", "Areia"]];
+var fill = st.fill ?? 2;
+var sw = function (c, sel) { return "width: 24px; height: 24px; border-radius: 6px; cursor: pointer; background: " + c + "; border: " + (sel ? "2px solid var(--primary)" : "1px solid var(--border)") + "; box-shadow: " + (sel ? "0 0 0 2px var(--card) inset" : "none"); };
+var segVal = st.seg || {};
+var mkSeg = function (key, label, opts, def) {
+var cur = segVal[key] ?? def;
+return { label: label, opts: opts.map(function (o, i) {
+return { label: o, on: cur === i, style: cur === i ? "background: var(--background); color: var(--foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)" : "background: transparent; color: var(--muted-foreground)",
+pick: function () { var n = Object.assign({}, segVal); n[key] = i; self.setState({ seg: n }); } };
+}) };
+};
+var cTab = st.ctab || "open";
+var tabSt = function (b) { return b ? "background: var(--background); color: var(--foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)" : "background: transparent; color: var(--muted-foreground)"; };
+var openThreads = [
+{ n: "2", anchor: "em oute-draw (Go)", resolved: false, act: "Resolver", actIcon: "check", msgs: [
+{ ini: "AL", who: "Ana", when: "há 20 min", text: "O healthcheck do compose roda dentro do binário, certo? Vale anotar no diagrama." },
+{ ini: "RB", who: "Renato", when: "há 12 min", text: "Isso, flag -healthcheck. Vou incluir uma nota." }] },
+{ n: "1", anchor: "em oauth2-proxy", resolved: false, act: "Resolver", actIcon: "check", msgs: [
+{ ini: "LM", who: "Lucas", when: "há 1 h", text: "Rotas sem login: /s/:token, /api/public/s/ e estáticos. Falta a home pública." }] }
+];
+var resolvedThreads = [
+{ n: "3", anchor: "em Postgres", resolved: true, act: "Reabrir", actIcon: "restore", msgs: [
+{ ini: "AL", who: "Ana", when: "ontem", text: "Schema draw_prd no oute-supabase-db compartilhado." }] }
+];
+var prev = st.preview || "v0";
+var V = [
+{ id: "v0", title: "Agora", meta: "você · edição em andamento", named: false, current: true },
+{ id: "v1", title: "Aprovação da arquitetura", meta: "Renato · hoje 09:40", named: true, current: false },
+{ id: "v2", title: "Ponto automático", meta: "Ana · hoje 09:12", named: false, current: false },
+{ id: "v3", title: "Ponto automático", meta: "Lucas · ontem 18:03", named: false, current: false },
+{ id: "v4", title: "Primeiro rascunho", meta: "Renato · 08/12 14:20", named: true, current: false }
+];
+var versions = V.map(function (v) { return Object.assign({}, v, { past: !v.current,
+style: "display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: var(--radius-lg); background: " + (prev === v.id ? "var(--muted)" : "transparent"),
+preview: function () { self.setState({ preview: v.id }); } }); });
+var slide = st.slide || 1;
+var inCall = !!st.call, muted = !!st.muted, sharing = !!st.screen;
+var aiTab = st.aiTab || "text";
+var titles = { comments: "Comentários", history: "Histórico de versões", slides: "Apresentação", library: "Biblioteca", code: "Código do diagrama" };
+var ds = Object.assign({ color: "pastel", finish: "limpo", face: "inter", conn: "cotovelo", size: "P" }, st.ds || {});
+var dsSeg = function (key, label, opts) {
+return { label: label, opts: opts.map(function (o) {
+var on = ds[key] === o[0];
+return { label: o[1], on: on, style: on ? "background: var(--background); color: var(--foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)" : "background: transparent; color: var(--muted-foreground)",
+pick: function () { var n = Object.assign({}, ds); n[key] = o[0]; self.setState({ ds: n }); } };
+}) };
+};
+var exp = Object.assign({ fmt: "png", scale: "2x", bg: "paper" }, st.exp || {});
+var expSeg = function (key, label, opts) {
+return { label: label, opts: opts.map(function (o) {
+var on = exp[key] === o[0];
+return { label: o[1], on: on, style: on ? "background: var(--background); color: var(--foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)" : "background: transparent; color: var(--muted-foreground)",
+pick: function () { var n = Object.assign({}, exp); n[key] = o[0]; self.setState({ exp: n }); } };
+}) };
+};
+var expFooter = st.expFooter ?? true;
+var expBg = exp.bg === "dark" ? "background: oklch(0.18 0.005 50)" : exp.bg === "none" ? "background-color: #ffffff; background-image: repeating-conic-gradient(#e7e5e4 0 25%, #ffffff 0 50%); background-size: 14px 14px" : "background: oklch(0.985 0.003 80)";
+var RL = [["ext", "Externo"], ["svc", "Serviço"], ["sec", "Segurança"], ["dat", "Dados"], ["msg", "Mensageria"], ["acc", "Destaque"]];
+var RC = { ext: "oklch(0.5 0.012 60)", svc: "oklch(0.52 0.13 250)", sec: "oklch(0.55 0.17 27)", dat: "oklch(0.52 0.11 155)", msg: "oklch(0.6 0.13 70)", acc: "#f4c9d4" };
+var role = st.role || "svc";
+var toggleP = function (p) { return function () { self.setState({ panel: panel === p ? null : p, menu: false }); }; };
+var zoom = st.zoom || 100;
+return {
+rootClass: dark ? "dark" : "",
+themeIcon: dark ? "sun" : "moon",
+toggleTheme: set({ dark: !dark }),
+notPresenting: !st.presenting, presenting: !!st.presenting,
+selected: selected && tool === "pointer",
+pick: function () { self.setState({ selected: !selected, tool: "pointer" }); },
+deselect: function () { self.setState({ selected: false, menu: false }); },
+tools: tools,
+locked: !!st.locked, lockStyle: on(!!st.locked), toggleLock: set({ locked: !st.locked }),
+showProps: (selected && tool === "pointer") || drawing,
+showDiagramStyle: !selected && tool === "pointer",
+dsColor: ds.color, dsFinish: ds.finish, dsFace: ds.face, dsConn: ds.conn, dsSize: ds.size,
+dsSegs: [dsSeg("color", "Cor", [["pastel", "Pastel"], ["forte", "Forte"], ["contorno", "Contorno"]]), dsSeg("finish", "Acabamento", [["limpo", "Limpo"], ["esboco", "Esboço"]]), dsSeg("face", "Tipo", [["inter", "Inter"], ["mono", "Mono"], ["manuscrita", "Manuscrita"]]), dsSeg("conn", "Conector", [["cotovelo", "Cotovelo"], ["reto", "Reto"], ["arco", "Arco"]]), dsSeg("size", "Texto", [["P", "P"], ["M", "M"], ["G", "G"]])],
+teamStyles: [{ value: "oute", label: "Oute padrão" }, { value: "none", label: "Nenhum" }],
+roles: RL.map(function (r) { var on = role === r[0]; return { label: r[1], on: on, pick: set({ role: r[0] }), dot: "width: 10px; height: 10px; border-radius: 3px; background: " + RC[r[0]], style: on ? "background: var(--muted); color: var(--foreground); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 18%, transparent)" : "background: transparent; color: var(--foreground)" }; }),
+pCode: panel === "code", codeStyle: soft(panel === "code"), openCode: toggleP("code"),
+dsl: "// Arquitetura do Draw\nestilo cor: " + ds.color + ", conector: " + ds.conn + "\n\nnavegador \"Navegador\" [icone: globo, papel: externo]\n\ngrupo \"oute-server · host\" papel: externo {\n  nginx \"nginx\" [icone: servidor]\n}\n\ngrupo \"LXC draw-prd\" papel: servico {\n  proxy \"oauth2-proxy\" [icone: escudo, papel: seguranca]\n  app \"oute-draw\" [icone: cubo]\n}\n\ngrupo \"Dados\" papel: dados {\n  db \"Postgres\" [icone: banco]\n}\n\nnavegador > nginx : HTTPS\nnginx > proxy\nproxy > app : X-Forwarded-Email\napp > db : SQL\napp --> navegador : WebSocket",
+dlgExport: st.dlg === "export", openExport: set({ dlg: "export", menu: false }),
+expSegs: [expSeg("fmt", "Formato", [["png", "PNG"], ["svg", "SVG"], ["pdf", "PDF"]]), expSeg("scale", "Escala", [["1x", "1x"], ["2x", "2x"], ["3x", "3x"]]), expSeg("bg", "Fundo", [["paper", "Papel"], ["none", "Transparente"], ["dark", "Escuro"]])],
+expWrapClass: exp.bg === "dark" ? "dark" : "",
+expFrameStyle: "padding: 20px; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.08); color: var(--foreground); " + expBg,
+expFooter: expFooter, toggleFooter: function (v) { self.setState({ expFooter: v }); },
+strokes: SC.map(function (c, i) { return { label: "Traço " + c[1], on: stroke === i, style: sw(c[0], stroke === i), pick: set({ stroke: i }) }; }),
+fills: FC.map(function (c, i) { return { label: "Fundo " + c[1], on: fill === i, style: sw(c[0], fill === i), pick: set({ fill: i }) }; }),
+segs: [
+mkSeg("fs", "Preenchimento", ["Hachura", "Cruzado", "Sólido"], 2),
+mkSeg("w", "Espessura", ["Fino", "Médio", "Grosso"], 1),
+mkSeg("ls", "Estilo do traço", ["Sólido", "Tracejado", "Pontos"], 0),
+mkSeg("ed", "Bordas", ["Retas", "Arredondadas"], 0)
+],
+zoom: zoom,
+zoomIn: set({ zoom: Math.min(400, zoom + 10) }), zoomOut: set({ zoom: Math.max(10, zoom - 10) }), zoomReset: set({ zoom: 100 }),
+inCall: inCall, toggleCall: set({ call: !inCall }), callStyle: soft(inCall),
+muted: muted, toggleMic: set({ muted: !muted }), micIcon: muted ? "mic-off" : "mic", micLabel: muted ? "Ativar microfone" : "Silenciar microfone", micStyle: muted ? "background: color-mix(in oklab, var(--destructive) 10%, transparent); color: var(--destructive)" : "",
+sharing: sharing, toggleScreen: set({ screen: !sharing }), screenStyle: soft(sharing),
+menuOpen: !!st.menu, toggleMenu: set({ menu: !st.menu }),
+showPanel: !!panel, panelTitle: titles[panel] || "",
+pComments: panel === "comments", pHistory: panel === "history", pSlides: panel === "slides", pLibrary: panel === "library",
+vComments: panel === "comments" ? "secondary" : "ghost",
+historyStyle: soft(panel === "history"), slidesStyle: soft(panel === "slides"),
+libStyle: panel === "library" ? on(true) : on(false),
+openComments: function () { self.setState({ panel: "comments", menu: false }); },
+openHistory: toggleP("history"), openSlides: toggleP("slides"), openLibrary: toggleP("library"),
+closePanel: set({ panel: null }),
+showOpen: set({ ctab: "open" }), showResolved: set({ ctab: "resolved" }),
+openTab: tabSt(cTab === "open"), resolvedTab: tabSt(cTab === "resolved"),
+threads: cTab === "open" ? openThreads : resolvedThreads,
+versions: versions,
+slides: [{ n: "1", title: "Arquitetura do Draw" }, { n: "2", title: "Rotas sem login" }, { n: "3", title: "Deploy no oute-server" }],
+libItems: ["Serviço", "Banco de dados", "Fila", "Usuário", "Nuvem", "Nota"],
+startPresent: set({ presenting: true, menu: false, slide: 1 }),
+stopPresent: set({ presenting: false }),
+slideNum: slide,
+prevSlide: set({ slide: Math.max(1, slide - 1) }), nextSlide: set({ slide: Math.min(3, slide + 1) }),
+dlgShare: st.dlg === "share", dlgAI: st.dlg === "ai",
+openShare: set({ dlg: "share", menu: false }), openAI: set({ dlg: "ai", menu: false }), closeDlg: set({ dlg: null }),
+permOpts: [{ value: "view", label: "Pode ver" }, { value: "edit", label: "Pode editar" }],
+expOpts: [{ value: "never", label: "Nunca expira" }, { value: "1d", label: "1 dia" }, { value: "7d", label: "7 dias" }, { value: "30d", label: "30 dias" }],
+links: [
+{ perm: "Pode ver", var: "secondary", pwd: true, exp: "expira em 6 dias", url: "https://draw.oute.pro/s/pR4xK2…" },
+{ perm: "Pode editar", var: "default", pwd: false, exp: "sem validade", url: "https://draw.oute.pro/s/9fQm7A…" }
+],
+aiText: aiTab === "text", aiMermaid: aiTab === "mermaid",
+tabText: set({ aiTab: "text" }), tabMermaid: set({ aiTab: "mermaid" }),
+aiTextStyle: tabSt(aiTab === "text"), aiMermaidStyle: tabSt(aiTab === "mermaid")
+};
+}
+}
+</script>
+</body>
+</html>
