@@ -10,10 +10,11 @@ Quando o print e este texto divergirem, vale este texto. Quando o print e o `moc
 
 ## 1. Identidade
 
-- **Marca:** sakura do Kubo + a palavra "Draw" (Inter 600, -0,025em). Nada de "suíte Oute" junto do logo.
+- **Marca:** sakura do Kubo + a palavra "Draw" (Inter 600, -0,025em). Nada de "suíte Oute" junto do logo. A sakura é o desenho exato do Kubo (`Sakura` em `web/src/ui/components.tsx`): 5 pétalas com entalhe giradas de 72°, estames e ponto central, cores por `--sakura-petal` e `--sakura-ink`.
 - **Frase:** "Pense junto. Mostre pronto." (badge da home).
 - **Sem associação com o motor.** O Draw concorre com o produto da lib que usa por baixo. Proibido na interface: o nome da lib, o roxo de seleção dela (`#6965db`), a paleta padrão dela, as fontes manuscritas do pacote, links para o site ou as bibliotecas públicas dela. Abrir e salvar arquivos dela é permitido, sempre como "arquivos de outros quadros" ou numa lista de formatos.
-- **Vocabulário:** Slide (não frame), Papel (fundo do canvas), Acabamento (limpo/esboço), Papel semântico (o tipo do elemento), Desenho, Coleção, Lixeira, Membros.
+- **Vocabulário:** Slide (não frame), Papel (o fundo do canvas), Acabamento (limpo/esboço), Papel semântico (o tipo do elemento: Externo, Serviço…), Desenho, Coleção, Lixeira, Membros.
+- **Nomes no código:** o fundo do canvas é `--canvas-background` (e `--canvas-dot`); os papéis semânticos são `--role-<papel>`, `--role-<papel>-soft` e `--role-<papel>-group` (`external`, `service`, `security`, `data`, `messaging`, `highlight`), em `web/src/ui/theme.css`. Nunca `--paper-*` para papéis.
 - **Idioma:** textos visíveis em PT-BR; código, rotas e identificadores em inglês.
 
 ## 2. Interface (DS do Kubo)
@@ -28,6 +29,7 @@ Quando o print e este texto divergirem, vale este texto. Quando o print e o `moc
 | Diálogos | `--radius-4xl`, fundo `popover`, véu preto a 35% |
 | Ícones | Lucide, 16 px, traço 2 |
 | Tema | Classe `.dark` no `<html>`, salva em `localStorage`; primeira visita segue o sistema |
+| Telas novas | Raiz com a classe `.ui-theme` (traz o reset mínimo e a tipografia, em `@layer base`; os utilitários do Tailwind sempre vencem). Use os componentes de `web/src/ui/components.tsx`; não recrie botão, campo ou card |
 | Busca | Ícone dentro do campo à esquerda, texto com recuo de 36 px (no mockup o campo de busca é um `<input>` próprio por causa disso) |
 
 ## 3. Papel do canvas
@@ -37,7 +39,7 @@ Quando o print e este texto divergirem, vale este texto. Quando o print e o `moc
 
 ## 4. Papéis semânticos do conteúdo
 
-Cada elemento do diagrama tem um papel. Cada papel tem três tons: traço/ícone, preenchimento suave e fundo de grupo (o traço a 7%).
+Cada elemento do diagrama tem um papel semântico. Cada papel tem três tons: traço/ícone (`--role-<papel>`), preenchimento suave (`--role-<papel>-soft`) e fundo de grupo (`--role-<papel>-group`, o traço a 7%).
 
 | Papel | Traço claro | Suave claro | Traço escuro | Suave escuro |
 | --- | --- | --- | --- | --- |

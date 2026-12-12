@@ -1,10 +1,23 @@
-@import "./tokens/colors.css";
-@import "./tokens/typography.css";
-@import "./tokens/radius.css";
-@import "tailwindcss/theme";
-@import "tailwindcss/utilities";
+/* Ordem das camadas: tokens e reset em base, utilitários do Tailwind por último (vencem). */
+@layer theme, base, components, utilities;
+@import "./tokens/colors.css" layer(base);
+@import "./tokens/typography.css" layer(base);
+@import "./tokens/radius.css" layer(base);
+@import "tailwindcss/theme" layer(theme);
+@import "tailwindcss/utilities" layer(utilities);
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* Reset mínimo só dentro de .ui-theme (o preflight do Tailwind não entra enquanto houver telas no CSS antigo).
+   Usa :where() para ter especificidade zero: qualquer utilitário do Tailwind vence. */
+@layer base {
+  :where(.ui-theme) :where(*, ::before, ::after) { box-sizing: border-box; border: 0 solid; margin: 0; padding: 0; }
+  :where(.ui-theme) :where(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: inherit; }
+  :where(.ui-theme) :where(button, input, select, textarea) { font: inherit; letter-spacing: inherit; color: inherit; background-color: transparent; }
+  :where(.ui-theme) :where(button) { cursor: pointer; }
+  :where(.ui-theme) :where(img, svg, video) { display: block; max-width: 100%; }
+  :where(.ui-theme) :where(ol, ul) { list-style: none; }
+}
 
 body:has(.ui-theme) {
   margin: 0;
@@ -44,24 +57,24 @@ body:has(.ui-theme) {
 
 :root {
   color-scheme: light;
-  --paper-external: oklch(0.5 0.012 60);
-  --paper-external-soft: oklch(0.95 0.005 60);
-  --paper-external-group: oklch(0.5 0.012 60 / 7%);
-  --paper-service: oklch(0.52 0.13 250);
-  --paper-service-soft: oklch(0.94 0.03 250);
-  --paper-service-group: oklch(0.52 0.13 250 / 7%);
-  --paper-security: oklch(0.55 0.17 27);
-  --paper-security-soft: oklch(0.95 0.03 27);
-  --paper-security-group: oklch(0.55 0.17 27 / 7%);
-  --paper-data: oklch(0.52 0.11 155);
-  --paper-data-soft: oklch(0.94 0.035 155);
-  --paper-data-group: oklch(0.52 0.11 155 / 7%);
-  --paper-messaging: oklch(0.6 0.13 70);
-  --paper-messaging-soft: oklch(0.95 0.04 80);
-  --paper-messaging-group: oklch(0.6 0.13 70 / 7%);
-  --paper-highlight: oklch(0.62 0.1 0);
-  --paper-highlight-soft: #f4c9d4;
-  --paper-highlight-group: oklch(0.62 0.1 0 / 7%);
+  --role-external: oklch(0.5 0.012 60);
+  --role-external-soft: oklch(0.95 0.005 60);
+  --role-external-group: oklch(0.5 0.012 60 / 7%);
+  --role-service: oklch(0.52 0.13 250);
+  --role-service-soft: oklch(0.94 0.03 250);
+  --role-service-group: oklch(0.52 0.13 250 / 7%);
+  --role-security: oklch(0.55 0.17 27);
+  --role-security-soft: oklch(0.95 0.03 27);
+  --role-security-group: oklch(0.55 0.17 27 / 7%);
+  --role-data: oklch(0.52 0.11 155);
+  --role-data-soft: oklch(0.94 0.035 155);
+  --role-data-group: oklch(0.52 0.11 155 / 7%);
+  --role-messaging: oklch(0.6 0.13 70);
+  --role-messaging-soft: oklch(0.95 0.04 80);
+  --role-messaging-group: oklch(0.6 0.13 70 / 7%);
+  --role-highlight: oklch(0.62 0.1 0);
+  --role-highlight-soft: #f4c9d4;
+  --role-highlight-group: oklch(0.62 0.1 0 / 7%);
   --canvas-background: oklch(0.985 0.003 80);
   --canvas-dot: oklch(0.147 0.004 49.25 / 12%);
   --presence-blue: oklch(0.5 0.12 245);
@@ -71,24 +84,46 @@ body:has(.ui-theme) {
 
 .dark {
   color-scheme: dark;
-  --paper-external: oklch(0.72 0.012 60);
-  --paper-external-soft: oklch(0.3 0.008 60);
-  --paper-external-group: oklch(0.72 0.012 60 / 7%);
-  --paper-service: oklch(0.74 0.11 250);
-  --paper-service-soft: oklch(0.3 0.05 250);
-  --paper-service-group: oklch(0.74 0.11 250 / 7%);
-  --paper-security: oklch(0.74 0.13 27);
-  --paper-security-soft: oklch(0.31 0.06 27);
-  --paper-security-group: oklch(0.74 0.13 27 / 7%);
-  --paper-data: oklch(0.74 0.1 155);
-  --paper-data-soft: oklch(0.3 0.05 155);
-  --paper-data-group: oklch(0.74 0.1 155 / 7%);
-  --paper-messaging: oklch(0.78 0.11 75);
-  --paper-messaging-soft: oklch(0.32 0.05 75);
-  --paper-messaging-group: oklch(0.78 0.11 75 / 7%);
-  --paper-highlight: #f4c9d4;
-  --paper-highlight-soft: oklch(0.34 0.05 0);
-  --paper-highlight-group: color-mix(in srgb, #f4c9d4 7%, transparent);
+  --role-external: oklch(0.72 0.012 60);
+  --role-external-soft: oklch(0.3 0.008 60);
+  --role-external-group: oklch(0.72 0.012 60 / 7%);
+  --role-service: oklch(0.74 0.11 250);
+  --role-service-soft: oklch(0.3 0.05 250);
+  --role-service-group: oklch(0.74 0.11 250 / 7%);
+  --role-security: oklch(0.74 0.13 27);
+  --role-security-soft: oklch(0.31 0.06 27);
+  --role-security-group: oklch(0.74 0.13 27 / 7%);
+  --role-data: oklch(0.74 0.1 155);
+  --role-data-soft: oklch(0.3 0.05 155);
+  --role-data-group: oklch(0.74 0.1 155 / 7%);
+  --role-messaging: oklch(0.78 0.11 75);
+  --role-messaging-soft: oklch(0.32 0.05 75);
+  --role-messaging-group: oklch(0.78 0.11 75 / 7%);
+  --role-highlight: #f4c9d4;
+  --role-highlight-soft: oklch(0.34 0.05 0);
+  --role-highlight-group: color-mix(in srgb, #f4c9d4 7%, transparent);
   --canvas-background: oklch(0.18 0.005 50);
   --canvas-dot: oklch(0.985 0.001 106.423 / 12%);
+}
+
+/* Nomes antigos (#9). Use --role-*; estes apelidos saem depois do merge da #11 e da #12. */
+:root, .dark {
+  --paper-external: var(--role-external);
+  --paper-external-soft: var(--role-external-soft);
+  --paper-external-group: var(--role-external-group);
+  --paper-service: var(--role-service);
+  --paper-service-soft: var(--role-service-soft);
+  --paper-service-group: var(--role-service-group);
+  --paper-security: var(--role-security);
+  --paper-security-soft: var(--role-security-soft);
+  --paper-security-group: var(--role-security-group);
+  --paper-data: var(--role-data);
+  --paper-data-soft: var(--role-data-soft);
+  --paper-data-group: var(--role-data-group);
+  --paper-messaging: var(--role-messaging);
+  --paper-messaging-soft: var(--role-messaging-soft);
+  --paper-messaging-group: var(--role-messaging-group);
+  --paper-highlight: var(--role-highlight);
+  --paper-highlight-soft: var(--role-highlight-soft);
+  --paper-highlight-group: var(--role-highlight-group);
 }
