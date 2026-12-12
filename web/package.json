@@ -7,19 +7,23 @@
     "dev": "npm run fonts && vite",
     "build": "npm run fonts && tsc --noEmit && vite build && touch dist/.gitkeep",
     "check": "tsc --noEmit",
-    "fonts": "rm -rf public/fonts && cp -r node_modules/@excalidraw/excalidraw/dist/prod/fonts public/fonts"
+    "fonts": "mkdir -p public/fonts && cp -r node_modules/@excalidraw/excalidraw/dist/prod/fonts/. public/fonts/ && cp node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2 public/fonts/"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
+    "@fontsource-variable/inter": "^5.3.1",
     "jspdf": "^4.2.1",
+    "lucide-react": "^1.90.0",
     "pptxgenjs": "^4.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
   }

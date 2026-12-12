@@ -1,0 +1,94 @@
+@import "./tokens/colors.css";
+@import "./tokens/typography.css";
+@import "./tokens/radius.css";
+@import "tailwindcss/theme";
+@import "tailwindcss/utilities";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+body:has(.ui-theme) {
+  margin: 0;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --font-ui: var(--font-sans);
+  --radius-card: var(--radius-2xl);
+  --radius-control: var(--radius-4xl);
+}
+
+:root {
+  color-scheme: light;
+  --paper-external: oklch(0.5 0.012 60);
+  --paper-external-soft: oklch(0.95 0.005 60);
+  --paper-external-group: oklch(0.5 0.012 60 / 7%);
+  --paper-service: oklch(0.52 0.13 250);
+  --paper-service-soft: oklch(0.94 0.03 250);
+  --paper-service-group: oklch(0.52 0.13 250 / 7%);
+  --paper-security: oklch(0.55 0.17 27);
+  --paper-security-soft: oklch(0.95 0.03 27);
+  --paper-security-group: oklch(0.55 0.17 27 / 7%);
+  --paper-data: oklch(0.52 0.11 155);
+  --paper-data-soft: oklch(0.94 0.035 155);
+  --paper-data-group: oklch(0.52 0.11 155 / 7%);
+  --paper-messaging: oklch(0.6 0.13 70);
+  --paper-messaging-soft: oklch(0.95 0.04 80);
+  --paper-messaging-group: oklch(0.6 0.13 70 / 7%);
+  --paper-highlight: oklch(0.62 0.1 0);
+  --paper-highlight-soft: #f4c9d4;
+  --paper-highlight-group: oklch(0.62 0.1 0 / 7%);
+  --canvas-background: oklch(0.985 0.003 80);
+  --canvas-dot: oklch(0.147 0.004 49.25 / 12%);
+  --presence-blue: oklch(0.5 0.12 245);
+  --presence-sakura: oklch(0.52 0.15 0);
+  --laser: oklch(0.62 0.2 27);
+}
+
+.dark {
+  color-scheme: dark;
+  --paper-external: oklch(0.72 0.012 60);
+  --paper-external-soft: oklch(0.3 0.008 60);
+  --paper-external-group: oklch(0.72 0.012 60 / 7%);
+  --paper-service: oklch(0.74 0.11 250);
+  --paper-service-soft: oklch(0.3 0.05 250);
+  --paper-service-group: oklch(0.74 0.11 250 / 7%);
+  --paper-security: oklch(0.74 0.13 27);
+  --paper-security-soft: oklch(0.31 0.06 27);
+  --paper-security-group: oklch(0.74 0.13 27 / 7%);
+  --paper-data: oklch(0.74 0.1 155);
+  --paper-data-soft: oklch(0.3 0.05 155);
+  --paper-data-group: oklch(0.74 0.1 155 / 7%);
+  --paper-messaging: oklch(0.78 0.11 75);
+  --paper-messaging-soft: oklch(0.32 0.05 75);
+  --paper-messaging-group: oklch(0.78 0.11 75 / 7%);
+  --paper-highlight: #f4c9d4;
+  --paper-highlight-soft: oklch(0.34 0.05 0);
+  --paper-highlight-group: color-mix(in srgb, #f4c9d4 7%, transparent);
+  --canvas-background: oklch(0.18 0.005 50);
+  --canvas-dot: oklch(0.985 0.001 106.423 / 12%);
+}

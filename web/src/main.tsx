@@ -1,12 +1,13 @@
 import { StrictMode, Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import "./styles.css";
-import { Dashboard } from "./pages/Dashboard";
+import "./ui/theme.css";
+import { ComponentGallery } from "./ui/ComponentGallery";
 
 // The editor is by far the largest chunk; the dashboard must not wait for it.
 const ScenePage = lazy(() => import("./pages/ScenePage"));
 const SharePage = lazy(() => import("./pages/SharePage"));
+const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
 
 const usePath = () => {
   const [path, setPath] = useState(location.pathname);
@@ -24,7 +25,9 @@ const App = () => {
   const share = path.match(/^\/s\/([^/]+)$/);
   return (
     <Suspense fallback={<div className="center-screen muted">Carregando…</div>}>
-      {scene ? (
+      {path === "/dev/components" ? (
+        <ComponentGallery />
+      ) : scene ? (
         <ScenePage key={scene[1]} sceneId={scene[1]} />
       ) : share ? (
         <SharePage key={share[1]} token={share[1]} />

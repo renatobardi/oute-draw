@@ -16,7 +16,7 @@ check: ## everything CI checks
 	test -z "$$(gofmt -l .)"
 	go vet ./...
 	bash -n ops/provision_lxc.sh scripts/image-smoke.sh
-	cd web && npm run check
+	cd web && npm run build
 	$(MAKE) test
 
 dev: ## API on :8080 signed in as an admin; run `npm run dev` in web/ for the UI on :5173
