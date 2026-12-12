@@ -34,6 +34,7 @@ export function useSession(): Session {
 
 /** A post-login destination: only a path inside this app, never another site. */
 export function safeNext(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/";
+  // "/\host" is read by browsers as "//host": a backslash anywhere is refused too.
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "/";
   return raw;
 }

@@ -1,7 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Blocks, Code, History, Image, Library, Link, Moon, Network, MessageSquare, Phone, Presentation, Sparkles, Sun, Users } from "lucide-react";
 
-import "../styles.css";
 import { Icon, Logo, Sakura } from "../ui/components";
 import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
 
@@ -41,31 +40,30 @@ const nodes = [
 ] as const;
 const links: [string, string][] = [["nav", "nginx"], ["nginx", "proxy"], ["proxy", "app"], ["app", "db"]];
 
-const roleColor: Record<string, string> = { external: "oklch(0.5 0.012 60)", service: "oklch(0.52 0.13 250)", security: "oklch(0.55 0.17 27)", data: "oklch(0.52 0.11 155)" };
+const roleColor: Record<string, string> = { external: "var(--role-external)", service: "var(--role-service)", security: "var(--role-security)", data: "var(--role-data)" };
 
 /**
  * A sample diagram: a 1100 × 620 canvas scaled to fit its parent, which must be
- * relative and overflow hidden. Scale is the only thing that changes between uses.
+ * relative and overflow hidden. Scale is the only thing that changes between uses;
+ * `dark` switches the tokens (the `.dark` class), it sets no colors of its own.
  */
 function SampleDiagram({ finish, scale, dark = false }: { finish: Finish; scale: number; dark?: boolean }) {
-  const ink = dark ? "oklch(0.9 0.005 60)" : "oklch(0.25 0.01 60)";
-  const bg = dark ? "oklch(0.18 0.005 50)" : "oklch(0.985 0.003 80)";
   const center = (n: (typeof nodes)[number]) => ({ x: n.x + 56, y: n.y + 22 });
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
   return (
-    <div className="absolute left-1/2 top-0 h-[620px] w-[1100px] origin-top" style={{ transform: `translateX(-50%) scale(${scale})`, background: bg, color: ink }} aria-hidden="true">
+    <div className={`absolute left-1/2 top-0 h-[620px] w-[1100px] origin-top bg-background text-foreground${dark ? " dark" : ""}`} style={{ transform: `translateX(-50%) scale(${scale})` }} aria-hidden="true">
       <svg className="absolute inset-0 size-full" viewBox="0 0 1100 620">
         {links.map(([a, b]) => {
           const p = center(byId[a]);
           const q = center(byId[b]);
-          return <line key={a + b} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={ink} strokeOpacity={0.5} strokeWidth={2} strokeDasharray={finish === "esboco" ? "6 4" : undefined} />;
+          return <line key={a + b} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="currentColor" strokeOpacity={0.5} strokeWidth={2} strokeDasharray={finish === "esboco" ? "6 4" : undefined} />;
         })}
       </svg>
       {nodes.map((n) => {
         const color = roleColor[n.role];
         const filled = finish === "forte";
         return (
-          <div key={n.id} className="absolute w-[112px] rounded-xl px-2 py-2 text-center text-[26px] font-medium leading-tight" style={{ left: n.x, top: n.y, background: filled ? color : finish === "contorno" ? "transparent" : `color-mix(in oklab, ${color} 12%, ${bg})`, border: `2px ${finish === "contorno" ? "dashed" : "solid"} ${color}`, color: filled ? "#fff" : ink }}>
+          <div key={n.id} className="absolute w-[112px] rounded-xl px-2 py-2 text-center text-[26px] font-medium leading-tight" style={{ left: n.x, top: n.y, background: filled ? color : finish === "contorno" ? "transparent" : `color-mix(in oklab, ${color} 12%, var(--background))`, border: `2px ${finish === "contorno" ? "dashed" : "solid"} ${color}`, color: filled ? "var(--background)" : "currentColor" }}>
             {n.label}
           </div>
         );
@@ -77,7 +75,7 @@ function SampleDiagram({ finish, scale, dark = false }: { finish: Finish; scale:
 /** The hero's sample diagram: a card with a header bar and a live-presence strip. */
 function HeroPreview() {
   return (
-    <div className="w-full overflow-hidden rounded-2xl bg-card text-left shadow-[0_0_0_1px_color-mix(in_oklab,var(--foreground)_10%,transparent),0_24px_48px_-24px_rgba(0,0,0,0.18)]">
+    <div className="w-full overflow-hidden rounded-2xl bg-card text-left shadow-[0_0_0_1px_color-mix(in_oklab,var(--foreground)_10%,transparent),0_24px_48px_-24px_color-mix(in_oklab,var(--foreground)_18%,transparent)]">
       <div className="flex h-12 items-center gap-2.5 border-b border-border/60 px-4 text-[13px]">
         <Sakura className="size-5" />
         <span className="font-semibold">Arquitetura oute-server</span>
@@ -97,7 +95,7 @@ export function Home() {
   useEffect(() => setTheme(theme), [theme]);
   const dark = theme === "dark";
   return (
-    <div className="min-h-dvh bg-background font-sans text-[14px] text-foreground">
+    <div className="ui-theme min-h-dvh bg-background font-sans text-[14px] text-foreground">
       <header className="border-b border-border/50">
         <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-4 px-6">
           <Logo className="gap-2.5 text-[17px]" />
@@ -120,10 +118,10 @@ export function Home() {
           <span>no mesmo quadro.</span>
         </h1>
         <p className="max-w-[680px] text-[16px] leading-[1.9] text-muted-foreground">
-          <Chip label="Diagramas" icon={Network} style={chip("oklch(0.94 0.03 250)", "oklch(0.42 0.12 250)")} />,{" "}
-          <Chip label="comentários" icon={MessageSquare} style={chip("oklch(0.95 0.04 80)", "oklch(0.45 0.1 70)")} /> ,{" "}
-          <Chip label="versões" icon={History} style={chip("oklch(0.94 0.035 155)", "oklch(0.42 0.1 155)")} /> e{" "}
-          <Chip label="apresentações" icon={Presentation} style={chip("#f8dde4", "oklch(0.45 0.12 0)")} />
+          <Chip label="Diagramas" icon={Network} style={chip("var(--role-service-soft)", "var(--role-service)")} />,{" "}
+          <Chip label="comentários" icon={MessageSquare} style={chip("var(--role-messaging-soft)", "var(--role-messaging)")} /> ,{" "}
+          <Chip label="versões" icon={History} style={chip("var(--role-data-soft)", "var(--role-data)")} /> e{" "}
+          <Chip label="apresentações" icon={Presentation} style={chip("var(--role-highlight-soft)", "var(--role-highlight)")} />
           <br className="hidden sm:inline" /> com o time ao vivo, no seu servidor e sem cobrança por pessoa.
         </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2.5">
@@ -158,7 +156,7 @@ export function Home() {
         </div>
       </section>
 
-      <section id="recursos" className="border-t border-border/50 bg-[color-mix(in_oklab,var(--muted)_35%,transparent)]">
+      <section id="recursos" className="border-t border-border/50">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-7 px-6 py-18">
           <SectionHead badge="Recursos" icon={Blocks} muted="Tudo para pensar em grupo," strong="rodando no seu servidor." />
           <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-px overflow-hidden rounded-2xl border border-border bg-border">
@@ -184,7 +182,7 @@ export function Home() {
         <div className="mx-auto flex max-w-[1120px] flex-wrap items-center gap-3 px-6 py-6 text-xs text-muted-foreground">
           <span>Draw · auto-hospedado</span>
           <div className="flex-1" />
-          <a href="/login" className="no-underline underline-offset-2 hover:underline">
+          <a href="/login" className="no-underline text-muted-foreground hover:text-foreground">
             Entrar
           </a>
         </div>

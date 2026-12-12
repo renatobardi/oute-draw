@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 
-import "../styles.css";
 import { useSession, safeNext } from "../session";
 import { navigate } from "../nav";
 import { Icon, Logo } from "../ui/components";
@@ -20,7 +19,7 @@ export function Login({ denied = false }: { denied?: boolean }) {
   const refused = denied || session.state === "denied";
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 font-sans text-foreground">
+    <main className="ui-theme flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 font-sans text-foreground">
       <div className="w-full max-w-96 rounded-2xl bg-card p-6 shadow-[0_0_0_1px_color-mix(in_oklab,var(--foreground)_10%,transparent)]">
         <div className="mb-5 flex items-center gap-2.5">
           <Logo className="gap-2.5" />
