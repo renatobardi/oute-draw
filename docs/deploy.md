@@ -132,7 +132,7 @@ proxy) e `GET /healthz` de dentro do LXC (o app e o banco).
 
 ## 11. Conferência depois de subir
 
-1. `https://draw.oute.pro` pede login Google e abre o dashboard.
+1. `https://draw.oute.pro` sem cookie mostra a home pública; `https://draw.oute.pro/login` mostra o card "Entrar". Com sessão, `https://draw.oute.pro` abre o workspace (ver a seção 12).
 2. Criar um desenho, desenhar, voltar: a miniatura aparece.
 3. Abrir o mesmo desenho em duas abas: o cursor de uma aparece na outra (WebSocket passando pelo nginx).
 4. Criar um link de leitura e abri-lo numa janela anônima: abre sem login.
@@ -148,3 +148,40 @@ No workspace do Excalidraw+, exporte os desenhos como arquivos `.excalidraw`. No
 oute-draw, **Importar** aceita vários arquivos de uma vez e leva as imagens junto; importe
 dentro de uma coleção para já deixá-los organizados. Comentários, histórico e links do
 produto hospedado não vêm no arquivo e não são migrados.
+
+## 12. Home pública e login (mudança do proxy)
+
+A home e o card de entrada são públicos; o workspace e a API privada continuam atrás do login.
+O que muda no `deploy/compose.yaml` do oauth2-proxy:
+
+- `OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `GET=^/$` e `GET=^/login$`: sem cookie, o proxy deixa passar
+  essas duas páginas. São só a casca do SPA; os dados continuam pedindo sessão.
+- `OAUTH2_PROXY_SKIP_PROVIDER_BUTTON` vai para `false`: o proxy não mostra a própria tela de entrada.
+  O botão "Entrar com Google" do app aponta para `/oauth2/start?rd=<próxima página>`.
+- `/api/me` **não** entra nas rotas livres. Sem sessão o proxy responde **401** (o pedido vai com
+  `Accept: application/json`), e é assim que o SPA decide entre a home e o workspace. Com sessão,
+  `/` abre o workspace; com e-mail fora da lista, o proxy responde **403** e o card mostra o aviso.
+
+Como o SPA decide em `/`: pergunta `GET /api/me` — 200 abre o workspace, 401 mostra a home, 403
+mostra o card com o aviso de acesso. Os casos ficam no código (`web/src/session.ts`,
+`web/src/pages/Entry.tsx`) e a regressão das rotas privadas no teste Go
+(`internal/server/access_test.go`): sem sessão, todas as rotas da API privada respondem 401.
+
+**Ordem de aplicar** (depois do merge do PR):
+
+1. Merge na `main` e publicação da imagem `latest` (passo 1). Sem a imagem nova a casca antiga não tem a home.
+2. Conferir no `oute-infra-ops` que o vhost do `draw.oute.pro` não tem regra de rota para `/` nem
+   `/login`: `ansible-playbook playbooks/vhosts.yml --check --diff -K -e '{"vhosts_only": ["draw.oute.pro"]}'`.
+   **Não verificado** neste repositório; se o `--check` mostrar mudança, aplique o `vhosts.yml` antes
+   do passo 3. Se não mostrar, não há passo de nginx.
+3. Atualizar o `compose.yaml` no LXC: o timer `oute-draw-deploy` puxa `/opt/app` a cada 5 minutos e
+   troca a imagem só se ficar saudável. **Não verificado:** se o timer também recria o
+   `oauth2-proxy` com o compose novo. Confira depois do passo 4 com `docker compose ps` e
+   `docker compose config | grep SKIP_AUTH_ROUTES` (imprime só as rotas, sem segredos).
+4. Conferência, sem cookie e numa janela anônima:
+   - `curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/login` → `200`.
+   - `curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' https://draw.oute.pro/api/me` → `401`.
+   - Abrir `https://draw.oute.pro`: aparece a home; "Entrar com Google" leva ao login Google.
+   - Com sessão, `https://draw.oute.pro` abre o workspace.
+5. Rollback: volte o `compose.yaml` ao commit anterior no `/opt/app` e rode o `docker compose up -d`
+   no LXC. Sem mudança de dado; o banco não é tocado.

@@ -8,6 +8,9 @@ import { ComponentGallery } from "./ui/ComponentGallery";
 const ScenePage = lazy(() => import("./pages/ScenePage"));
 const SharePage = lazy(() => import("./pages/SharePage"));
 const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
+// "/" decides between the public home and the workspace; "/login" is the sign-in card.
+const Entry = lazy(() => import("./pages/Entry"));
+const Login = lazy(() => import("./pages/Login"));
 
 const usePath = () => {
   const [path, setPath] = useState(location.pathname);
@@ -31,6 +34,10 @@ const App = () => {
         <ScenePage key={scene[1]} sceneId={scene[1]} />
       ) : share ? (
         <SharePage key={share[1]} token={share[1]} />
+      ) : path === "/login" ? (
+        <Login />
+      ) : path === "/" ? (
+        <Entry />
       ) : (
         <Dashboard />
       )}
