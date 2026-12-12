@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Blocks, Code, History, Image, Library, Link, Moon, Network, MessageSquare, Phone, Presentation, Sparkles, Sun, Users } from "lucide-react";
 
-import { Icon, Logo, Sakura } from "../ui/components";
+import { navigate } from "../nav";
+import { Badge, Button, Card, Icon, Logo, Sakura } from "../ui/components";
 import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
 
 // Public home (no session). Copy and structure follow docs/design/draw-v1 (mockup/Main.dc.html).
@@ -75,7 +76,7 @@ function SampleDiagram({ finish, scale, dark = false }: { finish: Finish; scale:
 /** The hero's sample diagram: a card with a header bar and a live-presence strip. */
 function HeroPreview() {
   return (
-    <div className="w-full overflow-hidden rounded-2xl bg-card text-left shadow-[0_0_0_1px_color-mix(in_oklab,var(--foreground)_10%,transparent),0_24px_48px_-24px_color-mix(in_oklab,var(--foreground)_18%,transparent)]">
+    <Card className="w-full overflow-hidden text-left shadow-[0_24px_48px_-24px_color-mix(in_oklab,var(--foreground)_18%,transparent)]">
       <div className="flex h-12 items-center gap-2.5 border-b border-border/60 px-4 text-[13px]">
         <Sakura className="size-5" />
         <span className="font-semibold">Arquitetura oute-server</span>
@@ -86,7 +87,7 @@ function HeroPreview() {
       <div className="relative h-[360px] overflow-hidden bg-background">
         <SampleDiagram finish="contorno" scale={0.6} />
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -101,17 +102,17 @@ export function Home() {
           <Logo className="gap-2.5 text-[17px]" />
           <div className="flex-1" />
           <ThemeToggle dark={dark} onToggle={() => updateTheme(dark ? "light" : "dark")} />
-          <a href="/login" className="no-underline inline-flex h-8 items-center rounded-4xl bg-primary px-3.5 font-medium text-primary-foreground hover:opacity-80">
+          <Button size="sm" onClick={() => navigate("/login")}>
             Entrar
-          </a>
+          </Button>
         </div>
       </header>
 
       <section className="mx-auto flex max-w-[1120px] flex-col items-center gap-[22px] px-6 pb-18 pt-22 text-center">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs font-medium">
+        <Badge variant="outline">
           <Icon icon={Sparkles} />
           Pense junto. Mostre pronto.
-        </span>
+        </Badge>
         <h1 className="max-w-[900px] text-[44px] font-semibold leading-[1.04] tracking-[-0.04em] sm:text-[64px]">
           <span className="text-muted-foreground">Desenhe, discuta e apresente</span>
           <br />
@@ -125,12 +126,12 @@ export function Home() {
           <br className="hidden sm:inline" /> com o time ao vivo, no seu servidor e sem cobrança por pessoa.
         </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2.5">
-          <a href="/login" className="no-underline inline-flex h-10 items-center gap-2 rounded-4xl bg-primary px-[18px] font-medium text-primary-foreground hover:opacity-80">
+          <Button className="h-10 px-[18px]" onClick={() => navigate("/login")}>
             Entrar com Google
-          </a>
-          <a href="#recursos" className="no-underline text-foreground inline-flex h-10 items-center rounded-4xl border border-border bg-input/30 px-[18px] font-medium hover:bg-input/50">
+          </Button>
+          <Button variant="outline" className="h-10 px-[18px]" onClick={() => document.getElementById("recursos")?.scrollIntoView({ behavior: "smooth" })}>
             Ver recursos
-          </a>
+          </Button>
         </div>
         <div className="mt-10 w-full">
           <HeroPreview />
@@ -142,15 +143,15 @@ export function Home() {
           <SectionHead badge="Exemplos" icon={Image} muted="Um diagrama," strong="três acabamentos." lead="O mesmo código com estilos diferentes. Escolha por diagrama ou defina o padrão do time." />
           <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
             {examples.map((x) => (
-              <figure key={x.title} className="overflow-hidden rounded-2xl bg-card shadow-[0_0_0_1px_color-mix(in_oklab,var(--foreground)_10%,transparent)]">
+              <Card key={x.title} className="overflow-hidden">
                 <div className="relative h-[210px] overflow-hidden">
                   <SampleDiagram finish={x.finish} scale={0.3} dark={x.dark} />
                 </div>
-                <figcaption className="flex flex-col gap-1.5 border-t border-border/60 px-4 py-3.5">
+                <div className="flex flex-col gap-1.5 border-t border-border/60 px-4 py-3.5">
                   <span className="font-medium">{x.title}</span>
                   <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{x.meta}</span>
-                </figcaption>
-              </figure>
+                </div>
+              </Card>
             ))}
           </div>
         </div>
@@ -203,10 +204,10 @@ function Chip({ label, icon, style }: { label: string; icon: typeof Network; sty
 function SectionHead({ badge, icon, muted, strong, lead }: { badge: string; icon: typeof Image; muted: string; strong: string; lead?: string }) {
   return (
     <div className="flex flex-col items-center gap-3.5 text-center">
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs font-medium">
+      <Badge variant="outline">
         <Icon icon={icon} />
         {badge}
-      </span>
+      </Badge>
       <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[40px]">
         <span className="text-muted-foreground">{muted}</span> <span>{strong}</span>
       </h2>
@@ -217,9 +218,9 @@ function SectionHead({ badge, icon, muted, strong, lead }: { badge: string; icon
 
 function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
   return (
-    <button type="button" aria-label="Alternar tema" onClick={onToggle} className="flex size-8 items-center justify-center rounded-4xl hover:bg-accent">
+    <Button type="button" variant="ghost" size="sm" aria-label="Alternar tema" onClick={onToggle} className="size-8 px-0">
       <Icon icon={dark ? Sun : Moon} />
-    </button>
+    </Button>
   );
 }
 

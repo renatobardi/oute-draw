@@ -3,7 +3,7 @@ import { Moon, Sun } from "lucide-react";
 
 import { useSession, safeNext } from "../session";
 import { navigate } from "../nav";
-import { Icon, Logo } from "../ui/components";
+import { Button, Card, Icon, Logo } from "../ui/components";
 import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
 
 /** The sign-in card (mockup/Login.dc.html). Signed-in users are sent on to where they were going. */
@@ -20,13 +20,13 @@ export function Login({ denied = false }: { denied?: boolean }) {
 
   return (
     <main className="ui-theme flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 font-sans text-foreground">
-      <div className="w-full max-w-96 rounded-2xl bg-card p-6 shadow-[0_0_0_1px_color-mix(in_oklab,var(--foreground)_10%,transparent)]">
+      <Card className="w-full max-w-96 p-6">
         <div className="mb-5 flex items-center gap-2.5">
           <Logo className="gap-2.5" />
           <div className="flex-1" />
-          <button type="button" aria-label="Alternar tema" onClick={() => updateTheme(dark ? "light" : "dark")} className="flex size-8 items-center justify-center rounded-4xl hover:bg-accent">
+          <Button type="button" variant="ghost" size="sm" aria-label="Alternar tema" onClick={() => updateTheme(dark ? "light" : "dark")} className="size-8 px-0">
             <Icon icon={dark ? Sun : Moon} />
-          </button>
+          </Button>
         </div>
         <h1 className="text-xl font-semibold tracking-[-0.025em]">Entrar</h1>
         <p className="mt-1 text-muted-foreground">Use a sua conta Google autorizada.</p>
@@ -36,15 +36,13 @@ export function Login({ denied = false }: { denied?: boolean }) {
           </div>
         )}
         <div className="mt-4">
-          <a href={`/oauth2/start?rd=${encodeURIComponent(next)}`} className="no-underline flex h-9 w-full items-center justify-center gap-2 rounded-4xl bg-primary font-medium text-primary-foreground hover:opacity-80 active:translate-y-px">
+          <Button className="h-9 w-full" onClick={() => window.location.assign(`/oauth2/start?rd=${encodeURIComponent(next)}`)}>
             <GoogleMark />
             <span>Entrar com Google</span>
-          </a>
+          </Button>
         </div>
-        <p className="mt-4 text-xs text-muted-foreground">
-          O papel (admin, editor ou leitor) é definido no primeiro acesso. Recebeu um link compartilhado? Ele abre sem login.
-        </p>
-      </div>
+        <p className="mt-4 text-xs text-muted-foreground">O papel (admin, editor ou leitor) é definido no primeiro acesso. Recebeu um link compartilhado? Ele abre sem login.</p>
+      </Card>
       <a href="/" className="text-xs text-muted-foreground underline-offset-2 hover:underline">
         Voltar para o início
       </a>
