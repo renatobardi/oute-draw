@@ -2,11 +2,12 @@ import { StrictMode, Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./ui/theme.css";
-import { ComponentGallery } from "./ui/ComponentGallery";
 
 // The editor is by far the largest chunk; the dashboard must not wait for it.
 const ScenePage = lazy(() => import("./pages/ScenePage"));
 const SharePage = lazy(() => import("./pages/SharePage"));
+// Catálogo interno de componentes: só no `npm run dev`, fora do build de produção.
+const ComponentGallery = import.meta.env.DEV ? lazy(() => import("./ui/ComponentGallery").then((module) => ({ default: module.ComponentGallery }))) : null;
 const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
 
 const usePath = () => {
@@ -25,7 +26,7 @@ const App = () => {
   const share = path.match(/^\/s\/([^/]+)$/);
   return (
     <Suspense fallback={<div className="center-screen muted">Carregando…</div>}>
-      {path === "/dev/components" ? (
+      {ComponentGallery && path === "/dev/components" ? (
         <ComponentGallery />
       ) : scene ? (
         <ScenePage key={scene[1]} sceneId={scene[1]} />

@@ -77,8 +77,8 @@ export function ComponentGallery() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Papéis do conteúdo</CardTitle><CardDescription>Tons do canvas separados dos tokens da interface.</CardDescription></CardHeader>
-          <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-3">{semanticColors.map(([label, token]) => <div key={token} className="rounded-xl border border-border p-3"><p className="mb-2 text-xs font-medium">{label}</p><div className="flex gap-1.5"><span className="size-6 rounded-md" style={{ background: `var(--paper-${token})` }} title="Traço" /><span className="size-6 rounded-md" style={{ background: `var(--paper-${token}-soft)` }} title="Suave" /><span className="size-6 rounded-md border border-border" style={{ background: `var(--paper-${token}-group)` }} title="Grupo" /></div></div>)}</CardContent>
+          <CardHeader><CardTitle>Papéis do conteúdo</CardTitle><CardDescription>Papéis semânticos do conteúdo (--role-*), separados dos tokens da interface.</CardDescription></CardHeader>
+          <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-3">{semanticColors.map(([label, token]) => <div key={token} className="rounded-xl border border-border p-3"><p className="mb-2 text-xs font-medium">{label}</p><div className="flex gap-1.5"><span className="size-6 rounded-md" style={{ background: `var(--role-${token})` }} title="Traço" /><span className="size-6 rounded-md" style={{ background: `var(--role-${token}-soft)` }} title="Suave" /><span className="size-6 rounded-md border border-border" style={{ background: `var(--role-${token}-group)` }} title="Grupo" /></div></div>)}</CardContent>
         </Card>
       </div>
 
