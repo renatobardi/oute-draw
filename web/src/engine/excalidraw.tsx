@@ -76,6 +76,8 @@ const COMMAND_KEYS: Record<EngineCommand, { key: string; code?: string; ctrl?: b
   zoomReset: { key: "0", code: "Digit0", shift: true },
 };
 
+const LAYER_COMMANDS: EngineCommand[] = ["bringToFront", "bringForward", "sendBackward", "sendToBack"];
+
 const press = (cmd: EngineCommand) => {
   const k = COMMAND_KEYS[cmd];
   document.dispatchEvent(
@@ -188,7 +190,25 @@ export const createEngine = (api: ExcalidrawImperativeAPI, hooks: EngineHooks): 
       if (el) api.scrollToContent(el, { fitToViewport: true, viewportZoomFactor: 1, animate, duration: 350 });
     },
 
-    command: press,
+    command(cmd) {
+      if (!LAYER_COMMANDS.includes(cmd)) {
+        press(cmd);
+        return;
+      }
+      // Layer changes move only the fractional index; bump the version of what moved, or the sync skips it.
+      const before = new Map(api.getSceneElementsIncludingDeleted().map((el) => [el.id, el.index]));
+      press(cmd);
+      setTimeout(() => {
+        const els = api.getSceneElementsIncludingDeleted();
+        const moved = els.filter((el) => before.has(el.id) && before.get(el.id) !== el.index);
+        if (!moved.length) return;
+        const movedIds = new Set(moved.map((el) => el.id));
+        api.updateScene({
+          elements: els.map((el) => (movedIds.has(el.id) ? newElementWith(el, {}) : el)) as readonly OrderedExcalidrawElement[],
+          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+        });
+      }, 60);
+    },
 
     addElements(raw) {
       const added = restoreElements(raw as ExcalidrawElement[], null);

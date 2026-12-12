@@ -551,7 +551,13 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate("/") }] : []),
     { label: "Apresentar", onSelect: () => startPresenting(0) },
     // Below md these live only here; the header shows them on wider screens.
-    { label: call.inCall ? "Sair da chamada" : "Chamada", onSelect: () => (call.inCall ? callRef.current?.leave() : void callRef.current?.join()) },
+    ...(call.inCall
+      ? [
+          { label: call.muted ? "Ligar microfone" : "Desligar microfone", onSelect: () => callRef.current?.toggleMute() },
+          { label: call.sharing ? "Parar de compartilhar tela" : "Compartilhar tela", onSelect: () => void callRef.current?.toggleScreen() },
+          { label: `Sair da chamada (${inCallCount})`, onSelect: () => callRef.current?.leave(), destructive: true },
+        ]
+      : [{ label: "Entrar na chamada", onSelect: () => void callRef.current?.join() }]),
     ...(access?.canComment ? [{ label: "Comentários", onSelect: () => toggle("comments") }] : []),
     ...(isMember ? [{ label: "Histórico de versões", onSelect: () => toggle("history") }] : []),
     { label: "Slides", onSelect: () => toggle("slides") },
@@ -638,7 +644,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           )}
 
           {call.inCall ? (
-            <>
+            <span className="flex items-center gap-2 max-md:hidden">
               <Button size="sm" variant={call.muted ? "outline" : "secondary"} onClick={() => callRef.current?.toggleMute()}>
                 {call.muted ? "Mudo" : "Microfone ligado"}
               </Button>
@@ -648,7 +654,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
               <Button size="sm" variant="destructive" onClick={() => callRef.current?.leave()}>
                 <span className="text-destructive">Sair da chamada ({inCallCount})</span>
               </Button>
-            </>
+            </span>
           ) : (
             <IconButton label="Chamada" title="Chamada de voz com quem está no desenho" onClick={() => void callRef.current?.join()} className={cn("max-md:hidden", inCallCount > 0 && "w-auto px-2")}>
               <Icon icon={Phone} />
