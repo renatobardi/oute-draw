@@ -8,6 +8,8 @@ import {
   Eraser,
   Frame,
   Hand,
+  Library,
+  Sparkles,
   Image as ImageIcon,
   Lock,
   LockOpen,
@@ -88,7 +90,8 @@ export const IconButton = ({
       className,
     )}
   >
-    {children}
+    {/* styles.css paints `button { color: inherit }` unlayered; the icon carries its own colour. */}
+    <span className={pressed ? "inline-flex text-primary-foreground" : "inline-flex text-foreground"}>{children}</span>
   </button>
 );
 
@@ -98,12 +101,20 @@ export const Toolbar = ({
   canEdit,
   onTool,
   onLock,
+  onAi,
+  onLibrary,
+  libraryOpen,
 }: {
   tool: EngineTool;
   locked: boolean;
   canEdit: boolean;
   onTool: (t: EngineTool) => void;
   onLock: () => void;
+  /** Texto para diagrama; ausente quando a IA não está ligada para o usuário. */
+  onAi?: () => void;
+  /** Biblioteca de elementos; ausente quando não há onde guardar. */
+  onLibrary?: () => void;
+  libraryOpen: boolean;
 }) => (
   <nav aria-label="Ferramentas" className="flex w-14 flex-col items-center gap-1 rounded-4xl border border-border bg-card p-2 shadow-sm">
     <IconButton label={locked ? "Desbloquear ferramenta" : "Manter ferramenta ativa"} pressed={locked} onClick={onLock} title={tip(locked ? "Ferramenta fixa" : "Manter ferramenta ativa")}>
@@ -125,6 +136,17 @@ export const Toolbar = ({
         </IconButton>
       );
     })}
+    {(onAi || onLibrary) && <span role="separator" className="my-1 h-px w-7 bg-border" />}
+    {onAi && (
+      <IconButton label="Texto para diagrama (IA)" onClick={onAi} disabled={!canEdit}>
+        <Icon icon={Sparkles} />
+      </IconButton>
+    )}
+    {onLibrary && (
+      <IconButton label="Biblioteca" pressed={libraryOpen} onClick={onLibrary}>
+        <Icon icon={Library} />
+      </IconButton>
+    )}
   </nav>
 );
 

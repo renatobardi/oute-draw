@@ -11,7 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
-import { EngineCanvas, exportBlob, exportSvg, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { EngineCanvas, exportBlob, exportSvg, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { navigate } from "../nav";
 import { pickAppState } from "../pages/Dashboard";
 import { Button, Icon, Sakura } from "../ui/components";
@@ -20,8 +20,10 @@ import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
 import { HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, type MenuItem } from "./Chrome";
+import { Dialog } from "../ui/components";
 import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
+import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -38,7 +40,7 @@ interface Props {
   embed?: boolean;
 }
 
-type Panel = "comments" | "history" | "slides" | null;
+type Panel = "comments" | "history" | "slides" | "library" | "search" | null;
 
 const saveLabel: Record<SaveState, string> = {
   saved: "Salvo",
@@ -68,7 +70,7 @@ const safeName = (title: string) => title.replace(/[\\/:*?"<>|]+/g, " ").trim() 
 export const Editor = ({ door, me, present, embed }: Props) => {
   const sceneApi = useMemo(() => makeSceneApi(door), [door]);
   const [loaded, setLoaded] = useState<SceneResponse | null>(null);
-  const [library, setLibrary] = useState<unknown[]>([]);
+  const [library, setLibrary] = useState<LibItem[]>([]);
   const [fatal, setFatal] = useState("");
   const [engine, setEngine] = useState<CanvasEngine | null>(null);
 
@@ -80,6 +82,8 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const [panel, setPanel] = useState<Panel>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [placing, setPlacing] = useState(false);
   const [openThread, setOpenThread] = useState<string | null>(null);
@@ -126,7 +130,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     Promise.all([sceneApi.load(), isMember ? api.library().catch(() => []) : Promise.resolve([])])
       .then(([res, lib]) => {
         if (!live) return;
-        setLibrary(lib);
+        setLibrary(lib as LibItem[]);
         setTitle(res.scene.title);
         setSlideOrder(res.scene.slideOrder ?? []);
         setLoaded(res);
@@ -319,11 +323,12 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     [engine],
   );
 
-  const onLibraryChange = useCallback(
-    (items: unknown[]) => {
+  const persistLibrary = useCallback(
+    (items: LibItem[]) => {
+      setLibrary(items);
       if (!isMember) return;
       clearTimeout(libraryTimer.current);
-      libraryTimer.current = setTimeout(() => void api.saveLibrary(items as never).catch(() => undefined), 1000);
+      libraryTimer.current = setTimeout(() => void api.saveLibrary(items).catch(() => undefined), 1000);
     },
     [isMember],
   );
@@ -460,6 +465,64 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const inCallCount = call.peers.size + (call.inCall ? 1 : 0);
   const screens = [...call.peers.entries()].filter(([, p]) => p.screen);
 
+  // ------------------------------------------------------------ files, clear, library
+
+  const saveFile = () => {
+    if (!engine) return;
+    download(new Blob([engine.serialize()], { type: "application/json" }), `${safeName(title)}.excalidraw`);
+  };
+
+  const openFile = async (file: File) => {
+    if (!engine) return;
+    try {
+      const { elements, files } = await readSceneFile(file);
+      engine.replaceScene(elements, Object.values(files));
+    } catch (e) {
+      notice(e instanceof Error ? e.message : "Não foi possível abrir o arquivo.");
+    }
+  };
+
+  const clearScene = () => {
+    engine?.clear();
+    setClearOpen(false);
+  };
+
+  const saveSelectionToLibrary = () => {
+    if (!engine || !selected.length) return;
+    const stamp = new Date().toLocaleString("pt-BR");
+    const item: LibItem = {
+      id: crypto.randomUUID(),
+      status: "unpublished",
+      elements: selected.map((e) => ({ ...e })),
+      created: Date.now(),
+      name: `Seleção de ${stamp}`,
+    };
+    persistLibrary([item, ...library]);
+    notice("Elementos guardados na biblioteca.");
+  };
+
+  /** Copies a library item with new ids, centred on the view, and selects the copy. */
+  const insertLibraryItem = (item: LibItem) => {
+    if (!engine) return;
+    const ids = new Map<string, string>();
+    for (const e of item.elements) ids.set(e.id, crypto.randomUUID());
+    const minX = Math.min(...item.elements.map((e) => e.x));
+    const minY = Math.min(...item.elements.map((e) => e.y));
+    const s = engine.appState();
+    const cx = s.width / 2 / s.zoom.value - s.scrollX;
+    const cy = s.height / 2 / s.zoom.value - s.scrollY;
+    const copies = item.elements.map((e) => ({
+      ...e,
+      id: ids.get(e.id),
+      x: e.x - minX + cx,
+      y: e.y - minY + cy,
+      frameId: typeof e.frameId === "string" ? (ids.get(e.frameId) ?? null) : null,
+      groupIds: [],
+    }));
+    engine.addElements(copies);
+    engine.select([...ids.values()]);
+  };
+
   // ------------------------------------------------------------ menu
 
   const exportImage = async (kind: "png" | "svg") => {
@@ -487,8 +550,13 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const menuItems: MenuItem[] = [
     ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate("/") }] : []),
     { label: "Apresentar", onSelect: () => startPresenting(0) },
+    ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
+    { label: "Salvar em arquivo", onSelect: saveFile, disabled: !engine },
+    { label: "Buscar no desenho", onSelect: () => setPanel("search") },
+    ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => engine?.openTextToDiagram() }] : []),
     { label: "Exportar PNG", onSelect: () => void exportImage("png"), disabled: !engine },
     { label: "Exportar SVG", onSelect: () => void exportImage("svg"), disabled: !engine },
+    ...(canEdit ? [{ label: "Limpar a tela", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
     { label: "Atalhos de teclado", onSelect: () => setHelpOpen(true), separatorBefore: true },
     { label: theme === "dark" ? "Tema claro" : "Tema escuro", onSelect: toggleTheme },
   ];
@@ -519,7 +587,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const dark = theme === "dark";
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col bg-background text-foreground", isPresenting && "presenting bg-black")} ref={rootRef}>
+    <div className={cn("ui-theme flex h-full min-h-0 flex-col bg-background text-foreground", isPresenting && "presenting bg-black")} ref={rootRef}>
       {!bare && (
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
           {isMember && (
@@ -628,10 +696,21 @@ export const Editor = ({ door, me, present, embed }: Props) => {
             initialData={initialData}
             readOnly={!canEdit || isPresenting}
             collaborating={peers.length > 0}
+            ai={{
+              enabled: !!me?.features.ai,
+              onTextSubmit: async (prompt) => {
+                try {
+                  const { mermaid } = await api.textToDiagram(prompt);
+                  return { generatedResponse: mermaid };
+                } catch (e) {
+                  return { error: e instanceof Error ? e : new Error("Falha ao gerar o diagrama.") };
+                }
+              },
+            }}
             onReady={setEngine}
             onChange={onChange}
             onPointer={onPointer}
-            onLibraryChange={onLibraryChange}
+            onLibraryChange={(items) => persistLibrary(items as LibItem[])}
           />
           {!bare && access?.canComment && (
             <CommentLayer
@@ -653,7 +732,16 @@ export const Editor = ({ door, me, present, embed }: Props) => {
             <>
               <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-start gap-3">
                 <div className="pointer-events-auto">
-                  <Toolbar tool={tool} locked={toolLocked} canEdit={canEdit} onTool={onTool} onLock={() => engine?.setTool(tool, !toolLocked)} />
+                  <Toolbar
+                    tool={tool}
+                    locked={toolLocked}
+                    canEdit={canEdit}
+                    onTool={onTool}
+                    onLock={() => engine?.setTool(tool, !toolLocked)}
+                    onAi={me?.features.ai && canEdit ? () => engine?.openTextToDiagram() : undefined}
+                    onLibrary={isMember && canEdit ? () => toggle("library") : undefined}
+                    libraryOpen={panel === "library"}
+                  />
                 </div>
                 {canEdit && selected.length > 0 && engine && (
                   <div className="pointer-events-auto">
@@ -695,7 +783,17 @@ export const Editor = ({ door, me, present, embed }: Props) => {
         {panel && !bare && (
           <aside className="side-panel">
             <div className="row">
-              <h2>{panel === "comments" ? "Comentários" : panel === "history" ? "Histórico de versões" : "Slides"}</h2>
+              <h2>
+                {panel === "comments"
+                  ? "Comentários"
+                  : panel === "history"
+                    ? "Histórico de versões"
+                    : panel === "library"
+                      ? "Biblioteca"
+                      : panel === "search"
+                        ? "Buscar"
+                        : "Slides"}
+              </h2>
               <span className="grow" />
               <button className="icon-btn" aria-label="Fechar painel" onClick={() => setPanel(null)}>
                 ×
@@ -718,6 +816,24 @@ export const Editor = ({ door, me, present, embed }: Props) => {
                 flush={() => syncRef.current?.flush() ?? Promise.resolve()}
                 onRestored={() => void syncRef.current?.resync().catch(() => undefined)}
                 onError={notice}
+              />
+            )}
+            {panel === "library" && (
+              <LibraryPanel
+                items={library}
+                selectedCount={selected.length}
+                onSave={saveSelectionToLibrary}
+                onInsert={insertLibraryItem}
+                onRemove={(id) => persistLibrary(library.filter((i) => i.id !== id))}
+              />
+            )}
+            {panel === "search" && engine && (
+              <SearchPanel
+                elements={engine.elements()}
+                onPick={(el) => {
+                  engine.select([el.id]);
+                  engine.centerOn(el.x, el.y);
+                }}
               />
             )}
             {panel === "slides" && engine && (
@@ -755,6 +871,27 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       )}
 
       {shareOpen && sceneId && <ShareDialog sceneId={sceneId} canEdit={canEdit} onClose={() => setShareOpen(false)} />}
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".excalidraw,.json,application/json"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void openFile(file);
+        }}
+      />
+      <Dialog open={clearOpen} onOpenChange={setClearOpen} title="Limpar a tela?" description="Todos os elementos saem do desenho. Dá para desfazer com Ctrl+Z.">
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="outline" onClick={() => setClearOpen(false)}>
+            Cancelar
+          </Button>
+          <Button size="sm" variant="destructive" onClick={clearScene}>
+            <span className="text-destructive">Limpar a tela</span>
+          </Button>
+        </div>
+      </Dialog>
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );

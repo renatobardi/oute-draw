@@ -150,6 +150,15 @@ export interface CanvasEngine {
   applyRemote(raw: unknown[]): EngineElement[];
   addFiles(files: EngineFile[]): void;
 
+  /** Troca a cena pelo conteúdo de um arquivo. O que havia antes é apagado (fica no histórico e sincroniza). */
+  replaceScene(raw: unknown[], files: EngineFile[]): void;
+  /** Apaga todos os elementos (fica no histórico e sincroniza). */
+  clear(): void;
+  /** Conteúdo do desenho no formato de arquivo `.excalidraw`. */
+  serialize(): string;
+  /** Abre o diálogo de texto para diagrama, se a IA estiver ligada. */
+  openTextToDiagram(): void;
+
   setCollaborators(list: EngineCollaborator[]): void;
   setFrameRendering(opts: { enabled: boolean; name: boolean; outline: boolean; clip: boolean }): void;
 }

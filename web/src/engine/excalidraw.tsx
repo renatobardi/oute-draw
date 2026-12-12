@@ -3,12 +3,15 @@
 import {
   CaptureUpdateAction,
   Excalidraw,
+  TTDDialog,
   exportToBlob,
   exportToCanvas,
   exportToSvg,
+  loadSceneOrLibraryFromBlob,
   newElementWith,
   reconcileElements,
   restoreElements,
+  serializeAsJSON,
   useHandleLibrary,
 } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
@@ -97,7 +100,23 @@ export const restoreScene = (raw: unknown[]): EngineElement[] =>
 const selectionOf = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, true as const]));
 
 /** Liga o contrato do motor à instância da biblioteca. */
-export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
+/** Marca como apagados os elementos dados: o servidor recebe a remoção, e o histórico desfaz. */
+const softDelete = (els: readonly ExcalidrawElement[]) =>
+  els.map((el) => (el.isDeleted ? el : newElementWith(el, { isDeleted: true })));
+
+/** Lê um arquivo de desenho (`.excalidraw` ou `.json`). Arquivos de biblioteca são recusados. */
+export const readSceneFile = async (file: Blob) => {
+  const res = await loadSceneOrLibraryFromBlob(file, null, null);
+  if (res.type !== "application/vnd.excalidraw+json") throw new Error("Este arquivo não tem um desenho.");
+  return { elements: asElements(res.data.elements), files: res.data.files as unknown as EngineFiles };
+};
+
+export interface EngineHooks {
+  /** Abre o diálogo de texto para diagrama (o gatilho fica escondido no canvas). */
+  openAi: () => void;
+}
+
+export const createEngine = (api: ExcalidrawImperativeAPI, hooks: EngineHooks): CanvasEngine => {
   const appState = () => api.getAppState() as unknown as EngineAppState;
 
   return {
@@ -216,6 +235,30 @@ export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
     setFrameRendering(opts) {
       api.updateFrameRendering(opts);
     },
+
+    replaceScene(raw, files) {
+      const old = softDelete(api.getSceneElementsIncludingDeleted());
+      api.updateScene({
+        elements: [...old, ...restoreElements(raw as ExcalidrawElement[], null)] as readonly OrderedExcalidrawElement[],
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+      api.addFiles(files as unknown as BinaryFileData[]);
+    },
+
+    clear() {
+      api.updateScene({
+        elements: softDelete(api.getSceneElementsIncludingDeleted()) as readonly OrderedExcalidrawElement[],
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+
+    serialize() {
+      return serializeAsJSON(api.getSceneElements(), api.getAppState() as never, api.getFiles(), "local");
+    },
+
+    openTextToDiagram() {
+      hooks.openAi();
+    },
   };
 };
 
@@ -260,6 +303,8 @@ export interface EngineCanvasProps {
   /** Quem só vê: sem edição, sem seleção de ferramentas de criação. */
   readOnly: boolean;
   collaborating: boolean;
+  /** Texto para diagrama (IA). Desligado, o diálogo não aparece. */
+  ai: { enabled: boolean; onTextSubmit: (prompt: string) => Promise<{ generatedResponse?: string; error?: Error }> };
   onReady: (engine: CanvasEngine | null) => void;
   onChange: (elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => void;
   onPointer: (p: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => void;
@@ -275,7 +320,15 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   const latest = useRef(props);
   latest.current = props;
 
-  const engine = useMemo(() => (api ? createEngine(api) : null), [api]);
+  const engine = useMemo(
+    () =>
+      api
+        ? createEngine(api, {
+            openAi: () => api.updateScene({ appState: { openDialog: { name: "ttd", tab: "text-to-diagram" } } as never }),
+          })
+        : null,
+    [api],
+  );
   useEffect(() => {
     latest.current.onReady(engine);
     return () => latest.current.onReady(null);
@@ -303,9 +356,8 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         // The library always draws light: its dark theme inverts the canvas, so the app paints the dark paper itself.
         theme="light"
         viewModeEnabled={props.readOnly}
-        zenModeEnabled
         isCollaborating={props.collaborating}
-        aiEnabled={false}
+        aiEnabled={props.ai.enabled}
         langCode="pt-BR"
         autoFocus
         handleKeyboardGlobally
@@ -332,7 +384,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           })
         }
         onLibraryChange={(items) => latest.current.onLibraryChange(items as unknown[])}
-      />
+      >
+        {props.ai.enabled && (
+          <>
+            {/* The app opens it through openDialog (openTextToDiagram), not through a library button. */}
+            <TTDDialog onTextSubmit={props.ai.onTextSubmit as never} />
+          </>
+        )}
+      </Excalidraw>
     </div>
   );
 });
