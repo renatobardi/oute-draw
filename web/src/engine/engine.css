@@ -1,0 +1,22 @@
+/* Esconde a interface da biblioteca de desenho: o app desenha a barra, o painel e o menu
+   (issue #12). O canvas, a seleção e o texto em edição continuam da biblioteca. */
+.engine-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.engine-canvas .excalidraw {
+  /* A biblioteca lê esta variável para pintar a seleção; a cor é a primária do DS. */
+  --color-selection: oklch(0.216 0.006 56.043);
+}
+
+.dark .engine-canvas .excalidraw {
+  --color-selection: oklch(0.985 0.001 106.423);
+}
+
+.engine-canvas .excalidraw .layer-ui__wrapper,
+.engine-canvas .excalidraw .App-menu,
+.engine-canvas .excalidraw .disable-zen-mode,
+.engine-canvas .excalidraw footer {
+  display: none !important;
+}

@@ -520,81 +520,6 @@ textarea {
 
 /* ---------------------------------------------------------------- editor */
 
-.editor {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: var(--bg);
-}
-
-.editor-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  flex: none;
-}
-
-.editor-bar > :not(.grow) {
-  flex: none;
-}
-
-.title-input {
-  border-color: transparent;
-  background: transparent;
-  font-weight: 600;
-  width: clamp(120px, 22vw, 320px);
-  padding: 5px 8px;
-}
-
-.title-input:hover,
-.title-input:focus {
-  border-color: var(--border);
-  background: var(--bg);
-}
-
-.title-static {
-  padding: 0 8px;
-  max-width: 40vw;
-}
-
-.save-state {
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.save-state.error {
-  color: var(--danger);
-}
-
-.peers {
-  display: flex;
-  padding-right: 4px;
-}
-
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  margin-left: -6px;
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--accent-soft);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.editor-body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-}
-
 .canvas {
   flex: 1;
   min-width: 0;
@@ -627,9 +552,6 @@ textarea {
     box-shadow: var(--shadow);
   }
 
-  .editor-body {
-    position: relative;
-  }
 }
 
 .list {
@@ -822,17 +744,6 @@ button.list-item:hover {
 }
 
 /* presentation and call */
-
-.editor.presenting {
-  background: #000;
-}
-
-/* A slide shows the drawing and nothing else; the bar below is the only control. */
-.editor.presenting .excalidraw .layer-ui__wrapper,
-.editor.presenting .excalidraw .App-menu,
-.editor.presenting .excalidraw footer {
-  display: none !important;
-}
 
 .present-bar {
   position: fixed;
