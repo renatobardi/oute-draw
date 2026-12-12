@@ -1,34 +1,28 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { Blocks, Code, History, Image, Library, Link, Moon, Network, MessageSquare, Phone, Presentation, Sparkles, Sun, Users } from "lucide-react";
+import { Blocks, History, Library, Link, Moon, Network, MessageSquare, Phone, Presentation, Sparkles, Sun, Users } from "lucide-react";
 
 import { navigate } from "../nav";
 import { Badge, Button, Card, Icon, Logo, Sakura } from "../ui/components";
 import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
 
 // Public home (no session). Copy and structure follow docs/design/draw-v1 (mockup/Main.dc.html).
-// The diagrams below are drawn with plain elements of this app: they are not captures of
-// the editor and not images from the database.
+// Only what the main branch already ships is announced here: the features of issues
+// #16, #17, #18 and #24 (code language, tech icons, diagram styles, team AI presets) are
+// left out, and so is the "three finishes" examples section that depended on #18.
+// The diagram below is drawn with plain elements of this app: it is not a capture of the
+// editor and not an image from the database.
 
 const chip = (bg: string, fg: string) => ({ background: bg, color: fg }) as CSSProperties;
 
 const features = [
-  { icon: Users, tag: "Colaboração", title: "Edição ao vivo", text: "Cursores, seleção e edição em tempo real. Reconecta e ressincroniza sozinho; o servidor faz merge por elemento." },
-  { icon: Link, tag: "Compartilhar", title: "Links com senha e validade", text: "Leitura ou edição, senha opcional, validade e revogação. Também link de apresentação e incorporação." },
-  { icon: MessageSquare, tag: "Conversa", title: "Comentários no canvas", text: "Pinos sobre o desenho, conversas com respostas, resolver e reabrir, tudo atualizando ao vivo." },
-  { icon: History, tag: "Histórico", title: "Versões nomeadas", text: "Pontos automáticos e versões nomeadas, com prévia e restauração que também pode ser desfeita." },
+  { icon: Users, tag: "Colaboração", title: "Edição em tempo real", text: "Quem está no mesmo desenho vê as mudanças do servidor na hora, elemento por elemento." },
+  { icon: Link, tag: "Compartilhar", title: "Links com senha e validade", text: "Leitura ou edição, senha opcional, validade e revogação. Código de incorporação para a página." },
+  { icon: MessageSquare, tag: "Conversa", title: "Comentários no canvas", text: "Pinos sobre o desenho, conversas com respostas, resolver e reabrir." },
+  { icon: History, tag: "Histórico", title: "Versões nomeadas", text: "Pontos automáticos e versões nomeadas, com prévia e restauração." },
   { icon: Presentation, tag: "Apresentar", title: "Slides a partir do quadro", text: "Marque áreas do quadro como slides: ordene, apresente em tela cheia com laser e exporte PDF ou PPTX." },
-  { icon: Phone, tag: "Chamada", title: "Voz e tela no quadro", text: "Chamada ponto a ponto entre quem está no desenho, sem abrir outro app." },
-  { icon: Code, tag: "Código", title: "Diagrama como código", text: "Escreva nós, grupos e conexões; o layout sai sozinho e o desenho continua editável à mão." },
-  { icon: Sparkles, tag: "IA", title: "Texto para diagrama", text: "Descreva e a IA desenha com a sua chave da Claude API. Mermaid funciona sempre." },
-  { icon: Library, tag: "Biblioteca", title: "Formas, ícones e modelos", text: "Biblioteca do time salva no servidor. Importa e exporta arquivos de outros quadros, com imagens." },
-];
-
-type Finish = "forte" | "contorno" | "esboco";
-
-const examples: { title: string; meta: string; finish: Finish; dark?: boolean }[] = [
-  { title: "Arquitetura em cor forte", meta: "cor forte · modo escuro · cotovelo", finish: "forte", dark: true },
-  { title: "Arquitetura em contorno", meta: "contorno · mono · arco", finish: "contorno" },
-  { title: "Arquitetura em esboço", meta: "pastel · esboço · manuscrita", finish: "esboco" },
+  { icon: Phone, tag: "Chamada", title: "Voz no quadro", text: "Chamada entre quem está no desenho, sem abrir outro app." },
+  { icon: Sparkles, tag: "IA", title: "Texto para diagrama", text: "Descreva e a IA desenha com a sua chave da Claude API." },
+  { icon: Library, tag: "Biblioteca", title: "Biblioteca do time", text: "Biblioteca salva no servidor. Importa arquivos .excalidraw de outros quadros, com imagens." },
 ];
 
 // Nodes of the sample architecture, positioned on a 1100 × 620 virtual canvas.
@@ -44,27 +38,25 @@ const links: [string, string][] = [["nav", "nginx"], ["nginx", "proxy"], ["proxy
 const roleColor: Record<string, string> = { external: "var(--role-external)", service: "var(--role-service)", security: "var(--role-security)", data: "var(--role-data)" };
 
 /**
- * A sample diagram: a 1100 × 620 canvas scaled to fit its parent, which must be
- * relative and overflow hidden. Scale is the only thing that changes between uses;
- * `dark` switches the tokens (the `.dark` class), it sets no colors of its own.
+ * The sample diagram: a 1100 × 620 canvas scaled to fit its parent, which must be
+ * relative and overflow hidden. It uses the default look (soft fill, solid border).
  */
-function SampleDiagram({ finish, scale, dark = false }: { finish: Finish; scale: number; dark?: boolean }) {
+function SampleDiagram({ scale }: { scale: number }) {
   const center = (n: (typeof nodes)[number]) => ({ x: n.x + 56, y: n.y + 22 });
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
   return (
-    <div className={`absolute left-1/2 top-0 h-[620px] w-[1100px] origin-top bg-background text-foreground${dark ? " dark" : ""}`} style={{ transform: `translateX(-50%) scale(${scale})` }} aria-hidden="true">
+    <div className="absolute left-1/2 top-0 h-[620px] w-[1100px] origin-top bg-background text-foreground" style={{ transform: `translateX(-50%) scale(${scale})` }} aria-hidden="true">
       <svg className="absolute inset-0 size-full" viewBox="0 0 1100 620">
         {links.map(([a, b]) => {
           const p = center(byId[a]);
           const q = center(byId[b]);
-          return <line key={a + b} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="currentColor" strokeOpacity={0.5} strokeWidth={2} strokeDasharray={finish === "esboco" ? "6 4" : undefined} />;
+          return <line key={a + b} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="currentColor" strokeOpacity={0.5} strokeWidth={2} />;
         })}
       </svg>
       {nodes.map((n) => {
         const color = roleColor[n.role];
-        const filled = finish === "forte";
         return (
-          <div key={n.id} className="absolute w-[112px] rounded-xl px-2 py-2 text-center text-[26px] font-medium leading-tight" style={{ left: n.x, top: n.y, background: filled ? color : finish === "contorno" ? "transparent" : `color-mix(in oklab, ${color} 12%, var(--background))`, border: `2px ${finish === "contorno" ? "dashed" : "solid"} ${color}`, color: filled ? "var(--background)" : "currentColor" }}>
+          <div key={n.id} className="absolute w-[112px] rounded-xl px-2 py-2 text-center text-[26px] font-medium leading-tight" style={{ left: n.x, top: n.y, background: `color-mix(in oklab, ${color} 12%, var(--background))`, border: `2px solid ${color}`, color: "currentColor" }}>
             {n.label}
           </div>
         );
@@ -85,7 +77,7 @@ function HeroPreview() {
         <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">ao vivo · 3 pessoas</span>
       </div>
       <div className="relative h-[360px] overflow-hidden bg-background">
-        <SampleDiagram finish="contorno" scale={0.6} />
+        <SampleDiagram scale={0.6} />
       </div>
     </Card>
   );
@@ -123,7 +115,7 @@ export function Home() {
           <Chip label="comentários" icon={MessageSquare} style={chip("var(--role-messaging-soft)", "var(--role-messaging)")} /> ,{" "}
           <Chip label="versões" icon={History} style={chip("var(--role-data-soft)", "var(--role-data)")} /> e{" "}
           <Chip label="apresentações" icon={Presentation} style={chip("var(--role-highlight-soft)", "var(--role-highlight)")} />
-          <br className="hidden sm:inline" /> com o time ao vivo, no seu servidor e sem cobrança por pessoa.
+          <br className="hidden sm:inline" /> com o time ao vivo, no seu servidor.
         </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2.5">
           <Button className="h-10 px-[18px]" onClick={() => navigate("/login")}>
@@ -138,31 +130,20 @@ export function Home() {
         </div>
       </section>
 
-      <section className="border-t border-border/50">
-        <div className="mx-auto flex max-w-[1120px] flex-col gap-7 px-6 py-18">
-          <SectionHead badge="Exemplos" icon={Image} muted="Um diagrama," strong="três acabamentos." lead="O mesmo código com estilos diferentes. Escolha por diagrama ou defina o padrão do time." />
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
-            {examples.map((x) => (
-              <Card key={x.title} className="overflow-hidden">
-                <div className="relative h-[210px] overflow-hidden">
-                  <SampleDiagram finish={x.finish} scale={0.3} dark={x.dark} />
-                </div>
-                <div className="flex flex-col gap-1.5 border-t border-border/60 px-4 py-3.5">
-                  <span className="font-medium">{x.title}</span>
-                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{x.meta}</span>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section id="recursos" className="border-t border-border/50">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-7 px-6 py-18">
-          <SectionHead badge="Recursos" icon={Blocks} muted="Tudo para pensar em grupo," strong="rodando no seu servidor." />
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-px overflow-hidden rounded-2xl border border-border bg-border">
+          <div className="flex flex-col items-center gap-3.5 text-center">
+            <Badge variant="outline">
+              <Icon icon={Blocks} />
+              Recursos
+            </Badge>
+            <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[40px]">
+              <span className="text-muted-foreground">Tudo para pensar em grupo,</span> <span>rodando no seu servidor.</span>
+            </h2>
+          </div>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] overflow-hidden rounded-2xl border border-border [&>*]:border-border [&>*:nth-child(3n)]:border-r-0 [&>*:nth-last-child(-n+3)]:border-b-0">
             {features.map((f) => (
-              <div key={f.title} className="flex flex-col gap-3 bg-background p-6">
+              <div key={f.title} className="flex flex-col gap-3 border-b border-r border-border bg-background p-6">
                 <div className="flex items-center gap-2.5">
                   <span className="flex size-8 items-center justify-center rounded-[10px] bg-muted">
                     <Icon icon={f.icon} />
@@ -201,24 +182,11 @@ function Chip({ label, icon, style }: { label: string; icon: typeof Network; sty
   );
 }
 
-function SectionHead({ badge, icon, muted, strong, lead }: { badge: string; icon: typeof Image; muted: string; strong: string; lead?: string }) {
-  return (
-    <div className="flex flex-col items-center gap-3.5 text-center">
-      <Badge variant="outline">
-        <Icon icon={icon} />
-        {badge}
-      </Badge>
-      <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[40px]">
-        <span className="text-muted-foreground">{muted}</span> <span>{strong}</span>
-      </h2>
-      {lead && <p className="max-w-[560px] text-[15px] text-muted-foreground">{lead}</p>}
-    </div>
-  );
-}
-
+// The sun/moon toggle is a square icon button: the size class wins over the Button's
+// horizontal padding (`!`), or the padding squeezes the icon.
 function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
   return (
-    <Button type="button" variant="ghost" size="sm" aria-label="Alternar tema" onClick={onToggle} className="size-8 px-0">
+    <Button type="button" variant="ghost" size="sm" aria-label="Alternar tema" onClick={onToggle} className="!size-8 !px-0">
       <Icon icon={dark ? Sun : Moon} />
     </Button>
   );

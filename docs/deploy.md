@@ -156,8 +156,10 @@ O que muda no `deploy/compose.yaml` do oauth2-proxy:
 
 - `OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `GET=^/$` e `GET=^/login$`: sem cookie, o proxy deixa passar
   essas duas páginas. São só a casca do SPA; os dados continuam pedindo sessão.
-- `OAUTH2_PROXY_SKIP_PROVIDER_BUTTON` vai para `false`: o proxy não mostra a própria tela de entrada.
-  O botão "Entrar com Google" do app aponta para `/oauth2/start?rd=<próxima página>`.
+- `OAUTH2_PROXY_SKIP_PROVIDER_BUTTON` **continua `true`** (como estava antes da #10). A #10 pedia `false`;
+  o Bardi decidiu manter `true` no PR #31. Com `true`, quem cai direto numa página do proxy vai ao Google
+  sem a tela intermediária do proxy. A entrada normal é a do app: o botão "Entrar com Google" de `/login`
+  aponta para `/oauth2/start?rd=<próxima página>`.
 - `/api/me` **não** entra nas rotas livres. Sem sessão o proxy responde **401** (o pedido vai com
   `Accept: application/json`), e é assim que o SPA decide entre a home e o workspace. Com sessão,
   `/` abre o workspace; com e-mail fora da lista, o proxy responde **403** e o card mostra o aviso.

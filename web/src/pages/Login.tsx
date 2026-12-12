@@ -24,7 +24,7 @@ export function Login({ denied = false }: { denied?: boolean }) {
         <div className="mb-5 flex items-center gap-2.5">
           <Logo className="gap-2.5" />
           <div className="flex-1" />
-          <Button type="button" variant="ghost" size="sm" aria-label="Alternar tema" onClick={() => updateTheme(dark ? "light" : "dark")} className="size-8 px-0">
+          <Button type="button" variant="ghost" size="sm" aria-label="Alternar tema" onClick={() => updateTheme(dark ? "light" : "dark")} className="!size-8 !px-0">
             <Icon icon={dark ? Sun : Moon} />
           </Button>
         </div>

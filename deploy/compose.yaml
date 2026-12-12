@@ -40,9 +40,10 @@ services:
       OAUTH2_PROXY_COOKIE_NAME: _oute_draw
       OAUTH2_PROXY_COOKIE_SECURE: "true"
       OAUTH2_PROXY_COOKIE_SAMESITE: lax
-      # Desligado: a tela de entrada é a do app (/login). O botão "Entrar com Google"
-      # aponta para /oauth2/start?rd=<próxima página>, então o proxy não mostra a sua.
-      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "false"
+      # Ligado, como antes da #10 (decisão do Bardi no PR #31): quem cai direto na tela
+      # do proxy vai ao Google sem o botão intermediário. A entrada normal é a do app
+      # (/login), cujo botão aponta para /oauth2/start?rd=<próxima página>.
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
       # X-Forwarded-Email para o app. Nas rotas sem login abaixo o proxy remove esses
       # headers do pedido do cliente (skip_auth_strip_headers, ligado por padrão).
       OAUTH2_PROXY_PASS_USER_HEADERS: "true"
