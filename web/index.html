@@ -8,6 +8,15 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- The editor loads its fonts from here instead of a third-party CDN. -->
     <script>window.EXCALIDRAW_ASSET_PATH = "/";</script>
+    <script>
+      try {
+        const savedTheme = localStorage.getItem("oute-draw-theme");
+        const theme = savedTheme === "light" || savedTheme === "dark"
+          ? savedTheme
+          : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.classList.toggle("dark", theme === "dark");
+      } catch { /* Keep the default light theme when storage is unavailable. */ }
+    </script>
   </head>
   <body>
     <div id="root"></div>

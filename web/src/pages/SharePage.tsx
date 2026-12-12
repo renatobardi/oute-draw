@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import "../styles.css";
 import { ApiError, api, linkDoor } from "../api";
 import { Editor } from "../editor/Editor";
 

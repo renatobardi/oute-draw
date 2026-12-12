@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import "../styles.css";
 import { ApiError, api, timeAgo, type Collection, type Me, type Role, type SceneMeta, type User } from "../api";
 import { navigate } from "../nav";
 
