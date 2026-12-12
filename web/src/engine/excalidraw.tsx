@@ -237,9 +237,22 @@ export const createEngine = (api: ExcalidrawImperativeAPI, hooks: EngineHooks): 
     },
 
     replaceScene(raw, files) {
-      const old = softDelete(api.getSceneElementsIncludingDeleted());
+      const current = api.getSceneElementsIncludingDeleted();
+      const known = new Map(current.map((el) => [el.id, el.version]));
+      const incoming = restoreElements(raw as ExcalidrawElement[], null);
+      const incomingIds = new Set(incoming.map((el) => el.id));
+      // The server keeps, for each id, the copy with the higher version (ties: lower nonce).
+      // An incoming element must outrank the copy the scene already holds for its id, and
+      // only one copy per id may be sent, or the live element is lost.
+      const kept = incoming.map((el) => ({
+        ...el,
+        version: Math.max(el.version, known.get(el.id) ?? 0) + 1,
+        versionNonce: Math.floor(Math.random() * 2 ** 31),
+        updated: Date.now(),
+      }));
+      const gone = softDelete(current.filter((el) => !incomingIds.has(el.id)));
       api.updateScene({
-        elements: [...old, ...restoreElements(raw as ExcalidrawElement[], null)] as readonly OrderedExcalidrawElement[],
+        elements: [...gone, ...kept] as readonly OrderedExcalidrawElement[],
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       });
       api.addFiles(files as unknown as BinaryFileData[]);

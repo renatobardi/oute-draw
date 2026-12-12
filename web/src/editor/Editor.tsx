@@ -550,6 +550,11 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const menuItems: MenuItem[] = [
     ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate("/") }] : []),
     { label: "Apresentar", onSelect: () => startPresenting(0) },
+    // Below md these live only here; the header shows them on wider screens.
+    { label: call.inCall ? "Sair da chamada" : "Chamada", onSelect: () => (call.inCall ? callRef.current?.leave() : void callRef.current?.join()) },
+    ...(access?.canComment ? [{ label: "Comentários", onSelect: () => toggle("comments") }] : []),
+    ...(isMember ? [{ label: "Histórico de versões", onSelect: () => toggle("history") }] : []),
+    { label: "Slides", onSelect: () => toggle("slides") },
     ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
     { label: "Salvar em arquivo", onSelect: saveFile, disabled: !engine },
     { label: "Buscar no desenho", onSelect: () => setPanel("search") },
@@ -599,7 +604,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           <div className="flex min-w-0 flex-col">
             {isMember && canEdit ? (
               <input
-                className="editor-title h-6 w-56 min-w-0 text-sm font-medium"
+                className="editor-title h-6 w-40 min-w-0 text-sm font-medium md:w-56"
                 value={title}
                 aria-label="Título do desenho"
                 maxLength={200}
@@ -645,27 +650,27 @@ export const Editor = ({ door, me, present, embed }: Props) => {
               </Button>
             </>
           ) : (
-            <IconButton label="Chamada" title="Chamada de voz com quem está no desenho" onClick={() => void callRef.current?.join()} className={inCallCount > 0 ? "w-auto px-2" : ""}>
+            <IconButton label="Chamada" title="Chamada de voz com quem está no desenho" onClick={() => void callRef.current?.join()} className={cn("max-md:hidden", inCallCount > 0 && "w-auto px-2")}>
               <Icon icon={Phone} />
               {inCallCount > 0 && <span className="ml-1 text-xs">{inCallCount}</span>}
             </IconButton>
           )}
 
           {access?.canComment && (
-            <IconButton label="Comentários" pressed={panel === "comments"} onClick={() => toggle("comments")} className="w-auto px-2">
+            <IconButton label="Comentários" pressed={panel === "comments"} onClick={() => toggle("comments")} className="w-auto px-2 max-md:hidden">
               <Icon icon={MessageSquare} />
               {openComments > 0 && <span className="ml-1 text-xs">{openComments}</span>}
             </IconButton>
           )}
           {isMember && (
-            <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")}>
+            <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-md:hidden">
               <Icon icon={HistoryIcon} />
             </IconButton>
           )}
-          <IconButton label="Apresentar" onClick={() => startPresenting(0)}>
+          <IconButton label="Apresentar" onClick={() => startPresenting(0)} className="max-md:hidden">
             <Icon icon={PresentationIcon} />
           </IconButton>
-          <IconButton label="Slides" pressed={panel === "slides"} onClick={() => toggle("slides")} title="Slides">
+          <IconButton label="Slides" pressed={panel === "slides"} onClick={() => toggle("slides")} title="Slides" className="max-md:hidden">
             <Icon icon={Frame} />
           </IconButton>
           {isMember && (
@@ -674,7 +679,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
               <span className="text-primary-foreground">Compartilhar</span>
             </Button>
           )}
-          <IconButton label={dark ? "Tema claro" : "Tema escuro"} onClick={toggleTheme}>
+          <IconButton label={dark ? "Tema claro" : "Tema escuro"} onClick={toggleTheme} className="max-md:hidden">
             <Icon icon={dark ? Sun : Moon} />
           </IconButton>
           <MainMenu items={menuItems} />

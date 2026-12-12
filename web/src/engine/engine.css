@@ -14,6 +14,9 @@
   --color-selection: oklch(0.985 0.001 106.423);
 }
 
+/* Narrow screens: the library draws its own top and bottom bars outside the layer above. */
+.engine-canvas .excalidraw .FixedSideContainer,
+.engine-canvas .excalidraw .App-bottom-bar,
 .engine-canvas .excalidraw .layer-ui__wrapper,
 .engine-canvas .excalidraw .App-menu,
 .engine-canvas .excalidraw .disable-zen-mode,
