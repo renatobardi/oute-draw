@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Draw — home pública</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/kubo/styles.css">
+<link rel="stylesheet" href="ds/kubo/fonts/fonts.css">
+<link rel="stylesheet" href="ds/kubo/tokens/colors.css">
+<link rel="stylesheet" href="ds/kubo/tokens/typography.css">
+<link rel="stylesheet" href="ds/kubo/tokens/radius.css">
+<script src="ds/kubo/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.cta-primary:hover{background:color-mix(in oklab, var(--primary) 80%, transparent)}
+.cta-primary:active,.cta-outline:active{transform:translateY(1px)}
+.cta-outline:hover{background:color-mix(in oklab, var(--input) 50%, transparent)}
+.paper{background-color:oklch(0.985 0.003 80);background-image:radial-gradient(color-mix(in oklab, var(--foreground) 10%, transparent) 1px, transparent 1px);background-size:22px 22px}
+.dark .paper{background-color:oklch(0.18 0.005 50)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;letter-spacing:0.08em;text-transform:uppercase}
+.ichip{display:inline-flex;align-items:center;gap:5px;padding:1px 9px 1px 7px;margin:0 1px 0 0;border-radius:999px;font-size:15px;font-weight:500;vertical-align:1px;white-space:nowrap}
+</style>
+</helmet>
+<div class="{{rootClass}}" style="min-height: 100%; background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 14px">
+
+<header style="border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent)">
+<div style="max-width: 1120px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; gap: 16px">
+<div style="display: flex; align-items: center; gap: 10px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{28}}"></x-import>
+<span style="font-weight: 600; font-size: 17px; letter-spacing: -0.025em">Draw</span>
+</div>
+<div style="flex-grow: 1"></div>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="{{themeIcon}}" aria-label="Alternar tema" on-click="{{toggleTheme}}"></x-import>
+<a class="cta-primary" href="Login.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: var(--radius-4xl); background: var(--primary); color: var(--primary-foreground); font-weight: 500; text-decoration: none; transition: all 150ms">Entrar</a>
+</div>
+</header>
+
+<section style="max-width: 1120px; margin: 0 auto; padding: 88px 24px 72px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 22px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="outline" icon="sparkles">Pense junto. Mostre pronto.</x-import>
+<h1 style="margin: 0; max-width: 900px; font-size: 64px; line-height: 1.04; font-weight: 600; letter-spacing: -0.04em"><span style="color: var(--muted-foreground)">Desenhe, discuta e apresente</span><br><span>no mesmo quadro.</span></h1>
+<p style="margin: 0; max-width: 680px; font-size: 16px; line-height: 1.9; color: var(--muted-foreground)">
+<span class="ichip" style="background: oklch(0.94 0.03 250); color: oklch(0.42 0.12 250)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="network" size="{{14}}"></x-import>Diagramas</span>, <span class="ichip" style="background: oklch(0.95 0.04 80); color: oklch(0.45 0.1 70)"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="message-square" size="{{14}}"></x-import>comentários</span>, <span class="ichip" style="background: oklch(0.94 0.035 155); color: oklch(0.42 0.1 155)"><dc-import name="Ico" icon="history" size="{{14}}" hint-size="14px,14px"></dc-import>versões</span> e <span class="ichip" style="background: #f8dde4; color: oklch(0.45 0.12 0)"><dc-import name="Ico" icon="presentation" size="{{14}}" hint-size="14px,14px"></dc-import>apresentações</span>
+com o time ao vivo, no seu servidor e sem cobrança por pessoa.</p>
+<div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 4px">
+<a class="cta-primary" href="Login.dc.html" style="display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: var(--radius-4xl); background: var(--primary); color: var(--primary-foreground); font-weight: 500; text-decoration: none; transition: all 150ms">Entrar com Google</a>
+<a class="cta-outline" href="#recursos" style="display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border-radius: var(--radius-4xl); border: 1px solid var(--border); background: color-mix(in oklab, var(--input) 30%, transparent); color: var(--foreground); font-weight: 500; text-decoration: none; transition: all 150ms">Ver recursos</a>
+</div>
+
+<div style="width: 100%; margin-top: 40px; border-radius: var(--radius-2xl); overflow: hidden; background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent), 0 24px 48px -24px rgba(0,0,0,0.18); text-align: left">
+<div style="height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent)">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{18}}"></x-import>
+<span style="font-weight: 600; font-size: 13px">Arquitetura oute-server</span>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="secondary" icon="circle-check">Sincronizado</x-import>
+<div style="flex-grow: 1"></div>
+<span class="mono" style="color: var(--muted-foreground)">ao vivo · 3 pessoas</span>
+<div style="display: flex"><div style="width: 24px; height: 24px; border-radius: 999px; background: var(--muted); border: 2px solid var(--card); font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center">RB</div><div style="width: 24px; height: 24px; margin-left: -6px; border-radius: 999px; background: oklch(0.5 0.12 245); color: #ffffff; border: 2px solid var(--card); font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center">AL</div><div style="width: 24px; height: 24px; margin-left: -6px; border-radius: 999px; background: oklch(0.52 0.15 0); color: #ffffff; border: 2px solid var(--card); font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center">LM</div></div>
+</div>
+<div class="paper" style="height: 560px; position: relative; overflow: hidden">
+<div style="position: absolute; left: 50%; top: 24px; width: 1100px; height: 620px; margin-left: -550px; transform: scale(0.86); transform-origin: 50% 0">
+<dc-import name="Diagram" selected="{{ false }}" cursors="{{ true }}" pins="{{ true }}" hint-size="1100px,620px"></dc-import>
+</div>
+</div>
+</div>
+</section>
+
+<section style="border-top: 1px solid color-mix(in oklab, var(--border) 50%, transparent)">
+<div style="max-width: 1120px; margin: 0 auto; padding: 72px 24px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="outline" icon="image">Exemplos</x-import>
+<h2 style="margin: 0; font-size: 40px; line-height: 1.1; font-weight: 600; letter-spacing: -0.035em"><span style="color: var(--muted-foreground)">Um diagrama,</span> três acabamentos.</h2>
+<p style="margin: 0; max-width: 560px; font-size: 15px; color: var(--muted-foreground)">O mesmo código com estilos diferentes. Escolha por diagrama ou defina o padrão do time.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px">
+<sc-for list="{{examples}}" as="x" hint-placeholder-count="3">
+<div style="border-radius: var(--radius-2xl); overflow: hidden; background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<div class="{{x.wrap}}" style="{{x.bg}}">
+<div style="position: absolute; left: 50%; top: 14px; width: 1100px; height: 620px; margin-left: -550px; transform: scale(0.3); transform-origin: 50% 0">
+<dc-import name="Diagram" color="{{x.color}}" finish="{{x.finish}}" face="{{x.face}}" conn="{{x.conn}}" selected="{{ false }}" cursors="{{ false }}" pins="{{ false }}" hint-size="1100px,620px"></dc-import>
+</div>
+</div>
+<div style="padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent)">
+<span style="font-weight: 500">{{x.title}}</span>
+<span class="mono" style="color: var(--muted-foreground)">{{x.meta}}</span>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<section id="recursos" style="border-top: 1px solid color-mix(in oklab, var(--border) 50%, transparent); background: color-mix(in oklab, var(--muted) 35%, transparent)">
+<div style="max-width: 1120px; margin: 0 auto; padding: 72px 24px 88px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="outline" icon="blocks">Recursos</x-import>
+<h2 style="margin: 0; font-size: 40px; line-height: 1.1; font-weight: 600; letter-spacing: -0.035em"><span style="color: var(--muted-foreground)">Tudo para pensar em grupo,</span><br>rodando no seu servidor.</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: var(--radius-2xl); overflow: hidden">
+<sc-for list="{{features}}" as="f" hint-placeholder-count="9">
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--background)">
+<div style="display: flex; align-items: center; gap: 10px">
+<div style="{{f.tile}}">
+<sc-if value="{{f.ds}}" hint-placeholder-val="{{ true }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="{{f.icon}}"></x-import></sc-if>
+<sc-if value="{{f.ext}}" hint-placeholder-val="{{ false }}"><dc-import name="Ico" icon="{{f.icon}}" size="{{16}}" hint-size="16px,16px"></dc-import></sc-if>
+</div>
+<span class="mono" style="color: var(--muted-foreground)">{{f.tag}}</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h3 style="margin: 0; font-size: 16px; font-weight: 500; letter-spacing: -0.025em">{{f.title}}</h3>
+<p style="margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted-foreground)">{{f.text}}</p>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<footer style="border-top: 1px solid color-mix(in oklab, var(--border) 50%, transparent)">
+<div style="max-width: 1120px; margin: 0 auto; padding: 24px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted-foreground)">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{18}}"></x-import>
+<span>Draw · auto-hospedado</span>
+<div style="flex-grow: 1"></div>
+<a href="Login.dc.html" style="color: var(--muted-foreground)">Entrar</a>
+</div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":2720}}'>
+class Component extends DCLogic {
+renderVals() {
+var dark = this.state.dark ?? this.props.dark ?? false;
+var self = this;
+var T = { svc: "background: oklch(0.94 0.03 250); color: oklch(0.42 0.12 250)", dat: "background: oklch(0.94 0.035 155); color: oklch(0.42 0.1 155)", msg: "background: oklch(0.95 0.04 80); color: oklch(0.45 0.1 70)", acc: "background: #f8dde4; color: oklch(0.45 0.12 0)", sec: "background: oklch(0.95 0.03 27); color: oklch(0.48 0.15 27)", ext: "background: var(--muted); color: var(--foreground)" };
+var tile = function (r) { return "width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; " + T[r]; };
+var thumb = function (bg) { return "position: relative; height: 210px; overflow: hidden; " + bg; };
+return {
+rootClass: dark ? "dark" : "",
+themeIcon: dark ? "sun" : "moon",
+toggleTheme: function () { self.setState({ dark: !dark }); },
+examples: [
+{ title: "Arquitetura em cor forte", meta: "cor forte · modo escuro · cotovelo", wrap: "dark", bg: thumb("background: oklch(0.18 0.005 50); color: var(--foreground)"), color: "forte", finish: "limpo", face: "inter", conn: "cotovelo" },
+{ title: "Arquitetura em contorno", meta: "contorno · mono · arco", wrap: "", bg: thumb("background: oklch(0.985 0.003 80)"), color: "contorno", finish: "limpo", face: "mono", conn: "arco" },
+{ title: "Arquitetura em esboço", meta: "pastel · esboço · manuscrita", wrap: "", bg: thumb("background: oklch(0.985 0.003 80)"), color: "pastel", finish: "esboco", face: "manuscrita", conn: "reto" }
+],
+features: [
+{ icon: "users", ext: true, ds: false, tag: "Colaboração", tile: tile("svc"), title: "Edição ao vivo", text: "Cursores, seleção e edição em tempo real. Reconecta e ressincroniza sozinho; o servidor faz merge por elemento." },
+{ icon: "link", ds: true, ext: false, tag: "Compartilhar", tile: tile("sec"), title: "Links com senha e validade", text: "Leitura ou edição, senha opcional, validade e revogação. Também link de apresentação e incorporação." },
+{ icon: "message-square", ds: true, ext: false, tag: "Conversa", tile: tile("msg"), title: "Comentários no canvas", text: "Pinos sobre o desenho, conversas com respostas, resolver e reabrir, tudo atualizando ao vivo." },
+{ icon: "history", ext: true, ds: false, tag: "Histórico", tile: tile("dat"), title: "Versões nomeadas", text: "Pontos automáticos e versões nomeadas, com prévia e restauração que também pode ser desfeita." },
+{ icon: "presentation", ext: true, ds: false, tag: "Apresentar", tile: tile("acc"), title: "Slides a partir do quadro", text: "Marque áreas do quadro como slides: ordene, apresente em tela cheia com laser e exporte PDF ou PPTX." },
+{ icon: "phone", ext: true, ds: false, tag: "Chamada", tile: tile("svc"), title: "Voz e tela no quadro", text: "Chamada ponto a ponto entre quem está no desenho, sem abrir outro app." },
+{ icon: "code", ext: true, ds: false, tag: "Código", tile: tile("ext"), title: "Diagrama como código", text: "Escreva nós, grupos e conexões; o layout sai sozinho e o desenho continua editável à mão." },
+{ icon: "sparkles", ds: true, ext: false, tag: "IA", tile: tile("acc"), title: "Texto para diagrama", text: "Descreva e a IA desenha com a sua chave da Claude API. Mermaid funciona sempre." },
+{ icon: "library", ext: true, ds: false, tag: "Biblioteca", tile: tile("dat"), title: "Formas, ícones e modelos", text: "Biblioteca do time salva no servidor. Importa e exporta arquivos de outros quadros, com imagens." }
+]
+};
+}
+}
+</script>
+</body>
+</html>

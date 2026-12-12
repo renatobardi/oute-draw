@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Novo desenho · Draw</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/kubo/styles.css">
+<link rel="stylesheet" href="ds/kubo/fonts/fonts.css">
+<link rel="stylesheet" href="ds/kubo/tokens/colors.css">
+<link rel="stylesheet" href="ds/kubo/tokens/typography.css">
+<link rel="stylesheet" href="ds/kubo/tokens/radius.css">
+<script src="ds/kubo/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:var(--radius-4xl);background:transparent;color:var(--foreground);cursor:pointer}
+.ib:hover{background:var(--muted)}
+.tool{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:var(--radius-lg);color:var(--foreground)}
+.dots{background-color:oklch(0.985 0.003 80);background-image:radial-gradient(color-mix(in oklab, var(--foreground) 12%, transparent) 1px, transparent 1px);background-size:22px 22px}
+.dark .dots{background-color:oklch(0.18 0.005 50)}
+.opt{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;border:0;border-radius:var(--radius-xl);font:inherit;text-align:left;cursor:pointer;color:var(--foreground)}
+.tpl:hover{background:var(--muted)}
+.go:hover{background:color-mix(in oklab, var(--primary) 80%, transparent)}
+</style>
+</helmet>
+<div class="{{rootClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; color: var(--foreground); font-family: var(--font-sans); font-size: 14px">
+<div class="dots" style="position: absolute; inset: 0"></div>
+
+<header style="position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: color-mix(in oklab, var(--background) 92%, transparent); border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent); z-index: 4">
+<a href="Workspace.dc.html" class="ib" aria-label="Voltar aos desenhos"><dc-import name="Ico" icon="arrow-left" size="{{16}}" hint-size="16px,16px"></dc-import></a>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{22}}"></x-import>
+<span style="font-weight: 600; letter-spacing: -0.02em">Sem título</span>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Badge" variant="outline">novo</x-import>
+<div style="flex-grow: 1"></div>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="ghost" size="icon-sm" icon="{{themeIcon}}" aria-label="Alternar tema" on-click="{{toggleTheme}}"></x-import>
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" size="sm">Compartilhar</x-import>
+</header>
+
+<div aria-label="Ferramentas" style="position: absolute; left: 12px; top: 72px; z-index: 3; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--radius-xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)">
+<span class="tool" style="background: var(--primary); color: var(--primary-foreground)"><dc-import name="Ico" icon="pointer" size="{{16}}" hint-size="16px,16px"></dc-import></span>
+<span class="tool"><dc-import name="Ico" icon="hand" size="{{16}}" hint-size="16px,16px"></dc-import></span>
+<span class="tool"><dc-import name="Ico" icon="rect" size="{{16}}" hint-size="16px,16px"></dc-import></span>
+<span class="tool"><dc-import name="Ico" icon="circle" size="{{16}}" hint-size="16px,16px"></dc-import></span>
+<span class="tool"><dc-import name="Ico" icon="arrow-right" size="{{16}}" hint-size="16px,16px"></dc-import></span>
+<span class="tool"><dc-import name="Ico" icon="pen" size="{{16}}" hint-size="16px,16px"></dc-import></span>
+<span class="tool"><dc-import name="Ico" icon="type" size="{{16}}" hint-size="16px,16px"></dc-import></span>
+</div>
+
+<main style="position: absolute; inset: 56px 0 0 0; display: flex; align-items: center; justify-content: center; padding: 24px">
+<div style="width: 100%; max-width: 600px; padding: 28px; border-radius: var(--radius-4xl); background: var(--card); box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent), 0 24px 48px -24px rgba(0,0,0,0.16); display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Sakura" size="{{40}}"></x-import>
+<h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.03em">Comece seu desenho</h1>
+<p style="margin: 0; color: var(--muted-foreground)">Desenhe à mão ou deixe o Draw montar a primeira versão no estilo do time.</p>
+</div>
+<div role="tablist" aria-label="Como começar" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{modes}}" as="m" hint-placeholder-count="3">
+<button type="button" role="tab" class="opt" aria-selected="{{m.on}}" onClick="{{m.pick}}" style="{{m.style}}">
+<sc-if value="{{m.ds}}" hint-placeholder-val="{{ true }}"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="{{m.icon}}"></x-import></sc-if>
+<sc-if value="{{m.ext}}" hint-placeholder-val="{{ false }}"><dc-import name="Ico" icon="{{m.icon}}" size="{{16}}" hint-size="16px,16px"></dc-import></sc-if>
+<span style="font-weight: 500">{{m.label}}</span>
+<span style="font-size: 12px; color: var(--muted-foreground)">{{m.desc}}</span>
+</button>
+</sc-for>
+</div>
+
+<sc-if value="{{isTpl}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{tpls}}" as="t" hint-placeholder-count="3">
+<a href="Editor.dc.html" class="tpl" style="display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--radius-lg)"><span style="{{t.dot}}"></span><span style="font-weight: 500; flex-grow: 1">{{t.name}}</span><span style="font-size: 12px; color: var(--muted-foreground)">{{t.desc}}</span></a>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{isAI}}" hint-placeholder-val="{{ false }}">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Textarea" rows="{{4}}" placeholder="Ex.: arquitetura do login com nginx, oauth2-proxy, app Go e Postgres" aria-label="Descrição do diagrama"></x-import>
+<div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+<x-import component-from-global-scope="KoboDesignSystem_6efae6.Button" variant="outline" size="sm" icon="paperclip">Anexar imagem ou PDF</x-import>
+<span style="font-size: 12px; color: var(--muted-foreground); flex-grow: 1">Estilo: Oute padrão</span>
+<a href="Editor.dc.html" class="go" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius-4xl); background: var(--primary); color: var(--primary-foreground); font-weight: 500"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="sparkles"></x-import>Gerar diagrama</a>
+</div>
+</sc-if>
+
+<sc-if value="{{isCode}}" hint-placeholder-val="{{ false }}">
+<textarea rows="8" aria-label="Código do diagrama" spellcheck="false" defaultValue="{{sample}}" style="width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--input); border-radius: var(--radius-xl); background: color-mix(in oklab, var(--input) 30%, transparent); color: var(--foreground); font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical"></textarea>
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: var(--muted-foreground); flex-grow: 1">Aceita a linguagem do Draw e Mermaid.</span><a href="Editor.dc.html" class="go" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius-4xl); background: var(--primary); color: var(--primary-foreground); font-weight: 500"><x-import component-from-global-scope="KoboDesignSystem_6efae6.Icon" name="play"></x-import>Desenhar</a></div>
+</sc-if>
+
+<p style="margin: 0; text-align: center; font-size: 12px; color: var(--muted-foreground)">Ou feche e desenhe direto: V seleciona, R retângulo, T texto.</p>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+var self = this, st = this.state;
+var dark = st.dark ?? this.props.dark ?? false;
+var mode = st.mode || "tpl";
+var M = [["tpl", "Usar um modelo", "Arquitetura, fluxo, retro…", "blocks", true], ["ai", "Descrever para a IA", "Texto, imagem ou PDF", "sparkles", true], ["code", "Colar código", "Linguagem do Draw ou Mermaid", "code", false]];
+var dot = function (c) { return "width: 12px; height: 12px; border-radius: 4px; background: " + c; };
+return {
+rootClass: dark ? "dark" : "", themeIcon: dark ? "sun" : "moon",
+toggleTheme: function () { self.setState({ dark: !dark }); },
+modes: M.map(function (m) { var on = mode === m[0]; return { label: m[1], desc: m[2], icon: m[3], ds: m[4], ext: !m[4], on: on,
+style: on ? "background: var(--muted); box-shadow: 0 0 0 1.5px var(--primary)" : "background: transparent; box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)",
+pick: function () { self.setState({ mode: m[0] }); } }; }),
+isTpl: mode === "tpl", isAI: mode === "ai", isCode: mode === "code",
+tpls: [
+{ name: "Arquitetura", desc: "serviços, grupos e dados", dot: dot("oklch(0.52 0.13 250)") },
+{ name: "Fluxo", desc: "etapas e decisões", dot: dot("oklch(0.6 0.13 70)") },
+{ name: "Sequência", desc: "chamadas entre participantes", dot: dot("oklch(0.5 0.012 60)") },
+{ name: "Retro", desc: "bom, a melhorar, ações", dot: dot("#f4c9d4") }
+],
+sample: "grupo \"API\" papel: servico {\n  api \"Gateway\" [icone: servidor]\n  auth \"Auth\" [icone: escudo, papel: seguranca]\n}\ndb \"Postgres\" [icone: banco, papel: dados]\n\napi > auth : valida token\napi > db : SQL"
+};
+}
+}
+</script>
+</body>
+</html>

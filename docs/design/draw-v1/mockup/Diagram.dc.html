@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Conteúdo do canvas (renderizado pelo motor)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/kubo/styles.css">
+<link rel="stylesheet" href="ds/kubo/fonts/fonts.css">
+<link rel="stylesheet" href="ds/kubo/tokens/colors.css">
+<link rel="stylesheet" href="ds/kubo/tokens/typography.css">
+<link rel="stylesheet" href="ds/kubo/tokens/radius.css">
+<script src="ds/kubo/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+.drw{--r-ext:oklch(0.5 0.012 60);--r-ext-s:oklch(0.95 0.005 60);--r-svc:oklch(0.52 0.13 250);--r-svc-s:oklch(0.94 0.03 250);--r-sec:oklch(0.55 0.17 27);--r-sec-s:oklch(0.95 0.03 27);--r-dat:oklch(0.52 0.11 155);--r-dat-s:oklch(0.94 0.035 155);--r-msg:oklch(0.6 0.13 70);--r-msg-s:oklch(0.95 0.04 80);--r-acc:oklch(0.62 0.1 0);--r-acc-s:#f4c9d4;--drw-edge:color-mix(in oklab, var(--foreground) 55%, transparent);--drw-paper:oklch(0.985 0.003 80)}
+.dark .drw{--r-ext:oklch(0.72 0.012 60);--r-ext-s:oklch(0.3 0.008 60);--r-svc:oklch(0.74 0.11 250);--r-svc-s:oklch(0.3 0.05 250);--r-sec:oklch(0.74 0.13 27);--r-sec-s:oklch(0.31 0.06 27);--r-dat:oklch(0.74 0.1 155);--r-dat-s:oklch(0.3 0.05 155);--r-msg:oklch(0.78 0.11 75);--r-msg-s:oklch(0.32 0.05 75);--r-acc:#f4c9d4;--r-acc-s:oklch(0.34 0.05 0);--drw-paper:oklch(0.18 0.005 50)}
+</style>
+</helmet>
+<div class="drw" style="position: relative; width: 1100px; height: 620px; color: var(--foreground); font-family: {{fontFamily}}">
+<svg width="1100" height="620" viewBox="0 0 1100 620" fill="none" aria-hidden="true" style="position: absolute; left: 0; top: 0">
+<defs>
+<filter id="drw-rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2"></feDisplacementMap></filter>
+<marker id="drw-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill="var(--drw-edge)"></path></marker>
+</defs>
+<g style="{{roughStyle}}">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3"><rect x="{{g.x}}" y="{{g.y}}" width="{{g.w}}" height="{{g.h}}" rx="14" style="{{g.style}}"></rect></sc-for>
+<sc-for list="{{edges}}" as="e" hint-placeholder-count="5"><path d="{{e.d}}" stroke="var(--drw-edge)" stroke-width="1.25" stroke-dasharray="{{e.dash}}" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#drw-ah)"></path></sc-for>
+<sc-for list="{{nodes}}" as="n" hint-placeholder-count="5"><rect x="{{n.tx}}" y="{{n.ty}}" width="44" height="44" rx="11" style="{{n.tileStyle}}"></rect></sc-for>
+</g>
+</svg>
+
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<div style="{{g.labelStyle}}">{{g.label}}</div>
+</sc-for>
+
+<sc-for list="{{nodes}}" as="n" hint-placeholder-count="5">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{n.glyphStyle}}"><sc-for list="{{n.paths}}" as="p" hint-placeholder-count="3"><path d="{{p}}"></path></sc-for></svg>
+<div style="{{n.textStyle}}"><div style="{{nameStyle}}">{{n.name}}</div><div style="{{subStyle}}">{{n.sub}}</div></div>
+</sc-for>
+
+<sc-for list="{{edgeLabels}}" as="l" hint-placeholder-count="4">
+<div style="{{l.style}}">{{l.text}}</div>
+</sc-for>
+
+<div style="{{noteStyle}}">Só o proxy alcança o app; o nginx limpa X-Forwarded-Email</div>
+
+<button type="button" onClick="{{pick}}" aria-label="Selecionar oute-draw" style="position: absolute; left: 716px; top: 270px; width: 88px; height: 96px; border: 0; background: transparent; cursor: pointer"></button>
+
+<sc-if value="{{selected}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 712px; top: 266px; width: 96px; height: 104px; border: 1.5px solid var(--primary); border-radius: 6px; pointer-events: none"></div>
+<div style="position: absolute; left: 707px; top: 261px; width: 9px; height: 9px; border: 1.5px solid var(--primary); background: var(--background); border-radius: 2px; pointer-events: none"></div>
+<div style="position: absolute; left: 804px; top: 261px; width: 9px; height: 9px; border: 1.5px solid var(--primary); background: var(--background); border-radius: 2px; pointer-events: none"></div>
+<div style="position: absolute; left: 707px; top: 366px; width: 9px; height: 9px; border: 1.5px solid var(--primary); background: var(--background); border-radius: 2px; pointer-events: none"></div>
+<div style="position: absolute; left: 804px; top: 366px; width: 9px; height: 9px; border: 1.5px solid var(--primary); background: var(--background); border-radius: 2px; pointer-events: none"></div>
+</sc-if>
+
+<sc-if value="{{cursors}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 600px; top: 404px; display: flex; align-items: flex-start; gap: 2px; pointer-events: none; font-family: var(--font-sans)">
+<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l16 7-7 2-2 7z" fill="oklch(0.5 0.12 245)" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"></path></svg>
+<span style="margin-top: 14px; padding: 1px 8px; border-radius: 999px; background: oklch(0.5 0.12 245); color: #ffffff; font-size: 11px; font-weight: 500">Ana</span>
+</div>
+<div style="position: absolute; left: 250px; top: 440px; display: flex; align-items: flex-start; gap: 2px; pointer-events: none; font-family: var(--font-sans)">
+<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l16 7-7 2-2 7z" fill="oklch(0.52 0.15 0)" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"></path></svg>
+<span style="margin-top: 14px; padding: 1px 8px; border-radius: 999px; background: oklch(0.52 0.15 0); color: #ffffff; font-size: 11px; font-weight: 500">Lucas</span>
+</div>
+</sc-if>
+
+<sc-if value="{{pins}}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{pin}}" aria-label="Abrir conversa com 2 comentários" style="position: absolute; left: 790px; top: 250px; width: 26px; height: 26px; border-radius: 13px 13px 13px 2px; border: 2px solid var(--background); background: var(--primary); color: var(--primary-foreground); font: 600 12px var(--font-sans); cursor: pointer">2</button>
+<button type="button" onClick="{{pin}}" aria-label="Abrir conversa com 1 comentário" style="position: absolute; left: 570px; top: 250px; width: 26px; height: 26px; border-radius: 13px 13px 13px 2px; border: 2px solid var(--background); background: var(--primary); color: var(--primary-foreground); font: 600 12px var(--font-sans); cursor: pointer">1</button>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"color":{"editor":"enum","options":["pastel","forte","contorno"],"default":"pastel"},"finish":{"editor":"enum","options":["limpo","esboco"],"default":"limpo"},"face":{"editor":"enum","options":["inter","mono","manuscrita"],"default":"inter"},"conn":{"editor":"enum","options":["cotovelo","reto","arco"],"default":"cotovelo"},"size":{"editor":"enum","options":["P","M","G"],"default":"P"},"selected":{"editor":"boolean","default":false},"cursors":{"editor":"boolean","default":true},"pins":{"editor":"boolean","default":true},"onPick":{"editor":null},"onPin":{"editor":null},"$preview":{"width":1100,"height":620}}'>
+class Component extends DCLogic {
+renderVals() {
+var p = this.props;
+var color = p.color || "pastel", finish = p.finish || "limpo", face = p.face || "inter", conn = p.conn || "cotovelo", size = p.size || "P";
+var hand = face === "manuscrita";
+var fam = face === "mono" ? "ui-monospace, SFMono-Regular, Menlo, monospace" : hand ? "'Caveat', cursive" : "var(--font-sans)";
+var base = { P: 13, M: 15, G: 17 }[size] + (hand ? 4 : 0);
+var G = {
+globe: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M2 12h20", "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"],
+server: ["M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z", "M6 6h.01", "M6 18h.01"],
+shield: ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1 1 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z", "m9 12 2 2 4-4"],
+box: ["M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z", "m3.3 7 8.7 5 8.7-5", "M12 22V12"],
+db: ["M12 3c4.97 0 9 1.34 9 3s-4.03 3-9 3-9-1.34-9-3 4.03-3 9-3z", "M3 6v6c0 1.66 4.03 3 9 3s9-1.34 9-3V6", "M3 12v6c0 1.66 4.03 3 9 3s9-1.34 9-3v-6"]
+};
+var N = [
+{ cx: 100, cy: 170, name: "Navegador", sub: "pessoas e convidados", role: "ext", g: "globe" },
+{ cx: 300, cy: 300, name: "nginx", sub: "TLS e vhost", role: "ext", g: "server" },
+{ cx: 540, cy: 300, name: "oauth2-proxy", sub: "login Google", role: "sec", g: "shield" },
+{ cx: 760, cy: 300, name: "oute-draw", sub: "Go · API e WebSocket", role: "svc", g: "box" },
+{ cx: 760, cy: 520, name: "Postgres", sub: "schema draw_prd", role: "dat", g: "db" }
+];
+var GR = [
+{ x: 200, y: 160, w: 712, h: 450, label: "oute-server · host", role: "ext" },
+{ x: 430, y: 200, w: 460, h: 200, label: "LXC draw-prd", role: "svc" },
+{ x: 650, y: 440, w: 240, h: 150, label: "LXC oute-supabase-db", role: "dat", bottom: true }
+];
+var v = function (r) { return "var(--r-" + r + ")"; }, s = function (r) { return "var(--r-" + r + "-s)"; };
+var mix = function (c, pct) { return "color-mix(in oklab, " + c + " " + pct + "%, transparent)"; };
+var nodes = N.map(function (n) {
+var tile = color === "forte" ? "fill: " + v(n.role) + "; stroke: " + v(n.role) + "; stroke-width: 1"
+: color === "contorno" ? "fill: var(--drw-paper); stroke: " + v(n.role) + "; stroke-width: 1.25"
+: "fill: " + s(n.role) + "; stroke: " + mix(v(n.role), 35) + "; stroke-width: 1";
+var glyph = color === "forte" ? "var(--drw-paper)" : v(n.role);
+return { tx: n.cx - 22, ty: n.cy - 22, tileStyle: tile, paths: G[n.g], name: n.name, sub: n.sub,
+glyphStyle: "position: absolute; left: " + (n.cx - 12) + "px; top: " + (n.cy - 12) + "px; stroke: " + glyph,
+textStyle: "position: absolute; left: " + (n.cx - 90) + "px; top: " + (n.cy + 28) + "px; width: 180px; text-align: center; line-height: 1.25" };
+});
+var groups = GR.map(function (g) {
+var st = color === "forte" ? "fill: " + mix(v(g.role), 14) + "; stroke: " + v(g.role) + "; stroke-width: 1.5"
+: color === "contorno" ? "fill: none; stroke: " + mix(v(g.role), 70) + "; stroke-width: 1.25; stroke-dasharray: 6 5"
+: "fill: " + mix(v(g.role), 7) + "; stroke: " + mix(v(g.role), 45) + "; stroke-width: 1";
+return { x: g.x, y: g.y, w: g.w, h: g.h, style: st, label: g.label,
+labelStyle: "position: absolute; left: " + (g.x + 12) + "px; top: " + (g.bottom ? g.y + g.h - 10 : g.y - 10) + "px; padding: 2px 8px; border-radius: 999px; background: var(--drw-paper); box-shadow: 0 0 0 1px " + mix(v(g.role), 45) + "; color: " + v(g.role) + "; font: 500 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap" };
+});
+var r6 = 6;
+var E = {
+cotovelo: {
+e1: "M126 170 H164 Q170 170 170 176 V294 Q170 300 176 300 H272",
+e5: "M760 274 V126 Q760 120 754 120 H106 Q100 120 100 126 V144",
+l1: [170, 228], l5: [400, 104] },
+reto: { e1: "M124 182 L276 290", e5: "M744 278 L122 180", l1: [186, 214], l5: [430, 196] },
+arco: { e1: "M126 170 Q250 170 276 284", e5: "M760 274 Q430 40 104 146", l1: [236, 196], l5: [420, 92] }
+}[conn];
+var edges = [
+{ d: E.e1, dash: "none" },
+{ d: "M326 300 H512", dash: "none" },
+{ d: "M566 300 H732", dash: "none" },
+{ d: "M760 362 V494", dash: "none" },
+{ d: E.e5, dash: "6 6" }
+];
+var pill = function (x, y) { return "position: absolute; left: " + x + "px; top: " + y + "px; transform: translateX(-50%); padding: 1px 7px; border-radius: 999px; background: var(--drw-paper); box-shadow: 0 0 0 1px var(--border); color: var(--muted-foreground); font: 500 11px/1.5 var(--font-sans); white-space: nowrap"; };
+return {
+fontFamily: fam,
+roughStyle: finish === "esboco" ? "filter: url(#drw-rough)" : "",
+groups: groups, nodes: nodes, edges: edges,
+nameStyle: "font-size: " + base + "px; font-weight: " + (hand ? 600 : 500) + "; color: var(--foreground)",
+subStyle: "font-size: " + (base - 2) + "px; color: var(--muted-foreground)",
+edgeLabels: [
+{ text: "HTTPS", style: pill(E.l1[0], E.l1[1]) },
+{ text: "X-Forwarded-Email", style: pill(649, 276) },
+{ text: "SQL", style: pill(792, 420) },
+{ text: "WebSocket · ao vivo", style: pill(E.l5[0], E.l5[1]) }
+],
+noteStyle: "position: absolute; left: 470px; top: 40px; width: 220px; padding: 10px 12px; border-radius: 4px; background: var(--r-acc-s); color: var(--foreground); font-size: " + (base) + "px; line-height: 1.35; transform: rotate(" + (finish === "esboco" ? "-2deg" : "0deg") + ")",
+selected: p.selected ?? false, cursors: p.cursors ?? true, pins: p.pins ?? true,
+pick: function () { if (p.onPick) p.onPick(); },
+pin: function () { if (p.onPin) p.onPin(); }
+};
+}
+}
+</script>
+</body>
+</html>
