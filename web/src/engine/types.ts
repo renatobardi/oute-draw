@@ -145,7 +145,7 @@ export interface CanvasEngine {
   replaceScene(raw: unknown[], files: EngineFile[]): void;
   /** Apaga todos os elementos (fica no histórico e sincroniza). */
   clear(): void;
-  /** Conteúdo do desenho no formato de arquivo `.excalidraw`. */
+  /** Conteúdo do desenho para gravar em arquivo (`.draw` ou `.excalidraw`). */
   serialize(): string;
   /** Abre o diálogo de texto para diagrama, se a IA estiver ligada. */
   openTextToDiagram(): void;

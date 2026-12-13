@@ -464,10 +464,25 @@ export const Editor = ({ door, me, present, embed }: Props) => {
 
   // ------------------------------------------------------------ files, clear, library
 
-  const saveFile = () => {
+  /** `draw` é o padrão; `excalidraw` é a saída compatível, pedida à parte no menu. O conteúdo é o mesmo. */
+  const saveFile = (ext: "draw" | "excalidraw" = "draw") => {
     if (!engine) return;
-    download(new Blob([engine.serialize()], { type: "application/json" }), `${safeName(title)}.excalidraw`);
+    download(new Blob([engine.serialize()], { type: "application/json" }), `${safeName(title)}.${ext}`);
   };
+
+  // O motor tem um atalho próprio de salvar, com a extensão dele: o app trata o atalho antes.
+  const saveShortcut = useRef(saveFile);
+  saveShortcut.current = saveFile;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) saveShortcut.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   const openFile = async (file: File) => {
     if (!engine) return;
@@ -559,11 +574,12 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     ...(isMember ? [{ label: "Histórico de versões", onSelect: () => toggle("history") }] : []),
     { label: "Slides", onSelect: () => toggle("slides") },
     ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
-    { label: "Salvar em arquivo", onSelect: saveFile, disabled: !engine },
+    { label: "Salvar em arquivo", onSelect: () => saveFile(), disabled: !engine },
     { label: "Buscar no desenho", onSelect: () => setPanel("search") },
     ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => engine?.openTextToDiagram() }] : []),
     { label: "Exportar PNG", onSelect: () => void exportImage("png"), disabled: !engine },
     { label: "Exportar SVG", onSelect: () => void exportImage("svg"), disabled: !engine },
+    { label: "Exportar compatível (.excalidraw)", onSelect: () => saveFile("excalidraw"), disabled: !engine },
     ...(canEdit ? [{ label: "Limpar a tela", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
     { label: "Atalhos de teclado", onSelect: () => setHelpOpen(true), separatorBefore: true },
     { label: theme === "dark" ? "Tema claro" : "Tema escuro", onSelect: toggleTheme },
@@ -879,7 +895,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       <input
         ref={fileRef}
         type="file"
-        accept=".excalidraw,.json,application/json"
+        accept=".draw,.excalidraw,.json,application/json"
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];

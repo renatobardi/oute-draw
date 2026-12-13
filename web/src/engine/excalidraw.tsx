@@ -91,7 +91,7 @@ const selectionOf = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, t
 const softDelete = (els: readonly ExcalidrawElement[]) =>
   els.map((el) => (el.isDeleted ? el : newElementWith(el, { isDeleted: true })));
 
-/** Lê um arquivo de desenho (`.excalidraw` ou `.json`). Arquivos de biblioteca são recusados. */
+/** Lê um arquivo de desenho (`.draw`, `.excalidraw` ou `.json`). Arquivos de biblioteca são recusados. */
 export const readSceneFile = async (file: Blob) => {
   const res = await loadSceneOrLibraryFromBlob(file, null, null);
   if (res.type !== "application/vnd.excalidraw+json") throw new Error("Este arquivo não tem um desenho.");
