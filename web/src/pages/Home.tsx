@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Blocks, History, Library, Link, Moon, Network, MessageSquare, Phone, Presentation, Sparkles, Sun, Users } from "lucide-react";
 
 import { navigate } from "../nav";
@@ -26,13 +26,18 @@ const features = [
 ];
 
 // Nodes of the sample architecture, positioned on a 1100 × 620 virtual canvas.
+// Each node is NODE_W wide so that the longest label ("oauth2-proxy") fits on one line.
+const NODE_W = 184;
 const nodes = [
-  { id: "nav", label: "Navegador", x: 120, y: 160, role: "external" },
-  { id: "nginx", label: "nginx", x: 360, y: 300, role: "service" },
-  { id: "proxy", label: "oauth2-proxy", x: 600, y: 300, role: "security" },
-  { id: "app", label: "oute-draw", x: 840, y: 300, role: "service" },
-  { id: "db", label: "Postgres", x: 840, y: 470, role: "data" },
+  { id: "nav", label: "Navegador", x: 100, y: 160, role: "external" },
+  { id: "nginx", label: "nginx", x: 340, y: 300, role: "service" },
+  { id: "proxy", label: "oauth2-proxy", x: 580, y: 300, role: "security" },
+  { id: "app", label: "oute-draw", x: 820, y: 300, role: "service" },
+  { id: "db", label: "Postgres", x: 820, y: 470, role: "data" },
 ] as const;
+// Horizontal extent of the nodes (x 100 to 1004): the diagram is centred on it.
+const CONTENT_W = 904;
+const MAX_SCALE = 0.6;
 const links: [string, string][] = [["nav", "nginx"], ["nginx", "proxy"], ["proxy", "app"], ["app", "db"]];
 
 const roleColor: Record<string, string> = { external: "var(--role-external)", service: "var(--role-service)", security: "var(--role-security)", data: "var(--role-data)" };
@@ -42,7 +47,7 @@ const roleColor: Record<string, string> = { external: "var(--role-external)", se
  * relative and overflow hidden. It uses the default look (soft fill, solid border).
  */
 function SampleDiagram({ scale }: { scale: number }) {
-  const center = (n: (typeof nodes)[number]) => ({ x: n.x + 56, y: n.y + 22 });
+  const center = (n: (typeof nodes)[number]) => ({ x: n.x + NODE_W / 2, y: n.y + 26 });
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
   return (
     <div className="absolute left-1/2 top-0 h-[620px] w-[1100px] origin-top bg-background text-foreground" style={{ transform: `translateX(-50%) scale(${scale})` }} aria-hidden="true">
@@ -56,7 +61,7 @@ function SampleDiagram({ scale }: { scale: number }) {
       {nodes.map((n) => {
         const color = roleColor[n.role];
         return (
-          <div key={n.id} className="absolute w-[112px] rounded-xl px-2 py-2 text-center text-[26px] font-medium leading-tight" style={{ left: n.x, top: n.y, background: `color-mix(in oklab, ${color} 12%, var(--background))`, border: `2px solid ${color}`, color: "currentColor" }}>
+          <div key={n.id} className="absolute whitespace-nowrap rounded-xl px-2 py-2 text-center text-[26px] font-medium leading-tight" style={{ left: n.x, top: n.y, width: NODE_W, background: `color-mix(in oklab, ${color} 12%, var(--background))`, border: `2px solid ${color}`, color: "currentColor" }}>
             {n.label}
           </div>
         );
@@ -67,6 +72,18 @@ function SampleDiagram({ scale }: { scale: number }) {
 
 /** The hero's sample diagram: a card with a header bar and a live-presence strip. */
 function HeroPreview() {
+  // Scale the diagram to the card's width, up to MAX_SCALE, so the whole diagram stays visible on narrow screens.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(MAX_SCALE);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const fit = () => setScale(Math.min(MAX_SCALE, (box.clientWidth - 24) / CONTENT_W));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
   return (
     <Card className="w-full overflow-hidden text-left shadow-[0_24px_48px_-24px_color-mix(in_oklab,var(--foreground)_18%,transparent)]">
       <div className="flex h-12 items-center gap-2.5 border-b border-border/60 px-4 text-[13px]">
@@ -76,8 +93,8 @@ function HeroPreview() {
         <div className="flex-1" />
         <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">ao vivo · 3 pessoas</span>
       </div>
-      <div className="relative h-[360px] overflow-hidden bg-background">
-        <SampleDiagram scale={0.6} />
+      <div ref={boxRef} className="relative h-[360px] overflow-hidden bg-background">
+        <SampleDiagram scale={scale} />
       </div>
     </Card>
   );
