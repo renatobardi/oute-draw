@@ -11,7 +11,7 @@ import { STYLE_KEYS, styleWord } from "./vocab.ts";
 export { compileDiagram, type Compiled, type ModelElement, type ModelFile } from "./compile.ts";
 export { decompile, type Decompiled, type SceneElement } from "./decompile.ts";
 export type { Diagram, Direction, ParseResult, Problem } from "./model.ts";
-export { resolveStyle, type ResolvedStyle } from "./restyle.ts";
+export { type ResolvedStyle } from "./restyle.ts";
 export { printDsl } from "./print.ts";
 
 // Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui.
@@ -91,16 +91,36 @@ export interface StyleChange {
   role?: { ids: readonly string[]; role: Role };
 }
 
+/** O nó, grupo ou conexão a que um elemento pertence; o feito à mão responde por si. */
+const ownerOf = (el: SceneElement) => {
+  const m = metaOf(el);
+  if (m?.k === "node" || m?.k === "nlabel" || m?.k === "icon") return `n ${m.id}`;
+  if (m?.k === "group" || m?.k === "gpill" || m?.k === "gname") return `g ${m.gid}`;
+  return el.id;
+};
+
+/** Os elementos escolhidos e as partes deles: o resto do nó ou grupo e o texto preso. */
+const scopeOf = (elements: readonly SceneElement[], ids: readonly string[]) => {
+  const picked = new Set(ids);
+  const owners = new Set(elements.filter((el) => picked.has(el.id) && !el.isDeleted).map(ownerOf));
+  const scope = new Set(elements.filter((el) => !el.isDeleted && owners.has(ownerOf(el))).map((el) => el.id));
+  for (const el of elements) if (typeof el.containerId === "string" && scope.has(el.containerId)) scope.add(el.id);
+  return scope;
+};
+
 /**
  * O que muda nos elementos quando o estilo ou o papel mudam. Posições de nós e grupos ficam como
  * estão. O estilo novo vai também para o documento do diagrama, e o código o acompanha.
  */
 export const restyleScene = (elements: readonly SceneElement[], change: StyleChange): Restyled => {
   const holder = readDoc(elements);
+  const scope = change.role ? scopeOf(elements, change.role.ids) : undefined;
+  // O papel vai no escolhido e no quadrado ou caixa dele, de onde sai a cor.
   const picked = new Set(change.role?.ids);
+  const takes = (el: SceneElement) => !el.isDeleted && (picked.has(el.id) || (scope!.has(el.id) && ["node", "group"].includes(metaOf(el)?.k ?? "")));
   const roles = new Map<string, Record<string, unknown>>();
   const scene = elements.map((el) => {
-    if (!change.role || !picked.has(el.id) || el.isDeleted) return el;
+    if (!change.role || !takes(el)) return el;
     const customData = { ...el.customData, role: change.role.role };
     roles.set(el.id, { customData });
     return { ...el, customData };
@@ -108,8 +128,8 @@ export const restyleScene = (elements: readonly SceneElement[], change: StyleCha
 
   const style = { ...holder?.doc.style, ...change.style };
   const aspects = ASPECTS.filter((a) => change.style?.[a] !== undefined);
-  if (change.role && !aspects.includes("color")) aspects.push("color");
-  const out = restyle(scene, style, aspects);
+  // Trocar o papel repinta só o escolhido; o resto do quadro fica como está.
+  const out = change.role ? restyle(scene, style, ["color"], scope) : restyle(scene, style, aspects);
   for (const [id, patch] of roles) out.patches.set(id, { ...patch, ...out.patches.get(id) });
 
   // Sem documento (parte de um diagrama colada de outro desenho), o primeiro nó ou grupo passa a guardar o estilo.

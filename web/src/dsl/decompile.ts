@@ -17,6 +17,7 @@ export interface SceneElement {
   groupIds?: unknown;
   containerId?: unknown;
   strokeStyle?: unknown;
+  strokeColor?: unknown;
   startBinding?: unknown;
   endBinding?: unknown;
   startArrowhead?: unknown;
@@ -33,7 +34,7 @@ export interface Decompiled {
   owned: string[];
 }
 
-const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque"];
+export const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque"];
 
 /** Os metadados vêm do arquivo, que pode ser de fora: só passa o que tem a forma esperada. */
 export const metaOf = (el: SceneElement): DslMeta | null => {

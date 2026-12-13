@@ -24,11 +24,12 @@ export interface Layout {
 
 export const TILE = 44;
 export const NODE_TEXT = 13;
-/** O maior nome de nó do estilo (G): a caixa sem ícone já nasce cabendo nele. */
+/** O maior nome de nó que o estilo desenha: G em Inter e em mono, e G na manuscrita (4 px a mais). */
 const NODE_TEXT_MAX = 17;
+const HAND_TEXT_MAX = NODE_TEXT_MAX + 4;
 export const EDGE_TEXT = 11;
 export const PILL_TEXT = 10;
-const LABEL_GAP = 6;
+export const LABEL_GAP = 6;
 export const LINE = 1.3;
 
 /**
@@ -47,11 +48,15 @@ export const textWidth = (text: string, size: number, mono = false) => {
   return Math.ceil(em * size) + 4;
 };
 
+/**
+ * O tamanho reservado para um nó vale para qualquer tipo e tamanho de texto do estilo, porque
+ * trocar o estilo não refaz o layout: o nome nunca passa da caixa nem alcança o vizinho.
+ */
 export const nodeSize = (n: DiagramNode) => {
-  const label = textWidth(n.label, NODE_TEXT);
+  const widest = Math.max(textWidth(n.label, NODE_TEXT_MAX), textWidth(n.label, NODE_TEXT_MAX, true), textWidth(n.label, HAND_TEXT_MAX));
   return n.icon
-    ? { width: Math.max(TILE, label), height: TILE + LABEL_GAP + Math.ceil(NODE_TEXT * LINE) }
-    : { width: Math.max(120, label + 32, textWidth(n.label, NODE_TEXT_MAX) + 16), height: TILE };
+    ? { width: Math.max(TILE, widest), height: TILE + LABEL_GAP + Math.ceil(HAND_TEXT_MAX * LINE) }
+    : { width: Math.max(120, textWidth(n.label, NODE_TEXT) + 32, widest + 16), height: TILE };
 };
 
 export const pillWidth = (name: string) => textWidth(name.toUpperCase(), PILL_TEXT, true) + 16;

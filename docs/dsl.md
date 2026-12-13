@@ -74,11 +74,14 @@ grupo; sem nenhum, `externo`.
 | `cor` | `pastel`, `forte`, `contorno` | Como quadrados, ícones e grupos são pintados |
 | `acabamento` | `limpo`, `esboco` | Traço reto ou à mão |
 | `tipo` | `inter`, `mono`, `manuscrita` | Fonte do nome dos nós (a manuscrita ganha 4 px) |
-| `conector` | `cotovelo`, `reto`, `arco` | Desenho das linhas; no `reto`, a que passaria por cima de um nó continua em cotovelo |
+| `conector` | `cotovelo`, `reto`, `arco` | Desenho das linhas; no `reto`, a que passaria por cima de um nó ou do nome dele continua em cotovelo. Seta feita à mão mantém o traçado |
 | `texto` | `p`, `m`, `g` | Nome do nó em 13, 15 ou 17 px |
 
 Fora `direcao`, as chaves só repintam: nós e grupos ficam onde estão. As mesmas escolhas estão no
 painel **Estilo do diagrama**, que aparece sem nada selecionado; trocar ali atualiza o código.
+
+O layout reserva a largura do maior nome (qualquer tipo e tamanho), então trocar o texto não faz um
+nome alcançar o vizinho. Desenho aplicado antes disso ganha o espaço no próximo "Aplicar".
 
 ## Código e desenho em sincronia
 
@@ -90,9 +93,11 @@ painel **Estilo do diagrama**, que aparece sem nada selecionado; trocar ali atua
   muda, o código é reescrito na forma canônica e **os comentários se perdem**.
 - Texto escrito e não aplicado continua no campo ao fechar e reabrir o painel, enquanto o desenho
   estiver aberto; recarregar a página o descarta.
-- O que foi feito à mão (formas, textos, setas soltas) não entra no código e não é tocado.
+- O que foi feito à mão (formas, textos, setas soltas) não entra no código, e "Aplicar" não o toca. A
+  chave `cor` repinta o que, feito à mão, tem papel.
 - Há um diagrama por código em cada desenho.
-- Trocar o papel no painel de propriedades repinta quadrado e ícone na hora.
+- Trocar o papel no painel de propriedades repinta só o escolhido: num nó, o quadrado e o ícone; numa
+  conexão, a linha. A cor da conexão não vai para o código: "Aplicar" a desfaz.
 
 ## Mermaid
 

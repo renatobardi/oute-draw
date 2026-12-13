@@ -11,6 +11,7 @@ import type { SceneElement } from "./decompile.ts";
 import { codeFromScene, parseCode, restyleScene, styleFromScene, withStyle, type StyleChange } from "./index.ts";
 import { arc, resolveStyle, roundCorners } from "./restyle.ts";
 
+
 type El = SceneElement & Record<string, any>;
 
 const fixture = (name: string) => readFileSync(new URL(`../../test/fixtures/${name}`, import.meta.url), "utf8");
@@ -149,6 +150,122 @@ test("elemento feito à mão com papel acompanha o modo de cor; sem papel, fica"
   assert.equal(get(out, "free").strokeColor, ROLE_COLORS.mensageria.ink);
   assert.equal(get(out, "line").strokeColor, ROLE_COLORS.servico.stroke);
   assert.deepEqual(get(out, "plain"), hand[4]);
+});
+
+test("trocar o papel repinta só o escolhido e as partes dele", async () => {
+  const hand: El[] = [
+    { id: "solto", type: "rectangle", strokeColor: INK, backgroundColor: "transparent" },
+    { id: "outro", type: "rectangle", strokeColor: "#123456", backgroundColor: "#654321", customData: { role: "dados" } },
+  ];
+  // Cores postas à mão num nó e num grupo do diagrama.
+  const all = [...(await scene(SOURCE)), ...hand].map((e) =>
+    ["dsl-n-db", "dsl-g-g2"].includes(e.id) ? { ...e, strokeColor: "#ff0000", backgroundColor: "#00ff00", strokeWidth: 4 } : e,
+  );
+  assert.deepEqual([...restyleScene(all, { role: { ids: ["solto"], role: "servico" } }).patches.keys()], ["solto"]);
+  // Escolher uma parte do nó vale para o nó inteiro, e só para ele.
+  const out = restyleScene(all, { role: { ids: ["dsl-n-app-label"], role: "destaque" } });
+  assert.ok([...out.patches.keys()].every((id) => id.startsWith("dsl-n-app")), [...out.patches.keys()].join());
+  assert.equal(out.patches.get("dsl-n-app")!.backgroundColor, ROLE_COLORS.destaque.soft);
+});
+
+test("trocar o papel de um conector do código pinta a linha, e a cor segue no modo de cor", async () => {
+  const base = await scene(SOURCE);
+  const out = apply(base, { role: { ids: ["dsl-e-0", "dsl-e-0-pill", "dsl-e-0-label"], role: "seguranca" } });
+  assert.equal(get(out.elements, "dsl-e-0").strokeColor, ROLE_COLORS.seguranca.stroke);
+  assert.equal(get(out.elements, "dsl-e-0-label").strokeColor, get(base, "dsl-e-0-label").strokeColor);
+  assert.deepEqual([...out.patches.keys()].filter((id) => !id.startsWith("dsl-e-0")), []);
+  assert.equal(get(apply(out.elements, { style: { color: "strong" } }).elements, "dsl-e-0").strokeColor, ROLE_COLORS.seguranca.stroke);
+});
+
+const boxOf = (e: El) => ({ x: e.x as number, y: e.y as number, width: e.width as number, height: e.height as number });
+const overlaps = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/** Nome de cada nó que a reta de algum trecho de `arrow` atravessa. */
+const struck = (arrow: El, names: El[]) => {
+  const points = (arrow.points as [number, number][]).map(([x, y]) => [x + (arrow.x as number), y + (arrow.y as number)]);
+  return names.filter((name) => {
+    const b = boxOf(name);
+    return points.slice(1).some(([x2, y2], i) => {
+      const [x1, y1] = points[i];
+      return Array.from({ length: 201 }, (_, k) => k / 200).some((t) => {
+        const x = x1 + (x2 - x1) * t;
+        const y = y1 + (y2 - y1) * t;
+        return x > b.x + 0.5 && x < b.x + b.width - 0.5 && y > b.y + 0.5 && y < b.y + b.height - 0.5;
+      });
+    });
+  });
+};
+
+const CROWDED = (direction: string) => `estilo direcao: ${direction}
+grupo "Auth" {
+  a "Servico de Autenticacao" [icone: cubo]
+  f "Fila de Mensagens Morta" [icone: fila]
+  c "Caixa de um nome bem comprido mesmo"
+  d "Outra caixa de nome comprido"
+}
+p "Proxy" [icone: escudo]
+p > a : um
+p > f
+p > c
+p > d
+a > p : volta`;
+
+test("em qualquer tipo e tamanho de texto, o nome não alcança o vizinho nem passa da caixa", async () => {
+  for (const direction of ["direita", "baixo"]) {
+    const base = await scene(CROWDED(direction));
+    for (const font of KEYS.font) {
+      for (const text of KEYS.text) {
+        const list = apply(base, { style: { font, text } }).elements;
+        const names = list.filter((e) => (e.customData?.dsl as any)?.k === "nlabel");
+        const tiles = list.filter((e) => (e.customData?.dsl as any)?.k === "node");
+        const where = `${direction} ${font} ${text}`;
+        for (const name of names) {
+          const id = (name.customData!.dsl as any).id;
+          const own = get(list, `dsl-n-${id}`);
+          for (const other of [...names, ...tiles]) {
+            if (other === name || (other.customData!.dsl as any).id === id) continue;
+            assert.ok(!overlaps(boxOf(name), boxOf(other)), `${where}: ${id} × ${other.id}`);
+          }
+          if (!(own.customData!.dsl as any).icon) {
+            assert.ok(name.x! >= own.x! && (name.x as number) + (name.width as number) <= (own.x as number) + (own.width as number), `${where}: ${id} passa da caixa`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("o conector reto não risca nome que o cotovelo não risca, com o texto em qualquer tamanho", async () => {
+  const sources = [
+    ...["direita", "baixo", "esquerda", "cima"].map(CROWDED),
+    'estilo direcao: baixo\np "Proxy" [icone: escudo]\nx "Banco de dados principal" [icone: banco]\ny "Fila" [icone: fila]\nz "Cache distribuído" [icone: disco]\np > x\np > y\np > z',
+  ];
+  for (const source of sources) {
+    const base = await scene(source);
+    // Na ordem de quem clica: o conector primeiro, o texto depois.
+    let straightList = apply(base, { style: { connector: "straight" } }).elements;
+    let elbowList = base;
+    for (const change of [{}, { text: "l" }, { font: "handwritten" }, { font: "mono" }] as const) {
+      straightList = apply(straightList, { style: change }).elements;
+      elbowList = apply(elbowList, { style: change }).elements;
+      const names = (list: El[]) => list.filter((e) => (e.customData?.dsl as any)?.k === "nlabel");
+      for (const arrow of straightList.filter((e) => e.type === "arrow")) {
+        const byElbow = new Set(struck(get(elbowList, arrow.id), names(elbowList)).map((n) => n.id));
+        const hit = struck(arrow, names(straightList)).map((n) => n.id).filter((id) => !byElbow.has(id));
+        assert.deepEqual(hit, [], `${source.split("\n")[0]} ${JSON.stringify(change)} ${arrow.id}`);
+      }
+    }
+  }
+  // Para baixo, a reta sai de baixo do nome da origem (o quadrado vai até y + 44).
+  const down = apply(await scene("estilo direcao: baixo\np \"Proxy\" [icone: escudo]\nx [icone: banco]\np > x"), { style: { connector: "straight" } }).elements;
+  const name = get(down, "dsl-n-p-label");
+  assert.equal((get(down, "dsl-e-0").points as unknown[]).length, 2);
+  assert.ok((get(down, "dsl-e-0").y as number) >= (name.y as number) + (name.height as number));
+});
+
+test("seta feita à mão entre dois nós mantém o traçado", async () => {
+  const hand: El = { id: "mao", type: "arrow", x: 0, y: 0, points: [[0, 0], [30, 40], [90, 10]], startBinding: { elementId: "dsl-n-a" }, endBinding: { elementId: "dsl-n-b" } };
+  const all = [...(await scene("a\nb")), hand];
+  for (const connector of ["arc", "straight", "elbow"] as const) assert.equal(restyleScene(all, { style: { connector } }).patches.get("mao"), undefined);
 });
 
 test("estilo desconhecido no arquivo vale o padrão; sem diagrama não há painel", () => {

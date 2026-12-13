@@ -4,7 +4,7 @@
 
 import { INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
-import type { SceneElement } from "./decompile.ts";
+import { ROLE_IDS, type SceneElement } from "./decompile.ts";
 import { iconSvg, ICONS } from "./icons.ts";
 import { LINE, NODE_TEXT, textWidth, type Box } from "./layout.ts";
 import type { DiagramStyle, Role } from "./model.ts";
@@ -48,7 +48,6 @@ export interface Restyled {
   files: ModelFile[];
 }
 
-const ROLE_IDS = Object.keys(ROLE_COLORS) as Role[];
 const isRole = (v: unknown): v is Role => ROLE_IDS.includes(v as Role);
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -154,51 +153,62 @@ export const arc = (points: Point[]): Point[] => {
 
 const centre = (b: Box): Point => [b.x + b.width / 2, b.y + b.height / 2];
 
-/** Onde a reta do centro de `b` até `to` sai da caixa. */
-const exit = (b: Box, to: Point): Point => {
-  const [cx, cy] = centre(b);
-  const dx = to[0] - cx;
-  const dy = to[1] - cy;
-  if (!dx && !dy) return [cx, cy];
-  const t = Math.min(dx ? (b.width / 2 + 1) / Math.abs(dx) : Infinity, dy ? (b.height / 2 + 1) / Math.abs(dy) : Infinity);
-  return [cx + dx * Math.min(t, 0.5), cy + dy * Math.min(t, 0.5)];
+/** Trecho da reta `a`→`z` (de 0 a 1) que fica dentro da caixa (recorte de Liang–Barsky). */
+const clip = ([x1, y1]: Point, [x2, y2]: Point, b: Box): [number, number] | null => {
+  let from = 0;
+  let to = 1;
+  for (const [p, q] of [[x1 - x2, x1 - b.x], [x2 - x1, b.x + b.width - x1], [y1 - y2, y1 - b.y], [y2 - y1, b.y + b.height - y1]]) {
+    if (p === 0) {
+      if (q < 0) return null;
+    } else if (p < 0) from = Math.max(from, q / p);
+    else to = Math.min(to, q / p);
+  }
+  return from < to ? [from, to] : null;
 };
 
-/** Reta entre dois quadrados; `shift` separa a ida da volta. */
-const straight = (from: Box, to: Box, shift: number): Point[] => {
-  const a = centre(from);
-  const z = centre(to);
+const grow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, width: b.width + 2 * by, height: b.height + 2 * by });
+
+/** Um nó como obstáculo: o quadrado e, embaixo dele, o nome (a caixa sem ícone já o contém). */
+interface Shape {
+  tile: Box;
+  name?: Box;
+}
+const parts = (s: Shape) => (s.name ? [s.tile, s.name] : [s.tile]);
+
+/**
+ * Reta de um nó a outro: sai de onde termina o quadrado e o nome da origem e chega antes dos do
+ * destino. `null`: passaria por cima de outro nó. `shift` separa a ida da volta.
+ */
+const straight = (from: Shape, to: Shape, others: Shape[], shift: number): Point[] | null => {
+  const a = centre(from.tile);
+  const z = centre(to.tile);
   const length = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1;
   const n: Point = [((z[1] - a[1]) / length) * shift, (-(z[0] - a[0]) / length) * shift];
-  return [exit(from, z), exit(to, a)].map(([x, y]) => [x + n[0], y + n[1]] as Point);
+  const p: Point = [a[0] + n[0], a[1] + n[1]];
+  const q: Point = [z[0] + n[0], z[1] + n[1]];
+  const start = Math.max(0, ...parts(from).map((b) => clip(p, q, grow(b, 1))?.[1] ?? 0));
+  const end = Math.min(1, ...parts(to).map((b) => clip(p, q, grow(b, 1))?.[0] ?? 1));
+  if (start >= end) return null;
+  const at = (t: number): Point => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  const line = [at(start), at(end)];
+  return others.some((s) => parts(s).some((b) => clip(line[0], line[1], b))) ? null : line;
 };
 
-/** A reta passa por cima de algum dos quadrados? (recorte de Liang–Barsky) */
-const crosses = ([x1, y1]: Point, [x2, y2]: Point, boxes: Box[]) =>
-  boxes.some((b) => {
-    let from = 0;
-    let to = 1;
-    for (const [p, q] of [[x1 - x2, x1 - b.x], [x2 - x1, b.x + b.width - x1], [y1 - y2, y1 - b.y], [y2 - y1, b.y + b.height - y1]]) {
-      if (p === 0) {
-        if (q < 0) return false;
-      } else if (p < 0) from = Math.max(from, q / p);
-      else to = Math.min(to, q / p);
-    }
-    return from < to;
-  });
-
 /** Cotovelo novo, para quando os nós foram movidos à mão ou não há rota guardada. */
-const elbowBetween = (from: Box, to: Box): Point[] => {
-  const [ax, ay] = centre(from);
-  const [zx, zy] = centre(to);
+const elbowBetween = (from: Shape, to: Shape): Point[] => {
+  const [ax, ay] = centre(from.tile);
+  const [zx, zy] = centre(to.tile);
   if (Math.abs(zx - ax) >= Math.abs(zy - ay)) {
-    const start: Point = [ax + (Math.sign(zx - ax) * from.width) / 2, ay];
-    const end: Point = [zx - (Math.sign(zx - ax) * to.width) / 2, zy];
+    const start: Point = [ax + (Math.sign(zx - ax) * from.tile.width) / 2, ay];
+    const end: Point = [zx - (Math.sign(zx - ax) * to.tile.width) / 2, zy];
     const mid = (start[0] + end[0]) / 2;
     return Math.abs(zy - ay) < 1 ? [start, end] : [start, [mid, start[1]], [mid, end[1]], end];
   }
-  const start: Point = [ax, ay + (Math.sign(zy - ay) * from.height) / 2];
-  const end: Point = [zx, zy - (Math.sign(zy - ay) * to.height) / 2];
+  // Na vertical, o que vai para baixo sai de baixo do nome.
+  const bottom = (s: Shape) => Math.max(...parts(s).map((b) => b.y + b.height));
+  const down = zy > ay;
+  const start: Point = [ax, down ? bottom(from) : from.tile.y];
+  const end: Point = [zx, down ? to.tile.y : bottom(to)];
   const mid = (start[1] + end[1]) / 2;
   return Math.abs(zx - ax) < 1 ? [start, end] : [start, [start[0], mid], [end[0], mid], end];
 };
@@ -238,7 +248,13 @@ export const lineGeometry = (points: Point[]) => {
 
 // ---------------------------------------------------------------- aplicação
 
-export const restyle = (all: readonly SceneElement[], wanted: DiagramStyle | undefined, aspects: readonly StyleAspect[] = ASPECTS): Restyled => {
+export const restyle = (
+  all: readonly SceneElement[],
+  wanted: DiagramStyle | undefined,
+  aspects: readonly StyleAspect[] = ASPECTS,
+  /** Sem isto, vale o quadro todo. */
+  only?: ReadonlySet<string>,
+): Restyled => {
   const style = resolveStyle(wanted);
   const does = new Set(aspects);
   const live = all.filter((el) => !el.isDeleted);
@@ -295,6 +311,13 @@ export const restyle = (all: readonly SceneElement[], wanted: DiagramStyle | und
     set(el, patch);
   };
 
+  // Conector do código que ganhou um papel fica com a cor dele.
+  if (does.has("color")) {
+    for (const el of live) {
+      if (el.type === "arrow" && dslOf(el)?.k === "edge" && isRole(el.customData?.role)) set(el, { strokeColor: ROLE_COLORS[el.customData!.role as Role].stroke });
+    }
+  }
+
   for (const el of live) {
     const m = dslOf(el);
     const sketch: Patch = does.has("finish") ? { roughness: style.finish === "sketch" ? 1 : 0 } : {};
@@ -328,13 +351,24 @@ export const restyle = (all: readonly SceneElement[], wanted: DiagramStyle | und
       if (SHAPES.has(el.type)) {
         const { strokeColor, backgroundColor, text } = nodeColors(role, style, true);
         set(el, { strokeColor: style.color === "pastel" ? ROLE_COLORS[role].stroke : strokeColor, backgroundColor });
-        for (const t of live) if (t.type === "text" && t.containerId === el.id) set(t, { strokeColor: text });
+        // O texto de dentro só muda para aparecer no fundo cheio, e volta quando ele sai.
+        for (const t of live) if (t.type === "text" && t.containerId === el.id && (text === PAPER || t.strokeColor === PAPER)) set(t, { strokeColor: text });
       } else if (el.type === "text") set(el, { strokeColor: ROLE_COLORS[role].ink });
       else set(el, { strokeColor: ROLE_COLORS[role].stroke });
     }
   }
 
-  // Conectores: os do código e as setas feitas à mão entre nós do diagrama.
+  // Conectores do código. Seta feita à mão fica com o traçado de quem a desenhou. Com o conector
+  // reto, o nome que cresce também muda onde a linha começa.
+  const reroute = does.has("connector") || (style.connector === "straight" && (does.has("font") || does.has("text")));
+  const shapeOf = (tile: SceneElement): Shape => {
+    const id = (dslOf(tile) as { id: string }).id;
+    const text = iconOf(tile)
+      ? live.find((el) => el.type === "text" && (el.containerId === tile.id || (dslOf(el)?.k === "nlabel" && (dslOf(el) as { id: string }).id === id)))
+      : undefined;
+    // Com as medidas que o nome terá depois desta troca.
+    return { tile: box(tile), ...(text ? { name: box({ ...text, ...patches.get(text.id) }) } : {}) };
+  };
   const nodeAt = (binding: unknown) => {
     const el = byId.get(String((binding as { elementId?: unknown } | null)?.elementId ?? ""));
     if (!el) return undefined;
@@ -343,45 +377,45 @@ export const restyle = (all: readonly SceneElement[], wanted: DiagramStyle | und
   const arrows = live
     .filter((el) => el.type === "arrow")
     .map((el) => ({ el, meta: dslOf(el), from: nodeAt(el.startBinding), to: nodeAt(el.endBinding) }));
+  const shapes = new Map(reroute ? [...tiles.values()].map((t) => [t, shapeOf(t)]) : []);
   const linked = new Set(arrows.flatMap((a) => (a.from && a.to ? [`${a.from.id} ${a.to.id}`] : [])));
 
   for (const { el, meta, from, to } of arrows) {
     if (meta?.k === "edge" && does.has("finish")) set(el, { roughness: style.finish === "sketch" ? 1 : 0 });
-    if (!does.has("connector") || !from || !to) continue;
+    if (!reroute || meta?.k !== "edge" || !from || !to) continue;
     const a = box(from);
     const z = box(to);
-    const data = meta?.k === "edge" ? (meta as unknown as Partial<EdgeRoute>) : undefined;
+    const data = meta as unknown as Partial<EdgeRoute>;
     const stored = storedRoute(data, a, z);
-    const route = stored ?? (from === to ? null : elbowBetween(a, z));
+    const route = stored ?? (from === to ? null : elbowBetween(shapes.get(from)!, shapes.get(to)!));
     // Laço num nó movido: sem rota que valha, a linha fica como está.
     if (!route) continue;
     let points: Point[] | null = null;
     if (style.connector === "straight" && from !== to) {
-      const line = straight(a, z, linked.has(`${to.id} ${from.id}`) ? 8 : 0);
-      // Com um nó no caminho, a ligação continua dando a volta.
-      const others = [...tiles.values()].filter((t) => t !== from && t !== to).map(box);
-      if (!crosses(line[0], line[1], others)) points = line;
+      // Com um nó ou um nome no caminho, a ligação continua dando a volta.
+      const others = [...shapes].filter(([t]) => t !== from && t !== to).map(([, s]) => s);
+      points = straight(shapes.get(from)!, shapes.get(to)!, others, linked.has(`${to.id} ${from.id}`) ? 8 : 0);
     } else if (style.connector === "arc") points = arc(route);
     const direct = style.connector !== "elbow" && points !== null;
     points ??= roundCorners(route);
     const { points: local, ...geometry } = lineGeometry(points);
     set(el, { ...geometry, points: local, roundness: null });
 
-    const parts = live.filter((p) => {
+    const labels = live.filter((p) => {
       const pm = dslOf(p);
       return (pm?.k === "epill" || pm?.k === "elabel") && pm.edge === el.id;
     });
-    if (!parts.length) continue;
-    const pill = parts.find((p) => dslOf(p)!.k === "epill");
-    const size = box(pill ?? parts[0]);
+    if (!labels.length) continue;
+    const pill = labels.find((p) => dslOf(p)!.k === "epill");
+    const size = box(pill ?? labels[0]);
     let at: Point;
-    if (!direct && stored && data?.pill?.length === 4) at = [a.x + data.pill[0], a.y + data.pill[1]];
+    if (!direct && stored && data.pill?.length === 4) at = [a.x + data.pill[0], a.y + data.pill[1]];
     else {
       // Ao lado da linha, nunca em cima.
       const mid = middle(points);
       at = mid.flat ? [mid.at[0] - size.width / 2, mid.at[1] - size.height - 4] : [mid.at[0] + 6, mid.at[1] - size.height / 2];
     }
-    for (const p of parts) {
+    for (const p of labels) {
       const own = box(p);
       set(p, { x: round(at[0] + (size.width - own.width) / 2), y: round(at[1] + (size.height - own.height) / 2) });
     }
@@ -393,6 +427,8 @@ export const restyle = (all: readonly SceneElement[], wanted: DiagramStyle | und
     for (const [key, value] of Object.entries(patch)) if (JSON.stringify(el[key]) === JSON.stringify(value)) delete patch[key];
     if (!Object.keys(patch).length) patches.delete(id);
   }
-  return { patches, files: [...files.values()] };
+  if (only) for (const id of patches.keys()) if (!only.has(id)) patches.delete(id);
+  const used = new Set([...patches.values()].map((p) => p.fileId));
+  return { patches, files: [...files.values()].filter((f) => !only || used.has(f.id)) };
 };
 

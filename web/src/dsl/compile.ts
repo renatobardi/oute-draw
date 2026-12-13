@@ -4,7 +4,7 @@
 import { toExcalidraw, toModel } from "../engine/draw.ts";
 import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { SceneElement } from "./decompile.ts";
-import { EDGE_TEXT, LINE, NODE_TEXT, PILL_TEXT, TILE, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
+import { EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
 import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Role } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
@@ -137,7 +137,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
         image: { status: "saved", scale: [1, 1] },
       });
     }
-    const labelY = n.icon ? box.y + box.height - (NODE_TEXT * LINE) / 2 : box.y + box.height / 2;
+    const labelY = n.icon ? box.y + TILE + LABEL_GAP + (NODE_TEXT * LINE) / 2 : box.y + box.height / 2;
     addText(`dsl-n-${n.id}-label`, { k: "nlabel", id: n.id }, groups, text(n.label, cx, labelY, NODE_TEXT, INK));
   };
   for (const n of d.nodes) nodeElement(n);
