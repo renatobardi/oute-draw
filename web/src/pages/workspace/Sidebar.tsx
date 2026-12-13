@@ -1,0 +1,128 @@
+import { Folder, LogOut, Moon, Plus, Sun } from "lucide-react";
+import { useState } from "react";
+
+import type { Collection, Me } from "../../api";
+import { cn } from "../../ui/cn";
+import { Button, Icon, Logo } from "../../ui/components";
+import { getPreferredTheme, setTheme } from "../../ui/theme";
+import { initials, roleLabel, viewKey, type View } from "./model";
+
+export interface Counts {
+  all?: number;
+  none?: number;
+  trash?: number;
+  members?: number;
+}
+
+export const Sidebar = ({
+  me,
+  view,
+  collections,
+  counts,
+  canEdit,
+  open,
+  onView,
+  onNewScene,
+  onNewCollection,
+}: {
+  me: Me | null;
+  view: View;
+  collections: Collection[];
+  counts: Counts;
+  canEdit: boolean;
+  open: boolean;
+  onView: (v: View) => void;
+  onNewScene: () => void;
+  onNewCollection: () => void;
+}) => {
+  const [dark, setDark] = useState(() => getPreferredTheme() === "dark");
+
+  const item = (v: View, label: string, count?: number, folder = false) => {
+    const active = viewKey(v) === viewKey(view);
+    return (
+      <button
+        type="button"
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex h-9 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          active ? "bg-primary text-primary-foreground" : "hover:bg-muted",
+        )}
+        onClick={() => onView(v)}
+      >
+        {folder && <Icon icon={Folder} size={14} />}
+        <span className="grow truncate">{label}</span>
+        {count !== undefined && <span className={cn("text-xs tabular-nums", !active && "text-muted-foreground")}>{count}</span>}
+      </button>
+    );
+  };
+
+  return (
+    <aside
+      aria-label="Navegação"
+      className={cn(
+        "w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-background p-3 md:sticky md:top-0 md:flex md:h-dvh",
+        open ? "fixed inset-y-0 left-0 z-10 flex shadow-lg" : "hidden",
+      )}
+    >
+      <Logo className="px-2 pb-3 pt-1" />
+      {canEdit && (
+        <Button className="mb-2 w-full" onClick={onNewScene}>
+          <Icon icon={Plus} />
+          Novo desenho
+        </Button>
+      )}
+      {item({ kind: "all" }, "Todos os desenhos", counts.all)}
+      {item({ kind: "none" }, "Sem coleção", counts.none)}
+      <div className="flex items-center justify-between px-2 pb-1 pt-3">
+        <span className="text-xs font-medium text-muted-foreground">Coleções</span>
+        {canEdit && (
+          <Button variant="ghost" size="xs" className="!size-6 !px-0" aria-label="Nova coleção" title="Nova coleção" onClick={onNewCollection}>
+            <Icon icon={Plus} />
+          </Button>
+        )}
+      </div>
+      {collections.map((c) => (
+        <div key={c.id}>{item({ kind: "collection", id: c.id }, c.name, c.sceneCount, true)}</div>
+      ))}
+      {collections.length === 0 && <p className="px-2 text-xs text-muted-foreground">Nenhuma coleção ainda.</p>}
+      <div className="h-3 shrink-0" />
+      {item({ kind: "trash" }, "Lixeira", counts.trash)}
+      {item({ kind: "members" }, "Membros", counts.members)}
+      <div className="min-h-4 grow" />
+      <div className="flex items-center gap-2 border-t border-border px-1 pt-3">
+        {me && (
+          <>
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold" aria-hidden="true">
+              {initials(me.user.name || me.user.email)}
+            </span>
+            <span className="flex min-w-0 grow flex-col leading-tight" title={`${me.user.name} · ${me.user.email}`}>
+              <span className="truncate text-[13px] font-medium">{me.user.name || me.user.email}</span>
+              <span className="truncate text-xs text-muted-foreground">{roleLabel[me.user.role]}</span>
+            </span>
+          </>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto !size-8 !px-0"
+          aria-label="Alternar tema"
+          aria-pressed={dark}
+          onClick={() => {
+            setTheme(dark ? "light" : "dark");
+            setDark(!dark);
+          }}
+        >
+          <Icon icon={dark ? Sun : Moon} />
+        </Button>
+        <a
+          href="/oauth2/sign_out?rd=%2F"
+          aria-label="Sair"
+          title="Sair"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <Icon icon={LogOut} />
+        </a>
+      </div>
+    </aside>
+  );
+};
