@@ -6,12 +6,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/renatobardi/oute-draw/internal/scene"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
@@ -88,7 +88,7 @@ func (s *Server) handleCreateScene(w http.ResponseWriter, r *http.Request, u sto
 		Elements     []json.RawMessage `json:"elements"`
 		AppState     json.RawMessage   `json:"appState"`
 	}
-	if !readJSON(w, r, &body) {
+	if !readJSON(w, r, &body) || tooMany(w, body.Elements) {
 		return
 	}
 	id, err := s.store.CreateScene(r.Context(), store.NewScene{
@@ -219,7 +219,7 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 		AppState  json.RawMessage   `json:"appState"`
 		Thumbnail string            `json:"thumbnail"`
 	}
-	if !readJSON(w, r, &body) {
+	if !readJSON(w, r, &body) || tooMany(w, body.Elements) {
 		return
 	}
 	save := store.ContentSave{Elements: body.Elements, AppState: body.AppState, AuthorName: a.Name}
@@ -239,15 +239,18 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 	writeJSON(w, http.StatusOK, res)
 }
 
-var fileIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-
-// Only images are stored, and they are served back with the type they came with:
-// SVG is the one that could carry script, so it never renders as a document.
-var allowedMime = map[string]bool{
-	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true,
-	"image/svg+xml": true, "image/bmp": true, "image/avif": true, "image/x-icon": true, "image/jfif": true,
+// tooMany refuses a request with more elements than a drawing may hold.
+func tooMany(w http.ResponseWriter, elements []json.RawMessage) bool {
+	if len(elements) <= scene.MaxElements {
+		return false
+	}
+	writeError(w, http.StatusRequestEntityTooLarge, "too many elements")
+	return true
 }
 
+// Only images are stored (scene.ImageTypes), and they are served back with the type
+// they came with: SVG is the one that could carry script, so it never renders as a
+// document.
 func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request, sceneID string, _ actor) {
 	mime, data, err := s.store.GetFile(r.Context(), sceneID, r.PathValue("fileId"))
 	if err != nil {
@@ -266,7 +269,7 @@ func (s *Server) handlePutFile(w http.ResponseWriter, r *http.Request, sceneID s
 	fileID := r.PathValue("fileId")
 	mime, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	mime = strings.TrimSpace(mime)
-	if !fileIDRe.MatchString(fileID) || !allowedMime[mime] {
+	if !scene.ValidFileID(fileID) || !scene.ImageTypes[mime] {
 		writeError(w, http.StatusBadRequest, "unsupported file")
 		return
 	}

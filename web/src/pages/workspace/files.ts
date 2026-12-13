@@ -1,6 +1,8 @@
 // Entrada e saída de arquivos do workspace: importar (.draw e de outros quadros) e exportar.
 import { ApiError, api, memberDoor, sceneApi } from "../../api";
 import { pickAppState } from "../../editor/appState";
+// Direto do adaptador, que não tem imports: o motor de canvas continua fora do workspace.
+import { checkSize, readDrawing, toDrawDocument } from "../../engine/draw";
 import type { ExportFormat } from "./dialogs";
 
 const uploadEmbeddedFiles = async (sceneId: string, files: Record<string, { dataURL?: string }> | undefined) => {
@@ -16,21 +18,25 @@ const uploadEmbeddedFiles = async (sceneId: string, files: Record<string, { data
   }
 };
 
-/** Importing .draw and .excalidraw files; the latter is the migration path from other whiteboards. */
+/**
+ * Importing .draw and .excalidraw files; the latter is the migration path from other whiteboards.
+ * A file is untrusted: the reader checks its size and content before anything is sent.
+ */
 export const importFiles = async (files: File[], collectionId: string | null) => {
   let ok = 0;
   const failed: string[] = [];
   for (const file of files) {
     try {
-      const data = JSON.parse(await file.text());
-      if (!Array.isArray(data.elements)) throw new Error("not a scene");
+      checkSize(file.size);
+      const { scene, slides } = readDrawing(await file.text());
       const { id } = await api.createScene({
         title: file.name.replace(/\.(draw|excalidraw|json)$/i, ""),
         collectionId,
-        elements: data.elements,
-        appState: pickAppState(data.appState),
+        elements: scene.elements as unknown[],
+        appState: pickAppState(scene.appState as object | undefined),
       });
-      await uploadEmbeddedFiles(id, data.files);
+      if (slides.length) await api.patchScene(id, { slideOrder: slides });
+      await uploadEmbeddedFiles(id, scene.files as Record<string, { dataURL?: string }> | undefined);
       ok++;
     } catch {
       failed.push(file.name);
@@ -76,7 +82,8 @@ export const exportScene = async (sceneId: string, title: string, format: Export
 
   if (format === "draw" || format === "excalidraw") {
     const data = { type: "excalidraw", version: 2, source: location.origin, elements, appState: pickAppState(scene.appState), files };
-    save(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), filename);
+    const content = format === "draw" ? toDrawDocument(data, scene.slideOrder) : data;
+    save(new Blob([JSON.stringify(content, null, 2)], { type: "application/json" }), filename);
     return;
   }
 
