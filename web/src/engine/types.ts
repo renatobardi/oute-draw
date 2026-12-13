@@ -147,8 +147,11 @@ export interface CanvasEngine {
   clear(): void;
   /** Conteúdo do desenho no formato de arquivo `.excalidraw`. */
   serialize(): string;
-  /** Abre o diálogo de texto para diagrama, se a IA estiver ligada. */
-  openTextToDiagram(): void;
+  /**
+   * Desenha um diagrama Mermaid no meio da tela e o deixa selecionado. Código que não dá para ler
+   * rejeita a promessa; com `signal` abortado antes do fim da conversão, nada entra na cena.
+   */
+  insertMermaid(source: string, signal?: AbortSignal): Promise<void>;
 
   setCollaborators(list: EngineCollaborator[]): void;
   setFrameRendering(opts: { enabled: boolean; name: boolean; outline: boolean; clip: boolean }): void;

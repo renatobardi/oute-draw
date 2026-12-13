@@ -250,9 +250,11 @@ export const MainMenu = ({ items }: { items: MenuItem[] }) => {
   );
 };
 
-export const HelpDialog = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
-  // The canvas library cancels Escape on the document before a native dialog can close,
-  // so this listener takes Escape first (capture, on the window).
+/**
+ * Fecha um diálogo com Esc. The canvas library cancels Escape on the document before a native
+ * dialog can close, so this listener takes Escape first (capture, on the window).
+ */
+export const useEscape = (open: boolean, onClose: () => void) => {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -263,6 +265,10 @@ export const HelpDialog = ({ open, onClose }: { open: boolean; onClose: () => vo
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, onClose]);
+};
+
+export const HelpDialog = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
+  useEscape(open, onClose);
 
   return (
   <Dialog open={open} onOpenChange={(o) => !o && onClose()} title="Atalhos" description="Ctrl no Windows e Linux, ⌘ no Mac.">
