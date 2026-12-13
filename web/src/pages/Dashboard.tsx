@@ -1,43 +1,109 @@
+// Workspace no DS do Kubo. Aqui ficam o estado e as chamadas da API; as telas estão em ./workspace.
+import { ArchiveRestore, ChevronRight, Copy, Download, FilePen, LayoutGrid, List, Menu as MenuIcon, Pencil, Plus, Search, Trash2, TriangleAlert, Type, X, FolderOpen, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import "../styles.css";
-import { ApiError, api, timeAgo, type Collection, type Me, type Role, type SceneMeta, type User } from "../api";
+import { ApiError, api, type Collection, type Me, type Role, type SceneMeta, type User } from "../api";
 import { navigate } from "../nav";
-import { pickAppState } from "../editor/appState";
+import { cn } from "../ui/cn";
+import { Button, Icon, Input } from "../ui/components";
+import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
+import { exportScene, importFiles } from "./workspace/files";
+import { Members } from "./workspace/Members";
+import type { MenuEntry } from "./workspace/Menu";
+import type { View } from "./workspace/model";
+import { NewDrawingDialog } from "./workspace/NewDrawing";
+import { SceneGrid, SceneSkeleton, SceneTable } from "./workspace/Scenes";
+import { Sidebar } from "./workspace/Sidebar";
+import type { Template } from "./workspace/templates";
 
-type View = { kind: "all" } | { kind: "none" } | { kind: "collection"; id: string } | { kind: "trash" } | { kind: "members" };
+type Modal =
+  | { kind: "new" }
+  | { kind: "import" }
+  | { kind: "newCollection" }
+  | { kind: "renameCollection"; id: string; name: string }
+  | { kind: "deleteCollection"; id: string; name: string }
+  | { kind: "rename"; scene: SceneMeta }
+  | { kind: "export"; scene: SceneMeta }
+  | { kind: "purge"; scene: SceneMeta }
+  | { kind: "emptyTrash" };
 
-const viewKey = (v: View) => (v.kind === "collection" ? v.id : v.kind);
+type Layout = "grid" | "list";
+const LAYOUT_KEY = "oute-draw:layout";
+
+const savedLayout = (): Layout => {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === "list" ? "list" : "grid";
+  } catch {
+    return "grid";
+  }
+};
+
+const Empty = ({ icon, title, text, action }: { icon: LucideIcon; title: string; text?: string; action?: { label: string; onClick: () => void } }) => (
+  <div className="flex flex-col items-center gap-2.5 px-6 py-16 text-center">
+    <span className="flex size-12 items-center justify-center rounded-full bg-muted">
+      <Icon icon={icon} size={20} />
+    </span>
+    <span className="font-semibold">{title}</span>
+    {text && <span className="text-muted-foreground [overflow-wrap:anywhere]">{text}</span>}
+    {action && (
+      <Button variant="outline" size="sm" onClick={action.onClick}>
+        {action.label}
+      </Button>
+    )}
+  </div>
+);
 
 export const Dashboard = () => {
   const [me, setMe] = useState<Me | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [scenes, setScenes] = useState<SceneMeta[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [everything, setEverything] = useState<SceneMeta[] | null>(null);
+  const [trashed, setTrashed] = useState<SceneMeta[] | null>(null);
+  const [users, setUsers] = useState<User[] | null>(null);
   const [view, setView] = useState<View>({ kind: "all" });
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
-  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [modal, setModal] = useState<Modal | null>(null);
+  const [layout, setLayout] = useState<Layout>(savedLayout);
   const [navOpen, setNavOpen] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<"create" | "import" | "trash" | null>(null);
+  const request = useRef(0);
 
   const canEdit = me ? me.user.role !== "viewer" : false;
-  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado.");
+  const fail = useCallback((e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado."), []);
+  const close = () => setModal(null);
 
-  const loadCollections = useCallback(() => api.collections().then(setCollections).catch(fail), []);
+  const loadCollections = useCallback(() => api.collections().then(setCollections).catch(fail), [fail]);
+  const loadUsers = useCallback(() => api.users().then(setUsers).catch(fail), [fail]);
+  // Contadores da barra lateral: a lista inteira e a lixeira.
+  const loadCounts = useCallback(() => {
+    api.scenes({}).then(setEverything).catch(fail);
+    api.scenes({ trash: true }).then(setTrashed).catch(fail);
+  }, [fail]);
   const loadScenes = useCallback(() => {
     if (view.kind === "members") return;
     const collection = view.kind === "collection" ? view.id : view.kind === "none" ? "none" : "";
+    // A resposta de um filtro antigo que chega atrasada é ignorada.
+    const mine = ++request.current;
+    setLoadFailed(false);
     api
       .scenes({ collection, q: query.trim(), trash: view.kind === "trash" })
-      .then(setScenes)
-      .catch(fail);
-  }, [view, query]);
+      .then((list) => mine === request.current && setScenes(list))
+      .catch((e) => {
+        if (mine !== request.current) return;
+        setLoadFailed(true);
+        fail(e);
+      });
+  }, [view, query, fail]);
 
   useEffect(() => {
     document.title = "oute draw";
     api.me().then(setMe).catch(fail);
     loadCollections();
-  }, [loadCollections]);
+    loadCounts();
+    loadUsers();
+  }, [fail, loadCollections, loadCounts, loadUsers]);
 
   // Typing in the search box must not fire a request per keystroke.
   useEffect(() => {
@@ -45,66 +111,17 @@ export const Dashboard = () => {
     return () => clearTimeout(t);
   }, [loadScenes, query]);
 
-  useEffect(() => {
-    if (!menuFor) return;
-    const close = () => setMenuFor(null);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, [menuFor]);
-
   const refresh = () => {
     loadScenes();
     loadCollections();
+    loadCounts();
   };
 
-  const newScene = async () => {
-    try {
-      const { id } = await api.createScene({
-        title: "Sem título",
-        collectionId: view.kind === "collection" ? view.id : null,
-      });
-      navigate(`/scene/${id}`);
-    } catch (e) {
-      fail(e);
-    }
-  };
-
-  const newCollection = async () => {
-    const name = prompt("Nome da coleção");
-    if (!name?.trim()) return;
-    try {
-      const c = await api.createCollection(name);
-      await loadCollections();
-      setView({ kind: "collection", id: c.id });
-    } catch (e) {
-      fail(e);
-    }
-  };
-
-  // Importing .draw and .excalidraw files; the latter is the migration path from other whiteboards.
-  const importFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
-    let ok = 0;
-    const failed: string[] = [];
-    for (const file of Array.from(files)) {
-      try {
-        const data = JSON.parse(await file.text());
-        if (!Array.isArray(data.elements)) throw new Error("not a scene");
-        const { id } = await api.createScene({
-          title: file.name.replace(/\.(draw|excalidraw|json)$/i, ""),
-          collectionId: view.kind === "collection" ? view.id : null,
-          elements: data.elements,
-          appState: pickAppState(data.appState),
-        });
-        await uploadEmbeddedFiles(id, data.files);
-        ok++;
-      } catch {
-        failed.push(file.name);
-      }
-    }
-    if (fileInput.current) fileInput.current.value = "";
-    setError(failed.length ? `Não foi possível importar: ${failed.join(", ")}` : "");
-    if (ok) refresh();
+  const go = (next: View) => {
+    setView(next);
+    setScenes(null);
+    setNavOpen(false);
+    if (next.kind === "members") loadUsers();
   };
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -114,6 +131,113 @@ export const Dashboard = () => {
     } catch (e) {
       fail(e);
     }
+  };
+
+  const createScene = async (template?: Template) => {
+    if (busy) return;
+    setBusy("create");
+    try {
+      const elements = template ? (await import("../engine")).restoreScene(template.elements()) : undefined;
+      const { id } = await api.createScene({
+        title: template?.name ?? "Sem título",
+        collectionId: view.kind === "collection" ? view.id : null,
+        elements,
+      });
+      navigate(`/scene/${id}`);
+    } catch (e) {
+      close();
+      fail(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const newCollection = async (name: string) => {
+    try {
+      const c = await api.createCollection(name);
+      await loadCollections();
+      go({ kind: "collection", id: c.id });
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const deleteCollection = async (id: string) => {
+    try {
+      await api.deleteCollection(id);
+      go({ kind: "all" });
+      loadCollections();
+      loadCounts();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const runImport = async (files: File[], collectionId: string | null) => {
+    setBusy("import");
+    const { ok, failed } = await importFiles(files, collectionId);
+    setBusy(null);
+    setError(failed.length ? `Não foi possível importar: ${failed.join(", ")}` : "");
+    if (ok) refresh();
+  };
+
+  // Não há rota para esvaziar: exclui um por um e para no primeiro erro, mostrando o que sobrou.
+  const emptyTrash = async () => {
+    setBusy("trash");
+    try {
+      for (const s of await api.scenes({ trash: true })) await api.purgeScene(s.id);
+    } catch (e) {
+      fail(e);
+    }
+    setBusy(null);
+    refresh();
+  };
+
+  const runExport = (scene: SceneMeta, format: ExportFormat) => {
+    exportScene(scene.id, scene.title, format).catch((e) => setError(e instanceof ApiError ? e.message : "Não foi possível exportar o desenho."));
+  };
+
+  const setRole = (id: string, role: Role) => {
+    api.setRole(id, role).then(loadUsers).catch(fail);
+  };
+
+  const pickLayout = (next: Layout) => {
+    setLayout(next);
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // Sem armazenamento a escolha vale só nesta página.
+    }
+  };
+
+  const menuFor = (s: SceneMeta): MenuEntry[] => {
+    if (view.kind === "trash") {
+      if (!canEdit) return [];
+      return [
+        { label: "Restaurar", icon: ArchiveRestore, onSelect: () => void act(() => api.restoreScene(s.id)) },
+        { label: "Excluir de vez", icon: Trash2, destructive: true, onSelect: () => setModal({ kind: "purge", scene: s }) },
+      ];
+    }
+    const open: MenuEntry = { label: "Abrir", icon: FilePen, onSelect: () => navigate(`/scene/${s.id}`) };
+    const download: MenuEntry = { label: "Exportar…", icon: Download, onSelect: () => setModal({ kind: "export", scene: s }) };
+    if (!canEdit) return [open, download];
+    const targets = [
+      ...collections.filter((c) => c.id !== s.collectionId).map((c) => ({ id: c.id as string | null, name: c.name })),
+      ...(s.collectionId ? [{ id: null, name: "Sem coleção" }] : []),
+    ];
+    return [
+      open,
+      { label: "Renomear", icon: Type, onSelect: () => setModal({ kind: "rename", scene: s }) },
+      { label: "Duplicar", icon: Copy, onSelect: () => void act(() => api.duplicateScene(s.id, `${s.title} (cópia)`)) },
+      download,
+      ...targets.map((t, i) => ({
+        label: t.name,
+        indent: true,
+        heading: i === 0 ? "Mover para coleção" : undefined,
+        onSelect: () => void act(() => api.patchScene(s.id, { collectionId: t.id })),
+      })),
+      { label: "Mover para a lixeira", icon: Trash2, destructive: true, separated: true, onSelect: () => void act(() => api.trashScene(s.id)) },
+    ];
   };
 
   const title =
@@ -127,314 +251,226 @@ export const Dashboard = () => {
             ? "Membros"
             : (collections.find((c) => c.id === view.id)?.name ?? "Coleção");
 
-  const navItem = (v: View, label: string, count?: number) => (
-    <button
-      className={`nav-item${viewKey(v) === viewKey(view) ? " active" : ""}`}
-      onClick={() => {
-        setView(v);
-        setScenes(null);
-        setNavOpen(false);
-      }}
-    >
-      <span className="ellipsis">{label}</span>
-      {count !== undefined && <span className="count">{count}</span>}
-    </button>
-  );
+  const count = scenes?.length;
+  const subtitle =
+    view.kind === "members"
+      ? "Pessoas com acesso ao workspace e o papel de cada uma."
+      : view.kind === "trash"
+        ? "Desenhos removidos. Ficam aqui até você excluir de vez."
+        : count === undefined
+          ? " "
+          : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
+
+  const sceneTools = view.kind !== "members" && view.kind !== "trash";
 
   return (
-    <div className="dash">
-      <aside className={`dash-nav${navOpen ? " open" : ""}`}>
-        <div className="brand">
-          <img src="/favicon.svg" alt="" width={26} height={26} />
-          <strong>oute draw</strong>
-        </div>
-        {navItem({ kind: "all" }, "Todos os desenhos")}
-        {navItem({ kind: "none" }, "Sem coleção")}
-        <div className="nav-heading">
-          <span>Coleções</span>
-          {canEdit && (
-            <button className="icon-btn" title="Nova coleção" onClick={newCollection}>
-              +
-            </button>
-          )}
-        </div>
-        {collections.map((c) => (
-          <div key={c.id}>{navItem({ kind: "collection", id: c.id }, c.name, c.sceneCount)}</div>
-        ))}
-        {collections.length === 0 && <p className="muted small pad">Nenhuma coleção ainda.</p>}
-        <div className="nav-spacer" />
-        {navItem({ kind: "trash" }, "Lixeira")}
-        {navItem({ kind: "members" }, "Membros")}
-        {me && (
-          <div className="whoami">
-            <div className="ellipsis">{me.user.name}</div>
-            <div className="muted small ellipsis">
-              {me.user.email} · {roleLabel[me.user.role]}
-            </div>
-          </div>
-        )}
-      </aside>
+    <div
+      className="ui-theme flex min-h-dvh bg-background font-sans text-[14px] text-foreground"
+      onKeyDown={(e) => e.key === "Escape" && setNavOpen(false)}
+    >
+      <Sidebar
+        me={me}
+        view={view}
+        collections={collections}
+        counts={{
+          all: everything?.length,
+          none: everything?.filter((s) => !s.collectionId).length,
+          trash: trashed?.length,
+          members: users?.length,
+        }}
+        canEdit={canEdit}
+        open={navOpen}
+        onView={go}
+        onNewScene={() => {
+          setNavOpen(false);
+          setModal({ kind: "new" });
+        }}
+        onNewCollection={() => setModal({ kind: "newCollection" })}
+      />
+      {navOpen && <div className="fixed inset-0 z-[9] bg-black/35 md:hidden" onClick={() => setNavOpen(false)} />}
 
-      <main className="dash-main">
-        <header className="dash-head">
-          <button className="icon-btn nav-toggle" aria-label="Menu" onClick={() => setNavOpen((o) => !o)}>
-            ☰
-          </button>
-          <h1 className="ellipsis">{title}</h1>
-          {view.kind === "collection" && canEdit && (
-            <>
-              <button
-                className="btn ghost"
-                onClick={() => {
-                  const name = prompt("Novo nome da coleção", title);
-                  if (name?.trim()) act(() => api.renameCollection(view.id, name));
-                }}
-              >
-                Renomear
-              </button>
-              <button
-                className="btn ghost"
-                onClick={() => {
-                  if (confirm(`Excluir a coleção "${title}"? Os desenhos dela ficam em "Sem coleção".`)) {
-                    act(() => api.deleteCollection(view.id)).then(() => setView({ kind: "all" }));
-                  }
-                }}
-              >
-                Excluir
-              </button>
-            </>
-          )}
+      <div className="flex min-w-0 grow flex-col">
+        <header className="flex min-h-18 flex-wrap items-center gap-3 border-b border-border/50 px-4 py-3 md:px-6">
+          <Button variant="ghost" size="sm" className="!size-8 !px-0 md:!hidden" aria-label="Menu" aria-expanded={navOpen} onClick={() => setNavOpen((o) => !o)}>
+            <Icon icon={MenuIcon} />
+          </Button>
+          <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+            <span>Desenhos</span>
+            <Icon icon={ChevronRight} size={14} />
+            <span className="truncate text-foreground">{title}</span>
+          </nav>
           <div className="grow" />
           {view.kind !== "members" && (
-            <input
-              className="search"
-              type="search"
-              placeholder="Buscar por título ou texto do desenho"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          )}
-          {canEdit && view.kind !== "trash" && view.kind !== "members" && (
-            <>
-              <input
-                ref={fileInput}
-                type="file"
-                accept=".draw,.excalidraw,.json,application/json"
-                multiple
-                hidden
-                onChange={(e) => importFiles(e.target.files)}
+            <div className="relative w-[340px] max-w-full">
+              <Icon icon={Search} className="pointer-events-none absolute left-3 top-2.5 text-muted-foreground" />
+              <Input
+                type="search"
+                className="!pl-9"
+                placeholder="Buscar no título e no texto dos desenhos"
+                aria-label="Buscar desenhos"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
-              <button className="btn" onClick={() => fileInput.current?.click()}>
-                Importar
-              </button>
-              <button className="btn primary" onClick={newScene}>
-                Novo desenho
-              </button>
-            </>
+            </div>
           )}
         </header>
 
-        {error && (
-          <div className="banner error" role="alert">
-            {error}
-            <button className="icon-btn" onClick={() => setError("")} aria-label="Fechar">
-              ×
-            </button>
-          </div>
-        )}
-
-        {view.kind === "members" ? (
-          <Members me={me} onError={fail} />
-        ) : scenes === null ? (
-          <p className="muted pad">Carregando…</p>
-        ) : scenes.length === 0 ? (
-          <div className="empty">
-            {query ? (
-              <p>Nenhum desenho encontrado para “{query}”.</p>
-            ) : view.kind === "trash" ? (
-              <p>A lixeira está vazia.</p>
-            ) : (
+        <main className="flex flex-col gap-6 p-4 md:p-6">
+          <div className="flex flex-wrap items-end gap-3 border-b border-border pb-4">
+            <div className="flex min-w-0 grow flex-col gap-1">
+              <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
+              <p className="text-muted-foreground">{subtitle}</p>
+            </div>
+            {view.kind === "collection" && canEdit && (
               <>
-                <p>Nenhum desenho aqui ainda.</p>
-                {canEdit && (
-                  <p className="muted">
-                    Crie um novo ou importe seus arquivos <code>.draw</code> ou de outros quadros.
-                  </p>
-                )}
+                <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "renameCollection", id: view.id, name: title })}>
+                  <Icon icon={Pencil} />
+                  Renomear coleção
+                </Button>
+                <Button variant="destructive" size="sm" onClick={() => setModal({ kind: "deleteCollection", id: view.id, name: title })}>
+                  <Icon icon={Trash2} />
+                  Excluir coleção
+                </Button>
+              </>
+            )}
+            {view.kind !== "members" && (
+              <div role="group" aria-label="Visualização" className="inline-flex rounded-4xl bg-muted p-0.5">
+                {(
+                  [
+                    ["grid", "Grade", LayoutGrid],
+                    ["list", "Lista", List],
+                  ] as const
+                ).map(([id, label, icon]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={label}
+                    aria-pressed={layout === id}
+                    className={cn("flex size-7 items-center justify-center rounded-4xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50", layout === id ? "bg-background shadow-sm" : "text-muted-foreground")}
+                    onClick={() => pickLayout(id)}
+                  >
+                    <Icon icon={icon} />
+                  </button>
+                ))}
+              </div>
+            )}
+            {canEdit && sceneTools && (
+              <>
+                <Button variant="outline" size="sm" disabled={!!busy} onClick={() => setModal({ kind: "import" })}>
+                  {busy === "import" ? "Importando…" : "Importar"}
+                </Button>
+                <Button size="sm" onClick={() => setModal({ kind: "new" })}>
+                  <Icon icon={Plus} />
+                  Novo desenho
+                </Button>
               </>
             )}
           </div>
-        ) : (
-          <div className="grid">
-            {scenes.map((s) => (
-              <article key={s.id} className="card">
-                <a
-                  className="thumb"
-                  href={`/scene/${s.id}`}
-                  onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-                    e.preventDefault();
-                    navigate(`/scene/${s.id}`);
-                  }}
-                >
-                  {s.hasThumbnail ? (
-                    <img src={`/api/scenes/${s.id}/thumbnail?v=${s.version}`} alt="" loading="lazy" />
-                  ) : (
-                    <span className="muted small">Sem prévia</span>
-                  )}
-                </a>
-                <div className="card-foot">
-                  <div className="card-text">
-                    <div className="ellipsis card-title" title={s.title}>
-                      {s.title}
-                    </div>
-                    <div className="muted small ellipsis">
-                      {timeAgo(s.updatedAt)}
-                      {s.ownerName && ` · ${s.ownerName}`}
-                    </div>
-                  </div>
-                  {canEdit && (
-                    <div className="menu-wrap">
-                      <button
-                        className="icon-btn"
-                        aria-label={`Ações de ${s.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setMenuFor(menuFor === s.id ? null : s.id);
-                        }}
-                      >
-                        ⋯
-                      </button>
-                      {menuFor === s.id && (
-                        <div className="menu">
-                          {view.kind === "trash" ? (
-                            <>
-                              <button onClick={() => act(() => api.restoreScene(s.id))}>Restaurar</button>
-                              <button
-                                className="danger"
-                                onClick={() => {
-                                  if (confirm(`Excluir "${s.title}" para sempre? Isso não pode ser desfeito.`)) {
-                                    act(() => api.purgeScene(s.id));
-                                  }
-                                }}
-                              >
-                                Excluir para sempre
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                onClick={() => {
-                                  const t = prompt("Título", s.title);
-                                  if (t?.trim()) act(() => api.patchScene(s.id, { title: t }));
-                                }}
-                              >
-                                Renomear
-                              </button>
-                              <button onClick={() => act(() => api.duplicateScene(s.id, `${s.title} (cópia)`))}>
-                                Duplicar
-                              </button>
-                              <div className="menu-label">Mover para</div>
-                              {s.collectionId && (
-                                <button onClick={() => act(() => api.patchScene(s.id, { collectionId: null }))}>
-                                  Sem coleção
-                                </button>
-                              )}
-                              {collections
-                                .filter((c) => c.id !== s.collectionId)
-                                .map((c) => (
-                                  <button key={c.id} onClick={() => act(() => api.patchScene(s.id, { collectionId: c.id }))}>
-                                    {c.name}
-                                  </button>
-                                ))}
-                              <hr />
-                              <button className="danger" onClick={() => act(() => api.trashScene(s.id))}>
-                                Mover para a lixeira
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </main>
+
+          {error && (
+            <div role="alert" className="flex items-center gap-3 rounded-xl bg-destructive/10 px-3.5 py-2 text-destructive">
+              <span className="grow [overflow-wrap:anywhere]">{error}</span>
+              <Button variant="ghost" size="xs" className="!size-6 !px-0" aria-label="Fechar" onClick={() => setError("")}>
+                <Icon icon={X} />
+              </Button>
+            </div>
+          )}
+
+          {view.kind === "trash" && !!scenes?.length && (
+            <div className="flex flex-wrap items-center gap-2.5 rounded-xl bg-muted px-3.5 py-2.5 text-muted-foreground">
+              <Icon icon={TriangleAlert} />
+              <span className="grow">Desenhos na lixeira saem da busca e dos links. Restaure ou exclua de vez.</span>
+              {canEdit && (
+                <Button variant="destructive" size="sm" disabled={!!busy} onClick={() => setModal({ kind: "emptyTrash" })}>
+                  {busy === "trash" ? "Excluindo…" : "Esvaziar lixeira"}
+                </Button>
+              )}
+            </div>
+          )}
+
+          {view.kind === "members" ? (
+            <Members me={me} users={users} onRole={setRole} />
+          ) : loadFailed ? (
+            <Empty icon={TriangleAlert} title="Não foi possível carregar os desenhos" action={{ label: "Tentar de novo", onClick: () => { setError(""); refresh(); } }} />
+          ) : scenes === null ? (
+            <SceneSkeleton />
+          ) : scenes.length === 0 ? (
+            query ? (
+              <Empty icon={Search} title="Nada encontrado" text={`Nenhum título ou texto de desenho tem “${query}”.`} action={{ label: "Limpar busca", onClick: () => setQuery("") }} />
+            ) : view.kind === "trash" ? (
+              <Empty icon={Trash2} title="A lixeira está vazia" action={{ label: "Ver todos os desenhos", onClick: () => go({ kind: "all" }) }} />
+            ) : (
+              <Empty
+                icon={FolderOpen}
+                title="Nenhum desenho aqui ainda"
+                text={canEdit ? "Crie um novo ou importe seus arquivos .draw ou de outros quadros." : undefined}
+                action={canEdit ? { label: "Novo desenho", onClick: () => setModal({ kind: "new" }) } : undefined}
+              />
+            )
+          ) : layout === "grid" ? (
+            <SceneGrid scenes={scenes} collections={collections} trash={view.kind === "trash"} menuFor={menuFor} />
+          ) : (
+            <SceneTable scenes={scenes} collections={collections} trash={view.kind === "trash"} menuFor={menuFor} />
+          )}
+        </main>
+      </div>
+
+      {modal?.kind === "new" && (
+        <NewDrawingDialog ai={!!me?.features.ai} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t) => void createScene(t)} onClose={close} />
+      )}
+      {modal?.kind === "import" && (
+        <ImportDialog
+          collections={collections}
+          initialCollection={view.kind === "collection" ? view.id : null}
+          onImport={(files, collectionId) => void runImport(files, collectionId)}
+          onClose={close}
+        />
+      )}
+      {modal?.kind === "newCollection" && (
+        <NameDialog
+          title="Nova coleção"
+          description="Agrupe desenhos por assunto. Um desenho fica em uma coleção."
+          label="Nome"
+          placeholder="Ex.: Arquitetura"
+          confirm="Criar coleção"
+          onSubmit={(name) => void newCollection(name)}
+          onClose={close}
+        />
+      )}
+      {modal?.kind === "renameCollection" && (
+        <NameDialog title="Renomear coleção" label="Novo nome da coleção" initial={modal.name} confirm="Renomear" onSubmit={(name) => void act(() => api.renameCollection(modal.id, name))} onClose={close} />
+      )}
+      {modal?.kind === "deleteCollection" && (
+        <ConfirmDialog
+          title={`Excluir a coleção "${modal.name}"?`}
+          description='Os desenhos dela ficam em "Sem coleção".'
+          confirm="Excluir coleção"
+          onConfirm={() => void deleteCollection(modal.id)}
+          onClose={close}
+        />
+      )}
+      {modal?.kind === "rename" && (
+        <NameDialog title="Renomear desenho" label="Título" initial={modal.scene.title} confirm="Renomear" onSubmit={(t) => void act(() => api.patchScene(modal.scene.id, { title: t }))} onClose={close} />
+      )}
+      {modal?.kind === "export" && <ExportDialog name={modal.scene.title} onPick={(f) => runExport(modal.scene, f)} onClose={close} />}
+      {modal?.kind === "purge" && (
+        <ConfirmDialog
+          title={`Excluir "${modal.scene.title}" para sempre?`}
+          description="Isso não pode ser desfeito."
+          confirm="Excluir de vez"
+          onConfirm={() => void act(() => api.purgeScene(modal.scene.id))}
+          onClose={close}
+        />
+      )}
+      {modal?.kind === "emptyTrash" && (
+        <ConfirmDialog
+          title="Esvaziar a lixeira?"
+          description="Todos os desenhos da lixeira são excluídos para sempre. Isso não pode ser desfeito."
+          confirm="Esvaziar lixeira"
+          onConfirm={() => void emptyTrash()}
+          onClose={close}
+        />
+      )}
     </div>
   );
-};
-
-const roleLabel: Record<Role, string> = { admin: "Admin", editor: "Editor", viewer: "Leitor" };
-
-const Members = ({ me, onError }: { me: Me | null; onError: (e: unknown) => void }) => {
-  const [users, setUsers] = useState<User[] | null>(null);
-  const load = useCallback(() => api.users().then(setUsers).catch(onError), [onError]);
-  useEffect(() => {
-    load();
-  }, [load]);
-  if (!users) return <p className="muted pad">Carregando…</p>;
-  const isAdmin = me?.user.role === "admin";
-  return (
-    <div className="pad">
-      <p className="muted">
-        Quem pode entrar é decidido no login (lista de e-mails do oauth2-proxy). Aqui você define o que cada pessoa pode
-        fazer depois de entrar.
-      </p>
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Nome</th>
-            <th>E-mail</th>
-            <th>Papel</th>
-            <th>Visto</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((u) => (
-            <tr key={u.id}>
-              <td>{u.name}</td>
-              <td>{u.email}</td>
-              <td>
-                {isAdmin && u.id !== me?.user.id ? (
-                  <select
-                    value={u.role}
-                    aria-label={`Papel de ${u.email}`}
-                    onChange={(e) =>
-                      api
-                        .setRole(u.id, e.target.value as Role)
-                        .then(load)
-                        .catch(onError)
-                    }
-                  >
-                    <option value="admin">Admin</option>
-                    <option value="editor">Editor</option>
-                    <option value="viewer">Leitor</option>
-                  </select>
-                ) : (
-                  roleLabel[u.role]
-                )}
-              </td>
-              <td className="muted">{timeAgo(u.lastSeenAt)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-};
-
-const uploadEmbeddedFiles = async (sceneId: string, files: Record<string, { dataURL?: string }> | undefined) => {
-  for (const [fileId, f] of Object.entries(files ?? {})) {
-    if (!f?.dataURL) continue;
-    const blob = await (await fetch(f.dataURL)).blob();
-    const res = await fetch(`/api/scenes/${sceneId}/files/${fileId}`, {
-      method: "PUT",
-      headers: { "Content-Type": blob.type },
-      body: blob,
-    });
-    if (!res.ok) throw new Error("upload failed");
-  }
 };
