@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, api, type ShareLink } from "../api";
+import { Input, Select } from "../ui/components";
+import { IconButton } from "./Chrome";
+import { Action } from "./controls";
 
 const expiryOptions = [
   { label: "Nunca expira", days: 0 },
@@ -51,35 +54,35 @@ export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () 
   };
 
   return (
-    <div className="modal-back" onClick={p.onClose}>
-      <div className="modal" role="dialog" aria-label="Compartilhar" onClick={(e) => e.stopPropagation()}>
-        <div className="row">
-          <h2>Compartilhar</h2>
-          <span className="grow" />
-          <button className="icon-btn" aria-label="Fechar" onClick={p.onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4" onClick={p.onClose}>
+      <div className="flex max-h-full w-[min(560px,100%)] flex-col gap-3 overflow-y-auto rounded-4xl bg-popover p-5 text-popover-foreground shadow-xl" role="dialog" aria-label="Compartilhar" onClick={(e) => e.stopPropagation()}>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="text-base font-medium">Compartilhar</h2>
+          <span className="flex-1" />
+          <IconButton label="Fechar" className="size-[30px] text-lg" onClick={p.onClose}>
             ×
-          </button>
+          </IconButton>
         </div>
-        <p className="muted small">
+        <p className="text-xs text-muted-foreground">
           Quem tem login no workspace já abre este desenho pelo endereço da página. Os links abaixo dão acesso a quem
           não tem login, sem precisar de conta.
         </p>
-        {error && <div className="banner error">{error}</div>}
+        {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive">{error}</div>}
 
         {p.canEdit && (
-          <div className="share-new">
-            <select value={mode} onChange={(e) => setMode(e.target.value as "view" | "edit")} aria-label="Permissão">
+          <div className="flex flex-wrap gap-2 [&>*]:grow [&>*]:basis-[calc(50%-0.25rem)] max-[480px]:[&>*]:basis-full">
+            <Select value={mode} onChange={(e) => setMode(e.target.value as "view" | "edit")} aria-label="Permissão">
               <option value="view">Somente leitura</option>
               <option value="edit">Pode editar e comentar</option>
-            </select>
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Validade">
+            </Select>
+            <Select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Validade">
               {expiryOptions.map((o) => (
                 <option key={o.days} value={o.days}>
                   {o.label}
                 </option>
               ))}
-            </select>
-            <input
+            </Select>
+            <Input
               type="text"
               autoComplete="off"
               placeholder="Senha (opcional)"
@@ -87,37 +90,37 @@ export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () 
               maxLength={72}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <button className="btn primary" onClick={() => void create()}>
+            <Action variant="primary" size="default" onClick={() => void create()}>
               Criar link
-            </button>
+            </Action>
           </div>
         )}
 
         {links === null ? (
-          <p className="muted">Carregando…</p>
+          <p className="text-muted-foreground">Carregando…</p>
         ) : links.length === 0 ? (
-          <p className="muted">Nenhum link criado.</p>
+          <p className="text-muted-foreground">Nenhum link criado.</p>
         ) : (
-          <div className="list">
+          <div className="flex flex-col gap-2">
             {links.map((l) => (
-              <div key={l.id} className="list-item static">
-                <div className="row">
+              <div key={l.id} className="flex flex-col gap-1 rounded-lg border border-border bg-background px-2.5 py-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <strong>{l.mode === "edit" ? "Pode editar" : "Somente leitura"}</strong>
-                  <span className="muted small">
+                  <span className="text-xs text-muted-foreground">
                     {l.hasPassword && "com senha · "}
                     {l.expiresAt ? `expira ${new Date(l.expiresAt).toLocaleDateString("pt-BR")}` : "não expira"}
                   </span>
                 </div>
-                <input className="mono" readOnly value={linkUrl(l)} onFocus={(e) => e.target.select()} />
-                <div className="row wrap">
-                  <button className="btn ghost small" onClick={() => void copy(l.id, linkUrl(l))}>
+                <Input className="font-mono text-xs" readOnly value={linkUrl(l)} onFocus={(e) => e.target.select()} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Action variant="ghost" onClick={() => void copy(l.id, linkUrl(l))}>
                     {copied === l.id ? "Copiado" : "Copiar link"}
-                  </button>
-                  <button className="btn ghost small" onClick={() => void copy(`${l.id}p`, `${linkUrl(l)}?present=1`)}>
+                  </Action>
+                  <Action variant="ghost" onClick={() => void copy(`${l.id}p`, `${linkUrl(l)}?present=1`)}>
                     {copied === `${l.id}p` ? "Copiado" : "Link de apresentação"}
-                  </button>
-                  <button
-                    className="btn ghost small"
+                  </Action>
+                  <Action
+                    variant="ghost"
                     onClick={() =>
                       void copy(
                         `${l.id}e`,
@@ -126,11 +129,11 @@ export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () 
                     }
                   >
                     {copied === `${l.id}e` ? "Copiado" : "Código de incorporação"}
-                  </button>
-                  <span className="grow" />
+                  </Action>
+                  <span className="flex-1" />
                   {p.canEdit && (
-                    <button
-                      className="btn ghost small danger"
+                    <Action
+                      variant="destructive"
                       onClick={() => {
                         if (confirm("Revogar este link? Quem o tiver perde o acesso na hora.")) {
                           api.deleteShare(p.sceneId, l.id).then(load).catch(fail);
@@ -138,7 +141,7 @@ export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () 
                       }}
                     >
                       Revogar
-                    </button>
+                    </Action>
                   )}
                 </div>
               </div>

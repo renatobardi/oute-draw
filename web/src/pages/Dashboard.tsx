@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "../styles.css";
 import { ApiError, api, timeAgo, type Collection, type Me, type Role, type SceneMeta, type User } from "../api";
 import { navigate } from "../nav";
+import { pickAppState } from "../editor/appState";
 
 type View = { kind: "all" } | { kind: "none" } | { kind: "collection"; id: string } | { kind: "trash" } | { kind: "members" };
 
@@ -423,16 +424,6 @@ const Members = ({ me, onError }: { me: Me | null; onError: (e: unknown) => void
       </table>
     </div>
   );
-};
-
-/** Only the look of the canvas travels with a scene; view position and tools do not. */
-export const pickAppState = (state: object | undefined) => {
-  const s = state as Record<string, unknown> | undefined;
-  const out: Record<string, unknown> = {};
-  for (const k of ["viewBackgroundColor", "gridSize", "gridStep", "gridModeEnabled"]) {
-    if (s && s[k] !== undefined) out[k] = s[k];
-  }
-  return out;
 };
 
 const uploadEmbeddedFiles = async (sceneId: string, files: Record<string, { dataURL?: string }> | undefined) => {

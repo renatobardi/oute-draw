@@ -1,6 +1,6 @@
 import type { SceneApi } from "../api";
 import { exportBlob, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
-import { pickAppState } from "../pages/Dashboard";
+import { pickAppState } from "./appState";
 import type { Collab } from "./collab";
 
 export type SaveState = "saved" | "dirty" | "saving" | "error";
