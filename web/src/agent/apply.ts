@@ -5,7 +5,7 @@
 import { generateNKeysBetween } from "fractional-indexing";
 
 import { codeFromScene, compileDiagram, decompile, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
-import { toExcalidraw } from "../engine/draw.ts";
+import { toSceneElement } from "../engine/draw.ts";
 
 type Obj = Record<string, unknown>;
 type El = Obj & SceneElement & { x: number; y: number; width: number; height: number; version: number };
@@ -77,7 +77,7 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
   const current = stored as El[];
   const old = new Map(current.map((el) => [el.id, el]));
   const gone = new Set(decompile(current)?.owned ?? []);
-  const incoming = compiled.elements.map((el) => complete(toExcalidraw(el)) as El);
+  const incoming = compiled.elements.map((el) => complete(toSceneElement(el)) as El);
   const ids = new Set(incoming.map((el) => el.id));
   const live = current.filter((el) => !el.isDeleted);
   const before = live.filter((el) => gone.has(el.id));

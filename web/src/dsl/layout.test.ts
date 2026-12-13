@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { toExcalidraw } from "../engine/draw.ts";
+import { toSceneElement } from "../engine/draw.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
 import { codeFromScene, decompile, parseCode } from "./index.ts";
@@ -97,7 +97,7 @@ test("diagrama vazio", async () => {
 const scene = async (source: string) => {
   const d = read(source);
   const { elements, files } = await compileDiagram(d, source);
-  return { elements: elements.map(toExcalidraw) as unknown as SceneElement[], files, model: elements };
+  return { elements: elements.map(toSceneElement) as unknown as SceneElement[], files, model: elements };
 };
 
 const meta = (el: SceneElement) => el.customData!.dsl as { k: string; id?: string; name?: string };

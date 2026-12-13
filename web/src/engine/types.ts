@@ -88,10 +88,14 @@ export type EngineCommand =
   | "redo"
   | "duplicate"
   | "delete"
+  | "copy"
+  | "paste"
   | "bringToFront"
   | "bringForward"
   | "sendBackward"
-  | "sendToBack";
+  | "sendToBack"
+  /** Envolve a seleção num slide (quadro); o slide entra antes do primeiro elemento envolvido. */
+  | "wrapInFrame";
 
 export interface EngineCollaborator {
   id: string;

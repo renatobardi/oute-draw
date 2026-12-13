@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { toExcalidraw } from "../engine/draw.ts";
+import { toSceneElement } from "../engine/draw.ts";
 import { INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
@@ -19,7 +19,7 @@ const SOURCE = fixture("arquitetura.dsl");
 
 const scene = async (source: string): Promise<El[]> => {
   const { elements } = await compileDiagram(parseCode(source).diagram, source);
-  return elements.map(toExcalidraw) as unknown as El[];
+  return elements.map(toSceneElement) as unknown as El[];
 };
 const apply = (elements: El[], change: StyleChange) => {
   const { patches, files } = restyleScene(elements, change);

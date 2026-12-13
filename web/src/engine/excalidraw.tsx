@@ -30,7 +30,7 @@ import type {
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
-import { checkSize, readDrawing, toDrawDocument, toExcalidraw } from "./draw";
+import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import type {
   CanvasEngine,
   EngineAppState,
@@ -58,7 +58,8 @@ const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
 
 // Atalhos que a biblioteca já escuta; o comando do app dispara o mesmo evento de teclado.
-const COMMAND_KEYS: Record<EngineCommand, { key: string; code?: string; ctrl?: boolean; shift?: boolean }> = {
+type KeyCommand = Exclude<EngineCommand, "copy" | "paste" | "wrapInFrame">;
+const COMMAND_KEYS: Record<KeyCommand, { key: string; code?: string; ctrl?: boolean; shift?: boolean }> = {
   undo: { key: "z", code: "KeyZ", ctrl: true },
   redo: { key: "z", code: "KeyZ", ctrl: true, shift: true },
   duplicate: { key: "d", code: "KeyD", ctrl: true },
@@ -69,7 +70,7 @@ const COMMAND_KEYS: Record<EngineCommand, { key: string; code?: string; ctrl?: b
   sendToBack: { key: "{", code: "BracketLeft", ctrl: true, shift: true },
 };
 
-const press = (cmd: EngineCommand) => {
+const press = (cmd: KeyCommand) => {
   const k = COMMAND_KEYS[cmd];
   document.dispatchEvent(
     new KeyboardEvent("keydown", {
@@ -122,8 +123,85 @@ const fromMermaid = async (source: string) => {
   };
 };
 
-export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
+/**
+ * `focusCanvas` põe o foco no contêiner da biblioteca. Ela só trata copiar, colar e alguns atalhos
+ * quando o foco está lá: um botão do app ou um menu, com o foco, deixariam o comando sem efeito.
+ */
+export const createEngine = (api: ExcalidrawImperativeAPI, focusCanvas: () => void = () => {}): CanvasEngine => {
   const appState = () => api.getAppState() as unknown as EngineAppState;
+
+  // Copiar e colar usam os eventos de área de transferência que a biblioteca já trata no documento.
+  // O texto da última cópia fica aqui: sem ele, a colagem lê a área de transferência do sistema.
+  let copied = "";
+  const copySelection = () => {
+    const dt = new DataTransfer();
+    document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
+    copied = dt.getData("text/plain");
+  };
+  const pasteClipboard = async () => {
+    const text = copied || (await navigator.clipboard.readText().catch(() => ""));
+    if (!text) return;
+    const dt = new DataTransfer();
+    dt.setData("text/plain", text);
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  };
+
+  // Slide (quadro da biblioteca) com a margem da biblioteca, à volta da seleção. O slide entra antes
+  // do primeiro elemento envolvido, para que os elementos fiquem por cima dele.
+  const wrapInFrame = () => {
+    const picked = new Set(Object.keys(api.getAppState().selectedElementIds));
+    const scene = api.getSceneElementsIncludingDeleted();
+    const selected = scene.filter((el) => !el.isDeleted && picked.has(el.id));
+    if (!selected.length || selected.some((el) => el.type === "frame")) return;
+    const PAD = 16;
+    const [x1, y1, x2, y2] = getCommonBounds(selected);
+    const [frame] = restoreElements(
+      [
+        {
+          id: crypto.randomUUID(),
+          type: "frame",
+          name: null,
+          x: x1 - PAD,
+          y: y1 - PAD,
+          width: x2 - x1 + PAD * 2,
+          height: y2 - y1 + PAD * 2,
+          angle: 0,
+          strokeColor: "#78716c",
+          backgroundColor: "transparent",
+          fillStyle: "solid",
+          strokeWidth: 2,
+          strokeStyle: "solid",
+          roughness: 0,
+          opacity: 100,
+          roundness: null,
+          frameId: null,
+          groupIds: [],
+          boundElements: null,
+          link: null,
+          locked: false,
+          seed: Math.floor(Math.random() * 2 ** 31),
+          version: 1,
+          versionNonce: Math.floor(Math.random() * 2 ** 31),
+          isDeleted: false,
+          updated: Date.now(),
+          index: null,
+        },
+      ] as unknown as ExcalidrawElement[],
+      null,
+    );
+    const ids = new Set(selected.map((el) => el.id));
+    const first = scene.findIndex((el) => ids.has(el.id));
+    const elements = [
+      ...scene.slice(0, first),
+      frame,
+      ...scene.slice(first).map((el) => (ids.has(el.id) ? newElementWith(el, { frameId: frame.id }) : el)),
+    ];
+    api.updateScene({
+      elements: elements as readonly OrderedExcalidrawElement[],
+      appState: { selectedElementIds: { [frame.id]: true } } as never,
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  };
 
   const engine: CanvasEngine = {
     elements: () => asElements(api.getSceneElementsIncludingDeleted()),
@@ -192,7 +270,13 @@ export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
       if (el) api.scrollToContent(el, { fitToViewport: true, viewportZoomFactor: 1, animate, duration: 350 });
     },
 
-    command: press,
+    command(cmd) {
+      focusCanvas();
+      if (cmd === "copy") copySelection();
+      else if (cmd === "paste") void pasteClipboard();
+      else if (cmd === "wrapInFrame") wrapInFrame();
+      else press(cmd);
+    },
 
     addElements(raw) {
       const added = restoreElements(raw as ExcalidrawElement[], null);
@@ -285,7 +369,7 @@ export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
       const current = api.getSceneElementsIncludingDeleted();
       const old = new Map(current.map((el) => [el.id, el]));
       const gone = new Set(remove);
-      const raw = model.map((el) => toExcalidraw(el as Record<string, unknown>)) as unknown as ExcalidrawElement[];
+      const raw = model.map((el) => toSceneElement(el as Record<string, unknown>)) as unknown as ExcalidrawElement[];
       const incoming = restoreElements(raw, null);
       const ids = new Set(incoming.map((el) => el.id));
 
@@ -409,6 +493,10 @@ export interface EngineCanvasProps {
   onLibraryChange: (items: unknown[]) => void;
   /** A tecla `?`: a ajuda é do app. */
   onHelp: () => void;
+  /** Botão direito sobre o canvas: o menu de contexto é do app, não da biblioteca. */
+  onContextMenu: (p: { x: number; y: number }) => void;
+  /** Texto para diagrama que a biblioteca tentar abrir: o diálogo de IA é do app. */
+  onTextToDiagram: () => void;
 }
 
 /**
@@ -420,7 +508,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   const latest = useRef(props);
   latest.current = props;
 
-  const engine = useMemo(() => (api ? createEngine(api) : null), [api]);
+  const box = useRef<HTMLDivElement>(null);
+  const engine = useMemo(
+    () =>
+      api
+        ? createEngine(api, () => box.current?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true }))
+        : null,
+    [api],
+  );
   useEffect(() => {
     latest.current.onReady(engine);
     return () => latest.current.onReady(null);
@@ -454,13 +549,15 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   );
 
   return (
-    // O menu de contexto é o da biblioteca: não abre. Dentro do texto em edição vale o do navegador.
+    // O menu de contexto é o do app: o da biblioteca não abre. Dentro do texto em edição vale o do navegador.
     <div
+      ref={box}
       className="engine-canvas"
       onContextMenuCapture={(e) => {
         if ((e.target as HTMLElement).tagName === "TEXTAREA") return;
         e.preventDefault();
         e.stopPropagation();
+        latest.current.onContextMenu({ x: e.clientX, y: e.clientY });
       }}
     >
       <Excalidraw
@@ -486,9 +583,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
             searchMenu: false,
           } as never,
         }}
-        onChange={(els, state, files) =>
-          latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles)
-        }
+        onChange={(els, state, files) => {
+          // A biblioteca abre o diálogo dela quando um pedido de texto para diagrama chega: fecha e manda ao do app.
+          if ((state as { openDialog?: { name?: string } | null }).openDialog?.name === "ttd") {
+            api?.updateScene({ appState: { openDialog: null } as never, captureUpdate: CaptureUpdateAction.NEVER });
+            latest.current.onTextToDiagram();
+          }
+          latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
+        }}
         onPointerUpdate={(payload) =>
           latest.current.onPointer({
             pointer: payload.pointer as { x: number; y: number; tool: "pointer" | "laser" },

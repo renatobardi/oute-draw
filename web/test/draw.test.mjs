@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { LIMITS, checkSize, readDrawing, toDrawDocument, toExcalidraw, toModel } from "../src/engine/draw.ts";
+import { LIMITS, checkSize, readDrawing, toDrawDocument, toSceneElement, toModel } from "../src/engine/draw.ts";
 
 const fixture = (name) => readFileSync(new URL(`../../internal/scene/testdata/${name}`, import.meta.url), "utf8");
 
@@ -31,9 +31,9 @@ test("valores incomuns voltam iguais", () => {
     { id: "a", type: 7 },
     { id: "a" },
   ]) {
-    assert.deepEqual(toExcalidraw(toModel(el)), el);
+    assert.deepEqual(toSceneElement(toModel(el)), el);
   }
-  assert.deepEqual(toExcalidraw({ kind: "rectangle", role: "dados" }), { type: "rectangle", customData: { role: "dados" } });
+  assert.deepEqual(toSceneElement({ kind: "rectangle", role: "dados" }), { type: "rectangle", customData: { role: "dados" } });
 });
 
 test("sem appState, sem imagens e ordem com id que não é slide", () => {
