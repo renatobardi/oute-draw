@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, exportBlob, exportSvg, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
-import type { CodeDraft } from "../dsl";
+import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import { navigate } from "../nav";
 import { Button, Icon, Sakura } from "../ui/components";
@@ -22,6 +22,7 @@ import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
 import { AiDialog } from "./AiDialog";
 import { CodePanel } from "./CodePanel";
 import { pickAppState } from "./appState";
+import { DiagramStylePanel } from "./DiagramStylePanel";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
@@ -378,6 +379,23 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       libraryTimer.current = setTimeout(() => void api.saveLibrary(items).catch(() => undefined), 1000);
     },
     [isMember],
+  );
+
+  // ------------------------------------------------------------ diagram style
+
+  // `codeKey` muda quando o diagrama muda, inclusive por quem colabora.
+  const diagramStyle = useMemo(
+    () => (engine ? styleFromScene(engine.elements()) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [engine, codeKey],
+  );
+  const changeStyle = useCallback(
+    (change: StyleChange) => {
+      if (!engine) return;
+      const { patches, files } = restyleScene(engine.elements(), change);
+      engine.patchElements(patches, files);
+    },
+    [engine],
   );
 
   // ------------------------------------------------------------ title
@@ -842,6 +860,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   />
                 </div>
                 )}
+                {canEdit && isMember && selected.length === 0 && diagramStyle && (
+                  <div className="pointer-events-auto">
+                    <DiagramStylePanel style={diagramStyle} onChange={(style) => changeStyle({ style })} />
+                  </div>
+                )}
                 {canEdit && selected.length > 0 && engine && (
                   <div className="pointer-events-auto">
                     <Properties
@@ -851,6 +874,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                       canEdit={canEdit}
                       commenting={placing}
                       onCommand={(c) => engine.command(c)}
+                      onRole={(ids, role) => changeStyle({ role: { ids, role } })}
                       onComment={isMember ? () => setPlacing((v) => !v) : undefined}
                     />
                   </div>

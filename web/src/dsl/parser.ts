@@ -43,7 +43,7 @@ export const parseDsl = (source: string): ParseResult => {
   let groupCount = 0;
   let english = 0;
   let portuguese = 0;
-  let directionAt: [number, number] | undefined;
+  const styleAt: NonNullable<ParseResult["styleAt"]> = {};
   const open: { key: string | null; at: number }[] = [];
   const ids = new Map<string, number>();
   const refs: Ref[] = [];
@@ -149,7 +149,7 @@ export const parseDsl = (source: string): ParseResult => {
       const all = key.values.map((v) => v[diagram.lang === "pt" ? 1 : 2]).join(", ");
       throw new Stop(valueAt, `Valor inválido "${raw}" para "${name}". Use: ${all}.`);
     }
-    if (key.key === "direction") directionAt = [valueAt, pos];
+    styleAt[key.key] = [valueAt, pos];
     (diagram.style as Record<keyof DiagramStyle, string>)[key.key] = found;
   };
 
@@ -315,5 +315,5 @@ export const parseDsl = (source: string): ParseResult => {
   }
   errors.sort((a, b) => a.line - b.line || a.column - b.column);
   // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.
-  return { diagram, errors, warnings: [], ...(directionAt && text === source ? { directionAt } : {}) };
+  return { diagram, errors, warnings: [], ...(text === source ? { styleAt } : {}) };
 };

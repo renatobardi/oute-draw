@@ -24,6 +24,8 @@ export interface Layout {
 
 export const TILE = 44;
 export const NODE_TEXT = 13;
+/** O maior nome de nó do estilo (G): a caixa sem ícone já nasce cabendo nele. */
+const NODE_TEXT_MAX = 17;
 export const EDGE_TEXT = 11;
 export const PILL_TEXT = 10;
 const LABEL_GAP = 6;
@@ -49,7 +51,7 @@ export const nodeSize = (n: DiagramNode) => {
   const label = textWidth(n.label, NODE_TEXT);
   return n.icon
     ? { width: Math.max(TILE, label), height: TILE + LABEL_GAP + Math.ceil(NODE_TEXT * LINE) }
-    : { width: Math.max(120, label + 32), height: TILE };
+    : { width: Math.max(120, label + 32, textWidth(n.label, NODE_TEXT_MAX) + 16), height: TILE };
 };
 
 export const pillWidth = (name: string) => textWidth(name.toUpperCase(), PILL_TEXT, true) + 16;

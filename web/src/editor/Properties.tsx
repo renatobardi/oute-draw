@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { canvasColorFilter, type CanvasEngine, type EngineCommand, type EngineElement, type EngineStyle } from "../engine";
 import { Icon } from "../ui/components";
 import { cn } from "../ui/cn";
-import { FILL_STYLES, FILL_SWATCHES, ROLES, STROKE_STYLES, STROKE_SWATCHES, STROKE_WIDTHS, roleOf, roleStyle, type Role, type Theme } from "./style";
+import { FILL_STYLES, FILL_SWATCHES, ROLES, STROKE_STYLES, STROKE_SWATCHES, STROKE_WIDTHS, roleOf, type Role, type Theme } from "./style";
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="space-y-2">
@@ -102,6 +102,7 @@ export const Properties = ({
   commenting,
   onCommand,
   onComment,
+  onRole,
 }: {
   engine: CanvasEngine;
   selected: EngineElement[];
@@ -111,6 +112,8 @@ export const Properties = ({
   onCommand: (c: EngineCommand) => void;
   /** Comentar no elemento; ausente para quem abre por link. */
   onComment?: () => void;
+  /** Troca o papel: quem pinta segue o modo de cor do quadro. */
+  onRole: (ids: string[], role: Role) => void;
 }) => {
   const first = selected[0];
   const ids = selected.map((e) => e.id);
@@ -137,7 +140,7 @@ export const Properties = ({
               type="button"
               disabled={!canEdit}
               aria-pressed={role === r.id}
-              onClick={() => apply(roleStyle(r.id as Role))}
+              onClick={() => onRole(ids, r.id as Role)}
               className={cn(
                 "flex h-8 basis-[calc(50%-0.125rem)] items-center gap-2 rounded-control px-2 text-sm transition disabled:opacity-40",
                 role === r.id ? "border border-foreground/20 bg-background font-medium shadow-sm" : "border border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",

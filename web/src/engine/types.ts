@@ -121,6 +121,8 @@ export interface CanvasEngine {
   /** Seleção e estilo. `setStyle` altera só os elementos com os ids dados; lista vazia não muda nada. */
   select(ids: string[]): void;
   setStyle(ids: string[], style: EngineStyle): void;
+  /** Aplica de uma vez mudanças já calculadas (estilo do diagrama): um passo só no desfazer. */
+  patchElements(patches: ReadonlyMap<string, Record<string, unknown>>, files: EngineFile[]): void;
 
   /** Ferramenta ativa; `locked` mantém a ferramenta depois de cada desenho. */
   setTool(tool: EngineTool, locked?: boolean): void;

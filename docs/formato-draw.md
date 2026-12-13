@@ -23,7 +23,7 @@ JSON em texto, versionado. É o formato nativo do Draw; o `.excalidraw` continua
 
 O modelo está em `internal/scene/model.go`. A conversão está em `internal/scene/adapter.go` (Go) e
 `web/src/engine/draw.ts` (navegador); os dois são testados contra os mesmos arquivos de
-`internal/scene/testdata`. O estilo do diagrama (`diagram`) está no modelo Go e ainda não é gravado pelo app.
+`internal/scene/testdata`. O campo `diagram` do modelo Go ainda não é gravado pelo app: o estilo do diagrama feito por código vai nos metadados (`custom.dsl.doc.style`) de um dos elementos dele.
 
 ## Arquivo de fora
 

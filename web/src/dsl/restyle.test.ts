@@ -1,0 +1,253 @@
+// Sistema de estilos (#18): trocar uma chave repinta sem mover nós nem grupos, o código
+// acompanha, e os rótulos têm contraste AA nos dois temas e nos três modos de cor.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { toExcalidraw } from "../engine/draw.ts";
+import { INK, PAPER, ROLE_COLORS } from "./colors.ts";
+import { compileDiagram } from "./compile.ts";
+import type { SceneElement } from "./decompile.ts";
+import { codeFromScene, parseCode, restyleScene, styleFromScene, withStyle, type StyleChange } from "./index.ts";
+import { arc, resolveStyle, roundCorners } from "./restyle.ts";
+
+type El = SceneElement & Record<string, any>;
+
+const fixture = (name: string) => readFileSync(new URL(`../../test/fixtures/${name}`, import.meta.url), "utf8");
+const SOURCE = fixture("arquitetura.dsl");
+
+const scene = async (source: string): Promise<El[]> => {
+  const { elements } = await compileDiagram(parseCode(source).diagram, source);
+  return elements.map(toExcalidraw) as unknown as El[];
+};
+const apply = (elements: El[], change: StyleChange) => {
+  const { patches, files } = restyleScene(elements, change);
+  return { elements: elements.map((e) => ({ ...e, ...patches.get(e.id) })) as El[], patches, files };
+};
+const get = (elements: El[], id: string) => elements.find((e) => e.id === id)!;
+
+/** O que não pode sair do lugar: quadrados e caixas de grupo, com as etiquetas e os ícones. */
+const anchors = (elements: El[]) =>
+  elements
+    .filter((e) => ["node", "group", "gpill", "gname", "icon"].includes((e.customData?.dsl as any)?.k))
+    .map((e) => [e.id, e.x, e.y, e.width, e.height]);
+
+const KEYS = {
+  color: ["strong", "outline", "pastel"],
+  finish: ["sketch", "clean"],
+  font: ["mono", "handwritten", "inter"],
+  connector: ["straight", "arc", "elbow"],
+  text: ["m", "l", "s"],
+} as const;
+
+test("trocar qualquer chave repinta sem mover nós nem grupos, e o código acompanha", async () => {
+  const before = await scene(SOURCE);
+  let now = before;
+  for (const [key, values] of Object.entries(KEYS)) {
+    for (const value of values) {
+      const out = apply(now, { style: { [key]: value } as never });
+      assert.ok(out.patches.size > 0, `${key}: ${value} não mudou nada`);
+      now = out.elements;
+      assert.deepEqual(anchors(now), anchors(before), `${key}: ${value} moveu`);
+      assert.equal(styleFromScene(now)![key as keyof typeof KEYS], value);
+      const code = codeFromScene(now)!;
+      assert.equal(parseCode(code).diagram.style[key as keyof typeof KEYS], value, code);
+      // Os comentários do texto escrito continuam.
+      assert.match(code, /^\/\//m);
+      // Repetir o valor em vigor não mexe em nada.
+      assert.equal(restyleScene(now, { style: { [key]: value } as never }).patches.size, 0, `${key}: ${value} repetido`);
+    }
+  }
+});
+
+test("aplicar o código com o estilo dá o mesmo desenho que escolher no painel", async () => {
+  const chosen = { color: "strong", finish: "sketch", font: "handwritten", connector: "arc", text: "l" } as const;
+  const panel = apply(await scene(SOURCE), { style: chosen }).elements;
+  const code = await scene(withStyle(SOURCE, chosen));
+  const paint = (list: El[]) =>
+    list.map((e) => [e.id, e.x, e.y, e.width, e.height, e.strokeColor, e.backgroundColor, e.fontFamily, e.fontSize, e.roughness, e.fileId, e.points]);
+  assert.deepEqual(paint(panel), paint(code));
+});
+
+test("cada modo de cor pinta quadrado, ícone e grupo", async () => {
+  const base = await scene(SOURCE);
+  const strong = apply(base, { style: { color: "strong" } });
+  assert.equal(get(strong.elements, "dsl-n-db").backgroundColor, ROLE_COLORS.dados.stroke);
+  assert.equal(get(strong.elements, "dsl-n-db-icon").fileId, `dsl-icon-database-${PAPER.slice(1)}`);
+  assert.ok(strong.files.some((f) => f.id === `dsl-icon-database-${PAPER.slice(1)}`));
+  assert.equal(get(strong.elements, "dsl-g-g2").strokeWidth, 1.5);
+  const outline = apply(base, { style: { color: "outline" } }).elements;
+  assert.equal(get(outline, "dsl-n-db").backgroundColor, PAPER);
+  assert.equal(get(outline, "dsl-g-g2").backgroundColor, "transparent");
+  assert.equal(get(outline, "dsl-g-g2").strokeStyle, "dashed");
+});
+
+test("conectores: reto liga por uma linha, arco curva, e voltar a cotovelo devolve a rota", async () => {
+  const base = await scene(SOURCE);
+  const arrows = (list: El[]) => list.filter((e) => e.type === "arrow").map((e) => [e.id, e.x, e.y, e.points]);
+  const straight = apply(base, { style: { connector: "straight" } }).elements;
+  for (const id of ["dsl-e-0", "dsl-e-1", "dsl-e-2", "dsl-e-3"]) assert.equal((get(straight, id).points as unknown[]).length, 2, id);
+  // Tracejado continua tracejado.
+  assert.equal(get(straight, "dsl-e-4").strokeStyle, "dashed");
+  const curved = apply(straight, { style: { connector: "arc" } }).elements;
+  assert.ok((get(curved, "dsl-e-4").points as unknown[]).length > 10);
+  assert.deepEqual(arrows(apply(curved, { style: { connector: "elbow" } }).elements), arrows(base));
+});
+
+test("reto com um nó no caminho continua dando a volta", async () => {
+  const base = await scene("a [icone: cubo]\nb [icone: cubo]\nc [icone: cubo]\na > b\nb > c\nc > a : volta");
+  const out = apply(base, { style: { connector: "straight" } }).elements;
+  assert.equal((get(out, "dsl-e-0").points as unknown[]).length, 2);
+  assert.deepEqual(get(out, "dsl-e-2").points, get(base, "dsl-e-2").points);
+  assert.equal(get(out, "dsl-e-2-label").y, get(base, "dsl-e-2-label").y);
+});
+
+test("conectores depois de mover um nó: a linha parte de onde o nó está", async () => {
+  const base = await scene("a [icone: cubo]\nb [icone: cubo]\na > b : x");
+  const moved = base.map((e) => (e.id.startsWith("dsl-n-b") ? { ...e, y: (e.y as number) + 200 } : e));
+  const out = apply(moved, { style: { connector: "straight" } }).elements;
+  const arrow = get(out, "dsl-e-0");
+  const [, end] = arrow.points as [number, number][];
+  const b = get(out, "dsl-n-b");
+  assert.ok((arrow.y as number) + end[1] > (b.y as number) - 3, "chega no quadrado movido");
+  // De volta ao cotovelo, a rota antiga não vale: sai uma nova entre os dois.
+  const elbow = get(apply(out, { style: { connector: "elbow" } }).elements, "dsl-e-0");
+  assert.ok((elbow.points as unknown[]).length > 2);
+  // Ida e volta na mesma ligação fica em duas linhas separadas.
+  const both = apply(await scene("a\nb\na > b\nb > a"), { style: { connector: "straight" } }).elements;
+  assert.notEqual(get(both, "dsl-e-0").y, get(both, "dsl-e-1").y);
+});
+
+test("laço sem rota guardada (desenho antigo): a linha fica como está", async () => {
+  const base = await scene("a\nb\na > b\na > a");
+  const old = base.map((e) => (e.id === "dsl-e-1" ? { ...e, customData: { dsl: { k: "edge", i: 1, from: "a", to: "a" } } } : e));
+  assert.equal(restyleScene(old, { style: { connector: "arc" } }).patches.get("dsl-e-1")?.points, undefined);
+});
+
+test("trocar o papel repinta quadrado e ícone no modo de cor do quadro, num passo só", async () => {
+  const strong = apply(await scene(SOURCE), { style: { color: "strong" } }).elements;
+  const out = apply(strong, { role: { ids: ["dsl-n-db", "dsl-n-db-icon", "dsl-n-db-label"], role: "seguranca" } });
+  assert.equal(get(out.elements, "dsl-n-db").backgroundColor, ROLE_COLORS.seguranca.stroke);
+  assert.equal(get(out.elements, "dsl-n-db").customData!.role, "seguranca");
+  assert.match(codeFromScene(out.elements)!, /db "Postgres" \[icone: banco, papel: seguranca\]/);
+  const pastel = apply(await scene(SOURCE), { role: { ids: ["dsl-n-db"], role: "destaque" } });
+  assert.equal(get(pastel.elements, "dsl-n-db-icon").fileId, `dsl-icon-database-${ROLE_COLORS.destaque.stroke.slice(1)}`);
+});
+
+test("elemento feito à mão com papel acompanha o modo de cor; sem papel, fica", async () => {
+  const hand: El[] = [
+    { id: "box", type: "rectangle", strokeColor: INK, backgroundColor: "transparent", customData: { role: "dados" } },
+    { id: "boxt", type: "text", containerId: "box", strokeColor: INK },
+    { id: "free", type: "text", strokeColor: INK, customData: { role: "mensageria" } },
+    { id: "line", type: "line", strokeColor: INK, customData: { role: "servico" } },
+    { id: "plain", type: "rectangle", strokeColor: INK, backgroundColor: "transparent" },
+  ];
+  const all = [...(await scene("a")), ...hand];
+  const out = apply(all, { style: { color: "strong" } }).elements;
+  assert.equal(get(out, "box").backgroundColor, ROLE_COLORS.dados.ink);
+  assert.equal(get(out, "boxt").strokeColor, PAPER);
+  assert.equal(get(out, "free").strokeColor, ROLE_COLORS.mensageria.ink);
+  assert.equal(get(out, "line").strokeColor, ROLE_COLORS.servico.stroke);
+  assert.deepEqual(get(out, "plain"), hand[4]);
+});
+
+test("estilo desconhecido no arquivo vale o padrão; sem diagrama não há painel", () => {
+  assert.deepEqual(resolveStyle({ color: "neon", text: 3 } as never), resolveStyle(undefined));
+  assert.equal(styleFromScene([{ id: "x", type: "rectangle" }]), null);
+  assert.equal(restyleScene([{ id: "x", type: "rectangle" }], { style: { color: "strong" } }).patches.size, 0);
+});
+
+test("parte de um diagrama sem o documento passa a guardar o estilo escolhido", async () => {
+  const pasted = (await scene("a\nb")).filter((e) => e.id.startsWith("dsl-n-b"));
+  const out = apply(pasted, { style: { color: "strong" } }).elements;
+  assert.equal(styleFromScene(out)!.color, "strong");
+  assert.equal(codeFromScene(out), "estilo cor: forte\n\nb\n");
+});
+
+test("código com as chaves novas: troca o valor escrito ou completa o bloco; com erro, volta igual", () => {
+  assert.equal(withStyle("estilo { cor: pastel }\na", { color: "strong", text: "l" }), "estilo { cor: forte, texto: g }\na");
+  assert.equal(withStyle("a // fica", { color: "outline" }), "estilo cor: contorno\na // fica");
+  assert.equal(withStyle("style color: pastel\nnode", { color: "strong" }), "style color: strong\nnode");
+  assert.equal(withStyle("a >", { color: "strong" }), "a >");
+  // Mermaid sai convertido, com a chave.
+  assert.match(withStyle("flowchart LR\n a --> b", { color: "strong" }), /^estilo .*cor: forte/);
+});
+
+test("cotovelo tem cantos de 6 px e o arco não muda as pontas", () => {
+  const route: [number, number][] = [[0, 0], [100, 0], [100, 100]];
+  const rounded = roundCorners(route);
+  assert.deepEqual(rounded[1], [94, 0]);
+  assert.deepEqual(rounded.at(-2), [100, 6]);
+  for (const points of [rounded, arc(route), arc([[0, 0], [0, -30], [100, -30], [100, 0]])]) {
+    assert.deepEqual(points[0], [0, 0]);
+    assert.equal(points.at(-1)![0], 100);
+  }
+});
+
+// ---------------------------------------------------------------- contraste
+
+type Rgb = [number, number, number];
+const rgb = (hex: string): [Rgb, number] => [
+  [0, 2, 4].map((i) => parseInt(hex.slice(1 + i, 3 + i), 16) / 255) as Rgb,
+  hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1,
+];
+const over = (under: Rgb, hex: string): Rgb => {
+  if (hex === "transparent") return under;
+  const [color, alpha] = rgb(hex);
+  return under.map((c, i) => color[i] * alpha + c * (1 - alpha)) as Rgb;
+};
+/** O filtro que o canvas usa no tema escuro: `invert(93%) hue-rotate(180deg)`. */
+const dark = (c: Rgb): Rgb => {
+  const [r, g, b] = c.map((v) => v * (1 - 0.93) + (1 - v) * 0.93);
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return [
+    clamp(-0.574 * r + 1.43 * g + 0.144 * b),
+    clamp(0.426 * r + 0.43 * g + 0.144 * b),
+    clamp(0.426 * r + 1.43 * g - 0.856 * b),
+  ];
+};
+const luminance = (c: Rgb) => {
+  const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: Rgb, b: Rgb) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("contraste AA dos rótulos nos dois temas e nos três modos de cor", async () => {
+  const roles = Object.keys(ROLE_COLORS) as (keyof typeof ROLE_COLORS)[];
+  const word = { externo: "externo", servico: "servico", seguranca: "seguranca", dados: "dados", mensageria: "mensageria", destaque: "destaque" };
+  // Para cada papel: grupo, grupo dentro, nó com ícone, caixa sem ícone e conexões com rótulo.
+  const source = roles
+    .map((r, i) => `grupo "F${i}" papel: ${word[r]} {\n grupo "D${i}" {\n  n${i} [icone: cubo]\n  c${i} "Caixa"\n }\n}\nn${i} > c${i} : rótulo`)
+    .join("\n");
+  const base = await scene(source);
+  const worst: string[] = [];
+  let checked = 0;
+  for (const color of KEYS.color) {
+    const list = color === "pastel" ? base : apply(base, { style: { color } }).elements;
+    // O que está por baixo de cada texto, na ordem em que o canvas pinta.
+    const under = (text: El): Rgb => {
+      const k = (text.customData!.dsl as any).k;
+      let at = rgb(PAPER)[0];
+      const inside = (e: El) =>
+        text.x! >= e.x! && text.y! >= e.y! && (text.x as number) + (text.width as number) <= (e.x as number) + (e.width as number) + 0.5 && (text.y as number) < (e.y as number) + (e.height as number);
+      if (k === "nlabel") {
+        for (const e of list) if (["group", "node"].includes((e.customData!.dsl as any).k) && inside(e)) at = over(at, e.backgroundColor as string);
+      } else at = over(at, get(list, text.id.replace(/-(name|label)$/, "-pill")).backgroundColor as string);
+      return at;
+    };
+    for (const text of list.filter((e) => e.type === "text")) {
+      const back = under(text);
+      const front = over(back, text.strokeColor as string);
+      for (const [theme, filter] of [["claro", (c: Rgb) => c], ["escuro", dark]] as const) {
+        const ratio = contrast(filter(front), filter(back));
+        checked++;
+        if (ratio < 4.5) worst.push(`${color} ${theme} ${text.id} ${text.strokeColor} ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+  assert.ok(checked > 100);
+  assert.deepEqual(worst, []);
+});

@@ -1,15 +1,17 @@
 // Porta de entrada da linguagem de diagrama para o app.
 
-import { decompile, type SceneElement } from "./decompile.ts";
+import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
-import { emptyDiagram, type Direction, type ParseResult } from "./model.ts";
+import { emptyDiagram, type DiagramStyle, type Direction, type ParseResult, type Role } from "./model.ts";
 import { parseDsl } from "./parser.ts";
 import { printDsl } from "./print.ts";
+import { ASPECTS, resolveStyle, restyle, type ResolvedStyle, type Restyled } from "./restyle.ts";
 import { STYLE_KEYS, styleWord } from "./vocab.ts";
 
 export { compileDiagram, type Compiled, type ModelElement, type ModelFile } from "./compile.ts";
 export { decompile, type Decompiled, type SceneElement } from "./decompile.ts";
 export type { Diagram, Direction, ParseResult, Problem } from "./model.ts";
+export { resolveStyle, type ResolvedStyle } from "./restyle.ts";
 export { printDsl } from "./print.ts";
 
 // Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui.
@@ -44,19 +46,84 @@ export const codeFromScene = (elements: readonly SceneElement[]): string | null 
 };
 
 /**
- * O mesmo código com outra direção: troca só o valor escrito, ou acrescenta a linha de estilo.
- * Mermaid sai convertido. Código com erro volta como veio.
+ * O mesmo código com outras chaves de `estilo`: troca só os valores escritos, e o que não estava
+ * escrito entra no bloco que já existe ou numa linha nova. Mermaid sai convertido. Código com erro
+ * volta como veio.
  */
-export const withDirection = (source: string, direction: Direction): string => {
-  const code = source.replace(/\r\n?/g, "\n");
-  const { diagram, errors, mermaid, directionAt } = parseCode(code);
+export const withStyle = (source: string, patch: DiagramStyle, ownLine = false): string => {
+  let code = source.replace(/\r\n?/g, "\n");
+  const { diagram, errors, mermaid, styleAt = {} } = parseCode(code);
   if (errors.length) return source;
-  if (mermaid) return printDsl({ ...diagram, style: { ...diagram.style, direction } });
-  const key = STYLE_KEYS.find((k) => k.key === "direction")!;
-  const value = styleWord(key, direction, diagram.lang);
-  if (directionAt) return code.slice(0, directionAt[0]) + value + code.slice(directionAt[1]);
-  const style = diagram.lang === "pt" ? "estilo" : "style";
-  return `${style} ${key[diagram.lang]}: ${value}\n${code}`;
+  if (mermaid) return printDsl({ ...diagram, style: { ...diagram.style, ...patch } });
+
+  const found: { at: [number, number]; value: string }[] = [];
+  const missing: string[] = [];
+  for (const key of STYLE_KEYS) {
+    const wanted = patch[key.key];
+    if (!wanted) continue;
+    const value = styleWord(key, wanted, diagram.lang);
+    const at = styleAt[key.key];
+    if (at) found.push({ at, value });
+    else missing.push(`${key[diagram.lang]}: ${value}`);
+  }
+  // O acréscimo vai logo depois do último valor escrito, antes de os trechos mudarem de lugar.
+  const last = Math.max(-1, ...Object.values(styleAt).map((at) => at![1]));
+  const join = !ownLine && last >= 0;
+  if (missing.length && join) found.push({ at: [last, last], value: `, ${missing.join(", ")}` });
+  // De trás para a frente, para as posições continuarem valendo.
+  for (const { at, value } of found.sort((a, b) => b.at[0] - a.at[0] || b.at[1] - a.at[1])) code = code.slice(0, at[0]) + value + code.slice(at[1]);
+  if (missing.length && !join) code = `${diagram.lang === "pt" ? "estilo" : "style"} ${missing.join(", ")}\n${code}`;
+  return code;
+};
+
+/** A direção, quando ainda não estava escrita, ganha a própria linha no topo. */
+export const withDirection = (source: string, direction: Direction): string => withStyle(source, { direction }, true);
+
+/** O estilo em vigor no diagrama do desenho. `null`: não há diagrama feito por código. */
+export const styleFromScene = (elements: readonly SceneElement[]): ResolvedStyle | null => {
+  if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return null;
+  return resolveStyle(readDoc(elements)?.doc.style);
+};
+
+/** O que o painel pede: chaves de estilo, ou outro papel para os elementos dados. */
+export interface StyleChange {
+  style?: Partial<ResolvedStyle>;
+  role?: { ids: readonly string[]; role: Role };
+}
+
+/**
+ * O que muda nos elementos quando o estilo ou o papel mudam. Posições de nós e grupos ficam como
+ * estão. O estilo novo vai também para o documento do diagrama, e o código o acompanha.
+ */
+export const restyleScene = (elements: readonly SceneElement[], change: StyleChange): Restyled => {
+  const holder = readDoc(elements);
+  const picked = new Set(change.role?.ids);
+  const roles = new Map<string, Record<string, unknown>>();
+  const scene = elements.map((el) => {
+    if (!change.role || !picked.has(el.id) || el.isDeleted) return el;
+    const customData = { ...el.customData, role: change.role.role };
+    roles.set(el.id, { customData });
+    return { ...el, customData };
+  });
+
+  const style = { ...holder?.doc.style, ...change.style };
+  const aspects = ASPECTS.filter((a) => change.style?.[a] !== undefined);
+  if (change.role && !aspects.includes("color")) aspects.push("color");
+  const out = restyle(scene, style, aspects);
+  for (const [id, patch] of roles) out.patches.set(id, { ...patch, ...out.patches.get(id) });
+
+  // Sem documento (parte de um diagrama colada de outro desenho), o primeiro nó ou grupo passa a guardar o estilo.
+  const el = holder?.el ?? elements.find((e) => !e.isDeleted && ["node", "group"].includes(metaOf(e)?.k ?? ""));
+  if (change.style && el) {
+    const meta = el.customData!.dsl as Record<string, unknown>;
+    const doc = holder ? { ...holder.doc, style, source: withStyle(holder.doc.source, change.style) } : { lang: "pt", style, source: "" };
+    if (JSON.stringify(doc) !== JSON.stringify(holder?.doc)) {
+      const before = out.patches.get(el.id);
+      const customData = (before?.customData ?? el.customData) as Record<string, unknown>;
+      out.patches.set(el.id, { ...before, customData: { ...customData, dsl: { ...meta, doc } } });
+    }
+  }
+  return out;
 };
 
 /** O campo do painel: `base` é o código do desenho; `text`, o que está escrito. */

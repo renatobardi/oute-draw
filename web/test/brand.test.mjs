@@ -13,7 +13,7 @@ const library = () =>
     .map((f) => readFileSync(new URL(f, dist), "utf8"));
 
 test("o build tira da biblioteca as fontes manuscritas, o CDN, o roxo e o nome do quadro", () => {
-  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0 };
+  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0 };
   let out = "";
   for (const code of library()) {
     const res = rewrite(code);
@@ -25,6 +25,8 @@ test("o build tira da biblioteca as fontes manuscritas, o CDN, o roxo e o nome d
   assert.doesNotMatch(out, /esm\.sh\//);
   assert.doesNotMatch(out, /#6965db|#5e5ad8|105, ?101, ?219/i);
   assert.doesNotMatch(out, /"Frame":"AI Frame"/);
+  // A ponta dos conectores é pequena (#18).
+  assert.match(out, /case"triangle":return 9;case"arrow":return 25;/);
 });
 
 test("o build para se a biblioteca mudar um trecho trocado ou trouxer uma fonte nova", () => {
@@ -37,7 +39,7 @@ test("o build para se a biblioteca mudar um trecho trocado ou trouxer uma fonte 
   assert.equal(errors.length, 0, "o servidor de desenvolvimento não confere o total");
   plugin.configResolved({ command: "build" });
   plugin.buildEnd.call(context);
-  assert.match(errors[0], /nenhuma troca de fonts, cdn, colors, frame/);
+  assert.match(errors[0], /nenhuma troca de fonts, cdn, colors, frame, arrow/);
   assert.throws(() => rewrite('"./fonts/Nova/Nova-Regular.woff2"'), /família de fonte desconhecida: Nova/);
 });
 

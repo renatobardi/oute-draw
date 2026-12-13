@@ -149,6 +149,16 @@ export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
       api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
     },
 
+    patchElements(patches, files) {
+      if (!patches.size) return;
+      const elements = api.getSceneElementsIncludingDeleted().map((el) => {
+        const patch = patches.get(el.id);
+        return patch ? newElementWith(el, patch as Parameters<typeof newElementWith>[1]) : el;
+      });
+      api.addFiles(files as unknown as BinaryFileData[]);
+      api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    },
+
     setTool(tool: EngineTool, locked = false) {
       api.setActiveTool({ type: tool as ToolType, locked });
     },
