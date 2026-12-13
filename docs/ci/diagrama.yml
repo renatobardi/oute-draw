@@ -1,0 +1,112 @@
+# Diagrama do repo (issue #25). Para usar: copie este arquivo para .github/workflows/diagrama.yml.
+# Os `paths` abaixo têm que ser os mesmos de `monitorados` em diagrama.yml: o teste
+# internal/repodiagram/workflow_test.go confere.
+#
+# Segredo do repo: DRAW_TOKEN, token de API do Draw (docs/api.md) com escopos read e write,
+# de uma pessoa com papel de editor. Variável do repo (opcional): DRAW_URL, padrão
+# https://draw.oute.pro. PR de fork não recebe o segredo, e o job não roda para ele.
+# Não use pull_request_target aqui.
+name: diagrama do repo
+
+on:
+  pull_request:
+    paths:
+      - deploy/compose.yaml
+      - "**/*.tf"
+      - go.mod
+      - "**/*.go"
+      - diagrama.yml
+  push:
+    branches: [main]
+    paths:
+      - deploy/compose.yaml
+      - "**/*.tf"
+      - go.mod
+      - "**/*.go"
+      - diagrama.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diagrama-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diagrama:
+    name: gera e publica o diagrama
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      DRAW_TOKEN: ${{ secrets.DRAW_TOKEN }}
+      DRAW_URL: ${{ vars.DRAW_URL || 'https://draw.oute.pro' }}
+      PR: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      # A ferramenta sai do próprio commit em teste (cmd/repo-diagram).
+      - name: Ferramenta
+        run: go build -o "$RUNNER_TEMP/repo-diagram" ./cmd/repo-diagram
+
+      - name: Gera o diagrama do commit
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/repo-diagram" gerar -raiz . -saida "$RUNNER_TEMP/depois.dsl"
+
+      - name: PR - gera o antes (base) e publica antes e depois
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          "$RUNNER_TEMP/repo-diagram" gerar -raiz "$RUNNER_TEMP/base" -saida "$RUNNER_TEMP/antes.dsl"
+          "$RUNNER_TEMP/repo-diagram" publicar -codigo "$RUNNER_TEMP/antes.dsl" -sufixo "· PR #$PR antes" > "$RUNNER_TEMP/antes.json"
+          "$RUNNER_TEMP/repo-diagram" publicar -codigo "$RUNNER_TEMP/depois.dsl" -sufixo "· PR #$PR depois" > "$RUNNER_TEMP/depois.json"
+
+      - name: PR - comenta no PR (uma vez; as próximas trocam o comentário)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          antes=$(jq -r .url "$RUNNER_TEMP/antes.json")
+          depois=$(jq -r .url "$RUNNER_TEMP/depois.json")
+          if cmp -s "$RUNNER_TEMP/antes.dsl" "$RUNNER_TEMP/depois.dsl"; then
+            resumo="Nenhuma mudança no código do diagrama."
+          else
+            resumo="O código do diagrama mudou. Diferença (até 200 linhas):"
+            diff -u "$RUNNER_TEMP/antes.dsl" "$RUNNER_TEMP/depois.dsl" > "$RUNNER_TEMP/diff.txt" || true
+          fi
+          {
+            echo "<!-- oute-diagrama -->"
+            echo "### Diagrama do repo"
+            echo ""
+            echo "- Antes (base): $antes"
+            echo "- Depois (este PR): $depois"
+            echo ""
+            echo "$resumo"
+            if [ -f "$RUNNER_TEMP/diff.txt" ]; then
+              echo ""
+              echo '```diff'
+              sed -n '1,200p' "$RUNNER_TEMP/diff.txt"
+              echo '```'
+            fi
+          } > "$RUNNER_TEMP/comentario.md"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.body | contains("<!-- oute-diagrama -->")) | .id' | tail -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comentario.md" > /dev/null
+          else
+            gh pr comment "$PR" --body-file "$RUNNER_TEMP/comentario.md"
+          fi
+
+      # Na main, o merge atualiza o desenho do repo (o título vem de diagrama.yml).
+      - name: Main - publica o diagrama
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/repo-diagram" publicar -codigo "$RUNNER_TEMP/depois.dsl"

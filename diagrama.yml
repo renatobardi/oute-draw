@@ -1,0 +1,9 @@
+# Diagrama do repo (issue #25). Quais arquivos entram no diagrama e disparam o workflow
+# (docs/ci/diagrama.yml, que deve ter os mesmos `paths`). Ver docs/diagrama-repo.md.
+titulo: oute-draw
+monitorados:
+  - deploy/compose.yaml
+  - "**/*.tf"
+  - go.mod
+  - "**/*.go"
+  - diagrama.yml
