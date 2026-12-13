@@ -1,5 +1,5 @@
-// Package scene holds the server-side knowledge about drawing elements: just enough
-// to merge concurrent saves and to index text, never to render.
+// Package scene holds the drawing model and the server-side knowledge about its
+// elements: enough to merge concurrent saves and to index text, never to render.
 package scene
 
 import (
@@ -8,32 +8,57 @@ import (
 	"strings"
 )
 
-// meta is the subset of an element the server reads. Everything else is opaque and
-// round-trips untouched.
+// meta is the subset of an element the server reads. It is read straight from
+// either shape, so that merging never pays for a conversion.
 type meta struct {
-	ID           string  `json:"id"`
-	Type         string  `json:"type"`
-	Version      int64   `json:"version"`
-	VersionNonce int64   `json:"versionNonce"`
-	Index        *string `json:"index"`
-	IsDeleted    bool    `json:"isDeleted"`
-	Text         string  `json:"text"`
-	Name         *string `json:"name"`
+	ID      string
+	Version int64
+	Nonce   int64
+	Order   *string
+	Deleted bool
+	Text    string
+	Name    *string
 }
 
 func parse(raw json.RawMessage) (meta, bool) {
-	var m meta
-	if err := json.Unmarshal(raw, &m); err != nil || m.ID == "" {
-		return m, false
+	var e struct {
+		ID      string  `json:"id"`
+		Version int64   `json:"version"`
+		Name    *string `json:"name"`
+		// The model.
+		Kind    *string `json:"kind"`
+		Nonce   int64   `json:"nonce"`
+		Order   *string `json:"order"`
+		Deleted bool    `json:"deleted"`
+		// `.excalidraw`.
+		Type         *json.RawMessage `json:"type"`
+		VersionNonce int64            `json:"versionNonce"`
+		Index        *string          `json:"index"`
+		IsDeleted    bool             `json:"isDeleted"`
+		// A section in the model, the string itself in `.excalidraw`.
+		Text json.RawMessage `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &e); err != nil || e.ID == "" {
+		return meta{}, false
+	}
+	m := meta{ID: e.ID, Version: e.Version, Name: e.Name}
+	if e.Kind != nil && e.Type == nil {
+		var t struct {
+			Value string `json:"value"`
+		}
+		_ = json.Unmarshal(e.Text, &t)
+		m.Nonce, m.Order, m.Deleted, m.Text = e.Nonce, e.Order, e.Deleted, t.Value
+	} else {
+		m.Nonce, m.Order, m.Deleted, m.Text = e.VersionNonce, e.Index, e.IsDeleted, asString(e.Text)
 	}
 	return m, true
 }
 
 // Merge reconciles an incoming element list into the stored one. Per element the
-// higher version wins and, on a tie, the lower versionNonce: the same rule the
-// editor applies between collaborators, so every client and the server converge.
+// higher version wins and, on a tie, the lower nonce: the same rule the editor
+// applies between collaborators, so every client and the server converge.
 // Deleted elements stay as tombstones, otherwise a stale client would resurrect them.
-// It reports whether the stored list changed.
+// It reports whether the stored list changed. Each element is kept as it came.
 func Merge(stored, incoming []json.RawMessage) ([]json.RawMessage, bool) {
 	type entry struct {
 		raw  json.RawMessage
@@ -69,14 +94,14 @@ func Merge(stored, incoming []json.RawMessage) ([]json.RawMessage, bool) {
 			continue
 		}
 		if m.Version > cur.meta.Version ||
-			(m.Version == cur.meta.Version && m.VersionNonce < cur.meta.VersionNonce) {
+			(m.Version == cur.meta.Version && m.Nonce < cur.meta.Nonce) {
 			cur.raw, cur.meta = raw, m
 			changed = true
 		}
 	}
 	// Z-order is the fractional index; elements without one keep arrival order.
 	sort.SliceStable(order, func(i, j int) bool {
-		a, b := order[i].meta.Index, order[j].meta.Index
+		a, b := order[i].meta.Order, order[j].meta.Order
 		if a == nil || b == nil || *a == *b {
 			return order[i].pos < order[j].pos
 		}
@@ -89,12 +114,12 @@ func Merge(stored, incoming []json.RawMessage) ([]json.RawMessage, bool) {
 	return out, changed
 }
 
-// Text returns the searchable text of a scene: text elements and frame names.
+// Text returns the searchable text of a scene: text elements and slide names.
 func Text(elements []json.RawMessage) string {
 	var b strings.Builder
 	for _, raw := range elements {
 		m, ok := parse(raw)
-		if !ok || m.IsDeleted {
+		if !ok || m.Deleted {
 			continue
 		}
 		s := m.Text
@@ -113,7 +138,7 @@ func Text(elements []json.RawMessage) string {
 func Live(elements []json.RawMessage) int {
 	n := 0
 	for _, raw := range elements {
-		if m, ok := parse(raw); ok && !m.IsDeleted {
+		if m, ok := parse(raw); ok && !m.Deleted {
 			n++
 		}
 	}

@@ -24,6 +24,14 @@ func main() {
 		os.Exit(healthcheck())
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	// -format status|check|up|down: the stored element format (docs/deploy.md).
+	if len(os.Args) > 1 && os.Args[1] == "-format" {
+		if err := format(log, os.Args[2:]); err != nil {
+			log.Error("fatal", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
@@ -49,6 +57,29 @@ func healthcheck() int {
 		return 1
 	}
 	return 0
+}
+
+func format(log *slog.Logger, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: oute-draw -format status|check|up|down")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	st, err := store.Open(ctx, cfg.DatabaseURL, cfg.DBSchema)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	rep, err := st.Format(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	log.Info("format "+args[0], "model", rep.Model, "scenes", rep.Scenes, "versions", rep.Versions, "elements", rep.Elements)
+	return nil
 }
 
 func run(log *slog.Logger) error {

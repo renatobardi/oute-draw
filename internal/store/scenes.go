@@ -96,14 +96,28 @@ func (s *Store) CreateScene(ctx context.Context, n NewScene) (string, error) {
 	if len(n.AppState) == 0 {
 		n.AppState = json.RawMessage(`{}`)
 	}
-	els, err := json.Marshal(n.Elements)
+	// The slide positions of a `.draw` are read before the elements are made canonical.
+	order, err := json.Marshal(scene.SlideOrder(n.Elements))
 	if err != nil {
 		return "", err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO scenes (id, title, collection_id, owner_id, elements, app_state, text_content)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		id, n.Title, n.CollectionID, n.OwnerID, els, n.AppState, scene.Text(n.Elements))
-	return id, notFound(err)
+	n.Elements = scene.Canonical(n.Elements)
+	tx, err := s.beginWrite(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	els, err := tx.encode(n.Elements)
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO scenes (id, title, collection_id, owner_id, elements, app_state, slide_order, text_content)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		id, n.Title, n.CollectionID, n.OwnerID, els, n.AppState, order, scene.Text(n.Elements))
+	if err != nil {
+		return "", notFound(err)
+	}
+	return id, tx.Commit(ctx)
 }
 
 func (s *Store) GetScene(ctx context.Context, id string) (Scene, error) {
@@ -115,7 +129,7 @@ func (s *Store) GetScene(ctx context.Context, id string) (Scene, error) {
 	if err != nil {
 		return sc, notFound(err)
 	}
-	if err := json.Unmarshal(els, &sc.Elements); err != nil {
+	if sc.Elements, err = decode(els); err != nil {
 		return sc, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT file_id FROM scene_files WHERE scene_id = $1`, id)
@@ -178,7 +192,7 @@ type SaveResult struct {
 // so concurrent saves from several editors never overwrite each other.
 func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (SaveResult, error) {
 	var res SaveResult
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.beginWrite(ctx)
 	if err != nil {
 		return res, err
 	}
@@ -198,15 +212,15 @@ func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (Save
 	if err := json.Unmarshal(rawEls, &stored); err != nil {
 		return res, err
 	}
-	merged, changed := scene.Merge(stored, c.Elements)
+	merged, changed := scene.Merge(stored, scene.Canonical(c.Elements))
 	res.Changed = changed
 	if changed {
-		if err := autoSnapshot(ctx, tx, id, stored, rawEls, appState, c.AuthorName); err != nil {
+		if err := autoSnapshot(ctx, tx.Tx, id, stored, rawEls, appState, c.AuthorName); err != nil {
 			return res, err
 		}
 		res.Version++
 	}
-	mergedJSON, err := json.Marshal(merged)
+	mergedJSON, err := tx.encode(merged)
 	if err != nil {
 		return res, err
 	}
@@ -268,7 +282,7 @@ func (s *Store) PurgeScene(ctx context.Context, id string) error {
 
 func (s *Store) DuplicateScene(ctx context.Context, id, title, ownerID string) (string, error) {
 	newID := NewID()
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.beginWrite(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -343,10 +357,18 @@ func (s *Store) ListVersions(ctx context.Context, sceneID string) ([]Version, er
 // CreateVersion snapshots the scene as it is stored now, under a label.
 func (s *Store) CreateVersion(ctx context.Context, sceneID, label, author string) (Version, error) {
 	v := Version{ID: NewID(), Label: label, AuthorName: author}
-	err := s.pool.QueryRow(ctx, `INSERT INTO scene_versions (id, scene_id, label, auto, author_name, elements, app_state)
+	tx, err := s.beginWrite(ctx)
+	if err != nil {
+		return v, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	err = tx.QueryRow(ctx, `INSERT INTO scene_versions (id, scene_id, label, auto, author_name, elements, app_state)
 		SELECT $2::uuid, id, $3::text, false, $4::text, elements, app_state FROM scenes WHERE id = $1 RETURNING created_at`,
 		sceneID, v.ID, label, author).Scan(&v.CreatedAt)
-	return v, notFound(err)
+	if err != nil {
+		return v, notFound(err)
+	}
+	return v, tx.Commit(ctx)
 }
 
 func (s *Store) GetVersion(ctx context.Context, sceneID, versionID string) (VersionContent, error) {
@@ -358,7 +380,8 @@ func (s *Store) GetVersion(ctx context.Context, sceneID, versionID string) (Vers
 	if err != nil {
 		return v, notFound(err)
 	}
-	return v, json.Unmarshal(els, &v.Elements)
+	v.Elements, err = decode(els)
+	return v, err
 }
 
 func (s *Store) DeleteVersion(ctx context.Context, sceneID, versionID string) error {
@@ -374,7 +397,7 @@ func (s *Store) RestoreVersion(ctx context.Context, sceneID, versionID, author s
 	if err != nil {
 		return res, err
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.beginWrite(ctx)
 	if err != nil {
 		return res, err
 	}
@@ -393,7 +416,7 @@ func (s *Store) RestoreVersion(ctx context.Context, sceneID, versionID, author s
 		return res, err
 	}
 	restored, _ := scene.Merge(nil, scene.RestoreTo(current, v.Elements))
-	restoredJSON, err := json.Marshal(restored)
+	restoredJSON, err := tx.encode(restored)
 	if err != nil {
 		return res, err
 	}

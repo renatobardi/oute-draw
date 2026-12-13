@@ -30,6 +30,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
+import { checkSize, readDrawing, toDrawDocument } from "./draw";
 import type {
   CanvasEngine,
   EngineAppState,
@@ -92,11 +93,17 @@ const selectionOf = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, t
 const softDelete = (els: readonly ExcalidrawElement[]) =>
   els.map((el) => (el.isDeleted ? el : newElementWith(el, { isDeleted: true })));
 
-/** Lê um arquivo de desenho (`.draw`, `.excalidraw` ou `.json`). Arquivos de biblioteca são recusados. */
+/**
+ * Lê um arquivo de desenho (`.draw`, `.excalidraw` ou `.json`), tratado como não confiável.
+ * Arquivos de biblioteca são recusados. `slides` é a ordem da apresentação que o `.draw` traz.
+ */
 export const readSceneFile = async (file: Blob) => {
-  const res = await loadSceneOrLibraryFromBlob(file, null, null);
+  checkSize(file.size);
+  const { scene, slides } = readDrawing(await file.text());
+  const blob = new Blob([JSON.stringify(scene)], { type: "application/json" });
+  const res = await loadSceneOrLibraryFromBlob(blob, null, null);
   if (res.type !== "application/vnd.excalidraw+json") throw new Error("Este arquivo não tem um desenho.");
-  return { elements: asElements(res.data.elements), files: res.data.files as unknown as EngineFiles };
+  return { elements: asElements(res.data.elements), files: res.data.files as unknown as EngineFiles, slides };
 };
 
 /** Converte Mermaid em elementos do motor; o conversor só é baixado no primeiro uso. */
@@ -247,8 +254,9 @@ export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
       });
     },
 
-    serialize() {
-      return serializeAsJSON(api.getSceneElements(), api.getAppState() as never, api.getFiles(), "local");
+    serialize(format, slides) {
+      const json = serializeAsJSON(api.getSceneElements(), api.getAppState() as never, api.getFiles(), "local");
+      return format === "excalidraw" ? json : JSON.stringify(toDrawDocument(JSON.parse(json), slides), null, 2);
     },
 
     async insertMermaid(source, signal) {

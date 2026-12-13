@@ -24,7 +24,7 @@ comentários, apresentações e chamadas.
 | Biblioteca | Biblioteca pessoal de formas salva no servidor |
 | Texto para diagrama (IA) | Opcional, com a sua chave da Claude API (`ANTHROPIC_API_KEY`); Mermaid para diagrama funciona sempre |
 | Membros e papéis | Admin, editor e leitor; quem entra é decidido no login (oauth2-proxy + Google) |
-| Arquivos | Salva em `.draw` (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens |
+| Arquivos | Salva no formato nativo [`.draw`](docs/formato-draw.md) (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens |
 
 ### O que é diferente do produto hospedado
 
@@ -43,7 +43,7 @@ navegador ── nginx (host) ── oauth2-proxy ── oute-draw (Go) ── P
 
 - `cmd/oute-draw` — o binário. `internal/server` — HTTP, WebSocket e autorização.
   `internal/store` — a única parte que fala com o Postgres (migrações embutidas, aplicadas na
-  subida). `internal/scene` — merge de elementos por versão. `internal/hub` — salas de
+  subida). `internal/scene` — modelo do desenho, adaptador `.excalidraw` e merge de elementos por versão. `internal/hub` — salas de
   colaboração em memória (só retransmitem; nada se perde se caírem).
 - `web/` — React + Vite. O build vai para `web/dist` e é embutido no binário.
 - **Identidade**: o app confia no header `X-Forwarded-Email` que o oauth2-proxy define. Por

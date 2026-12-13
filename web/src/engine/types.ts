@@ -145,8 +145,8 @@ export interface CanvasEngine {
   replaceScene(raw: unknown[], files: EngineFile[]): void;
   /** Apaga todos os elementos (fica no histórico e sincroniza). */
   clear(): void;
-  /** Conteúdo do desenho para gravar em arquivo (`.draw` ou `.excalidraw`). */
-  serialize(): string;
+  /** Conteúdo do desenho para gravar em arquivo; `slides` é a ordem que o `.draw` leva junto. */
+  serialize(format: "draw" | "excalidraw", slides: string[]): string;
   /**
    * Desenha um diagrama Mermaid no meio da tela e o deixa selecionado. Código que não dá para ler
    * rejeita a promessa; com `signal` abortado antes do fim da conversão, nada entra na cena.
