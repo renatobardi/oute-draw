@@ -24,6 +24,9 @@ var migrations embed.FS
 // ErrNotFound is returned when the row asked for does not exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrConflict is returned when the row changed since the caller read it.
+var ErrConflict = errors.New("changed meanwhile")
+
 // A share link that existed and no longer opens. Both are still ErrNotFound to
 // whoever does not care why.
 var (

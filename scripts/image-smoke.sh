@@ -31,6 +31,10 @@ for _ in $(seq 1 60); do
     curl -fsS --max-time 5 http://127.0.0.1:8080/ | grep -q '<div id="root">' || { echo "app shell missing" >&2; exit 1; }
     # Without the identity header the workspace API must refuse.
     [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/me)" = "401" ] || { echo "/api/me is open" >&2; exit 1; }
+    # The agents' door is open in the proxy: the app itself must refuse who has no token.
+    for path in /api/v1/me /api/v1/openapi.json /mcp; do
+      [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Email: a@example.com' "http://127.0.0.1:8080$path")" = "401" ] || { echo "$path is open" >&2; exit 1; }
+    done
     echo "image is healthy"
     exit 0
   fi

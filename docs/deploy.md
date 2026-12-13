@@ -224,3 +224,34 @@ docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -f
 Restaure um dump do schema `draw_prd` num Postgres descartável e aponte o binário para ele
 (`DRAW_DATABASE_URL`, `DRAW_DB_SCHEMA=draw_prd`, `DRAW_AUTH_MODE=dev`): `-format check`, `up` e `down`.
 O dump tem os desenhos de todos: apague a cópia e o arquivo depois.
+
+## 14. API para agentes e MCP (mudança do proxy, #23)
+
+> **O merge pode abrir estas rotas em produção sem outro passo.** O timer `oute-draw-deploy` atualiza
+> `/opt/app` e a imagem a cada 5 minutos (passo 10). **Não verificado:** se ele também recria o `oauth2-proxy`
+> com o compose novo.
+
+`OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `^/api/v1/` e `^/mcp$`: o proxy deixa passar sem sessão, porque um
+agente não faz login no Google. Quem protege é o app: sem um token de API válido, **toda** rota sob esses dois
+caminhos responde 401, até as que não existem e a descrição OpenAPI. O cabeçalho de identidade do proxy não
+vale nelas. Um token não abre nenhuma outra rota.
+
+- **Ordem:** com o compose novo e a imagem antiga, `/api/v1/…` responde 404 e `/mcp` mostra a casca pública do
+  app; nenhum dado fica exposto.
+- **Tirar uma pessoa de `emails.txt` não derruba os tokens dela**: o app não lê essa lista. Um admin precisa
+  revogá-los em **Tokens de API** (marque "Tokens de todos"). Sem isso eles valem até vencer (no máximo 1 ano).
+- **Migração:** `0003_api_tokens.sql` cria `api_tokens` e `api_calls` na subida. Uma imagem anterior ignora as duas.
+- **CPU e memória:** montar um diagrama usa CPU no servidor: até 2 de cada vez, 20 segundos cada.
+
+Conferência, de fora e sem cookie:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/api/v1/me   # 401
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://draw.oute.pro/mcp  # 401
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' https://draw.oute.pro/api/me  # 401
+```
+
+Para distinguir quem respondeu: o 401 do app traz `a valid API token is required` no corpo.
+
+**Rollback:** tire as duas rotas do `compose.yaml` e recrie o `oauth2-proxy`. Os agentes perdem o acesso e o
+resto do app não muda.

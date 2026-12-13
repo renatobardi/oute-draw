@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/config"
+	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/hub"
 	"github.com/renatobardi/oute-draw/internal/store"
+	"github.com/renatobardi/oute-draw/web"
 )
 
 const (
@@ -32,6 +34,9 @@ type Server struct {
 	log   *slog.Logger
 	// http is the client for outbound calls (the AI provider).
 	http *http.Client
+	// dsl and agentLimit serve the agents' door (agent_*.go).
+	dsl        *dsl.Engine
+	agentLimit *limiter
 
 	usersMu sync.Mutex
 	users   map[string]cachedUser
@@ -42,11 +47,14 @@ type cachedUser struct {
 	expires time.Time
 }
 
-func New(cfg config.Config, st *store.Store, web fs.FS, log *slog.Logger) *Server {
+func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Server {
 	return &Server{
-		cfg: cfg, store: st, hub: hub.New(), web: web, log: log,
+		cfg: cfg, store: st, hub: hub.New(), web: app, log: log,
 		http:  &http.Client{Timeout: 90 * time.Second},
 		users: map[string]cachedUser{},
+
+		dsl:        dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
+		agentLimit: newLimiter(agentPerMinute, agentBurst),
 	}
 }
 
@@ -95,6 +103,15 @@ func (s *Server) Handler() http.Handler {
 	u("DELETE /api/scenes/{id}/shares/{sid}", "editor", s.handleDeleteShare)
 
 	u("POST /api/ai/text-to-diagram", "editor", s.handleTextToDiagram)
+
+	u("GET /api/tokens", "viewer", s.handleListTokens)
+	u("POST /api/tokens", "viewer", s.handleCreateToken)
+	u("DELETE /api/tokens/{id}", "viewer", s.handleRevokeToken)
+	u("GET /api/tokens/calls", "viewer", s.handleListCalls)
+
+	// Agents come in by token, through one gate for everything under these two paths.
+	mux.Handle("/api/v1/", s.agentGate(s.agentREST()))
+	mux.Handle("/mcp", s.agentGate(s.agentMCP()))
 
 	// The editing surface exists twice: for members by scene id, and for anyone
 	// holding a share link by its token. Same handlers, different door.

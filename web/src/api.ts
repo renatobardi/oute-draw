@@ -87,6 +87,36 @@ export interface Comment {
   createdAt: string;
 }
 
+export type Scope = "read" | "write" | "comment";
+
+export interface ApiToken {
+  id: string;
+  userEmail: string;
+  name: string;
+  hint: string;
+  scopes: Scope[];
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+/** `secret` só vem nesta resposta. */
+export interface NewToken {
+  token: ApiToken;
+  secret: string;
+}
+
+export interface ApiCall {
+  at: string;
+  tokenName: string;
+  userEmail: string;
+  method: string;
+  route: string;
+  tool: string;
+  status: number;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -185,6 +215,11 @@ export const api = {
   createShare: (id: string, s: { mode: "view" | "edit"; password?: string; expiresAt?: string | null }) =>
     request<ShareLink>("POST", `/api/scenes/${id}/shares`, s),
   deleteShare: (id: string, sid: string) => request<void>("DELETE", `/api/scenes/${id}/shares/${sid}`),
+
+  tokens: (all: boolean) => get<ApiToken[]>(`/api/tokens${all ? "?all=1" : ""}`),
+  tokenCalls: (all: boolean) => get<ApiCall[]>(`/api/tokens/calls${all ? "?all=1" : ""}`),
+  createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", "/api/tokens", t),
+  revokeToken: (id: string) => request<void>("DELETE", `/api/tokens/${id}`),
 
   textToDiagram: (prompt: string) => request<{ mermaid: string }>("POST", "/api/ai/text-to-diagram", { prompt }),
 

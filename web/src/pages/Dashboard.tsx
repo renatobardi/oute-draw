@@ -15,6 +15,7 @@ import type { View } from "./workspace/model";
 import { NewDrawingDialog } from "./workspace/NewDrawing";
 import { SceneGrid, SceneSkeleton, SceneTable } from "./workspace/Scenes";
 import { Sidebar } from "./workspace/Sidebar";
+import { Tokens } from "./workspace/Tokens";
 import type { Template } from "./workspace/templates";
 
 type Modal =
@@ -83,7 +84,7 @@ export const Dashboard = () => {
     api.scenes({ trash: true }).then(setTrashed).catch(fail);
   }, [fail]);
   const loadScenes = useCallback(() => {
-    if (view.kind === "members") return;
+    if (view.kind === "members" || view.kind === "tokens") return;
     const collection = view.kind === "collection" ? view.id : view.kind === "none" ? "none" : "";
     // A resposta de um filtro antigo que chega atrasada é ignorada.
     const mine = ++request.current;
@@ -252,19 +253,24 @@ export const Dashboard = () => {
           ? "Lixeira"
           : view.kind === "members"
             ? "Membros"
-            : (collections.find((c) => c.id === view.id)?.name ?? "Coleção");
+            : view.kind === "tokens"
+              ? "Tokens de API"
+              : (collections.find((c) => c.id === view.id)?.name ?? "Coleção");
 
   const count = scenes?.length;
   const subtitle =
     view.kind === "members"
       ? "Pessoas com acesso ao workspace e o papel de cada uma."
-      : view.kind === "trash"
-        ? "Desenhos removidos. Ficam aqui até você excluir de vez."
-        : count === undefined
-          ? " "
-          : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
+      : view.kind === "tokens"
+        ? "Chaves com que agentes usam o Draw em seu nome."
+        : view.kind === "trash"
+          ? "Desenhos removidos. Ficam aqui até você excluir de vez."
+          : count === undefined
+            ? " "
+            : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
 
-  const sceneTools = view.kind !== "members" && view.kind !== "trash";
+  const scenesView = view.kind !== "members" && view.kind !== "tokens";
+  const sceneTools = scenesView && view.kind !== "trash";
 
   return (
     <div
@@ -303,7 +309,7 @@ export const Dashboard = () => {
             <span className="truncate text-foreground">{title}</span>
           </nav>
           <div className="grow" />
-          {view.kind !== "members" && (
+          {scenesView && (
             <div className="relative w-[340px] max-w-full">
               <Icon icon={Search} className="pointer-events-none absolute left-3 top-2.5 text-muted-foreground" />
               <Input
@@ -336,7 +342,7 @@ export const Dashboard = () => {
                 </Button>
               </>
             )}
-            {view.kind !== "members" && (
+            {scenesView && (
               <div role="group" aria-label="Visualização" className="inline-flex rounded-4xl bg-muted p-0.5">
                 {(
                   [
@@ -393,6 +399,8 @@ export const Dashboard = () => {
 
           {view.kind === "members" ? (
             <Members me={me} users={users} onRole={setRole} />
+          ) : view.kind === "tokens" ? (
+            <Tokens me={me} />
           ) : loadFailed ? (
             <Empty icon={TriangleAlert} title="Não foi possível carregar os desenhos" action={{ label: "Tentar de novo", onClick: () => { setError(""); refresh(); } }} />
           ) : scenes === null ? (

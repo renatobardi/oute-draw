@@ -99,6 +99,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	go pruneCalls(ctx, st, log)
+
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           server.New(cfg, st, web.Dist(), log).Handler(),
@@ -122,4 +124,24 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// auditKeep is how long the trail of API calls is kept.
+const auditKeep = 90 * 24 * time.Hour
+
+func pruneCalls(ctx context.Context, st *store.Store, log *slog.Logger) {
+	tick := time.NewTicker(24 * time.Hour)
+	defer tick.Stop()
+	for {
+		if n, err := st.PruneCalls(ctx, auditKeep); err != nil && ctx.Err() == nil {
+			log.Error("prune api calls", "err", err)
+		} else if n > 0 {
+			log.Info("pruned api calls", "rows", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

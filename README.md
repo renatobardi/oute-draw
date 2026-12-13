@@ -22,6 +22,7 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 | Chamada de voz e tela | WebRTC ponto a ponto entre quem está no desenho |
 | Biblioteca | Biblioteca pessoal de formas salva no servidor |
 | Diagrama como código | [Linguagem própria](docs/dsl.md) (PT/EN) ou Mermaid flowchart, com layout automático e painel de código em sincronia com o desenho |
+| API e MCP para agentes | [REST e servidor MCP](docs/api.md) com token por pessoa, escopos, revogação na hora, limites e registro das chamadas |
 | Texto para diagrama (IA) | Opcional, com a sua chave da Claude API (`ANTHROPIC_API_KEY`); Mermaid para diagrama funciona sempre |
 | Membros e papéis | Admin, editor e leitor; quem entra é decidido no login (oauth2-proxy + Google) |
 | Arquivos | Salva no formato nativo [`.draw`](docs/formato-draw.md) (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens |
@@ -47,8 +48,12 @@ navegador ── nginx (host) ── oauth2-proxy ── oute-draw (Go) ── P
   colaboração em memória (só retransmitem; nada se perde se caírem).
 - `web/` — React + Vite. O build vai para `web/dist` e é embutido no binário.
 - **Identidade**: o app confia no header `X-Forwarded-Email` que o oauth2-proxy define. Por
-  isso só o proxy alcança o app, e o nginx limpa esse header de qualquer cliente. As únicas
-  rotas sem login são as dos links de compartilhamento, que só respondem a um token válido.
+  isso só o proxy alcança o app, e o nginx limpa esse header de qualquer cliente. Sem login
+  passam a home, o card de entrada, os links de compartilhamento e a API para agentes
+  (`/api/v1/` e `/mcp`); os dois últimos só respondem a um token válido, que o app confere.
+- **Linguagem de diagrama no servidor**: o código é o de `web/src/dsl`, empacotado em
+  `web/dist-agent` e executado por um interpretador JavaScript em Go (`internal/dsl`), com limite
+  de tempo e de execuções simultâneas. `internal/render` gera o SVG da exportação.
 
 ## Desenvolvimento
 
