@@ -61,10 +61,6 @@ func (c *agentCall) author() string {
 	return c.user.Name + " (API: " + c.token.Name + ")"
 }
 
-func (c *agentCall) actor() actor {
-	return actor{UserID: &c.user.ID, Name: c.author(), CanEdit: c.can(scopeWrite), CanComment: c.can(scopeComment)}
-}
-
 func bearer(r *http.Request) string {
 	scheme, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !strings.EqualFold(scheme, "Bearer") {
