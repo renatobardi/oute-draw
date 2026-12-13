@@ -3,10 +3,11 @@
 import {
   CaptureUpdateAction,
   Excalidraw,
-  TTDDialog,
+  convertToExcalidrawElements,
   exportToBlob,
   exportToCanvas,
   exportToSvg,
+  getCommonBounds,
   loadSceneOrLibraryFromBlob,
   newElementWith,
   reconcileElements,
@@ -98,15 +99,21 @@ export const readSceneFile = async (file: Blob) => {
   return { elements: asElements(res.data.elements), files: res.data.files as unknown as EngineFiles };
 };
 
-export interface EngineHooks {
-  /** Abre o diálogo de texto para diagrama (o gatilho fica escondido no canvas). */
-  openAi: () => void;
-}
+/** Converte Mermaid em elementos do motor; o conversor só é baixado no primeiro uso. */
+const fromMermaid = async (source: string) => {
+  const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
+  // Aspas duplas dentro de rótulos quebram o leitor; a segunda tentativa usa aspas simples.
+  const parsed = await parseMermaidToExcalidraw(source).catch(() => parseMermaidToExcalidraw(source.replace(/"/g, "'")));
+  return {
+    elements: convertToExcalidrawElements(parsed.elements, { regenerateIds: true }),
+    files: Object.values(parsed.files ?? {}),
+  };
+};
 
-export const createEngine = (api: ExcalidrawImperativeAPI, hooks: EngineHooks): CanvasEngine => {
+export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
   const appState = () => api.getAppState() as unknown as EngineAppState;
 
-  return {
+  const engine: CanvasEngine = {
     elements: () => asElements(api.getSceneElementsIncludingDeleted()),
     appState,
     files: () => api.getFiles() as unknown as EngineFiles,
@@ -244,10 +251,26 @@ export const createEngine = (api: ExcalidrawImperativeAPI, hooks: EngineHooks): 
       return serializeAsJSON(api.getSceneElements(), api.getAppState() as never, api.getFiles(), "local");
     },
 
-    openTextToDiagram() {
-      hooks.openAi();
+    async insertMermaid(source, signal) {
+      const { elements, files } = await fromMermaid(source);
+      if (signal?.aborted) return;
+      if (!elements.length) throw new Error("O diagrama veio vazio.");
+      const s = api.getAppState();
+      const [minX, minY, maxX, maxY] = getCommonBounds(elements);
+      const dx = s.width / 2 / s.zoom.value - s.scrollX - (minX + maxX) / 2;
+      const dy = s.height / 2 / s.zoom.value - s.scrollY - (minY + maxY) / 2;
+      api.addFiles(files);
+      engine.addElements(elements.map((el) => ({ ...el, x: el.x + dx, y: el.y + dy })));
+      const ids = elements.map((el) => el.id);
+      engine.setTool("selection");
+      engine.select(ids);
+      api.scrollToContent(
+        api.getSceneElements().filter((el) => ids.includes(el.id)),
+        { fitToContent: true, animate: true, duration: 300 },
+      );
     },
   };
+  return engine;
 };
 
 // ---------------------------------------------------------------- import / export
@@ -293,8 +316,6 @@ export interface EngineCanvasProps {
   /** Quem só vê: sem edição, sem seleção de ferramentas de criação. */
   readOnly: boolean;
   collaborating: boolean;
-  /** Texto para diagrama (IA). Desligado, o diálogo não aparece. */
-  ai: { enabled: boolean; onTextSubmit: (prompt: string) => Promise<{ generatedResponse?: string; error?: Error }> };
   onReady: (engine: CanvasEngine | null) => void;
   onChange: (elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => void;
   onPointer: (p: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => void;
@@ -310,15 +331,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   const latest = useRef(props);
   latest.current = props;
 
-  const engine = useMemo(
-    () =>
-      api
-        ? createEngine(api, {
-            openAi: () => api.updateScene({ appState: { openDialog: { name: "ttd", tab: "text-to-diagram" } } as never }),
-          })
-        : null,
-    [api],
-  );
+  const engine = useMemo(() => (api ? createEngine(api) : null), [api]);
   useEffect(() => {
     latest.current.onReady(engine);
     return () => latest.current.onReady(null);
@@ -346,7 +359,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         theme={props.theme}
         viewModeEnabled={props.readOnly}
         isCollaborating={props.collaborating}
-        aiEnabled={props.ai.enabled}
+        aiEnabled={false}
         langCode="pt-BR"
         autoFocus
         handleKeyboardGlobally
@@ -373,14 +386,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           })
         }
         onLibraryChange={(items) => latest.current.onLibraryChange(items as unknown[])}
-      >
-        {props.ai.enabled && (
-          <>
-            {/* The app opens it through openDialog (openTextToDiagram), not through a library button. */}
-            <TTDDialog onTextSubmit={props.ai.onTextSubmit as never} />
-          </>
-        )}
-      </Excalidraw>
+      />
     </div>
   );
 });

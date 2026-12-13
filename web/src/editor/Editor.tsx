@@ -16,6 +16,7 @@ import { navigate } from "../nav";
 import { Button, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
 import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
+import { AiDialog } from "./AiDialog";
 import { pickAppState } from "./appState";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
@@ -83,6 +84,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const [panel, setPanel] = useState<Panel>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -576,7 +578,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
     { label: "Salvar em arquivo", onSelect: () => saveFile(), disabled: !engine },
     { label: "Buscar no desenho", onSelect: () => setPanel("search") },
-    ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => engine?.openTextToDiagram() }] : []),
+    ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => setAiOpen(true), disabled: !engine }] : []),
     { label: "Exportar PNG", onSelect: () => void exportImage("png"), disabled: !engine },
     { label: "Exportar SVG", onSelect: () => void exportImage("svg"), disabled: !engine },
     { label: "Exportar compatível (.excalidraw)", onSelect: () => saveFile("excalidraw"), disabled: !engine },
@@ -717,17 +719,6 @@ export const Editor = ({ door, me, present, embed }: Props) => {
             initialData={initialData}
             readOnly={!canEdit || isPresenting}
             collaborating={peers.length > 0}
-            ai={{
-              enabled: !!me?.features.ai,
-              onTextSubmit: async (prompt) => {
-                try {
-                  const { mermaid } = await api.textToDiagram(prompt);
-                  return { generatedResponse: mermaid };
-                } catch (e) {
-                  return { error: e instanceof Error ? e : new Error("Falha ao gerar o diagrama.") };
-                }
-              },
-            }}
             onReady={setEngine}
             onChange={onChange}
             onPointer={onPointer}
@@ -759,7 +750,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
                     canEdit={canEdit}
                     onTool={onTool}
                     onLock={() => engine?.setTool(tool, !toolLocked)}
-                    onAi={me?.features.ai && canEdit ? () => engine?.openTextToDiagram() : undefined}
+                    onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
                     onLibrary={isMember && canEdit ? () => toggle("library") : undefined}
                     libraryOpen={panel === "library"}
                   />
@@ -914,6 +905,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
         </div>
       </Dialog>
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      {me?.features.ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onClose={() => setAiOpen(false)} />}
     </div>
   );
 };
