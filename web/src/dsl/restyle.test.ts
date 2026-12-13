@@ -263,7 +263,8 @@ test("o conector reto não risca nome que o cotovelo não risca, com o texto em 
 });
 
 test("ir a G e voltar devolve os nomes exatamente onde o compilador os pôs", async () => {
-  const base = await scene(SOURCE);
+  // Como no canvas, que leva o diagrama para o meio da tela: coordenadas com mais de uma casa.
+  const base = (await scene(SOURCE)).map((e) => ({ ...e, x: (e.x as number) + 188.25, y: (e.y as number) + 41.375 }));
   const back = apply(apply(base, { style: { text: "l", font: "mono" } }).elements, { style: { text: "s", font: "inter" } }).elements;
   const names = (list: El[]) => list.filter((e) => (e.customData?.dsl as any)?.k === "nlabel").map((e) => [e.id, e.x, e.y, e.width, e.height]);
   names(back).forEach((row, i) => row.forEach((v, k) => (k ? assert.ok(Math.abs((v as number) - (names(base)[i][k] as number)) < 1e-6, `${row[0]} ${v} ${names(base)[i][k]}`) : null)));
