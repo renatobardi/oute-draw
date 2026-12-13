@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./ui/theme.css";
+import { Loading } from "./ui/Loading";
 
 // The editor is by far the largest chunk; the dashboard must not wait for it.
 const ScenePage = lazy(() => import("./pages/ScenePage"));
@@ -28,7 +29,7 @@ const App = () => {
   const scene = path.match(/^\/scene\/([^/]+)$/);
   const share = path.match(/^\/s\/([^/]+)$/);
   return (
-    <Suspense fallback={<div className="center-screen muted">Carregando…</div>}>
+    <Suspense fallback={<Loading />}>
       {ComponentGallery && path === "/dev/components" ? (
         <ComponentGallery />
       ) : scene ? (

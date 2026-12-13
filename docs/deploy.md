@@ -187,3 +187,40 @@ mostra o card com o aviso de acesso. Os casos ficam no código (`web/src/session
    - Com sessão, `https://draw.oute.pro` abre o workspace.
 5. Rollback: volte o `compose.yaml` ao commit anterior no `/opt/app` e rode o `docker compose up -d`
    no LXC. Sem mudança de dado; o banco não é tocado.
+
+## 13. Formato dos elementos no banco (#13)
+
+O app aceita os dois formatos e a API continua falando `.excalidraw`. O que muda é o que fica gravado em
+`scenes.elements` e `scene_versions.elements`: o formato antigo ou o modelo do [`.draw`](formato-draw.md).
+
+**A conversão não roda na subida.** Uma imagem anterior à #13 não lê o modelo novo, e o timer de deploy
+pode voltar para a imagem anterior. Converta só depois que a imagem com a #13 estiver rodando sem problema.
+
+No LXC, em `/opt/app`:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -format status  # formato em uso
+docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -format check   # ensaia, não grava
+docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -format up      # converte
+```
+
+- Cada comando imprime `model` (se o banco está no modelo novo) e quantas cenas, versões e elementos leu.
+- A conversão é uma transação só. Se algum elemento não voltaria igual, o comando falha com o id da linha
+  e nada é gravado. Nesse caso, pare.
+- Enquanto a conversão roda, quem está salvando espera; o app não precisa parar.
+- A biblioteca pessoal (`users.library`) não é convertida.
+
+### Voltar atrás
+
+```sh
+docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -format down
+```
+
+`down` converte de volta tudo o que estiver gravado, inclusive o que foi desenhado depois do `up`.
+**Antes de voltar para uma imagem anterior à #13, rode o `down` com a imagem atual.**
+
+### Ensaiar numa cópia
+
+Restaure um dump do schema `draw_prd` num Postgres descartável e aponte o binário para ele
+(`DRAW_DATABASE_URL`, `DRAW_DB_SCHEMA=draw_prd`, `DRAW_AUTH_MODE=dev`): `-format check`, `up` e `down`.
+O dump tem os desenhos de todos: apague a cópia e o arquivo depois.

@@ -477,10 +477,10 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   // ------------------------------------------------------------ files, clear, library
 
-  /** `draw` é o padrão; `excalidraw` é a saída compatível, pedida à parte no menu. O conteúdo é o mesmo. */
+  /** `draw` é o padrão; `excalidraw` é a saída compatível, pedida à parte no menu. */
   const saveFile = (ext: "draw" | "excalidraw" = "draw") => {
     if (!engine) return;
-    download(new Blob([engine.serialize()], { type: "application/json" }), `${safeName(title)}.${ext}`);
+    download(new Blob([engine.serialize(ext, slides.map((f) => f.id))], { type: "application/json" }), `${safeName(title)}.${ext}`);
   };
 
   // O motor tem um atalho próprio de salvar, com a extensão dele: o app trata o atalho antes.
@@ -500,8 +500,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const openFile = async (file: File) => {
     if (!engine) return;
     try {
-      const { elements, files } = await readSceneFile(file);
+      const { elements, files, slides: order } = await readSceneFile(file);
       engine.replaceScene(elements, Object.values(files));
+      if (order.length) reorderSlides(order);
     } catch (e) {
       notice(e instanceof Error ? e.message : "Não foi possível abrir o arquivo.");
     }

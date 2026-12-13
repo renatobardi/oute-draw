@@ -22,7 +22,7 @@ func asInt(v any) int64 {
 // RestoreTo returns the element list that makes every client converge on snapshot.
 // A plain overwrite would lose to Merge, so each restored element gets a version
 // above the current one, and current elements missing from the snapshot become
-// tombstones with a bumped version.
+// tombstones with a bumped version. Each element keeps the shape it came in.
 func RestoreTo(current, snapshot []json.RawMessage) []json.RawMessage {
 	curVersion := map[string]int64{}
 	for _, raw := range current {
@@ -46,9 +46,13 @@ func RestoreTo(current, snapshot []json.RawMessage) []json.RawMessage {
 			v = cv
 		}
 		el["version"] = v + 1
-		el["versionNonce"] = nonce()
+		nonceKey, deletedKey := "versionNonce", "isDeleted"
+		if IsModel(raw) {
+			nonceKey, deletedKey = "nonce", "deleted"
+		}
+		el[nonceKey] = nonce()
 		if deleted != nil {
-			el["isDeleted"] = *deleted
+			el[deletedKey] = *deleted
 		}
 		b, err := json.Marshal(el)
 		if err != nil {
@@ -68,7 +72,7 @@ func RestoreTo(current, snapshot []json.RawMessage) []json.RawMessage {
 		if !ok || inSnapshot[m.ID] {
 			continue
 		}
-		if m.IsDeleted {
+		if m.Deleted {
 			out = append(out, raw)
 			continue
 		}
