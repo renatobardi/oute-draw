@@ -318,7 +318,7 @@ export const HelpDialog = ({ open, onClose }: { open: boolean; onClose: () => vo
 };
 
 export const HelpButton = ({ onClick }: { onClick: () => void }) => (
-  <IconButton label="Atalhos de teclado" onClick={onClick} className="rounded-full border border-border bg-card shadow-sm">
+  <IconButton label="Atalhos de teclado" onClick={onClick} className="pointer-events-auto rounded-full border border-border bg-card shadow-sm">
     <Icon icon={CircleQuestionMark} />
   </IconButton>
 );
