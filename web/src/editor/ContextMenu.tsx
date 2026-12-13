@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { cn } from "../ui/cn";
+import { focusCanvasRoot } from "../engine";
 import { useEscape } from "./Chrome";
 
 export interface ContextItem {
@@ -21,9 +22,13 @@ export const ContextMenu = ({ at, items, onClose }: { at: { x: number; y: number
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
 
-  // Esc fecha o menu antes de o canvas (que cancela Esc no documento) ver a tecla.
-  const close = useCallback(() => onClose(), [onClose]);
-  useEscape(true, close);
+  // Fechar pelo teclado devolve o foco ao canvas: sem isso, os atalhos de copiar e colar ficam mudos.
+  // Esc fecha antes de o canvas (que cancela Esc no documento) ver a tecla.
+  const dismiss = useCallback(() => {
+    focusCanvasRoot();
+    onClose();
+  }, [onClose]);
+  useEscape(true, dismiss);
 
   // Dentro da tela: o menu não sai pela borda direita nem pela de baixo.
   useLayoutEffect(() => {
@@ -46,13 +51,16 @@ export const ContextMenu = ({ at, items, onClose }: { at: { x: number; y: number
   // Clicar fora fecha. Captura, para vencer o canvas, que trata o ponteiro no próprio evento.
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close();
+      if (!ref.current?.contains(e.target as Node)) onClose();
     };
     document.addEventListener("pointerdown", onDown, true);
     return () => document.removeEventListener("pointerdown", onDown, true);
-  }, [close]);
+  }, [onClose]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // As teclas do menu não chegam ao canvas: sem isso, a biblioteca move o elemento selecionado com as
+    // setas e abre a edição de texto com Enter.
+    e.stopPropagation();
     const list = enabledItems(ref.current);
     const at = list.indexOf(document.activeElement as HTMLButtonElement);
     const move = (i: number) => {
@@ -63,7 +71,10 @@ export const ContextMenu = ({ at, items, onClose }: { at: { x: number; y: number
     else if (e.key === "ArrowUp") move(at < 0 ? list.length - 1 : at - 1);
     else if (e.key === "Home") move(0);
     else if (e.key === "End") move(list.length - 1);
-    else if (e.key === "Tab") close();
+    else if (e.key === "Tab") {
+      e.preventDefault();
+      dismiss();
+    }
   };
 
   return (
@@ -84,6 +95,7 @@ export const ContextMenu = ({ at, items, onClose }: { at: { x: number; y: number
             role="menuitem"
             disabled={item.disabled}
             onClick={() => {
+              focusCanvasRoot();
               onClose();
               // Depois que o menu saiu da tela: a colagem da biblioteca só vale com o canvas sob o ponteiro.
               setTimeout(item.onSelect, 0);

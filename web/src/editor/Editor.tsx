@@ -684,9 +684,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         const blob = exportBlob({ ...opts, mimeType: "image/png" });
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       } else {
-        // Como texto: é o que os navegadores aceitam e o que um editor de vetor cola.
-        const svg = await exportSvg(opts);
-        await navigator.clipboard.writeText(new XMLSerializer().serializeToString(svg));
+        // Como texto, com a promessa dentro do item: o Safari exige que a escrita comece no clique.
+        const text = exportSvg(opts).then((svg) => new Blob([new XMLSerializer().serializeToString(svg)], { type: "text/plain" }));
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
       }
       notice("Copiado.");
     } catch {
