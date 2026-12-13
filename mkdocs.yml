@@ -4,6 +4,7 @@ nav:
   - Visão geral: index.md
   - Deploy no oute-server: deploy.md
   - Formato .draw: formato-draw.md
+  - Linguagem de diagrama: dsl.md
   - Design v1: design/draw-v1/README.md
 plugins:
   - techdocs-core

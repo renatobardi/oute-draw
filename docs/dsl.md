@@ -1,0 +1,97 @@
+# Linguagem de diagrama
+
+No painel **Código do diagrama** (botão `<>` do editor, ou "Colar código" em "Novo desenho") o
+diagrama é escrito e o layout é automático. "Aplicar" (ou Ctrl+Enter) desenha.
+
+```
+// comentário
+estilo direcao: direita
+
+navegador "Navegador" [icone: globo, papel: externo]
+
+grupo "oute-server · host" papel: externo {
+  nginx [icone: servidor]
+  grupo "LXC draw-prd" papel: servico {
+    proxy "oauth2-proxy" [icone: escudo, papel: seguranca]
+    app "oute-draw" [icone: cubo]
+  }
+}
+
+navegador > nginx : HTTPS
+nginx > proxy > app
+app --> navegador : WebSocket
+```
+
+## Regras
+
+Uma instrução por linha (ou separadas por `;`). Erros dizem a linha e a coluna.
+
+| O quê | Como |
+|---|---|
+| Nó | `id "Rótulo" [icone: nome, papel: nome]`. Sem rótulo vale o id; sem ícone o nó é uma caixa |
+| Grupo | `grupo "Nome" papel: nome { … }`; grupos aninham (até 8 níveis) |
+| Conexão | `a > b : rótulo`; `-->` é assíncrona (tracejada); `a > b > c` encadeia. Os dois lados são nós declarados |
+| Rótulo da conexão | Vai até o fim da linha; com aspas pode ter ` //` |
+| Estilo | `estilo chave: valor, …` ou `estilo { … }` |
+| Comentário | `//` |
+
+Tetos: 20.000 caracteres, 300 nós, 600 conexões.
+
+### Inglês
+
+`group`, `style`, `icon`, `role` e os valores em inglês valem do mesmo jeito. Acentos são opcionais
+(`servico` ou `serviço`).
+
+### Papéis
+
+`externo` · `servico` · `seguranca` · `dados` · `mensageria` · `destaque`
+(`external`, `service`, `security`, `data`, `messaging`, `highlight`). Sem papel, o nó usa o do
+grupo; sem nenhum, `externo`.
+
+### Ícones
+
+| PT | EN | PT | EN |
+|---|---|---|---|
+| globo | globe | rede | network |
+| servidor | server | celular | phone |
+| escudo | shield | computador | monitor |
+| cubo | box | codigo | code |
+| banco | database | terminal | terminal |
+| usuario | user | relogio | clock |
+| usuarios | users | engrenagem | gear |
+| nuvem | cloud | ia | ai |
+| fila | queue | funcao | function |
+| chave | key | disco | disk |
+| cadeado | lock | conteiner | container |
+| email | mail | arquivo | file |
+| pasta | folder | | |
+
+### Chaves de `estilo`
+
+| Chave | Valores | Efeito hoje |
+|---|---|---|
+| `direcao` / `direction` | `direita`, `baixo`, `esquerda`, `cima` | Direção do layout |
+| `cor` | `pastel`, `forte`, `contorno` | Nenhum: guardado para o sistema de estilos (#18) |
+| `acabamento` | `limpo`, `esboco` | Idem |
+| `tipo` | `inter`, `mono`, `manuscrita` | Idem |
+| `conector` | `cotovelo`, `reto`, `arco` | Idem (o conector é sempre cotovelo) |
+| `texto` | `p`, `m`, `g` | Idem |
+
+## Código e desenho em sincronia
+
+- O código atualiza quando o desenho muda o que ele diz: renomear um nó, um grupo ou uma conexão;
+  trocar o papel; tracejar uma conexão; religar uma seta; apagar; copiar um nó; ligar dois nós do
+  diagrama com uma seta feita à mão.
+- Mover ou redimensionar não muda o código, e "Aplicar" refaz o layout.
+- Enquanto o desenho diz o mesmo que o texto escrito, o texto fica como está. Quando o desenho
+  muda, o código é reescrito na forma canônica e **os comentários se perdem**.
+- O que foi feito à mão (formas, textos, setas soltas) não entra no código e não é tocado.
+- Há um diagrama por código em cada desenho.
+- Trocar o papel no painel de propriedades não repinta o ícone até o próximo "Aplicar".
+
+## Mermaid
+
+O mesmo campo aceita `flowchart` e `graph`: o código é convertido para a linguagem acima e passa
+pelo mesmo layout. Formas viram caixas (o cilindro `[(…)]` ganha o ícone de banco), `-.->` vira
+`-->`, `subgraph` vira grupo; `style`, `classDef`, `click` e afins são ignorados com aviso. Ligar a
+um `subgraph` e outros tipos de diagrama não são lidos aqui.
