@@ -72,8 +72,6 @@ export const STROKE_STYLES = [
   { id: "dotted", label: "Pontos" },
 ] as const;
 
-export const RADIUS_SHAPE = { id: "round", label: "Arredondadas" } as const;
-
 /** Atalhos mostrados na ajuda do editor. Os de mercado (Ctrl/Cmd) são os da biblioteca. */
 export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
   {

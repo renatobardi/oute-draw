@@ -92,10 +92,6 @@ export type EngineCommand =
   | "bringForward"
   | "sendBackward"
   | "sendToBack"
-  | "group"
-  | "ungroup"
-  | "selectAll"
-  | "copy"
   | "zoomIn"
   | "zoomOut"
   | "zoomReset";
@@ -125,10 +121,9 @@ export interface CanvasEngine {
   appState(): EngineAppState;
   files(): EngineFiles;
 
-  /** Seleção e estilo. `setStyle` vale para os ids dados; sem ids, vira o padrão dos próximos elementos. */
+  /** Seleção e estilo. `setStyle` altera só os elementos com os ids dados; lista vazia não muda nada. */
   select(ids: string[]): void;
   setStyle(ids: string[], style: EngineStyle): void;
-  setDefaultStyle(style: EngineStyle): void;
 
   /** Ferramenta ativa; `locked` mantém a ferramenta depois de cada desenho. */
   setTool(tool: EngineTool, locked?: boolean): void;

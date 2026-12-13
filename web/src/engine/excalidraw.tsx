@@ -38,7 +38,6 @@ import type {
   EngineExportOptions,
   EngineFile,
   EngineFiles,
-  EngineStyle,
   EngineTool,
 } from "./types";
 
@@ -46,17 +45,6 @@ const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
 
 // Campos de estilo do elemento e os nomes que a biblioteca usa para o padrão de novos elementos.
-const DEFAULT_KEYS: Record<keyof EngineStyle, string> = {
-  strokeColor: "currentItemStrokeColor",
-  backgroundColor: "currentItemBackgroundColor",
-  fillStyle: "currentItemFillStyle",
-  strokeWidth: "currentItemStrokeWidth",
-  strokeStyle: "currentItemStrokeStyle",
-  roundness: "currentItemRoundness",
-  opacity: "currentItemOpacity",
-  customData: "currentItemCustomData",
-};
-
 // Atalhos que a biblioteca já escuta; o comando do app dispara o mesmo evento de teclado.
 const COMMAND_KEYS: Record<EngineCommand, { key: string; code?: string; ctrl?: boolean; shift?: boolean }> = {
   undo: { key: "z", code: "KeyZ", ctrl: true },
@@ -67,10 +55,6 @@ const COMMAND_KEYS: Record<EngineCommand, { key: string; code?: string; ctrl?: b
   bringForward: { key: "]", code: "BracketRight", ctrl: true },
   sendBackward: { key: "[", code: "BracketLeft", ctrl: true },
   sendToBack: { key: "{", code: "BracketLeft", ctrl: true, shift: true },
-  group: { key: "g", code: "KeyG", ctrl: true },
-  ungroup: { key: "G", code: "KeyG", ctrl: true, shift: true },
-  selectAll: { key: "a", code: "KeyA", ctrl: true },
-  copy: { key: "c", code: "KeyC", ctrl: true },
   zoomIn: { key: "=", code: "Equal", ctrl: true },
   zoomOut: { key: "-", code: "Minus", ctrl: true },
   zoomReset: { key: "0", code: "Digit0", shift: true },
@@ -141,14 +125,6 @@ export const createEngine = (api: ExcalidrawImperativeAPI, hooks: EngineHooks): 
         return newElementWith(el, { ...patch, ...extra } as Parameters<typeof newElementWith>[1]);
       });
       api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-    },
-
-    setDefaultStyle(style) {
-      const patch: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(style)) {
-        if (value !== undefined) patch[DEFAULT_KEYS[key as keyof EngineStyle]] = value;
-      }
-      api.updateScene({ appState: patch as never, captureUpdate: CaptureUpdateAction.NEVER });
     },
 
     setTool(tool: EngineTool, locked = false) {
