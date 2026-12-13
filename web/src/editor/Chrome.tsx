@@ -90,8 +90,7 @@ export const IconButton = ({
       className,
     )}
   >
-    {/* Vindo do workspace, o styles.css ainda está na página e pinta `button { color: inherit }`: o ícone leva a própria cor. */}
-    <span className={pressed ? "inline-flex text-primary-foreground" : "inline-flex text-foreground"}>{children}</span>
+    {children}
   </button>
 );
 

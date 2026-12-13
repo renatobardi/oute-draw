@@ -4,21 +4,10 @@ import type { ComponentProps, ReactNode } from "react";
 import { Button } from "../ui/components";
 import { cn } from "../ui/cn";
 
-const TONE = {
-  primary: "text-primary-foreground",
-  secondary: "text-secondary-foreground",
-  outline: "text-foreground",
-  ghost: "text-foreground",
-  destructive: "text-destructive",
-};
-
-/**
- * Botão do DS com a cor do texto no próprio rótulo: quem chega pelo workspace ainda tem o
- * styles.css na página (issue #11), que pinta `button { color: inherit }` fora das camadas.
- */
+/** Botão do DS com tamanho e tipo padrão para o editor. */
 export const Action = ({ variant = "outline", size = "sm", type = "button", children, ...props }: ComponentProps<typeof Button>) => (
   <Button variant={variant} size={size} type={type} {...props}>
-    <span className={TONE[variant]}>{children}</span>
+    {children}
   </Button>
 );
 
