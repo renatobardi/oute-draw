@@ -79,8 +79,8 @@ falha na publicação até um novo ser gravado no segredo.
   `.github/workflows/` pode mudar o job e imprimir o token. Esse limite não é coberto pelo código
   do repo; o que o reduz é restringir quem tem escrita e, se preciso, colocar o segredo num
   *Environment* com aprovação (recomendação do autor, não configurada).
-- O token dá leitura e escrita em **todos** os desenhos da pessoa dona. Use um token de uma pessoa
-  dedicada à automação, se houver.
+- O token lê e escreve em **todos** os desenhos do workspace, não só nos da pessoa dona. Uma pessoa
+  dedicada identifica a automação no histórico, mas não limita o alcance do token.
 
 ## Limites
 

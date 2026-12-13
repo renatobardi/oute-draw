@@ -1,6 +1,7 @@
 package repodiagram
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -65,6 +66,10 @@ func TestWorkflowDisparaSoNosMonitorados(t *testing.T) {
 				t.Errorf("job %s precisa recusar PR de fork: if = %q", nome, se)
 			}
 		}
+	}
+	// Gravar no desenho da main só a partir da main, também em execução manual.
+	if pub := wf.Jobs["publicar-main"]; !strings.Contains(fmt.Sprint(pub["if"]), "github.ref == 'refs/heads/main'") {
+		t.Errorf("publicar-main precisa exigir a main: if = %v", pub["if"])
 	}
 	if _, ok := wf.On["workflow_dispatch"]; !ok {
 		t.Error("falta workflow_dispatch (copiar o arquivo para a main não dispara sem ele)")
