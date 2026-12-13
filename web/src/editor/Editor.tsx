@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Code,
   Frame,
   History as HistoryIcon,
   Moon,
@@ -12,11 +13,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, exportBlob, exportSvg, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { pendingCode } from "../dsl/pending";
 import { navigate } from "../nav";
 import { Button, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
 import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
 import { AiDialog } from "./AiDialog";
+import { CodePanel } from "./CodePanel";
 import { pickAppState } from "./appState";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
@@ -45,7 +48,7 @@ interface Props {
   onRefused?: (status: 401 | 404) => void;
 }
 
-type Panel = "comments" | "history" | "slides" | "library" | "search" | null;
+type Panel = "comments" | "history" | "slides" | "library" | "search" | "code" | null;
 
 const saveLabel: Record<SaveState, string> = {
   saved: "Salvo",
@@ -100,6 +103,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [tool, setTool] = useState<EngineTool>("selection");
   const [toolLocked, setToolLocked] = useState(false);
   const [frameKey, setFrameKey] = useState("");
+  const [codeKey, setCodeKey] = useState("");
+  const [pasted, setPasted] = useState<string>();
+  const codeKeyRef = useRef("");
   const [presenting, setPresenting] = useState<number | null>(null);
   const [laser, setLaser] = useState(false);
   const laserDot = useRef<HTMLSpanElement>(null);
@@ -315,7 +321,32 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       frameKeyRef.current = fk;
       setFrameKey(fk);
     }
+
+    // O painel de código acompanha o que pode mudar o diagrama: os elementos dele, setas e textos presos.
+    let count = 0;
+    let sum = 0;
+    for (const el of elements) {
+      if (el.isDeleted || !(el.customData?.dsl || el.type === "arrow" || el.containerId)) continue;
+      count++;
+      sum = (sum + el.versionNonce) % 2147483647;
+    }
+    const ck = `${count}:${sum}`;
+    if (ck !== codeKeyRef.current) {
+      codeKeyRef.current = ck;
+      setCodeKey(ck);
+    }
   }, []);
+
+  // Código colado no "Novo desenho": abre o painel e desenha.
+  useEffect(() => {
+    if (!engine || !sceneId) return;
+    const source = pendingCode.get(sceneId);
+    if (source === undefined) return;
+    pendingCode.delete(sceneId);
+    setPasted(source);
+    setPanel("code");
+  }, [engine, sceneId]);
+  const dropPasted = useCallback(() => setPasted(undefined), []);
 
   const onPointer = useCallback(
     (payload: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => {
@@ -589,6 +620,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     ...(access?.canComment ? [{ label: "Comentários", onSelect: () => toggle("comments") }] : []),
     ...(isMember ? [{ label: "Histórico de versões", onSelect: () => toggle("history") }] : []),
     { label: "Slides", onSelect: () => toggle("slides") },
+    ...(isMember ? [{ label: "Código do diagrama", onSelect: () => toggle("code"), disabled: !engine }] : []),
     ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
     { label: "Salvar em arquivo", onSelect: () => saveFile(), disabled: !engine },
     { label: "Buscar no desenho", onSelect: () => setPanel("search") },
@@ -706,6 +738,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               {openComments > 0 && <span className="ml-1 text-xs">{openComments}</span>}
             </IconButton>
           )}
+          <IconButton label="Código do diagrama" pressed={panel === "code"} onClick={() => toggle("code")} className="max-md:hidden">
+            <Icon icon={Code} />
+          </IconButton>
           <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-md:hidden">
             <Icon icon={HistoryIcon} />
           </IconButton>
@@ -859,7 +894,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                       ? "Biblioteca"
                       : panel === "search"
                         ? "Buscar"
-                        : "Slides"}
+                        : panel === "code"
+                          ? "Código do diagrama"
+                          : "Slides"}
               </h2>
               <span className="flex-1" />
               <IconButton label="Fechar painel" onClick={() => setPanel(null)} className="size-[30px] text-lg">
@@ -901,6 +938,16 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   engine.select([el.id]);
                   engine.centerOn(el.x, el.y);
                 }}
+              />
+            )}
+            {panel === "code" && engine && (
+              <CodePanel
+                engine={engine}
+                canEdit={canEdit}
+                revision={codeKey}
+                initial={pasted}
+                onInitialUsed={dropPasted}
+                onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
               />
             )}
             {panel === "slides" && engine && (

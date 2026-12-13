@@ -1,20 +1,83 @@
 // Janela "Novo desenho": em branco, IA, código ou um modelo.
-import { Code, Sparkles, Square, type LucideIcon } from "lucide-react";
+import { Code, Play, Sparkles, Square, type LucideIcon } from "lucide-react";
+import { useState, type FormEvent } from "react";
 
-import { Button, Icon } from "../../ui/components";
+import { parseCode, type Problem } from "../../dsl";
+import { Button, Icon, Textarea } from "../../ui/components";
+import { cn } from "../../ui/cn";
 import { Modal } from "./dialogs";
 import { TEMPLATES, type Template } from "./templates";
 
 const card =
   "rounded-2xl text-left ring-1 ring-foreground/10 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50";
 
-const Start = ({ icon, title, hint, disabled, onClick }: { icon: LucideIcon; title: string; hint: string; disabled?: boolean; onClick: () => void }) => (
-  <button type="button" className={`${card} flex flex-col gap-2 p-4`} disabled={disabled} onClick={onClick}>
+const Start = ({ icon, title, hint, disabled, expanded, onClick }: { icon: LucideIcon; title: string; hint: string; disabled?: boolean; expanded?: boolean; onClick: () => void }) => (
+  <button type="button" className={cn(card, "flex flex-col gap-2 p-4", expanded && "bg-muted ring-2 ring-primary")} disabled={disabled} aria-expanded={expanded} onClick={onClick}>
     <Icon icon={icon} />
     <span className="font-medium">{title}</span>
     <span className="text-xs text-muted-foreground">{hint}</span>
   </button>
 );
+
+const SAMPLE = `grupo "API" papel: servico {
+  api "Gateway" [icone: servidor]
+  auth "Auth" [icone: escudo, papel: seguranca]
+}
+db "Postgres" [icone: banco, papel: dados]
+
+api > auth : valida token
+api > db : SQL`;
+
+/** "Colar código": confere antes de criar o desenho, para o erro aparecer aqui. */
+const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => void }) => {
+  const [code, setCode] = useState(SAMPLE);
+  const [errors, setErrors] = useState<Problem[]>([]);
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (busy || !code.trim()) return;
+    const found = parseCode(code).errors;
+    setErrors(found);
+    if (!found.length) onDraw(code);
+  };
+  return (
+    <form className="flex flex-col gap-2" onSubmit={submit}>
+      <Textarea
+        autoFocus
+        rows={8}
+        spellCheck={false}
+        aria-label="Código do diagrama"
+        aria-invalid={errors.length > 0}
+        className="font-mono text-xs leading-[1.6]"
+        value={code}
+        onChange={(e) => {
+          setCode(e.target.value);
+          setErrors([]);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit(e);
+        }}
+      />
+      {errors.length > 0 && (
+        <ul role="alert" className="max-h-28 overflow-y-auto rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {errors.map((p) => (
+            <li key={`${p.line}:${p.column}:${p.message}`}>
+              Linha {p.line}, coluna {p.column}: {p.message}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">Aceita a linguagem do Draw e Mermaid.</span>
+        <Button type="submit" size="sm" disabled={busy || !code.trim()}>
+          <span className="inline-flex items-center gap-1.5 text-primary-foreground">
+            <Icon icon={Play} />
+            Desenhar
+          </span>
+        </Button>
+      </div>
+    </form>
+  );
+};
 
 /** Miniatura simples de cada modelo, com as cores dos papéis do tema. */
 const Preview = ({ elements }: { elements: object[] }) => {
@@ -36,22 +99,26 @@ const Preview = ({ elements }: { elements: object[] }) => {
 };
 
 /**
- * IA e código Mermaid são desenhados pelo diálogo que já existe dentro do editor (só com a chave da
- * IA configurada no servidor). Aqui os dois abrem um quadro em branco e dizem onde clicar.
+ * A IA é o diálogo que já existe dentro do editor (só com a chave configurada no servidor): aqui
+ * abre um quadro em branco e diz onde clicar. O código colado é desenhado no navegador, sem IA.
  */
 export const NewDrawingDialog = ({
   ai,
   busy,
   onBlank,
   onTemplate,
+  onCode,
   onClose,
 }: {
   ai: boolean;
   busy: boolean;
   onBlank: () => void;
   onTemplate: (t: Template) => void;
+  onCode: (code: string) => void;
   onClose: () => void;
-}) => (
+}) => {
+  const [pasting, setPasting] = useState(false);
+  return (
   <Modal title="Novo desenho" description="Comece do zero, peça à IA, cole código ou use um modelo." onClose={onClose} className="w-[min(50rem,calc(100%-2rem))]">
     <div className="flex flex-col gap-4">
       <div className="grid gap-2 sm:grid-cols-3">
@@ -63,14 +130,9 @@ export const NewDrawingDialog = ({
           disabled={busy || !ai}
           onClick={onBlank}
         />
-        <Start
-          icon={Code}
-          title="Colar código"
-          hint={ai ? "Abre um quadro em branco; cole o Mermaid no botão de IA, aba Mermaid." : "Disponível quando a IA estiver configurada."}
-          disabled={busy || !ai}
-          onClick={onBlank}
-        />
+        <Start icon={Code} title="Colar código" hint="Linguagem do Draw ou Mermaid." disabled={busy} expanded={pasting} onClick={() => setPasting((v) => !v)} />
       </div>
+      {pasting && <PasteCode busy={busy} onDraw={onCode} />}
       <h3 className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Modelos</h3>
       <div className="grid gap-2 sm:grid-cols-3">
         {TEMPLATES.map((t) => (
@@ -92,4 +154,5 @@ export const NewDrawingDialog = ({
       </div>
     </div>
   </Modal>
-);
+  );
+};
