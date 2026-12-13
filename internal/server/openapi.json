@@ -409,7 +409,7 @@
       "post": {
         "operationId": "editCode",
         "summary": "Aplica um diff ao código",
-        "description": "As trocas são aplicadas em ordem. Se uma falhar, nenhuma vale. Escopo: `write`.",
+        "description": "As trocas são aplicadas em ordem. Se uma falhar, nenhuma vale. Escopos: `write` e `read`.",
         "responses": {
           "200": {
             "description": "Aplicado",
@@ -929,7 +929,7 @@
           },
           "code": {
             "type": "string",
-            "description": "Vazio quando o desenho não tem diagrama feito por código."
+            "description": "Vazio quando o desenho não tem diagrama feito por código. Ausente quando o token não tem o escopo `read`."
           },
           "warnings": {
             "type": "array",
@@ -946,8 +946,7 @@
           "version",
           "createdAt",
           "updatedAt",
-          "path",
-          "code"
+          "path"
         ]
       },
       "Edit": {

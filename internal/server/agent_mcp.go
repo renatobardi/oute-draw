@@ -117,11 +117,14 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			out, err := s.agentRewrite(ctx, c, in.ID, in.Version, replaceCode(in.Code))
 			return out, in.ID, err
 		})
-	tool(s, m, c, scopeWrite, "apply_diff", "Muda trechos do código do diagrama de um desenho. Cada trecho antigo tem que ocorrer uma única vez no código devolvido por get_scene.",
-		func(ctx context.Context, in applyDiffIn) (sceneDetail, string, error) {
-			out, err := s.agentRewrite(ctx, c, in.ID, in.Version, editCode(in.Edits))
-			return out, in.ID, err
-		})
+	// A diff needs both: what it answers, even when refused, tells what the code says.
+	if c.can(scopeRead) {
+		tool(s, m, c, scopeWrite, "apply_diff", "Muda trechos do código do diagrama de um desenho. Cada trecho antigo tem que ocorrer uma única vez no código devolvido por get_scene.",
+			func(ctx context.Context, in applyDiffIn) (sceneDetail, string, error) {
+				out, err := s.agentRewrite(ctx, c, in.ID, in.Version, editCode(in.Edits))
+				return out, in.ID, err
+			})
+	}
 	tool(s, m, c, scopeRead, "export_image", "Exporta o desenho como imagem SVG simplificada (texto do SVG).",
 		func(ctx context.Context, in sceneIn) (any, string, error) {
 			out, _, err := s.agentExport(ctx, in.ID, "svg")
@@ -173,10 +176,16 @@ func tool[In, Out any](s *Server, m *mcp.Server, c *agentCall, scope, name, desc
 					s.log.Error("tool panicked", "tool", name, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 					status, err = http.StatusInternalServerError, refuse(http.StatusInternalServerError, "internal error")
 				}
+				// Like the gate, a call over the limit leaves no line: the limit must hold for
+				// writes to the trail too.
+				if status == http.StatusTooManyRequests {
+					return
+				}
 				s.record(ctx, c, store.APICall{Method: http.MethodPost, Route: "/mcp", Tool: name, SceneID: sceneID, Status: status}, start)
 			}()
 			if !first && !s.agentLimit.allow(c.user.ID) {
 				status = http.StatusTooManyRequests
+				c.warnLimited(s.log)
 				return nil, out, refuse(status, "rate limit exceeded")
 			}
 			out, sceneID, err = run(ctx, in)

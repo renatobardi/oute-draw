@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -41,6 +42,19 @@ type agentCall struct {
 
 	mu    sync.Mutex
 	tools int
+	// limited: a tool of this request was already refused by the rate limit.
+	limited bool
+}
+
+// warnLimited logs the first refusal of a request, not each call of a batch.
+func (c *agentCall) warnLimited(log *slog.Logger) {
+	c.mu.Lock()
+	first := !c.limited
+	c.limited = true
+	c.mu.Unlock()
+	if first {
+		log.Warn("agent over the rate limit", "token", c.token.ID)
+	}
 }
 
 type agentCallKey struct{}

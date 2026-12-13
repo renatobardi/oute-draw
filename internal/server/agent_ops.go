@@ -87,12 +87,22 @@ type sceneSummary struct {
 
 type sceneDetail struct {
 	sceneSummary
-	Code     string        `json:"code" jsonschema:"código do diagrama; vazio quando o desenho não tem diagrama feito por código"`
+	// Code is left out for a token that may not read.
+	Code     *string       `json:"code,omitempty" jsonschema:"código do diagrama; vazio quando o desenho não tem diagrama feito por código; ausente quando o token não tem o escopo read"`
 	Warnings []dsl.Problem `json:"warnings,omitempty"`
 }
 
 func summary(m store.SceneMeta) sceneSummary {
 	return sceneSummary{m.ID, m.Title, m.CollectionID, m.OwnerName, m.Version, m.CreatedAt, m.UpdatedAt, "/scene/" + m.ID}
+}
+
+// detail is the answer to a change. The code goes back only to who may read it.
+func (c *agentCall) detail(sc store.Scene, res dsl.Result) sceneDetail {
+	d := sceneDetail{sceneSummary: summary(sc.SceneMeta), Warnings: res.Warnings}
+	if c.can(scopeRead) {
+		d.Code = &res.Code
+	}
+	return d
 }
 
 func (s *Server) agentList(ctx context.Context, query, collection string) ([]sceneSummary, error) {
@@ -137,7 +147,7 @@ func (s *Server) agentGet(ctx context.Context, id string) (sceneDetail, error) {
 		return sceneDetail{}, err
 	}
 	code, err := s.sceneCode(ctx, sc)
-	return sceneDetail{sceneSummary: summary(sc.SceneMeta), Code: code}, err
+	return sceneDetail{sceneSummary: summary(sc.SceneMeta), Code: &code}, err
 }
 
 func sceneFiles(files []dsl.File) ([]store.SceneFile, error) {
@@ -173,7 +183,7 @@ func (s *Server) agentCreate(ctx context.Context, c *agentCall, title string, co
 		return sceneDetail{}, err
 	}
 	sc, err := s.store.GetScene(ctx, id)
-	return sceneDetail{summary(sc.SceneMeta), res.Code, res.Warnings}, err
+	return c.detail(sc, res), err
 }
 
 // agentRewrite replaces the code of a drawing by what change makes of it. Shapes drawn
@@ -219,7 +229,7 @@ func (s *Server) agentRewrite(ctx context.Context, c *agentCall, id string, vers
 		// Whoever has the drawing open pulls the new state.
 		s.hub.Notify(id, "reload", nil)
 		after, err := s.store.GetScene(ctx, id)
-		return sceneDetail{summary(after.SceneMeta), res.Code, res.Warnings}, err
+		return c.detail(after, res), err
 	}
 }
 

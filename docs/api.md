@@ -14,7 +14,7 @@ Authorization: Bearer draw_…
 | Escopo | Permite |
 |---|---|
 | `read` | Listar, ler o código, ler comentários e exportar |
-| `write` | Criar desenhos e coleções, mudar o código |
+| `write` | Criar desenhos e coleções, trocar o código. Aplicar diff exige também `read` |
 | `comment` | Comentar |
 
 - O token age em nome da pessoa e nunca passa do papel **atual** dela: se ela virar leitora, `write` deixa de valer.
@@ -22,7 +22,7 @@ Authorization: Bearer draw_…
 - **Revogar vale na chamada seguinte**, inclusive numa conexão MCP já aberta. Um admin revoga o de qualquer pessoa.
 - O servidor guarda só o hash do token.
 - Cada chamada com um token conhecido fica registrada por 90 dias: quando, token, rota ou ferramenta, desenho e
-  resposta. A tela mostra as 100 últimas. O que foi recusado por excesso (429) ou com token desconhecido não
+  resposta. A tela mostra as 100 últimas. O que foi recusado por excesso (429), também dentro de um lote no MCP, ou com token desconhecido não
   entra nesse registro.
 
 ## MCP
@@ -40,7 +40,7 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `export_image` | `read` | SVG, até 512 KiB |
 | `list_comments` | `read` | Comentários |
 | `create_scene` | `write` | Cria a partir de código |
-| `apply_diff` | `write` | Troca trechos do código |
+| `apply_diff` | `write` e `read` | Troca trechos do código |
 | `update_scene` | `write` | Troca o código inteiro |
 | `add_comment` | `comment` | Comenta, preso a um nó se quiser |
 
@@ -61,6 +61,7 @@ curl -sS https://draw.oute.pro/api/v1/scenes -H "Authorization: Bearer $DRAW_TOK
 
 - O código novo substitui só o diagrama que veio de código. O que foi feito à mão fica como está.
 - Num diff, cada trecho `old` tem que ocorrer **uma única vez** no código. Se uma troca falhar, nenhuma vale.
+- Sem o escopo `read`, a resposta de uma mudança não traz `code`.
 - Mande a `version` que você leu para ser avisado (409) se alguém mudou o desenho no meio. Sem ela, a mudança é
   refeita sobre o que foi salvo.
 - Código com erro responde 422 com linha e coluna, e nada é gravado.

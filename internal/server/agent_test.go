@@ -102,6 +102,12 @@ func (e *env) call(s *mcp.ClientSession, name string, args map[string]any, out a
 	return text, res.IsError
 }
 
+// sceneRead is a sceneDetail as a client with the read scope sees it.
+type sceneRead struct {
+	sceneSummary
+	Code string `json:"code"`
+}
+
 const diagram = `web "Site" [icone: globo]
 grupo "Servidor" papel: servico {
   api "API"
@@ -121,16 +127,16 @@ func TestAgentOverMCP(t *testing.T) {
 	if !strings.Contains(s.InitializeResult().Instructions, "grupo") {
 		t.Fatal("the agent is not told how to write a diagram")
 	}
-	var made sceneDetail
+	var made sceneRead
 	if text, failed := e.call(s, "create_scene", map[string]any{"title": "Arquitetura", "code": diagram}, &made); failed {
 		t.Fatal(text)
 	}
-	var read sceneDetail
+	var read sceneRead
 	e.call(s, "get_scene", map[string]any{"id": made.ID}, &read)
 	if read.Code != diagram || read.Title != "Arquitetura" {
 		t.Fatalf("read back %+v", read)
 	}
-	var changed sceneDetail
+	var changed sceneRead
 	text, failed := e.call(s, "apply_diff", map[string]any{"id": made.ID, "version": read.Version, "edits": []map[string]string{
 		{"old": `  api "API"`, "new": "  api \"API v2\"\n  db \"Postgres\" [icone: banco]"},
 		{"old": "web > api : HTTPS", "new": "web > api : HTTPS\napi > db"},
@@ -295,9 +301,9 @@ func TestScopesAndRole(t *testing.T) {
 	e.want(e.do("POST", "/api/tokens", editor, map[string]any{"scopes": []string{"write"}}), 403)
 }
 
-func (e *env) create(tok tokenResp, code string) sceneDetail {
+func (e *env) create(tok tokenResp, code string) sceneRead {
 	e.t.Helper()
-	var d sceneDetail
+	var d sceneRead
 	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "T", "code": code}), 201).json(e.t, &d)
 	return d
 }
@@ -372,6 +378,89 @@ func TestAudit(t *testing.T) {
 	e.want(e.do("GET", "/api/tokens/calls", "other@oute.pro", nil), 200).json(t, &calls)
 	if len(calls) != 0 {
 		t.Fatal("somebody else reads the trail")
+	}
+}
+
+// A batch over the limit is refused call by call and leaves a line only for the calls
+// that ran, so the limit also holds for writes to the trail.
+func TestBatchOverTheLimitIsNotRecorded(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read")
+	var batch []map[string]any
+	for i := range 2 * agentBurst {
+		batch = append(batch, map[string]any{"jsonrpc": "2.0", "id": i + 1, "method": "tools/call",
+			"params": map[string]any{"name": "list_collections", "arguments": map[string]any{}}})
+	}
+	r := e.want(e.do("POST", "/mcp", "", batch, "Authorization", "Bearer "+tok.Secret, "Content-Type", "application/json",
+		"Accept", "application/json, text/event-stream", "MCP-Protocol-Version", "2025-03-26"), 200)
+	refused := strings.Count(string(r.body), "rate limit exceeded")
+	if refused == 0 || refused >= len(batch) {
+		t.Fatalf("%d of %d refused: %.300s", refused, len(batch), r.body)
+	}
+	calls, err := e.srv.store.ListCalls(context.Background(), "", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range calls {
+		if c.Status != 200 {
+			t.Errorf("recorded %+v", c)
+		}
+	}
+	if len(calls) != len(batch)-refused {
+		t.Fatalf("%d lines for %d calls that ran", len(calls), len(batch)-refused)
+	}
+}
+
+// Writing is not a way around the read scope.
+func TestWriteWithoutReadDoesNotSeeTheCode(t *testing.T) {
+	e := setup(t)
+	id := e.create(e.token(editor, "read", "write"), "segredo \"X\"\n").ID
+	tok := e.token(editor, "write")
+	base := "/api/v1/scenes/" + id
+	e.want(e.agent("GET", base, tok.Secret, nil), 403)
+	for _, ed := range []codeEdit{{"segredo", "segredo"}, {"palpite", "x"}} {
+		r := e.want(e.agent("POST", base+"/code/edits", tok.Secret, map[string]any{"edits": []codeEdit{ed}}), 403)
+		if strings.Contains(string(r.body), "segredo") || strings.Contains(string(r.body), "not in the code") {
+			t.Errorf("the refusal tells the code: %s", r.body)
+		}
+	}
+	noCode := func(where string, raw []byte) {
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := got["code"]; ok || got["id"] == nil {
+			t.Errorf("%s answered %s", where, raw)
+		}
+	}
+	noCode("POST scenes", e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"code": "a\n"}), 201).body)
+	noCode("PUT code", e.want(e.agent("PUT", base+"/code", tok.Secret, map[string]any{"code": "a\n"}), 200).body)
+
+	s, err := e.mcp(tok.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := s.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range tools.Tools {
+		if tl.Name != "create_scene" && tl.Name != "update_scene" {
+			t.Errorf("a write token sees %s", tl.Name)
+		}
+	}
+	if res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: "apply_diff", Arguments: map[string]any{
+		"id": id, "edits": []codeEdit{{"a", "a"}}}}); err == nil && !res.IsError {
+		t.Error("apply_diff ran without the read scope")
+	}
+	for name, args := range map[string]map[string]any{
+		"create_scene": {"title": "x", "code": "a\n"}, "update_scene": {"id": id, "code": "b\n"},
+	} {
+		text, failed := e.call(s, name, args, nil)
+		if failed {
+			t.Fatalf("%s: %s", name, text)
+		}
+		noCode(name, []byte(text))
 	}
 }
 
@@ -455,7 +544,7 @@ func TestCodeEdits(t *testing.T) {
 			t.Errorf("%s: %d, want %d: %s", name, c.r.status, c.want, c.r.body)
 		}
 	}
-	var d sceneDetail
+	var d sceneRead
 	e.want(e.agent("GET", "/api/v1/scenes/"+id, tok.Secret, nil), 200).json(t, &d)
 	if d.Code != "aa \"X\"\nbb \"X\"\n" || d.Version != 0 {
 		t.Fatalf("a refused edit left a mark: %+v", d)
@@ -485,7 +574,7 @@ func TestConcurrentEdits(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	var d sceneDetail
+	var d sceneRead
 	e.want(e.agent("GET", "/api/v1/scenes/"+id, tok.Secret, nil), 200).json(t, &d)
 	if d.Code != "a \"UM\"\nb \"DOIS\"\n" {
 		t.Fatalf("code = %q", d.Code)
@@ -582,7 +671,7 @@ func TestRewriteOverANewerVersion(t *testing.T) {
 			return "b\n", nil
 		}
 	}
-	if d, err := e.srv.agentRewrite(ctx, c, id, nil, touch(2)); err != nil || d.Code != "b\n" {
+	if d, err := e.srv.agentRewrite(ctx, c, id, nil, touch(2)); err != nil || *d.Code != "b\n" {
 		t.Fatalf("%+v, %v", d, err)
 	}
 	if _, err := e.srv.agentRewrite(ctx, c, id, nil, touch(saveAttempts)); !errors.Is(err, store.ErrConflict) {

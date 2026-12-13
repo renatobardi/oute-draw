@@ -152,6 +152,10 @@ func (s *Server) v1PutCode(w http.ResponseWriter, r *http.Request, c *agentCall)
 }
 
 func (s *Server) v1EditCode(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	// What a diff answers, even when refused, tells what the code says.
+	if !c.can(scopeRead) {
+		return refuse(http.StatusForbidden, "a diff also needs the read scope")
+	}
 	var body struct {
 		Edits   []codeEdit `json:"edits"`
 		Version *int64     `json:"version"`
