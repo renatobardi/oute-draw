@@ -20,6 +20,7 @@ const PEER_COLORS = ["bg-[var(--presence-blue)]", "bg-[var(--presence-sakura)]"]
 
 export const GuestHeader = (p: {
   title: string;
+  /** Para o convidado, o servidor manda aqui o nome de quem criou o link. */
   ownerName: string;
   canEdit: boolean;
   /** Problema a avisar (falha ao salvar, sem conexão); vazio quando está tudo bem. */
@@ -35,7 +36,7 @@ export const GuestHeader = (p: {
     <div className="flex min-w-0 flex-col leading-tight">
       <strong className="truncate font-semibold tracking-tight">{p.title}</strong>
       <span role="status" className={cn("truncate text-[11px]", p.failed ? "text-destructive" : "text-muted-foreground")}>
-        {p.status || (p.ownerName ? `Desenho de ${p.ownerName} · Draw` : "Draw")}
+        {p.status || (p.ownerName ? `Compartilhado por ${p.ownerName} · Draw` : "Draw")}
       </span>
     </div>
     <Badge variant={p.canEdit ? "default" : "secondary"} className="shrink-0" title={p.canEdit ? "Pode editar" : "Somente leitura"}>

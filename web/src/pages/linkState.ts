@@ -5,14 +5,25 @@ export interface ShareInfo {
   hasPassword: boolean;
 }
 
-export type LinkScreen = "loading" | "unavailable" | "error" | "password" | "name" | "drawing";
+export type LinkScreen = "loading" | "expired" | "revoked" | "unavailable" | "error" | "password" | "name" | "drawing";
+
+/** Falha ao abrir o link: status HTTP (0 = sem rede) e o motivo, quando o servidor diz. */
+export interface LinkFailure {
+  status: number;
+  reason?: string;
+}
 
 /**
- * O servidor responde 404 igual para link inválido, expirado, revogado e desenho na
- * lixeira: todos caem em "unavailable". Qualquer outra falha é "error", e vale tentar de novo.
+ * Todo link morto responde 404. Com motivo "expired" ou "revoked" há tela própria; sem
+ * motivo (endereço errado, desenho na lixeira) é "unavailable". Qualquer outra falha é
+ * "error", e vale tentar de novo.
  */
-export function linkScreen(s: { info: ShareInfo | null; errorStatus: number | null; access: string; name: string }): LinkScreen {
-  if (s.errorStatus !== null) return s.errorStatus === 404 ? "unavailable" : "error";
+export function linkScreen(s: { info: ShareInfo | null; failure: LinkFailure | null; access: string; name: string }): LinkScreen {
+  if (s.failure) {
+    const { status, reason } = s.failure;
+    if (status !== 404) return "error";
+    return reason === "expired" || reason === "revoked" ? reason : "unavailable";
+  }
   if (!s.info) return "loading";
   if (s.info.hasPassword && !s.access) return "password";
   // Só quem pode mudar o desenho precisa de nome; quem só lê fica anônimo.

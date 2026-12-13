@@ -1,11 +1,11 @@
-import { Link2Off, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Clock, Link2Off, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { ApiError, api, linkDoor } from "../api";
 import { Action, Screen } from "../editor/controls";
 import { Editor } from "../editor/Editor";
 import { Card, Icon, Input, Logo } from "../ui/components";
-import { linkScreen, type ShareInfo } from "./linkState";
+import { linkScreen, type LinkFailure, type ShareInfo } from "./linkState";
 
 const NAME_KEY = "oute-draw:guest-name";
 const read = (store: Storage, key: string) => {
@@ -43,7 +43,7 @@ const Alert = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-/** Estados sem saída pelo próprio link (prints 06-link-expirado e -revogado). */
+/** Estados sem saída pelo próprio link (prints 06-link-expirado e -revogado; o genérico cobre o resto). */
 const DeadEnd = ({ icon, title, text, children }: { icon: LucideIcon; title: string; text: string; children: ReactNode }) => (
   <LinkCard className="flex flex-col items-center gap-2.5 text-center">
     <span className="flex size-12 items-center justify-center rounded-full bg-muted">
@@ -54,6 +54,20 @@ const DeadEnd = ({ icon, title, text, children }: { icon: LucideIcon; title: str
   </LinkCard>
 );
 
+const HomeLink = () => (
+  <a href="/" className="inline-flex h-9 items-center rounded-control bg-primary px-3.5 font-medium no-underline hover:bg-primary/80">
+    <span className="text-primary-foreground">Conhecer o Draw</span>
+  </a>
+);
+
+const DEAD = {
+  expired: { icon: Clock, title: "Este link expirou", text: "A validade definida por quem compartilhou terminou. Peça um link novo." },
+  revoked: { icon: Lock, title: "Este link foi revogado", text: "Quem compartilhou desativou o acesso por este link. Peça um link novo." },
+  unavailable: { icon: Link2Off, title: "Este link não está disponível", text: "O endereço está errado ou o link não vale mais. Peça um link novo a quem compartilhou." },
+};
+
+const failureOf = (e: unknown): LinkFailure => (e instanceof ApiError ? { status: e.status, reason: e.reason } : { status: 0 });
+
 /** A scene opened through a share link, by someone without an account. */
 const SharePage = ({ token }: { token: string }) => {
   const params = new URLSearchParams(location.search);
@@ -62,7 +76,7 @@ const SharePage = ({ token }: { token: string }) => {
   const accessKey = `oute-draw:access:${token}`;
 
   const [info, setInfo] = useState<ShareInfo | null>(null);
-  const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [failure, setFailure] = useState<LinkFailure | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [access, setAccess] = useState(() => read(sessionStorage, accessKey));
   const [name, setName] = useState(() => read(localStorage, NAME_KEY));
@@ -71,11 +85,11 @@ const SharePage = ({ token }: { token: string }) => {
   const [unlockError, setUnlockError] = useState("");
 
   useEffect(() => {
-    setErrorStatus(null);
+    setFailure(null);
     api
       .shareInfo(token)
       .then(setInfo)
-      .catch((e) => setErrorStatus(e instanceof ApiError ? e.status : 0));
+      .catch((e) => setFailure(failureOf(e)));
   }, [token, attempt]);
 
   const guestName = name || "Convidado";
@@ -84,23 +98,28 @@ const SharePage = ({ token }: { token: string }) => {
   // O link pode cair entre o info e o desenho; uma prova guardada pode não valer mais.
   const onRefused = useCallback(
     (status: 401 | 404) => {
-      if (status === 404) return setErrorStatus(404);
+      // A rota do desenho não diz por que recusou; o info diz.
+      if (status === 404) {
+        void api.shareInfo(token).then(
+          () => setFailure({ status }),
+          (e) => setFailure(failureOf(e)),
+        );
+        return;
+      }
       write(sessionStorage, accessKey, "");
       setAccess("");
     },
-    [accessKey],
+    [token, accessKey],
   );
 
-  const screen = linkScreen({ info, errorStatus, access, name });
+  const screen = linkScreen({ info, failure, access, name });
 
   if (screen === "loading") return <Screen muted>Carregando…</Screen>;
 
-  if (screen === "unavailable") {
+  if (screen === "expired" || screen === "revoked" || screen === "unavailable") {
     return (
-      <DeadEnd icon={Link2Off} title="Este link não está disponível" text="Ele expirou, foi revogado ou o endereço está errado. Peça um link novo a quem compartilhou.">
-        <a href="/" className="inline-flex h-9 items-center rounded-control bg-primary px-3.5 font-medium no-underline hover:bg-primary/80">
-          <span className="text-primary-foreground">Conhecer o Draw</span>
-        </a>
+      <DeadEnd {...DEAD[screen]}>
+        <HomeLink />
       </DeadEnd>
     );
   }
@@ -131,8 +150,8 @@ const SharePage = ({ token }: { token: string }) => {
               write(sessionStorage, accessKey, res.access);
               setAccess(res.access);
             } catch (err) {
-              const status = err instanceof ApiError ? err.status : 0;
-              if (status === 404) return setErrorStatus(404);
+              const { status, reason } = failureOf(err);
+              if (status === 404) return setFailure({ status, reason });
               setUnlockError(status === 401 ? "Senha incorreta. Tente de novo." : "Não foi possível conferir a senha. Tente de novo.");
             }
           }}

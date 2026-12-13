@@ -91,6 +91,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Por que um link compartilhado morreu; só as rotas do link mandam. */
+    public reason?: string,
   ) {
     super(message);
   }
@@ -125,12 +127,15 @@ export async function request<T>(
   }
   if (!res.ok) {
     let detail = "";
+    let reason: string | undefined;
     try {
-      detail = (await res.json()).error ?? "";
+      const answer = await res.json();
+      detail = answer.error ?? "";
+      reason = answer.reason;
     } catch {
       /* not JSON: the proxy answered, not the app */
     }
-    throw new ApiError(res.status, messages[res.status] ?? (detail || `Erro ${res.status}`));
+    throw new ApiError(res.status, messages[res.status] ?? (detail || `Erro ${res.status}`), reason);
   }
   if (res.status === 204) {
     return undefined as T;

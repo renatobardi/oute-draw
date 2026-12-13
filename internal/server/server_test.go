@@ -396,8 +396,8 @@ func TestShareLinks(t *testing.T) {
 	e.want(e.do("GET", pub(edit.Token), "", nil), 404)
 }
 
-// The share page (#14) picks its screen from these answers. Expired and revoked
-// links are the same miss as an unknown token: the page cannot tell them apart.
+// The share page (#14) picks its screen from these answers. Every dead link is a 404;
+// info and unlock also say why when the link expired or was revoked.
 func TestShareRouteStates(t *testing.T) {
 	e := setup(t)
 	id := e.newScene("Arquitetura")
@@ -407,17 +407,19 @@ func TestShareRouteStates(t *testing.T) {
 		return l
 	}
 	pub := func(token string) string { return "/api/public/s/" + token }
-	gone := func(state, token string) {
+	gone := func(state, token, reason string) {
 		t.Helper()
-		for _, r := range []resp{
-			e.do("GET", pub(token)+"/info", "", nil),
-			e.do("GET", pub(token), "", nil),
-			e.do("POST", pub(token)+"/unlock", "", map[string]string{"password": "s3nha"}),
-		} {
-			if r.status != 404 {
-				t.Errorf("%s link = %d, want 404; body: %s", state, r.status, r.body)
+		check := func(route string, r resp, want string) {
+			t.Helper()
+			var got struct{ Reason string }
+			_ = json.Unmarshal(r.body, &got)
+			if r.status != 404 || got.Reason != want {
+				t.Errorf("%s link, %s = %d reason %q, want 404 %q; body: %s", state, route, r.status, got.Reason, want, r.body)
 			}
 		}
+		check("info", e.do("GET", pub(token)+"/info", "", nil), reason)
+		check("unlock", e.do("POST", pub(token)+"/unlock", "", map[string]string{"password": "s3nha"}), reason)
+		check("drawing", e.do("GET", pub(token), "", nil), "")
 		e.want(e.do("GET", "/s/"+token, "", nil), 200) // the page itself still loads
 	}
 	info := func(token string) (got struct {
@@ -429,7 +431,8 @@ func TestShareRouteStates(t *testing.T) {
 		return got
 	}
 
-	// Valid: the page learns the mode, then loads the drawing with its owner's name.
+	// Valid: the page learns the mode, then loads the drawing with the name of whoever
+	// shared it.
 	for _, mode := range []string{"view", "edit"} {
 		l := share(map[string]any{"mode": mode})
 		if got := info(l.Token); got.Mode != mode || got.HasPassword {
@@ -440,7 +443,7 @@ func TestShareRouteStates(t *testing.T) {
 			Access struct{ CanEdit bool }
 		}
 		e.want(e.do("GET", pub(l.Token), "", nil), 200).json(t, &sc)
-		if sc.Scene.Title != "Arquitetura" || sc.Scene.OwnerName == "" || sc.Access.CanEdit != (mode == "edit") {
+		if sc.Scene.Title != "Arquitetura" || sc.Scene.OwnerName != "admin" || sc.Access.CanEdit != (mode == "edit") {
 			t.Fatalf("%s scene = %+v", mode, sc)
 		}
 	}
@@ -459,16 +462,47 @@ func TestShareRouteStates(t *testing.T) {
 	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "s3nha"}), 200).json(t, &proof)
 	e.want(e.do("GET", pub(locked.Token), "", nil, "X-Share-Access", proof.Access), 200)
 
-	gone("invalid", "nope")
+	gone("invalid", "nope", "")
 
 	revoked := share(map[string]any{"mode": "view", "password": "s3nha"})
 	e.want(e.do("DELETE", "/api/scenes/"+id+"/shares/"+revoked.ID, admin, nil), 204)
-	gone("revoked", revoked.Token)
+	gone("revoked", revoked.Token, "revoked")
+	// Revoking again, or through another drawing, changes nothing.
+	e.want(e.do("DELETE", "/api/scenes/"+id+"/shares/"+revoked.ID, admin, nil), 204)
+	gone("revoked", revoked.Token, "revoked")
+	kept := share(map[string]any{"mode": "view"})
+	e.want(e.do("DELETE", "/api/scenes/"+e.newScene("Outro")+"/shares/"+kept.ID, admin, nil), 204)
+	info(kept.Token)
 
 	expired := share(map[string]any{"mode": "view", "password": "s3nha", "expiresAt": time.Now().Add(2 * time.Second)})
 	e.want(e.do("GET", pub(expired.Token)+"/info", "", nil), 200)
 	time.Sleep(2200 * time.Millisecond)
-	gone("expired", expired.Token)
+	gone("expired", expired.Token, "expired")
+
+	// A trashed drawing says nothing about its links.
+	e.want(e.do("DELETE", "/api/scenes/"+id, admin, nil), 204)
+	gone("trashed", kept.Token, "")
+	gone("trashed, revoked", revoked.Token, "")
+	gone("trashed, expired", expired.Token, "")
+}
+
+// The top of a shared drawing names whoever created the link, not the drawing's owner.
+func TestShareShowsWhoShared(t *testing.T) {
+	e := setup(t)
+	id := e.newScene("Arquitetura") // owned by admin
+	var l store.ShareLink
+	e.want(e.do("POST", "/api/scenes/"+id+"/shares", editor, map[string]string{"mode": "view"}), 201).json(t, &l)
+
+	var sc struct{ Scene struct{ OwnerName string } }
+	e.want(e.do("GET", "/api/public/s/"+l.Token, "", nil), 200).json(t, &sc)
+	if sc.Scene.OwnerName != "ed" {
+		t.Fatalf("guest sees %q, want who shared (ed)", sc.Scene.OwnerName)
+	}
+	// A member, even on the same drawing, still sees the owner.
+	e.want(e.do("GET", "/api/scenes/"+id, editor, nil), 200).json(t, &sc)
+	if sc.Scene.OwnerName != "admin" {
+		t.Fatalf("member sees %q, want the owner (admin)", sc.Scene.OwnerName)
+	}
 }
 
 func TestComments(t *testing.T) {

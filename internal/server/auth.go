@@ -24,6 +24,8 @@ type actor struct {
 	// Admin may delete other people's comments.
 	Admin bool
 	Guest bool
+	// SharedBy is, for a guest, who created the link.
+	SharedBy string
 }
 
 var roleRank = map[string]int{"viewer": 1, "editor": 2, "admin": 3}
@@ -125,7 +127,7 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 		name = dec
 	}
 	edit := link.Mode == "edit"
-	return link.SceneID, actor{Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true}, 0
+	return link.SceneID, actor{Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true, SharedBy: link.SharedBy}, 0
 }
 
 // shareProof is bound to the link and to its current password hash, so changing or
@@ -139,7 +141,7 @@ func (s *Server) shareProof(l store.ShareLink) string {
 func (s *Server) handleShareInfo(w http.ResponseWriter, r *http.Request) {
 	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
 	if err != nil {
-		s.fail(w, r, err)
+		s.failLink(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"mode": link.Mode, "hasPassword": link.HasPassword})
@@ -154,7 +156,7 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
 	if err != nil {
-		s.fail(w, r, err)
+		s.failLink(w, r, err)
 		return
 	}
 	if !link.HasPassword || bcrypt.CompareHashAndPassword([]byte(link.PasswordHash), []byte(body.Password)) != nil {
@@ -164,6 +166,22 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"access": s.shareProof(link)})
+}
+
+// failLink is fail for the two routes the share page reads: a dead link also says
+// why. The status stays 404, and only the holder of the token learns the reason.
+func (s *Server) failLink(w http.ResponseWriter, r *http.Request, err error) {
+	reason := ""
+	switch {
+	case errors.Is(err, store.ErrLinkExpired):
+		reason = "expired"
+	case errors.Is(err, store.ErrLinkRevoked):
+		reason = "revoked"
+	default:
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found", "reason": reason})
 }
 
 // ---------------------------------------------------------------- members
