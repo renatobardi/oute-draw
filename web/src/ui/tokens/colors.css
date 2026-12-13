@@ -1,7 +1,10 @@
 /* Kubo color tokens — warm stone neutrals, near-black mono primary (OKLCH).
    Dark mode via .dark class. */
 
-:root {
+/* .ui-theme repete os tokens no próprio elemento: o styles.css do workspace (#11) usa os nomes
+   --muted, --accent e --border no :root, e quem chega ao editor por lá ainda o tem na página. */
+:root,
+.ui-theme {
   --background: oklch(1 0 0);
   --foreground: oklch(0.147 0.004 49.25);
   --card: oklch(1 0 0);
@@ -39,7 +42,8 @@
   --sakura-ink: var(--foreground);
 }
 
-.dark {
+.dark,
+.dark .ui-theme {
   --background: oklch(0.147 0.004 49.25);
   --foreground: oklch(0.985 0.001 106.423);
   --card: oklch(0.216 0.006 56.043);

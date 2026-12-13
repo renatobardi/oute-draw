@@ -1,7 +1,11 @@
 import { sceneToViewport, viewportToScene } from "../engine";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { ApiError, timeAgo, type Comment, type SceneApi } from "../api";
+import { Textarea } from "../ui/components";
+import { cn } from "../ui/cn";
+import { IconButton } from "./Chrome";
+import { Action } from "./controls";
 
 /** The part of the canvas state that decides where a scene point is on screen. */
 export interface Viewport {
@@ -67,7 +71,7 @@ export const CommentLayer = (p: Props) => {
     <>
       {p.placing && !draft && (
         <div
-          className="comment-catcher"
+          className="absolute inset-0 z-30 cursor-crosshair"
           title="Clique onde quer comentar"
           onClick={(e) => {
             const pt = viewportToScene(e.clientX, e.clientY, vp);
@@ -83,7 +87,12 @@ export const CommentLayer = (p: Props) => {
           return (
             <button
               key={t.root.id}
-              className={`pin${t.root.resolvedAt ? " resolved" : ""}${t.root.id === p.openThread ? " active" : ""}`}
+              type="button"
+              className={cn(
+                "absolute z-[25] size-[30px] -translate-x-1 -translate-y-[30px] rounded-[50%_50%_50%_4px] border-2 border-card shadow-md",
+                t.root.resolvedAt ? "bg-muted-foreground" : "bg-primary",
+                t.root.id === p.openThread && "outline-2 outline-offset-2 outline-ring",
+              )}
               style={{ left: at.x - p.viewport.offsetLeft, top: at.y - p.viewport.offsetTop }}
               title={`${t.root.authorName}: ${t.root.body}`}
               aria-label={`Comentário ${i + 1} de ${t.root.authorName}`}
@@ -92,7 +101,7 @@ export const CommentLayer = (p: Props) => {
                 p.setOpenThread(t.root.id === p.openThread ? null : t.root.id);
               }}
             >
-              {initials(t.root.authorName)}
+              <span className="text-[11px] font-bold text-primary-foreground">{initials(t.root.authorName)}</span>
             </button>
           );
         })}
@@ -119,17 +128,17 @@ export const CommentLayer = (p: Props) => {
       )}
       {open && (
         <Popover at={toScreen(open.root.x, open.root.y)}>
-          <div className="thread">
+          <div className="flex max-h-60 flex-col gap-2 overflow-y-auto">
             {[open.root, ...open.replies].map((c) => (
-              <div key={c.id} className="comment">
-                <div className="comment-head">
-                  <strong className="ellipsis">{c.authorName}</strong>
-                  <span className="muted small">{timeAgo(c.createdAt)}</span>
-                  <span className="grow" />
+              <div key={c.id}>
+                <div className="flex items-center gap-1.5">
+                  <strong className="min-w-0 truncate">{c.authorName}</strong>
+                  <span className="text-xs text-muted-foreground">{timeAgo(c.createdAt)}</span>
+                  <span className="flex-1" />
                   {(p.isAdmin || (p.userId && c.authorId === p.userId)) && (
-                    <button
-                      className="icon-btn small"
-                      title="Excluir comentário"
+                    <IconButton
+                      label="Excluir comentário"
+                      className="size-6"
                       onClick={() => {
                         if (confirm(c.threadId ? "Excluir esta resposta?" : "Excluir a conversa inteira?")) {
                           void run(() => p.sceneApi.deleteComment(c.id));
@@ -138,10 +147,10 @@ export const CommentLayer = (p: Props) => {
                       }}
                     >
                       ×
-                    </button>
+                    </IconButton>
                   )}
                 </div>
-                <p>{c.body}</p>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.body}</p>
               </div>
             ))}
           </div>
@@ -150,20 +159,20 @@ export const CommentLayer = (p: Props) => {
             submit="Responder"
             onSubmit={(body) => run(() => p.sceneApi.addComment({ body, threadId: open.root.id }))}
           />
-          <div className="row">
-            <button
-              className="btn ghost small"
+          <div className="flex min-w-0 items-center gap-2">
+            <Action
+              variant="ghost"
               onClick={() => {
                 void run(() => p.sceneApi.patchComment(open.root.id, { resolved: !open.root.resolvedAt }));
                 if (!open.root.resolvedAt) p.setOpenThread(null);
               }}
             >
               {open.root.resolvedAt ? "Reabrir" : "Resolver"}
-            </button>
-            <span className="grow" />
-            <button className="btn ghost small" onClick={() => p.setOpenThread(null)}>
+            </Action>
+            <span className="flex-1" />
+            <Action variant="ghost" onClick={() => p.setOpenThread(null)}>
               Fechar
-            </button>
+            </Action>
           </div>
         </Popover>
       )}
@@ -177,7 +186,7 @@ const Popover = ({ at, children }: { at: { x: number; y: number }; children: Rea
   const left = Math.max(12, Math.min(at.x + 18, window.innerWidth - width - 12));
   const top = Math.max(12, Math.min(at.y - 10, window.innerHeight - 260));
   return (
-    <div className="popover" style={{ left, top, width }} onPointerDown={(e) => e.stopPropagation()}>
+    <div className="fixed z-40 flex flex-col gap-2 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-lg" style={{ left, top, width }} onPointerDown={(e) => e.stopPropagation()}>
       {children}
     </div>
   );
@@ -192,10 +201,6 @@ const Composer = (props: {
 }) => {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (props.autoFocus) ref.current?.focus();
-  }, [props.autoFocus]);
   const send = async () => {
     const body = text.trim();
     if (!body || busy) return;
@@ -205,9 +210,10 @@ const Composer = (props: {
     setText("");
   };
   return (
-    <div className="composer">
-      <textarea
-        ref={ref}
+    <div className="flex flex-col gap-1.5">
+      <Textarea
+        className="min-h-0"
+        autoFocus={props.autoFocus}
         rows={2}
         value={text}
         placeholder={props.placeholder}
@@ -219,16 +225,16 @@ const Composer = (props: {
           if (e.key === "Escape") props.onCancel?.();
         }}
       />
-      <div className="row">
+      <div className="flex min-w-0 items-center gap-2">
         {props.onCancel && (
-          <button className="btn ghost small" onClick={props.onCancel}>
+          <Action variant="ghost" onClick={props.onCancel}>
             Cancelar
-          </button>
+          </Action>
         )}
-        <span className="grow" />
-        <button className="btn primary small" disabled={!text.trim() || busy} onClick={() => void send()}>
+        <span className="flex-1" />
+        <Action variant="primary" disabled={!text.trim() || busy} onClick={() => void send()}>
           {props.submit}
-        </button>
+        </Action>
       </div>
     </div>
   );
@@ -249,20 +255,20 @@ export const CommentsPanel = (props: {
   return (
     <>
       {props.canComment && (
-        <button className={`btn${props.placing ? " primary" : ""}`} onClick={props.onPlace}>
+        <Action variant={props.placing ? "primary" : "outline"} size="default" onClick={props.onPlace}>
           {props.placing ? "Clique no desenho…" : "Novo comentário"}
-        </button>
+        </Action>
       )}
-      {visible.length === 0 && <p className="muted">Nenhum comentário aberto.</p>}
-      <div className="list">
+      {visible.length === 0 && <p className="text-muted-foreground">Nenhum comentário aberto.</p>}
+      <div className="flex flex-col gap-2">
         {visible.map((t) => (
-          <button key={t.root.id} className="list-item" onClick={() => props.onFocus(t.root)}>
-            <div className="row">
-              <strong className="ellipsis">{t.root.authorName}</strong>
-              <span className="muted small">{timeAgo(t.root.createdAt)}</span>
+          <button key={t.root.id} type="button" className="flex w-full flex-col gap-1 rounded-lg border border-border bg-background px-2.5 py-2 text-left hover:border-ring" onClick={() => props.onFocus(t.root)}>
+            <div className="flex min-w-0 items-center gap-2">
+              <strong className="min-w-0 truncate">{t.root.authorName}</strong>
+              <span className="text-xs text-muted-foreground">{timeAgo(t.root.createdAt)}</span>
             </div>
-            <div className={`clamp${t.root.resolvedAt ? " muted" : ""}`}>{t.root.body}</div>
-            <div className="muted small">
+            <div className={cn("line-clamp-2 [overflow-wrap:anywhere]", t.root.resolvedAt && "text-muted-foreground")}>{t.root.body}</div>
+            <div className="text-xs text-muted-foreground">
               {t.replies.length > 0 && `${t.replies.length} resposta${t.replies.length > 1 ? "s" : ""}`}
               {t.root.resolvedAt && " · resolvido"}
             </div>
@@ -270,7 +276,7 @@ export const CommentsPanel = (props: {
         ))}
       </div>
       {resolved > 0 && (
-        <label className="check">
+        <label className="flex items-center gap-1.5 text-muted-foreground">
           <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
           Mostrar resolvidos ({resolved})
         </label>

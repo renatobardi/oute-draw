@@ -13,11 +13,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, exportBlob, exportSvg, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { navigate } from "../nav";
-import { pickAppState } from "../pages/Dashboard";
 import { Button, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
 import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
+import { pickAppState } from "./appState";
 import { Collab, type Peer, type ServerEvent } from "./collab";
+import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
 import { HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, type MenuItem } from "./Chrome";
 import { Dialog } from "../ui/components";
@@ -572,18 +573,14 @@ export const Editor = ({ door, me, present, embed }: Props) => {
 
   if (fatal) {
     return (
-      <div className="center-screen">
+      <Screen>
         <p>{fatal}</p>
-        {isMember && (
-          <button className="btn" onClick={() => navigate("/")}>
-            Voltar aos desenhos
-          </button>
-        )}
-      </div>
+        {isMember && <Action onClick={() => navigate("/")}>Voltar aos desenhos</Action>}
+      </Screen>
     );
   }
   if (!loaded || !initialData) {
-    return <div className="center-screen muted">Abrindo o desenho…</div>;
+    return <Screen muted>Abrindo o desenho…</Screen>;
   }
 
   const isPresenting = presenting !== null;
@@ -594,7 +591,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const dark = theme === "dark";
 
   return (
-    <div className={cn("ui-theme flex h-full min-h-0 flex-col bg-background text-foreground", isPresenting && "presenting bg-black")} ref={rootRef}>
+    <div className={cn("ui-theme flex h-dvh min-h-0 flex-col bg-background font-ui text-sm text-foreground", isPresenting && "presenting bg-black")} ref={rootRef}>
       {!bare && (
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
           {isMember && (
@@ -606,7 +603,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           <div className="flex min-w-0 flex-col">
             {isMember && canEdit ? (
               <input
-                className="editor-title h-6 w-40 min-w-0 text-sm font-medium md:w-56"
+                className="h-6 w-40 min-w-0 rounded-md! border! border-transparent! bg-transparent! px-1! py-0! text-sm font-medium outline-none hover:ring-1 hover:ring-foreground/20 focus:ring-1 focus:ring-foreground/20 md:w-56"
                 value={title}
                 aria-label="Título do desenho"
                 maxLength={200}
@@ -626,16 +623,16 @@ export const Editor = ({ door, me, present, embed }: Props) => {
             </span>
           </div>
 
-          <span className="grow" />
+          <span className="flex-1" />
 
           {peers.length > 0 && (
             <span className="flex pr-1" title={peers.map((p) => p.name).join(", ")}>
               {peers.slice(0, 4).map((p) => (
-                <span key={p.id} className="-ml-1.5 grid size-7 place-items-center rounded-full border-2 border-background bg-secondary text-[11px] font-semibold first:ml-0">
+                <span key={p.id} className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-[11px] font-semibold first:ml-0">
                   {p.name.slice(0, 1).toUpperCase()}
                 </span>
               ))}
-              {peers.length > 4 && <span className="-ml-1.5 grid size-7 place-items-center rounded-full border-2 border-background bg-muted text-[11px]">+{peers.length - 4}</span>}
+              {peers.length > 4 && <span className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-[11px]">+{peers.length - 4}</span>}
             </span>
           )}
 
@@ -677,7 +674,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           </IconButton>
           {isMember && (
             <Button size="sm" onClick={() => setShareOpen(true)}>
-              {/* styles.css sets `button { color: inherit }` unlayered; the label carries its own colour. */}
+              {/* Mesmo motivo de `Action` em controls.tsx. */}
               <span className="text-primary-foreground">Compartilhar</span>
             </Button>
           )}
@@ -698,7 +695,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       )}
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="canvas relative min-w-0 flex-1 overflow-hidden">
+        <div className="relative min-w-0 flex-1 overflow-hidden">
           <EngineCanvas
             theme={theme}
             initialData={initialData}
@@ -789,9 +786,9 @@ export const Editor = ({ door, me, present, embed }: Props) => {
         </div>
 
         {panel && !bare && (
-          <aside className="side-panel">
-            <div className="row">
-              <h2>
+          <aside className="flex w-[300px] flex-none flex-col gap-2.5 overflow-y-auto border-l border-border bg-card p-3 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:shadow-lg">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-medium">
                 {panel === "comments"
                   ? "Comentários"
                   : panel === "history"
@@ -802,10 +799,10 @@ export const Editor = ({ door, me, present, embed }: Props) => {
                         ? "Buscar"
                         : "Slides"}
               </h2>
-              <span className="grow" />
-              <button className="icon-btn" aria-label="Fechar painel" onClick={() => setPanel(null)}>
+              <span className="flex-1" />
+              <IconButton label="Fechar painel" onClick={() => setPanel(null)} className="size-[30px] text-lg">
                 ×
-              </button>
+              </IconButton>
             </div>
             {panel === "comments" && (
               <CommentsPanel
@@ -913,15 +910,15 @@ const ScreenView = ({ stream, name }: { stream: MediaStream; name: string }) => 
     if (ref.current) ref.current.srcObject = stream;
   }, [stream]);
   return (
-    <div className={`screen-view${big ? " big" : ""}`}>
-      <div className="row">
-        <span className="ellipsis small">Tela de {name}</span>
-        <span className="grow" />
-        <button className="icon-btn small" onClick={() => setBig(!big)} aria-label={big ? "Reduzir" : "Ampliar"}>
+    <div className={cn("fixed bottom-3.5 right-3.5 z-[35] rounded-xl border border-border bg-card p-1.5 shadow-lg", big ? "w-[min(1100px,calc(100vw-28px))]" : "w-[min(360px,calc(100vw-28px))]")}>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="min-w-0 truncate text-xs">Tela de {name}</span>
+        <span className="flex-1" />
+        <IconButton label={big ? "Reduzir" : "Ampliar"} onClick={() => setBig(!big)} className="size-6">
           {big ? "–" : "+"}
-        </button>
+        </IconButton>
       </div>
-      <video ref={ref} autoPlay playsInline muted />
+      <video ref={ref} autoPlay playsInline muted className="block w-full rounded-md bg-black" />
     </div>
   );
 };

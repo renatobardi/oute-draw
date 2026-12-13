@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { exportCanvas, type EngineAppState, type EngineElement, type EngineFiles } from "../engine";
+import { IconButton } from "./Chrome";
+import { Action } from "./controls";
+import { PAPER } from "./style";
 
 export type Frame = EngineElement;
 
@@ -140,48 +143,43 @@ export const SlidesPanel = (p: PanelProps) => {
 
   if (!p.slides.length) {
     return (
-      <p className="muted">
-        Cada <strong>frame</strong> do desenho é um slide. Use a ferramenta de frame (tecla <kbd>F</kbd>) para
+      <p className="text-muted-foreground">
+        Cada <strong>frame</strong> do desenho é um slide. Use a ferramenta de frame (tecla <kbd className="rounded border border-border px-1 font-mono text-xs">F</kbd>) para
         enquadrar o que entra em cada um.
       </p>
     );
   }
   return (
     <>
-      <div className="row wrap">
-        <button className="btn primary" onClick={() => p.onPresent(0)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Action variant="primary" size="default" onClick={() => p.onPresent(0)}>
           Apresentar
-        </button>
-        <button className="btn" disabled={!!busy} onClick={() => void run("pdf")}>
+        </Action>
+        <Action size="default" disabled={!!busy} onClick={() => void run("pdf")}>
           {busy === "pdf" ? "Gerando…" : "PDF"}
-        </button>
-        <button className="btn" disabled={!!busy} onClick={() => void run("pptx")}>
+        </Action>
+        <Action size="default" disabled={!!busy} onClick={() => void run("pptx")}>
           {busy === "pptx" ? "Gerando…" : "PPTX"}
-        </button>
+        </Action>
       </div>
-      <div className="list">
+      <div className="flex flex-col gap-2">
         {p.slides.map((f, i) => (
-          <div key={f.id} className="slide">
-            <button className="slide-thumb" onClick={() => p.onPresent(i)} title="Apresentar a partir daqui">
-              {thumbs[f.id] ? <img src={thumbs[f.id]} alt="" /> : <span className="muted small">…</span>}
+          <div key={f.id} className="flex flex-col gap-1">
+            <button type="button" className="flex aspect-video items-center justify-center overflow-hidden rounded-lg border border-border hover:border-ring" style={{ background: PAPER }} onClick={() => p.onPresent(i)} title="Apresentar a partir daqui">
+              {thumbs[f.id] ? <img src={thumbs[f.id]} alt="" className="size-full object-contain" /> : <span className="text-xs text-neutral-500">…</span>}
             </button>
-            <div className="row">
-              <span className="muted small">{i + 1}</span>
-              <span className="ellipsis">{slideName(f, i)}</span>
-              <span className="grow" />
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="text-xs text-muted-foreground">{i + 1}</span>
+              <span className="min-w-0 truncate">{slideName(f, i)}</span>
+              <span className="flex-1" />
               {p.canEdit && (
                 <>
-                  <button className="icon-btn small" disabled={i === 0} title="Mover para cima" onClick={() => move(i, -1)}>
+                  <IconButton label="Mover para cima" className="size-6" disabled={i === 0} onClick={() => move(i, -1)}>
                     ↑
-                  </button>
-                  <button
-                    className="icon-btn small"
-                    disabled={i === p.slides.length - 1}
-                    title="Mover para baixo"
-                    onClick={() => move(i, 1)}
-                  >
+                  </IconButton>
+                  <IconButton label="Mover para baixo" className="size-6" disabled={i === p.slides.length - 1} onClick={() => move(i, 1)}>
                     ↓
-                  </button>
+                  </IconButton>
                 </>
               )}
             </div>
@@ -201,26 +199,21 @@ export const PresentBar = (p: {
   onLaser: () => void;
   onExit: () => void;
 }) => (
-  <div className="present-bar">
-    <button className="icon-btn" disabled={p.index === 0} aria-label="Slide anterior" onClick={() => p.onGo(p.index - 1)}>
+  <div className="fixed bottom-3.5 left-1/2 z-[45] flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-card px-2 py-1 text-foreground opacity-35 shadow-lg transition-opacity focus-within:opacity-100 hover:opacity-100">
+    <IconButton label="Slide anterior" className="size-[30px]" disabled={p.index === 0} onClick={() => p.onGo(p.index - 1)}>
       ←
-    </button>
-    <span className="present-count" title={p.name}>
+    </IconButton>
+    <span className="min-w-14 text-center tabular-nums" title={p.name}>
       {p.index + 1} / {p.total}
     </span>
-    <button
-      className="icon-btn"
-      disabled={p.index >= p.total - 1}
-      aria-label="Próximo slide"
-      onClick={() => p.onGo(p.index + 1)}
-    >
+    <IconButton label="Próximo slide" className="size-[30px]" disabled={p.index >= p.total - 1} onClick={() => p.onGo(p.index + 1)}>
       →
-    </button>
-    <button className={`btn small${p.laser ? " primary" : " ghost"}`} onClick={p.onLaser}>
+    </IconButton>
+    <Action variant={p.laser ? "primary" : "ghost"} onClick={p.onLaser}>
       Laser
-    </button>
-    <button className="btn ghost small" onClick={p.onExit}>
+    </Action>
+    <Action variant="ghost" onClick={p.onExit}>
       Sair
-    </button>
+    </Action>
   </div>
 );

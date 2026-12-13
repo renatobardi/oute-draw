@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 
-import "../styles.css";
 import { ApiError, api, linkDoor } from "../api";
+import { Action, Screen, screenClass } from "../editor/controls";
 import { Editor } from "../editor/Editor";
+import { Input } from "../ui/components";
 
 const NAME_KEY = "oute-draw:guest-name";
 const read = (store: Storage, key: string) => {
@@ -49,13 +50,13 @@ const SharePage = ({ token }: { token: string }) => {
   const guestName = name || "Convidado";
   const door = useMemo(() => linkDoor(token, guestName, access), [token, guestName, access]);
 
-  if (error) return <div className="center-screen">{error}</div>;
-  if (!info) return <div className="center-screen muted">Carregando…</div>;
+  if (error) return <Screen>{error}</Screen>;
+  if (!info) return <Screen muted>Carregando…</Screen>;
 
   if (info.hasPassword && !access) {
     return (
       <form
-        className="center-screen gate"
+        className={screenClass}
         onSubmit={async (e) => {
           e.preventDefault();
           try {
@@ -67,9 +68,10 @@ const SharePage = ({ token }: { token: string }) => {
           }
         }}
       >
-        <h1>Desenho protegido</h1>
-        <p className="muted">Digite a senha que veio com o link.</p>
-        <input
+        <h1 className="text-xl font-semibold">Desenho protegido</h1>
+        <p className="text-muted-foreground">Digite a senha que veio com o link.</p>
+        <Input
+          className="max-w-80"
           type="password"
           autoFocus
           value={password}
@@ -79,10 +81,10 @@ const SharePage = ({ token }: { token: string }) => {
             setWrong(false);
           }}
         />
-        {wrong && <p className="error-text">Senha incorreta.</p>}
-        <button className="btn primary" disabled={!password}>
+        {wrong && <p className="text-destructive">Senha incorreta.</p>}
+        <Action type="submit" variant="primary" size="default" disabled={!password}>
           Abrir
-        </button>
+        </Action>
       </form>
     );
   }
@@ -90,7 +92,7 @@ const SharePage = ({ token }: { token: string }) => {
   if (needsName) {
     return (
       <form
-        className="center-screen gate"
+        className={screenClass}
         onSubmit={(e) => {
           e.preventDefault();
           const n = nameDraft.trim().slice(0, 60);
@@ -99,12 +101,12 @@ const SharePage = ({ token }: { token: string }) => {
           setName(n);
         }}
       >
-        <h1>Como devemos te chamar?</h1>
-        <p className="muted">Seu nome aparece para quem estiver editando junto.</p>
-        <input autoFocus value={nameDraft} aria-label="Seu nome" maxLength={60} onChange={(e) => setNameDraft(e.target.value)} />
-        <button className="btn primary" disabled={!nameDraft.trim()}>
+        <h1 className="text-xl font-semibold">Como devemos te chamar?</h1>
+        <p className="text-muted-foreground">Seu nome aparece para quem estiver editando junto.</p>
+        <Input className="max-w-80" autoFocus value={nameDraft} aria-label="Seu nome" maxLength={60} onChange={(e) => setNameDraft(e.target.value)} />
+        <Action type="submit" variant="primary" size="default" disabled={!nameDraft.trim()}>
           Entrar
-        </button>
+        </Action>
       </form>
     );
   }
