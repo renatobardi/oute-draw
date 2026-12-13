@@ -28,14 +28,16 @@ import type {
   ToolType,
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { generateNKeysBetween } from "fractional-indexing";
 
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
+import { IS_MAC, commandKey, type KeyCommand } from "./keys";
+import { withBoundText } from "./selection";
 import type {
   CanvasEngine,
   EngineAppState,
   EngineCollaborator,
-  EngineCommand,
   EngineElement,
   EngineExportOptions,
   EngineFile,
@@ -57,27 +59,18 @@ const DEFAULT_STYLE = { currentItemStrokeColor: "#1c1917", currentItemFontFamily
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
 
-// Atalhos que a biblioteca já escuta; o comando do app dispara o mesmo evento de teclado.
-type KeyCommand = Exclude<EngineCommand, "copy" | "paste" | "wrapInFrame">;
-const COMMAND_KEYS: Record<KeyCommand, { key: string; code?: string; ctrl?: boolean; shift?: boolean }> = {
-  undo: { key: "z", code: "KeyZ", ctrl: true },
-  redo: { key: "z", code: "KeyZ", ctrl: true, shift: true },
-  duplicate: { key: "d", code: "KeyD", ctrl: true },
-  delete: { key: "Delete", code: "Delete" },
-  bringToFront: { key: "}", code: "BracketRight", ctrl: true, shift: true },
-  bringForward: { key: "]", code: "BracketRight", ctrl: true },
-  sendBackward: { key: "[", code: "BracketLeft", ctrl: true },
-  sendToBack: { key: "{", code: "BracketLeft", ctrl: true, shift: true },
-};
-
+// Atalhos que a biblioteca já escuta, por plataforma (`keys.ts`): o comando do app dispara o mesmo
+// evento de teclado, com o modificador que o sistema usa.
 const press = (cmd: KeyCommand) => {
-  const k = COMMAND_KEYS[cmd];
+  const k = commandKey(cmd, IS_MAC);
   document.dispatchEvent(
     new KeyboardEvent("keydown", {
       key: k.key,
       code: k.code,
-      ctrlKey: !!k.ctrl,
+      ctrlKey: !IS_MAC && !!k.mod,
+      metaKey: IS_MAC && !!k.mod,
       shiftKey: !!k.shift,
+      altKey: !!k.alt,
       bubbles: true,
       cancelable: true,
     }),
@@ -124,37 +117,66 @@ const fromMermaid = async (source: string) => {
 };
 
 /**
- * `focusCanvas` põe o foco no contêiner da biblioteca. Ela só trata copiar, colar e alguns atalhos
- * quando o foco está lá: um botão do app ou um menu, com o foco, deixariam o comando sem efeito.
+ * `root` é o elemento do canvas; dele o motor acha o contêiner da biblioteca, onde põe o foco. A biblioteca
+ * só trata copiar, colar e alguns atalhos com o foco ali: um botão do app ou um menu deixariam o comando sem efeito.
  */
-export const createEngine = (api: ExcalidrawImperativeAPI, focusCanvas: () => void = () => {}): CanvasEngine => {
+export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLElement | null = () => null): CanvasEngine => {
   const appState = () => api.getAppState() as unknown as EngineAppState;
+  const focusCanvas = () => root()?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
 
-  // Copiar e colar usam os eventos de área de transferência que a biblioteca já trata no documento.
-  // O texto da última cópia fica aqui: sem ele, a colagem lê a área de transferência do sistema.
-  let copied = "";
+  // Copiar: o evento de cópia é o da biblioteca, que grava o desenho selecionado na área de transferência
+  // do sistema. Colar: o texto ou a imagem da área de transferência entra pela colagem da biblioteca.
   const copySelection = () => {
-    const dt = new DataTransfer();
-    document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
-    copied = dt.getData("text/plain");
+    focusCanvas();
+    document.dispatchEvent(new ClipboardEvent("copy", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }));
   };
-  const pasteClipboard = async () => {
-    const text = copied || (await navigator.clipboard.readText().catch(() => ""));
-    if (!text) return;
+
+  const readClipboard = async (): Promise<DataTransfer> => {
+    let items: ClipboardItems;
+    try {
+      items = await navigator.clipboard.read();
+    } catch {
+      throw new Error("Não foi possível ler a área de transferência. Confira a permissão do navegador.");
+    }
     const dt = new DataTransfer();
-    dt.setData("text/plain", text);
+    for (const item of items) {
+      if (item.types.includes("text/plain")) {
+        dt.setData("text/plain", await (await item.getType("text/plain")).text());
+        continue;
+      }
+      const image = item.types.find((t) => t.startsWith("image/"));
+      if (image) dt.items.add(new File([await item.getType(image)], "colado", { type: image }));
+    }
+    return dt;
+  };
+
+  // A colagem da biblioteca usa a última posição do ponteiro, e só aceita se houver canvas ali. Com um
+  // ponto do clique direito, ela é levada para lá; se ali há painel, leva para o centro do canvas.
+  const pointAt = (at: { x: number; y: number }) => {
+    const box = root()?.getBoundingClientRect();
+    const onCanvas = document.elementFromPoint(at.x, at.y) instanceof HTMLCanvasElement;
+    const target = onCanvas || !box ? at : { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    document.dispatchEvent(new PointerEvent("pointermove", { clientX: target.x, clientY: target.y, bubbles: true }));
+  };
+
+  const paste = async (at?: { x: number; y: number }) => {
+    const dt = await readClipboard();
+    if (!dt.types.length) throw new Error("A área de transferência não tem texto nem imagem para colar.");
+    focusCanvas();
+    if (at) pointAt(at);
     document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   };
 
-  // Slide (quadro da biblioteca) com a margem da biblioteca, à volta da seleção. O slide entra antes
-  // do primeiro elemento envolvido, para que os elementos fiquem por cima dele.
+  // Slide (quadro da biblioteca) com a margem da biblioteca, à volta da seleção e do texto preso a ela.
+  // O slide entra antes do primeiro elemento envolvido, para que os elementos fiquem por cima dele.
   const wrapInFrame = () => {
-    const picked = new Set(Object.keys(api.getAppState().selectedElementIds));
+    const picked = Object.keys(api.getAppState().selectedElementIds);
     const scene = api.getSceneElementsIncludingDeleted();
-    const selected = scene.filter((el) => !el.isDeleted && picked.has(el.id));
-    if (!selected.length || selected.some((el) => el.type === "frame")) return;
+    const ids = withBoundText(scene, picked);
+    const members = scene.filter((el) => !el.isDeleted && ids.has(el.id));
+    if (!members.length || members.some((el) => el.type === "frame")) return;
     const PAD = 16;
-    const [x1, y1, x2, y2] = getCommonBounds(selected);
+    const [x1, y1, x2, y2] = getCommonBounds(members);
     const [frame] = restoreElements(
       [
         {
@@ -189,7 +211,6 @@ export const createEngine = (api: ExcalidrawImperativeAPI, focusCanvas: () => vo
       ] as unknown as ExcalidrawElement[],
       null,
     );
-    const ids = new Set(selected.map((el) => el.id));
     const first = scene.findIndex((el) => ids.has(el.id));
     const elements = [
       ...scene.slice(0, first),
@@ -201,6 +222,26 @@ export const createEngine = (api: ExcalidrawImperativeAPI, focusCanvas: () => vo
       appState: { selectedElementIds: { [frame.id]: true } } as never,
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
+  };
+
+  // Topo e fundo calculados aqui, não pela biblioteca: no Mac o atalho dela (Cmd+Alt+[ ou ]) casa com
+  // duas ações e ela cancela os dois. O índice fracionário decide a ordem; os elementos envolvidos
+  // (texto preso incluído) mantêm a ordem entre si.
+  const restack = (toFront: boolean) => {
+    const scene = api.getSceneElementsIncludingDeleted();
+    const picked = withBoundText(scene, Object.keys(api.getAppState().selectedElementIds));
+    const movers = scene.filter((el) => picked.has(el.id) && !el.isDeleted);
+    if (!movers.length) return;
+    const rest = scene.filter((el) => !picked.has(el.id)).map((el) => el.index as string).filter(Boolean).sort();
+    const keys = toFront
+      ? generateNKeysBetween(rest[rest.length - 1] ?? null, null, movers.length)
+      : generateNKeysBetween(null, rest[0] ?? null, movers.length);
+    const moved = new Map(movers.map((el, i) => [el.id, keys[i]]));
+    const elements = scene
+      .map((el) => (moved.has(el.id) ? newElementWith(el, { index: moved.get(el.id) as never }) : el))
+      // Índice fracionário ordena por código de caractere, não pela ordem do idioma.
+      .sort((a, b) => ((a.index as string) ?? "") < ((b.index as string) ?? "") ? -1 : 1);
+    api.updateScene({ elements: elements as readonly OrderedExcalidrawElement[], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   };
 
   const engine: CanvasEngine = {
@@ -272,11 +313,13 @@ export const createEngine = (api: ExcalidrawImperativeAPI, focusCanvas: () => vo
 
     command(cmd) {
       focusCanvas();
-      if (cmd === "copy") copySelection();
-      else if (cmd === "paste") void pasteClipboard();
-      else if (cmd === "wrapInFrame") wrapInFrame();
+      if (cmd === "wrapInFrame") wrapInFrame();
+      else if (cmd === "bringToFront" || cmd === "sendToBack") restack(cmd === "bringToFront");
       else press(cmd);
     },
+
+    copy: copySelection,
+    paste,
 
     addElements(raw) {
       const added = restoreElements(raw as ExcalidrawElement[], null);
@@ -495,8 +538,6 @@ export interface EngineCanvasProps {
   onHelp: () => void;
   /** Botão direito sobre o canvas: o menu de contexto é do app, não da biblioteca. */
   onContextMenu: (p: { x: number; y: number }) => void;
-  /** Texto para diagrama que a biblioteca tentar abrir: o diálogo de IA é do app. */
-  onTextToDiagram: () => void;
 }
 
 /**
@@ -509,13 +550,15 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   latest.current = props;
 
   const box = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<CanvasEngine | null>(null);
   const engine = useMemo(
     () =>
       api
-        ? createEngine(api, () => box.current?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true }))
+        ? createEngine(api, () => box.current)
         : null,
     [api],
   );
+  engineRef.current = engine;
   useEffect(() => {
     latest.current.onReady(engine);
     return () => latest.current.onReady(null);
@@ -526,6 +569,13 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      // Mac: Cmd+Alt+[ e ] são topo e fundo; a biblioteca cancela esses dois atalhos, então o app os trata.
+      if (IS_MAC && e.metaKey && e.altKey && (e.code === "BracketRight" || e.code === "BracketLeft")) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) engineRef.current?.command(e.code === "BracketRight" ? "bringToFront" : "sendToBack");
+        return;
+      }
       const action = shortcutAction(e);
       if (!action) return;
       e.preventDefault();
@@ -555,8 +605,8 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       className="engine-canvas"
       onContextMenuCapture={(e) => {
         if ((e.target as HTMLElement).tagName === "TEXTAREA") return;
+        // Sem parar a propagação: o menu da biblioteca seleciona o elemento sob o ponteiro antes do nosso.
         e.preventDefault();
-        e.stopPropagation();
         latest.current.onContextMenu({ x: e.clientX, y: e.clientY });
       }}
     >
@@ -583,14 +633,9 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
             searchMenu: false,
           } as never,
         }}
-        onChange={(els, state, files) => {
-          // A biblioteca abre o diálogo dela quando um pedido de texto para diagrama chega: fecha e manda ao do app.
-          if ((state as { openDialog?: { name?: string } | null }).openDialog?.name === "ttd") {
-            api?.updateScene({ appState: { openDialog: null } as never, captureUpdate: CaptureUpdateAction.NEVER });
-            latest.current.onTextToDiagram();
-          }
-          latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
-        }}
+        onChange={(els, state, files) =>
+          latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles)
+        }
         onPointerUpdate={(payload) =>
           latest.current.onPointer({
             pointer: payload.pointer as { x: number; y: number; tool: "pointer" | "laser" },
