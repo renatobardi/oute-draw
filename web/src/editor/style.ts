@@ -101,6 +101,7 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ["Ctrl/⌘ Shift L", "Travar e destravar"],
       ["Shift H / V", "Inverter"],
       ["Ctrl/⌘ S", "Salvar em arquivo"],
+      ["Ctrl/⌘ Shift E", "Exportar imagem"],
       ["Delete", "Excluir"],
     ],
   },
