@@ -22,7 +22,7 @@ import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
 import { GuestHeader } from "./GuestHeader";
-import { GuestToolbar, HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, type MenuItem } from "./Chrome";
+import { GuestToolbar, HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, useEscape, type MenuItem } from "./Chrome";
 import { Dialog } from "../ui/components";
 import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
@@ -89,6 +89,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [helpOpen, setHelpOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  const closeClear = useCallback(() => setClearOpen(false), []);
+  useEscape(clearOpen, closeClear);
   const fileRef = useRef<HTMLInputElement>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [placing, setPlacing] = useState(false);
