@@ -32,7 +32,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type KeyCommand } from "./keys";
-import { layerUnit, withBoundText } from "./selection";
+import { isElementMenu, keepThroughRightRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
 import type {
   CanvasEngine,
@@ -233,10 +233,8 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
   const restack = (toFront: boolean) => {
     const scene = api.getSceneElementsIncludingDeleted();
     const unit = layerUnit(scene, Object.keys(api.getAppState().selectedElementIds));
-    const keys = orderKeys(scene as never, unit, toFront);
-    const moving = scene.filter((el) => unit.has(el.id) && !el.isDeleted);
-    if (!moving.length) return;
-    const moved = new Map(moving.map((el, i) => [el.id, keys[i]]));
+    const moved = orderKeys(scene as never, unit, toFront);
+    if (!moved.size) return;
     const elements = scene
       .map((el) => (moved.has(el.id) ? newElementWith(el, { index: moved.get(el.id) as never }) : el))
       // Índice fracionário ordena por código de caractere, não pela ordem do idioma.
@@ -611,16 +609,20 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         // ouvinte. No espaço vazio ela mantém a seleção antiga, então ela é limpa aqui.
         e.preventDefault();
         latest.current.onContextMenu({ x: e.clientX, y: e.clientY });
+        const elementMenu = () =>
+          isElementMenu((api?.getAppState() as unknown as { contextMenu?: { items?: unknown[] } | null } | undefined)?.contextMenu?.items);
+        const select = (selectedElementIds: object) =>
+          api?.updateScene({ appState: { selectedElementIds } as never, captureUpdate: CaptureUpdateAction.NEVER });
+        // Em somente leitura a biblioteca limpa a seleção quando o botão direito é solto: ela é reposta.
+        if (api && props.readOnly) {
+          keepThroughRightRelease(window, e.buttons, () => api.getAppState().selectedElementIds, (kept) => {
+            if (elementMenu()) select(kept);
+          });
+        }
         // Depois da biblioteca, que escolhe o menu do elemento ou o do canvas com o acerto dela. O menu do
-        // canvas não tem "recortar" e deixa a seleção antiga: ali a seleção é limpa.
+        // canvas deixa a seleção antiga: ali a seleção é limpa (ver `isElementMenu`).
         setTimeout(() => {
-          if (!api) return;
-          const st = api.getAppState();
-          const menu = (st as unknown as { contextMenu?: { items?: ({ name?: string } | null)[] } | null }).contextMenu;
-          const onElement = !!menu?.items?.some((item) => item?.name === "cut");
-          if (!onElement && Object.keys(st.selectedElementIds).length) {
-            api.updateScene({ appState: { selectedElementIds: {} } as never, captureUpdate: CaptureUpdateAction.NEVER });
-          }
+          if (api && !elementMenu() && Object.keys(api.getAppState().selectedElementIds).length) select({});
         }, 0);
       }}
     >

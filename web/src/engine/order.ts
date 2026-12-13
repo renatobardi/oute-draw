@@ -16,36 +16,54 @@ const str = (v: string | null | undefined): v is string => typeof v === "string"
 const nextAbove = (all: readonly string[], lo: string | null) => (lo === null ? (all[0] ?? null) : (all.find((k) => k > lo) ?? null));
 
 /**
- * Índices novos para `unit` (ids que se movem), `n` deles, na ordem em que já estavam.
- * - Elementos de um mesmo slide (ou um elemento solto de um slide) reordenam só entre os irmãos:
- *   o topo fica logo acima do último irmão, o fundo logo acima do próprio slide.
- * - Um slide selecionado, ou seleção de slides e elementos de fora, reordena na tela inteira.
+ * Índices novos, por id, para os elementos de `unit` (os que se movem). Cada grupo mantém a ordem que já tinha.
+ * - Elementos de um slide que não se move reordenam só entre os irmãos, cada um no seu slide: o topo
+ *   fica acima do último irmão e do slide; o fundo, logo abaixo do menor irmão. Vale com o slide abaixo
+ *   dos filhos ("Envolver em slide") ou acima (o que se desenha dentro dele entra antes do slide).
+ *   Sem irmãos, o fundo não muda nada.
+ * - Slides, o que vai junto com eles e elementos soltos reordenam na tela inteira.
  */
-export const orderKeys = <T extends Ordered>(elements: readonly T[], unit: ReadonlySet<string>, toFront: boolean): string[] => {
+export const orderKeys = <T extends Ordered>(elements: readonly T[], unit: ReadonlySet<string>, toFront: boolean): Map<string, string> => {
   const movers = elements.filter((el) => unit.has(el.id) && !el.isDeleted);
-  const rest = elements.filter((el) => !unit.has(el.id));
-  const all = rest.map((el) => el.index).filter(str).sort();
-  const n = movers.length;
-  if (!n) return [];
+  const current = new Map(elements.map((el) => [el.id, el.index]));
+  const frames = new Set(elements.filter((el) => el.type === "frame" && !el.isDeleted).map((el) => el.id));
 
-  const frameIds = new Set(movers.map((el) => el.frameId ?? null));
-  const sharedFrame = frameIds.size === 1 && !movers.some((el) => el.type === "frame") ? [...frameIds][0] : null;
-
-  if (sharedFrame) {
-    const frame = rest.find((el) => el.id === sharedFrame);
-    const frameKey = frame && str(frame.index) ? frame.index : null;
-    const childKeys = rest
-      .filter((el) => el.frameId === sharedFrame && !el.isDeleted)
-      .map((el) => el.index)
-      .filter(str)
-      .sort();
-    if (toFront) {
-      const lo = [...childKeys, ...(frameKey ? [frameKey] : [])].sort().at(-1) ?? null;
-      return generateNKeysBetween(lo, nextAbove(all, lo), n);
-    }
-    return generateNKeysBetween(frameKey, nextAbove(all, frameKey), n);
+  // Chave: o slide dentro do qual o grupo se move; null é a tela inteira (processada por último).
+  const groups = new Map<string | null, T[]>();
+  for (const el of movers) {
+    const frame = el.frameId && frames.has(el.frameId) && !unit.has(el.frameId) ? el.frameId : null;
+    groups.set(frame, [...(groups.get(frame) ?? []), el]);
   }
 
-  if (toFront) return generateNKeysBetween(all.at(-1) ?? null, null, n);
-  return generateNKeysBetween(null, all[0] ?? null, n);
+  const result = new Map<string, string>();
+  for (const [frame, group] of [...groups].sort(([a], [b]) => Number(a === null) - Number(b === null))) {
+    const ids = new Set(group.map((el) => el.id));
+    const rest = elements.filter((el) => !ids.has(el.id));
+    const all = rest.map((el) => current.get(el.id)).filter(str).sort();
+    let lo: string | null;
+    let hi: string | null;
+    if (!frame) {
+      lo = toFront ? (all.at(-1) ?? null) : null;
+      hi = toFront ? null : (all[0] ?? null);
+    } else {
+      const siblings = rest
+        .filter((el) => el.frameId === frame && !el.isDeleted)
+        .map((el) => current.get(el.id))
+        .filter(str)
+        .sort();
+      if (toFront) {
+        lo = [...siblings, ...[current.get(frame)].filter(str)].sort().at(-1) ?? null;
+        hi = nextAbove(all, lo);
+      } else {
+        if (!siblings.length) continue;
+        hi = siblings[0];
+        lo = all.filter((k) => k < siblings[0]).at(-1) ?? null;
+      }
+    }
+    generateNKeysBetween(lo, hi, group.length).forEach((key, i) => {
+      current.set(group[i].id, key);
+      result.set(group[i].id, key);
+    });
+  }
+  return result;
 };

@@ -21,10 +21,6 @@ export const withBoundText = <T extends Bindable>(elements: readonly T[], ids: r
 
 export interface Boxed extends Bindable {
   type: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
   frameId?: string | null;
 }
 
@@ -46,18 +42,25 @@ export const layerUnit = <T extends Boxed>(elements: readonly T[], ids: readonly
 };
 
 /**
- * Elemento que está sob o ponto (coordenadas da cena), o de cima. `pad` dá folga para a borda, que é o
- * que a biblioteca aceita como acerto. Retorna undefined no espaço vazio.
+ * O menu que a biblioteca escolheu no clique direito é o de um elemento? "cut" só existe nele em modo de
+ * edição; "copy", também em somente leitura. O menu do canvas não tem nenhum dos dois.
  */
-export const elementAt = <T extends Boxed>(elements: readonly T[], x: number, y: number, pad = 0): T | undefined => {
-  for (let i = elements.length - 1; i >= 0; i--) {
-    const el = elements[i];
-    if (el.isDeleted) continue;
-    const left = Math.min(el.x, el.x + el.width) - pad;
-    const right = Math.max(el.x, el.x + el.width) + pad;
-    const top = Math.min(el.y, el.y + el.height) - pad;
-    const bottom = Math.max(el.y, el.y + el.height) + pad;
-    if (x >= left && x <= right && y >= top && y <= bottom) return el;
-  }
-  return undefined;
+export const isElementMenu = (items: readonly unknown[] | null | undefined): boolean =>
+  !!items?.some((item) => {
+    const name = (item as { name?: string } | null)?.name;
+    return name === "cut" || name === "copy";
+  });
+
+/**
+ * Guarda um valor através da soltura do botão direito, se ele ainda está apertado (`buttons` do evento):
+ * `read` roda na soltura, antes dos ouvintes da página, e `write` roda depois deles. Em somente leitura a
+ * biblioteca limpa a seleção nessa soltura, depois de o menu já ter aberto.
+ */
+export const keepThroughRightRelease = <T>(target: EventTarget, buttons: number, read: () => T, write: (kept: T) => void): void => {
+  if (!(buttons & 2)) return;
+  const onUp = () => {
+    const kept = read();
+    setTimeout(() => write(kept), 0);
+  };
+  target.addEventListener("pointerup", onUp, { capture: true, once: true });
 };

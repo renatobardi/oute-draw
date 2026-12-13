@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { elementAt, layerUnit } from "./selection.ts";
+import { isElementMenu, keepThroughRightRelease, layerUnit } from "./selection.ts";
 
 const box = (id: string, x: number, y: number, w: number, h: number, extra: Record<string, unknown> = {}) => ({
   id, type: "rectangle", x, y, width: w, height: h, frameId: null, containerId: null, isDeleted: false, ...extra,
@@ -32,16 +32,38 @@ test("ordem: elemento apagado não entra", () => {
   assert.deepEqual([...layerUnit(els, ["a", "x"])].sort(), ["a"]);
 });
 
-test("ponto: devolve o elemento de cima, e nada no espaço vazio", () => {
-  const els = [box("baixo", 0, 0, 100, 100), box("cima", 50, 50, 100, 100)];
-  assert.equal(elementAt(els, 60, 60)?.id, "cima");
-  assert.equal(elementAt(els, 10, 10)?.id, "baixo");
-  assert.equal(elementAt(els, 500, 500), undefined);
+test("clique direito: menu de elemento em edição e em somente leitura", () => {
+  assert.equal(isElementMenu(["separator", { name: "cut" }, { name: "copy" }]), true);
+  assert.equal(isElementMenu([{ name: "copy" }, { name: "copyAsPng" }, { name: "copyText" }]), true);
 });
 
-test("ponto: folga para a borda e coordenadas com largura negativa", () => {
-  const els = [box("neg", 100, 100, -50, -50)];
-  assert.equal(elementAt(els, 60, 60)?.id, "neg");
-  assert.equal(elementAt(els, 104, 104), undefined);
-  assert.equal(elementAt(els, 104, 104, 6)?.id, "neg");
+test("clique direito: menu do canvas não é de elemento", () => {
+  assert.equal(isElementMenu([{ name: "paste" }, null, { name: "copyAsPng" }, { name: "copyText" }]), false);
+  assert.equal(isElementMenu([{ name: "copyAsPng" }, { name: "gridMode" }]), false);
+  assert.equal(isElementMenu(undefined), false);
+});
+
+const release = async (target: EventTarget) => {
+  target.dispatchEvent(new Event("pointerup"));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+};
+
+test("somente leitura: a seleção de antes de soltar o botão direito é reposta depois", async () => {
+  const target = new EventTarget();
+  let selected = "a";
+  const written: string[] = [];
+  keepThroughRightRelease(target, 2, () => selected, (kept) => written.push(`${selected || "nada"}->${kept}`));
+  // Como a biblioteca: limpa a seleção na soltura, depois da captura.
+  target.addEventListener("pointerup", () => (selected = ""));
+  await release(target);
+  await release(target);
+  assert.deepEqual(written, ["nada->a"]);
+});
+
+test("somente leitura: menu aberto com o botão já solto não espera o próximo clique", async () => {
+  const target = new EventTarget();
+  let runs = 0;
+  keepThroughRightRelease(target, 0, () => runs++, () => runs++);
+  await release(target);
+  assert.equal(runs, 0);
 });
