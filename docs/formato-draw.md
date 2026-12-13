@@ -16,8 +16,8 @@ JSON em texto, versionado. É o formato nativo do Draw; o `.excalidraw` continua
 - `elements`: cada um tem `id`, `kind`, posição e tamanho no topo, `role` (papel), `groups` (do grupo mais
   interno para o mais externo), `slideId` (slide que o contém) e as seções `style`, `text`, `connection`,
   `path` e `image`. Um slide é um elemento com `kind: "slide"`.
-- `slides`: ids dos slides na ordem da apresentação. Cada slide repete a posição em `slideIndex`, que é o
-  que a importação pelo dashboard usa.
+- `slides`: ids dos slides na ordem da apresentação. Cada slide repete a posição em `slideIndex`, que a API
+  usa quando recebe os elementos do `.draw` como estão no arquivo.
 - `files`: imagens embutidas, como data URL em base64.
 - `custom` e `ext`: o que o modelo não nomeia, guardado para a volta ao `.excalidraw` ser exata.
 
@@ -36,6 +36,6 @@ Um arquivo aberto é tratado como não confiável:
 | Imagens | 1.000, cada data URL até 28 MiB, só tipos de imagem |
 | Aninhamento do JSON | 64 níveis |
 
-Nada é descompactado: conteúdo gzip, zip, PNG ou outro binário é recusado. A importação pelo dashboard não
-passa pelo leitor do navegador; nela valem os limites da API (40 MiB de JSON, 20 MiB por imagem, 50.000
-elementos).
+Nada é descompactado: conteúdo gzip, zip, PNG ou outro binário é recusado. O editor e o workspace abrem o
+arquivo pelo mesmo leitor, no navegador. Quem chama a API direto passa só pelos limites dela (40 MiB de
+JSON, 20 MiB por imagem, 50.000 elementos).
