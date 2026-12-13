@@ -30,7 +30,7 @@ import type {
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
-import { checkSize, readDrawing, toDrawDocument } from "./draw";
+import { checkSize, readDrawing, toDrawDocument, toExcalidraw } from "./draw";
 import type {
   CanvasEngine,
   EngineAppState,
@@ -269,6 +269,58 @@ export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
     serialize(format, slides) {
       const json = serializeAsJSON(api.getSceneElements(), api.getAppState() as never, api.getFiles(), "local");
       return format === "excalidraw" ? json : JSON.stringify(toDrawDocument(JSON.parse(json), slides), null, 2);
+    },
+
+    applyDiagram(model, files, remove) {
+      const current = api.getSceneElementsIncludingDeleted();
+      const old = new Map(current.map((el) => [el.id, el]));
+      const gone = new Set(remove);
+      const raw = model.map((el) => toExcalidraw(el as Record<string, unknown>)) as unknown as ExcalidrawElement[];
+      const incoming = restoreElements(raw, null);
+      const ids = new Set(incoming.map((el) => el.id));
+
+      // Onde o diagrama anterior começava; sem anterior, o novo vai para o meio da tela.
+      const before = current.filter((el) => gone.has(el.id) && !el.isDeleted);
+      let dx = 0;
+      let dy = 0;
+      if (incoming.length) {
+        const [minX, minY, maxX, maxY] = getCommonBounds(incoming);
+        if (before.length) {
+          const [x, y] = getCommonBounds(before);
+          dx = x - minX;
+          dy = y - minY;
+        } else {
+          const s = api.getAppState();
+          dx = s.width / 2 / s.zoom.value - s.scrollX - (minX + maxX) / 2;
+          dy = s.height / 2 / s.zoom.value - s.scrollY - (minY + maxY) / 2;
+        }
+      }
+
+      const placed = incoming.map((el) => {
+        const previous = old.get(el.id);
+        // Setas feitas à mão que continuam presas a um nó seguem na lista dele.
+        const hand = (previous?.boundElements ?? []).filter((b) => !gone.has(b.id) && !ids.has(b.id));
+        return {
+          ...el,
+          x: el.x + dx,
+          y: el.y + dy,
+          boundElements: hand.length ? [...(el.boundElements ?? []), ...hand] : el.boundElements,
+          // Mesma regra de `replaceScene`: o que entra tem que ganhar da cópia que já existe.
+          version: Math.max(el.version, previous?.version ?? 0) + 1,
+          versionNonce: Math.floor(Math.random() * 2 ** 31),
+          updated: Date.now(),
+        };
+      });
+      const kept = current.filter((el) => !ids.has(el.id)).map((el) => (gone.has(el.id) && !el.isDeleted ? newElementWith(el, { isDeleted: true }) : el));
+      api.addFiles(files as unknown as BinaryFileData[]);
+      api.updateScene({
+        elements: [...kept, ...placed] as readonly OrderedExcalidrawElement[],
+        appState: { selectedElementIds: {}, selectedGroupIds: {} } as never,
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+      if (!before.length && incoming.length) {
+        api.scrollToContent(api.getSceneElements().filter((el) => ids.has(el.id)), { fitToViewport: true, viewportZoomFactor: 0.85, maxZoom: 1, animate: false } as never);
+      }
     },
 
     async insertMermaid(source, signal) {

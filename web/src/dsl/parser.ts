@@ -1,0 +1,319 @@
+// Parser da linguagem de diagrama. Uma instrução por linha; os erros dizem linha e coluna
+// (ambas a partir de 1) e não param a leitura: o resto do código ainda é conferido.
+
+import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramStyle, type ParseResult, type Problem, type Role } from "./model.ts";
+import { KEYWORDS, fold, iconFrom, iconList, roleFrom, roleList, styleKeyFrom, styleValueFrom, STYLE_KEYS } from "./vocab.ts";
+
+const IDENT = /[\p{L}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
+const WORD = /[\p{L}\p{N}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
+
+/** Erro de uma instrução: o parser registra e pula para a próxima linha. */
+class Stop extends Error {
+  at: number;
+  constructor(at: number, message: string) {
+    super(message);
+    this.at = at;
+  }
+}
+
+interface Ref {
+  id: string;
+  at: number;
+}
+
+export const parseDsl = (source: string): ParseResult => {
+  const diagram: Diagram = emptyDiagram();
+  const errors: Problem[] = [];
+  if (source.length > DSL_LIMITS.source) {
+    return { diagram, errors: [{ line: 1, column: 1, message: `Código grande demais (máximo de ${DSL_LIMITS.source} caracteres).` }], warnings: [] };
+  }
+  const text = source.replace(/\r\n?/g, "\n");
+
+  const lineStarts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === "\n") lineStarts.push(i + 1);
+  const problem = (at: number, message: string): Problem => {
+    let line = lineStarts.length - 1;
+    while (lineStarts[line] > at) line--;
+    return { line: line + 1, column: at - lineStarts[line] + 1, message };
+  };
+  const fail = (at: number, message: string) => errors.push(problem(at, message));
+
+  let pos = 0;
+  let order = 0;
+  let groupCount = 0;
+  let english = 0;
+  let portuguese = 0;
+  let directionAt: [number, number] | undefined;
+  const open: { key: string | null; at: number }[] = [];
+  const ids = new Map<string, number>();
+  const refs: Ref[] = [];
+
+  const current = () => open[open.length - 1]?.key ?? null;
+
+  const skipSpace = () => {
+    while (pos < text.length) {
+      const c = text[pos];
+      if (c === " " || c === "\t") pos++;
+      else if (c === "/" && text[pos + 1] === "/") while (pos < text.length && text[pos] !== "\n") pos++;
+      else break;
+    }
+  };
+
+  const read = (pattern: RegExp) => {
+    pattern.lastIndex = pos;
+    const m = pattern.exec(text);
+    if (!m) return null;
+    pos = pattern.lastIndex;
+    return m[0];
+  };
+
+  const take = (token: string) => {
+    skipSpace();
+    if (!text.startsWith(token, pos)) return false;
+    pos += token.length;
+    return true;
+  };
+
+  const string = (): string => {
+    const start = pos;
+    pos++;
+    let out = "";
+    while (pos < text.length && text[pos] !== "\n") {
+      const c = text[pos];
+      if (c === '"') {
+        pos++;
+        return out;
+      }
+      if (c === "\\" && (text[pos + 1] === '"' || text[pos + 1] === "\\")) pos++;
+      out += text[pos];
+      pos++;
+    }
+    throw new Stop(start, "Texto entre aspas sem fechar.");
+  };
+
+  const value = (what: string) => {
+    skipSpace();
+    if (text[pos] === '"') return string();
+    const v = read(WORD);
+    if (v === null) throw new Stop(pos, `Falta ${what}.`);
+    return v;
+  };
+
+  const role = (at: number, raw: string): Role => {
+    const found = roleFrom(raw);
+    if (!found) throw new Stop(at, `Papel desconhecido "${raw}". Use: ${roleList(diagram.lang)}.`);
+    return found;
+  };
+
+  /** `chave: valor` de nó ou grupo. */
+  const attribute = (target: { icon?: string; role?: Role }, iconAllowed: boolean) => {
+    skipSpace();
+    const at = pos;
+    const key = read(WORD);
+    if (key === null) throw new Stop(at, "Falta o nome do atributo.");
+    const k = fold(key);
+    if (!take(":")) throw new Stop(pos, `Falta ":" depois de "${key}".`);
+    skipSpace();
+    const valueAt = pos;
+    const raw = value(`o valor de "${key}"`);
+    if (k === KEYWORDS.pt.role || k === KEYWORDS.en.role) {
+      if (k === KEYWORDS.en.role) english++;
+      else portuguese++;
+      target.role = role(valueAt, raw);
+    } else if (iconAllowed && (k === KEYWORDS.pt.icon || k === KEYWORDS.en.icon)) {
+      if (k === KEYWORDS.en.icon) english++;
+      else portuguese++;
+      const icon = iconFrom(raw);
+      if (!icon) throw new Stop(valueAt, `Ícone desconhecido "${raw}". Use: ${iconList(diagram.lang)}.`);
+      target.icon = icon;
+    } else {
+      throw new Stop(at, `Atributo desconhecido "${key}".`);
+    }
+  };
+
+  const styleEntry = () => {
+    skipSpace();
+    const at = pos;
+    const name = read(WORD);
+    const key = name === null ? undefined : styleKeyFrom(name);
+    if (!key) {
+      const all = STYLE_KEYS.map((k) => k[diagram.lang]).join(", ");
+      throw new Stop(at, `Chave de estilo desconhecida${name ? ` "${name}"` : ""}. Use: ${all}.`);
+    }
+    if (!take(":")) throw new Stop(pos, `Falta ":" depois de "${name}".`);
+    skipSpace();
+    const valueAt = pos;
+    const raw = value(`o valor de "${name}"`);
+    const found = styleValueFrom(key, raw);
+    if (!found) {
+      const all = key.values.map((v) => v[diagram.lang === "pt" ? 1 : 2]).join(", ");
+      throw new Stop(valueAt, `Valor inválido "${raw}" para "${name}". Use: ${all}.`);
+    }
+    if (key.key === "direction") directionAt = [valueAt, pos];
+    (diagram.style as Record<keyof DiagramStyle, string>)[key.key] = found;
+  };
+
+  const style = () => {
+    if (!take("{")) {
+      do styleEntry();
+      while (take(","));
+      return;
+    }
+    const openedAt = pos - 1;
+    for (;;) {
+      skipSpace();
+      if (pos >= text.length) throw new Stop(openedAt, 'Falta "}" para fechar o bloco de estilo.');
+      if (take("}")) return;
+      if (take("\n") || take(",") || take(";")) continue;
+      styleEntry();
+    }
+  };
+
+  const group = (at: number) => {
+    skipSpace();
+    if (text[pos] !== '"') {
+      // Sem nome entre aspas, ainda abre o grupo quando há "{": evita um erro em cascata no "}".
+      const eol = text.indexOf("\n", pos);
+      const rest = text.slice(pos, eol < 0 ? text.length : eol);
+      if (rest.includes("{")) open.push({ key: current(), at });
+      throw new Stop(pos, "O grupo precisa de um nome entre aspas.");
+    }
+    const attrs: { role?: Role } = {};
+    const name = string();
+    const bracket = take("[");
+    for (;;) {
+      skipSpace();
+      if (bracket && take("]")) break;
+      if (!bracket && (text[pos] === "{" || text[pos] === "\n" || pos >= text.length)) break;
+      attribute(attrs, false);
+      take(",");
+    }
+    if (!take("{")) throw new Stop(pos, 'Falta "{" para abrir o grupo.');
+    if (open.length >= DSL_LIMITS.depth) {
+      open.push({ key: current(), at });
+      throw new Stop(at, `Grupos aninhados demais (máximo de ${DSL_LIMITS.depth}).`);
+    }
+    const key = `g${++groupCount}`;
+    diagram.groups.push({ key, name, role: attrs.role, parent: current(), order: order++ });
+    open.push({ key, at });
+  };
+
+  const node = (id: string, at: number) => {
+    const first = ids.get(id);
+    if (first !== undefined) throw new Stop(at, `O nó "${id}" já foi declarado na linha ${problem(first, "").line}.`);
+    // Declarado mesmo que o resto da linha esteja errado: as conexões com ele não acusam de novo.
+    ids.set(id, at);
+    let label = id;
+    skipSpace();
+    if (text[pos] === '"') label = string();
+    const attrs: { icon?: string; role?: Role } = {};
+    if (take("[")) {
+      while (!take("]")) {
+        skipSpace();
+        if (pos >= text.length || text[pos] === "\n") throw new Stop(pos, 'Falta "]" para fechar os atributos.');
+        attribute(attrs, true);
+        take(",");
+      }
+    }
+    if (diagram.nodes.length >= DSL_LIMITS.nodes) throw new Stop(at, `Nós demais (máximo de ${DSL_LIMITS.nodes}).`);
+    diagram.nodes.push({ id, label, ...attrs, group: current(), order: order++ });
+  };
+
+  const arrow = (): boolean | null => {
+    if (take("-->")) return true;
+    if (take(">")) return false;
+    return null;
+  };
+
+  const edges = (first: Ref, firstAsync: boolean) => {
+    const chain: { from: Ref; to: Ref; async: boolean }[] = [];
+    let from = first;
+    for (let async: boolean | null = firstAsync; async !== null; async = arrow()) {
+      skipSpace();
+      const at = pos;
+      const id = read(IDENT);
+      if (id === null) throw new Stop(at, "Falta o nó de destino da conexão.");
+      chain.push({ from, to: { id, at }, async });
+      from = { id, at };
+    }
+    let label: string | undefined;
+    if (take(":")) {
+      skipSpace();
+      if (text[pos] === '"') label = string();
+      else {
+        const eol = text.indexOf("\n", pos);
+        const end = eol < 0 ? text.length : eol;
+        // "//" só vira comentário depois de um espaço: URLs passam inteiras.
+        const raw = text.slice(pos, end);
+        const comment = raw.search(/[ \t]\/\//);
+        label = (comment < 0 ? raw : raw.slice(0, comment)).trim() || undefined;
+        pos = end;
+      }
+    }
+    for (const e of chain) {
+      if (diagram.edges.length >= DSL_LIMITS.edges) throw new Stop(e.to.at, `Conexões demais (máximo de ${DSL_LIMITS.edges}).`);
+      refs.push(e.from, e.to);
+      diagram.edges.push({ from: e.from.id, to: e.to.id, async: e.async, label });
+    }
+  };
+
+  const statement = () => {
+    const at = pos;
+    if (take("}")) {
+      if (!open.length) throw new Stop(at, '"}" sem grupo aberto.');
+      open.pop();
+      return;
+    }
+    const id = read(IDENT);
+    if (id === null) throw new Stop(at, `Caractere inesperado "${String.fromCodePoint(text.codePointAt(at)!)}".`);
+    skipSpace();
+    const async = arrow();
+    if (async !== null) return edges({ id, at }, async);
+    const keyword = id.toLowerCase();
+    if (keyword === KEYWORDS.pt.group || keyword === KEYWORDS.en.group) {
+      if (keyword === KEYWORDS.en.group) english++;
+      else portuguese++;
+      diagram.lang = english > portuguese ? "en" : "pt";
+      return group(at);
+    }
+    if (keyword === KEYWORDS.pt.style || keyword === KEYWORDS.en.style) {
+      if (keyword === KEYWORDS.en.style) english++;
+      else portuguese++;
+      diagram.lang = english > portuguese ? "en" : "pt";
+      return style();
+    }
+    node(id, at);
+  };
+
+  while (pos < text.length) {
+    skipSpace();
+    if (take("\n") || take(";")) continue;
+    if (pos >= text.length) break;
+    const depth = open.length;
+    try {
+      statement();
+      skipSpace();
+      // Depois de abrir um grupo (ou antes de fechá-lo) a próxima instrução pode vir na mesma linha.
+      const inline = open.length > depth || text[pos] === "}";
+      if (!inline && pos < text.length && text[pos] !== "\n" && text[pos] !== ";") {
+        throw new Stop(pos, "Esperado o fim da linha.");
+      }
+    } catch (e) {
+      if (!(e instanceof Stop)) throw e;
+      fail(e.at, e.message);
+      while (pos < text.length && text[pos] !== "\n") pos++;
+    }
+  }
+
+  for (const g of open) fail(g.at, 'Falta "}" para fechar o grupo.');
+  diagram.lang = english > portuguese ? "en" : "pt";
+  const missing = new Set<string>();
+  for (const ref of refs) {
+    if (ids.has(ref.id) || missing.has(ref.id)) continue;
+    missing.add(ref.id);
+    fail(ref.at, `Nó "${ref.id}" não foi declarado.`);
+  }
+  errors.sort((a, b) => a.line - b.line || a.column - b.column);
+  // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.
+  return { diagram, errors, warnings: [], ...(directionAt && text === source ? { directionAt } : {}) };
+};

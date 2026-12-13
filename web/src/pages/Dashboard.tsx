@@ -3,6 +3,7 @@ import { ArchiveRestore, ChevronRight, Copy, Download, FilePen, LayoutGrid, List
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Collection, type Me, type Role, type SceneMeta, type User } from "../api";
+import { pendingCode } from "../dsl/pending";
 import { navigate } from "../nav";
 import { cn } from "../ui/cn";
 import { Button, Icon, Input } from "../ui/components";
@@ -133,7 +134,7 @@ export const Dashboard = () => {
     }
   };
 
-  const createScene = async (template?: Template) => {
+  const createScene = async (template?: Template, code?: string) => {
     if (busy) return;
     setBusy("create");
     try {
@@ -143,6 +144,8 @@ export const Dashboard = () => {
         collectionId: view.kind === "collection" ? view.id : null,
         elements,
       });
+      // O editor do desenho novo abre o painel de código e desenha.
+      if (code !== undefined) pendingCode.set(id, code);
       navigate(`/scene/${id}`);
     } catch (e) {
       close();
@@ -416,7 +419,7 @@ export const Dashboard = () => {
       </div>
 
       {modal?.kind === "new" && (
-        <NewDrawingDialog ai={!!me?.features.ai} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t) => void createScene(t)} onClose={close} />
+        <NewDrawingDialog ai={!!me?.features.ai} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t) => void createScene(t)} onCode={(code) => void createScene(undefined, code)} onClose={close} />
       )}
       {modal?.kind === "import" && (
         <ImportDialog

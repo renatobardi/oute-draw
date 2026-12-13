@@ -1,0 +1,68 @@
+// Diagrama → código, na forma canônica. É o que o painel mostra quando o desenho mudou.
+
+import type { Diagram, DiagramNode } from "./model.ts";
+import { KEYWORDS, STYLE_KEYS, iconWord, roleWord, styleWord } from "./vocab.ts";
+
+const quote = (s: string) => `"${s.replace(/\s+/g, " ").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+/** Rótulo de conexão sem aspas quando a leitura de volta não muda nada. */
+const edgeLabel = (s: string) => {
+  const flat = s.replace(/\s+/g, " ").trim();
+  return flat.startsWith('"') || flat.includes(" //") ? quote(flat) : flat;
+};
+
+export const printDsl = (d: Diagram): string => {
+  const words = KEYWORDS[d.lang];
+  const blocks: string[] = [];
+
+  const styles = STYLE_KEYS.flatMap((k) => {
+    const v = d.style[k.key];
+    return v ? [`${k[d.lang]}: ${styleWord(k, v, d.lang)}`] : [];
+  });
+  if (styles.length) blocks.push(`${words.style} ${styles.join(", ")}`);
+
+  const node = (n: DiagramNode) => {
+    const attrs = [
+      ...(n.icon ? [`${words.icon}: ${iconWord(n.icon, d.lang)}`] : []),
+      ...(n.role ? [`${words.role}: ${roleWord(n.role, d.lang)}`] : []),
+    ];
+    const label = n.label === n.id ? "" : ` ${quote(n.label)}`;
+    return `${n.id}${label}${attrs.length ? ` [${attrs.join(", ")}]` : ""}`;
+  };
+
+  const inside = (parent: string | null, indent: string): { order: number; lines: string[]; group: boolean }[] =>
+    [
+      ...d.nodes.filter((n) => n.group === parent).map((n) => ({ order: n.order, group: false, lines: [indent + node(n)] })),
+      ...d.groups
+        .filter((g) => g.parent === parent)
+        .map((g) => ({
+          order: g.order,
+          group: true,
+          lines: [
+            `${indent}${words.group} ${quote(g.name)}${g.role ? ` ${words.role}: ${roleWord(g.role, d.lang)}` : ""} {`,
+            ...inside(g.key, `${indent}  `).flatMap((i) => i.lines),
+            `${indent}}`,
+          ],
+        })),
+    ].sort((a, b) => a.order - b.order);
+
+  // Nós soltos seguidos ficam juntos; cada grupo é um bloco.
+  let loose: string[] = [];
+  const flush = () => {
+    if (loose.length) blocks.push(loose.join("\n"));
+    loose = [];
+  };
+  for (const item of inside(null, "")) {
+    if (!item.group) loose.push(...item.lines);
+    else {
+      flush();
+      blocks.push(item.lines.join("\n"));
+    }
+  }
+  flush();
+
+  if (d.edges.length) {
+    blocks.push(d.edges.map((e) => `${e.from} ${e.async ? "-->" : ">"} ${e.to}${e.label ? ` : ${edgeLabel(e.label)}` : ""}`).join("\n"));
+  }
+  return blocks.join("\n\n") + (blocks.length ? "\n" : "");
+};

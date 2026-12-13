@@ -150,6 +150,12 @@ export interface CanvasEngine {
   /** Conteúdo do desenho para gravar em arquivo; `slides` é a ordem que o `.draw` leva junto. */
   serialize(format: "draw" | "excalidraw", slides: string[]): string;
   /**
+   * Troca o diagrama feito por código: `remove` são os elementos do anterior e `model` os novos,
+   * no formato `.draw`, com a origem em (0, 0). Eles entram onde o anterior estava (ou no meio da
+   * tela); o que foi feito à mão fica como está.
+   */
+  applyDiagram(model: readonly unknown[], files: EngineFile[], remove: readonly string[]): void;
+  /**
    * Desenha um diagrama Mermaid no meio da tela e o deixa selecionado. Código que não dá para ler
    * rejeita a promessa; com `signal` abortado antes do fim da conversão, nada entra na cena.
    */
