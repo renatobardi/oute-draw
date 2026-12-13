@@ -396,6 +396,81 @@ func TestShareLinks(t *testing.T) {
 	e.want(e.do("GET", pub(edit.Token), "", nil), 404)
 }
 
+// The share page (#14) picks its screen from these answers. Expired and revoked
+// links are the same miss as an unknown token: the page cannot tell them apart.
+func TestShareRouteStates(t *testing.T) {
+	e := setup(t)
+	id := e.newScene("Arquitetura")
+	share := func(body map[string]any) store.ShareLink {
+		var l store.ShareLink
+		e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, body), 201).json(t, &l)
+		return l
+	}
+	pub := func(token string) string { return "/api/public/s/" + token }
+	gone := func(state, token string) {
+		t.Helper()
+		for _, r := range []resp{
+			e.do("GET", pub(token)+"/info", "", nil),
+			e.do("GET", pub(token), "", nil),
+			e.do("POST", pub(token)+"/unlock", "", map[string]string{"password": "s3nha"}),
+		} {
+			if r.status != 404 {
+				t.Errorf("%s link = %d, want 404; body: %s", state, r.status, r.body)
+			}
+		}
+		e.want(e.do("GET", "/s/"+token, "", nil), 200) // the page itself still loads
+	}
+	info := func(token string) (got struct {
+		Mode        string
+		HasPassword bool
+	}) {
+		t.Helper()
+		e.want(e.do("GET", pub(token)+"/info", "", nil), 200).json(t, &got)
+		return got
+	}
+
+	// Valid: the page learns the mode, then loads the drawing with its owner's name.
+	for _, mode := range []string{"view", "edit"} {
+		l := share(map[string]any{"mode": mode})
+		if got := info(l.Token); got.Mode != mode || got.HasPassword {
+			t.Fatalf("info = %+v, want %s without password", got, mode)
+		}
+		var sc struct {
+			Scene  struct{ Title, OwnerName string }
+			Access struct{ CanEdit bool }
+		}
+		e.want(e.do("GET", pub(l.Token), "", nil), 200).json(t, &sc)
+		if sc.Scene.Title != "Arquitetura" || sc.Scene.OwnerName == "" || sc.Access.CanEdit != (mode == "edit") {
+			t.Fatalf("%s scene = %+v", mode, sc)
+		}
+	}
+
+	// With password: info says so without naming the drawing; only the right password opens it.
+	locked := share(map[string]any{"mode": "view", "password": "s3nha"})
+	if r := e.want(e.do("GET", pub(locked.Token)+"/info", "", nil), 200); bytes.Contains(r.body, []byte("Arquitetura")) {
+		t.Fatalf("info leaks the title before the password: %s", r.body)
+	}
+	if !info(locked.Token).HasPassword {
+		t.Fatal("info must ask for the password")
+	}
+	e.want(e.do("GET", pub(locked.Token), "", nil), 401)
+	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "errada"}), 401)
+	var proof struct{ Access string }
+	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "s3nha"}), 200).json(t, &proof)
+	e.want(e.do("GET", pub(locked.Token), "", nil, "X-Share-Access", proof.Access), 200)
+
+	gone("invalid", "nope")
+
+	revoked := share(map[string]any{"mode": "view", "password": "s3nha"})
+	e.want(e.do("DELETE", "/api/scenes/"+id+"/shares/"+revoked.ID, admin, nil), 204)
+	gone("revoked", revoked.Token)
+
+	expired := share(map[string]any{"mode": "view", "password": "s3nha", "expiresAt": time.Now().Add(2 * time.Second)})
+	e.want(e.do("GET", pub(expired.Token)+"/info", "", nil), 200)
+	time.Sleep(2200 * time.Millisecond)
+	gone("expired", expired.Token)
+}
+
 func TestComments(t *testing.T) {
 	e := setup(t)
 	id := e.newScene("Revisão")

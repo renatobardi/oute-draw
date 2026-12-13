@@ -22,8 +22,8 @@ export const Action = ({ variant = "outline", size = "sm", type = "button", chil
   </Button>
 );
 
-/** Classes de uma tela inteira de aviso ou de entrada (carregando, erro, senha do link). */
-export const screenClass = "ui-theme flex min-h-dvh flex-col items-center justify-center gap-3 bg-background p-6 text-center font-ui text-sm text-foreground";
+/** Classes de uma tela inteira de aviso (carregando, erro). */
+const screenClass = "ui-theme flex min-h-dvh flex-col items-center justify-center gap-3 bg-background p-6 text-center font-ui text-sm text-foreground";
 
 export const Screen = ({ children, muted }: { children: ReactNode; muted?: boolean }) => (
   <div className={cn(screenClass, muted && "text-muted-foreground")}>{children}</div>
