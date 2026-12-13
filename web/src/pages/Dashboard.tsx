@@ -81,7 +81,7 @@ export const Dashboard = () => {
     }
   };
 
-  // Importing .excalidraw files is the migration path out of the hosted product.
+  // Importing .draw and .excalidraw files; the latter is the migration path from other whiteboards.
   const importFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     let ok = 0;
@@ -91,7 +91,7 @@ export const Dashboard = () => {
         const data = JSON.parse(await file.text());
         if (!Array.isArray(data.elements)) throw new Error("not a scene");
         const { id } = await api.createScene({
-          title: file.name.replace(/\.(excalidraw|json)$/i, ""),
+          title: file.name.replace(/\.(draw|excalidraw|json)$/i, ""),
           collectionId: view.kind === "collection" ? view.id : null,
           elements: data.elements,
           appState: pickAppState(data.appState),
@@ -219,7 +219,7 @@ export const Dashboard = () => {
               <input
                 ref={fileInput}
                 type="file"
-                accept=".excalidraw,.json,application/json"
+                accept=".draw,.excalidraw,.json,application/json"
                 multiple
                 hidden
                 onChange={(e) => importFiles(e.target.files)}
@@ -258,7 +258,7 @@ export const Dashboard = () => {
                 <p>Nenhum desenho aqui ainda.</p>
                 {canEdit && (
                   <p className="muted">
-                    Crie um novo ou importe seus arquivos <code>.excalidraw</code>.
+                    Crie um novo ou importe seus arquivos <code>.draw</code> ou de outros quadros.
                   </p>
                 )}
               </>

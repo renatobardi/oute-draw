@@ -24,7 +24,7 @@ comentários, apresentações e chamadas.
 | Biblioteca | Biblioteca pessoal de formas salva no servidor |
 | Texto para diagrama (IA) | Opcional, com a sua chave da Claude API (`ANTHROPIC_API_KEY`); Mermaid para diagrama funciona sempre |
 | Membros e papéis | Admin, editor e leitor; quem entra é decidido no login (oauth2-proxy + Google) |
-| Migração | Importa arquivos `.excalidraw` (vários de uma vez), com as imagens |
+| Arquivos | Salva em `.draw` (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens |
 
 ### O que é diferente do produto hospedado
 
