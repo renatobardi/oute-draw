@@ -1,14 +1,12 @@
-import { exportToSvg, restoreElements } from "@excalidraw/excalidraw";
-import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type { BinaryFiles } from "@excalidraw/excalidraw/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Version } from "../api";
+import { exportSvg, restoreScene, type EngineFiles } from "../engine";
 
 interface Props {
   sceneId: string;
   canEdit: boolean;
-  files: () => BinaryFiles;
+  files: () => EngineFiles;
   /** Called after a restore so the editor pulls the restored scene. */
   onRestored: () => void;
   /** Saves pending edits first, so "save version" captures what is on screen. */
@@ -129,7 +127,7 @@ export const HistoryPanel = (p: Props) => {
 const VersionPreview = (p: {
   sceneId: string;
   version: Version;
-  files: () => BinaryFiles;
+  files: () => EngineFiles;
   canRestore: boolean;
   onRestore: () => void;
   onClose: () => void;
@@ -142,12 +140,12 @@ const VersionPreview = (p: {
     api
       .version(p.sceneId, p.version.id)
       .then(async (v) => {
-        const elements = restoreElements(v.elements as ExcalidrawElement[], null).filter((el) => !el.isDeleted);
+        const elements = restoreScene(v.elements).filter((el) => !el.isDeleted);
         if (!elements.length) {
           setEmpty(true);
           return;
         }
-        const svg = await exportToSvg({
+        const svg = await exportSvg({
           elements,
           appState: { ...v.appState, exportBackground: true },
           files: p.files(),

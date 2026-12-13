@@ -1,9 +1,5 @@
-import { CaptureUpdateAction, exportToBlob, reconcileElements, restoreElements } from "@excalidraw/excalidraw";
-import type { ExcalidrawElement, OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
-import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-
 import type { SceneApi } from "../api";
+import { exportBlob, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
 import { pickAppState } from "../pages/Dashboard";
 import type { Collab } from "./collab";
 
@@ -39,9 +35,9 @@ export class SceneSync {
   private knownFiles = new Set<string>();
   private uploads = new Set<Promise<void>>();
 
-  private elements: readonly OrderedExcalidrawElement[] = [];
-  private appState: AppState | null = null;
-  private files: BinaryFiles = {};
+  private elements: readonly EngineElement[] = [];
+  private appState: EngineAppState | null = null;
+  private files: EngineFiles = {};
 
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private relayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -52,7 +48,7 @@ export class SceneSync {
   private disposed = false;
 
   constructor(
-    private excalidraw: ExcalidrawImperativeAPI,
+    private engine: CanvasEngine,
     private sceneApi: SceneApi,
     private canEdit: boolean,
     private collab: () => Collab | null,
@@ -61,7 +57,7 @@ export class SceneSync {
   ) {}
 
   /** Marks what was loaded from the server as already saved and already relayed. */
-  seed(elements: readonly ExcalidrawElement[], appState: Record<string, unknown>, fileIds: string[]) {
+  seed(elements: readonly EngineElement[], appState: Record<string, unknown>, fileIds: string[]) {
     for (const el of elements) {
       this.saved.set(el.id, el.version);
       this.sent.set(el.id, el.version);
@@ -70,7 +66,7 @@ export class SceneSync {
     void this.loadFiles(fileIds);
   }
 
-  onChange(elements: readonly OrderedExcalidrawElement[], appState: AppState, files: BinaryFiles) {
+  onChange(elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) {
     this.elements = elements;
     this.appState = appState;
     this.files = files;
@@ -117,15 +113,8 @@ export class SceneSync {
 
   /** Merges elements that came from a collaborator or from the server. */
   applyRemote(raw: unknown[]) {
-    const remote = restoreElements(raw as ExcalidrawElement[], null);
-    const local = this.excalidraw.getSceneElementsIncludingDeleted();
-    const merged = reconcileElements(
-      local as readonly OrderedExcalidrawElement[],
-      remote as RemoteExcalidrawElement[],
-      this.excalidraw.getAppState(),
-    );
+    const remote = this.engine.applyRemote(raw);
     for (const el of remote) this.sent.set(el.id, el.version);
-    this.excalidraw.updateScene({ elements: merged, captureUpdate: CaptureUpdateAction.NEVER });
     const fileIds = remote.flatMap((el) => (el.type === "image" && el.fileId && !el.isDeleted ? [el.fileId] : []));
     if (fileIds.length) void this.loadFiles(fileIds);
   }
@@ -133,7 +122,7 @@ export class SceneSync {
   /** Pulls the stored scene and merges it in: after a reconnect or a version restore. */
   async resync() {
     const { scene } = await this.sceneApi.load();
-    for (const el of scene.elements as ExcalidrawElement[]) this.saved.set(el.id, el.version);
+    for (const el of scene.elements as EngineElement[]) this.saved.set(el.id, el.version);
     this.applyRemote(scene.elements);
     void this.loadFiles(scene.fileIds);
     return scene;
@@ -144,15 +133,15 @@ export class SceneSync {
     if (!missing.length || this.disposed) return;
     for (const id of missing) this.knownFiles.add(id);
     const failed: string[] = [];
-    const loaded: BinaryFileData[] = [];
+    const loaded: EngineFile[] = [];
     await Promise.all(
       missing.map(async (id) => {
         try {
           const blob = await this.sceneApi.getFile(id);
           loaded.push({
-            id: id as BinaryFileData["id"],
-            dataURL: (await blobToDataURL(blob)) as BinaryFileData["dataURL"],
-            mimeType: blob.type as BinaryFileData["mimeType"],
+            id,
+            dataURL: await blobToDataURL(blob),
+            mimeType: blob.type,
             created: Date.now(),
           });
         } catch {
@@ -161,7 +150,7 @@ export class SceneSync {
         }
       }),
     );
-    if (loaded.length && !this.disposed) this.excalidraw.addFiles(loaded);
+    if (loaded.length && !this.disposed) this.engine.addFiles(loaded);
     // A collaborator's image can be announced before its upload lands: try again.
     if (failed.length && attempt < 5) {
       setTimeout(() => void this.loadFiles(failed, attempt + 1), 1500 * (attempt + 1));
@@ -191,7 +180,7 @@ export class SceneSync {
     const visible = this.elements.filter((el) => !el.isDeleted);
     if (!visible.length || !this.appState) return undefined;
     try {
-      const blob = await exportToBlob({
+      const blob = await exportBlob({
         elements: visible,
         appState: { ...this.appState, exportBackground: true, exportWithDarkMode: false },
         files: this.files,

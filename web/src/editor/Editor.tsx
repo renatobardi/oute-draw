@@ -1,33 +1,32 @@
 import {
-  Excalidraw,
-  MainMenu,
-  TTDDialog,
-  TTDDialogTrigger,
-  WelcomeScreen,
-  restoreElements,
-  useHandleLibrary,
-} from "@excalidraw/excalidraw";
-import "@excalidraw/excalidraw/index.css";
-import type { ExcalidrawElement, OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type {
-  AppState,
-  BinaryFiles,
-  Collaborator,
-  ExcalidrawImperativeAPI,
-  ExcalidrawInitialDataState,
-  LibraryItems,
-  SocketId,
-} from "@excalidraw/excalidraw/types";
+  ArrowLeft,
+  Frame,
+  History as HistoryIcon,
+  Moon,
+  Phone,
+  Presentation as PresentationIcon,
+  Sun,
+  MessageSquare,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
+import { EngineCanvas, exportBlob, exportSvg, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { navigate } from "../nav";
 import { pickAppState } from "../pages/Dashboard";
+import { Button, Icon, Sakura } from "../ui/components";
+import { cn } from "../ui/cn";
+import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
+import { HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, type MenuItem } from "./Chrome";
+import { Dialog } from "../ui/components";
 import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
+import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
+import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
+import { PAPER, type Theme } from "./style";
 import { SceneSync, type SaveState } from "./sync";
 import { Call, type CallState } from "./voice";
 
@@ -41,7 +40,7 @@ interface Props {
   embed?: boolean;
 }
 
-type Panel = "comments" | "history" | "slides" | null;
+type Panel = "comments" | "history" | "slides" | "library" | "search" | null;
 
 const saveLabel: Record<SaveState, string> = {
   saved: "Salvo",
@@ -57,12 +56,23 @@ const sameViewport = (a: Viewport, b: Viewport) =>
   a.offsetLeft === b.offsetLeft &&
   a.offsetTop === b.offsetTop;
 
+const download = (blob: Blob, name: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const safeName = (title: string) => title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "desenho";
+
 export const Editor = ({ door, me, present, embed }: Props) => {
   const sceneApi = useMemo(() => makeSceneApi(door), [door]);
   const [loaded, setLoaded] = useState<SceneResponse | null>(null);
-  const [library, setLibrary] = useState<unknown[]>([]);
+  const [library, setLibrary] = useState<LibItem[]>([]);
   const [fatal, setFatal] = useState("");
-  const [excalidraw, setExcalidraw] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [engine, setEngine] = useState<CanvasEngine | null>(null);
 
   const [title, setTitle] = useState("");
   const [slideOrder, setSlideOrder] = useState<string[]>([]);
@@ -71,34 +81,45 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const [peers, setPeers] = useState<Peer[]>([]);
   const [panel, setPanel] = useState<Panel>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [placing, setPlacing] = useState(false);
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ scrollX: 0, scrollY: 0, zoom: { value: 1 }, offsetLeft: 0, offsetTop: 0 });
+  const [selected, setSelected] = useState<EngineElement[]>([]);
+  const [tool, setTool] = useState<EngineTool>("selection");
+  const [toolLocked, setToolLocked] = useState(false);
   const [frameKey, setFrameKey] = useState("");
   const [presenting, setPresenting] = useState<number | null>(null);
   const [laser, setLaser] = useState(false);
+  const [theme, setThemeState] = useState<Theme>(getPreferredTheme);
+  const [toast, setToast] = useState("");
   const [call, setCall] = useState<CallState>({ inCall: false, muted: false, sharing: false, peers: new Map(), error: "" });
 
   const syncRef = useRef<SceneSync | null>(null);
   const collabRef = useRef<Collab | null>(null);
   const callRef = useRef<Call | null>(null);
-  const collaborators = useRef(new Map<SocketId, Collaborator>());
+  const collaborators = useRef(new Map<string, { id: string; name: string; pointer?: { x: number; y: number; tool: "pointer" | "laser" }; button?: "up" | "down"; selectedElementIds?: Record<string, true>; isInCall?: boolean; isMuted?: boolean }>());
   const rootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef(viewport);
   const frameKeyRef = useRef("");
+  const selectedKeyRef = useRef("");
   const lastPointer = useRef(0);
   const libraryTimer = useRef<ReturnType<typeof setTimeout>>();
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
   const access = loaded?.access;
   const canEdit = !!access?.canEdit;
   const isMember = door.memberSceneId !== null;
   const sceneId = door.memberSceneId;
 
-  const notice = useCallback(
-    (message: string) => excalidraw?.setToast({ message, closable: true, duration: 6000 }),
-    [excalidraw],
-  );
+  const notice = useCallback((message: string) => {
+    setToast(message);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 6000);
+  }, []);
   const noticeRef = useRef(notice);
   noticeRef.current = notice;
 
@@ -109,7 +130,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     Promise.all([sceneApi.load(), isMember ? api.library().catch(() => []) : Promise.resolve([])])
       .then(([res, lib]) => {
         if (!live) return;
-        setLibrary(lib);
+        setLibrary(lib as LibItem[]);
         setTitle(res.scene.title);
         setSlideOrder(res.scene.slideOrder ?? []);
         setLoaded(res);
@@ -124,14 +145,15 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     document.title = title ? `${title} · oute draw` : "oute draw";
   }, [title]);
 
-  const initialData = useMemo<ExcalidrawInitialDataState | null>(() => {
+  const initialData = useMemo(() => {
     if (!loaded) return null;
     return {
-      elements: restoreElements(loaded.scene.elements as ExcalidrawElement[], null),
-      appState: pickAppState(loaded.scene.appState) as Partial<AppState>,
-      libraryItems: library as LibraryItems,
-      scrollToContent: true,
+      elements: loaded.scene.elements as unknown[],
+      appState: pickAppState(loaded.scene.appState),
+      libraryItems: library,
     };
+    // The canvas reads its scene once; later changes arrive through the engine.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, library]);
 
   const loadComments = useCallback(() => {
@@ -144,9 +166,9 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   // ------------------------------------------------------------ sync + collaboration
 
   useEffect(() => {
-    if (!excalidraw || !loaded) return;
+    if (!engine || !loaded) return;
     const sync = new SceneSync(
-      excalidraw,
+      engine,
       sceneApi,
       loaded.access.canEdit,
       () => collabRef.current,
@@ -154,7 +176,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       (m) => noticeRef.current(m),
     );
     syncRef.current = sync;
-    sync.seed(excalidraw.getSceneElementsIncludingDeleted(), loaded.scene.appState, loaded.scene.fileIds);
+    sync.seed(engine.elements(), loaded.scene.appState, loaded.scene.fileIds);
     loadComments();
 
     const voice = new Call(() => collabRef.current, loaded.iceServers ?? [], (s) => {
@@ -163,7 +185,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
         const p = s.peers.get(id);
         collaborators.current.set(id, { ...c, isInCall: !!p, isMuted: !!p?.muted });
       }
-      excalidraw.updateScene({ collaborators: new Map(collaborators.current) });
+      engine.setCollaborators([...collaborators.current.values()]);
     });
     callRef.current = voice;
 
@@ -180,9 +202,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     const onEvent = (e: ServerEvent) => {
       switch (e.t) {
         case "hello": {
-          collaborators.current = new Map(
-            e.peers.map((p) => [p.id as SocketId, { id: p.id, socketId: p.id as SocketId, username: p.name }]),
-          );
+          collaborators.current = new Map(e.peers.map((p) => [p.id, { id: p.id, name: p.name }]));
           setPeers(e.peers);
           // After a reconnect, whatever happened meanwhile is in the stored scene.
           if (greeted) {
@@ -193,17 +213,13 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           break;
         }
         case "join":
-          collaborators.current.set(e.peer.id as SocketId, {
-            id: e.peer.id,
-            socketId: e.peer.id as SocketId,
-            username: e.peer.name,
-          });
+          collaborators.current.set(e.peer.id, { id: e.peer.id, name: e.peer.name });
           setPeers((ps) => [...ps.filter((p) => p.id !== e.peer.id), e.peer]);
           sync.relayAll();
           voice.peerJoined(e.peer.id);
           break;
         case "leave":
-          collaborators.current.delete(e.id as SocketId);
+          collaborators.current.delete(e.id);
           setPeers((ps) => ps.filter((p) => p.id !== e.id));
           voice.peerLeft(e.id);
           break;
@@ -214,14 +230,13 @@ export const Editor = ({ door, me, present, embed }: Props) => {
             return;
           }
           if (m.t === "pointer") {
-            const id = e.from as SocketId;
-            const known = collaborators.current.get(id);
+            const known = collaborators.current.get(e.from);
             if (!known) return;
-            collaborators.current.set(id, {
+            collaborators.current.set(e.from, {
               ...known,
-              pointer: m.pointer as Collaborator["pointer"],
-              button: m.button as Collaborator["button"],
-              selectedElementIds: m.selectedElementIds as Collaborator["selectedElementIds"],
+              pointer: m.pointer as NonNullable<ReturnType<typeof collaborators.current.get>>["pointer"],
+              button: m.button as "up" | "down" | undefined,
+              selectedElementIds: m.selectedElementIds as Record<string, true> | undefined,
             });
             break;
           }
@@ -238,7 +253,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           void refreshMeta();
           return;
       }
-      excalidraw.updateScene({ collaborators: new Map(collaborators.current) });
+      engine.setCollaborators([...collaborators.current.values()]);
     };
     const collab = new Collab(sceneApi.wsUrl, onEvent, setOnline);
     collabRef.current = collab;
@@ -255,35 +270,45 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       void sync.flush({ forceThumbnail: loaded.access.canEdit }).finally(() => sync.dispose());
       syncRef.current = null;
     };
-  }, [excalidraw, loaded, sceneApi, loadComments]);
+  }, [engine, loaded, sceneApi, loadComments]);
 
-  useHandleLibrary({ excalidrawAPI: excalidraw });
+  // The paper follows the theme; the scene stores the last one used.
+  useEffect(() => {
+    engine?.setViewBackground(PAPER[theme]);
+  }, [engine, theme]);
 
-  const onChange = useCallback((elements: readonly OrderedExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
+  const onChange = useCallback((elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => {
     syncRef.current?.onChange(elements, appState, files);
-    if (!sameViewport(viewportRef.current, appState)) {
-      viewportRef.current = {
-        scrollX: appState.scrollX,
-        scrollY: appState.scrollY,
-        zoom: appState.zoom,
-        offsetLeft: appState.offsetLeft,
-        offsetTop: appState.offsetTop,
-      };
+
+    const v = appState;
+    if (!sameViewport(viewportRef.current, v)) {
+      viewportRef.current = { scrollX: v.scrollX, scrollY: v.scrollY, zoom: v.zoom, offsetLeft: v.offsetLeft, offsetTop: v.offsetTop };
       setViewport(viewportRef.current);
     }
-    // Slides depend on frames only: track them with a cheap key instead of state per change.
-    let key = "";
-    for (const el of elements) {
-      if (el.type === "frame" && !el.isDeleted) key += `${el.id}:${el.version},`;
+    setTool(v.activeTool.type);
+    setToolLocked(v.activeTool.locked);
+
+    // The properties panel follows the selection and every change to what is selected.
+    const picked = elements.filter((e) => !e.isDeleted && v.selectedElementIds[e.id]);
+    const key = picked.map((e) => `${e.id}:${e.version}`).join(",");
+    if (key !== selectedKeyRef.current) {
+      selectedKeyRef.current = key;
+      setSelected(picked);
     }
-    if (key !== frameKeyRef.current) {
-      frameKeyRef.current = key;
-      setFrameKey(key);
+
+    // Slides depend on frames only: track them with a cheap key instead of state per change.
+    let fk = "";
+    for (const el of elements) {
+      if (el.type === "frame" && !el.isDeleted) fk += `${el.id}:${el.version},`;
+    }
+    if (fk !== frameKeyRef.current) {
+      frameKeyRef.current = fk;
+      setFrameKey(fk);
     }
   }, []);
 
-  const onPointerUpdate = useCallback(
-    (payload: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "down" | "up" }) => {
+  const onPointer = useCallback(
+    (payload: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => {
       const now = performance.now();
       const collab = collabRef.current;
       if (!collab?.online || now - lastPointer.current < 33 || collaborators.current.size === 0) return;
@@ -292,14 +317,15 @@ export const Editor = ({ door, me, present, embed }: Props) => {
         t: "pointer",
         pointer: payload.pointer,
         button: payload.button,
-        selectedElementIds: excalidraw?.getAppState().selectedElementIds,
+        selectedElementIds: engine?.appState().selectedElementIds,
       });
     },
-    [excalidraw],
+    [engine],
   );
 
-  const onLibraryChange = useCallback(
-    (items: LibraryItems) => {
+  const persistLibrary = useCallback(
+    (items: LibItem[]) => {
+      setLibrary(items);
       if (!isMember) return;
       clearTimeout(libraryTimer.current);
       libraryTimer.current = setTimeout(() => void api.saveLibrary(items).catch(() => undefined), 1000);
@@ -321,27 +347,35 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     }
   };
 
+  // ------------------------------------------------------------ theme
+
+  const toggleTheme = () => {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    setThemeState(next);
+  };
+
   // ------------------------------------------------------------ presentation
 
   const slides = useMemo(
-    () => (excalidraw ? slidesOf(excalidraw.getSceneElements(), slideOrder) : []),
+    () => (engine ? slidesOf(engine.elements().filter((e) => !e.isDeleted), slideOrder) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [excalidraw, slideOrder, frameKey],
+    [engine, slideOrder, frameKey],
   );
 
   const source = useCallback(
     () => ({
-      elements: excalidraw!.getSceneElements(),
-      appState: excalidraw!.getAppState(),
-      files: excalidraw!.getFiles(),
+      elements: engine!.elements().filter((e) => !e.isDeleted),
+      appState: engine!.appState(),
+      files: engine!.files(),
     }),
-    [excalidraw],
+    [engine],
   );
 
   const startPresenting = useCallback(
     (index: number) => {
       if (!slides.length) {
-        notice("Crie frames (tecla F) para definir os slides da apresentação.");
+        notice("Crie slides (tecla F) para definir a apresentação.");
         setPanel("slides");
         return;
       }
@@ -362,21 +396,21 @@ export const Editor = ({ door, me, present, embed }: Props) => {
 
   const fitSlide = useCallback(
     (animate: boolean) => {
-      if (presenting === null || !excalidraw) return;
+      if (presenting === null || !engine) return;
       const frame = slides[presenting];
-      if (frame) excalidraw.scrollToContent(frame, { fitToViewport: true, viewportZoomFactor: 1, animate, duration: 350 });
+      if (frame) engine.fitElement(frame.id, animate);
     },
-    [presenting, excalidraw, slides],
+    [presenting, engine, slides],
   );
 
   useEffect(() => {
-    if (presenting === null || !excalidraw) return;
-    excalidraw.updateFrameRendering({ enabled: true, name: false, outline: false, clip: true });
+    if (presenting === null || !engine) return;
+    engine.setFrameRendering({ enabled: true, name: false, outline: false, clip: true });
     return () => {
-      excalidraw.updateFrameRendering({ enabled: true, name: true, outline: true, clip: true });
-      excalidraw.setActiveTool({ type: "selection" });
+      engine.setFrameRendering({ enabled: true, name: true, outline: true, clip: true });
+      engine.setTool("selection");
     };
-  }, [presenting === null, excalidraw]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [presenting === null, engine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (presenting === null) return;
@@ -409,11 +443,11 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   // A presentation link opens straight into the first slide.
   const autoPresented = useRef(false);
   useEffect(() => {
-    if (present && excalidraw && slides.length && !autoPresented.current) {
+    if (present && engine && slides.length && !autoPresented.current) {
       autoPresented.current = true;
       setPresenting(0);
     }
-  }, [present, excalidraw, slides.length]);
+  }, [present, engine, slides.length]);
 
   const reorderSlides = (ids: string[]) => {
     setSlideOrder(ids);
@@ -423,20 +457,120 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   // ------------------------------------------------------------ comments
 
   const focusComment = (c: Comment) => {
-    if (!excalidraw) return;
-    const s = excalidraw.getAppState();
-    excalidraw.updateScene({
-      appState: {
-        scrollX: s.width / 2 / s.zoom.value - c.x,
-        scrollY: s.height / 2 / s.zoom.value - c.y,
-      },
-    });
+    engine?.centerOn(c.x, c.y);
     setOpenThread(c.id);
   };
 
   const openComments = useMemo(() => threadsOf(comments).filter((t) => !t.root.resolvedAt).length, [comments]);
   const inCallCount = call.peers.size + (call.inCall ? 1 : 0);
   const screens = [...call.peers.entries()].filter(([, p]) => p.screen);
+
+  // ------------------------------------------------------------ files, clear, library
+
+  const saveFile = () => {
+    if (!engine) return;
+    download(new Blob([engine.serialize()], { type: "application/json" }), `${safeName(title)}.excalidraw`);
+  };
+
+  const openFile = async (file: File) => {
+    if (!engine) return;
+    try {
+      const { elements, files } = await readSceneFile(file);
+      engine.replaceScene(elements, Object.values(files));
+    } catch (e) {
+      notice(e instanceof Error ? e.message : "Não foi possível abrir o arquivo.");
+    }
+  };
+
+  const clearScene = () => {
+    engine?.clear();
+    setClearOpen(false);
+  };
+
+  const saveSelectionToLibrary = () => {
+    if (!engine || !selected.length) return;
+    const stamp = new Date().toLocaleString("pt-BR");
+    const item: LibItem = {
+      id: crypto.randomUUID(),
+      status: "unpublished",
+      elements: selected.map((e) => ({ ...e })),
+      created: Date.now(),
+      name: `Seleção de ${stamp}`,
+    };
+    persistLibrary([item, ...library]);
+    notice("Elementos guardados na biblioteca.");
+  };
+
+  /** Copies a library item with new ids, centred on the view, and selects the copy. */
+  const insertLibraryItem = (item: LibItem) => {
+    if (!engine) return;
+    const ids = new Map<string, string>();
+    for (const e of item.elements) ids.set(e.id, crypto.randomUUID());
+    const minX = Math.min(...item.elements.map((e) => e.x));
+    const minY = Math.min(...item.elements.map((e) => e.y));
+    const s = engine.appState();
+    const cx = s.width / 2 / s.zoom.value - s.scrollX;
+    const cy = s.height / 2 / s.zoom.value - s.scrollY;
+    const copies = item.elements.map((e) => ({
+      ...e,
+      id: ids.get(e.id),
+      x: e.x - minX + cx,
+      y: e.y - minY + cy,
+      frameId: typeof e.frameId === "string" ? (ids.get(e.frameId) ?? null) : null,
+      groupIds: [],
+    }));
+    engine.addElements(copies);
+    engine.select([...ids.values()]);
+  };
+
+  // ------------------------------------------------------------ menu
+
+  const exportImage = async (kind: "png" | "svg") => {
+    if (!engine) return;
+    const elements = engine.elements().filter((e) => !e.isDeleted);
+    if (!elements.length) return notice("Não há nada para exportar.");
+    try {
+      const opts = {
+        elements,
+        appState: { ...engine.appState(), exportBackground: true, exportWithDarkMode: false },
+        files: engine.files(),
+        exportPadding: 24,
+      };
+      if (kind === "png") {
+        download(await exportBlob({ ...opts, mimeType: "image/png" }), `${safeName(title)}.png`);
+      } else {
+        const svg = await exportSvg(opts);
+        download(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }), `${safeName(title)}.svg`);
+      }
+    } catch {
+      notice("Não foi possível exportar o desenho.");
+    }
+  };
+
+  const menuItems: MenuItem[] = [
+    ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate("/") }] : []),
+    { label: "Apresentar", onSelect: () => startPresenting(0) },
+    // Below md these live only here; the header shows them on wider screens.
+    ...(call.inCall
+      ? [
+          { label: call.muted ? "Ligar microfone" : "Desligar microfone", onSelect: () => callRef.current?.toggleMute() },
+          { label: call.sharing ? "Parar de compartilhar tela" : "Compartilhar tela", onSelect: () => void callRef.current?.toggleScreen() },
+          { label: `Sair da chamada (${inCallCount})`, onSelect: () => callRef.current?.leave(), destructive: true },
+        ]
+      : [{ label: "Entrar na chamada", onSelect: () => void callRef.current?.join() }]),
+    ...(access?.canComment ? [{ label: "Comentários", onSelect: () => toggle("comments") }] : []),
+    ...(isMember ? [{ label: "Histórico de versões", onSelect: () => toggle("history") }] : []),
+    { label: "Slides", onSelect: () => toggle("slides") },
+    ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
+    { label: "Salvar em arquivo", onSelect: saveFile, disabled: !engine },
+    { label: "Buscar no desenho", onSelect: () => setPanel("search") },
+    ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => engine?.openTextToDiagram() }] : []),
+    { label: "Exportar PNG", onSelect: () => void exportImage("png"), disabled: !engine },
+    { label: "Exportar SVG", onSelect: () => void exportImage("svg"), disabled: !engine },
+    ...(canEdit ? [{ label: "Limpar a tela", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
+    { label: "Atalhos de teclado", onSelect: () => setHelpOpen(true), separatorBefore: true },
+    { label: theme === "dark" ? "Tema claro" : "Tema escuro", onSelect: toggleTheme },
+  ];
 
   // ------------------------------------------------------------ render
 
@@ -459,147 +593,136 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const isPresenting = presenting !== null;
   const bare = embed || isPresenting;
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  const zoom = viewport.zoom.value;
+  const onTool = (t: EngineTool) => engine?.setTool(t, toolLocked);
+  const dark = theme === "dark";
 
   return (
-    <div className={`editor${isPresenting ? " presenting" : ""}`} ref={rootRef}>
+    <div className={cn("ui-theme flex h-full min-h-0 flex-col bg-background text-foreground", isPresenting && "presenting bg-black")} ref={rootRef}>
       {!bare && (
-        <header className="editor-bar">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
           {isMember && (
-            <button className="icon-btn" title="Voltar aos desenhos" aria-label="Voltar aos desenhos" onClick={() => navigate("/")}>
-              ←
-            </button>
+            <IconButton label="Voltar aos desenhos" onClick={() => navigate("/")}>
+              <Icon icon={ArrowLeft} />
+            </IconButton>
           )}
-          {isMember && canEdit ? (
-            <input
-              className="title-input"
-              value={title}
-              aria-label="Título do desenho"
-              maxLength={200}
-              onChange={(e) => setTitle(e.target.value)}
-              onBlur={() => void commitTitle()}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter") e.currentTarget.blur();
-              }}
-            />
-          ) : (
-            <strong className="ellipsis title-static">{title}</strong>
-          )}
-          <span className={`save-state ${saveState}`} role="status">
-            {loaded.scene.deletedAt ? "Na lixeira · somente leitura" : canEdit ? saveLabel[saveState] : "Somente leitura"}
-          </span>
-          {!online && <span className="save-state error">Reconectando…</span>}
+          <Sakura className="size-6 shrink-0" />
+          <div className="flex min-w-0 flex-col">
+            {isMember && canEdit ? (
+              <input
+                className="editor-title h-6 w-40 min-w-0 text-sm font-medium md:w-56"
+                value={title}
+                aria-label="Título do desenho"
+                maxLength={200}
+                onChange={(e) => setTitle(e.target.value)}
+                onBlur={() => void commitTitle()}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+              />
+            ) : (
+              <strong className="truncate px-1 text-sm font-medium">{title}</strong>
+            )}
+            <span role="status" className={cn("truncate px-1 text-xs", saveState === "error" ? "text-destructive" : "text-muted-foreground")}>
+              {loaded.scene.deletedAt ? "Na lixeira · somente leitura" : canEdit ? saveLabel[saveState] : "Somente leitura"}
+              {!online && " · reconectando…"}
+            </span>
+          </div>
+
           <span className="grow" />
+
           {peers.length > 0 && (
-            <span className="peers" title={peers.map((p) => p.name).join(", ")}>
+            <span className="flex pr-1" title={peers.map((p) => p.name).join(", ")}>
               {peers.slice(0, 4).map((p) => (
-                <span key={p.id} className="avatar">
+                <span key={p.id} className="-ml-1.5 grid size-7 place-items-center rounded-full border-2 border-background bg-secondary text-[11px] font-semibold first:ml-0">
                   {p.name.slice(0, 1).toUpperCase()}
                 </span>
               ))}
-              {peers.length > 4 && <span className="avatar">+{peers.length - 4}</span>}
+              {peers.length > 4 && <span className="-ml-1.5 grid size-7 place-items-center rounded-full border-2 border-background bg-muted text-[11px]">+{peers.length - 4}</span>}
             </span>
           )}
+
           {call.inCall ? (
-            <>
-              <button className={`btn small${call.muted ? "" : " primary"}`} onClick={() => callRef.current?.toggleMute()}>
+            <span className="flex items-center gap-2 max-md:hidden">
+              <Button size="sm" variant={call.muted ? "outline" : "secondary"} onClick={() => callRef.current?.toggleMute()}>
                 {call.muted ? "Mudo" : "Microfone ligado"}
-              </button>
-              <button className={`btn small${call.sharing ? " primary" : ""}`} onClick={() => void callRef.current?.toggleScreen()}>
+              </Button>
+              <Button size="sm" variant={call.sharing ? "secondary" : "outline"} onClick={() => void callRef.current?.toggleScreen()}>
                 {call.sharing ? "Parar tela" : "Compartilhar tela"}
-              </button>
-              <button className="btn small danger" onClick={() => callRef.current?.leave()}>
-                Sair da chamada ({inCallCount})
-              </button>
-            </>
+              </Button>
+              <Button size="sm" variant="destructive" onClick={() => callRef.current?.leave()}>
+                <span className="text-destructive">Sair da chamada ({inCallCount})</span>
+              </Button>
+            </span>
           ) : (
-            <button className="btn small" onClick={() => void callRef.current?.join()} title="Chamada de voz com quem está no desenho">
-              {inCallCount > 0 ? `Entrar na chamada (${inCallCount})` : "Chamada"}
-            </button>
+            <IconButton label="Chamada" title="Chamada de voz com quem está no desenho" onClick={() => void callRef.current?.join()} className={cn("max-md:hidden", inCallCount > 0 && "w-auto px-2")}>
+              <Icon icon={Phone} />
+              {inCallCount > 0 && <span className="ml-1 text-xs">{inCallCount}</span>}
+            </IconButton>
           )}
+
           {access?.canComment && (
-            <button className={`btn small${panel === "comments" ? " primary" : ""}`} onClick={() => toggle("comments")}>
-              Comentários{openComments > 0 && ` (${openComments})`}
-            </button>
+            <IconButton label="Comentários" pressed={panel === "comments"} onClick={() => toggle("comments")} className="w-auto px-2 max-md:hidden">
+              <Icon icon={MessageSquare} />
+              {openComments > 0 && <span className="ml-1 text-xs">{openComments}</span>}
+            </IconButton>
           )}
-          <button className={`btn small${panel === "slides" ? " primary" : ""}`} onClick={() => toggle("slides")}>
-            Slides
-          </button>
           {isMember && (
-            <>
-              <button className={`btn small${panel === "history" ? " primary" : ""}`} onClick={() => toggle("history")}>
-                Histórico
-              </button>
-              <button className="btn small primary" onClick={() => setShareOpen(true)}>
-                Compartilhar
-              </button>
-            </>
+            <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-md:hidden">
+              <Icon icon={HistoryIcon} />
+            </IconButton>
           )}
+          <IconButton label="Apresentar" onClick={() => startPresenting(0)} className="max-md:hidden">
+            <Icon icon={PresentationIcon} />
+          </IconButton>
+          <IconButton label="Slides" pressed={panel === "slides"} onClick={() => toggle("slides")} title="Slides" className="max-md:hidden">
+            <Icon icon={Frame} />
+          </IconButton>
+          {isMember && (
+            <Button size="sm" onClick={() => setShareOpen(true)}>
+              {/* styles.css sets `button { color: inherit }` unlayered; the label carries its own colour. */}
+              <span className="text-primary-foreground">Compartilhar</span>
+            </Button>
+          )}
+          <IconButton label={dark ? "Tema claro" : "Tema escuro"} onClick={toggleTheme} className="max-md:hidden">
+            <Icon icon={dark ? Sun : Moon} />
+          </IconButton>
+          <MainMenu items={menuItems} />
         </header>
       )}
+
       {call.error && !bare && (
-        <div className="banner error">
-          {call.error}
-          <button className="icon-btn" aria-label="Fechar" onClick={() => setCall((c) => ({ ...c, error: "" }))}>
+        <div role="alert" className="flex items-center gap-3 border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+          <span className="flex-1">{call.error}</span>
+          <button type="button" aria-label="Fechar" onClick={() => setCall((c) => ({ ...c, error: "" }))} className="px-1">
             ×
           </button>
         </div>
       )}
 
-      <div className="editor-body">
-        <div className="canvas">
-          <Excalidraw
-            excalidrawAPI={setExcalidraw}
+      <div className="relative flex min-h-0 flex-1">
+        <div className="canvas relative min-w-0 flex-1 overflow-hidden">
+          <EngineCanvas
             initialData={initialData}
+            readOnly={!canEdit || isPresenting}
+            collaborating={peers.length > 0}
+            ai={{
+              enabled: !!me?.features.ai,
+              onTextSubmit: async (prompt) => {
+                try {
+                  const { mermaid } = await api.textToDiagram(prompt);
+                  return { generatedResponse: mermaid };
+                } catch (e) {
+                  return { error: e instanceof Error ? e : new Error("Falha ao gerar o diagrama.") };
+                }
+              },
+            }}
+            onReady={setEngine}
             onChange={onChange}
-            onPointerUpdate={onPointerUpdate}
-            onLibraryChange={onLibraryChange}
-            isCollaborating={peers.length > 0}
-            viewModeEnabled={!canEdit || isPresenting}
-            zenModeEnabled={isPresenting}
-            langCode="pt-BR"
-            autoFocus
-            handleKeyboardGlobally
-            name={title}
-            aiEnabled={!!me?.features.ai}
-            libraryReturnUrl={location.origin + location.pathname}
-            UIOptions={{ canvasActions: { loadScene: canEdit, toggleTheme: true } }}
-          >
-            <MainMenu>
-              {isMember && <MainMenu.Item onSelect={() => navigate("/")}>Voltar aos desenhos</MainMenu.Item>}
-              {canEdit && <MainMenu.DefaultItems.LoadScene />}
-              <MainMenu.DefaultItems.SaveToActiveFile />
-              <MainMenu.DefaultItems.Export />
-              <MainMenu.DefaultItems.SaveAsImage />
-              <MainMenu.DefaultItems.SearchMenu />
-              <MainMenu.Item onSelect={() => startPresenting(0)}>Apresentar</MainMenu.Item>
-              <MainMenu.DefaultItems.Help />
-              {canEdit && <MainMenu.DefaultItems.ClearCanvas />}
-              <MainMenu.Separator />
-              <MainMenu.DefaultItems.ToggleTheme />
-              <MainMenu.DefaultItems.ChangeCanvasBackground />
-            </MainMenu>
-            <WelcomeScreen>
-              <WelcomeScreen.Hints.ToolbarHint />
-              <WelcomeScreen.Hints.MenuHint />
-              <WelcomeScreen.Hints.HelpHint />
-            </WelcomeScreen>
-            {me?.features.ai && (
-              <>
-                <TTDDialog
-                  onTextSubmit={async (prompt) => {
-                    try {
-                      const { mermaid } = await api.textToDiagram(prompt);
-                      return { generatedResponse: mermaid };
-                    } catch (e) {
-                      return { error: e instanceof Error ? e : new Error("Falha ao gerar o diagrama.") };
-                    }
-                  }}
-                />
-                <TTDDialogTrigger />
-              </>
-            )}
-          </Excalidraw>
+            onPointer={onPointer}
+            onLibraryChange={(items) => persistLibrary(items as LibItem[])}
+          />
           {!bare && access?.canComment && (
             <CommentLayer
               comments={comments}
@@ -615,12 +738,73 @@ export const Editor = ({ door, me, present, embed }: Props) => {
               setOpenThread={setOpenThread}
             />
           )}
+
+          {!bare && (
+            <>
+              <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-start gap-3">
+                <div className="pointer-events-auto">
+                  <Toolbar
+                    tool={tool}
+                    locked={toolLocked}
+                    canEdit={canEdit}
+                    onTool={onTool}
+                    onLock={() => engine?.setTool(tool, !toolLocked)}
+                    onAi={me?.features.ai && canEdit ? () => engine?.openTextToDiagram() : undefined}
+                    onLibrary={isMember && canEdit ? () => toggle("library") : undefined}
+                    libraryOpen={panel === "library"}
+                  />
+                </div>
+                {canEdit && selected.length > 0 && engine && (
+                  <div className="pointer-events-auto">
+                    <Properties
+                      engine={engine}
+                      selected={selected}
+                      theme={theme}
+                      canEdit={canEdit}
+                      commenting={placing}
+                      onCommand={(c) => engine.command(c)}
+                      onComment={() => setPlacing((v) => !v)}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="pointer-events-none absolute bottom-3 left-3 z-10">
+                <ZoomDock
+                  zoom={zoom}
+                  canEdit={canEdit}
+                  onZoom={(d) => engine?.zoomTo(d > 0 ? zoom * 1.25 : zoom / 1.25)}
+                  onFit={() => engine?.zoomToFit()}
+                  onReset={() => engine?.zoomTo(1)}
+                  onCommand={(c) => engine?.command(c)}
+                />
+              </div>
+              <div className="pointer-events-none absolute bottom-3 right-3 z-10">
+                <HelpButton onClick={() => setHelpOpen(true)} />
+              </div>
+              {toast && (
+                <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
+                  <Toast message={toast} onClose={() => setToast("")} />
+                </div>
+              )}
+            </>
+          )}
         </div>
 
         {panel && !bare && (
           <aside className="side-panel">
             <div className="row">
-              <h2>{panel === "comments" ? "Comentários" : panel === "history" ? "Histórico de versões" : "Apresentação"}</h2>
+              <h2>
+                {panel === "comments"
+                  ? "Comentários"
+                  : panel === "history"
+                    ? "Histórico de versões"
+                    : panel === "library"
+                      ? "Biblioteca"
+                      : panel === "search"
+                        ? "Buscar"
+                        : "Slides"}
+              </h2>
               <span className="grow" />
               <button className="icon-btn" aria-label="Fechar painel" onClick={() => setPanel(null)}>
                 ×
@@ -635,17 +819,35 @@ export const Editor = ({ door, me, present, embed }: Props) => {
                 onFocus={focusComment}
               />
             )}
-            {panel === "history" && sceneId && excalidraw && (
+            {panel === "history" && sceneId && engine && (
               <HistoryPanel
                 sceneId={sceneId}
                 canEdit={canEdit}
-                files={excalidraw.getFiles}
+                files={() => engine.files()}
                 flush={() => syncRef.current?.flush() ?? Promise.resolve()}
                 onRestored={() => void syncRef.current?.resync().catch(() => undefined)}
                 onError={notice}
               />
             )}
-            {panel === "slides" && excalidraw && (
+            {panel === "library" && (
+              <LibraryPanel
+                items={library}
+                selectedCount={selected.length}
+                onSave={saveSelectionToLibrary}
+                onInsert={insertLibraryItem}
+                onRemove={(id) => persistLibrary(library.filter((i) => i.id !== id))}
+              />
+            )}
+            {panel === "search" && engine && (
+              <SearchPanel
+                elements={engine.elements()}
+                onPick={(el) => {
+                  engine.select([el.id]);
+                  engine.centerOn(el.x, el.y);
+                }}
+              />
+            )}
+            {panel === "slides" && engine && (
               <SlidesPanel
                 source={source}
                 slides={slides}
@@ -672,7 +874,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
           laser={laser}
           onGo={setPresenting}
           onLaser={() => {
-            excalidraw?.setActiveTool({ type: laser ? "selection" : "laser" });
+            engine?.setTool(laser ? "selection" : "laser");
             setLaser(!laser);
           }}
           onExit={stopPresenting}
@@ -680,6 +882,28 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       )}
 
       {shareOpen && sceneId && <ShareDialog sceneId={sceneId} canEdit={canEdit} onClose={() => setShareOpen(false)} />}
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".excalidraw,.json,application/json"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void openFile(file);
+        }}
+      />
+      <Dialog open={clearOpen} onOpenChange={setClearOpen} title="Limpar a tela?" description="Todos os elementos saem do desenho. Dá para desfazer com Ctrl+Z.">
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="outline" onClick={() => setClearOpen(false)}>
+            Cancelar
+          </Button>
+          <Button size="sm" variant="destructive" onClick={clearScene}>
+            <span className="text-destructive">Limpar a tela</span>
+          </Button>
+        </div>
+      </Dialog>
+      <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 };
@@ -704,3 +928,4 @@ const ScreenView = ({ stream, name }: { stream: MediaStream; name: string }) => 
     </div>
   );
 };
+

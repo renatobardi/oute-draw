@@ -1,4 +1,4 @@
-import { sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from "@excalidraw/excalidraw";
+import { sceneToViewport, viewportToScene } from "../engine";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, timeAgo, type Comment, type SceneApi } from "../api";
@@ -45,9 +45,9 @@ export const threadsOf = (comments: Comment[]) => {
 export const CommentLayer = (p: Props) => {
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null);
   const threads = useMemo(() => threadsOf(p.comments), [p.comments]);
-  const vp = p.viewport as Parameters<typeof sceneCoordsToViewportCoords>[1];
+  const vp = p.viewport;
 
-  const toScreen = (x: number, y: number) => sceneCoordsToViewportCoords({ sceneX: x, sceneY: y }, vp);
+  const toScreen = (x: number, y: number) => sceneToViewport(x, y, vp);
   const run = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -70,7 +70,7 @@ export const CommentLayer = (p: Props) => {
           className="comment-catcher"
           title="Clique onde quer comentar"
           onClick={(e) => {
-            const pt = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, vp);
+            const pt = viewportToScene(e.clientX, e.clientY, vp);
             p.setOpenThread(null);
             setDraft(pt);
           }}

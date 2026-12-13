@@ -1,16 +1,15 @@
-import { exportToCanvas } from "@excalidraw/excalidraw";
-import type { ExcalidrawElement, ExcalidrawFrameLikeElement } from "@excalidraw/excalidraw/element/types";
-import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import { useEffect, useMemo, useState } from "react";
 
-export type Frame = ExcalidrawFrameLikeElement;
+import { exportCanvas, type EngineAppState, type EngineElement, type EngineFiles } from "../engine";
+
+export type Frame = EngineElement;
 
 /**
  * The slides of a scene are its frames. The saved order comes first; frames not in
  * it yet (new ones) follow in reading order, top to bottom then left to right.
  */
-export const slidesOf = (elements: readonly ExcalidrawElement[], order: string[]): Frame[] => {
-  const frames = elements.filter((el): el is Frame => el.type === "frame" && !el.isDeleted);
+export const slidesOf = (elements: readonly EngineElement[], order: string[]): Frame[] => {
+  const frames = elements.filter((el) => el.type === "frame" && !el.isDeleted);
   const rank = new Map(order.map((id, i) => [id, i]));
   return [...frames].sort((a, b) => {
     const ra = rank.get(a.id);
@@ -25,13 +24,13 @@ export const slidesOf = (elements: readonly ExcalidrawElement[], order: string[]
 export const slideName = (f: Frame, i: number) => f.name?.trim() || `Slide ${i + 1}`;
 
 interface Source {
-  elements: readonly ExcalidrawElement[];
-  appState: AppState;
-  files: BinaryFiles;
+  elements: readonly EngineElement[];
+  appState: EngineAppState;
+  files: EngineFiles;
 }
 
 const renderSlide = (src: Source, frame: Frame, scale: number) =>
-  exportToCanvas({
+  exportCanvas({
     elements: src.elements.filter((el) => !el.isDeleted),
     appState: { ...src.appState, exportBackground: true, exportWithDarkMode: false },
     files: src.files,
