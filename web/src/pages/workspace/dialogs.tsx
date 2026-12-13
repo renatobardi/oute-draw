@@ -29,7 +29,7 @@ export const Modal = ({
     [opener],
   );
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={title} description={description} className={cn("m-auto", className)}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={title} description={description} className={className}>
       {children}
     </Dialog>
   );
