@@ -1,0 +1,109 @@
+// Ajustes de build na biblioteca de canvas, para nada dela aparecer na interface (issue #15):
+// as fontes manuscritas viram a fonte manuscrita própria, a fonte normal vira Inter, nada é
+// buscado num CDN de terceiros, o roxo que ela pinta direto no canvas vira a tinta do DS e o
+// quadro sem nome se chama "Slide".
+// O mesmo plugin vale para o build e para o pré-empacotamento do servidor de desenvolvimento.
+// Cada troca é conferida: se uma versão nova da biblioteca mudar o trecho, o build falha.
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const modules = fileURLToPath(new URL("./node_modules/", import.meta.url));
+const lib = `${modules}@excalidraw/excalidraw/dist/prod/fonts/`;
+
+/** Fontes próprias, servidas em `/fonts/` (nome servido → arquivo do pacote). */
+export const OWN_FONTS = {
+  "inter-latin-wght-normal.woff2": `${modules}@fontsource-variable/inter/files/inter-latin-wght-normal.woff2`,
+  "draw-hand.woff2": `${modules}@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2`,
+};
+
+const HAND = ["Virgil", "Excalifont", "ComicShanns", "Lilita", "Xiaolai"];
+const NORMAL = ["Nunito"];
+/** Não são manuscritas e continuam vindo da biblioteca: monoespaçada e a sem serifa compatível. */
+const KEPT = ["Cascadia", "Liberation"];
+
+const FONT_URI = /\.\/fonts\/([A-Za-z]+)\/[\w.-]+\.woff2/g;
+const CDN_BASE = /`https:\/\/esm\.sh\/[^;]*?\/dist\/prod\/`/g;
+
+/** O rótulo que o canvas (e o export) mostra num quadro sem nome. */
+const FRAME_NAME = /\?\s*"Frame"\s*:\s*"AI Frame"/g;
+
+/** Roxos escritos direto no código de desenho do canvas → tons da tinta do DS. */
+export const COLORS = [
+  [/#6965db/gi, "#1c1917"],
+  [/#5e5ad8/gi, "#1c1917"],
+  [/105, ?101, ?219/g, "28, 25, 23"],
+  [/134, ?131, ?226/g, "68, 64, 60"],
+  [/177, ?151, ?252/g, "120, 113, 108"],
+];
+
+/** Devolve o código ajustado e quantas trocas de cada tipo houve. */
+export const rewrite = (code) => {
+  const found = { fonts: 0, cdn: 0, colors: 0, frame: 0 };
+  let out = code.replace(FONT_URI, (uri, family) => {
+    if (KEPT.includes(family)) return uri;
+    if (!HAND.includes(family) && !NORMAL.includes(family)) throw new Error(`família de fonte desconhecida: ${family}`);
+    found.fonts++;
+    return HAND.includes(family) ? "./fonts/draw-hand.woff2" : "./fonts/inter-latin-wght-normal.woff2";
+  });
+  out = out.replace(CDN_BASE, () => {
+    found.cdn++;
+    return '(window.location.origin+"/")';
+  });
+  out = out.replace(FRAME_NAME, () => {
+    found.frame++;
+    return '?"Slide":"AI Frame"';
+  });
+  for (const [from, to] of COLORS) {
+    out = out.replace(from, () => {
+      found.colors++;
+      return to;
+    });
+  }
+  return { code: out, found };
+};
+
+const isLibrary = (id) => /@excalidraw\/excalidraw\/dist\/(?:dev|prod)\/[^/]+\.js$/.test(id.split("?")[0]);
+
+const keptFonts = () =>
+  Object.fromEntries(
+    KEPT.flatMap((family) => readdirSync(lib + family).map((file) => [`${family}/${file}`, `${lib}${family}/${file}`])),
+  );
+
+export const engineAssets = () => {
+  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0 };
+  let isBuild = false;
+  return {
+    name: "oute-draw-engine-assets",
+    configResolved(config) {
+      isBuild = config.command === "build";
+    },
+    transform(code, id) {
+      if (!isLibrary(id)) return null;
+      const res = rewrite(code);
+      for (const k of Object.keys(total)) total[k] += res.found[k];
+      return { code: res.code, map: null };
+    },
+    buildEnd(error) {
+      // Só o build confere o total. O servidor de desenvolvimento também chama este gancho na
+      // varredura e no pré-empacotamento, que não passam pela biblioteca inteira.
+      if (error || !isBuild) return;
+      const missing = Object.keys(total).filter((k) => total[k] === 0);
+      if (missing.length) this.error(`a biblioteca de canvas mudou: nenhuma troca de ${missing.join(", ")}`);
+    },
+    configureServer(server) {
+      const files = { ...OWN_FONTS, ...keptFonts() };
+      server.middlewares.use((req, res, next) => {
+        const path = (req.url ?? "").split("?")[0];
+        const name = path.startsWith("/fonts/") ? path.slice("/fonts/".length) : "";
+        if (!Object.hasOwn(files, name)) return next();
+        res.setHeader("Content-Type", "font/woff2");
+        res.end(readFileSync(files[name]));
+      });
+    },
+    generateBundle() {
+      for (const [name, file] of Object.entries({ ...OWN_FONTS, ...keptFonts() })) {
+        this.emitFile({ type: "asset", fileName: `fonts/${name}`, source: readFileSync(file) });
+      }
+    },
+  };
+};

@@ -20,3 +20,27 @@
 .engine-canvas .excalidraw footer {
   display: none !important;
 }
+
+/* Telas da biblioteca que um arrasto, um toque longo ou um atalho novo ainda poderiam abrir:
+   menu de contexto, ajuda, painel lateral (com as bibliotecas públicas) e links para o site dela. */
+.excalidraw .context-menu,
+.excalidraw .HelpDialog,
+.excalidraw .default-sidebar,
+.excalidraw a[href*="excalidraw.com"] {
+  display: none !important;
+}
+
+/* O que ela desenha em DOM (editor de link, texto, diálogos de erro) usa as cores e a fonte do DS.
+   `html` na frente vence os seletores de tema dela. */
+html .excalidraw,
+html .excalidraw.theme--dark {
+  --ui-font: var(--font-sans);
+  --color-primary: var(--primary);
+  --color-primary-darker: var(--primary);
+  --color-primary-darkest: var(--primary);
+  --color-primary-hover: var(--primary);
+  --color-primary-light: var(--accent);
+  --color-primary-light-darker: var(--accent);
+  --color-brand-hover: var(--primary);
+  --color-brand-active: var(--primary);
+}

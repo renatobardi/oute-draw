@@ -8,5 +8,3 @@ node_modules/
 *.local
 test-results/
 playwright-report/
-web/public/fonts/*
-!web/public/fonts/inter-latin-wght-normal.woff2

@@ -142,12 +142,12 @@ Quem entra é a lista `emails.txt` no LXC. O que cada pessoa pode fazer é o pap
 `DRAW_ADMIN_EMAILS` define os admins, os demais entram com `DRAW_DEFAULT_ROLE`, e um admin muda papéis em
 **Membros**.
 
-## Migrando do Excalidraw+
+## Migrando de outros quadros
 
-No workspace do Excalidraw+, exporte os desenhos como arquivos `.excalidraw`. No dashboard do
+No quadro de origem, exporte os desenhos como arquivos `.excalidraw`. No dashboard do
 oute-draw, **Importar** aceita vários arquivos de uma vez e leva as imagens junto; importe
-dentro de uma coleção para já deixá-los organizados. Comentários, histórico e links do
-produto hospedado não vêm no arquivo e não são migrados.
+dentro de uma coleção para já deixá-los organizados. Comentários, histórico e links não vêm
+no arquivo e não são migrados.
 
 ## 12. Home pública e login (mudança do proxy)
 

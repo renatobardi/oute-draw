@@ -1,13 +1,12 @@
 # oute-draw
 
-Quadro branco do oute: um workspace de desenhos no estilo Excalidraw, auto-hospedado no
+Quadro branco do oute: um workspace de desenhos e diagramas, auto-hospedado no
 `oute-server`. Um binário Go serve a API, a colaboração ao vivo e o app web embutido; o
 estado fica no Postgres compartilhado (`oute-supabase-db`).
 
-O editor de canvas é o pacote open source [`@excalidraw/excalidraw`](https://github.com/excalidraw/excalidraw)
-(licença MIT), usado como biblioteca. Todo o resto — o que no produto hospedado é o plano
-pago — é deste repositório: workspace, armazenamento, colaboração, links, histórico,
-comentários, apresentações e chamadas.
+O editor de canvas é uma biblioteca open source (avisos de licença em
+[`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES)). Workspace, armazenamento, colaboração, links,
+histórico, comentários, apresentações e chamadas são deste repositório.
 
 ## O que tem
 
@@ -26,13 +25,13 @@ comentários, apresentações e chamadas.
 | Membros e papéis | Admin, editor e leitor; quem entra é decidido no login (oauth2-proxy + Google) |
 | Arquivos | Salva no formato nativo [`.draw`](docs/formato-draw.md) (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens |
 
-### O que é diferente do produto hospedado
+### Limites
 
 - **Um workspace só**, com três papéis. Não há times nem permissão por coleção.
 - **Sem criptografia ponta a ponta**: o servidor é seu e guarda os desenhos em claro no seu Postgres.
 - **Chamadas sem TURN por padrão**: atrás de NAT restritivo é preciso configurar um (`DRAW_ICE_SERVERS`).
 - **Sem notificações** (e-mail, @menções) e sem modo "seguir o apresentador".
-- A IA cobre texto para diagrama; os outros recursos de IA do produto hospedado não existem aqui.
+- A IA cobre só texto para diagrama.
 
 ## Arquitetura
 

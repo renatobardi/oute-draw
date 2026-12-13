@@ -4,11 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run fonts && vite",
-    "build": "npm run fonts && tsc --noEmit && vite build && touch dist/.gitkeep",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && touch dist/.gitkeep",
     "check": "tsc --noEmit",
-    "test": "node --test 'src/**/*.test.ts' test/*.test.mjs",
-    "fonts": "mkdir -p public/fonts && cp -r node_modules/@excalidraw/excalidraw/dist/prod/fonts/. public/fonts/ && cp node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2 public/fonts/"
+    "test": "node --test 'src/**/*.test.ts' test/*.test.mjs"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
@@ -21,6 +20,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@fontsource/patrick-hand": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",

@@ -73,7 +73,7 @@ export const STROKE_STYLES = [
   { id: "dotted", label: "Pontos" },
 ] as const;
 
-/** Atalhos mostrados na ajuda do editor. Os de mercado (Ctrl/Cmd) são os da biblioteca. */
+/** Atalhos mostrados na ajuda do editor. Os de mercado (Ctrl/Cmd) são os do motor de canvas. */
 export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
   {
     group: "Ferramentas",
@@ -89,6 +89,9 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ["T", "Texto"],
       ["E", "Borracha"],
       ["F", "Slide"],
+      ["K", "Laser"],
+      ["Q", "Manter ferramenta ativa"],
+      ["?", "Esta ajuda"],
     ],
   },
   {
@@ -100,6 +103,10 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ["Ctrl/⌘ D", "Duplicar"],
       ["Ctrl/⌘ A", "Selecionar tudo"],
       ["Ctrl/⌘ G", "Agrupar"],
+      ["Ctrl/⌘ Shift G", "Desagrupar"],
+      ["Ctrl/⌘ Shift L", "Travar e destravar"],
+      ["Shift H / V", "Inverter"],
+      ["Ctrl/⌘ S", "Salvar em arquivo"],
       ["Delete", "Excluir"],
     ],
   },

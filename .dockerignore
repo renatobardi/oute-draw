@@ -2,7 +2,6 @@
 bin
 web/node_modules
 web/dist
-web/public/fonts
 docs
 deploy
 third_party

@@ -143,6 +143,8 @@ export interface CanvasEngine {
 
   /** Troca a cena pelo conteúdo de um arquivo. O que havia antes é apagado (fica no histórico e sincroniza). */
   replaceScene(raw: unknown[], files: EngineFile[]): void;
+  /** Destrava o que estiver travado (um arquivo importado pode trazer elementos assim). */
+  unlockAll(): void;
   /** Apaga todos os elementos (fica no histórico e sincroniza). */
   clear(): void;
   /** Conteúdo do desenho para gravar em arquivo; `slides` é a ordem que o `.draw` leva junto. */
