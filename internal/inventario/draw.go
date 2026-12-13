@@ -47,21 +47,31 @@ func NovoDraw(base, token string) (Draw, error) {
 	return Draw{URL: u.String(), Token: token, HTTP: cli}, nil
 }
 
-// PublicarCodigo lê a versão atual do desenho e troca o código por `codigo` (PUT
-// /code com a versão lida, para pegar mudança no meio). Status diferente de 2xx é erro.
-func (d Draw) PublicarCodigo(ctx context.Context, desenho, codigo string) error {
+// PublicarCodigo lê o desenho (versão e código) e, se o código dele já é `codigo`, não
+// faz nada: devolve false. Senão troca o código (PUT com a versão lida, para pegar mudança
+// no meio) e devolve true. Como a comparação é com o que está no desenho, um desenho
+// trocado, apagado ou um PUT anterior que não chegou ao comentário são refeitos na coleta
+// seguinte. Status diferente de 2xx é erro.
+func (d Draw) PublicarCodigo(ctx context.Context, desenho, codigo string) (bool, error) {
 	var cena struct {
-		Version int64 `json:"version"`
+		Version int64  `json:"version"`
+		Code    string `json:"code"`
 	}
 	if err := d.chamar(ctx, http.MethodGet, d.caminho(desenho, ""), nil, &cena); err != nil {
-		return err
+		return false, err
+	}
+	if cena.Code == codigo {
+		return false, nil
 	}
 	corpo := map[string]any{"code": codigo, "version": cena.Version}
 	err := d.chamar(ctx, http.MethodPut, d.caminho(desenho, "/code"), corpo, nil)
 	if err != nil && errors.Is(err, errStatus409) {
-		return ErrDesenhoMudou
+		return false, ErrDesenhoMudou
 	}
-	return err
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Comentar põe um comentário no desenho (escopo `comment`). Usado para registrar as

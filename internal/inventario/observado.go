@@ -207,33 +207,76 @@ func LerNomesServidor(dir string) ([]string, error) {
 }
 
 // ParseServerNames tira os nomes de cada diretiva `server_name` de uma config do nginx.
-// Comentário (`#` até o fim da linha) sai antes; a diretiva vai até o `;`, que pode estar
-// em outra linha ou dividir a linha com outras diretivas. `_` (o default) não entra.
-// `server_names_hash_bucket_size` não casa: a palavra inteira tem que ser `server_name`.
+// Um varredor só: a diretiva vai até `;`, `{` ou `}`, pode ocupar mais de uma linha, e
+// aspas seguram o que está dentro (um `;` ou `#` entre aspas não conta). `#` só abre
+// comentário no início de um token, fora de aspas, até o fim da linha; em `/#/login`
+// ele é parte da URL. `_` (o default) não entra, e `server_names_hash_bucket_size` não
+// casa: a palavra inteira tem que ser `server_name`.
 func ParseServerNames(texto string) []string {
-	var sem strings.Builder
-	sc := bufio.NewScanner(strings.NewReader(texto))
-	for sc.Scan() {
-		linha := sc.Text()
-		if i := strings.Index(linha, "#"); i >= 0 {
-			linha = linha[:i]
-		}
-		sem.WriteString(linha)
-		sem.WriteString(" ")
-	}
 	var out []string
-	// `{` e `}` também fecham uma diretiva: `server { server_name x; }` tem que casar.
-	texto2 := strings.NewReplacer("{", ";", "}", ";").Replace(sem.String())
-	for _, diretiva := range strings.Split(texto2, ";") {
-		campos := strings.Fields(diretiva)
-		if len(campos) == 0 || campos[0] != "server_name" {
-			continue
+	var diretiva []string
+	var tok strings.Builder
+	var aspa rune
+	comentario := false
+	prev := ' '
+
+	fechaToken := func() {
+		if tok.Len() > 0 {
+			diretiva = append(diretiva, tok.String())
+			tok.Reset()
 		}
-		for _, n := range campos[1:] {
-			if n != "_" {
-				out = append(out, n)
+	}
+	fechaDiretiva := func() {
+		fechaToken()
+		if len(diretiva) > 0 && diretiva[0] == "server_name" {
+			for _, n := range diretiva[1:] {
+				n = strings.Trim(n, "\"'")
+				if n != "" && n != "_" {
+					out = append(out, n)
+				}
 			}
 		}
+		diretiva = nil
 	}
+
+	for _, c := range texto {
+		if comentario {
+			if c == '\n' {
+				comentario = false
+			}
+			prev = c
+			continue
+		}
+		switch {
+		case aspa != 0:
+			tok.WriteRune(c)
+			if c == aspa {
+				aspa = 0
+			}
+		case c == '"' || c == '\'':
+			aspa = c
+			tok.WriteRune(c)
+		case c == '#' && tok.Len() == 0 && separa(prev):
+			comentario = true
+		case c == ';' || c == '{' || c == '}':
+			fechaDiretiva()
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			fechaToken()
+		default:
+			tok.WriteRune(c)
+		}
+		prev = c
+	}
+	fechaDiretiva()
 	return out
+}
+
+// separa diz se o caractere anterior deixa um `#` começar comentário (início de linha,
+// espaço ou fim de diretiva).
+func separa(r rune) bool {
+	switch r {
+	case ' ', '\t', '\n', '\r', ';', '{', '}':
+		return true
+	}
+	return false
 }

@@ -23,6 +23,7 @@ type servidorDraw struct {
 	codigoPUT      int
 	comentarioPOST int
 	versao         int64
+	codigo         string
 	chamadas       []string
 	ultimoCodigo   string
 	ultimoComent   string
@@ -35,10 +36,18 @@ func (s *servidorDraw) handler(t *testing.T) http.Handler {
 		defer s.mu.Unlock()
 		s.chamadas = append(s.chamadas, r.Method+" "+r.URL.Path)
 		s.auths = append(s.auths, r.Header.Get("Authorization"))
+		resto := strings.TrimPrefix(r.URL.Path, "/api/v1/scenes/")
+		id := strings.SplitN(resto, "/", 2)[0]
 		switch {
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/api/v1/scenes/desenho-1"):
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/scenes/") && resto == id:
+			// Leitura do desenho: versão e código, como a API devolve com o escopo read. Só o
+			// desenho-1 tem código; os outros começam vazios.
+			codigo := ""
+			if id == "desenho-1" {
+				codigo = s.codigo
+			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]any{"id": "desenho-1", "version": s.versao})
+			json.NewEncoder(w).Encode(map[string]any{"id": id, "version": s.versao, "code": codigo})
 		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/code"):
 			var corpo struct {
 				Code    string `json:"code"`
@@ -51,6 +60,9 @@ func (s *servidorDraw) handler(t *testing.T) http.Handler {
 				t.Errorf("versão enviada %d, lida %d", corpo.Version, s.versao)
 			}
 			s.ultimoCodigo = corpo.Code
+			if statusOu(s.codigoPUT, http.StatusOK) < 300 && id == "desenho-1" {
+				s.codigo = corpo.Code
+			}
 			w.WriteHeader(statusOu(s.codigoPUT, http.StatusOK))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments"):
 			var corpo struct {
@@ -86,7 +98,7 @@ func novoServidorDraw(t *testing.T, s *servidorDraw) (*httptest.Server, Draw) {
 func TestPublicarCodigoEnviaVersaoELeYouTokenNoCabecalho(t *testing.T) {
 	s := &servidorDraw{versao: 7}
 	_, d := novoServidorDraw(t, s)
-	if err := d.PublicarCodigo(context.Background(), "desenho-1", "app \"App\"\n"); err != nil {
+	if _, err := d.PublicarCodigo(context.Background(), "desenho-1", "app \"App\"\n"); err != nil {
 		t.Fatal(err)
 	}
 	if s.ultimoCodigo != "app \"App\"\n" {
@@ -102,7 +114,7 @@ func TestPublicarCodigoEnviaVersaoELeYouTokenNoCabecalho(t *testing.T) {
 func TestPublicarCodigoDesenhoMudouDaErroSemGravar(t *testing.T) {
 	s := &servidorDraw{versao: 3, codigoPUT: http.StatusConflict}
 	_, d := novoServidorDraw(t, s)
-	err := d.PublicarCodigo(context.Background(), "desenho-1", "x")
+	_, err := d.PublicarCodigo(context.Background(), "desenho-1", "x")
 	if err != ErrDesenhoMudou {
 		t.Fatalf("esperava ErrDesenhoMudou, veio %v", err)
 	}
@@ -111,7 +123,7 @@ func TestPublicarCodigoDesenhoMudouDaErroSemGravar(t *testing.T) {
 func TestErroDoDrawNaoTrazToken(t *testing.T) {
 	s := &servidorDraw{versao: 1, codigoPUT: http.StatusUnprocessableEntity}
 	_, d := novoServidorDraw(t, s)
-	err := d.PublicarCodigo(context.Background(), "desenho-1", "x")
+	_, err := d.PublicarCodigo(context.Background(), "desenho-1", "x")
 	if err == nil || !strings.Contains(err.Error(), "422") {
 		t.Fatalf("erro esperado com o status: %v", err)
 	}
@@ -186,7 +198,7 @@ func TestPlanejarEAplicarPrimeiraEDepois(t *testing.T) {
 	if !p1.Primeira || len(p1.Mudancas) != 0 {
 		t.Fatalf("primeira coleta: %+v", p1)
 	}
-	if err := p1.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
+	if _, err := p1.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
 		t.Fatal(err)
 	}
 	if s.ultimoComent != "" {
@@ -207,7 +219,7 @@ func TestPlanejarEAplicarPrimeiraEDepois(t *testing.T) {
 	if p2.Primeira || len(p2.Mudancas) == 0 {
 		t.Fatalf("segunda coleta devia ter mudança: %+v", p2.Mudancas)
 	}
-	if err := p2.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
+	if _, err := p2.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
 		t.Fatal(err)
 	}
 	// db-prd continua no catálogo e some do host: o status vira "ausente".
@@ -233,7 +245,7 @@ func TestAplicarNaoGravaSeDrawRecusa(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Aplicar(context.Background(), d, "desenho-1", estado, time.Now()); err == nil {
+	if _, err := p.Aplicar(context.Background(), d, "desenho-1", estado, time.Now()); err == nil {
 		t.Fatal("PUT recusado devia dar erro")
 	}
 	if _, err := os.Stat(filepath.Join(estado, arquivoEstado)); err == nil {
@@ -248,7 +260,7 @@ func TestAplicarComentarFalhaNaoGravaEstado(t *testing.T) {
 	s := &servidorDraw{versao: 1}
 	_, d := novoServidorDraw(t, s)
 	p1, _ := Planejar(hostFicticio(), cat, nginx, "h", estado)
-	if err := p1.Aplicar(context.Background(), d, "desenho-1", estado, time.Now()); err != nil {
+	if _, err := p1.Aplicar(context.Background(), d, "desenho-1", estado, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// Segunda coleta com mudança, e o comentário recusado: o estado antigo fica.
@@ -256,7 +268,7 @@ func TestAplicarComentarFalhaNaoGravaEstado(t *testing.T) {
 	f.saidas["pct list"] = "VMID Status Lock Name\n901 running - app-prd\n"
 	s.comentarioPOST = http.StatusInternalServerError
 	p2, _ := Planejar(f, cat, nginx, "h", estado)
-	if err := p2.Aplicar(context.Background(), d, "desenho-1", estado, time.Now()); err == nil {
+	if _, err := p2.Aplicar(context.Background(), d, "desenho-1", estado, time.Now()); err == nil {
 		t.Fatal("comentário recusado devia dar erro")
 	}
 	antes, _ := CarregarEstado(estado)

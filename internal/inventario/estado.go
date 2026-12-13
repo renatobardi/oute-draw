@@ -12,19 +12,20 @@ type Estado struct {
 	Host   string        `json:"host"`
 	LXCs   []LXCEstado   `json:"lxcs"`
 	Vhosts []VhostEstado `json:"vhosts"`
-	// CodigoHash é o sha256 do código publicado na última coleta bem-sucedida.
-	CodigoHash string `json:"codigoHash,omitempty"`
 }
 
 // LXCEstado é um LXC do catálogo (Presente) ou do host (fora do catálogo, Catalogado false).
 type LXCEstado struct {
-	Nome            string      `json:"nome"`
-	VMID            int         `json:"vmid,omitempty"`
-	Status          string      `json:"status"`
-	Presente        bool        `json:"presente"`
-	Catalogado      bool        `json:"catalogado"`
-	ContainersLidos bool        `json:"containersLidos"`
-	Containers      []Container `json:"containers,omitempty"`
+	Nome            string `json:"nome"`
+	VMID            int    `json:"vmid,omitempty"`
+	Status          string `json:"status"`
+	Presente        bool   `json:"presente"`
+	Catalogado      bool   `json:"catalogado"`
+	ContainersLidos bool   `json:"containersLidos"`
+	// Conhecidos é verdadeiro quando já houve uma leitura boa de containers deste LXC, nesta
+	// coleta ou numa anterior. Sem ela, a primeira leitura boa é só a linha de base.
+	Conhecidos bool        `json:"conhecidos"`
+	Containers []Container `json:"containers,omitempty"`
 }
 
 // VhostEstado é um server_name visto no nginx, ligado ao LXC que o catálogo diz que atende.
@@ -52,6 +53,7 @@ func Montar(host string, cat Catalogo, obs Observado) Estado {
 			Presente:        true,
 			Catalogado:      declarado,
 			ContainersLidos: l.ContainersLidos,
+			Conhecidos:      l.ContainersLidos,
 			Containers:      l.Containers,
 		})
 	}
@@ -129,7 +131,7 @@ func Comparar(antes, depois Estado) []Mudanca {
 			out = append(out, Mudanca{Tipo: "lxc estado", Alvo: nome, Antes: a.Status, Depois: d.Status})
 		}
 		// Só a leitura desta coleta conta: sem ela, os containers da coleta anterior são repetidos.
-		if d.ContainersLidos {
+		if d.ContainersLidos && a.Conhecidos {
 			out = append(out, compararContainers(nome, a.Containers, d.Containers)...)
 		}
 	}

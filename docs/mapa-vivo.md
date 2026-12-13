@@ -51,15 +51,18 @@ Hierarquia de drill-down, em grupos aninhados (ver [linguagem de diagrama](dsl.m
 - LXC que não está no catálogo aparece como **fora do catálogo**;
 - LXC parado aparece com o status no título, sem consulta aos containers;
 - LXC presente cujos containers não foram lidos nesta coleta (leitura falhou, ou LXC parado) mantém os
-  containers da última leitura boa, com a marca **containers não lidos**. Nenhuma mudança é registrada por
-  falta de leitura, e a comparação da próxima coleta é contra essa última leitura.
+  containers da última leitura boa, e cada um sai com a marca **· última leitura** no próprio nome. Nenhuma
+  mudança é registrada por falta de leitura. A marca não expira: ela fica enquanto a leitura falhar, e o aviso
+  `containers não lidos` sai na saída de erro de cada coleta. Um LXC que nunca teve leitura boa não gera
+  "container criado" quando a primeira leitura boa chega: ela é só a linha de base.
 
 ## Mudanças e histórico
 
 Comparam-se o estado novo e o anterior, por nome: `lxc criado`, `lxc removido`, `lxc estado`,
 `lxc recriado` (mesmo nome, VMID novo), `container criado/removido/estado/portas`, `vhost criado/removido`,
-`vhost presença`, `vhost LXC`. A primeira coleta não compara nada. O desenho só é republicado quando o código gerado muda (hash do
-código guardado no `estado.json`).
+`vhost presença`, `vhost LXC`. A primeira coleta não compara nada. O código do mapa é comparado com o que o desenho tem agora (lido na
+mesma chamada que pega a versão): só se troca quando é diferente. Assim um desenho trocado à mão ou um PUT que não chegou ao
+comentário são refeitos na coleta seguinte. Um desenho apagado não é recriado: a leitura dele dá 404 e a coleta para, com erro.
 
 A ordem de gravação é: publicar o código; comentar as mudanças; gravar o histórico; gravar o estado. Se
 uma etapa falha, o estado da coleta anterior fica, e a próxima coleta refaz a comparação.

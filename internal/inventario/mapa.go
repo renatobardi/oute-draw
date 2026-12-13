@@ -98,14 +98,14 @@ func (g *gerador) lxc(nivel int, l LXCEstado, vhosts []VhostEstado) {
 		titulo = fmt.Sprintf("LXC %s (%d)", l.Nome, l.VMID)
 	}
 	g.linha(nivel, fmt.Sprintf("grupo %s papel: %s {", rotulo(titulo+sufixo), papel))
-	if l.Presente && l.Status == "running" && !l.ContainersLidos {
-		g.linha(nivel+1, "// containers não lidos nesta coleta: mostrados os da última leitura")
-	}
 	for _, v := range vhosts {
 		g.vhost(nivel+1, v)
 	}
+	// Containers de uma leitura anterior (LXC parado ou leitura que falhou) saem marcados
+	// no próprio rótulo: um comentário do código não aparece no desenho.
+	ultima := l.Presente && !l.ContainersLidos
 	for _, c := range l.Containers {
-		g.container(nivel+1, c)
+		g.container(nivel+1, c, ultima)
 	}
 	g.linha(nivel, "}")
 }
@@ -124,10 +124,13 @@ func (g *gerador) vhost(nivel int, v VhostEstado) {
 	g.linha(nivel, fmt.Sprintf("%s %s [icone: globo%s]", g.novoID("vh", v.ServerName), rotulo(rot), papel))
 }
 
-func (g *gerador) container(nivel int, c Container) {
+func (g *gerador) container(nivel int, c Container, ultimaLeitura bool) {
 	rot := c.Nome
 	if c.Estado != "" && c.Estado != "running" {
 		rot += " · " + c.Estado
+	}
+	if ultimaLeitura {
+		rot += " · última leitura"
 	}
 	g.linha(nivel, fmt.Sprintf("%s %s [icone: cubo]", g.novoID("ct", c.Nome), rotulo(rot)))
 }

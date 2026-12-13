@@ -26,7 +26,7 @@ func TestFalhaDeLeituraNaoApagaContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p1.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
+	if _, err := p1.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
 		t.Fatal(err)
 	}
 
@@ -38,16 +38,13 @@ func TestFalhaDeLeituraNaoApagaContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(p2.Codigo, `ct_postgres "postgres"`) {
-		t.Fatalf("container sumiu do mapa numa leitura que falhou:\n%s", p2.Codigo)
-	}
-	if !strings.Contains(p2.Codigo, "mostrados os da última leitura") {
-		t.Fatalf("o mapa precisa avisar que a leitura falhou:\n%s", p2.Codigo)
+	if !strings.Contains(p2.Codigo, `ct_postgres "postgres · última leitura"`) {
+		t.Fatalf("container sumiu do mapa numa leitura que falhou, ou sem a marca:\n%s", p2.Codigo)
 	}
 	if len(p2.Mudancas) != 0 {
 		t.Fatalf("leitura que falhou não é mudança: %v", resumo(p2.Mudancas))
 	}
-	if err := p2.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
+	if _, err := p2.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,8 +81,11 @@ func TestLXCParadoMantemUltimosContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(p2.Codigo, `ct_postgres "postgres"`) {
-		t.Fatalf("LXC parado perdeu os últimos containers:\n%s", p2.Codigo)
+	if !strings.Contains(p2.Codigo, `ct_postgres "postgres · última leitura"`) {
+		t.Fatalf("LXC parado perdeu os últimos containers, ou sem a marca:\n%s", p2.Codigo)
+	}
+	if strings.Contains(p2.Codigo, "não lidos") {
+		t.Fatal("nenhum aviso pode depender de comentário do código: não aparece no desenho")
 	}
 	for _, m := range p2.Mudancas {
 		if strings.HasPrefix(m.Tipo, "container") {
@@ -103,8 +103,9 @@ func TestMesmoCodigoNaoRepublica(t *testing.T) {
 	agora := time.Now()
 
 	p1, _ := Planejar(hostFicticio(), cat, nginx, "h", estado)
-	if err := p1.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
-		t.Fatal(err)
+	publicou, err := p1.Aplicar(context.Background(), d, "desenho-1", estado, agora)
+	if err != nil || !publicou {
+		t.Fatalf("primeira coleta publica: publicou=%v err=%v", publicou, err)
 	}
 	n := len(s.chamadas)
 
@@ -112,14 +113,75 @@ func TestMesmoCodigoNaoRepublica(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p2.Publicar {
-		t.Fatal("código igual ao publicado não pode marcar republicação")
+	publicou, err = p2.Aplicar(context.Background(), d, "desenho-1", estado, agora)
+	if err != nil || publicou {
+		t.Fatalf("desenho já igual não republica: publicou=%v err=%v", publicou, err)
 	}
-	if err := p2.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
+	for _, c := range s.chamadas[n:] {
+		if strings.HasPrefix(c, "PUT") {
+			t.Fatalf("sem mudança no código não deve haver PUT: %v", s.chamadas[n:])
+		}
+	}
+}
+
+// Caso (a) da reauditoria: outro -desenho com o mesmo estado tem que receber o mapa.
+func TestOutroDesenhoRecebeOMapa(t *testing.T) {
+	cat := catalogoFicticio(t)
+	nginx := nginxFicticio(t, "app.exemplo.example")
+	estado := t.TempDir()
+	s := &servidorDraw{versao: 1}
+	_, d := novoServidorDraw(t, s)
+	p1, _ := Planejar(hostFicticio(), cat, nginx, "h", estado)
+	if _, err := p1.Aplicar(context.Background(), d, "desenho-1", estado, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.chamadas) != n {
-		t.Fatalf("sem mudança não deve haver chamada ao Draw: %v", s.chamadas[n:])
+	// Mesmo estado, desenho diferente (o desenho-2 do servidor fictício está vazio).
+	p2, _ := Planejar(hostFicticio(), cat, nginx, "h", estado)
+	publicou, err := p2.Aplicar(context.Background(), d, "desenho-2", estado, time.Now())
+	if err != nil || !publicou {
+		t.Fatalf("outro desenho precisa receber o mapa: publicou=%v err=%v", publicou, err)
+	}
+	if !contemTexto(s.chamadas, "PUT /api/v1/scenes/desenho-2/code") {
+		t.Fatalf("o PUT tem que ir ao desenho novo: %v", s.chamadas)
+	}
+}
+
+// Caso (b) da reauditoria: o PUT passa, o comentário falha e o host volta ao anterior. A
+// coleta seguinte tem que corrigir o desenho, mesmo com o estado antigo.
+func TestPutSemComentarioEhCorrigidoDepois(t *testing.T) {
+	cat := catalogoFicticio(t)
+	nginx := nginxFicticio(t, "app.exemplo.example")
+	estado := t.TempDir()
+	s := &servidorDraw{versao: 1}
+	_, d := novoServidorDraw(t, s)
+	agora := time.Now()
+
+	p1, _ := Planejar(hostFicticio(), cat, nginx, "h", estado)
+	if _, err := p1.Aplicar(context.Background(), d, "desenho-1", estado, agora); err != nil {
+		t.Fatal(err)
+	}
+	// Coleta 2: db-prd sumiu; o PUT passa, o comentário falha.
+	f2 := hostFicticio()
+	f2.saidas["pct list"] = "VMID Status Lock Name\n901 running - app-prd\n"
+	s.versao = 2
+	s.comentarioPOST = http.StatusInternalServerError
+	p2, _ := Planejar(f2, cat, nginx, "h", estado)
+	if _, err := p2.Aplicar(context.Background(), d, "desenho-1", estado, agora); err == nil {
+		t.Fatal("comentário recusado devia dar erro")
+	}
+	if s.codigo != p2.Codigo {
+		t.Fatal("o PUT da coleta 2 devia ter chegado ao desenho")
+	}
+	// Coleta 3: o host voltou ao de antes; o estado gravado é o da coleta 1.
+	s.versao = 3
+	s.comentarioPOST = 0
+	p3, _ := Planejar(hostFicticio(), cat, nginx, "h", estado)
+	publicou, err := p3.Aplicar(context.Background(), d, "desenho-1", estado, agora)
+	if err != nil || !publicou {
+		t.Fatalf("o desenho com o mapa errado tem que ser refeito: publicou=%v err=%v", publicou, err)
+	}
+	if s.codigo != p3.Codigo {
+		t.Fatal("o desenho ficou com o código errado")
 	}
 }
 
@@ -158,7 +220,7 @@ func TestRedirecionamentoNaoEhSeguido(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.PublicarCodigo(context.Background(), "desenho-1", "x"); err == nil {
+	if _, err := d.PublicarCodigo(context.Background(), "desenho-1", "x"); err == nil {
 		t.Fatal("um 302 não pode contar como publicado")
 	}
 	if err := d.Comentar(context.Background(), "desenho-1", "x"); err == nil {
@@ -176,8 +238,12 @@ func TestParseServerNamesCasosDaAuditoria(t *testing.T) {
 		"server {\n  server_name d.example;\n}":                               {"d.example"},
 		"server_name e.example\n    f.example;":                               {"e.example", "f.example"},
 		"server_name g.example; server_name h.example;":                       {"g.example", "h.example"},
-		"server_name _;":                   nil,
-		"# server_name comentado.example;": nil,
+		"server_name _;":                                                nil,
+		"# server_name comentado.example;":                              nil,
+		"add_header X \"a#b\";\nserver_name i.example;":                 {"i.example"},
+		"return 301 https://a.example/#/login;\nserver_name j.example;": {"j.example"},
+		"server_name \"k.example\";":                                    {"k.example"},
+		"add_header X \"a;b\";\nserver_name l.example;":                 {"l.example"},
 	}
 	for texto, want := range casos {
 		got := ParseServerNames(texto)
@@ -197,5 +263,32 @@ func TestPortasSemDuplicarIPv4EIPv6(t *testing.T) {
 func TestRotuloEscapaBarraFinal(t *testing.T) {
 	if got := rotulo(`app\`); got != `"app\\"` {
 		t.Fatalf("rótulo com barra final: %s", got)
+	}
+}
+
+// Caso da reauditoria (SHOULD-FIX 4): a primeira leitura de containers de um LXC falha, a
+// seguinte é boa. Os containers que já existiam não podem virar "container criado".
+func TestPrimeiraLeituraBoaNaoViraCriado(t *testing.T) {
+	cat := catalogoFicticio(t)
+	nginx := nginxFicticio(t, "app.exemplo.example")
+	estado := t.TempDir()
+
+	f1 := hostFicticio()
+	f1.erros[chaveDocker902] = errors.New("docker indisponível")
+	p1, err := Planejar(f1, cat, nginx, "h", estado)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SalvarEstado(estado, p1.Estado); err != nil {
+		t.Fatal(err)
+	}
+	p2, err := Planejar(hostFicticio(), cat, nginx, "h", estado)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range p2.Mudancas {
+		if strings.HasPrefix(m.Tipo, "container") {
+			t.Fatalf("linha de base não é mudança: %v", resumo(p2.Mudancas))
+		}
 	}
 }

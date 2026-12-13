@@ -204,13 +204,13 @@ func TestCodigoContainersNaoLidos(t *testing.T) {
 	e := estadoBase(t)
 	for i := range e.LXCs {
 		if e.LXCs[i].Nome == "db-prd" {
+			// Leitura falhou: os containers são os da última leitura boa, com a marca.
 			e.LXCs[i].ContainersLidos = false
-			e.LXCs[i].Containers = nil
 		}
 	}
 	c := Codigo(e)
-	if !strings.Contains(c, "containers não lidos nesta coleta") {
-		t.Fatalf("aviso de containers não lidos ausente:\n%s", c)
+	if !strings.Contains(c, `ct_postgres "postgres · última leitura" [icone: cubo]`) {
+		t.Fatalf("containers da última leitura sem a marca no rótulo:\n%s", c)
 	}
 }
 

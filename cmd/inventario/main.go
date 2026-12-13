@@ -98,11 +98,16 @@ func sincronizar(args []string, saida, erroSaida io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := plano.Aplicar(ctx, d, *desenho, *estado, agora); err != nil {
+	publicou, err := plano.Aplicar(ctx, d, *desenho, *estado, agora)
+	if err != nil {
 		return err
 	}
 	escreverMudancas(erroSaida, plano)
-	fmt.Fprintln(saida, "mapa publicado")
+	if publicou {
+		fmt.Fprintln(saida, "mapa publicado")
+	} else {
+		fmt.Fprintln(saida, "mapa já estava igual no desenho; nada publicado")
+	}
 	return nil
 }
 
