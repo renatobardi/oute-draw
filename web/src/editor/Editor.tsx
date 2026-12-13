@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, exportBlob, exportSvg, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import type { CodeDraft } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import { navigate } from "../nav";
 import { Button, Icon, Sakura } from "../ui/components";
@@ -106,6 +107,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [codeKey, setCodeKey] = useState("");
   const [pasted, setPasted] = useState<string>();
   const codeKeyRef = useRef("");
+  // O que o painel de código tinha quando foi fechado: a edição não aplicada não se perde.
+  const codeDraft = useRef<CodeDraft>();
+  const keepDraft = useCallback((draft: CodeDraft) => {
+    codeDraft.current = draft;
+  }, []);
   const [presenting, setPresenting] = useState<number | null>(null);
   const [laser, setLaser] = useState(false);
   const laserDot = useRef<HTMLSpanElement>(null);
@@ -947,6 +953,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 revision={codeKey}
                 initial={pasted}
                 onInitialUsed={dropPasted}
+                draft={codeDraft.current}
+                onDraft={keepDraft}
                 onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
               />
             )}

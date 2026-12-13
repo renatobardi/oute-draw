@@ -58,3 +58,20 @@ export const withDirection = (source: string, direction: Direction): string => {
   const style = diagram.lang === "pt" ? "estilo" : "style";
   return `${style} ${key[diagram.lang]}: ${value}\n${code}`;
 };
+
+/** O campo do painel: `base` é o código do desenho; `text`, o que está escrito. */
+export interface CodeDraft {
+  base: string;
+  text: string;
+  /** Há edição não aplicada e o desenho mudou desde então. */
+  behind: boolean;
+}
+
+/**
+ * Como o painel abre: a edição não aplicada, guardada ao fechar, continua lá; sem ela, vale o
+ * código do desenho.
+ */
+export const openDraft = (scene: string, saved?: CodeDraft): CodeDraft => {
+  if (!saved || saved.text === saved.base || saved.text === scene) return { base: scene, text: scene, behind: false };
+  return { base: scene, text: saved.text, behind: saved.behind || saved.base !== scene };
+};

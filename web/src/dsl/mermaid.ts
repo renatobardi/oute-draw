@@ -3,7 +3,7 @@
 
 import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramNode, type Direction, type ParseResult, type Problem } from "./model.ts";
 
-const HEADER = /^\s*(flowchart|graph)(\s+(TB|TD|BT|LR|RL))?\s*;?\s*$/;
+const HEADER = /^\s*(flowchart|graph)(\s+(TB|TD|BT|LR|RL))?\s*(?:;\s*)?$/;
 const DIRECTIONS: Record<string, Direction> = { TB: "down", TD: "down", BT: "up", LR: "right", RL: "left" };
 
 /** O código começa como um flowchart Mermaid? Comentários e frontmatter antes dele não contam. */
@@ -28,7 +28,9 @@ const SHAPES: [string, string, string?][] = [
 const ID = /[\p{L}\p{N}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
 // `-->`, `---`, `-.->`, `==>`, `--x`, `--o`, e as formas com texto no meio (`-- texto -->`).
 const LINK = /\s*(?:<?(-{2,}[>xo]|-{3,}|-\.+->|-\.+-|={2,}>|={3,}))\s*/y;
-const TEXT_LINK = /\s*(--|-\.|==)\s+([^|\n]*?)\s+(-{2,}>|-{3,}|\.+->|\.+-|={2,}>|={3,})\s*/y;
+// O espaço dos dois lados do texto só é conferido (sem consumir): com `\s+` em volta do trecho
+// preguiçoso, uma linha com muitos espaços travava a aba.
+const TEXT_LINK = /\s*(--|-\.|==)(?=\s)([^|\n]*?)(?<=\s)(-{2,}>|-{3,}|\.+->|\.+-|={2,}>|={3,})\s*/y;
 
 const RESERVED = new Set(["grupo", "group", "estilo", "style"]);
 
@@ -65,6 +67,15 @@ export const parseMermaid = (source: string): ParseResult => {
   let frontmatter = false;
   const current = () => open[open.length - 1]?.key ?? null;
 
+  /** `key` é um subgraph de dentro de `outer` (`null`: fora de todos). */
+  const encloses = (outer: string | null, key: string | null) => {
+    for (let k = key; k && k !== outer; ) {
+      k = diagram.groups.find((g) => g.key === k)!.parent;
+      if (k === outer) return true;
+    }
+    return false;
+  };
+
   const dslId = (raw: string) => (RESERVED.has(raw.toLowerCase()) || /^\p{N}/u.test(raw) ? `n_${raw}` : raw);
 
   const statement = (text: string, offset: number, line: number) => {
@@ -88,6 +99,9 @@ export const parseMermaid = (source: string): ParseResult => {
         node = { id, label: m[0], group: current(), order: order++ };
         nodes.set(id, node);
         diagram.nodes.push(node);
+      } else if (encloses(node.group, current())) {
+        // Citado antes, de fora: o nó é do subgraph em que aparece (o mais interno).
+        node.group = current();
       }
       const shape = SHAPES.find(([start]) => text.startsWith(start, pos));
       if (shape) {
@@ -184,8 +198,10 @@ export const parseMermaid = (source: string): ParseResult => {
         const name = clean(titled ? titled[2] : rest);
         const key = `g${diagram.groups.length + 1}`;
         diagram.groups.push({ key, name, parent: current(), order: order++ });
-        subgraphs.add(titled ? titled[1] : rest);
+        const sid = titled ? titled[1] : rest;
+        subgraphs.add(sid);
         open.push({ key, line });
+        if (nodes.has(dslId(sid))) throw new Stop(offset + 1, `Conexão com o subgraph "${sid}" não é suportada: ligue a um nó dele.`);
         if (open.length > DSL_LIMITS.depth) throw new Stop(offset + 1, `Grupos aninhados demais (máximo de ${DSL_LIMITS.depth}).`);
         return;
       }

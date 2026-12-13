@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { parseCode, withDirection } from "./index.ts";
+import { openDraft, parseCode, withDirection } from "./index.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { DSL_LIMITS } from "./model.ts";
 import { parseDsl } from "./parser.ts";
@@ -179,4 +179,40 @@ test("outro tipo de diagrama mermaid diz por que não entra", () => {
   const r = parseCode("%% x\nsequenceDiagram\n a->>b: oi");
   assert.deepEqual(r.errors, [{ line: 2, column: 1, message: 'Do Mermaid, só flowchart e graph entram aqui; "sequenceDiagram" não.' }]);
   assert.deepEqual(parseCode("gantt-chart\nb").errors, []);
+});
+
+test("mermaid: nó citado antes do subgraph entra nele", () => {
+  const groups = (source: string) => {
+    const r = parseMermaid(source);
+    assert.deepEqual(r.errors, []);
+    return r.diagram.nodes.map((n) => `${n.id}@${n.group}`);
+  };
+  assert.deepEqual(groups("flowchart TB\n c1-->a2\n subgraph one\n a1-->a2\n end"), ["c1@null", "a2@g1", "a1@g1"]);
+  // O subgraph mais interno vence; citar de novo por fora, ou num irmão, não muda.
+  assert.deepEqual(groups("flowchart TB\nsubgraph o\n x\n subgraph i\n x\n end\n x\nend\nx\nsubgraph s\n x\nend"), ["x@g2"]);
+});
+
+test("mermaid: conexão com o subgraph escrita antes dele é erro, não um nó a mais", () => {
+  const found = parseMermaid("flowchart TB\n c --> one\n subgraph one\n a\n end").errors;
+  assert.deepEqual(found, [{ line: 3, column: 2, message: 'Conexão com o subgraph "one" não é suportada: ligue a um nó dele.' }]);
+});
+
+test("mermaid: linha com muitos espaços não trava, e o texto no meio da ligação continua lido", () => {
+  const started = performance.now();
+  parseMermaid(`flowchart LR\n A --${" ".repeat(4000)}B`);
+  // Com a regex anterior eram dezenas de segundos; a folga cobre máquina lenta.
+  assert.ok(performance.now() - started < 3000);
+  const r = parseMermaid("flowchart LR\n a -- e-mail  --> b -. depois .-> c == já ==> d");
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.diagram.edges.map((e) => [e.label, e.async]), [["e-mail", false], ["depois", true], ["já", false]]);
+});
+
+test("painel: a edição não aplicada volta ao reabrir", () => {
+  assert.deepEqual(openDraft("a"), { base: "a", text: "a", behind: false });
+  assert.deepEqual(openDraft("a", { base: "a", text: "a\nb", behind: false }), { base: "a", text: "a\nb", behind: false });
+  // O desenho mudou com o painel fechado: o texto fica, com o aviso.
+  assert.deepEqual(openDraft("c", { base: "a", text: "a\nb", behind: false }), { base: "c", text: "a\nb", behind: true });
+  // Sem edição pendente, ou com o desenho já igual ao texto, vale o desenho.
+  assert.deepEqual(openDraft("c", { base: "a", text: "a", behind: false }), { base: "c", text: "c", behind: false });
+  assert.deepEqual(openDraft("a\nb", { base: "a", text: "a\nb", behind: false }), { base: "a\nb", text: "a\nb", behind: false });
 });

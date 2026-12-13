@@ -85,6 +85,8 @@ grupo; sem nenhum, `externo`.
 - Mover ou redimensionar não muda o código, e "Aplicar" refaz o layout.
 - Enquanto o desenho diz o mesmo que o texto escrito, o texto fica como está. Quando o desenho
   muda, o código é reescrito na forma canônica e **os comentários se perdem**.
+- Texto escrito e não aplicado continua no campo ao fechar e reabrir o painel, enquanto o desenho
+  estiver aberto; recarregar a página o descarta.
 - O que foi feito à mão (formas, textos, setas soltas) não entra no código e não é tocado.
 - Há um diagrama por código em cada desenho.
 - Trocar o papel no painel de propriedades não repinta o ícone até o próximo "Aplicar".
@@ -93,5 +95,5 @@ grupo; sem nenhum, `externo`.
 
 O mesmo campo aceita `flowchart` e `graph`: o código é convertido para a linguagem acima e passa
 pelo mesmo layout. Formas viram caixas (o cilindro `[(…)]` ganha o ícone de banco), `-.->` vira
-`-->`, `subgraph` vira grupo; `style`, `classDef`, `click` e afins são ignorados com aviso. Ligar a
+`-->`, `subgraph` vira grupo (um nó citado dentro dele entra nele, mesmo que já tenha aparecido fora); `style`, `classDef`, `click` e afins são ignorados com aviso. Ligar a
 um `subgraph` e outros tipos de diagrama não são lidos aqui.

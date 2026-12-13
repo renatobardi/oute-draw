@@ -3,7 +3,7 @@
 import { Play, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { codeFromScene, compileDiagram, decompile, parseCode, printDsl, withDirection, type Direction, type Problem } from "../dsl";
+import { codeFromScene, compileDiagram, decompile, openDraft, parseCode, printDsl, withDirection, type CodeDraft, type Direction, type Problem } from "../dsl";
 import type { CanvasEngine } from "../engine";
 import { Button, Icon, Textarea } from "../ui/components";
 
@@ -32,6 +32,8 @@ export const CodePanel = ({
   revision,
   initial,
   onInitialUsed,
+  draft,
+  onDraft,
   onAi,
 }: {
   engine: CanvasEngine;
@@ -41,15 +43,19 @@ export const CodePanel = ({
   /** Código vindo do "Novo desenho": é aplicado ao abrir. */
   initial?: string;
   onInitialUsed: () => void;
+  /** O campo como estava quando o painel foi fechado. */
+  draft?: CodeDraft;
+  onDraft: (draft: CodeDraft) => void;
   /** Ausente quando a IA não está ligada. */
   onAi?: () => void;
 }) => {
   const read = useCallback(() => codeFromScene(engine.elements()) ?? "", [engine]);
   /** `base` é o código do desenho; `text`, o do campo. Diferentes: há edição não aplicada. */
-  const [code, setCode] = useState(() => {
-    const base = read();
-    return { base, text: initial ?? base, behind: false };
+  const [code, setCode] = useState<CodeDraft>(() => {
+    const opened = openDraft(read(), draft);
+    return initial === undefined ? opened : { ...opened, text: initial };
   });
+  useEffect(() => onDraft(code), [code, onDraft]);
   const [errors, setErrors] = useState<Problem[]>([]);
   const [warnings, setWarnings] = useState<Problem[]>([]);
   const [failure, setFailure] = useState("");
