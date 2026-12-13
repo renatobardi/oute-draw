@@ -29,21 +29,18 @@ export interface Boxed extends Bindable {
 }
 
 /**
- * Ids que se movem juntos quando a ordem da seleção muda: a seleção, o texto preso a ela, e os
- * slides. Um slide selecionado leva o que está dentro dele; um elemento dentro de slide leva o slide
- * inteiro. Assim nada fica para trás e a ordem dentro do slide se mantém.
+ * Ids que se movem juntos quando a ordem da seleção muda: a seleção e o texto preso a ela. Um slide
+ * selecionado leva o que está dentro dele, na ordem interna. Um elemento de dentro de slide se move
+ * só, entre os irmãos (ver `orderKeys`).
  */
 export const layerUnit = <T extends Boxed>(elements: readonly T[], ids: readonly string[]): Set<string> => {
   const live = elements.filter((el) => !el.isDeleted);
   const picked = new Set(ids);
-  const frames = new Set<string>();
   for (const el of live) {
-    if (!picked.has(el.id)) continue;
-    if (el.type === "frame") frames.add(el.id);
-    else if (el.frameId) frames.add(el.frameId);
+    if (picked.has(el.id) && el.type === "frame") {
+      for (const child of live) if (child.frameId === el.id) picked.add(child.id);
+    }
   }
-  for (const el of live) if (el.frameId && frames.has(el.frameId)) picked.add(el.id);
-  for (const f of frames) picked.add(f);
   const alive = new Set(live.map((el) => el.id));
   return new Set([...withBoundText(elements, [...picked])].filter((id) => alive.has(id)));
 };

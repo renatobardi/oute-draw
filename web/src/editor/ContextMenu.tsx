@@ -83,6 +83,8 @@ export const ContextMenu = ({ at, items, onClose }: { at: { x: number; y: number
       role="menu"
       aria-label="Ações do desenho"
       onContextMenu={(e) => e.preventDefault()}
+      // Clique num item (inclusive desativado ou separador) não tira o foco do menu: as setas continuam nele.
+      onMouseDown={(e) => e.preventDefault()}
       onKeyDown={onKeyDown}
       style={{ left: pos.x, top: pos.y }}
       className="fixed z-50 max-h-[calc(100dvh-16px)] min-w-60 overflow-y-auto rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"

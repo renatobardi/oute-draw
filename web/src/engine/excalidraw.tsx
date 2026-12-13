@@ -28,12 +28,12 @@ import type {
   ToolType,
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { generateNKeysBetween } from "fractional-indexing";
 
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type KeyCommand } from "./keys";
-import { elementAt, layerUnit, withBoundText } from "./selection";
+import { layerUnit, withBoundText } from "./selection";
+import { orderKeys } from "./order";
 import type {
   CanvasEngine,
   EngineAppState,
@@ -116,13 +116,13 @@ const fromMermaid = async (source: string) => {
   };
 };
 
+/** Devolve o foco ao canvas: a biblioteca só trata copiar, colar e os atalhos com o foco ali. */
+export const focusCanvasRoot = () => document.querySelector<HTMLElement>(".engine-canvas .excalidraw")?.focus({ preventScroll: true });
+
 /**
  * `root` é o elemento do canvas; dele o motor acha o contêiner da biblioteca, onde põe o foco. A biblioteca
  * só trata copiar, colar e alguns atalhos com o foco ali: um botão do app ou um menu deixariam o comando sem efeito.
  */
-/** Devolve o foco ao canvas: a biblioteca só trata copiar, colar e os atalhos com o foco ali. */
-export const focusCanvasRoot = () => document.querySelector<HTMLElement>(".engine-canvas .excalidraw")?.focus({ preventScroll: true });
-
 export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLElement | null = () => null): CanvasEngine => {
   const appState = () => api.getAppState() as unknown as EngineAppState;
   const focusCanvas = () => root()?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
@@ -232,15 +232,11 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
   // O índice fracionário decide a ordem; o bloco que se move mantém a ordem entre si.
   const restack = (toFront: boolean) => {
     const scene = api.getSceneElementsIncludingDeleted();
-    // Unidade de movimento: seleção, texto preso, e o slide com o que está dentro dele (ver layerUnit).
     const unit = layerUnit(scene, Object.keys(api.getAppState().selectedElementIds));
-    const movers = scene.filter((el) => unit.has(el.id) && !el.isDeleted);
-    if (!movers.length) return;
-    const rest = scene.filter((el) => !unit.has(el.id)).map((el) => el.index as string).filter(Boolean).sort();
-    const keys = toFront
-      ? generateNKeysBetween(rest[rest.length - 1] ?? null, null, movers.length)
-      : generateNKeysBetween(null, rest[0] ?? null, movers.length);
-    const moved = new Map(movers.map((el, i) => [el.id, keys[i]]));
+    const keys = orderKeys(scene as never, unit, toFront);
+    const moving = scene.filter((el) => unit.has(el.id) && !el.isDeleted);
+    if (!moving.length) return;
+    const moved = new Map(moving.map((el, i) => [el.id, keys[i]]));
     const elements = scene
       .map((el) => (moved.has(el.id) ? newElementWith(el, { index: moved.get(el.id) as never }) : el))
       // Índice fracionário ordena por código de caractere, não pela ordem do idioma.
@@ -575,7 +571,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       if (target?.closest?.("input, textarea, select, [contenteditable=true]")) return;
       // Mac: Cmd+Alt+[ e ] são topo e fundo; a biblioteca cancela esses dois atalhos, então o app os trata.
       // Só com edição e sem janela aberta: em apresentação ou somente leitura, o atalho não muda nada.
-      const dialogOpen = !!document.querySelector("dialog[open]");
+      const dialogOpen = !!document.querySelector("dialog[open], [data-modal]");
       if (IS_MAC && !latest.current.readOnly && !dialogOpen && e.metaKey && e.altKey && (e.code === "BracketRight" || e.code === "BracketLeft")) {
         e.preventDefault();
         e.stopPropagation();
@@ -614,16 +610,18 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         // Sem parar a propagação: o menu da biblioteca seleciona o elemento sob o ponteiro depois deste
         // ouvinte. No espaço vazio ela mantém a seleção antiga, então ela é limpa aqui.
         e.preventDefault();
-        if (api) {
+        latest.current.onContextMenu({ x: e.clientX, y: e.clientY });
+        // Depois da biblioteca, que escolhe o menu do elemento ou o do canvas com o acerto dela. O menu do
+        // canvas não tem "recortar" e deixa a seleção antiga: ali a seleção é limpa.
+        setTimeout(() => {
+          if (!api) return;
           const st = api.getAppState();
-          const x = (e.clientX - st.offsetLeft) / st.zoom.value - st.scrollX;
-          const y = (e.clientY - st.offsetTop) / st.zoom.value - st.scrollY;
-          const hit = elementAt(api.getSceneElements(), x, y, 6 / st.zoom.value);
-          if (!hit && Object.keys(st.selectedElementIds).length) {
+          const menu = (st as unknown as { contextMenu?: { items?: ({ name?: string } | null)[] } | null }).contextMenu;
+          const onElement = !!menu?.items?.some((item) => item?.name === "cut");
+          if (!onElement && Object.keys(st.selectedElementIds).length) {
             api.updateScene({ appState: { selectedElementIds: {} } as never, captureUpdate: CaptureUpdateAction.NEVER });
           }
-        }
-        latest.current.onContextMenu({ x: e.clientX, y: e.clientY });
+        }, 0);
       }}
     >
       <Excalidraw

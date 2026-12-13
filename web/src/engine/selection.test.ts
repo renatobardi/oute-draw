@@ -22,9 +22,9 @@ test("ordem: slide selecionado leva o conteúdo dentro dele", () => {
   assert.deepEqual([...layerUnit(els, ["f"])].sort(), ["c1", "c2", "f"]);
 });
 
-test("ordem: elemento dentro de slide leva o slide inteiro", () => {
+test("ordem: elemento dentro de slide se move só, sem o slide", () => {
   const els = [box("f", 0, 0, 100, 100, { type: "frame" }), box("c1", 10, 10, 10, 10, { frameId: "f" }), box("c2", 30, 30, 10, 10, { frameId: "f" })];
-  assert.deepEqual([...layerUnit(els, ["c2"])].sort(), ["c1", "c2", "f"]);
+  assert.deepEqual([...layerUnit(els, ["c2"])].sort(), ["c2"]);
 });
 
 test("ordem: elemento apagado não entra", () => {
