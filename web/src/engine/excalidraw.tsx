@@ -44,7 +44,6 @@ import type {
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
 
-// Campos de estilo do elemento e os nomes que a biblioteca usa para o padrão de novos elementos.
 // Atalhos que a biblioteca já escuta; o comando do app dispara o mesmo evento de teclado.
 const COMMAND_KEYS: Record<EngineCommand, { key: string; code?: string; ctrl?: boolean; shift?: boolean }> = {
   undo: { key: "z", code: "KeyZ", ctrl: true },
@@ -55,9 +54,6 @@ const COMMAND_KEYS: Record<EngineCommand, { key: string; code?: string; ctrl?: b
   bringForward: { key: "]", code: "BracketRight", ctrl: true },
   sendBackward: { key: "[", code: "BracketLeft", ctrl: true },
   sendToBack: { key: "{", code: "BracketLeft", ctrl: true, shift: true },
-  zoomIn: { key: "=", code: "Equal", ctrl: true },
-  zoomOut: { key: "-", code: "Minus", ctrl: true },
-  zoomReset: { key: "0", code: "Digit0", shift: true },
 };
 
 const press = (cmd: EngineCommand) => {

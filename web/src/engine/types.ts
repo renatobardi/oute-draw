@@ -91,10 +91,7 @@ export type EngineCommand =
   | "bringToFront"
   | "bringForward"
   | "sendBackward"
-  | "sendToBack"
-  | "zoomIn"
-  | "zoomOut"
-  | "zoomReset";
+  | "sendToBack";
 
 export interface EngineCollaborator {
   id: string;
