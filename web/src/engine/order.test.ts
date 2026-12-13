@@ -97,3 +97,8 @@ test("dois slides: cada elemento reordena no próprio slide", () => {
 test("elemento de slide junto com um solto: cada um no seu lugar", () => {
   assert.deepEqual(apply(drawn(), ["c3", "r2"], false), ["r2", "r1", "c3", "c1", "c2", "f"]);
 });
+
+test("slide apagado ou ausente: o elemento reordena na tela inteira", () => {
+  const els = [base("a", "a0"), base("f", "a1", { type: "frame", isDeleted: true }), base("c1", "a2", { frameId: "f" })];
+  assert.deepEqual(apply(els, ["c1"], false), ["c1", "a", "f"]);
+});
