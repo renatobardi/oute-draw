@@ -36,8 +36,8 @@ Um merge no `oute-catalog` não provisiona nada. No `oute-infra-ops` é preciso 
 Vale para o PR que muda uma tela da interface (o que o usuário vê ou faz em `web/`).
 
 - **Ações no corpo do PR:** lista as ações da tela de antes e de depois, uma por linha: o que o usuário faz, o que aparece e o resultado. Cada ação é exercitada no navegador contra o head do PR, e o corpo diz o que foi clicado e o que se viu. Ação que não foi exercitada não entra como feita; vai para `## Falta`.
-- **Capturas:** a 1280 px e a 390 px, de antes e de depois, comparadas com a referência em `docs/design/draw-v1/prints/` (o print de mesmo nome, quando existir). Sem referência para a tela, o corpo diz isso.
-- **Onde ficam as capturas (proposta):** em `docs/design/capturas/pr-<n>/`, com os nomes `antes-1280.png`, `antes-390.png`, `depois-1280.png` e `depois-390.png`. Ficam commitadas no próprio PR e são mantidas depois do merge: não se remove num commit seguinte. O corpo do PR linka cada uma pelo SHA do head (`blob/<sha>/…`).
+- **Capturas:** a 1280 px e a 390 px, de antes e de depois, comparadas com a referência em `docs/design/draw-v1/prints/` (o print de mesmo nome, quando existir). Sem referência para a tela, o corpo diz isso. Só com app local e dados de teste: o repositório é público, e captura de dado real não entra.
+- **Onde ficam as capturas:** em `docs/design/capturas/pr-<n>/`, um arquivo por tela, estado e largura, com o nome da tela no arquivo: `<tela>-<estado>-<largura>.png`, por exemplo `05-editor-exportar-depois-390.png`. A tela usa o nome do print em `docs/design/draw-v1/prints/` quando ele existe. Ficam commitadas no próprio PR e são mantidas depois do merge: não se remove num commit seguinte. O corpo do PR linka cada uma pelo SHA do head (`blob/<sha>/…`).
 - Conferência por leitura, não teste automático de tela.
 
 ## Pendências
