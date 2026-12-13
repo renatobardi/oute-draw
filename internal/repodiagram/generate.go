@@ -24,8 +24,11 @@ import (
 
 // Config é o diagrama.yml da raiz do repositório.
 type Config struct {
-	// Titulo é o nome do desenho no Draw.
+	// Titulo é o nome dos desenhos de PR (antes e depois) no Draw.
 	Titulo string `yaml:"titulo"`
+	// Desenho é o id do desenho do repo no Draw, o que a main atualiza a cada merge.
+	// Quem configura copia o id da URL do desenho (/scene/<id>). Sem ele a main não publica.
+	Desenho string `yaml:"desenho"`
 	// Monitorados são os caminhos (glob, com `**/` para qualquer pasta) que entram no
 	// diagrama. O workflow dispara só quando um deles muda.
 	Monitorados []string `yaml:"monitorados"`
@@ -41,7 +44,9 @@ func LoadConfig(file string) (Config, error) {
 	if err := yaml.Unmarshal(raw, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", file, err)
 	}
-	c.Titulo = strings.TrimSpace(c.Titulo)
+	// Título vai para o comentário e para o nome do desenho: sem quebra de linha.
+	c.Titulo = strings.Join(strings.Fields(c.Titulo), " ")
+	c.Desenho = strings.TrimSpace(c.Desenho)
 	if c.Titulo == "" {
 		return c, fmt.Errorf("%s: falta `titulo`", file)
 	}
@@ -326,8 +331,10 @@ var (
 	tfResource = regexp.MustCompile(`^\s*resource\s+"([^"]+)"\s+"([^"]+)"\s*\{`)
 	tfModule   = regexp.MustCompile(`^\s*module\s+"([^"]+)"\s*\{`)
 	// `tipo.nome.atributo` dentro de um bloco: a referência a outro recurso.
-	tfRef    = regexp.MustCompile(`\b([a-z][a-z0-9]*(?:_[a-z0-9]+)*)\.([A-Za-z_][A-Za-z0-9_-]*)\.`)
-	tfModRef = regexp.MustCompile(`\bmodule\.([A-Za-z_][A-Za-z0-9_-]*)\.`)
+	// Aceita `tipo.nome`, `tipo.nome[0]`, `module.nome` seguido de `.`, espaço, vírgula,
+	// `]`, `)` ou fim de linha. Não tenta entender a expressão inteira.
+	tfRef    = regexp.MustCompile(`\b([a-z][a-z0-9]*(?:_[a-z0-9]+)*)\.([A-Za-z_][A-Za-z0-9_-]*)(?:\[[^\]]*\])?(?:[.\s,\])}]|$)`)
+	tfModRef = regexp.MustCompile(`\bmodule\.([A-Za-z_][A-Za-z0-9_-]*)(?:[.\s,\])}]|$)`)
 )
 
 // terraform monta um nó por recurso ou módulo e uma conexão por referência entre eles.

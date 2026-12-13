@@ -280,3 +280,59 @@ func TestLoadConfigYAMLQuebradoFalha(t *testing.T) {
 		t.Fatal("YAML quebrado deveria falhar")
 	}
 }
+
+// Referência sem atributo, com índice e em lista vira conexão.
+func TestTerraformReferenciasSemAtributoEComIndice(t *testing.T) {
+	raiz := t.TempDir()
+	tf := `resource "aws_db_instance" "main" {
+  engine = "postgres"
+}
+
+resource "aws_instance" "web" {
+  count      = 2
+  depends_on = [aws_db_instance.main, module.net]
+  subnet_id  = aws_instance.web[0].id
+}
+
+module "net" {
+  source = "./net"
+}
+`
+	if err := os.WriteFile(filepath.Join(raiz, "main.tf"), []byte(tf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	codigo, err := Gerar(raiz, Config{Titulo: "x", Monitorados: []string{"**/*.tf"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []string{
+		"tf_aws_instance_web > tf_aws_db_instance_main",
+		"tf_aws_instance_web > mod_net",
+	} {
+		if !strings.Contains(codigo, e) {
+			t.Errorf("falta a conexão %q:\n%s", e, codigo)
+		}
+	}
+	// Autorreferência (web[0].id) não vira aresta de um nó para ele mesmo.
+	if strings.Contains(codigo, "tf_aws_instance_web > tf_aws_instance_web") {
+		t.Errorf("autorreferência virou aresta:\n%s", codigo)
+	}
+}
+
+func TestLoadConfigTituloSemQuebraEDesenho(t *testing.T) {
+	arq := filepath.Join(t.TempDir(), "diagrama.yml")
+	texto := "titulo: |\n  oute\n  draw\ndesenho: \" abc123 \"\nmonitorados:\n  - go.mod\n"
+	if err := os.WriteFile(arq, []byte(texto), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(arq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Titulo != "oute draw" {
+		t.Errorf("título = %q", cfg.Titulo)
+	}
+	if cfg.Desenho != "abc123" {
+		t.Errorf("desenho = %q", cfg.Desenho)
+	}
+}

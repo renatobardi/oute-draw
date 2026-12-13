@@ -26,9 +26,7 @@ func TestWorkflowDisparaSoNosMonitorados(t *testing.T) {
 		On map[string]struct {
 			Paths []string `yaml:"paths"`
 		} `yaml:"on"`
-		Jobs map[string]struct {
-			If string `yaml:"if"`
-		} `yaml:"jobs"`
+		Jobs map[string]map[string]any `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal(raw, &wf); err != nil {
 		t.Fatal(err)
@@ -49,11 +47,26 @@ func TestWorkflowDisparaSoNosMonitorados(t *testing.T) {
 	if _, ok := wf.On["pull_request_target"]; ok {
 		t.Error("o workflow não pode disparar em pull_request_target")
 	}
-	job, ok := wf.Jobs["diagrama"]
-	if !ok {
-		t.Fatal("falta o job `diagrama`")
+	// Só os jobs de publicação recebem o segredo, e o job que gera o código não recebe.
+	// Os jobs de PR recusam fork.
+	for nome, j := range wf.Jobs {
+		texto, err := yaml.Marshal(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		se, _ := j["if"].(string)
+		temSegredo := strings.Contains(string(texto), "secrets.DRAW_TOKEN")
+		quer := nome == "publicar-pr" || nome == "publicar-main"
+		if temSegredo != quer {
+			t.Errorf("job %s: segredo = %v, quer %v", nome, temSegredo, quer)
+		}
+		if nome == "gerar" || nome == "publicar-pr" {
+			if !strings.Contains(se, "github.event.pull_request.head.repo.full_name == github.repository") {
+				t.Errorf("job %s precisa recusar PR de fork: if = %q", nome, se)
+			}
+		}
 	}
-	if !strings.Contains(job.If, "github.event.pull_request.head.repo.full_name == github.repository") {
-		t.Errorf("o job precisa recusar PR de fork: if = %q", job.If)
+	if _, ok := wf.On["workflow_dispatch"]; !ok {
+		t.Error("falta workflow_dispatch (copiar o arquivo para a main não dispara sem ele)")
 	}
 }

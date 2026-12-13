@@ -2,10 +2,17 @@
 # Os `paths` abaixo têm que ser os mesmos de `monitorados` em diagrama.yml: o teste
 # internal/repodiagram/workflow_test.go confere.
 #
-# Segredo do repo: DRAW_TOKEN, token de API do Draw (docs/api.md) com escopos read e write,
-# de uma pessoa com papel de editor. Variável do repo (opcional): DRAW_URL, padrão
-# https://draw.oute.pro. PR de fork não recebe o segredo, e o job não roda para ele.
-# Não use pull_request_target aqui.
+# Segredo do repo: DRAW_TOKEN, token de API do Draw (docs/api.md), escopos read e write, de
+# uma pessoa com papel de editor. Variável do repo (opcional): DRAW_URL (padrão
+# https://draw.oute.pro). O id do desenho da main fica em diagrama.yml (campo `desenho`).
+#
+# Quem toca o segredo: só os jobs publicar-pr e publicar-main, e eles não rodam código do
+# PR: a ferramenta e o código gerado saem do job `gerar`, que não recebe o segredo. O job
+# gerar compila a ferramenta da base do PR quando ela tem cmd/repo-diagram (no primeiro PR,
+# que a traz, usa o commit do PR). Quem pode mudar este arquivo (escopo workflow, ou push
+# com ele) lê o segredo: o limite está em docs/diagrama-repo.md.
+#
+# PR de fork não recebe o segredo: os jobs pulam. Não use pull_request_target.
 name: diagrama do repo
 
 on:
@@ -24,6 +31,7 @@ on:
       - go.mod
       - "**/*.go"
       - diagrama.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,80 +41,184 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  diagrama:
-    name: gera e publica o diagrama
+  gerar:
+    name: gera o código (sem segredo)
     runs-on: ubuntu-24.04
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
-      pull-requests: write
     env:
-      DRAW_TOKEN: ${{ secrets.DRAW_TOKEN }}
-      DRAW_URL: ${{ vars.DRAW_URL || 'https://draw.oute.pro' }}
-      PR: ${{ github.event.pull_request.number }}
+      EVENTO: ${{ github.event_name }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      # A ferramenta sai do próprio commit em teste (cmd/repo-diagram).
+      - name: PR - base (merge-base, para o antes)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base HEAD "$BASE_SHA")"
+
       - name: Ferramenta
-        run: go build -o "$RUNNER_TEMP/repo-diagram" ./cmd/repo-diagram
-
-      - name: Gera o diagrama do commit
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/repo-diagram" gerar -raiz . -saida "$RUNNER_TEMP/depois.dsl"
+          fonte="$GITHUB_WORKSPACE"
+          if [ "$EVENTO" = pull_request ] && [ -d "$RUNNER_TEMP/base/cmd/repo-diagram" ]; then
+            fonte="$RUNNER_TEMP/base"
+          fi
+          (cd "$fonte" && go build -o "$RUNNER_TEMP/repo-diagram" ./cmd/repo-diagram)
 
-      - name: PR - gera o antes (base) e publica antes e depois
-        if: github.event_name == 'pull_request'
+      - name: Gera o código (depois; antes no PR)
         run: |
           set -euo pipefail
-          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
-          "$RUNNER_TEMP/repo-diagram" gerar -raiz "$RUNNER_TEMP/base" -saida "$RUNNER_TEMP/antes.dsl"
-          "$RUNNER_TEMP/repo-diagram" publicar -codigo "$RUNNER_TEMP/antes.dsl" -sufixo "· PR #$PR antes" > "$RUNNER_TEMP/antes.json"
-          "$RUNNER_TEMP/repo-diagram" publicar -codigo "$RUNNER_TEMP/depois.dsl" -sufixo "· PR #$PR depois" > "$RUNNER_TEMP/depois.json"
+          saida="$RUNNER_TEMP/saida"
+          mkdir -p "$saida"
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/repo-diagram" gerar -raiz . -saida "$saida/depois.dsl"
+          "$RUNNER_TEMP/repo-diagram" campo -config diagrama.yml titulo > "$saida/titulo.txt"
+          "$RUNNER_TEMP/repo-diagram" campo -config diagrama.yml desenho > "$saida/desenho.txt"
+          if [ "$EVENTO" = pull_request ]; then
+            if [ -f "$RUNNER_TEMP/base/diagrama.yml" ]; then
+              "$RUNNER_TEMP/repo-diagram" gerar -raiz "$RUNNER_TEMP/base" -saida "$saida/antes.dsl"
+            else
+              echo "a base do PR não tem diagrama.yml: antes não gerado" > "$saida/antes-ausente.txt"
+            fi
+          fi
 
-      - name: PR - comenta no PR (uma vez; as próximas trocam o comentário)
-        if: github.event_name == 'pull_request'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: diagrama
+          path: ${{ runner.temp }}/saida
+          if-no-files-found: error
+
+  publicar-pr:
+    name: publica antes e depois e comenta no PR
+    needs: gerar
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      pull-requests: write
+    env:
+      DRAW_TOKEN: ${{ secrets.DRAW_TOKEN }}
+      DRAW_URL: ${{ vars.DRAW_URL || 'https://draw.oute.pro' }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      # Este job não roda código do PR: só lê os arquivos gerados por `gerar`.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: diagrama
+          path: saida
+
+      - name: Publica antes e depois (só desenhos deste token, nunca de outra pessoa)
         run: |
           set -euo pipefail
-          antes=$(jq -r .url "$RUNNER_TEMP/antes.json")
-          depois=$(jq -r .url "$RUNNER_TEMP/depois.json")
-          if cmp -s "$RUNNER_TEMP/antes.dsl" "$RUNNER_TEMP/depois.dsl"; then
-            resumo="Nenhuma mudança no código do diagrama."
+          titulo=$(cat saida/titulo.txt)
+          me=$(curl -fsS -H "Authorization: Bearer $DRAW_TOKEN" "$DRAW_URL/api/v1/me" | jq -r .user.name)
+          for lado in antes depois; do
+            if [ ! -f "saida/$lado.dsl" ]; then continue; fi
+            t="$titulo · PR #$PR $lado"
+            id=$(curl -fsS -G -H "Authorization: Bearer $DRAW_TOKEN" --data-urlencode "q=$t" \
+              "$DRAW_URL/api/v1/scenes" | jq -r --arg t "$t" --arg me "$me" \
+              '[.[] | select(.title == $t and .ownerName == $me)] | first | .id // empty')
+            if [ -n "$id" ]; then
+              corpo=$(jq -n --rawfile c "saida/$lado.dsl" '{code: $c}')
+              url_api="$DRAW_URL/api/v1/scenes/$id/code"
+              metodo=PUT
+            else
+              corpo=$(jq -n --arg t "$t" --rawfile c "saida/$lado.dsl" '{title: $t, code: $c}')
+              url_api="$DRAW_URL/api/v1/scenes"
+              metodo=POST
+            fi
+            status=$(curl -sS -o resp.json -w '%{http_code}' -X "$metodo" \
+              -H "Authorization: Bearer $DRAW_TOKEN" -H 'Content-Type: application/json' \
+              --data "$corpo" "$url_api")
+            if [ "${status:0:1}" != 2 ]; then
+              echo "Draw recusou $lado: HTTP $status: $(jq -r '.error // "sem mensagem"' resp.json)" >&2
+              echo "problemas (linha e coluna): $(jq -c '.problems // []' resp.json)" >&2
+              exit 1
+            fi
+            echo "$DRAW_URL$(jq -r .path resp.json)" > "saida/url-$lado.txt"
+          done
+
+      - name: PR - comenta (uma vez; as próximas trocam o comentário do bot)
+        run: |
+          set -euo pipefail
+          depois=$(cat saida/url-depois.txt)
+          if [ -f saida/url-antes.txt ]; then
+            antes=$(cat saida/url-antes.txt)
           else
-            resumo="O código do diagrama mudou. Diferença (até 200 linhas):"
-            diff -u "$RUNNER_TEMP/antes.dsl" "$RUNNER_TEMP/depois.dsl" > "$RUNNER_TEMP/diff.txt" || true
+            antes="não gerado ($(cat saida/antes-ausente.txt 2>/dev/null || echo 'sem antes'))"
+          fi
+          resumo="Sem antes para comparar."
+          if [ -f saida/antes.dsl ]; then
+            if cmp -s saida/antes.dsl saida/depois.dsl; then
+              resumo="Nenhuma mudança no código do diagrama."
+            else
+              resumo="O código do diagrama mudou. Diferença (até 200 linhas):"
+              diff -u saida/antes.dsl saida/depois.dsl > saida/diff.txt || true
+            fi
           fi
           {
             echo "<!-- oute-diagrama -->"
             echo "### Diagrama do repo"
             echo ""
-            echo "- Antes (base): $antes"
+            echo "- Antes (base do PR): $antes"
             echo "- Depois (este PR): $depois"
             echo ""
             echo "$resumo"
-            if [ -f "$RUNNER_TEMP/diff.txt" ]; then
+            if [ -f saida/diff.txt ]; then
               echo ""
               echo '```diff'
-              sed -n '1,200p' "$RUNNER_TEMP/diff.txt"
+              sed -n '1,200p' saida/diff.txt
               echo '```'
             fi
-          } > "$RUNNER_TEMP/comentario.md"
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.body | contains("<!-- oute-diagrama -->")) | .id' | tail -n 1)
+          } > saida/comentario.md
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- oute-diagrama -->"))) | .id' | tail -n 1)
           if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comentario.md" > /dev/null
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@saida/comentario.md > /dev/null
           else
-            gh pr comment "$PR" --body-file "$RUNNER_TEMP/comentario.md"
+            gh pr comment "$PR" --repo "$REPO" --body-file saida/comentario.md
           fi
 
-      # Na main, o merge atualiza o desenho do repo (o título vem de diagrama.yml).
-      - name: Main - publica o diagrama
-        if: github.event_name == 'push'
+  publicar-main:
+    name: atualiza o desenho do repo (main)
+    needs: gerar
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    env:
+      DRAW_TOKEN: ${{ secrets.DRAW_TOKEN }}
+      DRAW_URL: ${{ vars.DRAW_URL || 'https://draw.oute.pro' }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: diagrama
+          path: saida
+
+      # O id vem de diagrama.yml da main. Sem id, o job para: nunca cria desenho novo aqui.
+      - name: Publica o código da main no desenho de diagrama.yml
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/repo-diagram" publicar -codigo "$RUNNER_TEMP/depois.dsl"
+          id=$(cat saida/desenho.txt)
+          if [ -z "$id" ]; then
+            echo "diagrama.yml sem o campo desenho: copie o id do desenho (docs/diagrama-repo.md)" >&2
+            exit 1
+          fi
+          corpo=$(jq -n --rawfile c saida/depois.dsl '{code: $c}')
+          status=$(curl -sS -o resp.json -w '%{http_code}' -X PUT \
+            -H "Authorization: Bearer $DRAW_TOKEN" -H 'Content-Type: application/json' \
+            --data "$corpo" "$DRAW_URL/api/v1/scenes/$id/code")
+          if [ "${status:0:1}" != 2 ]; then
+            echo "Draw recusou o desenho $id: HTTP $status: $(jq -r '.error // "sem mensagem"' resp.json)" >&2
+            echo "problemas (linha e coluna): $(jq -c '.problems // []' resp.json)" >&2
+            exit 1
+          fi
+          echo "atualizado: $DRAW_URL$(jq -r .path resp.json)"
