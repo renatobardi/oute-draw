@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ButtonHTMLAttributes, type HTMLAttribute
 import type { LucideIcon, LucideProps } from "lucide-react";
 
 import { cn } from "./cn";
+import { guardOutside } from "./keys";
 
 type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "destructive";
 type ButtonSize = "xs" | "sm" | "default";
@@ -74,6 +75,10 @@ export function Dialog({ open, onOpenChange, title, description, children, class
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
+  }, [open]);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (open && dialog) return guardOutside(window, dialog);
   }, [open]);
   return <dialog ref={dialogRef} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onClose={() => onOpenChange(false)} onKeyDown={keepInside} onCut={keepInside} onPaste={keepInside} className={cn("m-auto w-[min(32rem,calc(100%-2rem))] rounded-4xl border-0 bg-popover p-0 text-popover-foreground ring-1 ring-foreground/10 backdrop:bg-black/35", className)}>
     <div className="space-y-1 p-6"><h2 id={titleId} className="text-base font-medium">{title}</h2>{description && <p id={descriptionId} className="text-sm text-muted-foreground">{description}</p>}</div>

@@ -17,6 +17,7 @@ import {
   scaleSvg,
   tooLargeToRaster,
 } from "../src/editor/exportImage.ts";
+import { guardOutside } from "../src/ui/keys.ts";
 
 const CONTENT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 296 196" width="296" height="196"><rect x="48" y="48" width="200" height="100" fill="#ddedff" stroke="#1f6cb0"/><text fill="#1c1917">oute</text></svg>';
 const image = (background, over = {}) =>
@@ -181,4 +182,46 @@ test("o nome do arquivo não leva caracteres de caminho", () => {
 test("medida quebrada do motor vira pixel inteiro", () => {
   const broken = image("paper", { footer: null, width: 296.5, height: 196.25 });
   assert.deepEqual([broken.width, broken.height], [297, 197]);
+});
+
+test("escuro: máscara e recorte ficam como estão, senão somem a seta rotulada e a imagem cortada", () => {
+  const mask = '<mask id="m"><rect fill="#fff" width="9"/><rect fill="#000"/><g><path stroke="white" style="fill: black"/></g></mask>';
+  const clip = '<clipPath id="c"><rect fill="#000"/></clipPath>';
+  const out = darkSvg(`<svg><defs>${clip}</defs>${mask}<g mask="url(#m)"><path stroke="#000"/></g><mask/></svg>`);
+  assert.ok(out.includes(clip), "recorte");
+  assert.ok(out.includes(mask.replace("<mask ", '<mask fill="#000000" ')), "máscara");
+  assert.ok(out.includes('<g mask="url(#m)"><path stroke="#ededed"/></g>'), "o que está fora converte");
+  assert.ok(out.includes('<mask fill="#000000"/>'));
+});
+
+test("escuro: o texto do desenho não muda, mesmo com cara de CSS ou de atributo", () => {
+  const text = '.a {color: #fff; fill: black} fill="#000" data:image/svg+xml;base64,AAAA';
+  const out = darkSvg(`<svg><!-- fill="#000" --><text fill="#000" aria-label='x fill="#000"'>${text}</text><style><![CDATA[.b{color:#000}]]></style></svg>`);
+  assert.ok(out.includes(`>${text}</text>`));
+  assert.ok(out.includes('<!-- fill="#000" -->'));
+  assert.ok(out.includes(`aria-label='x fill="#000"'`));
+  assert.ok(out.includes('<text fill="#ededed"'));
+  assert.ok(out.includes("<![CDATA[.b{color:#ededed}]]>"));
+});
+
+test("com a janela aberta, tecla, recorte e colagem de fora dela não chegam ao canvas", () => {
+  const listening = new Map();
+  const root = {
+    addEventListener: (type, fn, capture) => listening.set(type, { fn, capture }),
+    removeEventListener: (type, fn) => listening.get(type)?.fn === fn && listening.delete(type),
+  };
+  const inside = {};
+  const release = guardOutside(root, { contains: (node) => node === inside });
+  assert.deepEqual([...listening.keys()], ["keydown", "cut", "paste"]);
+  for (const [type, { fn, capture }] of listening) {
+    assert.equal(capture, true, type);
+    let stopped = 0;
+    const stopPropagation = () => stopped++;
+    fn({ target: inside, stopPropagation });
+    assert.equal(stopped, 0, `${type} de dentro segue para o campo`);
+    fn({ target: {}, stopPropagation }); // o `body`
+    assert.equal(stopped, 1, `${type} de fora para aqui`);
+  }
+  release();
+  assert.equal(listening.size, 0);
 });

@@ -67,25 +67,65 @@ export const darkColor = (value: string): string => {
   return parts.length > 3 ? out + hex2(parseFloat(parts[3]) * 255 / (parts[3].endsWith("%") ? 100 : 1)) : out;
 };
 
-const SVG_DATA = /data:image\/svg\+xml(;charset=[\w-]+)?(;base64)?,([^"')\s]*)/g;
+const SVG_DATA = /^data:image\/svg\+xml(?:;charset=[\w-]+)?(;base64)?,(.*)$/s;
 
-const darkData = (url: string, _charset: string | undefined, base64: string | undefined, data: string) => {
+const darkData = (url: string) => {
+  const found = SVG_DATA.exec(url);
+  if (!found) return url;
   try {
-    const text = base64 ? new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))) : decodeURIComponent(data);
+    const text = found[1] ? new TextDecoder().decode(Uint8Array.from(atob(found[2]), (c) => c.charCodeAt(0))) : decodeURIComponent(found[2]);
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(darkSvg(text))}`;
   } catch {
     return url; // não dá para ler: a imagem fica com as cores dela
   }
 };
 
-/** Troca as cores de um SVG (atributos, CSS e SVGs embutidos) pelas do tema escuro. */
+const darkCss = (css: string) =>
+  css.replace(/(^|[;{\s])(fill|stroke|stop-color|color)(\s*:\s*)([^;}!]+)/g, (_, before, name, colon, value) => `${before}${name}${colon}${darkColor(value)}`);
+
+const darkAttribute = (name: string, value: string) => {
+  if (name === "style") return darkCss(value);
+  if (name === "href" || name === "xlink:href") return darkData(value);
+  return ["fill", "stroke", "stop-color", "color"].includes(name) ? darkColor(value) : value;
+};
+
+const darkTag = (tag: string) =>
+  tag.replace(/(\s)([\w:-]+)=("[^"]*"|'[^']*')/g, (_, space, name, quoted) => `${space}${name}=${quoted[0]}${darkAttribute(name, quoted.slice(1, -1))}${quoted[0]}`);
+
+/** Comentário, CDATA, marcação ou texto. */
+const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+|</g;
+
+const addAttribute = (tag: string, name: string, attribute: string) =>
+  new RegExp(`\\s${name}=`).test(tag) ? tag : tag.replace(/^<[\w:-]+/, (start) => `${start} ${attribute}`);
+
+/**
+ * Troca as cores de um SVG pelas do tema escuro: atributos, CSS e SVGs embutidos. O texto do desenho
+ * não é tocado, nem máscaras e recortes, onde branco mostra e preto esconde.
+ */
 export const darkSvg = (svg: string): string => {
-  const painted = svg
-    .replace(SVG_DATA, darkData)
-    .replace(/(\s(?:fill|stroke|stop-color|color)=)(["'])(.*?)\2/g, (_, name, quote, value) => `${name}${quote}${darkColor(value)}${quote}`)
-    .replace(/([;{"']\s*(?:fill|stroke|stop-color|color):\s*)([^;}"'!]+)/g, (_, name, value) => `${name}${darkColor(value)}`);
-  // Sem `fill`, o SVG pinta de preto: a raiz passa a herdar o preto já convertido.
-  return painted.replace(/<svg\b[^>]*>/, (root) => (/\sfill=/.test(root) ? root : root.replace("<svg", `<svg fill="${darkColor("#000000")}"`)));
+  let masked = 0;
+  let inStyle = false;
+  let root = true;
+  const convert = (token: string) => {
+    const tag = /^<(\/?)([A-Za-z][\w:-]*)/.exec(token);
+    if (!tag) return inStyle && !masked && !token.startsWith("<!--") ? darkCss(token) : token;
+    const [, closing, name] = tag;
+    const selfClosing = token.endsWith("/>");
+    if (name === "mask" || name === "clipPath") {
+      if (closing) masked = Math.max(0, masked - 1);
+      else if (!selfClosing) masked++;
+      // O que a máscara não pinta era preto: não pode herdar o preto convertido da raiz.
+      return closing || name !== "mask" ? token : addAttribute(token, "fill", 'fill="#000000"');
+    }
+    if (name === "style") inStyle = !closing && !selfClosing;
+    if (closing || masked) return token;
+    const painted = darkTag(token);
+    if (!root || name !== "svg") return painted;
+    root = false;
+    // Sem `fill`, o SVG pinta de preto: a raiz passa a herdar o preto já convertido.
+    return addAttribute(painted, "fill", `fill="${darkColor("#000000")}"`);
+  };
+  return svg.replace(TOKEN, convert);
 };
 
 export interface ComposeInput {
