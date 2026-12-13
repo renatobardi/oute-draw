@@ -13,7 +13,6 @@ import {
   reconcileElements,
   restoreElements,
   serializeAsJSON,
-  useHandleLibrary,
 } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import "./engine.css";
@@ -30,6 +29,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
+import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument } from "./draw";
 import type {
   CanvasEngine,
@@ -49,6 +49,10 @@ import type {
  */
 export const canvasColorFilter = (theme: "light" | "dark") =>
   theme === "dark" ? "invert(93%) hue-rotate(180deg)" : undefined;
+
+// Padrões de quem desenha: tinta do DS, texto em Inter e traço limpo, no lugar dos da biblioteca.
+// A família 6 é a que o build troca por Inter (`engine-assets.mjs`).
+const DEFAULT_STYLE = { currentItemStrokeColor: "#1c1917", currentItemFontFamily: 6, currentItemRoughness: 0 };
 
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
@@ -111,8 +115,9 @@ const fromMermaid = async (source: string) => {
   const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
   // Aspas duplas dentro de rótulos quebram o leitor; a segunda tentativa usa aspas simples.
   const parsed = await parseMermaidToExcalidraw(source).catch(() => parseMermaidToExcalidraw(source.replace(/"/g, "'")));
+  const elements = convertToExcalidrawElements(parsed.elements, { regenerateIds: true });
   return {
-    elements: convertToExcalidrawElements(parsed.elements, { regenerateIds: true }),
+    elements: elements.map((el) => ({ ...el, roughness: 0, ...(el.type === "text" ? { fontFamily: 6 } : {}) })),
     files: Object.values(parsed.files ?? {}),
   };
 };
@@ -247,6 +252,13 @@ export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
       api.addFiles(files as unknown as BinaryFileData[]);
     },
 
+    unlockAll() {
+      const elements = api
+        .getSceneElementsIncludingDeleted()
+        .map((el) => (el.locked && !el.isDeleted ? newElementWith(el, { locked: false }) : el));
+      api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    },
+
     clear() {
       api.updateScene({
         elements: softDelete(api.getSceneElementsIncludingDeleted()) as readonly OrderedExcalidrawElement[],
@@ -284,8 +296,8 @@ export const createEngine = (api: ExcalidrawImperativeAPI): CanvasEngine => {
 // ---------------------------------------------------------------- import / export
 
 /** Exportações do desenho (PNG, SVG, canvas para PDF/PPTX). Só leem; nunca mudam a cena. */
-export const exportBlob = (opts: EngineExportOptions & { mimeType: "image/png" | "image/svg+xml" }) =>
-  exportToBlob({
+export const exportBlob = async (opts: EngineExportOptions & { mimeType: "image/png" }) => {
+  const blob = await exportToBlob({
     elements: asLib(opts.elements),
     appState: opts.appState as never,
     files: opts.files as unknown as BinaryFiles,
@@ -293,14 +305,18 @@ export const exportBlob = (opts: EngineExportOptions & { mimeType: "image/png" |
     maxWidthOrHeight: opts.maxWidthOrHeight,
     mimeType: opts.mimeType,
   });
+  return new Blob([withPngMetadata(new Uint8Array(await blob.arrayBuffer()))], { type: opts.mimeType });
+};
 
-export const exportSvg = (opts: EngineExportOptions) =>
-  exportToSvg({
-    elements: asLib(opts.elements.filter((el) => !el.isDeleted)) as readonly never[],
-    appState: opts.appState as never,
-    files: opts.files as unknown as BinaryFiles,
-    exportPadding: opts.exportPadding,
-  });
+export const exportSvg = async (opts: EngineExportOptions) =>
+  brandSvg(
+    await exportToSvg({
+      elements: asLib(opts.elements.filter((el) => !el.isDeleted)) as readonly never[],
+      appState: opts.appState as never,
+      files: opts.files as unknown as BinaryFiles,
+      exportPadding: opts.exportPadding,
+    }),
+  );
 
 export const exportCanvas = (
   opts: EngineExportOptions & { getDimensions: (w: number, h: number) => { width: number; height: number; scale: number } },
@@ -328,6 +344,8 @@ export interface EngineCanvasProps {
   onChange: (elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => void;
   onPointer: (p: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => void;
   onLibraryChange: (items: unknown[]) => void;
+  /** A tecla `?`: a ajuda é do app. */
+  onHelp: () => void;
 }
 
 /**
@@ -345,12 +363,25 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     return () => latest.current.onReady(null);
   }, [engine]);
 
-  useHandleLibrary({ excalidrawAPI: api });
+  // Antes da biblioteca: os atalhos que abririam telas dela não chegam ao ouvinte dela.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      const action = shortcutAction(e);
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (action === "help" && !e.repeat) latest.current.onHelp();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   const initialData = useMemo(
     () => ({
       elements: restoreScene(props.initialData.elements) as unknown as ExcalidrawElement[],
-      appState: props.initialData.appState as never,
+      appState: { ...DEFAULT_STYLE, ...props.initialData.appState } as never,
       libraryItems: props.initialData.libraryItems as never,
       scrollToContent: true,
     }),
@@ -360,7 +391,15 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   );
 
   return (
-    <div className="engine-canvas">
+    // O menu de contexto é o da biblioteca: não abre. Dentro do texto em edição vale o do navegador.
+    <div
+      className="engine-canvas"
+      onContextMenuCapture={(e) => {
+        if ((e.target as HTMLElement).tagName === "TEXTAREA") return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
       <Excalidraw
         excalidrawAPI={setApi}
         initialData={initialData}

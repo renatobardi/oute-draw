@@ -596,6 +596,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     { label: "Exportar PNG", onSelect: () => void exportImage("png"), disabled: !engine },
     { label: "Exportar SVG", onSelect: () => void exportImage("svg"), disabled: !engine },
     { label: "Exportar compatível (.excalidraw)", onSelect: () => saveFile("excalidraw"), disabled: !engine },
+    ...(canEdit ? [{ label: "Destravar tudo", onSelect: () => engine?.unlockAll(), disabled: !engine }] : []),
     ...(canEdit ? [{ label: "Limpar a tela", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
     { label: "Atalhos de teclado", onSelect: () => setHelpOpen(true), separatorBefore: true },
     { label: theme === "dark" ? "Tema claro" : "Tema escuro", onSelect: toggleTheme },
@@ -757,6 +758,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             onChange={onChange}
             onPointer={onPointer}
             onLibraryChange={(items) => persistLibrary(items as LibItem[])}
+            onHelp={() => !bare && setHelpOpen(true)}
           />
           {laser && (
             <span ref={laserDot} aria-hidden="true" data-laser className="pointer-events-none absolute left-0 top-0 z-30 -ml-2 -mt-2 size-4 rounded-full bg-[var(--laser)] opacity-0 shadow-[0_0_0_10px_color-mix(in_oklab,var(--laser)_20%,transparent)]" />

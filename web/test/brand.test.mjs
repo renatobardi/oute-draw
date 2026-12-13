@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { crc32 } from "node:zlib";
+import { test } from "node:test";
+
+import { OWN_FONTS, engineAssets, rewrite } from "../engine-assets.mjs";
+import { DRAW_MIME, brandSvg, renameFamilies, renameInCss, shortcutAction, withPngMetadata } from "../src/engine/brand.ts";
+
+const dist = new URL("../node_modules/@excalidraw/excalidraw/dist/prod/", import.meta.url);
+const library = () =>
+  readdirSync(dist)
+    .filter((f) => f.endsWith(".js"))
+    .map((f) => readFileSync(new URL(f, dist), "utf8"));
+
+test("o build tira da biblioteca as fontes manuscritas, o CDN, o roxo e o nome do quadro", () => {
+  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0 };
+  let out = "";
+  for (const code of library()) {
+    const res = rewrite(code);
+    for (const k of Object.keys(total)) total[k] += res.found[k];
+    out += res.code;
+  }
+  for (const [what, n] of Object.entries(total)) assert.ok(n > 0, `nenhuma troca de ${what}`);
+  assert.doesNotMatch(out, /\.\/fonts\/(Virgil|Excalifont|ComicShanns|Lilita|Xiaolai|Nunito)\//);
+  assert.doesNotMatch(out, /esm\.sh\//);
+  assert.doesNotMatch(out, /#6965db|#5e5ad8|105, ?101, ?219/i);
+  assert.doesNotMatch(out, /"Frame":"AI Frame"/);
+});
+
+test("o build para se a biblioteca mudar um trecho trocado ou trouxer uma fonte nova", () => {
+  const plugin = engineAssets();
+  plugin.transform("const x = 1", "/x/node_modules/@excalidraw/excalidraw/dist/prod/a.js");
+  const errors = [];
+  const context = { error: (m) => errors.push(m) };
+  plugin.configResolved({ command: "serve" });
+  plugin.buildEnd.call(context);
+  assert.equal(errors.length, 0, "o servidor de desenvolvimento não confere o total");
+  plugin.configResolved({ command: "build" });
+  plugin.buildEnd.call(context);
+  assert.match(errors[0], /nenhuma troca de fonts, cdn, colors, frame/);
+  assert.throws(() => rewrite('"./fonts/Nova/Nova-Regular.woff2"'), /família de fonte desconhecida: Nova/);
+});
+
+test("o plugin só mexe na biblioteca de canvas", () => {
+  assert.equal(engineAssets().transform("#6965db", "/x/src/a.ts"), null);
+});
+
+test("as fontes próprias existem nos pacotes instalados", () => {
+  for (const file of Object.values(OWN_FONTS)) assert.ok(existsSync(file), file);
+});
+
+const chunk = (type, data = Buffer.alloc(0)) => {
+  const head = Buffer.alloc(4);
+  head.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const tail = Buffer.alloc(4);
+  tail.writeUInt32BE(crc32(body));
+  return Buffer.concat([head, body, tail]);
+};
+
+test("o PNG exportado leva os metadados do Draw num bloco tEXt válido, antes do IEND", () => {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const png = Buffer.concat([signature, chunk("IHDR", Buffer.alloc(13)), chunk("IEND")]);
+  const expected = Buffer.concat([
+    signature,
+    chunk("IHDR", Buffer.alloc(13)),
+    chunk("tEXt", Buffer.from(`${DRAW_MIME}\0{"type":"oute-draw","version":1}`)),
+    chunk("IEND"),
+  ]);
+  assert.deepEqual(Buffer.from(withPngMetadata(new Uint8Array(png))), expected);
+});
+
+test("o que não é PNG volta como veio", () => {
+  const other = new TextEncoder().encode("isto não é uma imagem PNG");
+  assert.equal(withPngMetadata(other), other);
+  const empty = new Uint8Array();
+  assert.equal(withPngMetadata(empty), empty);
+});
+
+test("os nomes das fontes no SVG são os das fontes próprias, sem tocar no dado embutido", () => {
+  assert.equal(renameFamilies("Excalifont, Xiaolai, Segoe UI Emoji"), "Draw Hand, Draw Hand, Segoe UI Emoji");
+  assert.equal(
+    renameInCss("@font-face { font-family: Nunito; src: url(data:font/woff2;base64,Virgil); }"),
+    "@font-face { font-family: Inter; src: url(data:font/woff2;base64,Virgil); }",
+  );
+});
+
+// Um SVG mínimo no lugar do DOM: só o que `brandSvg` usa.
+const fakeSvg = (metadata) => {
+  const removed = [];
+  const attrs = { "font-family": "Virgil" };
+  const text = { getAttribute: (k) => attrs[k], setAttribute: (k, v) => (attrs[k] = v) };
+  const style = { textContent: "font-family: Excalifont;" };
+  const svg = {
+    childNodes: [{ nodeType: 8, remove: () => removed.push("comment") }, { nodeType: 1 }],
+    querySelectorAll: (s) => (s === "style" ? [style] : [text]),
+    querySelector: () => metadata,
+  };
+  return { svg, attrs, style, removed };
+};
+
+test("o SVG perde o comentário da biblioteca e ganha os metadados do Draw", () => {
+  const attrs = {};
+  const metadata = { setAttribute: (k, v) => (attrs[k] = v), textContent: "" };
+  const f = fakeSvg(metadata);
+  brandSvg(f.svg);
+  assert.deepEqual(f.removed, ["comment"]);
+  assert.equal(f.attrs["font-family"], "Draw Hand");
+  assert.equal(f.style.textContent, "font-family: Draw Hand;");
+  assert.equal(attrs["data-type"], DRAW_MIME);
+  assert.deepEqual(JSON.parse(metadata.textContent), { type: "oute-draw", version: 1 });
+  // sem o elemento de metadados, o resto é feito do mesmo jeito
+  const g = fakeSvg(null);
+  brandSvg(g.svg);
+  assert.equal(g.attrs["font-family"], "Draw Hand");
+});
+
+const press = (key, mods = {}) => shortcutAction({ key, code: "", ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
+
+test("? abre a ajuda do app e os atalhos que abririam telas da biblioteca ficam presos", () => {
+  assert.equal(press("?", { shiftKey: true }), "help");
+  for (const k of ["s", "g", "S", "G"]) assert.equal(press(k), "block", k);
+  assert.equal(press("F", { shiftKey: true }), "block");
+  assert.equal(press("p", { ctrlKey: true }), "block");
+  assert.equal(press("E", { metaKey: true, shiftKey: true }), "block");
+  assert.equal(press("Delete", { ctrlKey: true }), "block");
+  assert.equal(press("Backspace", { metaKey: true }), "block");
+  assert.equal(press("÷", { altKey: true, code: "Slash" }), "block");
+});
+
+test("os atalhos de edição e de ferramenta seguem para o motor", () => {
+  for (const k of ["v", "f", "Delete", "Backspace", "e", "p"]) assert.equal(press(k), null, k);
+  for (const k of ["z", "s", "g", "d", "a"]) assert.equal(press(k, { ctrlKey: true }), null, k);
+  assert.equal(press("P", { ctrlKey: true, shiftKey: true }), null);
+  assert.equal(press("s", { altKey: true, code: "KeyS" }), null);
+});

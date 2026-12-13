@@ -26,6 +26,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # No shell, no package manager, non-root: the binary is all that runs.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/oute-draw /oute-draw
+# The licences of what the binary embeds travel with it (MIT and OFL ask for the notice).
+COPY THIRD_PARTY_LICENSES /THIRD_PARTY_LICENSES
 ENV DRAW_LISTEN=:8080
 EXPOSE 8080
 ENTRYPOINT ["/oute-draw"]
