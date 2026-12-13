@@ -377,7 +377,8 @@ export const exportSvg = async (opts: EngineExportOptions) =>
       appState: opts.appState as never,
       files: opts.files as unknown as BinaryFiles,
       exportPadding: opts.exportPadding,
-    }),
+      exportingFrame: opts.exportingFrame as unknown as ExcalidrawElement | undefined,
+    } as Parameters<typeof exportToSvg>[0]),
   );
 
 export const exportCanvas = (

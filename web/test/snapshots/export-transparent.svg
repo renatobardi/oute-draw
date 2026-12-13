@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="236" viewBox="0 0 320 236">
+<g transform="translate(12 0)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 296 196" width="296" height="196">
+<rect x="48" y="48" width="200" height="100" fill="#ddedff" stroke="#1f6cb0"/>
+</svg>
+</g>
+<style>@font-face { font-family: 'Draw Footer'; src: url(data:font/woff2;base64,AAAA) format('woff2'); }</style>
+<line x1="16" y1="196.5" x2="304" y2="196.5" stroke="#1c1917" stroke-opacity="0.1"/>
+<g font-family="'Draw Footer', Inter, sans-serif" font-size="12" fill="#79716b">
+<text x="16" y="221">Arquitetura &lt;oute&gt; &amp; cia</text>
+<text x="304" y="221" text-anchor="end">13/12/2026</text>
+</g>
+</svg>

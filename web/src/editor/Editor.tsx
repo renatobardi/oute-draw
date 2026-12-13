@@ -12,7 +12,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
-import { EngineCanvas, exportBlob, exportSvg, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { EngineCanvas, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import { navigate } from "../nav";
@@ -23,6 +23,7 @@ import { AiDialog } from "./AiDialog";
 import { CodePanel } from "./CodePanel";
 import { pickAppState } from "./appState";
 import { DiagramStylePanel } from "./DiagramStylePanel";
+import { ExportDialog } from "./ExportDialog";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
@@ -93,6 +94,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [shareOpen, setShareOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const closeExport = useCallback(() => setExportOpen(false), []);
   const [clearOpen, setClearOpen] = useState(false);
   const closeClear = useCallback(() => setClearOpen(false), []);
   useEscape(clearOpen, closeClear);
@@ -554,6 +557,19 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  // Ctrl/Cmd+Shift+E: a janela de exportar é a do app (o atalho da biblioteca fica preso no canvas).
+  useEffect(() => {
+    if (embed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "e") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) setExportOpen(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [embed]);
+
   const openFile = async (file: File) => {
     if (!engine) return;
     try {
@@ -608,28 +624,6 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   // ------------------------------------------------------------ menu
 
-  const exportImage = async (kind: "png" | "svg") => {
-    if (!engine) return;
-    const elements = engine.elements().filter((e) => !e.isDeleted);
-    if (!elements.length) return notice("Não há nada para exportar.");
-    try {
-      const opts = {
-        elements,
-        appState: { ...engine.appState(), exportBackground: true, exportWithDarkMode: false },
-        files: engine.files(),
-        exportPadding: 24,
-      };
-      if (kind === "png") {
-        download(await exportBlob({ ...opts, mimeType: "image/png" }), `${safeName(title)}.png`);
-      } else {
-        const svg = await exportSvg(opts);
-        download(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }), `${safeName(title)}.svg`);
-      }
-    } catch {
-      notice("Não foi possível exportar o desenho.");
-    }
-  };
-
   const menuItems: MenuItem[] = [
     ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate("/") }] : []),
     { label: "Apresentar", onSelect: () => startPresenting(0) },
@@ -649,8 +643,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     { label: "Salvar em arquivo", onSelect: () => saveFile(), disabled: !engine },
     { label: "Buscar no desenho", onSelect: () => setPanel("search") },
     ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => setAiOpen(true), disabled: !engine }] : []),
-    { label: "Exportar PNG", onSelect: () => void exportImage("png"), disabled: !engine },
-    { label: "Exportar SVG", onSelect: () => void exportImage("svg"), disabled: !engine },
+    { label: "Exportar imagem…", onSelect: () => setExportOpen(true), disabled: !engine },
     { label: "Exportar compatível (.excalidraw)", onSelect: () => saveFile("excalidraw"), disabled: !engine },
     ...(canEdit ? [{ label: "Destravar tudo", onSelect: () => engine?.unlockAll(), disabled: !engine }] : []),
     ...(canEdit ? [{ label: "Limpar a tela", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
@@ -691,7 +684,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           guestName={loaded.access.name}
           peers={peers}
           onPresent={() => startPresenting(0)}
-          onExport={() => void exportImage("png")}
+          onExport={() => setExportOpen(true)}
         />
       )}
 
@@ -1016,6 +1009,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         />
       )}
 
+      {exportOpen && engine && <ExportDialog engine={engine} title={title.trim() || "Sem título"} slideOrder={slideOrder} onClose={closeExport} />}
       {shareOpen && sceneId && <ShareDialog sceneId={sceneId} canEdit={canEdit} onClose={() => setShareOpen(false)} />}
       <input
         ref={fileRef}
