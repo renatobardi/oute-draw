@@ -1,7 +1,7 @@
 // Papéis, cores e tamanhos do editor (docs/design/draw-v1, seções 3 a 5). Cores em hex:
 // a biblioteca de desenho guarda e exporta hex, então as conversões de oklch já estão feitas.
 // O que se salva é sempre a cor do papel claro; no tema escuro o canvas a converte ao pintar.
-import type { EngineElement, EngineStyle } from "../engine";
+import type { EngineElement } from "../engine";
 
 export type Theme = "light" | "dark";
 export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" | "destaque";
@@ -26,12 +26,6 @@ export const ROLES: RoleColors[] = [
 export const roleOf = (el: EngineElement): Role | null => {
   const r = el.customData?.role;
   return ROLES.some((x) => x.id === r) ? (r as Role) : null;
-};
-
-/** Estilo que um papel aplica: traço e preenchimento suave. */
-export const roleStyle = (role: Role): EngineStyle => {
-  const r = ROLES.find((x) => x.id === role)!;
-  return { strokeColor: r.stroke, backgroundColor: r.soft, customData: { role } };
 };
 
 export const INK = "#1c1917";

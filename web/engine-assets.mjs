@@ -1,7 +1,7 @@
 // Ajustes de build na biblioteca de canvas, para nada dela aparecer na interface (issue #15):
 // as fontes manuscritas viram a fonte manuscrita própria, a fonte normal vira Inter, nada é
 // buscado num CDN de terceiros, o roxo que ela pinta direto no canvas vira a tinta do DS e o
-// quadro sem nome se chama "Slide".
+// quadro sem nome se chama "Slide". A ponta cheia da seta fica pequena, como no desenho do DS (#18).
 // O mesmo plugin vale para o build e para o pré-empacotamento do servidor de desenvolvimento.
 // Cada troca é conferida: se uma versão nova da biblioteca mudar o trecho, o build falha.
 import { readFileSync, readdirSync } from "node:fs";
@@ -36,9 +36,12 @@ export const COLORS = [
   [/177, ?151, ?252/g, "120, 113, 108"],
 ];
 
+/** O tamanho das pontas de seta: `triangle`, a dos conectores, caía no padrão de 15 px. */
+const ARROW_SIZE = /case\s*"arrow":\s*return 25;/g;
+
 /** Devolve o código ajustado e quantas trocas de cada tipo houve. */
 export const rewrite = (code) => {
-  const found = { fonts: 0, cdn: 0, colors: 0, frame: 0 };
+  const found = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0 };
   let out = code.replace(FONT_URI, (uri, family) => {
     if (KEPT.includes(family)) return uri;
     if (!HAND.includes(family) && !NORMAL.includes(family)) throw new Error(`família de fonte desconhecida: ${family}`);
@@ -52,6 +55,10 @@ export const rewrite = (code) => {
   out = out.replace(FRAME_NAME, () => {
     found.frame++;
     return '?"Slide":"AI Frame"';
+  });
+  out = out.replace(ARROW_SIZE, (size) => {
+    found.arrow++;
+    return `case"triangle":return 9;${size}`;
   });
   for (const [from, to] of COLORS) {
     out = out.replace(from, () => {
@@ -70,7 +77,7 @@ const keptFonts = () =>
   );
 
 export const engineAssets = () => {
-  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0 };
+  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0 };
   let isBuild = false;
   return {
     name: "oute-draw-engine-assets",

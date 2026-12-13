@@ -9,8 +9,8 @@ export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" 
 export type Direction = "right" | "left" | "down" | "up";
 
 /**
- * Bloco `estilo`. Só `direction` muda o desenho hoje; o resto é guardado no código e passa a
- * valer com o sistema de estilos (#18). Os valores são os canônicos, em inglês.
+ * Bloco `estilo`: `direction` é do layout; o resto é só pintura (`restyle.ts`) e não move nós.
+ * Os valores são os canônicos, em inglês.
  */
 export interface DiagramStyle {
   direction?: Direction;
@@ -65,8 +65,8 @@ export interface Problem {
 export interface ParseResult {
   diagram: Diagram;
   errors: Problem[];
-  /** Trecho do código com o valor da direção, quando ela está escrita. */
-  directionAt?: [number, number];
+  /** Trecho do código com o valor de cada chave de estilo escrita (a última vale). */
+  styleAt?: Partial<Record<keyof DiagramStyle, [number, number]>>;
   /** O que foi lido mas não entra no desenho (só Mermaid). */
   warnings: Problem[];
 }

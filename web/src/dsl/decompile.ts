@@ -7,12 +7,17 @@ import type { Diagram, DiagramEdge, DiagramNode, Role } from "./model.ts";
 export interface SceneElement {
   id: string;
   type: string;
+  x?: unknown;
+  y?: unknown;
+  width?: unknown;
+  height?: unknown;
   isDeleted?: boolean;
   text?: unknown;
   originalText?: unknown;
   groupIds?: unknown;
   containerId?: unknown;
   strokeStyle?: unknown;
+  strokeColor?: unknown;
   startBinding?: unknown;
   endBinding?: unknown;
   startArrowhead?: unknown;
@@ -29,10 +34,10 @@ export interface Decompiled {
   owned: string[];
 }
 
-const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque"];
+export const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque"];
 
 /** Os metadados vêm do arquivo, que pode ser de fora: só passa o que tem a forma esperada. */
-const metaOf = (el: SceneElement): DslMeta | null => {
+export const metaOf = (el: SceneElement): DslMeta | null => {
   const m = el.customData?.dsl as Record<string, unknown> | undefined;
   if (!m || typeof m !== "object") return null;
   const str = (k: string) => typeof m[k] === "string" && (m[k] as string).length > 0;
@@ -69,17 +74,18 @@ const roleNow = (el: SceneElement, meta: { declared?: Role; eff: Role }) => {
   return ROLE_IDS.includes(meta.declared as Role) ? meta.declared : undefined;
 };
 
-const readDoc = (elements: readonly SceneElement[]): DslDocument | null => {
-  let best: { doc: DslDocument; live: boolean; updated: number } | null = null;
+/** O documento do diagrama e o elemento que o guarda. */
+export const readDoc = (elements: readonly SceneElement[]): { doc: DslDocument; el: SceneElement } | null => {
+  let best: { doc: DslDocument; el: SceneElement; live: boolean; updated: number } | null = null;
   for (const el of elements) {
     const meta = metaOf(el);
     const doc = meta && (meta.k === "node" || meta.k === "group") ? meta.doc : undefined;
     if (!doc || typeof doc.source !== "string" || typeof doc.style !== "object" || doc.style === null) continue;
-    const found = { doc, live: !el.isDeleted, updated: Number(el.updated) || 0 };
+    const found = { doc, el, live: !el.isDeleted, updated: Number(el.updated) || 0 };
     // Vale o do elemento vivo; entre iguais, o mais novo.
     if (!best || (found.live && !best.live) || (found.live === best.live && found.updated > best.updated)) best = found;
   }
-  return best?.doc ?? null;
+  return best;
 };
 
 const freeId = (wanted: string, used: Set<string>) => {
@@ -92,7 +98,7 @@ const freeId = (wanted: string, used: Set<string>) => {
 
 export const decompile = (elements: readonly SceneElement[]): Decompiled | null => {
   const live = elements.filter((el) => !el.isDeleted);
-  const doc = readDoc(elements);
+  const doc = readDoc(elements)?.doc;
   const owned = new Set<string>();
 
   // Grupos apagados ainda dizem quem era o pai: o que estava neles sobe um nível.

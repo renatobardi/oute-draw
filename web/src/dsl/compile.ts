@@ -1,10 +1,12 @@
 // Diagrama → elementos do modelo `.draw`, já posicionados. Cada elemento leva em `custom.dsl` o
 // que ele representa, para o desenho poder virar código de novo (`decompile.ts`).
 
+import { toExcalidraw, toModel } from "../engine/draw.ts";
 import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
-import { iconSvg } from "./icons.ts";
-import { EDGE_TEXT, LINE, NODE_TEXT, PILL_TEXT, TILE, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
+import type { SceneElement } from "./decompile.ts";
+import { EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
 import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Role } from "./model.ts";
+import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
 /** O que o diagrama inteiro guarda; vai num elemento só. */
 export interface DslDocument {
@@ -19,7 +21,7 @@ export type DslMeta =
   | { k: "nlabel" | "icon"; id: string }
   | { k: "group"; gid: string; name: string; parent: string | null; order: number; declared?: Role; eff: Role; doc?: DslDocument }
   | { k: "gpill" | "gname"; gid: string }
-  | { k: "edge"; i: number; from: string; to: string }
+  | ({ k: "edge"; i: number; from: string; to: string } & Partial<EdgeRoute>)
   | { k: "epill" | "elabel"; edge: string };
 
 export interface ModelFile {
@@ -59,9 +61,15 @@ const ancestors = (d: Diagram, key: string | null) => {
   return out;
 };
 
+/** Aplica o estilo ao que o layout desenhou: o mesmo caminho do painel "Estilo do diagrama". */
+const paint = (elements: ModelElement[], style: DiagramStyle): Compiled => {
+  const scene = elements.map(toExcalidraw) as unknown as SceneElement[];
+  const { patches, files } = restyle(scene, style);
+  return { elements: scene.map((el) => toModel({ ...el, ...patches.get(el.id) }) as ModelElement), files };
+};
+
 export const compileLayout = (d: Diagram, layout: Layout, source: string): Compiled => {
   const elements: ModelElement[] = [];
-  const files = new Map<string, ModelFile>();
   let doc: DslDocument | undefined = { lang: d.lang, style: d.style, source };
   // Só o primeiro nó ou grupo leva o documento.
   const takeDoc = () => {
@@ -122,18 +130,14 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const tile = n.icon ? { x: cx - TILE / 2, y: box.y, width: TILE, height: TILE } : box;
     tiles.set(n.id, push(`dsl-n-${n.id}`, "rectangle", tile, meta, { ...shape(`${stroke}40`, soft, 11), role: eff, groups, bound: [] }));
     if (n.icon) {
-      const fileId = `dsl-icon-${n.icon}-${stroke.slice(1)}`;
-      if (!files.has(fileId)) {
-        const data = btoa(iconSvg(n.icon, stroke));
-        files.set(fileId, { id: fileId, mimeType: "image/svg+xml", dataURL: `data:image/svg+xml;base64,${data}`, created: 1 });
-      }
+      // O arquivo e a cor do ícone saem do estilo, no fim.
       push(`dsl-n-${n.id}-icon`, "image", { x: cx - 12, y: box.y + 10, width: 24, height: 24 }, { k: "icon", id: n.id }, {
         groups,
         style: { stroke: "transparent", fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100 },
-        image: { file: fileId, status: "saved", scale: [1, 1] },
+        image: { status: "saved", scale: [1, 1] },
       });
     }
-    const labelY = n.icon ? box.y + box.height - (NODE_TEXT * LINE) / 2 : box.y + box.height / 2;
+    const labelY = n.icon ? box.y + TILE + LABEL_GAP + (NODE_TEXT * LINE) / 2 : box.y + box.height / 2;
     addText(`dsl-n-${n.id}-label`, { k: "nlabel", id: n.id }, groups, text(n.label, cx, labelY, NODE_TEXT, INK));
   };
   for (const n of d.nodes) nodeElement(n);
@@ -143,15 +147,20 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     if (points.length < 2) return;
     const id = `dsl-e-${i}`;
     const groups = [`dsl-eg-${i}`];
-    const [x, y] = points[0];
-    const local = points.map(([px, py]) => [Math.round((px - x) * 10) / 10, Math.round((py - y) * 10) / 10]);
-    const xs = local.map((p) => p[0]);
-    const ys = local.map((p) => p[1]);
-    const size = { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+    const { points: local, ...geometry } = lineGeometry(points);
+    // A rota fica guardada em relação ao quadrado de origem, para o conector poder mudar e voltar.
+    const from = tiles.get(e.from)! as unknown as Box;
+    const to = tiles.get(e.to)! as unknown as Box;
+    const rel = (px: number, py: number): [number, number] => [Math.round((px - from.x) * 10) / 10, Math.round((py - from.y) * 10) / 10];
+    const route: EdgeRoute = {
+      route: points.map(([px, py]) => rel(px, py)),
+      rel: rel(to.x, to.y),
+      ...(label ? { pill: [...rel(label.x, label.y), label.width, label.height] as EdgeRoute["pill"] } : {}),
+    };
     const bind = (node: string) => ({ elementId: `dsl-n-${node}`, focus: 0, gap: 1 });
-    push(id, "arrow", { x, y, ...size }, { k: "edge", i, from: e.from, to: e.to }, {
+    push(id, "arrow", geometry, { k: "edge", i, from: e.from, to: e.to, ...route }, {
       groups,
-      style: { stroke: `${INK}8c`, fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: e.async ? "dashed" : "solid", roughness: 0, opacity: 100, roundness: null },
+      style: { stroke: `${INK}8c`, fill: "transparent", fillStyle: "solid", strokeWidth: 1.25, strokeStyle: e.async ? "dashed" : "solid", roughness: 0, opacity: 100, roundness: null },
       connection: { from: bind(e.from), to: bind(e.to), startHead: null, endHead: "triangle", elbowed: false },
       path: { points: local },
     });
@@ -162,7 +171,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     }
   });
 
-  return { elements, files: [...files.values()] };
+  return paint(elements, d.style);
 };
 
 export const compileDiagram = async (d: Diagram, source: string): Promise<Compiled> => compileLayout(d, await layoutDiagram(d), source);

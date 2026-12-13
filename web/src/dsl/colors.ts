@@ -3,13 +3,17 @@
 
 import type { Role } from "./model.ts";
 
-export const ROLE_COLORS: Record<Role, { stroke: string; soft: string }> = {
-  externo: { stroke: "#69625d", soft: "#f1eeeb" },
-  servico: { stroke: "#1f6cb0", soft: "#ddedff" },
-  seguranca: { stroke: "#c13c36", soft: "#ffe7e4" },
-  dados: { stroke: "#267b4c", soft: "#daf3e1" },
-  mensageria: { stroke: "#b17000", soft: "#fdecd1" },
-  destaque: { stroke: "#b76c84", soft: "#f4c9d4" },
+/**
+ * `stroke` é o traço do papel (bordas e ícones); `soft`, o preenchimento suave; `ink`, o mesmo
+ * tom escurecido quando preciso para texto: AA (4,5:1) sobre o papel e com o papel por cima.
+ */
+export const ROLE_COLORS: Record<Role, { stroke: string; soft: string; ink: string }> = {
+  externo: { stroke: "#69625d", soft: "#f1eeeb", ink: "#69625d" },
+  servico: { stroke: "#1f6cb0", soft: "#ddedff", ink: "#1f6cb0" },
+  seguranca: { stroke: "#c13c36", soft: "#ffe7e4", ink: "#b5322d" },
+  dados: { stroke: "#267b4c", soft: "#daf3e1", ink: "#22704a" },
+  mensageria: { stroke: "#b17000", soft: "#fdecd1", ink: "#855400" },
+  destaque: { stroke: "#b76c84", soft: "#f4c9d4", ink: "#8f4c64" },
 };
 
 export const INK = "#1c1917";
