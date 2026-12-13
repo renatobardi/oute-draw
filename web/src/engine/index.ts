@@ -12,6 +12,6 @@ export type {
   EngineTool,
   EngineViewport,
 } from "./types";
-export { EngineCanvas, exportBlob, exportCanvas, exportSvg, readSceneFile, restoreScene } from "./excalidraw";
+export { EngineCanvas, canvasColorFilter, exportBlob, exportCanvas, exportSvg, readSceneFile, restoreScene } from "./excalidraw";
 export type { EngineCanvasProps } from "./excalidraw";
 export { sceneToViewport, viewportToScene, type ViewState } from "./geometry";

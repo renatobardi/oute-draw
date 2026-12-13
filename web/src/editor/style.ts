@@ -1,5 +1,6 @@
 // Papéis, cores e tamanhos do editor (docs/design/draw-v1, seções 3 a 5). Cores em hex:
 // a biblioteca de desenho guarda e exporta hex, então as conversões de oklch já estão feitas.
+// O que se salva é sempre a cor do papel claro; no tema escuro o canvas a converte ao pintar.
 import type { EngineElement, EngineStyle } from "../engine";
 
 export type Theme = "light" | "dark";
@@ -8,17 +9,17 @@ export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" 
 interface RoleColors {
   id: Role;
   label: string;
-  stroke: Record<Theme, string>;
-  soft: Record<Theme, string>;
+  stroke: string;
+  soft: string;
 }
 
 export const ROLES: RoleColors[] = [
-  { id: "externo", label: "Externo", stroke: { light: "#69625d", dark: "#aaa39d" }, soft: { light: "#f1eeeb", dark: "#312d2a" } },
-  { id: "servico", label: "Serviço", stroke: { light: "#1f6cb0", dark: "#73b0ee" }, soft: { light: "#ddedff", dark: "#192f46" } },
-  { id: "seguranca", label: "Segurança", stroke: { light: "#c13c36", dark: "#f2897e" }, soft: { light: "#ffe7e4", dark: "#4a231f" } },
-  { id: "dados", label: "Dados", stroke: { light: "#267b4c", dark: "#75be8f" }, soft: { light: "#daf3e1", dark: "#173523" } },
-  { id: "mensageria", label: "Mensageria", stroke: { light: "#b17000", dark: "#e1ad63" }, soft: { light: "#fdecd1", dark: "#422f13" } },
-  { id: "destaque", label: "Destaque", stroke: { light: "#b76c84", dark: "#f4c9d4" }, soft: { light: "#f4c9d4", dark: "#4d2d37" } },
+  { id: "externo", label: "Externo", stroke: "#69625d", soft: "#f1eeeb" },
+  { id: "servico", label: "Serviço", stroke: "#1f6cb0", soft: "#ddedff" },
+  { id: "seguranca", label: "Segurança", stroke: "#c13c36", soft: "#ffe7e4" },
+  { id: "dados", label: "Dados", stroke: "#267b4c", soft: "#daf3e1" },
+  { id: "mensageria", label: "Mensageria", stroke: "#b17000", soft: "#fdecd1" },
+  { id: "destaque", label: "Destaque", stroke: "#b76c84", soft: "#f4c9d4" },
 ];
 
 /** Papel guardado no elemento (customData.role). */
@@ -27,31 +28,31 @@ export const roleOf = (el: EngineElement): Role | null => {
   return ROLES.some((x) => x.id === r) ? (r as Role) : null;
 };
 
-/** Estilo que um papel aplica: traço e preenchimento suave, no tema dado. */
-export const roleStyle = (role: Role, theme: Theme): EngineStyle => {
+/** Estilo que um papel aplica: traço e preenchimento suave. */
+export const roleStyle = (role: Role): EngineStyle => {
   const r = ROLES.find((x) => x.id === role)!;
-  return { strokeColor: r.stroke[theme], backgroundColor: r.soft[theme], customData: { role } };
+  return { strokeColor: r.stroke, backgroundColor: r.soft, customData: { role } };
 };
 
-export const INK: Record<Theme, string> = { light: "#1c1917", dark: "#fafaf9" };
-export const PAPER: Record<Theme, string> = { light: "#fbfaf8", dark: "#131110" };
+export const INK = "#1c1917";
+export const PAPER = "#fbfaf8";
 
 /** Traço livre: tinta, e as cores fortes dos papéis. */
-export const STROKE_SWATCHES = (theme: Theme) => [
-  { label: "Tinta", color: INK[theme] },
-  { label: "Vermelho", color: ROLES[2].stroke[theme] },
-  { label: "Verde", color: ROLES[3].stroke[theme] },
-  { label: "Azul", color: ROLES[1].stroke[theme] },
-  { label: "Laranja", color: ROLES[4].stroke[theme] },
+export const STROKE_SWATCHES = [
+  { label: "Tinta", color: INK },
+  { label: "Vermelho", color: ROLES[2].stroke },
+  { label: "Verde", color: ROLES[3].stroke },
+  { label: "Azul", color: ROLES[1].stroke },
+  { label: "Laranja", color: ROLES[4].stroke },
 ];
 
 /** Fundo livre: a cor de papel de cada família, mais branco. */
-export const FILL_SWATCHES = (theme: Theme) => [
-  { label: "Branco", color: theme === "light" ? "#ffffff" : "#1f1c19" },
-  { label: "Rosa", color: ROLES[5].soft[theme] },
-  { label: "Verde", color: ROLES[3].soft[theme] },
-  { label: "Azul", color: ROLES[1].soft[theme] },
-  { label: "Amarelo", color: ROLES[4].soft[theme] },
+export const FILL_SWATCHES = [
+  { label: "Branco", color: "#ffffff" },
+  { label: "Rosa", color: ROLES[5].soft },
+  { label: "Verde", color: ROLES[3].soft },
+  { label: "Azul", color: ROLES[1].soft },
+  { label: "Amarelo", color: ROLES[4].soft },
 ];
 
 export const FILL_STYLES = [

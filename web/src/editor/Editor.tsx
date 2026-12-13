@@ -149,7 +149,8 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     if (!loaded) return null;
     return {
       elements: loaded.scene.elements as unknown[],
-      appState: pickAppState(loaded.scene.appState),
+      // The paper is always the light one; the canvas darkens it in the dark theme.
+      appState: { ...pickAppState(loaded.scene.appState), viewBackgroundColor: PAPER },
       libraryItems: library,
     };
     // The canvas reads its scene once; later changes arrive through the engine.
@@ -271,11 +272,6 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       syncRef.current = null;
     };
   }, [engine, loaded, sceneApi, loadComments]);
-
-  // The paper follows the theme; the scene stores the last one used.
-  useEffect(() => {
-    engine?.setViewBackground(PAPER[theme]);
-  }, [engine, theme]);
 
   const onChange = useCallback((elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => {
     syncRef.current?.onChange(elements, appState, files);
@@ -704,6 +700,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       <div className="relative flex min-h-0 flex-1">
         <div className="canvas relative min-w-0 flex-1 overflow-hidden">
           <EngineCanvas
+            theme={theme}
             initialData={initialData}
             readOnly={!canEdit || isPresenting}
             collaborating={peers.length > 0}

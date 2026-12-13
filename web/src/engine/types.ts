@@ -131,7 +131,6 @@ export interface CanvasEngine {
   centerOn(sceneX: number, sceneY: number): void;
   /** Leva um elemento (ex.: um slide) a caber na tela; `animate` suaviza. */
   fitElement(id: string, animate: boolean): void;
-  setViewBackground(color: string): void;
 
   /** Comandos de edição (desfazer, duplicar, camadas, zoom…). */
   command(cmd: EngineCommand): void;

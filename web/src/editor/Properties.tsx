@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, Copy, MessageSquare, Trash } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { CanvasEngine, EngineCommand, EngineElement, EngineStyle } from "../engine";
+import { canvasColorFilter, type CanvasEngine, type EngineCommand, type EngineElement, type EngineStyle } from "../engine";
 import { Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 import { FILL_STYLES, FILL_SWATCHES, ROLES, STROKE_STYLES, STROKE_SWATCHES, STROKE_WIDTHS, roleOf, roleStyle, type Role, type Theme } from "./style";
@@ -60,12 +60,14 @@ const Swatches = ({
   onChange,
   disabled,
   label,
+  filter,
 }: {
   value: string | undefined;
   swatches: { label: string; color: string }[];
   onChange: (c: string) => void;
   disabled?: boolean;
   label: string;
+  filter: string | undefined;
 }) => (
   <div role="radiogroup" aria-label={label} className="flex gap-2">
     {swatches.map((s) => {
@@ -81,11 +83,12 @@ const Swatches = ({
           disabled={disabled}
           onClick={() => onChange(s.color)}
           className={cn(
-            "size-7 rounded-full border border-foreground/15 transition hover:scale-105 disabled:opacity-40",
+            "size-7 overflow-hidden rounded-full border border-foreground/15 transition hover:scale-105 disabled:opacity-40",
             on && "ring-2 ring-foreground ring-offset-2 ring-offset-card",
           )}
-          style={{ background: s.color }}
-        />
+        >
+          <span className="block size-full" style={{ background: s.color, filter }} />
+        </button>
       );
     })}
   </div>
@@ -110,6 +113,7 @@ export const Properties = ({
 }) => {
   const first = selected[0];
   const ids = selected.map((e) => e.id);
+  const filter = canvasColorFilter(theme);
   const apply = (style: EngineStyle) => engine.setStyle(ids, style);
   const role = first ? roleOf(first) : null;
   const strokeWidth = first?.strokeWidth as 1 | 2 | 4 | undefined;
@@ -132,13 +136,13 @@ export const Properties = ({
               type="button"
               disabled={!canEdit}
               aria-pressed={role === r.id}
-              onClick={() => apply(roleStyle(r.id as Role, theme))}
+              onClick={() => apply(roleStyle(r.id as Role))}
               className={cn(
                 "flex h-8 basis-[calc(50%-0.125rem)] items-center gap-2 rounded-control px-2 text-sm transition disabled:opacity-40",
                 role === r.id ? "border border-foreground/20 bg-background font-medium shadow-sm" : "border border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
             >
-              <span className="size-2.5 rounded-full" style={{ background: r.stroke[theme] }} />
+              <span className="size-2.5 rounded-full" style={{ background: r.stroke, filter }} />
               {r.label}
             </button>
           ))}
@@ -146,11 +150,11 @@ export const Properties = ({
       </Section>
 
       <Section title="Traço livre">
-        <Swatches label="Cor do traço" value={first?.strokeColor} swatches={STROKE_SWATCHES(theme)} disabled={!canEdit} onChange={(c) => apply({ strokeColor: c })} />
+        <Swatches label="Cor do traço" value={first?.strokeColor} filter={filter} swatches={STROKE_SWATCHES} disabled={!canEdit} onChange={(c) => apply({ strokeColor: c })} />
       </Section>
 
       <Section title="Fundo livre">
-        <Swatches label="Cor de fundo" value={first?.backgroundColor} swatches={FILL_SWATCHES(theme)} disabled={!canEdit} onChange={(c) => apply({ backgroundColor: c })} />
+        <Swatches label="Cor de fundo" value={first?.backgroundColor} filter={filter} swatches={FILL_SWATCHES} disabled={!canEdit} onChange={(c) => apply({ backgroundColor: c })} />
       </Section>
 
       <Section title="Preenchimento">
