@@ -262,6 +262,13 @@ test("o conector reto não risca nome que o cotovelo não risca, com o texto em 
   assert.ok((get(down, "dsl-e-0").y as number) >= (name.y as number) + (name.height as number));
 });
 
+test("ir a G e voltar devolve os nomes exatamente onde o compilador os pôs", async () => {
+  const base = await scene(SOURCE);
+  const back = apply(apply(base, { style: { text: "l", font: "mono" } }).elements, { style: { text: "s", font: "inter" } }).elements;
+  const names = (list: El[]) => list.filter((e) => (e.customData?.dsl as any)?.k === "nlabel").map((e) => [e.id, e.x, e.y, e.width, e.height]);
+  names(back).forEach((row, i) => row.forEach((v, k) => (k ? assert.ok(Math.abs((v as number) - (names(base)[i][k] as number)) < 1e-6, `${row[0]} ${v} ${names(base)[i][k]}`) : null)));
+});
+
 test("seta feita à mão entre dois nós mantém o traçado", async () => {
   const hand: El = { id: "mao", type: "arrow", x: 0, y: 0, points: [[0, 0], [30, 40], [90, 10]], startBinding: { elementId: "dsl-n-a" }, endBinding: { elementId: "dsl-n-b" } };
   const all = [...(await scene("a\nb")), hand];

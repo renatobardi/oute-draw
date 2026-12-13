@@ -304,9 +304,10 @@ export const restyle = (
       patch.fontSize = size;
       patch.width = width;
       patch.height = height;
-      patch.x = round(at.x + at.width / 2 - width / 2);
+      // Sem arredondar: é a mesma conta do compilador, e um resto aqui deslocaria o próximo "Aplicar".
+      patch.x = at.x + at.width / 2 - width / 2;
       // Embaixo do ícone o nome cresce para baixo; dentro da caixa continua no meio.
-      patch.y = icon && typeof el.containerId !== "string" ? at.y : round(at.y + at.height / 2 - height / 2);
+      patch.y = icon && typeof el.containerId !== "string" ? at.y : at.y + at.height / 2 - height / 2;
     }
     set(el, patch);
   };
