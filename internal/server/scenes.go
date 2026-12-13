@@ -203,6 +203,11 @@ func (s *Server) handleGetScene(w http.ResponseWriter, r *http.Request, sceneID 
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
+	// A guest learns who shared the link, not who owns the drawing: for a guest,
+	// ownerName carries that name.
+	if a.Guest {
+		sc.OwnerName = a.SharedBy
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"scene": sc,
 		"access": map[string]any{

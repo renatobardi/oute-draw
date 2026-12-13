@@ -24,6 +24,13 @@ var migrations embed.FS
 // ErrNotFound is returned when the row asked for does not exist.
 var ErrNotFound = errors.New("not found")
 
+// A share link that existed and no longer opens. Both are still ErrNotFound to
+// whoever does not care why.
+var (
+	ErrLinkExpired = fmt.Errorf("link expired: %w", ErrNotFound)
+	ErrLinkRevoked = fmt.Errorf("link revoked: %w", ErrNotFound)
+)
+
 type Store struct {
 	pool *pgxpool.Pool
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -441,10 +442,13 @@ type ShareLink struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 
 	PasswordHash string `json:"-"`
+	// SharedBy is the name of whoever created the link; only ShareByToken fills it.
+	SharedBy string `json:"-"`
 }
 
-func scanShare(r pgx.Row, l *ShareLink) error {
-	err := r.Scan(&l.ID, &l.SceneID, &l.Token, &l.Mode, &l.PasswordHash, &l.ExpiresAt, &l.CreatedAt)
+func scanShare(r pgx.Row, l *ShareLink, extra ...any) error {
+	dest := append([]any{&l.ID, &l.SceneID, &l.Token, &l.Mode, &l.PasswordHash, &l.ExpiresAt, &l.CreatedAt}, extra...)
+	err := r.Scan(dest...)
 	l.HasPassword = l.PasswordHash != ""
 	return err
 }
@@ -470,19 +474,49 @@ func (s *Store) CreateShare(ctx context.Context, sceneID, mode, passwordHash str
 	return l, notFound(err)
 }
 
+// DeleteShare revokes a link: the row goes away and the token is remembered, in one
+// statement.
 func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM share_links WHERE scene_id = $1 AND id = $2`, sceneID, shareID)
+	_, err := s.pool.Exec(ctx, `WITH gone AS (
+			DELETE FROM share_links WHERE scene_id = $1 AND id = $2 RETURNING token, scene_id)
+		INSERT INTO revoked_links (token, scene_id) SELECT token, scene_id FROM gone`, sceneID, shareID)
 	return notFound(err)
 }
 
-// ShareByToken resolves a live link: unknown, expired, or pointing at a trashed
-// scene are all the same miss.
+// ShareByToken resolves a live link. A dead one answers ErrLinkExpired or
+// ErrLinkRevoked; an unknown token, or any link to a trashed scene, is a plain
+// ErrNotFound. All three are ErrNotFound.
 func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, error) {
 	var l ShareLink
-	err := scanShare(s.pool.QueryRow(ctx, `SELECT l.id, l.scene_id, l.token, l.mode, l.password_hash, l.expires_at, l.created_at
-		FROM share_links l JOIN scenes s ON s.id = l.scene_id
-		WHERE l.token = $1 AND s.deleted_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > now())`, token), &l)
-	return l, notFound(err)
+	var expired bool
+	err := scanShare(s.pool.QueryRow(ctx, `SELECT l.id, l.scene_id, l.token, l.mode, l.password_hash, l.expires_at, l.created_at,
+			coalesce(l.expires_at <= now(), false), coalesce(u.name, '')
+		FROM share_links l JOIN scenes s ON s.id = l.scene_id LEFT JOIN users u ON u.id = l.created_by
+		WHERE l.token = $1 AND s.deleted_at IS NULL`, token), &l, &expired, &l.SharedBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ShareLink{}, s.missingShare(ctx, token)
+	}
+	if err != nil {
+		return ShareLink{}, notFound(err)
+	}
+	if expired {
+		return ShareLink{}, ErrLinkExpired
+	}
+	return l, nil
+}
+
+// missingShare says why no link has this token: revoked, or never heard of.
+func (s *Store) missingShare(ctx context.Context, token string) error {
+	var revoked bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM revoked_links r JOIN scenes s ON s.id = r.scene_id
+		WHERE r.token = $1 AND s.deleted_at IS NULL)`, token).Scan(&revoked)
+	switch {
+	case err != nil:
+		return err
+	case revoked:
+		return ErrLinkRevoked
+	}
+	return ErrNotFound
 }
 
 // ---------------------------------------------------------------- comments
