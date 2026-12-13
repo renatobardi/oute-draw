@@ -707,8 +707,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     { label: "Enviar para trás", hint: key("sendBackward"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("sendBackward") },
     { label: "Enviar para o fundo", hint: key("sendToBack"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("sendToBack") },
     { label: "Envolver em slide", disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("wrapInFrame") },
-    { label: "Copiar como PNG", disabled: !engine, separatorBefore: true, onSelect: () => void copyImage("png") },
-    { label: "Copiar como SVG", disabled: !engine, onSelect: () => void copyImage("svg") },
+    { label: "Copiar como PNG", inGesture: true, disabled: !engine, separatorBefore: true, onSelect: () => void copyImage("png") },
+    { label: "Copiar como SVG", inGesture: true, disabled: !engine, onSelect: () => void copyImage("svg") },
     { label: "Excluir", hint: key("delete"), destructive: true, disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("delete") },
   ];
 

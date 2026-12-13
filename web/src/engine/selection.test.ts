@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isElementMenu, keepThroughRightRelease, layerUnit } from "./selection.ts";
+import { isElementMenu, keepThroughRelease, layerUnit } from "./selection.ts";
 
 const box = (id: string, x: number, y: number, w: number, h: number, extra: Record<string, unknown> = {}) => ({
   id, type: "rectangle", x, y, width: w, height: h, frameId: null, containerId: null, isDeleted: false, ...extra,
@@ -52,7 +52,7 @@ test("somente leitura: a seleção de antes de soltar o botão direito é repost
   const target = new EventTarget();
   let selected = "a";
   const written: string[] = [];
-  keepThroughRightRelease(target, 2, () => selected, (kept) => written.push(`${selected || "nada"}->${kept}`));
+  keepThroughRelease(target, 2, () => selected, (kept) => written.push(`${selected || "nada"}->${kept}`));
   // Como a biblioteca: limpa a seleção na soltura, depois da captura.
   target.addEventListener("pointerup", () => (selected = ""));
   await release(target);
@@ -60,10 +60,18 @@ test("somente leitura: a seleção de antes de soltar o botão direito é repost
   assert.deepEqual(written, ["nada->a"]);
 });
 
+test("somente leitura: Ctrl+clique no Mac e toque (botão principal apertado) também repõem", async () => {
+  const target = new EventTarget();
+  const written: string[] = [];
+  keepThroughRelease(target, 1, () => "a", (kept) => written.push(kept));
+  await release(target);
+  assert.deepEqual(written, ["a"]);
+});
+
 test("somente leitura: menu aberto com o botão já solto não espera o próximo clique", async () => {
   const target = new EventTarget();
   let runs = 0;
-  keepThroughRightRelease(target, 0, () => runs++, () => runs++);
+  keepThroughRelease(target, 0, () => runs++, () => runs++);
   await release(target);
   assert.equal(runs, 0);
 });

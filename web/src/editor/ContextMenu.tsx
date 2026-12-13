@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { cn } from "../ui/cn";
 import { focusCanvasRoot } from "../engine";
 import { useEscape } from "./Chrome";
+import { runItem } from "./runItem";
 
 export interface ContextItem {
   label: string;
@@ -14,6 +15,8 @@ export interface ContextItem {
   disabled?: boolean;
   destructive?: boolean;
   separatorBefore?: boolean;
+  /** Roda dentro do clique: o Safari só deixa escrever na área de transferência assim. */
+  inGesture?: boolean;
 }
 
 const MARGIN = 8;
@@ -99,8 +102,7 @@ export const ContextMenu = ({ at, items, onClose }: { at: { x: number; y: number
             onClick={() => {
               focusCanvasRoot();
               onClose();
-              // Depois que o menu saiu da tela: a colagem da biblioteca só vale com o canvas sob o ponteiro.
-              setTimeout(item.onSelect, 0);
+              runItem(item);
             }}
             className={cn(
               "flex w-full items-center justify-between gap-6 rounded-xl px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40",

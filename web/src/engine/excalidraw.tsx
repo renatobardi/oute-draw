@@ -32,7 +32,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type KeyCommand } from "./keys";
-import { isElementMenu, keepThroughRightRelease, layerUnit, withBoundText } from "./selection";
+import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
 import type {
   CanvasEngine,
@@ -548,6 +548,8 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   latest.current = props;
 
   const box = useRef<HTMLDivElement>(null);
+  const pointerType = useRef("");
+  const libraryMenuOpen = useRef(false);
   const engineRef = useRef<CanvasEngine | null>(null);
   const engine = useMemo(
     () =>
@@ -598,32 +600,47 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     [],
   );
 
+  // Abre o menu do app. `buttons` diz se o botão (ou o dedo) ainda está apertado.
+  const openMenu = (at: { x: number; y: number }, buttons: number) => {
+    latest.current.onContextMenu(at);
+    const elementMenu = () =>
+      isElementMenu((api?.getAppState() as unknown as { contextMenu?: { items?: unknown[] } | null } | undefined)?.contextMenu?.items);
+    const select = (selectedElementIds: object) =>
+      api?.updateScene({ appState: { selectedElementIds } as never, captureUpdate: CaptureUpdateAction.NEVER });
+    // Em somente leitura a biblioteca limpa a seleção quando o botão é solto: ela é reposta.
+    if (api && latest.current.readOnly) {
+      keepThroughRelease(window, buttons, () => api.getAppState().selectedElementIds, (kept) => {
+        if (elementMenu()) select(kept);
+      });
+    }
+    // Depois da biblioteca, que escolhe o menu do elemento ou o do canvas com o acerto dela. O menu do
+    // canvas deixa a seleção antiga: ali a seleção é limpa (ver `isElementMenu`).
+    setTimeout(() => {
+      if (api && !elementMenu() && Object.keys(api.getAppState().selectedElementIds).length) select({});
+    }, 0);
+  };
+
+  // No toque longo a biblioteca abre o menu dela chamando a própria função, sem evento `contextmenu`
+  // do navegador (iOS e iPadOS não emitem um). O menu do app abre quando o dela aparece depois de um toque.
+  const followLibraryMenu = (menu: { top: number; left: number } | null) => {
+    const opened = !!menu && !libraryMenuOpen.current;
+    libraryMenuOpen.current = !!menu;
+    const origin = box.current?.querySelector(".excalidraw-container")?.getBoundingClientRect();
+    if (opened && origin && pointerType.current === "touch") openMenu({ x: origin.left + menu.left, y: origin.top + menu.top }, 1);
+  };
+
   return (
     // O menu de contexto é o do app: o da biblioteca não abre. Dentro do texto em edição vale o do navegador.
     <div
       ref={box}
       className="engine-canvas"
+      onPointerDownCapture={(e) => (pointerType.current = e.pointerType)}
       onContextMenuCapture={(e) => {
         if ((e.target as HTMLElement).tagName === "TEXTAREA") return;
         // Sem parar a propagação: o menu da biblioteca seleciona o elemento sob o ponteiro depois deste
-        // ouvinte. No espaço vazio ela mantém a seleção antiga, então ela é limpa aqui.
+        // ouvinte. No espaço vazio ela mantém a seleção antiga, então ela é limpa em `openMenu`.
         e.preventDefault();
-        latest.current.onContextMenu({ x: e.clientX, y: e.clientY });
-        const elementMenu = () =>
-          isElementMenu((api?.getAppState() as unknown as { contextMenu?: { items?: unknown[] } | null } | undefined)?.contextMenu?.items);
-        const select = (selectedElementIds: object) =>
-          api?.updateScene({ appState: { selectedElementIds } as never, captureUpdate: CaptureUpdateAction.NEVER });
-        // Em somente leitura a biblioteca limpa a seleção quando o botão direito é solto: ela é reposta.
-        if (api && props.readOnly) {
-          keepThroughRightRelease(window, e.buttons, () => api.getAppState().selectedElementIds, (kept) => {
-            if (elementMenu()) select(kept);
-          });
-        }
-        // Depois da biblioteca, que escolhe o menu do elemento ou o do canvas com o acerto dela. O menu do
-        // canvas deixa a seleção antiga: ali a seleção é limpa (ver `isElementMenu`).
-        setTimeout(() => {
-          if (api && !elementMenu() && Object.keys(api.getAppState().selectedElementIds).length) select({});
-        }, 0);
+        openMenu({ x: e.clientX, y: e.clientY }, e.buttons);
       }}
     >
       <Excalidraw
@@ -649,9 +666,10 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
             searchMenu: false,
           } as never,
         }}
-        onChange={(els, state, files) =>
-          latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles)
-        }
+        onChange={(els, state, files) => {
+          followLibraryMenu(state.contextMenu);
+          latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
+        }}
         onPointerUpdate={(payload) =>
           latest.current.onPointer({
             pointer: payload.pointer as { x: number; y: number; tool: "pointer" | "laser" },

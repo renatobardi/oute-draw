@@ -52,12 +52,13 @@ export const isElementMenu = (items: readonly unknown[] | null | undefined): boo
   });
 
 /**
- * Guarda um valor através da soltura do botão direito, se ele ainda está apertado (`buttons` do evento):
+ * Guarda um valor através da soltura, se o botão ou o dedo ainda está apertado (`buttons` do evento):
  * `read` roda na soltura, antes dos ouvintes da página, e `write` roda depois deles. Em somente leitura a
- * biblioteca limpa a seleção nessa soltura, depois de o menu já ter aberto.
+ * biblioteca limpa a seleção nessa soltura, depois de o menu já ter aberto. Vale para o botão direito,
+ * para o Ctrl+clique do Mac (botão esquerdo) e para o toque longo.
  */
-export const keepThroughRightRelease = <T>(target: EventTarget, buttons: number, read: () => T, write: (kept: T) => void): void => {
-  if (!(buttons & 2)) return;
+export const keepThroughRelease = <T>(target: EventTarget, buttons: number, read: () => T, write: (kept: T) => void): void => {
+  if (!buttons) return;
   const onUp = () => {
     const kept = read();
     setTimeout(() => write(kept), 0);
