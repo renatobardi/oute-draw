@@ -1,0 +1,77 @@
+// Linguagem de diagrama (issue #16): o que o parser produz e o que o layout e o compilador leem.
+// Sem imports de runtime: os testes rodam estes módulos direto no Node.
+
+export type Lang = "pt" | "en";
+
+/** Papéis semânticos; os mesmos ids que o editor grava em `customData.role`. */
+export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" | "destaque";
+
+export type Direction = "right" | "left" | "down" | "up";
+
+/**
+ * Bloco `estilo`. Só `direction` muda o desenho hoje; o resto é guardado no código e passa a
+ * valer com o sistema de estilos (#18). Os valores são os canônicos, em inglês.
+ */
+export interface DiagramStyle {
+  direction?: Direction;
+  color?: "pastel" | "strong" | "outline";
+  finish?: "clean" | "sketch";
+  font?: "inter" | "mono" | "handwritten";
+  connector?: "elbow" | "straight" | "arc";
+  text?: "s" | "m" | "l";
+}
+
+export interface DiagramNode {
+  id: string;
+  label: string;
+  icon?: string;
+  /** Só o papel escrito no código; sem ele vale o do grupo. */
+  role?: Role;
+  /** Chave do grupo que o contém. */
+  group: string | null;
+  /** Posição no código, comum a nós e grupos. */
+  order: number;
+}
+
+export interface DiagramGroup {
+  key: string;
+  name: string;
+  role?: Role;
+  parent: string | null;
+  order: number;
+}
+
+export interface DiagramEdge {
+  from: string;
+  to: string;
+  async: boolean;
+  label?: string;
+}
+
+export interface Diagram {
+  lang: Lang;
+  style: DiagramStyle;
+  nodes: DiagramNode[];
+  groups: DiagramGroup[];
+  edges: DiagramEdge[];
+}
+
+export interface Problem {
+  line: number;
+  column: number;
+  message: string;
+}
+
+export interface ParseResult {
+  diagram: Diagram;
+  errors: Problem[];
+  /** Trecho do código com o valor da direção, quando ela está escrita. */
+  directionAt?: [number, number];
+  /** O que foi lido mas não entra no desenho (só Mermaid). */
+  warnings: Problem[];
+}
+
+/** Tetos para o layout não travar o navegador. */
+export const DSL_LIMITS = { source: 20_000, nodes: 300, edges: 600, depth: 8 };
+
+export const emptyDiagram = (): Diagram => ({ lang: "pt", style: {}, nodes: [], groups: [], edges: [] });

@@ -1,0 +1,214 @@
+// Desenho → diagrama: lê os elementos do canvas (formato `.excalidraw`) que vieram do código, mais
+// as setas feitas à mão entre nós do diagrama. Posições não contam: o layout é automático.
+
+import type { DslDocument, DslMeta } from "./compile.ts";
+import type { Diagram, DiagramEdge, DiagramNode, Role } from "./model.ts";
+
+export interface SceneElement {
+  id: string;
+  type: string;
+  isDeleted?: boolean;
+  text?: unknown;
+  originalText?: unknown;
+  groupIds?: unknown;
+  containerId?: unknown;
+  strokeStyle?: unknown;
+  startBinding?: unknown;
+  endBinding?: unknown;
+  startArrowhead?: unknown;
+  endArrowhead?: unknown;
+  updated?: unknown;
+  customData?: Record<string, unknown>;
+}
+
+export interface Decompiled {
+  diagram: Diagram;
+  /** Código guardado no desenho, se houver. */
+  source: string;
+  /** Elementos que o código representa: são os que "Aplicar" troca. O resto fica como está. */
+  owned: string[];
+}
+
+const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque"];
+
+/** Os metadados vêm do arquivo, que pode ser de fora: só passa o que tem a forma esperada. */
+const metaOf = (el: SceneElement): DslMeta | null => {
+  const m = el.customData?.dsl as Record<string, unknown> | undefined;
+  if (!m || typeof m !== "object") return null;
+  const str = (k: string) => typeof m[k] === "string" && (m[k] as string).length > 0;
+  switch (m.k) {
+    case "node":
+    case "nlabel":
+    case "icon":
+      return str("id") ? (m as unknown as DslMeta) : null;
+    case "group":
+    case "gpill":
+    case "gname":
+      return str("gid") ? (m as unknown as DslMeta) : null;
+    case "edge":
+      return m as unknown as DslMeta;
+    case "epill":
+    case "elabel":
+      return str("edge") ? (m as unknown as DslMeta) : null;
+    default:
+      return null;
+  }
+};
+
+const content = (el: SceneElement) => {
+  const raw = typeof el.originalText === "string" ? el.originalText : el.text;
+  return typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+};
+
+const inner = (el: SceneElement) => (Array.isArray(el.groupIds) ? (el.groupIds[0] as string | undefined) : undefined);
+
+/** O papel escrito no código: o declarado, ou o que a pessoa escolheu depois no desenho. */
+const roleNow = (el: SceneElement, meta: { declared?: Role; eff: Role }) => {
+  const now = el.customData?.role;
+  if (typeof now === "string" && ROLE_IDS.includes(now as Role) && now !== meta.eff) return now as Role;
+  return ROLE_IDS.includes(meta.declared as Role) ? meta.declared : undefined;
+};
+
+const readDoc = (elements: readonly SceneElement[]): DslDocument | null => {
+  let best: { doc: DslDocument; live: boolean; updated: number } | null = null;
+  for (const el of elements) {
+    const meta = metaOf(el);
+    const doc = meta && (meta.k === "node" || meta.k === "group") ? meta.doc : undefined;
+    if (!doc || typeof doc.source !== "string" || typeof doc.style !== "object" || doc.style === null) continue;
+    const found = { doc, live: !el.isDeleted, updated: Number(el.updated) || 0 };
+    // Vale o do elemento vivo; entre iguais, o mais novo.
+    if (!best || (found.live && !best.live) || (found.live === best.live && found.updated > best.updated)) best = found;
+  }
+  return best?.doc ?? null;
+};
+
+const freeId = (wanted: string, used: Set<string>) => {
+  const base = /^[\p{L}_][\p{L}\p{N}_-]*$/u.test(wanted) ? wanted : "no";
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}_${n}`;
+  used.add(id);
+  return id;
+};
+
+export const decompile = (elements: readonly SceneElement[]): Decompiled | null => {
+  const live = elements.filter((el) => !el.isDeleted);
+  const doc = readDoc(elements);
+  const owned = new Set<string>();
+
+  // Grupos apagados ainda dizem quem era o pai: o que estava neles sobe um nível.
+  const parents = new Map<string, string | null>();
+  for (const el of elements) {
+    const m = metaOf(el);
+    if (m?.k === "group") parents.set(m.gid, m.parent);
+  }
+
+  const groups: Diagram["groups"] = [];
+  const nameTexts = new Map<string, SceneElement>();
+  for (const el of live) {
+    const m = metaOf(el);
+    if (m?.k === "gname") nameTexts.set(m.gid, el);
+  }
+  const keys = new Set<string>();
+  for (const el of live) {
+    const m = metaOf(el);
+    if (m?.k !== "group" || keys.has(m.gid)) continue;
+    keys.add(m.gid);
+    const typed = nameTexts.get(m.gid);
+    const shown = typed ? content(typed) : "";
+    // A etiqueta aparece em caixa-alta; sem mudança, vale o nome como foi escrito.
+    const name = !shown || shown === String(m.name).toUpperCase() ? String(m.name) : shown;
+    groups.push({ key: m.gid, name, role: roleNow(el, m), parent: m.parent, order: Number(m.order) || 0 });
+    owned.add(el.id);
+  }
+  const alive = (key: string | null) => {
+    const seen = new Set<string>();
+    let k = key;
+    while (k && !keys.has(k) && !seen.has(k)) {
+      seen.add(k);
+      k = parents.get(k) ?? null;
+    }
+    return k && keys.has(k) ? k : null;
+  };
+  for (const g of groups) g.parent = alive(g.parent);
+
+  const nodes: DiagramNode[] = [];
+  const used = new Set<string>();
+  /** Id de qualquer parte de um nó → id do nó no código. */
+  const partOf = new Map<string, string>();
+  const parts = live.filter((el) => ["nlabel", "icon"].includes(metaOf(el)?.k ?? ""));
+  const tiles = live
+    .filter((el) => metaOf(el)?.k === "node")
+    .sort((a, b) => Number((metaOf(a) as { order: number }).order) - Number((metaOf(b) as { order: number }).order));
+  for (const el of tiles) {
+    const m = metaOf(el) as Extract<DslMeta, { k: "node" }>;
+    const mine = parts.filter((p) => !partOf.has(p.id) && (metaOf(p) as { id: string }).id === m.id);
+    const sameGroup = mine.filter((p) => inner(p) === inner(el));
+    const own = sameGroup.length ? sameGroup : mine;
+    const id = freeId(m.id, used);
+    const bound = live.find((t) => t.type === "text" && t.containerId === el.id);
+    const labelEl = bound ?? own.find((p) => metaOf(p)!.k === "nlabel");
+    const icon = own.find((p) => metaOf(p)!.k === "icon");
+    nodes.push({
+      id,
+      label: (labelEl ? content(labelEl) : "") || id,
+      icon: icon && typeof m.icon === "string" ? m.icon : undefined,
+      role: roleNow(el, m),
+      group: alive(m.group),
+      order: Number(m.order) || 0,
+    });
+    for (const p of [el, ...own, ...(bound ? [bound] : [])]) {
+      partOf.set(p.id, id);
+      owned.add(p.id);
+    }
+  }
+
+  /** Ids, como foram compilados, dos nós que ainda existem. */
+  const codeIds = new Set(tiles.map((el) => (metaOf(el) as { id: string }).id));
+  const edgeParts = live.filter((el) => ["epill", "elabel"].includes(metaOf(el)?.k ?? ""));
+  const arrows = live
+    .filter((el) => el.type === "arrow")
+    // As do código na ordem do código; as feitas à mão depois.
+    .map((el) => ({ el, meta: metaOf(el) }))
+    .sort((a, b) => (a.meta?.k === "edge" ? Number(a.meta.i) : 1e9) - (b.meta?.k === "edge" ? Number(b.meta.i) : 1e9));
+  const edges: DiagramEdge[] = [];
+  const bindingTo = (b: unknown) => partOf.get(String((b as { elementId?: unknown } | null)?.elementId ?? ""));
+  const loose = new Set<string>();
+  for (const { el, meta } of arrows) {
+    let from = bindingTo(el.startBinding);
+    let to = bindingTo(el.endBinding);
+    if (!from || !to) {
+      // Seta do código cujo nó foi apagado sai no próximo "Aplicar". Solta à mão (os dois nós
+      // ainda existem) ou feita à mão: fica no desenho, fora do código.
+      const orphan = meta?.k === "edge" && !(codeIds.has(meta.from) && codeIds.has(meta.to));
+      if (orphan) {
+        owned.add(el.id);
+        for (const p of edgeParts) if ((metaOf(p) as { edge: string }).edge === el.id) owned.add(p.id);
+      } else loose.add(el.id);
+      continue;
+    }
+    if (el.startArrowhead && !el.endArrowhead) [from, to] = [to, from];
+    const mine = edgeParts.filter((p) => (metaOf(p) as { edge: string }).edge === el.id);
+    const bound = live.find((t) => t.type === "text" && t.containerId === el.id);
+    const labelEl = bound ?? mine.find((p) => metaOf(p)!.k === "elabel");
+    const label = labelEl ? content(labelEl) : "";
+    edges.push({ from, to, async: (el.strokeStyle ?? "solid") !== "solid", ...(label ? { label } : {}) });
+    if (meta?.k === "edge" || meta === null) owned.add(el.id);
+    for (const p of [...mine, ...(bound ? [bound] : [])]) owned.add(p.id);
+  }
+
+  if (!nodes.length && !groups.length) return null;
+
+  // Sobras do diagrama (rótulo de nó apagado, etiqueta de grupo apagado) saem no próximo "Aplicar".
+  for (const el of live) {
+    const m = metaOf(el);
+    if (!m || owned.has(el.id) || m.k === "edge") continue;
+    if ((m.k === "epill" || m.k === "elabel") && loose.has(m.edge)) continue;
+    owned.add(el.id);
+  }
+
+  return {
+    diagram: { lang: doc?.lang === "en" ? "en" : "pt", style: doc?.style ?? {}, nodes, groups, edges },
+    source: doc?.source ?? "",
+    owned: [...owned],
+  };
+};

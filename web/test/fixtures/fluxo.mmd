@@ -1,0 +1,9 @@
+flowchart LR
+  A([Pedido]) --> B{Aprovado?}
+  B -->|sim| C[Seguir]
+  B -- não --> D[Revisar]
+  D -.-> B
+  subgraph dados [Persistência]
+    E[(Postgres)]
+  end
+  C --> E
