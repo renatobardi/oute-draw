@@ -147,13 +147,12 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
     const padding = paddingFor(area, margin);
     const svg = await exportSvg({
       elements,
-      appState: { ...source.appState, exportBackground: false, exportWithDarkMode: background === "dark" },
+      // As cores do tema escuro são convertidas na composição.
+      appState: { ...source.appState, exportBackground: false, exportWithDarkMode: false },
       files: source.files,
       exportPadding: padding.engine,
       exportingFrame: frame,
     });
-    // O filtro do tema escuro vai no grupo da composição.
-    svg.removeAttribute("filter");
     const width = Number(svg.getAttribute("width"));
     const height = Number(svg.getAttribute("height"));
     if (area.kind !== "slide") svg.setAttribute("overflow", "visible");

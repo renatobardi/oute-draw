@@ -55,7 +55,7 @@ export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4" onClick={p.onClose}>
-      <div className="flex max-h-full w-[min(560px,100%)] flex-col gap-3 overflow-y-auto rounded-4xl bg-popover p-5 text-popover-foreground shadow-xl" role="dialog" aria-label="Compartilhar" onClick={(e) => e.stopPropagation()}>
+      <div className="flex max-h-full w-[min(560px,100%)] flex-col gap-3 overflow-y-auto rounded-4xl bg-popover p-5 text-popover-foreground shadow-xl" role="dialog" data-modal aria-label="Compartilhar" onClick={(e) => e.stopPropagation()}>
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="text-base font-medium">Compartilhar</h2>
           <span className="flex-1" />

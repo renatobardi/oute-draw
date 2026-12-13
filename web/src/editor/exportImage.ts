@@ -10,9 +10,6 @@ export const MARGIN = 48;
 /** Folga quando a margem está desligada: o traço passa metade da espessura para fora do elemento. */
 const STROKE_SLACK = 4;
 
-/** O mesmo filtro que o motor aplica ao pintar o tema escuro. */
-export const DARK_FILTER = "invert(93%) hue-rotate(180deg)";
-
 // Cores de docs/design/draw-v1 (seção 3 e tokens), em hex.
 const LOOK: Record<ExportBackground, { fill: string | null; text: string; line: string }> = {
   paper: { fill: "#fbfaf8", text: "#79716b", line: "#1c1917" },
@@ -32,6 +29,64 @@ export interface ExportFooter {
   /** A Inter como `data:` URL; vazia quando não deu para baixar (vale a fonte do sistema). */
   font: string;
 }
+
+// ---------------------------------------------------------------- tema escuro
+
+// No canvas o tema escuro é o filtro CSS `invert(93%) hue-rotate(180deg)`. Na imagem a conta é feita
+// cor a cor: o WebKit só aplica filtro de SVG no elemento raiz, e outros visualizadores, em nenhum.
+
+/** Matriz do `hue-rotate(180deg)` da especificação de filtros. */
+const HUE_180 = [
+  [-0.574, 1.43, 0.144],
+  [0.426, 0.43, 0.144],
+  [0.426, 1.43, -0.856],
+];
+
+const hex2 = (v: number) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0");
+
+const invertRotate = (rgb: number[]) => {
+  const inverted = rgb.map((c) => 0.93 * 255 - 0.86 * c);
+  return `#${HUE_180.map((row) => hex2(row[0] * inverted[0] + row[1] * inverted[1] + row[2] * inverted[2])).join("")}`;
+};
+
+const NAMED: Record<string, string> = { black: "#000000", white: "#ffffff" };
+
+/** A cor no tema escuro. `none`, `transparent`, `url(…)` e nomes que não sejam preto e branco ficam como estão. */
+export const darkColor = (value: string): string => {
+  const color = NAMED[value.trim().toLowerCase()] ?? value.trim();
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(color)?.[1];
+  if (hex && (hex.length === 3 || hex.length === 4 || hex.length === 6 || hex.length === 8)) {
+    const full = hex.length < 6 ? [...hex].map((c) => c + c).join("") : hex;
+    const rgb = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+    return invertRotate(rgb) + full.slice(6);
+  }
+  const call = /^rgba?\(([^)]*)\)$/i.exec(color)?.[1];
+  const parts = call?.split(/[\s,/]+/).filter(Boolean);
+  if (!parts || parts.length < 3 || parts.slice(0, 3).some((p) => !/^[0-9.]+$/.test(p))) return value;
+  const out = invertRotate(parts.slice(0, 3).map(Number));
+  return parts.length > 3 ? out + hex2(parseFloat(parts[3]) * 255 / (parts[3].endsWith("%") ? 100 : 1)) : out;
+};
+
+const SVG_DATA = /data:image\/svg\+xml(;charset=[\w-]+)?(;base64)?,([^"')\s]*)/g;
+
+const darkData = (url: string, _charset: string | undefined, base64: string | undefined, data: string) => {
+  try {
+    const text = base64 ? new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))) : decodeURIComponent(data);
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(darkSvg(text))}`;
+  } catch {
+    return url; // não dá para ler: a imagem fica com as cores dela
+  }
+};
+
+/** Troca as cores de um SVG (atributos, CSS e SVGs embutidos) pelas do tema escuro. */
+export const darkSvg = (svg: string): string => {
+  const painted = svg
+    .replace(SVG_DATA, darkData)
+    .replace(/(\s(?:fill|stroke|stop-color|color)=)(["'])(.*?)\2/g, (_, name, quote, value) => `${name}${quote}${darkColor(value)}${quote}`)
+    .replace(/([;{"']\s*(?:fill|stroke|stop-color|color):\s*)([^;}"'!]+)/g, (_, name, value) => `${name}${darkColor(value)}`);
+  // Sem `fill`, o SVG pinta de preto: a raiz passa a herdar o preto já convertido.
+  return painted.replace(/<svg\b[^>]*>/, (root) => (/\sfill=/.test(root) ? root : root.replace("<svg", `<svg fill="${darkColor("#000000")}"`)));
+};
 
 export interface ComposeInput {
   /** O SVG do motor, já serializado, sem fundo. */
@@ -71,9 +126,8 @@ export const composeSvg = (input: ComposeInput): Composed => {
   const width = footer ? Math.max(inner, FOOTER_MIN_WIDTH) : inner;
   const body = Math.ceil(input.height + padding * 2);
   const height = body + (footer ? FOOTER_HEIGHT : 0);
-  const content = `<g transform="translate(${n((width - input.width) / 2)} ${n(padding)})"${
-    background === "dark" ? ` filter="${DARK_FILTER}"` : ""
-  }>${input.content}</g>`;
+  const drawing = background === "dark" ? darkSvg(input.content) : input.content;
+  const content = `<g transform="translate(${n((width - input.width) / 2)} ${n(padding)})">${drawing}</g>`;
 
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}" height="${n(height)}" viewBox="0 0 ${n(width)} ${n(height)}">`,

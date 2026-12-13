@@ -558,13 +558,16 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   }, []);
 
   // Ctrl/Cmd+Shift+E: a janela de exportar é a do app (o atalho da biblioteca fica preso no canvas).
+  // Não abre por cima de outra janela nem durante a apresentação.
+  const presentingRef = useRef(false);
+  presentingRef.current = presenting !== null;
   useEffect(() => {
     if (embed) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "e") return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) setExportOpen(true);
+      if (!e.repeat && !presentingRef.current && !document.querySelector("dialog[open], [data-modal]")) setExportOpen(true);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);

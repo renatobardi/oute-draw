@@ -167,7 +167,7 @@ const VersionPreview = (p: {
   }, [p.sceneId, p.version.id]);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4" onClick={p.onClose}>
-      <div className="flex max-h-full w-[min(1000px,100%)] flex-col gap-3 overflow-y-auto rounded-4xl bg-popover p-5 text-popover-foreground shadow-xl" role="dialog" aria-label="Prévia da versão" onClick={(e) => e.stopPropagation()}>
+      <div className="flex max-h-full w-[min(1000px,100%)] flex-col gap-3 overflow-y-auto rounded-4xl bg-popover p-5 text-popover-foreground shadow-xl" role="dialog" data-modal aria-label="Prévia da versão" onClick={(e) => e.stopPropagation()}>
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="min-w-0 truncate text-base font-medium">{p.version.auto ? "Ponto automático" : p.version.label}</h2>
           <span className="text-xs text-muted-foreground">{when(p.version.createdAt)}</span>

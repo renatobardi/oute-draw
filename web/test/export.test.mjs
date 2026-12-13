@@ -5,10 +5,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
-  DARK_FILTER,
   ExportTooLargeError,
   MARGIN,
   composeSvg,
+  darkColor,
+  darkSvg,
   fileName,
   paddingFor,
   pickElements,
@@ -17,7 +18,7 @@ import {
   tooLargeToRaster,
 } from "../src/editor/exportImage.ts";
 
-const CONTENT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 296 196" width="296" height="196"><rect x="48" y="48" width="200" height="100" fill="#ddedff" stroke="#1f6cb0"/></svg>';
+const CONTENT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 296 196" width="296" height="196"><rect x="48" y="48" width="200" height="100" fill="#ddedff" stroke="#1f6cb0"/><text fill="#1c1917">oute</text></svg>';
 const image = (background, over = {}) =>
   composeSvg({
     content: CONTENT,
@@ -73,18 +74,47 @@ for (const background of ["paper", "transparent", "dark"]) {
   });
 }
 
-test("os três fundos: papel e escuro pintam, transparente não; o filtro é só do escuro", () => {
+test("os três fundos: papel e escuro pintam, transparente não; só o escuro troca as cores, sem filtro", () => {
   assert.match(image("paper").svg, /<rect width="100%" height="100%" fill="#fbfaf8"\/>/);
   assert.match(image("dark").svg, /<rect width="100%" height="100%" fill="#131110"\/>/);
   assert.doesNotMatch(image("transparent").svg, /height="100%"/);
-  assert.ok(image("dark").svg.includes(`filter="${DARK_FILTER}"`));
-  for (const b of ["paper", "transparent"]) assert.ok(!image(b).svg.includes("filter="), b);
+  // O WebKit ignora filtro fora da raiz: nenhum fundo pode depender dele.
+  for (const b of ["paper", "transparent", "dark"]) assert.doesNotMatch(image(b).svg, /filter/, b);
+  for (const b of ["paper", "transparent"]) assert.ok(image(b).svg.includes('<text fill="#1c1917">'), b);
+  assert.ok(image("dark").svg.includes(`<text fill="${darkColor("#1c1917")}">`));
+});
+
+test("a cor no tema escuro é a do filtro do canvas, calculada", () => {
+  assert.equal(darkColor("#000000"), "#ededed");
+  assert.equal(darkColor("black"), "#ededed");
+  assert.equal(darkColor("#fff"), "#121212");
+  assert.equal(darkColor("#1c19178c"), `${darkColor("#1c1917")}8c`);
+  assert.equal(darkColor("rgb(0, 0, 0)"), "#ededed");
+  assert.equal(darkColor("rgba(0,0,0,0.5)"), "#ededed80");
+  assert.equal(darkColor("rgba(0 0 0 / 50%)"), "#ededed80");
+  for (const same of ["none", "transparent", "url(#g)", "tomato", "#12345", "rgb(a,b,c)"]) assert.equal(darkColor(same), same, same);
+});
+
+test("o SVG escuro converte atributos, CSS, o preto implícito e os ícones embutidos", () => {
+  const icon = '<svg width="24" fill="none" stroke="#000"><path d="M0 0"/></svg>';
+  const urls = [`data:image/svg+xml;base64,${btoa(icon)}`, `data:image/svg+xml,${encodeURIComponent(icon)}`];
+  const png = "data:image/png;base64,AAAA";
+  const out = darkSvg(`<svg><style>.a{fill:#000;stroke: white}</style><path style="fill: #000"/><image href="${urls[0]}"/><image href="${urls[1]}"/><image href="${png}"/></svg>`);
+  assert.ok(out.startsWith('<svg fill="#ededed">'));
+  assert.ok(out.includes(".a{fill:#ededed;stroke: #121212}"));
+  assert.ok(out.includes('style="fill: #ededed"'));
+  assert.ok(out.includes(png), "imagem que não é SVG fica como está");
+  const inner = [...out.matchAll(/data:image\/svg\+xml;charset=utf-8,([^"]+)/g)].map((m) => decodeURIComponent(m[1]));
+  assert.equal(inner.length, 2);
+  for (const svg of inner) assert.equal(svg, icon.replace("#000", "#ededed"));
+  const broken = '<svg fill="none"><image href="data:image/svg+xml;base64,@@@"/></svg>';
+  assert.equal(darkSvg(broken), broken);
 });
 
 test("sem rodapé a imagem tem o tamanho do desenho mais a margem", () => {
   const plain = image("paper", { footer: null, padding: MARGIN });
   assert.deepEqual([plain.width, plain.height], [296 + 2 * MARGIN, 196 + 2 * MARGIN]);
-  assert.doesNotMatch(plain.svg, /<text|<line|@font-face/);
+  assert.doesNotMatch(plain.svg, /<line|@font-face|Arquitetura/);
 });
 
 test("rodapé: título escapado e cortado, largura mínima e fonte que falhou", () => {
