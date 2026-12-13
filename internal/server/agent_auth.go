@@ -1,0 +1,215 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/renatobardi/oute-draw/internal/store"
+)
+
+// The door for agents: /api/v1/ and /mcp. The login proxy lets these two through
+// without a session, so this file is all that stands in front of them. agentGate
+// wraps both as a whole, instead of each route, so a route cannot be added without it.
+
+// What a token may do. The user's current role still caps it.
+const (
+	scopeRead    = "read"
+	scopeWrite   = "write"
+	scopeComment = "comment"
+)
+
+// scopeRole is the role a user needs, at the time of the call, for a scope to count.
+var scopeRole = map[string]string{scopeRead: "viewer", scopeComment: "viewer", scopeWrite: "editor"}
+
+const (
+	// maxAgentBody holds any diagram code or comment many times over.
+	maxAgentBody = 1 << 20
+	// Each user may burst agentBurst calls and then keep agentPerMinute.
+	agentPerMinute = 120
+	agentBurst     = 40
+)
+
+// agentCall is one authenticated request from an agent.
+type agentCall struct {
+	token store.APIToken
+	user  store.User
+
+	mu    sync.Mutex
+	tools int
+}
+
+type agentCallKey struct{}
+
+func callOf(ctx context.Context) *agentCall {
+	c, _ := ctx.Value(agentCallKey{}).(*agentCall)
+	return c
+}
+
+// can reports whether the call may use a scope: the token has it and the user's role
+// still allows it.
+func (c *agentCall) can(scope string) bool {
+	return slices.Contains(c.token.Scopes, scope) && roleRank[c.user.Role] >= roleRank[scopeRole[scope]]
+}
+
+// author is the name left in history and comments.
+func (c *agentCall) author() string {
+	return c.user.Name + " (API: " + c.token.Name + ")"
+}
+
+func (c *agentCall) actor() actor {
+	return actor{UserID: &c.user.ID, Name: c.author(), CanEdit: c.can(scopeWrite), CanComment: c.can(scopeComment)}
+}
+
+func bearer(r *http.Request) string {
+	scheme, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(secret)
+}
+
+// agentGate admits only calls with a live token, within the rate and size limits, and
+// records each one. The identity headers of the login proxy mean nothing here.
+func (s *Server) agentGate(next http.Handler) http.Handler {
+	deny := func(w http.ResponseWriter) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="oute-draw"`)
+		writeError(w, http.StatusUnauthorized, "a valid API token is required")
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		token, user, err := s.store.UseToken(r.Context(), bearer(r))
+		dead := errors.Is(err, store.ErrTokenRevoked) || errors.Is(err, store.ErrTokenExpired)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			deny(w)
+			return
+		case err != nil && !dead:
+			s.fail(w, r, err)
+			return
+		}
+		// A dead token has its own allowance: whoever still holds it cannot use up its
+		// owner's, nor fill the trail.
+		key := user.ID
+		if dead {
+			key = "dead:" + token.ID
+		}
+		if !s.agentLimit.allow(key) {
+			s.log.Warn("agent over the rate limit", "token", token.ID)
+			if dead {
+				deny(w)
+				return
+			}
+			w.Header().Set("Retry-After", "1")
+			writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+			return
+		}
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		call := &agentCall{token: token, user: user}
+		r = r.WithContext(context.WithValue(r.Context(), agentCallKey{}, call))
+		if dead {
+			deny(rec)
+		} else {
+			r.Body = http.MaxBytesReader(rec, r.Body, maxAgentBody)
+			next.ServeHTTP(rec, r)
+		}
+		// Each MCP tool records itself, with its own outcome.
+		call.mu.Lock()
+		recorded := call.tools > 0
+		call.mu.Unlock()
+		if recorded {
+			return
+		}
+		// The inner mux left the route it matched in the request.
+		route := r.Pattern
+		if _, path, ok := strings.Cut(route, " "); ok {
+			route = path
+		}
+		if dead || route == "/" {
+			route = "(none)"
+		}
+		s.record(r.Context(), call, store.APICall{Method: r.Method, Route: route, SceneID: r.PathValue("id"), Status: rec.status}, start)
+	})
+}
+
+// record writes one line of the audit trail. It outlives a client that hung up.
+func (s *Server) record(ctx context.Context, call *agentCall, c store.APICall, start time.Time) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	c.TokenID, c.DurationMS = call.token.ID, time.Since(start).Milliseconds()
+	if len(c.SceneID) > 64 {
+		c.SceneID = c.SceneID[:64]
+	}
+	c.SceneID = strings.ToValidUTF8(strings.ReplaceAll(c.SceneID, "\x00", ""), "")
+	if err := s.store.RecordCall(ctx, c); err != nil {
+		s.log.Error("audit", "token", c.TokenID, "route", c.Route, "tool", c.Tool, "status", c.Status, "err", err)
+	}
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (w *statusRecorder) WriteHeader(status int) {
+	if !w.wrote {
+		w.status, w.wrote = status, true
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// Unwrap lets http.ResponseController reach the real writer.
+func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// limiter is a token bucket per key.
+type limiter struct {
+	perSecond float64
+	burst     float64
+	now       func() time.Time
+
+	mu      sync.Mutex
+	buckets map[string]bucket
+}
+
+type bucket struct {
+	left float64
+	at   time.Time
+}
+
+func newLimiter(perMinute, burst int) *limiter {
+	return &limiter{perSecond: float64(perMinute) / 60, burst: float64(burst), now: time.Now, buckets: map[string]bucket{}}
+}
+
+func (l *limiter) allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	// Full buckets say nothing: drop them when the map grows.
+	if len(l.buckets) >= 1000 {
+		for k, b := range l.buckets {
+			if l.refill(b, now) >= l.burst {
+				delete(l.buckets, k)
+			}
+		}
+	}
+	b, ok := l.buckets[key]
+	if !ok {
+		b = bucket{left: l.burst, at: now}
+	}
+	left := l.refill(b, now)
+	ok = left >= 1
+	if ok {
+		left--
+	}
+	l.buckets[key] = bucket{left: left, at: now}
+	return ok
+}
+
+func (l *limiter) refill(b bucket, now time.Time) float64 {
+	return min(l.burst, b.left+now.Sub(b.at).Seconds()*l.perSecond)
+}

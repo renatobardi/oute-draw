@@ -87,6 +87,24 @@ type NewScene struct {
 	OwnerID      string
 	Elements     []json.RawMessage
 	AppState     json.RawMessage
+	Files        []SceneFile
+}
+
+// SceneFile is an image stored with a scene.
+type SceneFile struct {
+	ID       string
+	MimeType string
+	Data     []byte
+}
+
+func putFiles(ctx context.Context, tx pgx.Tx, sceneID string, files []SceneFile) error {
+	for _, f := range files {
+		if _, err := tx.Exec(ctx, `INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (scene_id, file_id) DO NOTHING`, sceneID, f.ID, f.MimeType, f.Data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) CreateScene(ctx context.Context, n NewScene) (string, error) {
@@ -117,6 +135,9 @@ func (s *Store) CreateScene(ctx context.Context, n NewScene) (string, error) {
 		id, n.Title, n.CollectionID, n.OwnerID, els, n.AppState, order, scene.Text(n.Elements))
 	if err != nil {
 		return "", notFound(err)
+	}
+	if err := putFiles(ctx, tx, id, n.Files); err != nil {
+		return "", err
 	}
 	return id, tx.Commit(ctx)
 }
@@ -181,6 +202,11 @@ type ContentSave struct {
 	AppState   json.RawMessage
 	Thumbnail  []byte
 	AuthorName string
+	// Files are images the elements use, stored in the same transaction.
+	Files []SceneFile
+	// IfVersion, when set, refuses the save with ErrConflict unless the scene is still
+	// at this version.
+	IfVersion *int64
 }
 
 type SaveResult struct {
@@ -209,6 +235,9 @@ func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (Save
 	if deleted != nil {
 		return res, ErrNotFound
 	}
+	if c.IfVersion != nil && *c.IfVersion != res.Version {
+		return res, ErrConflict
+	}
 	var stored []json.RawMessage
 	if err := json.Unmarshal(rawEls, &stored); err != nil {
 		return res, err
@@ -230,6 +259,9 @@ func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (Save
 			updated_at = CASE WHEN $7 THEN now() ELSE updated_at END
 		WHERE id = $1`, id, mergedJSON, scene.Text(merged), res.Version, nullJSON(c.AppState), c.Thumbnail, changed)
 	if err != nil {
+		return res, err
+	}
+	if err := putFiles(ctx, tx, id, c.Files); err != nil {
 		return res, err
 	}
 	return res, tx.Commit(ctx)

@@ -1,0 +1,121 @@
+// O "Aplicar" do painel de código, sem navegador: o que o servidor roda para a API e o MCP.
+// Usa a linguagem como ela é (`../dsl`); aqui só fica o que no editor é trabalho do canvas
+// (completar os elementos, posicionar e casar com o que já está no desenho).
+
+import { generateNKeysBetween } from "fractional-indexing";
+
+import { codeFromScene, compileDiagram, decompile, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
+import { toExcalidraw } from "../engine/draw.ts";
+
+type Obj = Record<string, unknown>;
+type El = Obj & SceneElement & { x: number; y: number; width: number; height: number; version: number };
+
+export type Applied =
+  | { ok: false; errors: Problem[]; warnings: Problem[] }
+  | {
+      ok: true;
+      /** O código guardado no desenho (Mermaid sai convertido). */
+      code: string;
+      warnings: Problem[];
+      /** Só o que muda: o diagrama novo e o que saiu dele, marcado como apagado. */
+      elements: Obj[];
+      files: ModelFile[];
+    };
+
+/** Distância entre um diagrama novo e o que já existe no desenho. */
+const GAP = 80;
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const nonce = () => Math.floor(Math.random() * 2 ** 31);
+
+const bounds = (elements: readonly Obj[]): [number, number, number, number] => {
+  let [x1, y1, x2, y2] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const el of elements) {
+    const points = Array.isArray(el.points) ? (el.points as unknown[][]) : [[0, 0], [num(el.width), num(el.height)]];
+    for (const p of points) {
+      const [x, y] = [num(el.x) + num(p[0]), num(el.y) + num(p[1])];
+      [x1, y1, x2, y2] = [Math.min(x1, x), Math.min(y1, y), Math.max(x2, x), Math.max(y2, y)];
+    }
+  }
+  return [x1, y1, x2, y2];
+};
+
+/** Índices de ordem acima dos que existem. Índice estranho num arquivo de fora: vale a ordem da lista. */
+const orderAbove = (elements: readonly Obj[], n: number): (string | null)[] => {
+  let top: string | null = null;
+  for (const el of elements) if (typeof el.index === "string" && (top === null || el.index > top)) top = el.index;
+  try {
+    return generateNKeysBetween(top, null, n);
+  } catch {
+    return Array.from({ length: n }, () => null);
+  }
+};
+
+/** Campos que todo elemento gravado tem e o compilador da linguagem não precisa dizer. */
+const complete = (el: Obj): Obj => ({
+  frameId: null,
+  link: null,
+  locked: false,
+  isDeleted: false,
+  boundElements: null,
+  roundness: null,
+  seed: nonce(),
+  ...(el.type === "text" ? { containerId: null } : {}),
+  ...(el.type === "arrow" ? { lastCommittedPoint: null } : {}),
+  ...el,
+});
+
+export const codeOf = (elements: readonly unknown[]): string => codeFromScene(elements as SceneElement[]) ?? "";
+
+export const applyCode = async (source: string, stored: readonly unknown[]): Promise<Applied> => {
+  const code = source.replace(/\r\n?/g, "\n");
+  const { diagram, errors, warnings, mermaid } = parseCode(code);
+  if (errors.length) return { ok: false, errors, warnings };
+  const kept = mermaid ? printDsl(diagram) : code;
+  const compiled = await compileDiagram(diagram, kept);
+
+  const current = stored as El[];
+  const old = new Map(current.map((el) => [el.id, el]));
+  const gone = new Set(decompile(current)?.owned ?? []);
+  const incoming = compiled.elements.map((el) => complete(toExcalidraw(el)) as El);
+  const ids = new Set(incoming.map((el) => el.id));
+  const live = current.filter((el) => !el.isDeleted);
+  const before = live.filter((el) => gone.has(el.id));
+
+  // O diagrama fica onde o anterior começava; sem anterior, à direita do que já existe.
+  let [dx, dy] = [0, 0];
+  if (incoming.length) {
+    const [minX, minY] = bounds(incoming);
+    if (before.length) {
+      const [x, y] = bounds(before);
+      [dx, dy] = [x - minX, y - minY];
+    } else if (live.length) {
+      const [, y, x] = bounds(live);
+      [dx, dy] = [x + GAP - minX, y - minY];
+    }
+  }
+
+  const order = orderAbove(current.filter((el) => !ids.has(el.id)), incoming.length);
+  const updated = Date.now();
+  const placed = incoming.map((el, i) => {
+    const previous = old.get(el.id);
+    // Setas feitas à mão que continuam presas a um nó seguem na lista dele.
+    const bound = Array.isArray(previous?.boundElements) ? (previous.boundElements as { id: string }[]) : [];
+    const hand = bound.filter((b) => !gone.has(b.id) && !ids.has(b.id));
+    return {
+      ...el,
+      x: el.x + dx,
+      y: el.y + dy,
+      index: order[i],
+      boundElements: hand.length ? [...((el.boundElements as unknown[] | null) ?? []), ...hand] : el.boundElements,
+      // O que entra tem que ganhar da cópia que já existe.
+      version: num(previous?.version) + 1,
+      versionNonce: nonce(),
+      updated,
+    };
+  });
+  const removed = before
+    .filter((el) => !ids.has(el.id))
+    .map((el) => ({ ...el, isDeleted: true, version: num(el.version) + 1, versionNonce: nonce(), updated }));
+  return { ok: true, code: kept, warnings, elements: [...removed, ...placed], files: compiled.files };
+};

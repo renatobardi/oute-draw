@@ -1,0 +1,264 @@
+// Package dsl runs the diagram language on the server. The language only exists in
+// TypeScript (web/src/dsl); this package executes that same code, bundled by
+// web/vite.agent.config.ts, in an embedded JavaScript interpreter.
+//
+// Each call gets a fresh interpreter with no access to files, network or
+// environment, a deadline, and one of a few slots.
+package dsl
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dop251/goja"
+)
+
+const (
+	// MaxSource is the language's own ceiling (DSL_LIMITS.source), in UTF-16 units there
+	// and in bytes here: a rough first gate, the parser has the last word.
+	MaxSource = 80_000
+	// DefaultTimeout covers the largest diagram the language accepts.
+	DefaultTimeout = 20 * time.Second
+	// DefaultSlots is how many diagrams are laid out at the same time.
+	DefaultSlots = 2
+	// maxWait is how long a call waits for a slot before being told to come back.
+	maxWait = 5 * time.Second
+
+	maxCallStack = 4_000
+)
+
+var (
+	// ErrUnavailable: the binary was built without the bundle.
+	ErrUnavailable = errors.New("diagram language not built")
+	// ErrBusy: every slot stayed taken.
+	ErrBusy = errors.New("too many diagrams being laid out")
+	// ErrTimeout: the diagram took longer than allowed.
+	ErrTimeout = errors.New("diagram took too long to lay out")
+)
+
+// Problem is one thing wrong with the code, at a position in it.
+type Problem struct {
+	Line    int    `json:"line"`
+	Column  int    `json:"column"`
+	Message string `json:"message"`
+}
+
+// InvalidError is code that does not parse.
+type InvalidError struct{ Problems []Problem }
+
+func (e *InvalidError) Error() string {
+	var b strings.Builder
+	b.WriteString("invalid diagram code")
+	for _, p := range e.Problems {
+		fmt.Fprintf(&b, "\n%d:%d: %s", p.Line, p.Column, p.Message)
+	}
+	return b.String()
+}
+
+// File is an image the diagram uses.
+type File struct {
+	ID       string `json:"id"`
+	MimeType string `json:"mimeType"`
+	DataURL  string `json:"dataURL"`
+}
+
+// Data decodes the file's content.
+func (f File) Data() ([]byte, error) {
+	b64, ok := strings.CutPrefix(f.DataURL, "data:"+f.MimeType+";base64,")
+	if !ok {
+		return nil, errors.New("not a base64 data URL")
+	}
+	return base64.StdEncoding.DecodeString(b64)
+}
+
+// Result is a diagram ready to be merged into a drawing.
+type Result struct {
+	Code     string            `json:"code"`
+	Warnings []Problem         `json:"warnings"`
+	Elements []json.RawMessage `json:"elements"`
+	Files    []File            `json:"files"`
+}
+
+// Engine runs the language. It is safe for concurrent use.
+type Engine struct {
+	script  []byte
+	timeout time.Duration
+	wait    time.Duration
+	slots   chan struct{}
+
+	once sync.Once
+	prog *goja.Program
+	err  error
+}
+
+// New returns an engine for the bundled script; nil makes every call ErrUnavailable.
+func New(script []byte, slots int, timeout time.Duration) *Engine {
+	return &Engine{script: script, timeout: timeout, wait: maxWait, slots: make(chan struct{}, slots)}
+}
+
+// Apply lays the code out and returns what changes in a drawing that has these
+// elements (`.excalidraw` shape). Elements that did not come from code are kept.
+func (e *Engine) Apply(ctx context.Context, source string, elements []json.RawMessage) (Result, error) {
+	var res struct {
+		Result
+		OK     bool      `json:"ok"`
+		Errors []Problem `json:"errors"`
+	}
+	if len(source) > MaxSource {
+		return Result{}, &InvalidError{[]Problem{{Line: 1, Column: 1, Message: "Código grande demais."}}}
+	}
+	out, err := e.call(ctx, "drawApply", source, list(elements))
+	if err != nil {
+		return Result{}, err
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return Result{}, fmt.Errorf("diagram language answer: %w", err)
+	}
+	if !res.OK {
+		return Result{}, &InvalidError{res.Errors}
+	}
+	return res.Result, nil
+}
+
+// Code returns the code of the diagram in a drawing, "" when it has none.
+func (e *Engine) Code(ctx context.Context, elements []json.RawMessage) (string, error) {
+	return e.call(ctx, "drawCode", list(elements))
+}
+
+func list(elements []json.RawMessage) string {
+	if elements == nil {
+		return "[]"
+	}
+	b, _ := json.Marshal(elements)
+	return string(b)
+}
+
+func (e *Engine) program() (*goja.Program, error) {
+	e.once.Do(func() {
+		if len(e.script) == 0 {
+			e.err = ErrUnavailable
+			return
+		}
+		e.prog, e.err = goja.Compile("dsl.js", string(e.script), false)
+	})
+	return e.prog, e.err
+}
+
+// call runs one global function of the bundle with text arguments and returns its
+// text answer, awaiting it when it is a promise.
+func (e *Engine) call(ctx context.Context, name string, args ...string) (out string, err error) {
+	prog, err := e.program()
+	if err != nil {
+		return "", err
+	}
+	wait := time.NewTimer(e.wait)
+	defer wait.Stop()
+	select {
+	case e.slots <- struct{}{}:
+	case <-wait.C:
+		return "", ErrBusy
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	defer func() { <-e.slots }()
+
+	ctx, cancel := context.WithTimeout(ctx, e.timeout)
+	defer cancel()
+	vm := goja.New()
+	vm.SetMaxCallStackSize(maxCallStack)
+	stop := context.AfterFunc(ctx, func() { vm.Interrupt(ctx.Err()) })
+	defer stop()
+	defer func() {
+		if err == nil {
+			return
+		}
+		out = ""
+		if ctx.Err() != nil {
+			err = ctx.Err()
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = ErrTimeout
+			}
+		}
+	}()
+
+	tasks := host(vm)
+	if _, err := vm.RunProgram(prog); err != nil {
+		return "", fmt.Errorf("diagram language: %w", err)
+	}
+	fn, ok := goja.AssertFunction(vm.Get(name))
+	if !ok {
+		return "", fmt.Errorf("diagram language: no %s", name)
+	}
+	values := make([]goja.Value, len(args))
+	for i, a := range args {
+		values[i] = vm.ToValue(a)
+	}
+	v, err := fn(goja.Undefined(), values...)
+	if err != nil {
+		return "", fmt.Errorf("diagram language: %w", err)
+	}
+	if err := tasks.drain(); err != nil {
+		return "", fmt.Errorf("diagram language: %w", err)
+	}
+	if p, ok := v.Export().(*goja.Promise); ok {
+		switch p.State() {
+		case goja.PromiseStateFulfilled:
+			v = p.Result()
+		case goja.PromiseStateRejected:
+			return "", fmt.Errorf("diagram language: %s", p.Result())
+		default:
+			return "", errors.New("diagram language: never answered")
+		}
+	}
+	return v.String(), nil
+}
+
+// timers is the queue behind setTimeout: delays are ignored, order is kept.
+type timers struct{ queue []goja.Callable }
+
+func (t *timers) drain() error {
+	for len(t.queue) > 0 {
+		next := t.queue[0]
+		t.queue = t.queue[1:]
+		if _, err := next(goja.Undefined()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// host defines the few globals of a browser that the bundle touches.
+func host(vm *goja.Runtime) *timers {
+	t := &timers{}
+	nothing := func(goja.FunctionCall) goja.Value { return goja.Undefined() }
+	_ = vm.Set("global", vm.GlobalObject())
+	_ = vm.Set("setTimeout", func(c goja.FunctionCall) goja.Value {
+		if fn, ok := goja.AssertFunction(c.Argument(0)); ok {
+			t.queue = append(t.queue, fn)
+		}
+		return vm.ToValue(0)
+	})
+	_ = vm.Set("clearTimeout", nothing)
+	_ = vm.Set("btoa", func(s string) string {
+		b := make([]byte, 0, len(s))
+		for _, r := range s {
+			if r > 0xff {
+				panic(vm.NewTypeError("btoa: character out of range"))
+			}
+			b = append(b, byte(r))
+		}
+		return base64.StdEncoding.EncodeToString(b)
+	})
+	console := vm.NewObject()
+	for _, level := range []string{"log", "info", "warn", "error", "debug"} {
+		_ = console.Set(level, nothing)
+	}
+	_ = vm.Set("console", console)
+	return t
+}

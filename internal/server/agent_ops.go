@@ -1,0 +1,432 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/internal/render"
+	"github.com/renatobardi/oute-draw/internal/scene"
+	"github.com/renatobardi/oute-draw/internal/store"
+)
+
+// What an agent can do, the same for REST (agent_rest.go) and MCP (agent_mcp.go).
+// The caller has already checked the scope.
+
+const (
+	// maxCodeInput is the largest drawing whose code the server reads or replaces:
+	// all of its elements go through the interpreter.
+	maxCodeInput = 8 << 20
+	// maxExportFiles is how much image data one export may embed.
+	maxExportFiles = 20 << 20
+	maxEdits       = 100
+	maxComment     = 10000
+	// saveAttempts is how often a change is redone because somebody edited meanwhile.
+	saveAttempts = 3
+)
+
+// agentError is a refusal the caller should read.
+type agentError struct {
+	status   int
+	msg      string
+	problems []dsl.Problem
+}
+
+func (e *agentError) Error() string {
+	var b strings.Builder
+	b.WriteString(e.msg)
+	for _, p := range e.problems {
+		fmt.Fprintf(&b, "\n%d:%d: %s", p.Line, p.Column, p.Message)
+	}
+	return b.String()
+}
+
+func refuse(status int, format string, a ...any) error {
+	return &agentError{status: status, msg: fmt.Sprintf(format, a...)}
+}
+
+// agentErr turns any error into what the caller may know; the rest is only logged.
+func (s *Server) agentErr(err error) *agentError {
+	var known *agentError
+	var invalid *dsl.InvalidError
+	switch {
+	case errors.As(err, &known):
+		return known
+	case errors.As(err, &invalid):
+		return &agentError{http.StatusUnprocessableEntity, "invalid diagram code", invalid.Problems}
+	case errors.Is(err, store.ErrNotFound):
+		return &agentError{status: http.StatusNotFound, msg: "not found"}
+	case errors.Is(err, store.ErrConflict):
+		return &agentError{status: http.StatusConflict, msg: "the drawing changed meanwhile: read it again"}
+	case errors.Is(err, dsl.ErrBusy):
+		return &agentError{status: http.StatusServiceUnavailable, msg: "busy laying out other diagrams: try again in a few seconds"}
+	case errors.Is(err, dsl.ErrTimeout):
+		return &agentError{status: http.StatusUnprocessableEntity, msg: "the diagram took too long to lay out: make it smaller"}
+	}
+	s.log.Error("agent call failed", "err", err)
+	return &agentError{status: http.StatusInternalServerError, msg: "internal error"}
+}
+
+type sceneSummary struct {
+	ID           string    `json:"id"`
+	Title        string    `json:"title"`
+	CollectionID *string   `json:"collectionId" jsonschema:"null quando o desenho está fora de coleções"`
+	OwnerName    string    `json:"ownerName"`
+	Version      int64     `json:"version"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+	Path         string    `json:"path" jsonschema:"onde uma pessoa abre o desenho, neste servidor"`
+}
+
+type sceneDetail struct {
+	sceneSummary
+	Code     string        `json:"code" jsonschema:"código do diagrama; vazio quando o desenho não tem diagrama feito por código"`
+	Warnings []dsl.Problem `json:"warnings,omitempty"`
+}
+
+func summary(m store.SceneMeta) sceneSummary {
+	return sceneSummary{m.ID, m.Title, m.CollectionID, m.OwnerName, m.Version, m.CreatedAt, m.UpdatedAt, "/scene/" + m.ID}
+}
+
+func (s *Server) agentList(ctx context.Context, query, collection string) ([]sceneSummary, error) {
+	list, err := s.store.ListScenes(ctx, store.SceneFilter{Query: strings.TrimSpace(query), Collection: collection})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]sceneSummary, len(list))
+	for i, m := range list {
+		out[i] = summary(m)
+	}
+	return out, nil
+}
+
+// liveScene is a scene outside the trash; agents do not see the others.
+func (s *Server) liveScene(ctx context.Context, id string) (store.Scene, error) {
+	sc, err := s.store.GetScene(ctx, id)
+	if err == nil && sc.DeletedAt != nil {
+		err = store.ErrNotFound
+	}
+	return sc, err
+}
+
+func (s *Server) sceneCode(ctx context.Context, sc store.Scene) (string, error) {
+	size, marked := 0, false
+	for _, el := range sc.Elements {
+		size += len(el)
+		marked = marked || bytes.Contains(el, []byte(`"dsl"`))
+	}
+	if !marked {
+		return "", nil
+	}
+	if size > maxCodeInput {
+		return "", refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to be read as code")
+	}
+	return s.dsl.Code(ctx, sc.Elements)
+}
+
+func (s *Server) agentGet(ctx context.Context, id string) (sceneDetail, error) {
+	sc, err := s.liveScene(ctx, id)
+	if err != nil {
+		return sceneDetail{}, err
+	}
+	code, err := s.sceneCode(ctx, sc)
+	return sceneDetail{sceneSummary: summary(sc.SceneMeta), Code: code}, err
+}
+
+func sceneFiles(files []dsl.File) ([]store.SceneFile, error) {
+	out := make([]store.SceneFile, len(files))
+	for i, f := range files {
+		data, err := f.Data()
+		if err != nil {
+			return nil, err
+		}
+		if !scene.ValidFileID(f.ID) || !scene.ImageTypes[f.MimeType] {
+			return nil, fmt.Errorf("diagram file %q is not an image", f.ID)
+		}
+		out[i] = store.SceneFile{ID: f.ID, MimeType: f.MimeType, Data: data}
+	}
+	return out, nil
+}
+
+func (s *Server) agentCreate(ctx context.Context, c *agentCall, title string, collectionID *string, code string) (sceneDetail, error) {
+	n := store.NewScene{Title: cleanTitle(title, "Sem título"), CollectionID: collectionID, OwnerID: c.user.ID}
+	var res dsl.Result
+	if strings.TrimSpace(code) != "" {
+		var err error
+		if res, err = s.dsl.Apply(ctx, code, nil); err != nil {
+			return sceneDetail{}, err
+		}
+		n.Elements = res.Elements
+		if n.Files, err = sceneFiles(res.Files); err != nil {
+			return sceneDetail{}, err
+		}
+	}
+	id, err := s.store.CreateScene(ctx, n)
+	if err != nil {
+		return sceneDetail{}, err
+	}
+	sc, err := s.store.GetScene(ctx, id)
+	return sceneDetail{summary(sc.SceneMeta), res.Code, res.Warnings}, err
+}
+
+// agentRewrite replaces the code of a drawing by what change makes of it. Shapes drawn
+// by hand stay. version, when given, must be the drawing's current one; without it the
+// change is redone on top of whatever was saved meanwhile.
+func (s *Server) agentRewrite(ctx context.Context, c *agentCall, id string, version *int64, change codeChange) (sceneDetail, error) {
+	for attempt := 1; ; attempt++ {
+		sc, err := s.liveScene(ctx, id)
+		if err != nil {
+			return sceneDetail{}, err
+		}
+		if version != nil && *version != sc.Version {
+			return sceneDetail{}, store.ErrConflict
+		}
+		size := 0
+		for _, el := range sc.Elements {
+			size += len(el)
+		}
+		if size > maxCodeInput {
+			return sceneDetail{}, refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to be changed by code")
+		}
+		code, err := change(func() (string, error) { return s.sceneCode(ctx, sc) })
+		if err != nil {
+			return sceneDetail{}, err
+		}
+		res, err := s.dsl.Apply(ctx, code, sc.Elements)
+		if err != nil {
+			return sceneDetail{}, err
+		}
+		files, err := sceneFiles(res.Files)
+		if err != nil {
+			return sceneDetail{}, err
+		}
+		_, err = s.store.SaveContent(ctx, id, store.ContentSave{
+			Elements: res.Elements, AuthorName: c.author(), Files: files, IfVersion: &sc.Version,
+		})
+		if errors.Is(err, store.ErrConflict) && version == nil && attempt < saveAttempts {
+			continue
+		}
+		if err != nil {
+			return sceneDetail{}, err
+		}
+		// Whoever has the drawing open pulls the new state.
+		s.hub.Notify(id, "reload", nil)
+		after, err := s.store.GetScene(ctx, id)
+		return sceneDetail{summary(after.SceneMeta), res.Code, res.Warnings}, err
+	}
+}
+
+// codeChange gives the new code; current reads the one in the drawing, which costs a
+// run of the interpreter.
+type codeChange func(current func() (string, error)) (string, error)
+
+func replaceCode(code string) codeChange {
+	return func(func() (string, error)) (string, error) { return code, nil }
+}
+
+// codeEdit replaces one passage of the code.
+type codeEdit struct {
+	Old string `json:"old" jsonschema:"trecho do código atual, exatamente como está; tem que ocorrer uma única vez"`
+	New string `json:"new" jsonschema:"o que entra no lugar; vazio remove"`
+}
+
+func editCode(edits []codeEdit) codeChange {
+	return func(current func() (string, error)) (string, error) {
+		if len(edits) == 0 || len(edits) > maxEdits {
+			return "", refuse(http.StatusBadRequest, "send from 1 to %d edits", maxEdits)
+		}
+		code, err := current()
+		if err != nil {
+			return "", err
+		}
+		if code == "" {
+			return "", refuse(http.StatusUnprocessableEntity, "this drawing has no code yet: send the whole code instead")
+		}
+		for i, e := range edits {
+			if e.Old == "" {
+				return "", refuse(http.StatusBadRequest, "edit %d: old is empty", i+1)
+			}
+			switch n := strings.Count(code, e.Old); n {
+			case 1:
+				code = strings.Replace(code, e.Old, e.New, 1)
+			case 0:
+				return "", refuse(http.StatusUnprocessableEntity, "edit %d: old is not in the code; nothing was changed", i+1)
+			default:
+				return "", refuse(http.StatusUnprocessableEntity, "edit %d: old occurs %d times, include more around it; nothing was changed", i+1, n)
+			}
+			if len(code) > dsl.MaxSource {
+				return "", refuse(http.StatusRequestEntityTooLarge, "the code became too large")
+			}
+		}
+		return code, nil
+	}
+}
+
+type commentInput struct {
+	Body     string   `json:"body" jsonschema:"o comentário, até 10000 caracteres"`
+	Node     string   `json:"node,omitempty" jsonschema:"id de um nó no código: o comentário fica preso a ele"`
+	X        *float64 `json:"x,omitempty" jsonschema:"posição, quando não há node"`
+	Y        *float64 `json:"y,omitempty" jsonschema:"posição, quando não há node"`
+	ThreadID *string  `json:"threadId,omitempty" jsonschema:"id do comentário que está sendo respondido"`
+}
+
+func (s *Server) agentComment(ctx context.Context, c *agentCall, id string, in commentInput) (store.Comment, error) {
+	text := strings.TrimSpace(in.Body)
+	if text == "" || len(text) > maxComment {
+		return store.Comment{}, refuse(http.StatusBadRequest, "a comment has between 1 and %d characters", maxComment)
+	}
+	sc, err := s.liveScene(ctx, id)
+	if err != nil {
+		return store.Comment{}, err
+	}
+	n := store.NewComment{SceneID: id, ThreadID: in.ThreadID, AuthorID: &c.user.ID, AuthorName: c.author(), Body: text}
+	switch {
+	case in.Node != "":
+		el, ok := findNode(sc.Elements, in.Node)
+		if !ok {
+			return store.Comment{}, refuse(http.StatusUnprocessableEntity, "no node %q in this drawing", in.Node)
+		}
+		n.X, n.Y = el.X+el.Width, el.Y
+	case in.X != nil && in.Y != nil:
+		n.X, n.Y = *in.X, *in.Y
+	default:
+		if box, ok := render.Bounds(render.Elements(sc.Elements)); ok {
+			n.X, n.Y = box.MinX, box.MinY
+		}
+	}
+	out, err := s.store.CreateComment(ctx, n)
+	if err == nil {
+		s.hub.Notify(id, "comments", nil)
+	}
+	return out, err
+}
+
+// findNode finds the shape of a node by the id it has in the code.
+func findNode(elements []json.RawMessage, node string) (scene.Element, bool) {
+	for _, el := range render.Elements(elements) {
+		var custom struct {
+			DSL struct {
+				Kind string `json:"k"`
+				ID   string `json:"id"`
+			} `json:"dsl"`
+		}
+		if json.Unmarshal(el.Custom, &custom) == nil && custom.DSL.Kind == "node" && custom.DSL.ID == node {
+			return el, true
+		}
+	}
+	return scene.Element{}, false
+}
+
+type export struct {
+	mime, ext string
+	data      []byte
+}
+
+func (s *Server) agentExport(ctx context.Context, id, format string) (export, string, error) {
+	if format == "" {
+		format = "svg"
+	}
+	if format != "svg" && format != "draw" && format != "excalidraw" {
+		return export{}, "", refuse(http.StatusBadRequest, "format must be svg, draw or excalidraw")
+	}
+	sc, err := s.liveScene(ctx, id)
+	if err != nil {
+		return export{}, "", err
+	}
+	elements := render.Elements(sc.Elements)
+	files, err := s.exportFiles(ctx, id, elements)
+	if err != nil {
+		return export{}, "", err
+	}
+	if format == "svg" {
+		var app struct {
+			Background string `json:"viewBackgroundColor"`
+		}
+		_ = json.Unmarshal(sc.AppState, &app)
+		return export{"image/svg+xml", "svg", render.SVG(elements, files, app.Background)}, sc.Title, nil
+	}
+	doc := document(sc, files)
+	if format == "draw" {
+		data, err := scene.Encode(doc)
+		return export{"application/json", "draw", data}, sc.Title, err
+	}
+	data, err := scene.Export(doc)
+	return export{"application/json", "excalidraw", data}, sc.Title, err
+}
+
+// exportFiles loads the images the live elements use.
+func (s *Server) exportFiles(ctx context.Context, id string, elements []scene.Element) (map[string]render.File, error) {
+	out, total := map[string]render.File{}, 0
+	for _, el := range elements {
+		if el.Image == nil || el.Image.File == nil {
+			continue
+		}
+		fileID := *el.Image.File
+		if _, done := out[fileID]; done {
+			continue
+		}
+		mime, data, err := s.store.GetFile(ctx, id, fileID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // the upload never arrived: the drawing is still worth exporting
+		}
+		if err != nil {
+			return nil, err
+		}
+		if total += len(data); total > maxExportFiles {
+			return nil, refuse(http.StatusRequestEntityTooLarge, "the images of this drawing are too large to export here")
+		}
+		out[fileID] = render.File{MimeType: mime, Data: data}
+	}
+	return out, nil
+}
+
+// document is the scene as a file: live elements only, slides in presentation order.
+func document(sc store.Scene, files map[string]render.File) scene.Document {
+	d := scene.Document{AppState: sc.AppState, Elements: []json.RawMessage{}, Files: map[string]scene.File{}}
+	var order []string
+	_ = json.Unmarshal(sc.SlideOrder, &order)
+	slides := map[string]bool{}
+	var live []map[string]json.RawMessage
+	for _, raw := range scene.Model(sc.Elements) {
+		var el map[string]json.RawMessage
+		if json.Unmarshal(raw, &el) != nil || string(el["deleted"]) == "true" {
+			continue
+		}
+		if string(el["kind"]) == `"`+scene.KindSlide+`"` {
+			var id string
+			_ = json.Unmarshal(el["id"], &id)
+			slides[id] = true
+		}
+		live = append(live, el)
+	}
+	position := map[string]int{}
+	for _, id := range order {
+		if slides[id] {
+			position[id] = len(d.Slides)
+			d.Slides = append(d.Slides, id)
+		}
+	}
+	for _, el := range live {
+		var id string
+		_ = json.Unmarshal(el["id"], &id)
+		if i, ok := position[id]; ok {
+			el["slideIndex"], _ = json.Marshal(i)
+		}
+		raw, _ := json.Marshal(el)
+		d.Elements = append(d.Elements, raw)
+	}
+	for id, f := range files {
+		d.Files[id] = scene.File{
+			ID: id, MimeType: f.MimeType, Created: float64(sc.CreatedAt.UnixMilli()),
+			DataURL: "data:" + f.MimeType + ";base64," + base64.StdEncoding.EncodeToString(f.Data),
+		}
+	}
+	return d
+}

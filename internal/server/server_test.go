@@ -27,6 +27,7 @@ import (
 type env struct {
 	t   *testing.T
 	url string
+	srv *Server
 }
 
 func setup(t *testing.T) *env {
@@ -83,9 +84,10 @@ func setup(t *testing.T) *env {
 		"index.html":    {Data: []byte("<html>app</html>")},
 		"assets/app.js": {Data: []byte("console.log(1)")},
 	}
-	srv := httptest.NewServer(New(cfg, st, web, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler())
+	app := New(cfg, st, web, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv := httptest.NewServer(app.Handler())
 	t.Cleanup(srv.Close)
-	return &env{t: t, url: srv.URL}
+	return &env{t: t, url: srv.URL, srv: app}
 }
 
 type resp struct {

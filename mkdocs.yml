@@ -5,6 +5,7 @@ nav:
   - Deploy no oute-server: deploy.md
   - Formato .draw: formato-draw.md
   - Linguagem de diagrama: dsl.md
+  - API e MCP para agentes: api.md
   - Design v1: design/draw-v1/README.md
 plugins:
   - techdocs-core
