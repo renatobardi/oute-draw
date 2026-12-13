@@ -38,6 +38,7 @@ jobs:
         run: |
           npm ci
           npm run build
+          npm test
       - name: Go — formatação e vet
         run: |
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }

@@ -1,6 +1,9 @@
+import { ChevronLeft, ChevronRight, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { exportCanvas, type EngineAppState, type EngineElement, type EngineFiles } from "../engine";
+import { Icon } from "../ui/components";
+import { cn } from "../ui/cn";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
 import { PAPER } from "./style";
@@ -190,6 +193,9 @@ export const SlidesPanel = (p: PanelProps) => {
   );
 };
 
+const PILL = "fixed z-[45] flex items-center gap-1 rounded-full border border-border bg-card p-1 text-foreground";
+
+/** Controles da apresentação: laser e sair no alto, setas e contador embaixo (print 05-editor-apresentando). */
 export const PresentBar = (p: {
   index: number;
   total: number;
@@ -199,21 +205,26 @@ export const PresentBar = (p: {
   onLaser: () => void;
   onExit: () => void;
 }) => (
-  <div className="fixed bottom-3.5 left-1/2 z-[45] flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-card px-2 py-1 text-foreground opacity-35 shadow-lg transition-opacity focus-within:opacity-100 hover:opacity-100">
-    <IconButton label="Slide anterior" className="size-[30px]" disabled={p.index === 0} onClick={() => p.onGo(p.index - 1)}>
-      ←
-    </IconButton>
-    <span className="min-w-14 text-center tabular-nums" title={p.name}>
-      {p.index + 1} / {p.total}
-    </span>
-    <IconButton label="Próximo slide" className="size-[30px]" disabled={p.index >= p.total - 1} onClick={() => p.onGo(p.index + 1)}>
-      →
-    </IconButton>
-    <Action variant={p.laser ? "primary" : "ghost"} onClick={p.onLaser}>
-      Laser
-    </Action>
-    <Action variant="ghost" onClick={p.onExit}>
-      Sair
-    </Action>
-  </div>
+  <>
+    <div className={cn(PILL, "right-4 top-4")}>
+      <IconButton label="Laser" pressed={p.laser} onClick={p.onLaser} className="size-8 rounded-full">
+        <Icon icon={Wand2} />
+      </IconButton>
+      <Action variant="ghost" onClick={p.onExit}>
+        <X size={16} aria-hidden="true" className="mr-1.5 inline align-[-3px]" />
+        Sair · Esc
+      </Action>
+    </div>
+    <div className={cn(PILL, "bottom-3.5 left-1/2 -translate-x-1/2")}>
+      <IconButton label="Slide anterior" className="size-8 rounded-full" disabled={p.index === 0} onClick={() => p.onGo(p.index - 1)}>
+        <Icon icon={ChevronLeft} />
+      </IconButton>
+      <span className="min-w-14 text-center tabular-nums" title={p.name}>
+        {p.index + 1} / {p.total}
+      </span>
+      <IconButton label="Próximo slide" className="size-8 rounded-full" disabled={p.index >= p.total - 1} onClick={() => p.onGo(p.index + 1)}>
+        <Icon icon={ChevronRight} />
+      </IconButton>
+    </div>
+  </>
 );

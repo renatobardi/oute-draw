@@ -21,7 +21,8 @@ import { pickAppState } from "./appState";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
-import { HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, type MenuItem } from "./Chrome";
+import { GuestHeader } from "./GuestHeader";
+import { GuestToolbar, HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, type MenuItem } from "./Chrome";
 import { Dialog } from "../ui/components";
 import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
@@ -40,6 +41,8 @@ interface Props {
   present?: boolean;
   /** Bare canvas for iframes (share links with ?embed=1). */
   embed?: boolean;
+  /** Link compartilhado: o servidor recusou abrir (401: senha; 404: o link não vale mais). */
+  onRefused?: (status: 401 | 404) => void;
 }
 
 type Panel = "comments" | "history" | "slides" | "library" | "search" | null;
@@ -69,7 +72,7 @@ const download = (blob: Blob, name: string) => {
 
 const safeName = (title: string) => title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "desenho";
 
-export const Editor = ({ door, me, present, embed }: Props) => {
+export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const sceneApi = useMemo(() => makeSceneApi(door), [door]);
   const [loaded, setLoaded] = useState<SceneResponse | null>(null);
   const [library, setLibrary] = useState<LibItem[]>([]);
@@ -97,6 +100,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const [frameKey, setFrameKey] = useState("");
   const [presenting, setPresenting] = useState<number | null>(null);
   const [laser, setLaser] = useState(false);
+  const laserDot = useRef<HTMLSpanElement>(null);
   const [theme, setThemeState] = useState<Theme>(getPreferredTheme);
   const [toast, setToast] = useState("");
   const [call, setCall] = useState<CallState>({ inCall: false, muted: false, sharing: false, peers: new Map(), error: "" });
@@ -138,11 +142,16 @@ export const Editor = ({ door, me, present, embed }: Props) => {
         setSlideOrder(res.scene.slideOrder ?? []);
         setLoaded(res);
       })
-      .catch((e) => live && setFatal(e instanceof ApiError ? e.message : "Não foi possível abrir o desenho."));
+      .catch((e) => {
+        if (!live) return;
+        const status = e instanceof ApiError ? e.status : 0;
+        if (onRefused && (status === 401 || status === 404)) return onRefused(status);
+        setFatal(e instanceof ApiError ? e.message : "Não foi possível abrir o desenho.");
+      });
     return () => {
       live = false;
     };
-  }, [sceneApi, isMember]);
+  }, [sceneApi, isMember, onRefused]);
 
   useEffect(() => {
     document.title = title ? `${title} · oute draw` : "oute draw";
@@ -374,6 +383,8 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const startPresenting = useCallback(
     (index: number) => {
       if (!slides.length) {
+        // Quem abre por link não tem o painel de slides: só o aviso.
+        if (!isMember) return notice("Este desenho não tem slides para apresentar.");
         notice("Crie slides (tecla F) para definir a apresentação.");
         setPanel("slides");
         return;
@@ -384,7 +395,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       setPresenting(Math.min(index, slides.length - 1));
       void rootRef.current?.requestFullscreen?.().catch(() => undefined);
     },
-    [slides.length, notice],
+    [slides.length, notice, isMember],
   );
 
   const stopPresenting = useCallback(() => {
@@ -417,7 +428,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
     fitSlide(true);
     const refit = () => setTimeout(() => fitSlide(false), 60);
     const onFullscreen = () => {
-      if (!document.fullscreenElement) setPresenting(null);
+      if (!document.fullscreenElement) stopPresenting();
       else refit();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -609,17 +620,29 @@ export const Editor = ({ door, me, present, embed }: Props) => {
   const dark = theme === "dark";
 
   return (
-    <div className={cn("ui-theme flex h-dvh min-h-0 flex-col bg-background font-ui text-sm text-foreground", isPresenting && "presenting bg-black")} ref={rootRef}>
-      {!bare && (
+    <div className={cn("ui-theme flex h-dvh min-h-0 flex-col bg-background font-ui text-sm text-foreground", isPresenting && "presenting")} ref={rootRef}>
+      {!bare && !isMember && (
+        <GuestHeader
+          title={title}
+          ownerName={loaded.scene.ownerName}
+          canEdit={canEdit}
+          status={saveState === "error" ? saveLabel.error : online ? "" : "Reconectando…"}
+          failed={saveState === "error"}
+          guestName={loaded.access.name}
+          peers={peers}
+          onPresent={() => startPresenting(0)}
+          onExport={() => void exportImage("png")}
+        />
+      )}
+
+      {!bare && isMember && (
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
-          {isMember && (
-            <IconButton label="Voltar aos desenhos" onClick={() => navigate("/")}>
-              <Icon icon={ArrowLeft} />
-            </IconButton>
-          )}
+          <IconButton label="Voltar aos desenhos" onClick={() => navigate("/")}>
+            <Icon icon={ArrowLeft} />
+          </IconButton>
           <Sakura className="size-6 shrink-0" />
           <div className="flex min-w-0 flex-col">
-            {isMember && canEdit ? (
+            {canEdit ? (
               <input
                 className="h-6 w-40 min-w-0 rounded-md! border! border-transparent! bg-transparent! px-1! py-0! text-sm font-medium outline-none hover:ring-1 hover:ring-foreground/20 focus:ring-1 focus:ring-foreground/20 md:w-56"
                 value={title}
@@ -679,23 +702,19 @@ export const Editor = ({ door, me, present, embed }: Props) => {
               {openComments > 0 && <span className="ml-1 text-xs">{openComments}</span>}
             </IconButton>
           )}
-          {isMember && (
-            <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-md:hidden">
-              <Icon icon={HistoryIcon} />
-            </IconButton>
-          )}
+          <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-md:hidden">
+            <Icon icon={HistoryIcon} />
+          </IconButton>
           <IconButton label="Apresentar" onClick={() => startPresenting(0)} className="max-md:hidden">
             <Icon icon={PresentationIcon} />
           </IconButton>
           <IconButton label="Slides" pressed={panel === "slides"} onClick={() => toggle("slides")} title="Slides" className="max-md:hidden">
             <Icon icon={Frame} />
           </IconButton>
-          {isMember && (
-            <Button size="sm" onClick={() => setShareOpen(true)}>
-              {/* Mesmo motivo de `Action` em controls.tsx. */}
-              <span className="text-primary-foreground">Compartilhar</span>
-            </Button>
-          )}
+          <Button size="sm" onClick={() => setShareOpen(true)}>
+            {/* Mesmo motivo de `Action` em controls.tsx. */}
+            <span className="text-primary-foreground">Compartilhar</span>
+          </Button>
           <IconButton label={dark ? "Tema claro" : "Tema escuro"} onClick={toggleTheme} className="max-md:hidden">
             <Icon icon={dark ? Sun : Moon} />
           </IconButton>
@@ -713,7 +732,19 @@ export const Editor = ({ door, me, present, embed }: Props) => {
       )}
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="relative min-w-0 flex-1 overflow-hidden">
+        {/* Com o laser, o ponteiro só aponta: o clique não chega ao canvas, que em apresentação arrastaria o slide.
+            O movimento chega, e é ele que leva o laser a quem está junto. */}
+        <div
+          className={cn("relative min-w-0 flex-1 overflow-hidden", laser && "[&_canvas]:cursor-none!")}
+          onPointerDownCapture={(e) => laser && e.stopPropagation()}
+          onPointerMove={(e) => {
+            const dot = laserDot.current;
+            if (!dot) return;
+            const box = e.currentTarget.getBoundingClientRect();
+            dot.style.transform = `translate(${e.clientX - box.left}px, ${e.clientY - box.top}px)`;
+            dot.style.opacity = "1";
+          }}
+        >
           <EngineCanvas
             theme={theme}
             initialData={initialData}
@@ -724,7 +755,10 @@ export const Editor = ({ door, me, present, embed }: Props) => {
             onPointer={onPointer}
             onLibraryChange={(items) => persistLibrary(items as LibItem[])}
           />
-          {!bare && access?.canComment && (
+          {laser && (
+            <span ref={laserDot} aria-hidden="true" data-laser className="pointer-events-none absolute left-0 top-0 z-30 -ml-2 -mt-2 size-4 rounded-full bg-[var(--laser)] opacity-0 shadow-[0_0_0_10px_color-mix(in_oklab,var(--laser)_20%,transparent)]" />
+          )}
+          {!bare && isMember && access?.canComment && (
             <CommentLayer
               comments={comments}
               sceneApi={sceneApi}
@@ -742,7 +776,13 @@ export const Editor = ({ door, me, present, embed }: Props) => {
 
           {!bare && (
             <>
-              <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-start gap-3">
+              {!isMember && canEdit && (
+                <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-center">
+                  <GuestToolbar tool={tool} onTool={onTool} />
+                </div>
+              )}
+              <div className={cn("pointer-events-none absolute left-3 z-10 flex items-start gap-3", "top-3", !isMember && "max-md:top-16")}>
+                {isMember && (
                 <div className="pointer-events-auto">
                   <Toolbar
                     tool={tool}
@@ -755,6 +795,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
                     libraryOpen={panel === "library"}
                   />
                 </div>
+                )}
                 {canEdit && selected.length > 0 && engine && (
                   <div className="pointer-events-auto">
                     <Properties
@@ -764,7 +805,7 @@ export const Editor = ({ door, me, present, embed }: Props) => {
                       canEdit={canEdit}
                       commenting={placing}
                       onCommand={(c) => engine.command(c)}
-                      onComment={() => setPlacing((v) => !v)}
+                      onComment={isMember ? () => setPlacing((v) => !v) : undefined}
                     />
                   </div>
                 )}
@@ -778,11 +819,20 @@ export const Editor = ({ door, me, present, embed }: Props) => {
                   onFit={() => engine?.zoomToFit()}
                   onReset={() => engine?.zoomTo(1)}
                   onCommand={(c) => engine?.command(c)}
+                  zoomOnly={!isMember}
                 />
               </div>
-              <div className="pointer-events-none absolute bottom-3 right-3 z-10">
-                <HelpButton onClick={() => setHelpOpen(true)} />
-              </div>
+              {isMember ? (
+                <div className="pointer-events-none absolute bottom-3 right-3 z-10">
+                  <HelpButton onClick={() => setHelpOpen(true)} />
+                </div>
+              ) : (
+                !canEdit && (
+                  <p className="pointer-events-none absolute bottom-3 right-3 z-10 max-w-[calc(100%-1.5rem)] rounded-4xl border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground max-sm:bottom-16">
+                    Este link permite só visualizar. Peça edição a quem compartilhou.
+                  </p>
+                )
+              )}
               {toast && (
                 <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
                   <Toast message={toast} onClose={() => setToast("")} />

@@ -150,6 +150,20 @@ export const Toolbar = ({
   </nav>
 );
 
+/** Ferramentas de quem edita por link, na ordem do mockup: menos que as de um membro. */
+const GUEST_TOOLS: EngineTool[] = ["selection", "hand", "rectangle", "ellipse", "arrow", "freedraw", "text", "eraser"];
+
+/** Barra reduzida e horizontal da edição por convidado. */
+export const GuestToolbar = ({ tool, onTool }: { tool: EngineTool; onTool: (t: EngineTool) => void }) => (
+  <div role="toolbar" aria-label="Ferramentas" className="pointer-events-auto flex max-w-full gap-0.5 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-sm">
+    {TOOLS.filter((t) => GUEST_TOOLS.includes(t.tool)).map((t) => (
+      <IconButton key={t.tool} label={t.label} title={tip(t.label, t.key)} pressed={tool === t.tool} onClick={() => onTool(t.tool)}>
+        <Icon icon={t.icon} />
+      </IconButton>
+    ))}
+  </div>
+);
+
 export const ZoomDock = ({
   zoom,
   canEdit,
@@ -157,6 +171,7 @@ export const ZoomDock = ({
   onFit,
   onReset,
   onCommand,
+  zoomOnly,
 }: {
   zoom: number;
   canEdit: boolean;
@@ -164,6 +179,8 @@ export const ZoomDock = ({
   onFit: () => void;
   onReset: () => void;
   onCommand: (c: "undo" | "redo") => void;
+  /** Link compartilhado: só diminuir, valor e aumentar. */
+  zoomOnly?: boolean;
 }) => (
   <div className="pointer-events-auto flex items-center gap-1 rounded-4xl border border-border bg-card p-1 shadow-sm">
     <IconButton label="Afastar" onClick={() => onZoom(-1)}>
@@ -175,16 +192,20 @@ export const ZoomDock = ({
     <IconButton label="Aproximar" onClick={() => onZoom(1)}>
       <Icon icon={ZoomIn} />
     </IconButton>
-    <IconButton label="Caber na tela" onClick={onFit}>
-      <Icon icon={Maximize} />
-    </IconButton>
-    <span role="separator" className="mx-1 h-5 w-px bg-border" />
-    <IconButton label="Desfazer" disabled={!canEdit} onClick={() => onCommand("undo")} title={tip("Desfazer", "Ctrl+Z")}>
-      <Icon icon={Undo2} />
-    </IconButton>
-    <IconButton label="Refazer" disabled={!canEdit} onClick={() => onCommand("redo")} title={tip("Refazer", "Ctrl+Shift+Z")}>
-      <Icon icon={Redo2} />
-    </IconButton>
+    {!zoomOnly && (
+      <>
+        <IconButton label="Caber na tela" onClick={onFit}>
+          <Icon icon={Maximize} />
+        </IconButton>
+        <span role="separator" className="mx-1 h-5 w-px bg-border" />
+        <IconButton label="Desfazer" disabled={!canEdit} onClick={() => onCommand("undo")} title={tip("Desfazer", "Ctrl+Z")}>
+          <Icon icon={Undo2} />
+        </IconButton>
+        <IconButton label="Refazer" disabled={!canEdit} onClick={() => onCommand("redo")} title={tip("Refazer", "Ctrl+Shift+Z")}>
+          <Icon icon={Redo2} />
+        </IconButton>
+      </>
+    )}
   </div>
 );
 

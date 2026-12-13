@@ -109,7 +109,8 @@ export const Properties = ({
   canEdit: boolean;
   commenting: boolean;
   onCommand: (c: EngineCommand) => void;
-  onComment: () => void;
+  /** Comentar no elemento; ausente para quem abre por link. */
+  onComment?: () => void;
 }) => {
   const first = selected[0];
   const ids = selected.map((e) => e.id);
@@ -226,16 +227,18 @@ export const Properties = ({
           <button type="button" aria-label="Duplicar" title="Duplicar (Ctrl+D)" disabled={!canEdit} onClick={() => onCommand("duplicate")} className="inline-flex size-9 items-center justify-center rounded-control hover:bg-accent disabled:opacity-40">
             <Icon icon={Copy} />
           </button>
-          <button
-            type="button"
-            aria-label="Comentar"
-            aria-pressed={commenting}
-            title="Comentar neste ponto"
-            onClick={onComment}
-            className={cn("inline-flex size-9 items-center justify-center rounded-control hover:bg-accent", commenting && "bg-accent")}
-          >
-            <Icon icon={MessageSquare} />
-          </button>
+          {onComment && (
+            <button
+              type="button"
+              aria-label="Comentar"
+              aria-pressed={commenting}
+              title="Comentar neste ponto"
+              onClick={onComment}
+              className={cn("inline-flex size-9 items-center justify-center rounded-control hover:bg-accent", commenting && "bg-accent")}
+            >
+              <Icon icon={MessageSquare} />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Excluir"
