@@ -17,12 +17,10 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// LXCDeclarado é uma entidade `lxc` do catálogo.
+// LXCDeclarado é uma entidade `lxc` do catálogo. Só o nome entra no mapa: IP, porta e
+// URL do catálogo não são desenhados, então não são lidos.
 type LXCDeclarado struct {
-	Nome  string
-	IP    string
-	Porta int
-	URL   string
+	Nome string
 }
 
 // VhostDeclarado é uma entidade `vhost` do catálogo. Upstream é o nome do LXC que
@@ -47,9 +45,6 @@ type entidade struct {
 	Spec struct {
 		Type string `yaml:"type"`
 		Oute struct {
-			IP         string `yaml:"ip"`
-			Port       int    `yaml:"port"`
-			URL        string `yaml:"url"`
 			ServerName string `yaml:"server_name"`
 			Upstream   string `yaml:"upstream"`
 		} `yaml:"oute"`
@@ -108,12 +103,7 @@ func (c *Catalogo) ler(arq, tipo string) error {
 		if _, ok := c.LXCs[nome]; ok {
 			return fmt.Errorf("%s: LXC %q declarado duas vezes", arq, nome)
 		}
-		c.LXCs[nome] = LXCDeclarado{
-			Nome:  nome,
-			IP:    e.Spec.Oute.IP,
-			Porta: e.Spec.Oute.Port,
-			URL:   e.Spec.Oute.URL,
-		}
+		c.LXCs[nome] = LXCDeclarado{Nome: nome}
 	case "vhost":
 		up := strings.TrimPrefix(e.Spec.Oute.Upstream, "resource:")
 		c.Vhosts = append(c.Vhosts, VhostDeclarado{

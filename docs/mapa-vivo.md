@@ -8,7 +8,7 @@ mudanças desde a coleta anterior viram um comentário nele.
 
 | O quê | De onde | Como |
 |---|---|---|
-| LXC declarado | `entities/lxc/*.yaml` do oute-catalog | `metadata.name`, `spec.oute.ip`, `port`, `url` |
+| LXC declarado | `entities/lxc/*.yaml` do oute-catalog | `metadata.name` (IP, porta e URL não são lidos) |
 | Vhost declarado | `entities/vhost/*.yaml` do oute-catalog | `spec.oute.server_name`, e `upstream` (`resource:<lxc>`) liga o vhost ao LXC |
 | LXC no host | `pct list` | VMID, status e nome (última coluna) |
 | Containers | `pct exec <vmid> -- docker ps -a --format '{{json .}}'` | só LXC em `running` |
@@ -24,10 +24,18 @@ inventario sincronizar -dry-run -catalogo <entities/> -nginx /etc/nginx/sites-en
 inventario sincronizar -catalogo <entities/> -nginx /etc/nginx/sites-enabled -estado <pasta> -desenho <id>
 ```
 
-- `-dry-run` mostra o código do mapa e as mudanças na saída de erro. Não publica nem grava estado.
+- `-dry-run` mostra o código do mapa na saída padrão e as mudanças na saída de erro. Não publica nem grava estado.
 - `-desenho` é o id do desenho do Draw (o trecho depois de `/scene/` na URL).
 - `-estado` é a pasta do `estado.json` (a coleta anterior) e do `historico.jsonl` (todas as mudanças).
 - `-url` é a origem do Draw; padrão `https://draw.oute.pro`.
+
+Compilar e instalar (fora do `Dockerfile`, que só gera `oute-draw`):
+
+```sh
+go build -trimpath -o inventario ./cmd/inventario
+```
+
+A origem do Draw tem que ser `https`; só loopback aceita `http`. Redirecionamento não é seguido: um 3xx conta como erro.
 
 O token da API vai na variável `DRAW_TOKEN`, de uma pessoa com os escopos `read`, `write` e `comment`
 (ver [API](api.md)). O coletor não aceita o token por flag, não o grava em arquivo e não o põe em erro.
@@ -42,14 +50,16 @@ Hierarquia de drill-down, em grupos aninhados (ver [linguagem de diagrama](dsl.m
 - LXC do catálogo que sumiu do host aparece como **ausente no host**;
 - LXC que não está no catálogo aparece como **fora do catálogo**;
 - LXC parado aparece com o status no título, sem consulta aos containers;
-- LXC rodando cujos containers não puderam ser lidos aparece com a marca **containers não lidos**, e
-  nenhum container dele é tirado do mapa por causa disso.
+- LXC presente cujos containers não foram lidos nesta coleta (leitura falhou, ou LXC parado) mantém os
+  containers da última leitura boa, com a marca **containers não lidos**. Nenhuma mudança é registrada por
+  falta de leitura, e a comparação da próxima coleta é contra essa última leitura.
 
 ## Mudanças e histórico
 
 Comparam-se o estado novo e o anterior, por nome: `lxc criado`, `lxc removido`, `lxc estado`,
 `lxc recriado` (mesmo nome, VMID novo), `container criado/removido/estado/portas`, `vhost criado/removido`,
-`vhost presença`, `vhost LXC`. A primeira coleta não compara nada.
+`vhost presença`, `vhost LXC`. A primeira coleta não compara nada. O desenho só é republicado quando o código gerado muda (hash do
+código guardado no `estado.json`).
 
 A ordem de gravação é: publicar o código; comentar as mudanças; gravar o histórico; gravar o estado. Se
 uma etapa falha, o estado da coleta anterior fica, e a próxima coleta refaz a comparação.

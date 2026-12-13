@@ -76,7 +76,11 @@ func novoServidorDraw(t *testing.T, s *servidorDraw) (*httptest.Server, Draw) {
 	t.Helper()
 	srv := httptest.NewServer(s.handler(t))
 	t.Cleanup(srv.Close)
-	return srv, NovoDraw(srv.URL, tokenFicticio)
+	d, err := NovoDraw(srv.URL, tokenFicticio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, d
 }
 
 func TestPublicarCodigoEnviaVersaoELeYouTokenNoCabecalho(t *testing.T) {
@@ -120,8 +124,11 @@ func TestErroDeConexaoNaoTrazURL(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close() // porta fechada: a conexão falha
-	d := NovoDraw(url, tokenFicticio)
-	err := d.Comentar(context.Background(), "desenho-1", "x")
+	d, err := NovoDraw(url, tokenFicticio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = d.Comentar(context.Background(), "desenho-1", "x")
 	if err == nil || strings.Contains(err.Error(), tokenFicticio) || strings.Contains(err.Error(), url) {
 		t.Fatalf("erro de conexão não pode trazer URL nem token: %v", err)
 	}

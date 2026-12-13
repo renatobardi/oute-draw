@@ -61,7 +61,7 @@ func sincronizar(args []string, saida, erroSaida io.Writer) error {
 	estado := fs.String("estado", "", "pasta do estado e do histórico (obrigatória)")
 	desenho := fs.String("desenho", "", "id do desenho do Draw que recebe o mapa")
 	url := fs.String("url", "https://draw.oute.pro", "origem do Draw")
-	dryRun := fs.Bool("dry-run", false, "mostra o código e as mudanças; não publica nem grava estado")
+	dryRun := fs.Bool("dry-run", false, "mostra o código (saída padrão) e as mudanças (saída de erro); não publica nem grava estado")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -86,6 +86,7 @@ func sincronizar(args []string, saida, erroSaida io.Writer) error {
 	agora := time.Now().UTC()
 
 	if *dryRun {
+		// O código vai para a saída padrão, para ser redirecionado; o resumo vai para a de erro.
 		fmt.Fprint(saida, plano.Codigo)
 		escreverMudancas(erroSaida, plano)
 		return nil
@@ -93,7 +94,11 @@ func sincronizar(args []string, saida, erroSaida io.Writer) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if err := plano.Aplicar(ctx, inventario.NovoDraw(*url, token), *desenho, *estado, agora); err != nil {
+	d, err := inventario.NovoDraw(*url, token)
+	if err != nil {
+		return err
+	}
+	if err := plano.Aplicar(ctx, d, *desenho, *estado, agora); err != nil {
 		return err
 	}
 	escreverMudancas(erroSaida, plano)

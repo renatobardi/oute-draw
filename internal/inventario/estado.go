@@ -12,6 +12,8 @@ type Estado struct {
 	Host   string        `json:"host"`
 	LXCs   []LXCEstado   `json:"lxcs"`
 	Vhosts []VhostEstado `json:"vhosts"`
+	// CodigoHash é o sha256 do código publicado na última coleta bem-sucedida.
+	CodigoHash string `json:"codigoHash,omitempty"`
 }
 
 // LXCEstado é um LXC do catálogo (Presente) ou do host (fora do catálogo, Catalogado false).
@@ -126,7 +128,8 @@ func Comparar(antes, depois Estado) []Mudanca {
 		if a.Status != d.Status {
 			out = append(out, Mudanca{Tipo: "lxc estado", Alvo: nome, Antes: a.Status, Depois: d.Status})
 		}
-		if a.ContainersLidos && d.ContainersLidos {
+		// Só a leitura desta coleta conta: sem ela, os containers da coleta anterior são repetidos.
+		if d.ContainersLidos {
 			out = append(out, compararContainers(nome, a.Containers, d.Containers)...)
 		}
 	}

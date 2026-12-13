@@ -26,9 +26,25 @@ type Draw struct {
 	HTTP  *http.Client
 }
 
-// NovoDraw monta o cliente com timeout de 30 segundos por chamada.
-func NovoDraw(base, token string) Draw {
-	return Draw{URL: strings.TrimRight(base, "/"), Token: token, HTTP: &http.Client{Timeout: 30 * time.Second}}
+// NovoDraw monta o cliente com timeout de 30 segundos por chamada. A origem tem que ser
+// https; só um endereço de loopback aceita http (testes e Draw local). Redirecionamento
+// não é seguido: um 3xx vira erro, e o token nunca vai para outro destino.
+func NovoDraw(base, token string) (Draw, error) {
+	u, err := url.Parse(strings.TrimRight(base, "/"))
+	if err != nil || u.Host == "" {
+		return Draw{}, fmt.Errorf("origem do Draw inválida: %q", base)
+	}
+	loopback := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
+	if u.Scheme != "https" && !(u.Scheme == "http" && loopback) {
+		return Draw{}, fmt.Errorf("origem do Draw precisa ser https (http só em loopback): %q", base)
+	}
+	cli := &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return Draw{URL: u.String(), Token: token, HTTP: cli}, nil
 }
 
 // PublicarCodigo lê a versão atual do desenho e troca o código por `codigo` (PUT

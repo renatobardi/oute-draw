@@ -99,7 +99,7 @@ func (g *gerador) lxc(nivel int, l LXCEstado, vhosts []VhostEstado) {
 	}
 	g.linha(nivel, fmt.Sprintf("grupo %s papel: %s {", rotulo(titulo+sufixo), papel))
 	if l.Presente && l.Status == "running" && !l.ContainersLidos {
-		g.linha(nivel+1, "// containers não lidos nesta coleta: nenhum foi tirado do mapa")
+		g.linha(nivel+1, "// containers não lidos nesta coleta: mostrados os da última leitura")
 	}
 	for _, v := range vhosts {
 		g.vhost(nivel+1, v)
@@ -135,6 +135,8 @@ func (g *gerador) container(nivel int, c Container) {
 // rotulo põe um texto entre aspas no código. Aspas viram apóstrofo e quebras de linha
 // viram espaço, para o texto não quebrar a linha da instrução.
 func rotulo(texto string) string {
-	t := strings.NewReplacer("\"", "'", "\r", " ", "\n", " ").Replace(texto)
+	// A barra vira `\\`: o parser lê `\` como uma barra só, e uma barra no fim
+	// fecharia a aspa.
+	t := strings.NewReplacer("\\", "\\\\", "\"", "'", "\r", " ", "\n", " ").Replace(texto)
 	return "\"" + strings.TrimSpace(t) + "\""
 }

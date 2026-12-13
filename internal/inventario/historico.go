@@ -35,7 +35,7 @@ func CarregarEstado(dir string) (*Estado, error) {
 // SalvarEstado grava o estado de forma atômica (arquivo temporário e troca de nome), para
 // uma queda no meio não deixar estado pela metade.
 func SalvarEstado(dir string, e Estado) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(e, "", "  ")
@@ -71,10 +71,10 @@ func AnexarHistorico(dir string, quando time.Time, mudancas []Mudanca) error {
 	if len(mudancas) == 0 {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, arquivoHistorico), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, arquivoHistorico), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

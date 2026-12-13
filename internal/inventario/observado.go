@@ -162,14 +162,17 @@ func ParseDockerPs(texto string) ([]Container, error) {
 // container) ou a porta exposta sem mapeamento.
 func portas(texto string) []string {
 	var out []string
+	vistas := map[string]bool{}
 	for _, p := range strings.Split(texto, ",") {
 		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
 		if i := strings.Index(p, "->"); i >= 0 {
 			p = p[i+2:]
 		}
+		// IPv4 e IPv6 publicam a mesma porta: a lista guarda cada uma uma vez.
+		if p == "" || vistas[p] {
+			continue
+		}
+		vistas[p] = true
 		out = append(out, p)
 	}
 	return out
@@ -203,18 +206,30 @@ func LerNomesServidor(dir string) ([]string, error) {
 	return nomes, nil
 }
 
-// ParseServerNames tira os nomes de `server_name a b;` de uma config do nginx. Linhas
-// comentadas são ignoradas; `_` (o default) também.
+// ParseServerNames tira os nomes de cada diretiva `server_name` de uma config do nginx.
+// Comentário (`#` até o fim da linha) sai antes; a diretiva vai até o `;`, que pode estar
+// em outra linha ou dividir a linha com outras diretivas. `_` (o default) não entra.
+// `server_names_hash_bucket_size` não casa: a palavra inteira tem que ser `server_name`.
 func ParseServerNames(texto string) []string {
-	var out []string
+	var sem strings.Builder
 	sc := bufio.NewScanner(strings.NewReader(texto))
 	for sc.Scan() {
-		linha := strings.TrimSpace(sc.Text())
-		if strings.HasPrefix(linha, "#") || !strings.HasPrefix(linha, "server_name") {
+		linha := sc.Text()
+		if i := strings.Index(linha, "#"); i >= 0 {
+			linha = linha[:i]
+		}
+		sem.WriteString(linha)
+		sem.WriteString(" ")
+	}
+	var out []string
+	// `{` e `}` também fecham uma diretiva: `server { server_name x; }` tem que casar.
+	texto2 := strings.NewReplacer("{", ";", "}", ";").Replace(sem.String())
+	for _, diretiva := range strings.Split(texto2, ";") {
+		campos := strings.Fields(diretiva)
+		if len(campos) == 0 || campos[0] != "server_name" {
 			continue
 		}
-		resto := strings.TrimSuffix(strings.TrimPrefix(linha, "server_name"), ";")
-		for _, n := range strings.Fields(resto) {
+		for _, n := range campos[1:] {
 			if n != "_" {
 				out = append(out, n)
 			}
