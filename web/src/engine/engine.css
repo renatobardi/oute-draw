@@ -6,12 +6,9 @@
 }
 
 .engine-canvas .excalidraw {
-  /* A biblioteca lê esta variável para pintar a seleção; a cor é a primária do DS. */
+  /* A biblioteca lê esta variável para pintar a seleção; a cor é a primária do DS. No tema
+     escuro o filtro do canvas a clareia junto com o desenho, então não há variante escura. */
   --color-selection: oklch(0.216 0.006 56.043);
-}
-
-.dark .engine-canvas .excalidraw {
-  --color-selection: oklch(0.985 0.001 106.423);
 }
 
 /* Narrow screens: the library draws its own top and bottom bars outside the layer above. */

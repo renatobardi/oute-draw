@@ -41,6 +41,13 @@ import type {
   EngineTool,
 } from "./types";
 
+/**
+ * No tema escuro o motor pinta o canvas com este filtro; as cores salvas continuam as do papel claro.
+ * A interface usa o mesmo filtro nas amostras, para mostrar a cor que aparece no desenho.
+ */
+export const canvasColorFilter = (theme: "light" | "dark") =>
+  theme === "dark" ? "invert(93%) hue-rotate(180deg)" : undefined;
+
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
 
@@ -149,10 +156,6 @@ export const createEngine = (api: ExcalidrawImperativeAPI, hooks: EngineHooks): 
         appState: { scrollX: s.width / 2 / s.zoom.value - sceneX, scrollY: s.height / 2 / s.zoom.value - sceneY } as never,
         captureUpdate: CaptureUpdateAction.NEVER,
       });
-    },
-
-    setViewBackground(color) {
-      api.updateScene({ appState: { viewBackgroundColor: color } as never, captureUpdate: CaptureUpdateAction.NEVER });
     },
 
     fitElement(id, animate) {
@@ -283,6 +286,8 @@ export const exportCanvas = (
 // ---------------------------------------------------------------- componente
 
 export interface EngineCanvasProps {
+  /** Tema da interface. Só muda a pintura: elementos e cores salvas ficam como estão. */
+  theme: "light" | "dark";
   /** Cena inicial (carregada uma vez pelo editor). */
   initialData: { elements: unknown[]; appState: Record<string, unknown>; libraryItems: unknown[] };
   /** Quem só vê: sem edição, sem seleção de ferramentas de criação. */
@@ -338,8 +343,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       <Excalidraw
         excalidrawAPI={setApi}
         initialData={initialData}
-        // The library always draws light: its dark theme inverts the canvas, so the app paints the dark paper itself.
-        theme="light"
+        theme={props.theme}
         viewModeEnabled={props.readOnly}
         isCollaborating={props.collaborating}
         aiEnabled={props.ai.enabled}
