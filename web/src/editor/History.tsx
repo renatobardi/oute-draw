@@ -187,6 +187,7 @@ const VersionPreview = (p: {
   return (
     <Dialog
       open
+      closeOnBackdrop
       onOpenChange={(o) => !o && p.onClose()}
       title={p.version.auto ? "Ponto automático" : p.version.label}
       description={when(p.version.createdAt)}

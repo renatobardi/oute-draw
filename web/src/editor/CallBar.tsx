@@ -16,7 +16,6 @@ export const CallBar = (p: {
   onMute: () => void;
   onScreen: () => void;
   onLeave: () => void;
-  className?: string;
 }) => {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -27,11 +26,11 @@ export const CallBar = (p: {
     <div
       role="group"
       aria-label="Chamada em andamento"
-      className={cn("pointer-events-auto absolute left-1/2 z-[31] flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card py-1.5 pl-3.5 pr-1.5 shadow-lg", p.className)}
+      className="pointer-events-auto absolute bottom-16 left-1/2 flex w-max -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card py-1.5 pl-3.5 pr-1.5 shadow-lg @min-[62rem]:bottom-3 @max-[28rem]:left-[calc(50%+1.25rem)]"
     >
       <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[var(--role-data)]" />
       <span className="whitespace-nowrap text-[13px] tabular-nums">
-        <span className="max-sm:hidden">Em chamada · </span>
+        <span className="@max-[36rem]:hidden">Em chamada · </span>
         {people(p.count)} · {callClock(now - p.since)}
       </span>
       <IconButton

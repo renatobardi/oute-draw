@@ -63,6 +63,7 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
   return (
     <Dialog
       open
+      closeOnBackdrop
       onOpenChange={(o) => !o && p.onClose()}
       title={`Compartilhar “${p.title}”`}
       description="Membros do workspace já têm acesso. Links abrem sem login, só com um token válido."

@@ -1010,7 +1010,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   <GuestToolbar tool={tool} onTool={onTool} />
                 </div>
               )}
-              <div className={cn("pointer-events-none absolute left-3 z-10 flex items-start gap-3", "top-3", !isMember && "max-md:top-16")}>
+              <div className={cn("pointer-events-none absolute left-3 z-10 flex items-start gap-3", "top-3", !isMember && "max-md:top-16", call.inCall && "[&_aside]:max-h-[calc(100dvh-12rem)] max-md:[&_aside]:max-h-[calc(100dvh-15rem)]")}>
                 {isMember && (
                 <div className="pointer-events-auto">
                   <Toolbar
@@ -1069,7 +1069,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 )
               )}
               {toast && !onDocument && (
-                <div className={cn("pointer-events-none absolute left-1/2 z-20 -translate-x-1/2", call.inCall ? "bottom-32 md:bottom-18" : "bottom-3")}>
+                <div className={cn("pointer-events-none absolute left-1/2 z-20 -translate-x-1/2", call.inCall ? "bottom-32" : "bottom-3")}>
                   <Toast message={toast} onClose={() => setToast("")} />
                 </div>
               )}
@@ -1155,18 +1155,20 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           </aside>
         )}
 
-        {/* Fora do canvas: a barra continua ao alcance também na aba do documento. */}
+        {/* Fora do canvas: a barra continua ao alcance também na aba do documento. A faixa cobre só o
+            desenho, sem o painel lateral, e é a largura dela que decide se a barra sobe acima do zoom. */}
         {call.inCall && call.since !== null && !bare && (
-          <CallBar
-            since={call.since}
-            count={inCallCount}
-            muted={call.muted}
-            sharing={call.sharing}
-            onMute={() => callRef.current?.toggleMute()}
-            onScreen={() => void callRef.current?.toggleScreen()}
-            onLeave={() => callRef.current?.leave()}
-            className={cn("bottom-16 md:bottom-3", panel && "max-[760px]:hidden")}
-          />
+          <div className={cn("@container pointer-events-none absolute inset-y-0 left-0 right-0 z-[31]", panel && "min-[761px]:right-88 max-[760px]:hidden")}>
+            <CallBar
+              since={call.since}
+              count={inCallCount}
+              muted={call.muted}
+              sharing={call.sharing}
+              onMute={() => callRef.current?.toggleMute()}
+              onScreen={() => void callRef.current?.toggleScreen()}
+              onLeave={() => callRef.current?.leave()}
+            />
+          </div>
         )}
 
         {docOpen && (
@@ -1191,7 +1193,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               />
             </Suspense>
             {toast && (
-              <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
+              <div className={cn("pointer-events-none absolute left-1/2 z-20 -translate-x-1/2", call.inCall ? "bottom-32" : "bottom-3")}>
                 <Toast message={toast} onClose={() => setToast("")} />
               </div>
             )}
