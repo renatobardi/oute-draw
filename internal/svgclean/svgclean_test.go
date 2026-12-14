@@ -147,7 +147,6 @@ func TestRefusesExpansion(t *testing.T) {
 		"use de um grupo grande":       group + strings.Repeat(`<use href="#g"/>`, 60) + `</svg>`,
 		"herdada":                      one + `<g mask="url(#a)"><rect mask="inherit"/></g></svg>`,
 		"herdada no style":             one + `<g mask="url(#a)"><rect style="MASK: Inherit"/></g></svg>`,
-		"all no style":                 one + `<g mask="url(#a)"><rect style="all:inherit"/></g></svg>`,
 		"folha com máscara":            one + `<style>rect{mask:url(#a)}</style>` + rect + `/></svg>`,
 		"folha com recorte":            one + `<style>*{-webkit-clip-path :url(#a)}</style>` + rect + `/></svg>`,
 		"url que se lê de dois jeitos": `<svg viewBox="0 0 1 1"><mask id="a)b">` + rect + `/></mask>` + rect + ` mask="url(&quot;#a)b&quot;)"/></svg>`,
@@ -171,4 +170,59 @@ func TestKeepsOrdinaryReferences(t *testing.T) {
 			t.Errorf("missing %q in %s", want, out)
 		}
 	}
+}
+
+// Few elements can still be slow to draw: each of these froze or stalled the tab.
+func TestRefusesExpensiveDrawing(t *testing.T) {
+	const head = `<svg viewBox="0 0 1000 1000">`
+	long := func(points int) string {
+		var d strings.Builder
+		d.WriteString("M0 0")
+		for i := range points {
+			fmt.Fprintf(&d, "L%d %d", i*37%1000, i*91%1000)
+		}
+		return d.String()
+	}
+	reused := func(body string, times int) string {
+		return head + `<defs><g id="g">` + body + `</g></defs>` + strings.Repeat(`<use href="#g"/>`, times) + `</svg>`
+	}
+	const rect = `<rect width="1000" height="1000"/>`
+	stops := strings.Repeat(`<stop offset="0"/>`, maxStops+1)
+	for name, in := range map[string]string{
+		"geometria repetida por use":   reused(`<polygon points="`+strings.Repeat("0,0 900,900 0,900 900,0 ", 100)+`"/>`, 64),
+		"um caminho longo":             head + `<path d="` + long(8000) + `"/></svg>`,
+		"números colados":              head + `<path d="M0 0` + strings.Repeat("a1 1 0 011 1", 4500) + `"/></svg>`,
+		"recortes por caminho longo":   head + `<clipPath id="c"><path d="` + long(400) + `"/></clipPath>` + strings.Repeat(`<path d="M0 0h9" clip-path="url(#c)"/>`, 60) + `</svg>`,
+		"texto longo repetido":         reused(`<text y="500">`+strings.Repeat("W", 100)+`</text>`, 64),
+		"elementos demais ao expandir": reused(strings.Repeat(rect, 20), 64),
+		"camadas demais":               head + `<mask id="m">` + rect + `</mask>` + strings.Repeat(`<rect width="9" height="9" mask="url(#m)"/>`, ceiling.layers+1) + `</svg>`,
+		"paradas demais":               head + `<linearGradient id="g">` + stops + `</linearGradient><rect width="9" height="9" fill="url(#g)"/></svg>`,
+		"folha grande":                 head + `<style>` + strings.Repeat(`g g .a{fill:red}`, 600) + `</style>` + rect + `</svg>`,
+		"sombra na folha":              head + `<style>text{text-shadow:1px 1px 90px red,1px 1px 90px red}</style><text y="500">W</text></svg>`,
+		"filtro na folha":              head + `<style>rect{FILTER :drop-shadow}</style>` + rect + `</svg>`,
+		"tracejado na folha":           head + `<style>path{stroke-dasharray:.001}</style><path d="M0 0H1000" stroke="red"/></svg>`,
+	} {
+		if len(in) > MaxSize {
+			t.Fatalf("%s: the case is over the size limit", name)
+		}
+		if out, err := Clean([]byte(in)); err == nil {
+			t.Errorf("%s: accepted as %.200s", name, out)
+		}
+	}
+}
+
+// Dashes and whatever CSS is not on the list are left out of attributes.
+func TestDropsExpensiveStyle(t *testing.T) {
+	out := clean(t, `<svg viewBox="0 0 1 1" style="box-shadow:0 0 9px red;fill:red"><g stroke-dasharray=".001 .001"><path d="M0 0H1000" style="stroke-dasharray:.001;text-shadow:1px 1px 9px red;-webkit-box-reflect:below;all:inherit;stroke:blue"/><path d="M0 1h1" stroke-dasharray="none" style="stroke-dasharray: none"/></g></svg>`)
+	for _, bad := range []string{".001", "shadow", "reflect", "all:"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("%q survived: %s", bad, out)
+		}
+	}
+	for _, want := range []string{`style="fill:red"`, `style="stroke:blue"`, `stroke-dasharray="none"`, `style="stroke-dasharray: none"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+	clean(t, `<svg viewBox="0 0 1 1"><style>.a{stroke-dasharray:none;enable-background:new}</style><path class="a" d="M0 0h1"/></svg>`)
 }

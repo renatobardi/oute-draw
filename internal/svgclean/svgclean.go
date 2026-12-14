@@ -180,8 +180,20 @@ func cleanAttrs(in []xml.Attr) []xml.Attr {
 		if name == "href" && !local(a.Value) || name != "href" && !safe(a.Value) {
 			continue
 		}
+		value := a.Value
+		switch name {
+		case "style":
+			value = declarations(value)
+		case "stroke-dasharray":
+			if !strings.EqualFold(strings.TrimSpace(value), "none") {
+				value = ""
+			}
+		}
+		if value == "" && (name == "style" || name == "stroke-dasharray") {
+			continue
+		}
 		seen[name] = true
-		out = append(out, attr(name, a.Value))
+		out = append(out, attr(name, value))
 	}
 	return out
 }

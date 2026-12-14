@@ -63,7 +63,7 @@ const Grid = ({ title, hits, onPick, onRemove }: { title: string; hits: IconHit[
 
 const uploadError = (e: unknown) => {
   const status = e instanceof ApiError ? e.status : 0;
-  if (status === 400) return "Esse arquivo não é um SVG que dê para usar.";
+  if (status === 400) return "Não dá para usar esse arquivo: não é um SVG válido ou é pesado demais para desenhar.";
   if (status === 409) return "Já há um ícone do time com esse nome.";
   if (status === 413) return "O SVG passa de 64 KB.";
   if (status === 422) return "A biblioteca do time está cheia. Exclua um ícone antes.";

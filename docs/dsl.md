@@ -73,6 +73,12 @@ grupo; sem nenhum, `externo`.
 | Marca de tecnologia ([Simple Icons](https://simpleicons.org)) | o nome ou o slug: `docker`, `PostgreSQL`, `"Google Cloud"` |
 | SVG enviado pelo time (painel **Biblioteca**) | o nome do envio: `"Fila Interna"` ou `fila-interna` |
 
+O servidor reescreve o SVG enviado e recusa o que passar destes tetos, contados depois de seguir
+`use`, máscaras e recortes: 500 elementos, 20.000 números e comandos de caminho (cada letra de texto
+vale 10) e 64 máscaras ou recortes aplicados; além de 256 paradas de gradiente, 8 KB de folha de
+estilo e 64 KB de arquivo. Tracejado (`stroke-dasharray`) e propriedades CSS de efeito (sombra,
+filtro) saem do desenho.
+
 Quando o mesmo nome existe em mais de um lugar, o genérico vence a marca, que vence o ícone do
 time. `marca-nome` (`brand-`) e `time-nome` (`team-`) escolhem o outro. Conjuntos oficiais da AWS,
 do Azure e do Google Cloud não acompanham o Draw (os termos deles não permitem redistribuir ou não
