@@ -130,7 +130,9 @@ const textElement = (l: Label, box: Box, container: string | null, wraps: boolea
   const value = wraps && box.w > 0 ? wrap(l.text, l.size, mono, box.w - 8) : l.text;
   const lines = value.split("\n");
   const measured = Math.max(...lines.map((t) => textWidth(t, l.size, mono)));
-  const w = wraps && box.w > 0 ? box.w : measured;
+  // Palavra mais larga que a caixa passa da borda, como no draw.io: o canvas a partiria ao meio.
+  const word = Math.max(...l.text.split(/\s+/).map((t) => textWidth(t, l.size, mono)));
+  const w = wraps && box.w > 0 ? Math.max(box.w, container ? 0 : word) : measured;
   const h = lines.length * l.size * LINE;
   const x = l.align === "left" ? box.x : l.align === "right" ? box.x + box.w - w : box.x + (box.w - w) / 2;
   const y = l.valign === "top" ? box.y + 4 : l.valign === "bottom" ? box.y + box.h - h - 4 : box.y + (box.h - h) / 2;

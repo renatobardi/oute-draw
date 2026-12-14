@@ -160,12 +160,6 @@ const svgDiagram = (text: string): string => {
   return content?.trim() || refuse("o SVG não traz um diagrama do draw.io");
 };
 
-/** O texto parece um arquivo do draw.io? (usado para escolher o leitor) */
-export const looksLikeDrawio = (text: string) => {
-  const head = text.slice(0, 4000);
-  return head.includes("<mxfile") || head.includes("<mxGraphModel") || head.includes("<svg");
-};
-
 const num = (s: string | undefined): number => {
   const v = Number(s || 0);
   if (!Number.isFinite(v) || Math.abs(v) > DRAWIO_LIMITS.coord) return refuse("há uma coordenada inválida");

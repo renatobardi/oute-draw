@@ -461,3 +461,15 @@ test("incorporar: Markdown e HTML apontam para a imagem, com o título escapado"
   assert.equal(embedMarkdown("A [b]\nc", url), `![A \\[b\\] c](${url})`);
   assert.equal(embedHtml('"><script>', url), `<img src="${url}" alt="&quot;&gt;&lt;script&gt;" style="max-width:100%">`);
 });
+
+test("draw.io: palavra mais larga que a caixa não é partida, e a caixa do arquivo se mantém", async () => {
+  const xml = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="t" value="Legend" style="text;html=1;whiteSpace=wrap;align=center;" vertex="1" parent="1"><mxGeometry x="100" y="10" width="40" height="20" as="geometry"/></mxCell></root></mxGraphModel>`;
+  const imported = await importOne(xml);
+  const text = main(imported, "t");
+  assert.equal(text.text, "Legend");
+  assert.ok(text.width > 40, `largura ${text.width}`);
+  assert.equal(text.x + text.width / 2, 120);
+  const [page] = await pagesOf(writeDrawio({ elements: imported.elements, files: {}, title: "t" }));
+  const cell = page.cells.find((c) => c.id === "t");
+  assert.deepEqual([cell.x, cell.y, cell.width, cell.height], [100, 10, 40, 20]);
+});

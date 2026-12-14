@@ -53,13 +53,13 @@ const drawingsOf = async (file: File): Promise<Drawing[]> => {
     return [{ title, elements: out.elements, slides: [], files: Object.fromEntries(out.files.map((f) => [f.id, f])), notices: out.warnings.map((w) => w.message) }];
   }
   const { settleImported } = await import("../../engine");
-  return foreign.pages.map((page, i) => ({
+  return Promise.all(foreign.pages.map(async (page, i) => ({
     title: foreign.pages.length > 1 ? `${title} (${page.name || i + 1})` : title,
-    elements: settleImported(page.elements),
+    elements: await settleImported(page.elements),
     slides: [],
     files: Object.fromEntries(page.files.map((f) => [f.id, f])),
     notices: page.warnings,
-  }));
+  })));
 };
 
 /**

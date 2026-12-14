@@ -94,11 +94,24 @@ const softDelete = (els: readonly ExcalidrawElement[]) =>
   els.map((el) => (el.isDeleted ? el : newElementWith(el, { isDeleted: true })));
 
 /**
+ * Carrega as fontes dos textos. Sem o canvas montado (no workspace) nada as carregou ainda, e o motor
+ * mediria com a fonte reserva do navegador: textos mais estreitos que o desenho, cortados. Ele não
+ * publica o carregador; desenhar numa tela de 1 px passa por ele.
+ */
+const loadFonts = async (elements: readonly ExcalidrawElement[]) => {
+  const texts = elements.filter((el) => el.type === "text");
+  if (!texts.length) return;
+  await exportToCanvas({ elements: texts as unknown as readonly never[], files: null, getDimensions: () => ({ width: 1, height: 1, scale: 1 }) });
+};
+
+/**
  * Elementos vindos de um arquivo de fora: o motor mede os textos com as fontes de verdade e
  * completa o que falta; o retrato que a exportação compara é tirado depois disso.
  */
-export const settleImported = (raw: readonly unknown[]): EngineElement[] =>
-  asElements(resnapshot(restoreElements(raw as ExcalidrawElement[], null, { refreshDimensions: true, repairBindings: true }) as unknown as SceneElement[]));
+export const settleImported = async (raw: readonly unknown[]): Promise<EngineElement[]> => {
+  await loadFonts(restoreElements(raw as ExcalidrawElement[], null));
+  return asElements(resnapshot(restoreElements(raw as ExcalidrawElement[], null, { refreshDimensions: true, repairBindings: true }) as unknown as SceneElement[]));
+};
 
 /** Um arquivo do draw.io ou um PlantUML, já em elementos; `null` quando não é nenhum dos dois. */
 const readOtherFile = async (file: Blob) => {
@@ -113,7 +126,7 @@ const readOtherFile = async (file: Blob) => {
   const [page, ...rest] = foreign.pages;
   const notices = [...page.warnings];
   if (rest.length) notices.push(`o arquivo tem ${rest.length + 1} páginas e só a primeira abriu aqui; importe pelo workspace para trazer todas`);
-  return { elements: settleImported(page.elements), files: Object.fromEntries(page.files.map((f) => [f.id, f])) as unknown as EngineFiles, slides: [], notices };
+  return { elements: await settleImported(page.elements), files: Object.fromEntries(page.files.map((f) => [f.id, f])) as unknown as EngineFiles, slides: [], notices };
 };
 
 /**
