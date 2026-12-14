@@ -109,16 +109,16 @@ const SIDE_COST = 48;
 /** Andar em cima de outra conexão custa este tanto a mais por px. */
 const SHARED_COST = 4;
 
-/** O segmento (ortogonal) passa por dentro da caixa aumentada de `by`; encostar na borda não conta. */
-const crosses = ([p, q]: Segment, b: Box, by = 0) =>
-  Math.min(p[0], q[0]) < b.x + b.width + by && Math.max(p[0], q[0]) > b.x - by && Math.min(p[1], q[1]) < b.y + b.height + by && Math.max(p[1], q[1]) > b.y - by;
+/** O segmento (ortogonal) passa por dentro da caixa; encostar na borda não conta. */
+const crosses = ([p, q]: Segment, b: Box) =>
+  Math.min(p[0], q[0]) < b.x + b.width && Math.max(p[0], q[0]) > b.x && Math.min(p[1], q[1]) < b.y + b.height && Math.max(p[1], q[1]) > b.y;
 
 const overlapping = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 const segments = (points: Point[]): Segment[] => points.slice(1).map((p, i) => [points[i], p]);
 
-/** A etiqueta com o nome do grupo, em cima da borda (a mesma caixa que `compile.ts` desenha). */
-const pill = (box: Box, name: string): Box => ({ x: box.x + 16, y: box.y - 10, width: pillWidth(name), height: 20 });
+/** A etiqueta com o nome do grupo, em cima da borda. */
+export const groupPill = (box: Box, name: string): Box => ({ x: box.x + 16, y: box.y - 10, width: pillWidth(name), height: 20 });
 
 /** Por onde a linha pode sair de um nó (ou chegar nele): o ponto no quadrado e o ponto já fora da caixa. */
 const ports = (b: Box, icon: boolean, clear: number) => {
@@ -189,6 +189,39 @@ const simplify = (points: Point[]) => {
     else out.push(p);
   }
   return out;
+};
+
+/**
+ * Teto de trabalho dos desvios, sem relógio (o mesmo código tem de dar o mesmo desenho). A unidade é
+ * um estado visitado ou quatro pontos de grade alocados (alocar custa bem menos que visitar). O de cada ligação impede que uma só gaste tudo; o
+ * do diagrama segura o tempo no servidor. Sem saldo, a ligação fica na raia de sempre.
+ */
+const EDGE_WORK = 40_000;
+const DIAGRAM_WORK = 150_000;
+/** Peso da distância que falta: acima de 1 a busca vai mais direto à chegada e visita bem menos. */
+const GREED = 2.5;
+type Meter = { left: number };
+
+/** Degrau mais curto que isto vira um trecho reto, se couber. */
+const JOG = 12;
+
+/** Tira os degraus curtos levando um dos trechos vizinhos para a linha do outro; as pontas não saem do lugar. */
+const straighten = (points: Point[], obstacles: Box[]): Point[] => {
+  for (let k = 1; k + 2 < points.length; k++) {
+    const [p, q] = [points[k], points[k + 1]];
+    const axis = p[0] === q[0] ? 1 : 0;
+    if (Math.abs(q[axis] - p[axis]) >= JOG) continue;
+    // Leva o par de pontos depois do degrau para antes dele, ou o par de antes para depois.
+    for (const [a, b, to] of [[k + 1, k + 2, p[axis]], [k, k - 1, q[axis]]]) {
+      if (b < 1 || b > points.length - 2) continue;
+      const moved = points.map((point): Point => [point[0], point[1]]);
+      moved[a][axis] = to;
+      moved[b][axis] = to;
+      if (segments(moved).slice(1, -1).some((s) => obstacles.some((o) => crosses(s, o)))) continue;
+      return straighten(simplify(moved), obstacles);
+    }
+  }
+  return points;
 };
 
 /** Primeiro índice de `list` (crescente) com valor maior que `value`. */
@@ -267,17 +300,14 @@ const sharing = (used: Segment[]) => {
   };
 };
 
-/** Caminho ortogonal mais barato (A*) de uma das saídas a uma das chegadas. */
-const search = (starts: Port[], goals: Port[], preferred: Side, obstacles: Box[], used: Segment[], clear: number, window: Box | null) => {
-  // O trecho entre o quadrado e a borda da própria caixa é da ponta; o resto não pode cruzar nada.
-  const own = (b: Box, [x, y]: Point) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
-  const usable = (p: Port) => !obstacles.some((b) => crosses([p.at, p.out], b) && !own(b, p.at));
-  const open = starts.filter(usable);
-  const closed = goals.filter(usable);
-  if (!open.length || !closed.length) return null;
-
+/** Caminho ortogonal barato (A* guloso) de uma das saídas a uma das chegadas. */
+const search = (open: Port[], closed: Port[], preferred: Side, obstacles: Box[], used: Segment[], clear: number, window: Box | null, meter: Meter) => {
+  if (!open.length || !closed.length || meter.left <= 0) return null;
+  meter.left -= obstacles.length + used.length;
   const { gx, gy, east, south } = grid([...open, ...closed].map((p) => p.out), obstacles, used, clear, window);
   const width = gx.length;
+  if ((width * gy.length) / 4 > meter.left) return null;
+  meter.left -= (width * gy.length) / 4;
   const node = ([x, y]: Point) => after(gy, y - 0.001) * width + after(gx, x - 0.001);
   const point = (n: number): Point => [gx[n % width], gy[Math.floor(n / width)]];
   const shared = sharing(used);
@@ -300,7 +330,7 @@ const search = (starts: Port[], goals: Port[], preferred: Side, obstacles: Box[]
     if (cost >= best[state]) return;
     best[state] = cost;
     from[state] = previous;
-    queue.push(cost + guess, state);
+    queue.push(cost + guess * GREED, state);
   };
   for (const p of open) {
     const state = node(p.out) * 4 + OUTWARD[p.side];
@@ -342,7 +372,8 @@ const search = (starts: Port[], goals: Port[], preferred: Side, obstacles: Box[]
     offer(next * 4 + to, best[state] + length + shared(p, q) * SHARED_COST + (to === heading ? 0 : BEND_COST), state, remaining(next));
   };
 
-  while (queue.size) {
+  while (queue.size && meter.left > 0) {
+    meter.left--;
     const [, state] = queue.pop();
     if (state < 0) return trace(-state - 1);
     if (done[state]) continue;
@@ -357,19 +388,22 @@ const search = (starts: Port[], goals: Port[], preferred: Side, obstacles: Box[]
 const WINDOWS = [160, 640, null];
 
 /** O caminho que desvia de tudo; um laço sai por um lado e volta por outro. */
-const around = (from: Box, to: Box, icons: [boolean, boolean], self: boolean, preferred: Side, obstacles: Box[], used: Segment[]) => {
+const around = (from: Box, to: Box, icons: [boolean, boolean], self: boolean, preferred: Side, obstacles: Box[], used: Segment[], meter: Meter) => {
   const x = Math.min(from.x, to.x);
   const y = Math.min(from.y, to.y);
   const width = Math.max(from.x + from.width, to.x + to.width) - x;
   const height = Math.max(from.y + from.height, to.y + to.height) - y;
+  // O trecho entre o quadrado e a borda é da própria caixa; nenhuma outra, nem um nome nela encostado.
+  const usable = (own: Box) => (p: Port) => !obstacles.some((b) => b !== own && crosses([p.at, p.out], b));
   for (const clear of CLEARANCE) {
-    const starts = ports(from, icons[0], clear);
-    const goals = ports(to, icons[1], clear);
+    const starts = ports(from, icons[0], clear).filter(usable(from));
+    const goals = ports(to, icons[1], clear).filter(usable(to));
     for (const pad of WINDOWS) {
       const window = pad === null ? null : { x: x - pad, y: y - pad, width: width + 2 * pad, height: height + 2 * pad };
-      const run = (a: Port[], b: Port[]) => search(a, b, preferred, obstacles, used, clear, window);
+      const run = (a: Port[], b: Port[]) => search(a, b, preferred, obstacles, used, clear, window, meter);
       const found = self ? starts.flatMap((p) => run([p], goals.filter((g) => g.side !== p.side)) ?? []) : [run(starts, goals) ?? []].flat();
-      if (found.length) return found.reduce((a, b) => (b.cost < a.cost ? b : a)).points;
+      if (found.length) return straighten(found.reduce((a, b) => (b.cost < a.cost ? b : a)).points, obstacles);
+      if (meter.left <= 0) return null;
     }
   }
   return null;
@@ -379,7 +413,7 @@ const around = (from: Box, to: Box, icons: [boolean, boolean], self: boolean, pr
  * Um lugar livre para o nome da linha: ao lado dos trechos mais compridos, afastando se preciso.
  * Primeiro longe de caixas e de linhas; sem lugar assim, longe pelo menos das caixas.
  */
-const placeLabel = (points: Point[], size: { width: number; height: number }, taken: Box[], lines: Segment[], preferred?: Box): Box => {
+const placeLabel = (points: Point[], size: { width: number; height: number }, taken: Box[], lines: Segment[], meter: Meter, preferred?: Box): Box => {
   const length = ([p, q]: Segment) => Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]);
   const spots = preferred ? [preferred] : [];
   const sorted = segments(points).sort((a, b) => length(b) - length(a));
@@ -393,16 +427,24 @@ const placeLabel = (points: Point[], size: { width: number; height: number }, ta
       }
     }
   }
-  const clear = (b: Box) => !taken.some((t) => overlapping(b, t));
+  // Longe da linha, mas livre: acima de todas as caixas e linhas.
+  const top = Math.min(...taken.map((b) => b.y), ...[...lines, ...segments(points)].flatMap(([p, q]) => [p[1], q[1]]));
+  spots.push({ x: points[0][0] - size.width / 2, y: top - size.height - 4, ...size });
+  // Conferir um lugar custa uma fração de ponto de grade por caixa e linha; sem saldo, o primeiro serve.
+  const clear = (b: Box) => {
+    if (meter.left <= 0) return true;
+    meter.left -= (taken.length + lines.length) / 20;
+    return !taken.some((t) => overlapping(b, t));
+  };
   // Em cima de outra linha, ela passaria por dentro do nome.
-  return spots.find((b) => clear(b) && !lines.some((s) => crosses(s, b))) ?? spots.find(clear) ?? spots[0];
+  return spots.find((b) => clear(b) && (meter.left <= 0 || !lines.some((s) => crosses(s, b)))) ?? spots.find(clear) ?? spots[0];
 };
 
 /**
  * Caminho de uma conexão de volta, numa raia fora de tudo o que está entre as duas pontas. Quando
  * a raia cruzaria um nó ou um nome que não é das pontas, a linha desvia (`around`).
  */
-const detour = (d: Diagram, out: Layout, from: string, to: string, lane: number, horizontal: boolean, label?: string) => {
+const detour = (d: Diagram, out: Layout, from: string, to: string, lane: number, horizontal: boolean, total: Meter, label?: string) => {
   const hasIcon = (id: string) => !!d.nodes.find((n) => n.id === id)!.icon;
   // Meio do quadrado (nó com ícone) ou da caixa.
   const anchor = (id: string) => {
@@ -435,20 +477,28 @@ const detour = (d: Diagram, out: Layout, from: string, to: string, lane: number,
     if (size) at = { x: x + 6, y: (a.cy + z.cy) / 2 - size.height / 2, ...size };
   }
 
+  // Sem saldo, fica a raia: montar as listas abaixo para cada ligação também custa.
+  if (total.left <= 0) return { points, ...(at ? { label: at } : {}) };
+
   // Nomes que a linha não pode cruzar: nós, grupos e as outras conexões.
   const names = [
-    ...d.groups.map((g) => pill(out.groups[g.key], g.name)),
+    ...d.groups.map((g) => groupPill(out.groups[g.key], g.name)),
     ...out.edges.flatMap((e) => (e?.label ? [e.label] : [])),
   ];
   const nodes = Object.entries(out.nodes);
   const blocked = [...nodes.filter(([id]) => id !== from && id !== to).map(([, b]) => b), ...names];
   const used = out.edges.flatMap((e) => (e ? segments(e.points) : []));
+  const share = Math.min(EDGE_WORK, total.left);
+  const meter = { left: share };
   if (segments(points).some((s) => blocked.some((b) => crosses(s, b)))) {
     const obstacles = [...nodes.map(([, b]) => b), ...names];
-    points = around(out.nodes[from], out.nodes[to], [hasIcon(from), hasIcon(to)], self, horizontal ? "top" : "right", obstacles, used) ?? points;
-    at = undefined;
+    const found = around(out.nodes[from], out.nodes[to], [hasIcon(from), hasIcon(to)], self, horizontal ? "top" : "right", obstacles, used, meter);
+    points = found ?? points;
+    if (found) at = undefined;
   }
-  return { points, ...(size ? { label: placeLabel(points, size, [...nodes.map(([, b]) => b), ...names], used, at) } : {}) };
+  const placed = size ? { label: placeLabel(points, size, [...nodes.map(([, b]) => b), ...names], used, meter, at) } : {};
+  total.left -= share - meter.left;
+  return { points, ...placed };
 };
 
 /** Leva o canto de cima à esquerda para (0, 0): as raias de volta saem para cima. */
@@ -577,6 +627,7 @@ export const layoutDiagram = async (d: Diagram): Promise<Layout> => {
   collect(done);
 
   let lanes = 0;
+  const work = { left: DIAGRAM_WORK };
   // As de volta vêm depois: desviam do que o ELK já pôs. Cada uma fica no lugar dela na lista.
   out.edges = new Array(d.edges.length);
   d.edges.forEach((e, i) => {
@@ -605,7 +656,7 @@ export const layoutDiagram = async (d: Diagram): Promise<Layout> => {
     out.edges[i] = { points, ...(label ? { label: box(label) } : {}) };
   });
   d.edges.forEach((e, i) => {
-    if (back[i]) out.edges[i] = detour(d, out, e.from, e.to, lanes++, horizontal, e.label);
+    if (back[i]) out.edges[i] = detour(d, out, e.from, e.to, lanes++, horizontal, work, e.label);
   });
   return atOrigin(out);
 };

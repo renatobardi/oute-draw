@@ -4,7 +4,7 @@
 import { toSceneElement, toModel } from "../engine/draw.ts";
 import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { SceneElement } from "./decompile.ts";
-import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
+import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, textWidth, type Box, type Layout } from "./layout.ts";
 import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Role } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
@@ -114,7 +114,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const groups = [`dsl-gg-${g.key}`];
     const meta: DslMeta = { k: "group", gid: g.key, name: g.name, parent: g.parent, order: g.order, declared: g.role, eff, doc: takeDoc() };
     push(`dsl-g-${g.key}`, "rectangle", box, meta, { ...shape(`${color}73`, `${color}12`, 14), role: eff, groups });
-    const pill = { x: box.x + 16, y: box.y - 10, width: pillWidth(g.name), height: 20 };
+    const pill = groupPill(box, g.name);
     push(`dsl-g-${g.key}-pill`, "rectangle", pill, { k: "gpill", gid: g.key }, { ...shape(`${color}73`, PAPER, 10), groups });
     addText(`dsl-g-${g.key}-name`, { k: "gname", gid: g.key }, groups, text(g.name.toUpperCase(), pill.x + pill.width / 2, pill.y + pill.height / 2, PILL_TEXT, color, MONO));
   }

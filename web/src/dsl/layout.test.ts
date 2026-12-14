@@ -8,7 +8,7 @@ import { toSceneElement } from "../engine/draw.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
 import { codeFromScene, decompile, parseCode } from "./index.ts";
-import { layoutDiagram, pillWidth, returnEdges, type Box } from "./layout.ts";
+import { groupPill, layoutDiagram, returnEdges, type Box } from "./layout.ts";
 
 const url = (name: string) => new URL(`../../test/fixtures/${name}`, import.meta.url);
 const fixture = (name: string) => readFileSync(url(name), "utf8");
@@ -107,8 +107,7 @@ const crossings = async (source: string, direction: (typeof DIRECTIONS)[number])
     const { points, label } = l.edges[i];
     const others: [string, Box][] = [
       ...d.nodes.filter((n) => n.id !== e.from && n.id !== e.to).map((n) => [n.id, l.nodes[n.id]] as [string, Box]),
-      // A etiqueta do grupo, como `compile.ts` a desenha.
-      ...d.groups.map((g) => [`grupo ${g.name}`, { x: l.groups[g.key].x + 16, y: l.groups[g.key].y - 10, width: pillWidth(g.name), height: 20 }] as [string, Box]),
+      ...d.groups.map((g) => [`grupo ${g.name}`, groupPill(l.groups[g.key], g.name)] as [string, Box]),
       ...l.edges.flatMap((o, j) => (j !== i && o.label ? [[`nome da ligação ${j}`, o.label] as [string, Box]] : [])),
     ];
     const where = `${direction}: ${e.from} > ${e.to}`;
@@ -144,6 +143,24 @@ const BACK_CASES: Record<string, string> = {
   "laço no meio da camada": "p\na\nb\nc\np > a\np > b\np > c\nb > b : de novo\na > a",
   "várias voltas no mesmo alvo": "p\na\nb\nc\np > a\np > b\np > c\na > p : um\nb > p : dois\nc > p : três",
   "entre nós da mesma camada": 'p\na "Um nome bem comprido de serviço"\nb [icone: cubo]\nc\np > a\np > b\np > c\nc > a\na > c : volta',
+  "nome de outra ligação encostado na borda do nó": `n0 "Um nome bem comprido de serviço de autenticação0"
+n1 "Um nome bem comprido de serviço de autenticação1"
+n2 "serviço2" [icone: cubo]
+grupo "Um grupo de nome bem comprido 3" {
+n3 "x3" [icone: cubo]
+n4 "x4"
+}
+grupo "Um grupo de nome bem comprido 5" {
+n5 "Um nome bem comprido de serviço de autenticação5"
+}
+n3 > n0
+n0 > n1 : um nome de ligação muito comprido mesmo
+n2 > n3
+n2 > n1
+n3 > n3 : um nome de ligação muito comprido mesmo
+n0 > n5 : um nome de ligação muito comprido mesmo
+n5 > n4
+n4 > n3`,
   "fluxo.mmd": fixture("fluxo.mmd"),
   "arquitetura.dsl com voltas": `${fixture("arquitetura.dsl")}\ndb > navegador : volta\napp > app : laço\n`,
 };
@@ -154,7 +171,7 @@ for (const [name, source] of Object.entries(BACK_CASES)) {
   });
 }
 
-/** Diagramas sorteados com semente fixa: nós em grupos, ligações quaisquer. */
+/** Diagramas sorteados com semente fixa: nomes curtos e compridos, dois grupos, ligações quaisquer. */
 const random = (seed: number) => {
   let state = seed;
   const next = (n: number) => {
@@ -162,16 +179,40 @@ const random = (seed: number) => {
     return state % n;
   };
   const ids = Array.from({ length: 4 + next(8) }, (_, i) => `n${i}`);
-  const lines = ids.map((id) => `${id}${next(3) === 0 ? " [icone: cubo]" : ""}`);
-  const cut = next(ids.length);
-  const body = [...lines.slice(0, cut), 'grupo "Grupo de dentro" {', ...lines.slice(cut), "}"];
-  for (let i = 0; i < ids.length + next(8); i++) body.push(`${ids[next(ids.length)]} > ${ids[next(ids.length)]}${next(3) === 0 ? " : chama" : ""}`);
+  const lines = ids.map((id) => [`${id} "serviço ${id}" [icone: cubo]`, `${id} "Um nome bem comprido de serviço de autenticação ${id}"`, id, id][next(4)]);
+  const start = next(ids.length);
+  const middle = start + next(ids.length - start);
+  const body = [...lines.slice(0, start), 'grupo "Um grupo de nome bem comprido" {', ...lines.slice(start, middle), "}", 'grupo "G2" {', ...lines.slice(middle), "}"];
+  for (let i = 0; i < ids.length + next(8); i++) body.push(`${ids[next(ids.length)]} > ${ids[next(ids.length)]}${next(2) === 0 ? " : um nome de ligação muito comprido mesmo" : ""}`);
   return body.join("\n");
 };
 
 test("ligação de volta não cruza nó nem nome alheio: diagramas sorteados", async () => {
-  for (let seed = 1; seed <= 150; seed++) {
+  // A 1149 punha o nome de uma ligação em cima da linha de outra.
+  for (const seed of [...Array.from({ length: 150 }, (_, i) => i + 1), 1149]) {
     for (const direction of DIRECTIONS) assert.deepEqual(await crossings(random(seed), direction), [], `semente ${seed}`);
+  }
+});
+
+const loops = (n: number) => `a\n${"a > a : x\n".repeat(n)}`;
+const hub = (n: number) => `p\n${Array.from({ length: n }, (_, i) => `n${i}\np > n${i}\nn${i} > p : x\n`).join("")}`;
+
+test("muitas voltas no mesmo nó: dentro do teto, nenhuma cruza", async () => {
+  for (const source of [loops(20), hub(20)]) {
+    for (const direction of DIRECTIONS) assert.deepEqual(await crossings(source, direction), []);
+  }
+});
+
+// Sem o teto, estes passavam de um minuto; com ele levam menos de 1 s. A folga é para máquina lenta.
+test("muitas voltas no mesmo nó: além do teto, o layout termina e nenhuma ligação se perde", async () => {
+  for (const source of [loops(300), hub(150)]) {
+    const d = read(source);
+    const started = performance.now();
+    const l = await layoutDiagram(d);
+    assert.ok(performance.now() - started < 30_000);
+    assert.equal(l.edges.length, d.edges.length);
+    assert.ok(l.edges.every((e, i) => e.points.length >= 2 && !!e.label === !!d.edges[i].label));
+    assert.deepEqual(await layoutDiagram(d), l);
   }
 });
 
