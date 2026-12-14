@@ -53,7 +53,17 @@ func TestEmbedImage(t *testing.T) {
 
 	// The same version is not drawn again; a change is.
 	etag := res.Header.Get("ETag")
-	e.want(e.do("GET", picture(embed.Token), "", nil, "If-None-Match", etag), 304)
+	// The 304 updates the headers of the cached copy, so it repeats the policy.
+	strict := res.Header.Get("Content-Security-Policy")
+	req.Header.Set("If-None-Match", etag)
+	cached, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached.Body.Close()
+	if got := cached.Header.Get("Content-Security-Policy"); cached.StatusCode != 304 || got != strict {
+		t.Errorf("cached = %d, csp %q, want %q", cached.StatusCode, got, strict)
+	}
 	e.want(e.do("PUT", "/api/scenes/"+id+"/content", admin, map[string]any{"elements": raw(`{"id":"b","type":"ellipse","x":0,"y":0,"width":10,"height":10,"version":1,"versionNonce":2}`)}), 200)
 	changed := e.want(e.do("GET", picture(embed.Token), "", nil, "If-None-Match", etag), 200)
 	if !strings.Contains(string(changed.body), "<ellipse") {

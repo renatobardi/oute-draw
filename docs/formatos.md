@@ -59,4 +59,15 @@ Em **Compartilhar → Incorporar como imagem**, um editor cria um token e copia 
 - **Revogar** vale no próximo pedido. Desenho na lixeira deixa de ser servido. Uma cópia que outro site já tenha
   guardado não é alcançada.
 - Até 20 tokens por desenho; 120 pedidos por minuto por token; desenho de até 8 MiB de elementos.
-- A imagem é o SVG do servidor, o mesmo da exportação pela [API](api.md): formas limpas, sem o traço de esboço.
+- A imagem é um SVG desenhado no servidor: formas limpas, sem o traço de esboço.
+
+Quem baixa a imagem tem o código dela, então ela leva o que o editor mostra:
+
+- Elemento com opacidade 0 e o que o slide esconde ficam de fora. Texto ou desenho à mão que passa da borda do slide
+  também fica de fora.
+- **Imagem recortada, imagem que passa da borda do slide, SVG, BMP, AVIF, ícone e animação em WebP viram um retângulo
+  vazio.**
+- PNG, JPEG, GIF e WebP saem sem metadados (comentários, EXIF, miniatura); GIF e PNG animados saem parados no primeiro
+  quadro.
+- **O que está coberto por outra forma continua no código da imagem.** Para esconder um dado, apague o elemento.
+- Desenho cuja imagem passaria de 32 MiB, 200 mil pontos, 20 mil linhas de texto ou 1 MiB de texto é recusado.

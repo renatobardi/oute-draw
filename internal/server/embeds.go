@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/render"
@@ -22,6 +24,8 @@ const (
 	// embedSlots is how many pictures are drawn at the same time.
 	embedSlots = 2
 	embedWait  = 5 * time.Second
+	// embedWrite is how long a reader has to take the picture, which holds a slot.
+	embedWrite = 30 * time.Second
 )
 
 // ---------------------------------------------------------------- members
@@ -78,12 +82,26 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 	h.Set("ETag", etag)
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Cross-Origin-Resource-Policy", "cross-origin")
+	// Opened directly, the file is a document on this origin: it may run nothing. Set
+	// before the 304, which would otherwise put the app's policy on the cached copy.
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	svg, err := s.drawPicture(r.Context(), p)
+	// The slot is kept until the picture is sent: it bounds what sits in memory.
+	release, err := s.takeEmbedSlot(r.Context())
+	if err == nil {
+		defer release()
+	}
+	var svg string
+	if err == nil {
+		svg, err = s.drawPicture(r.Context(), p)
+	}
 	if err != nil {
+		if errors.Is(err, render.ErrTooLarge) {
+			err = refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to embed")
+		}
 		var no *agentError
 		if errors.As(err, &no) {
 			if no.status == http.StatusServiceUnavailable {
@@ -96,40 +114,52 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// Opened directly, the file is a document on this origin: it may run nothing.
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
 	h.Set("Content-Type", "image/svg+xml")
-	_, _ = w.Write(svg)
+	h.Set("Content-Length", strconv.Itoa(len(svg)))
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(embedWrite))
+	_, _ = io.WriteString(w, svg)
+	_ = rc.Flush()
+	// The connection may serve other requests: they do not inherit the deadline.
+	_ = rc.SetWriteDeadline(time.Time{})
 }
 
-func (s *Server) drawPicture(ctx context.Context, p store.Picture) ([]byte, error) {
+func (s *Server) takeEmbedSlot(ctx context.Context) (release func(), err error) {
 	wait, cancel := context.WithTimeout(ctx, embedWait)
 	defer cancel()
 	select {
 	case s.embedSlot <- struct{}{}:
-		defer func() { <-s.embedSlot }()
+		return func() { <-s.embedSlot }, nil
 	case <-wait.Done():
 		return nil, refuse(http.StatusServiceUnavailable, "busy, try again")
 	}
+}
+
+func (s *Server) drawPicture(ctx context.Context, p store.Picture) (string, error) {
 	sc, err := s.store.GetScene(ctx, p.SceneID)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	size := 0
 	for _, el := range sc.Elements {
 		size += len(el)
 	}
 	if size > maxEmbedElements {
-		return nil, refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to embed")
+		return "", render.ErrTooLarge
 	}
 	elements := render.Elements(sc.Elements)
-	files, err := s.exportFiles(ctx, p.SceneID, elements)
+	// Only the files of the images that will be shown are read at all.
+	files, err := s.exportFiles(ctx, p.SceneID, render.Images(render.Shows(elements, nil)))
 	if err != nil {
-		return nil, err
+		return "", err
+	}
+	types := map[string]string{}
+	for id, f := range files {
+		types[id] = f.MimeType
 	}
 	var app struct {
 		Background string `json:"viewBackgroundColor"`
 	}
 	_ = json.Unmarshal(p.AppState, &app)
-	return render.SVG(elements, files, app.Background), nil
+	return render.Public(render.Shows(elements, types), files, app.Background)
 }
