@@ -892,7 +892,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           <div className="flex min-w-0 flex-col">
             {canEdit ? (
               <input
-                className="h-6 w-40 min-w-0 rounded-md! border! border-transparent! bg-transparent! px-1! py-0! text-sm font-medium outline-none hover:ring-1 hover:ring-foreground/20 focus:ring-1 focus:ring-foreground/20 md:w-56"
+                className="h-6 w-40 max-w-full min-w-0 text-ellipsis rounded-md! border! border-transparent! bg-transparent! px-1! py-0! text-sm font-medium outline-none hover:ring-1 hover:ring-foreground/20 focus:ring-1 focus:ring-foreground/20 md:w-56"
                 value={title}
                 aria-label="Título do desenho"
                 maxLength={200}
