@@ -23,7 +23,9 @@ const (
 	// MaxSource is the language's own ceiling (DSL_LIMITS.source), in UTF-16 units there
 	// and in bytes here: a rough first gate, the parser has the last word.
 	MaxSource = 80_000
-	// DefaultTimeout covers the largest diagram the language accepts.
+	// DefaultTimeout covers ordinary diagrams. Some well inside the language's limits
+	// (about 300 nodes) take longer in the interpreter, mostly in the layout engine,
+	// and are refused with ErrTimeout.
 	DefaultTimeout = 20 * time.Second
 	// DefaultSlots is how many diagrams are laid out at the same time.
 	DefaultSlots = 2
