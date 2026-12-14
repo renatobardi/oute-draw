@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
@@ -81,7 +82,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 // key names as written, which a struct would not. An unreadable message has no type.
 func envelope(data []byte) (kind, to string) {
 	var frame map[string]json.RawMessage
-	if json.Unmarshal(data, &frame) != nil {
+	if !utf8.Valid(data) || json.Unmarshal(data, &frame) != nil {
 		return "", ""
 	}
 	if json.Unmarshal(frame["t"], &kind) != nil {

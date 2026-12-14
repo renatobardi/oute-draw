@@ -239,6 +239,7 @@ func TestEnvelope(t *testing.T) {
 		{`{"t":null}`, "", ""},
 		{`[]`, "", ""},
 		{`nope`, "", ""},
+		{"{\"t\":\"doc\",\"x\":\"\xff\"}", "", ""},
 	} {
 		if kind, to := envelope([]byte(c.in)); kind != c.kind || to != c.to {
 			t.Errorf("envelope(%s) = %q, %q; want %q, %q", c.in, kind, to, c.kind, c.to)
