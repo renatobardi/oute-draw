@@ -2,6 +2,7 @@
 
 import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
+import { isPlantUml, parsePlantUml } from "./plantuml.ts";
 import { emptyDiagram, type DiagramStyle, type Direction, type ParseResult, type Role } from "./model.ts";
 import { parseDsl } from "./parser.ts";
 import { printDsl } from "./print.ts";
@@ -17,17 +18,18 @@ export { printDsl } from "./print.ts";
 // Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui.
 const OTHER_MERMAID = /^(sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|gantt|journey|mindmap|timeline|gitGraph|quadrantChart|C4Context)(?![\p{L}\p{N}_-])/u;
 
-/** Lê o código, na linguagem do Draw ou em Mermaid (flowchart). */
-export const parseCode = (source: string): ParseResult & { mermaid: boolean } => {
+/** Lê o código, na linguagem do Draw, em Mermaid (flowchart) ou em PlantUML; os dois últimos saem convertidos. */
+export const parseCode = (source: string): ParseResult & { converted: boolean } => {
+  if (isPlantUml(source)) return { ...parsePlantUml(source), converted: true };
   const lines = source.split("\n");
   const first = lines.findIndex((l) => l.trim() && !l.trim().startsWith("%%"));
   const other = OTHER_MERMAID.exec(lines[first]?.trim() ?? "");
   if (other) {
     const message = `Do Mermaid, só flowchart e graph entram aqui; "${other[1]}" não.`;
-    return { diagram: emptyDiagram(), errors: [{ line: first + 1, column: 1, message }], warnings: [], mermaid: true };
+    return { diagram: emptyDiagram(), errors: [{ line: first + 1, column: 1, message }], warnings: [], converted: true };
   }
   const mermaid = isMermaidFlowchart(source);
-  return { ...(mermaid ? parseMermaid(source) : parseDsl(source)), mermaid };
+  return { ...(mermaid ? parseMermaid(source) : parseDsl(source)), converted: mermaid };
 };
 
 /**
@@ -47,14 +49,14 @@ export const codeFromScene = (elements: readonly SceneElement[]): string | null 
 
 /**
  * O mesmo código com outras chaves de `estilo`: troca só os valores escritos, e o que não estava
- * escrito entra no bloco que já existe ou numa linha nova. Mermaid sai convertido. Código com erro
+ * escrito entra no bloco que já existe ou numa linha nova. Mermaid e PlantUML saem convertidos. Código com erro
  * volta como veio.
  */
 export const withStyle = (source: string, patch: DiagramStyle, ownLine = false): string => {
   let code = source.replace(/\r\n?/g, "\n");
-  const { diagram, errors, mermaid, styleAt = {} } = parseCode(code);
+  const { diagram, errors, converted, styleAt = {} } = parseCode(code);
   if (errors.length) return source;
-  if (mermaid) return printDsl({ ...diagram, style: { ...diagram.style, ...patch } });
+  if (converted) return printDsl({ ...diagram, style: { ...diagram.style, ...patch } });
 
   const found: { at: [number, number]; value: string }[] = [];
   const missing: string[] = [];

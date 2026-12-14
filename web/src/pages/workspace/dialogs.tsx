@@ -116,11 +116,13 @@ export const ConfirmDialog = ({
   </Modal>
 );
 
-export type ExportFormat = "draw" | "excalidraw" | "png" | "svg";
+export type ExportFormat = "draw" | "excalidraw" | "drawio" | "vsdx" | "png" | "svg";
 
 const FORMATS: { id: ExportFormat; label: string; hint: string }[] = [
   { id: "draw", label: "Arquivo do Draw (.draw)", hint: "Desenho completo, com as imagens." },
   { id: "excalidraw", label: "Compatível (.excalidraw)", hint: "Para abrir em outros quadros." },
+  { id: "drawio", label: "draw.io (.drawio)", hint: "Formas, textos e setas editáveis no draw.io." },
+  { id: "vsdx", label: "Visio (.vsdx)", hint: "Formas e setas para abrir no Visio." },
   { id: "png", label: "Imagem PNG", hint: "Fundo do papel, para colar em documentos." },
   { id: "svg", label: "Imagem SVG", hint: "Vetorial, amplia sem perder nitidez." },
 ];
@@ -162,7 +164,7 @@ export const ImportDialog = ({
   const [target, setTarget] = useState(initialCollection ?? "");
   const [over, setOver] = useState(false);
   return (
-    <Modal title="Importar desenhos" description="Vários arquivos de uma vez, com as imagens. Aceita o formato do Draw e o de outros quadros." onClose={onClose}>
+    <Modal title="Importar desenhos" description="Vários arquivos de uma vez, com as imagens. Aceita o formato do Draw, draw.io, PlantUML e outros quadros." onClose={onClose}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -193,7 +195,7 @@ export const ImportDialog = ({
             <input
               className="sr-only"
               type="file"
-              accept=".draw,.excalidraw,.json,application/json"
+              accept=".draw,.excalidraw,.json,.drawio,.xml,.png,.svg,.puml,.plantuml,.pu,application/json"
               multiple
               autoFocus
               onChange={(e) => setFiles(Array.from(e.target.files ?? []))}

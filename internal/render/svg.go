@@ -20,7 +20,11 @@ import (
 	"github.com/renatobardi/oute-draw/internal/scene"
 )
 
-const padding = 24
+const (
+	padding = 24
+	// maxCoordinate is far beyond any real drawing; it keeps every number short.
+	maxCoordinate = 1e9
+)
 
 // File is an image the drawing embeds.
 type File struct {
@@ -97,23 +101,15 @@ func n(v float64) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "0"
 	}
+	v = max(min(v, maxCoordinate), -maxCoordinate)
 	return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
 }
 
 // SVG draws the elements. background is the colour of the page; files are the images
 // by id, and one that is missing is left out.
 func SVG(elements []scene.Element, files map[string]File, background string) []byte {
-	b, ok := Bounds(elements)
-	if !ok {
-		b = Box{0, 0, 0, 0}
-	}
-	x, y := b.MinX-padding, b.MinY-padding
-	w, h := b.MaxX-b.MinX+2*padding, b.MaxY-b.MinY+2*padding
 	var s strings.Builder
-	fmt.Fprintf(&s, `<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">`, n(w), n(h), n(x), n(y), n(w), n(h))
-	if bg := color(background, "#ffffff"); visible(bg) {
-		fmt.Fprintf(&s, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>`, n(x), n(y), n(w), n(h), bg)
-	}
+	open(&s, elements, background)
 	for _, el := range elements {
 		draw(&s, el, files)
 	}
@@ -121,11 +117,28 @@ func SVG(elements []scene.Element, files map[string]File, background string) []b
 	return []byte(s.String())
 }
 
-func draw(s *strings.Builder, el scene.Element, files map[string]File) {
-	body := shape(el, files)
-	if body == "" {
-		return
+// open writes the root tag, sized to the elements, and the page colour.
+func open(s *strings.Builder, elements []scene.Element, background string) {
+	b, ok := Bounds(elements)
+	if !ok {
+		b = Box{0, 0, 0, 0}
 	}
+	x, y := b.MinX-padding, b.MinY-padding
+	w, h := b.MaxX-b.MinX+2*padding, b.MaxY-b.MinY+2*padding
+	fmt.Fprintf(s, `<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">`, n(w), n(h), n(x), n(y), n(w), n(h))
+	if bg := color(background, "#ffffff"); visible(bg) {
+		fmt.Fprintf(s, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>`, n(x), n(y), n(w), n(h), bg)
+	}
+}
+
+func draw(s *strings.Builder, el scene.Element, files map[string]File) {
+	if body := shape(el, files); body != "" {
+		wrap(s, el, body)
+	}
+}
+
+// wrap writes an element's body with its rotation and opacity.
+func wrap(s *strings.Builder, el scene.Element, body string) {
 	var attrs string
 	if el.Angle != 0 {
 		attrs += fmt.Sprintf(` transform="rotate(%s %s %s)"`, n(el.Angle*180/math.Pi), n(el.X+el.Width/2), n(el.Y+el.Height/2))

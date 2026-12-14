@@ -66,6 +66,13 @@ export interface VersionContent extends Version {
   appState: Record<string, unknown>;
 }
 
+/** Token que só entrega a imagem do desenho, para incorporar em outra página. */
+export interface Embed {
+  id: string;
+  token: string;
+  createdAt: string;
+}
+
 export interface ShareLink {
   id: string;
   token: string;
@@ -215,6 +222,10 @@ export const api = {
   createShare: (id: string, s: { mode: "view" | "edit"; password?: string; expiresAt?: string | null }) =>
     request<ShareLink>("POST", `/api/scenes/${id}/shares`, s),
   deleteShare: (id: string, sid: string) => request<void>("DELETE", `/api/scenes/${id}/shares/${sid}`),
+
+  embeds: (id: string) => get<Embed[]>(`/api/scenes/${id}/embeds`),
+  createEmbed: (id: string) => request<Embed>("POST", `/api/scenes/${id}/embeds`),
+  deleteEmbed: (id: string, eid: string) => request<void>("DELETE", `/api/scenes/${id}/embeds/${eid}`),
 
   tokens: (all: boolean) => get<ApiToken[]>(`/api/tokens${all ? "?all=1" : ""}`),
   tokenCalls: (all: boolean) => get<ApiCall[]>(`/api/tokens/calls${all ? "?all=1" : ""}`),

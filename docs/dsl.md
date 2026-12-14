@@ -83,6 +83,11 @@ painel **Estilo do diagrama**, que aparece sem nada selecionado; trocar ali atua
 O layout reserva a largura do maior nome (qualquer tipo e tamanho), então trocar o texto não faz um
 nome alcançar o vizinho. Desenho aplicado antes disso ganha o espaço no próximo "Aplicar".
 
+## PlantUML
+
+O mesmo campo aceita PlantUML (`@startuml`) de componentes, classes, casos de uso e implantação, convertido para a
+linguagem acima; o que entra e o que não entra está em [Outros formatos](formatos.md).
+
 ## Código e desenho em sincronia
 
 - O código atualiza quando o desenho muda o que ele diz: renomear um nó, um grupo ou uma conexão;

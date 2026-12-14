@@ -1,0 +1,208 @@
+package render
+
+// The public picture is read by people who cannot open the drawing, and whoever
+// downloads it has its source. So it carries what the editor shows and nothing
+// else, and its size is bounded while it is built.
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/renatobardi/oute-draw/internal/scene"
+)
+
+// ErrTooLarge is a drawing whose public picture would pass one of the limits.
+var ErrTooLarge = errors.New("render: the picture is too large")
+
+const (
+	maxPublicBytes  = 32 << 20
+	maxPublicPoints = 200_000
+	maxPublicText   = 1 << 20
+	maxPublicLines  = 20_000
+	// frameSlack absorbs rounding when telling whether something is inside its slide.
+	frameSlack = 1
+)
+
+// Shown is one element of the public picture.
+type Shown struct {
+	scene.Element
+	// clip is the slide that cuts the element; nil when nothing does.
+	clip *scene.Element
+	// withheld is an image drawn as an empty box: its file would show more than the editor.
+	withheld bool
+}
+
+// Shows keeps what the editor shows. Transparent elements and what its slide hides
+// are left out. A cropped image, one partly outside its slide or in a format
+// that can hide content becomes an empty box.
+func Shows(elements []scene.Element, files map[string]string) []Shown {
+	slides := map[string]scene.Element{}
+	for _, el := range elements {
+		if el.Kind == scene.KindSlide {
+			slides[el.ID] = el
+		}
+	}
+	out := make([]Shown, 0, len(elements))
+	for _, el := range elements {
+		if el.Style != nil && el.Style.Opacity <= 0 {
+			continue
+		}
+		if el.Kind == "text" && el.Style != nil && seeThrough(el.Style.Stroke) {
+			continue
+		}
+		shown := Shown{Element: el}
+		if el.Kind == "image" {
+			if el.Width == 0 || el.Height == 0 || el.Image == nil || el.Image.File == nil {
+				continue
+			}
+			crop := bytes.TrimSpace(el.Image.Crop)
+			shown.withheld = len(crop) > 0 && string(crop) != "null" ||
+				files != nil && !cleanable(files[*el.Image.File])
+		}
+		if el.SlideID != nil && el.Kind != scene.KindSlide {
+			if slide, ok := slides[*el.SlideID]; ok {
+				inside, outside := against(el, slide)
+				switch {
+				case outside && len(el.Groups) > 0:
+					continue // the editor cuts it along with the rest of its group
+				case inside || outside: // the editor cuts only what overlaps the slide
+				case el.Kind == "text" || el.Kind == "freedraw":
+					continue // cutting it by sight would keep the hidden part in the file
+				case el.Kind == "image":
+					shown.withheld, shown.clip = true, &slide
+				default:
+					shown.clip = &slide
+				}
+			}
+		}
+		out = append(out, shown)
+	}
+	return out
+}
+
+// Images is the elements whose file content the picture needs.
+func Images(shown []Shown) []scene.Element {
+	var out []scene.Element
+	for _, el := range shown {
+		if el.Kind == "image" && !el.withheld {
+			out = append(out, el.Element)
+		}
+	}
+	return out
+}
+
+// against places an element relative to the slide that cuts it.
+func against(el, slide scene.Element) (inside, outside bool) {
+	b, ok := Bounds([]scene.Element{el})
+	s, _ := Bounds([]scene.Element{slide})
+	if !ok {
+		return true, false
+	}
+	inside = b.MinX >= s.MinX-frameSlack && b.MinY >= s.MinY-frameSlack && b.MaxX <= s.MaxX+frameSlack && b.MaxY <= s.MaxY+frameSlack
+	outside = b.MaxX < s.MinX || b.MinX > s.MaxX || b.MaxY < s.MinY || b.MinY > s.MaxY
+	return inside, outside
+}
+
+// seeThrough reports a colour written with no alpha at all.
+func seeThrough(c string) bool {
+	return len(c) == 9 && strings.HasPrefix(c, "#") && strings.HasSuffix(c, "00") ||
+		len(c) == 5 && strings.HasPrefix(c, "#") && strings.HasSuffix(c, "0")
+}
+
+// Public draws the picture served without a login. Each image file is written once,
+// however many elements use it, and carries its pixels only.
+func Public(shown []Shown, files map[string]File, background string) (string, error) {
+	if err := affordable(shown); err != nil {
+		return "", err
+	}
+	// What a slide cuts off does not size the picture: the slide itself does.
+	var sized []scene.Element
+	for _, el := range shown {
+		if el.clip != nil {
+			sized = append(sized, *el.clip)
+		} else {
+			sized = append(sized, el.Element)
+		}
+	}
+	var s strings.Builder
+	open(&s, sized, background)
+
+	defined := map[string]string{} // file id → symbol id, "" when its content is unusable
+	clips := 0
+	for _, el := range shown {
+		body := ""
+		switch {
+		case el.Kind != "image":
+			body = shape(el.Element, nil)
+		case !el.withheld:
+			id := *el.Image.File
+			symbol, done := defined[id]
+			if !done {
+				f, ok := files[id]
+				if !ok {
+					continue // the upload never arrived
+				}
+				if data, clean := cleanImage(f.MimeType, f.Data); clean {
+					symbol = fmt.Sprintf("f%d", len(defined))
+					fmt.Fprintf(&s, `<symbol id="%s" viewBox="0 0 1000 1000" preserveAspectRatio="none"><image width="1000" height="1000" preserveAspectRatio="none" href="data:%s;base64,%s"/></symbol>`,
+						symbol, f.MimeType, base64.StdEncoding.EncodeToString(data))
+				}
+				defined[id] = symbol
+			}
+			if symbol == "" {
+				body = placeholder(el.Element)
+			} else {
+				body = fmt.Sprintf(`<use href="#%s" x="%s" y="%s" width="%s" height="%s"/>`, symbol, n(el.X), n(el.Y), n(el.Width), n(el.Height))
+			}
+		default:
+			body = placeholder(el.Element)
+		}
+		if body == "" {
+			continue
+		}
+		if el.clip != nil {
+			// The slide may come after its content, so the cut is defined at first use.
+			id := fmt.Sprintf("c%d", clips)
+			clips++
+			slide := el.clip
+			fmt.Fprintf(&s, `<clipPath id="%s"><rect x="%s" y="%s" width="%s" height="%s"/></clipPath><g clip-path="url(#%s)">`,
+				id, n(slide.X), n(slide.Y), n(slide.Width), n(slide.Height), id)
+		}
+		wrap(&s, el.Element, body)
+		if el.clip != nil {
+			s.WriteString(`</g>`)
+		}
+		if s.Len() > maxPublicBytes {
+			return "", ErrTooLarge
+		}
+	}
+	s.WriteString(`</svg>`)
+	return s.String(), nil
+}
+
+// affordable bounds what a single element can turn into, before any of it is built.
+func affordable(shown []Shown) error {
+	points, text, lines := 0, 0, 0
+	for _, el := range shown {
+		if el.Path != nil {
+			points += len(el.Path.Points)
+		}
+		if el.Text != nil {
+			text += len(el.Text.Value)
+			lines += 1 + strings.Count(el.Text.Value, "\n")
+		}
+	}
+	if points > maxPublicPoints || text > maxPublicText || lines > maxPublicLines {
+		return ErrTooLarge
+	}
+	return nil
+}
+
+// placeholder marks where an image is without carrying any of it.
+func placeholder(el scene.Element) string {
+	return fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="#f0efed" stroke="#a8a29e" stroke-dasharray="6 5"/>`,
+		n(el.X), n(el.Y), n(el.Width), n(el.Height))
+}

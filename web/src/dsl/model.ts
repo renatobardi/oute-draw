@@ -67,7 +67,7 @@ export interface ParseResult {
   errors: Problem[];
   /** Trecho do código com o valor de cada chave de estilo escrita (a última vale). */
   styleAt?: Partial<Record<keyof DiagramStyle, [number, number]>>;
-  /** O que foi lido mas não entra no desenho (só Mermaid). */
+  /** O que foi lido mas não entra no desenho (só Mermaid e PlantUML). */
   warnings: Problem[];
 }
 

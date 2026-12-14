@@ -16,6 +16,7 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 | Salvamento | Automático e incremental; o servidor faz merge por elemento, então dois editores nunca se sobrescrevem |
 | Colaboração ao vivo | WebSocket: cursores, seleção e edição em tempo real; reconecta e ressincroniza sozinho |
 | Links de compartilhamento | Sem login: leitura ou edição, senha opcional, validade, revogação; link de apresentação e código de incorporação |
+| Incorporar como imagem | Token que só entrega o desenho em SVG, sem login, para Markdown e HTML ([detalhes](docs/formatos.md#incorporar-como-imagem)) |
 | Comentários | Pinos no canvas, conversas com respostas, resolver/reabrir, atualização ao vivo |
 | Histórico de versões | Pontos automáticos + versões nomeadas, prévia e restauração (que também pode ser desfeita) |
 | Apresentações | Cada frame é um slide: ordenar, apresentar em tela cheia com laser, exportar **PDF** e **PPTX** |
@@ -25,7 +26,7 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 | API e MCP para agentes | [REST e servidor MCP](docs/api.md) com token por pessoa, escopos, revogação na hora, limites e registro das chamadas |
 | Texto para diagrama (IA) | Opcional, com a sua chave da Claude API (`ANTHROPIC_API_KEY`); Mermaid para diagrama funciona sempre |
 | Membros e papéis | Admin, editor e leitor; quem entra é decidido no login (oauth2-proxy + Google) |
-| Arquivos | Salva no formato nativo [`.draw`](docs/formato-draw.md) (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens |
+| Arquivos | Salva no formato nativo [`.draw`](docs/formato-draw.md) (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens. [draw.io e PlantUML](docs/formatos.md) entram; draw.io e Visio (`.vsdx`) saem |
 
 ### Limites
 

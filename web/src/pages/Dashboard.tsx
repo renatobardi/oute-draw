@@ -179,9 +179,10 @@ export const Dashboard = () => {
 
   const runImport = async (files: File[], collectionId: string | null) => {
     setBusy("import");
-    const { ok, failed } = await importFiles(files, collectionId);
+    const { ok, failed, notices } = await importFiles(files, collectionId);
     setBusy(null);
-    setError(failed.length ? `Não foi possível importar: ${failed.join(", ")}` : "");
+    const problems = failed.length ? `Não foi possível importar: ${failed.join(", ")}. ` : "";
+    setError(problems + (notices.length ? `Importado com ressalvas: ${notices.slice(0, 6).join("; ")}${notices.length > 6 ? ` e mais ${notices.length - 6}` : ""}.` : ""));
     if (ok) refresh();
   };
 
