@@ -1,16 +1,20 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Blocks, History, Library, Link, Moon, Network, MessageSquare, Phone, Presentation, Sparkles, Sun, Users } from "lucide-react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { Blocks, History, Images, Library, Link, Moon, Network, MessageSquare, Phone, Presentation, Sparkles, Sun, Users } from "lucide-react";
 
+import editorDarkNarrow from "../assets/home/editor-escuro-estreito.webp";
+import editorDark from "../assets/home/editor-escuro.webp";
+import editorLightNarrow from "../assets/home/editor-claro-estreito.webp";
+import editorLight from "../assets/home/editor-claro.webp";
+import exampleOutline from "../assets/home/exemplo-contorno.webp";
+import exampleStrong from "../assets/home/exemplo-cor-forte.webp";
+import exampleSketch from "../assets/home/exemplo-esboco.webp";
 import { navigate } from "../nav";
-import { Badge, Button, Card, Icon, Logo, Sakura } from "../ui/components";
+import { Badge, Button, Card, Icon, Logo } from "../ui/components";
 import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
 
 // Public home (no session). Copy and structure follow docs/design/draw-v1 (mockup/Main.dc.html).
-// Only what the main branch already ships is announced here: the features of issues
-// #16, #17, #18 and #24 (code language, tech icons, diagram styles, team AI presets) are
-// left out, and so is the "three finishes" examples section that depended on #18.
-// The diagram below is drawn with plain elements of this app: it is not a capture of the
-// editor and not an image from the database.
+// The images are captures of this app running locally with test data; how to redo them is in
+// ../assets/home/README.md.
 
 const chip = (bg: string, fg: string) => ({ background: bg, color: fg }) as CSSProperties;
 
@@ -25,77 +29,20 @@ const features = [
   { icon: Library, tag: "Biblioteca", title: "Biblioteca do time", text: "Biblioteca salva no servidor. Importa arquivos de outros quadros, com imagens." },
 ];
 
-// Nodes of the sample architecture, positioned on a 1100 × 620 virtual canvas.
-// Each node is NODE_W wide so that the longest label ("oauth2-proxy") fits on one line.
-const NODE_W = 184;
-const nodes = [
-  { id: "nav", label: "Navegador", x: 100, y: 160, role: "external" },
-  { id: "nginx", label: "nginx", x: 340, y: 300, role: "service" },
-  { id: "proxy", label: "oauth2-proxy", x: 580, y: 300, role: "security" },
-  { id: "app", label: "oute-draw", x: 820, y: 300, role: "service" },
-  { id: "db", label: "Postgres", x: 820, y: 470, role: "data" },
-] as const;
-// Horizontal extent of the nodes (x 100 to 1004): the diagram is centred on it.
-const CONTENT_W = 904;
-const MAX_SCALE = 0.6;
-const links: [string, string][] = [["nav", "nginx"], ["nginx", "proxy"], ["proxy", "app"], ["app", "db"]];
+const examples = [
+  { image: exampleStrong, title: "Arquitetura em cor forte", meta: "cor forte · modo escuro · cotovelo" },
+  { image: exampleOutline, title: "Arquitetura em contorno", meta: "contorno · mono · arco" },
+  { image: exampleSketch, title: "Arquitetura em esboço", meta: "pastel · esboço · manuscrita" },
+];
 
-const roleColor: Record<string, string> = { external: "var(--role-external)", service: "var(--role-service)", security: "var(--role-security)", data: "var(--role-data)" };
-
-/**
- * The sample diagram: a 1100 × 620 canvas scaled to fit its parent, which must be
- * relative and overflow hidden. It uses the default look (soft fill, solid border).
- */
-function SampleDiagram({ scale }: { scale: number }) {
-  const center = (n: (typeof nodes)[number]) => ({ x: n.x + NODE_W / 2, y: n.y + 26 });
-  const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
+/** The hero's capture of the editor. Narrow screens get the capture taken at a phone's width. */
+function HeroCapture({ dark }: { dark: boolean }) {
   return (
-    <div className="absolute left-1/2 top-0 h-[620px] w-[1100px] origin-top bg-background text-foreground" style={{ transform: `translateX(-50%) scale(${scale})` }} aria-hidden="true">
-      <svg className="absolute inset-0 size-full" viewBox="0 0 1100 620">
-        {links.map(([a, b]) => {
-          const p = center(byId[a]);
-          const q = center(byId[b]);
-          return <line key={a + b} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="currentColor" strokeOpacity={0.5} strokeWidth={2} />;
-        })}
-      </svg>
-      {nodes.map((n) => {
-        const color = roleColor[n.role];
-        return (
-          <div key={n.id} className="absolute whitespace-nowrap rounded-xl px-2 py-2 text-center text-[26px] font-medium leading-tight" style={{ left: n.x, top: n.y, width: NODE_W, background: `color-mix(in oklab, ${color} 12%, var(--background))`, border: `2px solid ${color}`, color: "currentColor" }}>
-            {n.label}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** The hero's sample diagram: a card with a header bar and a live-presence strip. */
-function HeroPreview() {
-  // Scale the diagram to the card's width, up to MAX_SCALE, so the whole diagram stays visible on narrow screens.
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(MAX_SCALE);
-  useEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    const fit = () => setScale(Math.min(MAX_SCALE, (box.clientWidth - 24) / CONTENT_W));
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <Card className="w-full overflow-hidden text-left shadow-[0_24px_48px_-24px_color-mix(in_oklab,var(--foreground)_18%,transparent)]">
-      <div className="flex h-12 items-center gap-2.5 border-b border-border/60 px-4 text-[13px]">
-        <Sakura className="size-5" />
-        <span className="font-semibold">Arquitetura oute-server</span>
-        <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs text-secondary-foreground">Sincronizado</span>
-        <div className="flex-1" />
-        <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">ao vivo · 3 pessoas</span>
-      </div>
-      <div ref={boxRef} className="relative h-[360px] overflow-hidden bg-background">
-        <SampleDiagram scale={scale} />
-      </div>
+    <Card className="w-full overflow-hidden shadow-[0_24px_48px_-24px_color-mix(in_oklab,var(--foreground)_18%,transparent)]">
+      <picture>
+        <source media="(max-width: 639px)" srcSet={dark ? editorDarkNarrow : editorLightNarrow} width={780} height={1600} />
+        <img src={dark ? editorDark : editorLight} width={2144} height={1340} alt="Editor do Draw com o diagrama da arquitetura de um servidor aberto" className="block h-auto w-full" />
+      </picture>
     </Card>
   );
 }
@@ -143,7 +90,31 @@ export function Home() {
           </Button>
         </div>
         <div className="mt-10 w-full">
-          <HeroPreview />
+          <HeroCapture dark={dark} />
+        </div>
+      </section>
+
+      <section className="mx-auto flex max-w-[1120px] flex-col gap-7 px-6 pb-18">
+        <div className="flex flex-col items-center gap-3.5 text-center">
+          <Badge variant="outline">
+            <Icon icon={Images} />
+            Exemplos
+          </Badge>
+          <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[40px]">
+            <span className="text-muted-foreground">Um diagrama,</span> <span>três acabamentos.</span>
+          </h2>
+          <p className="max-w-[520px] leading-[1.6] text-muted-foreground">O mesmo código com estilos diferentes, escolhidos por diagrama.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          {examples.map((e) => (
+            <Card key={e.title} className="overflow-hidden">
+              <img src={e.image} width={840} height={510} loading="lazy" alt={`${e.title}, desenhada no Draw`} className="block h-auto w-full border-b border-border/60" />
+              <div className="flex flex-col gap-1.5 p-4">
+                <h3 className="text-sm font-medium">{e.title}</h3>
+                <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{e.meta}</p>
+              </div>
+            </Card>
+          ))}
         </div>
       </section>
 
