@@ -31,6 +31,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { fitBoundText, type TextAlign } from "./arrange";
 import { centerAction, centerKey } from "./center";
+import { plainClipPaths } from "./clip";
 import { resnapshot, type SceneElement } from "../formats/drawio-scene";
 import { readForeign } from "../formats/open";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
@@ -593,14 +594,25 @@ export const exportBlob = async (opts: EngineExportOptions & { mimeType: "image/
 
 export const exportSvg = async (opts: EngineExportOptions) =>
   brandSvg(
-    await exportToSvg({
-      elements: asLib(opts.elements.filter((el) => !el.isDeleted)) as readonly never[],
-      appState: opts.appState as never,
-      files: opts.files as unknown as BinaryFiles,
-      exportPadding: opts.exportPadding,
-      exportingFrame: opts.exportingFrame as unknown as ExcalidrawElement | undefined,
-    } as Parameters<typeof exportToSvg>[0]),
+    plainClipPaths(
+      await exportToSvg({
+        elements: asLib([...opts.elements.filter((el) => !el.isDeleted), ...(opts.clipFrames ?? []).map(hiddenFrame)]) as readonly never[],
+        appState: opts.appState as never,
+        files: opts.files as unknown as BinaryFiles,
+        exportPadding: opts.exportPadding,
+        exportingFrame: opts.exportingFrame as unknown as ExcalidrawElement | undefined,
+      } as Parameters<typeof exportToSvg>[0]),
+    ),
   );
+
+/** Um slide que só recorta: apagado não é desenhado, e sem nome não ganha rótulo. */
+const hiddenFrame = (frame: EngineElement) => ({ ...frame, isDeleted: true, name: "" });
+
+/** A caixa do elemento na cena, já girada: `[x1, y1, x2, y2]`. */
+export const elementBounds = (element: EngineElement): [number, number, number, number] => {
+  const [x1, y1, x2, y2] = getCommonBounds(asLib([element]) as never);
+  return [x1, y1, x2, y2];
+};
 
 export const exportCanvas = (
   opts: EngineExportOptions & { getDimensions: (w: number, h: number) => { width: number; height: number; scale: number } },
