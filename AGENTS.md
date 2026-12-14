@@ -31,6 +31,11 @@ Um merge no `oute-catalog` não provisiona nada. No `oute-infra-ops` é preciso 
 - A referência visual e de comportamento das telas é `docs/design/draw-v1/` (prints, especificação e fonte do mockup). Issues do épico #8 seguem esse material; em dúvida, vale o `README.md` de lá.
 - Nada na interface pode remeter ao motor de canvas usado por baixo (nome, cores, fontes, links). Abrir e salvar arquivos dele é permitido.
 
+## Rota sem login e mensagem ao vivo
+
+- PR que cria ou muda uma rota sem login, ou uma mensagem ao vivo, traz um teste com entrada hostil.
+- O teste confere o que sai do servidor: a resposta da rota, ou o que é repassado às outras conexões.
+
 ## PR que troca uma tela
 
 Vale para o PR que muda uma tela da interface (o que o usuário vê ou faz em `web/`).
