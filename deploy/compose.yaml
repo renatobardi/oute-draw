@@ -14,10 +14,14 @@ services:
     env_file: ../.env
     environment:
       DRAW_AUTH_MODE: proxy
+      # A mesma lista do oauth2-proxy: token de quem saiu dela é recusado (docs/deploy.md).
+      DRAW_EMAILS_FILE: /etc/oute-draw/emails.txt
       # O compose recusa subir sem estes, em vez de subir quebrado.
       DRAW_DATABASE_URL: ${DRAW_DATABASE_URL:?defina no .env}
       DRAW_SECRET: ${DRAW_SECRET:?defina no .env (openssl rand -hex 32)}
     restart: unless-stopped
+    volumes:
+      - ../emails.txt:/etc/oute-draw/emails.txt:ro
     healthcheck:
       test: ["CMD", "/oute-draw", "-healthcheck"]
       interval: 15s

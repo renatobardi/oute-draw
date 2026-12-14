@@ -143,6 +143,25 @@ Quem entra é a lista `emails.txt` no LXC. O que cada pessoa pode fazer é o pap
 `DRAW_ADMIN_EMAILS` define os admins, os demais entram com `DRAW_DEFAULT_ROLE`, e um admin muda papéis em
 **Membros**.
 
+### Saída de uma pessoa
+
+1. No app, um admin abre **Tokens de API**, marca **Tokens de todos** e revoga todos os tokens com o e-mail
+   da pessoa. O app recusa o token de quem está fora de `emails.txt`, mas o token não revogado **volta a
+   valer** se o e-mail voltar à lista.
+2. No LXC, em `/opt/app`, tire o e-mail de `emails.txt` (e de `DRAW_ADMIN_EMAILS` no `.env`, se for admin).
+3. Recrie os dois containers, para os dois lerem o arquivo e o `.env` novos (um editor que troca o arquivo
+   deixa o container com o antigo):
+
+   ```sh
+   docker compose -f deploy/compose.yaml --env-file .env up -d --force-recreate
+   ```
+
+4. Links de compartilhamento e de imagem que a pessoa criou **continuam valendo**: em cada desenho, revogue
+   os que não devem ficar.
+
+O app lê `emails.txt` como o oauth2-proxy: um e-mail por linha, `#` comenta a linha. Se o arquivo não puder
+ser lido, a API e o MCP respondem 500 a todo token.
+
 ## Migrando de outros quadros
 
 No quadro de origem, exporte os desenhos como arquivos `.excalidraw`. No dashboard do
@@ -239,8 +258,9 @@ vale nelas. Um token não abre nenhuma outra rota.
 
 - **Ordem:** com o compose novo e a imagem antiga, `/api/v1/…` responde 404 e `/mcp` mostra a casca pública do
   app; nenhum dado fica exposto.
-- **Tirar uma pessoa de `emails.txt` não derruba os tokens dela**: o app não lê essa lista. Um admin precisa
-  revogá-los em **Tokens de API** (marque "Tokens de todos"). Sem isso eles valem até vencer (no máximo 1 ano).
+- **Tirar uma pessoa de `emails.txt` recusa os tokens dela** (#68): o app lê a mesma lista, por
+  `DRAW_EMAILS_FILE` no `compose.yaml`. Siga a procedimento "Saída de uma pessoa" (seção 11). Sem essa variável
+  o app não consulta a lista, avisa no log ao subir, e os tokens valem até vencer ou serem revogados.
 - **Migração:** `0003_api_tokens.sql` cria `api_tokens` e `api_calls` na subida. Uma imagem anterior ignora as duas.
 - **CPU e memória:** montar um diagrama usa CPU no servidor: até 2 de cada vez, 20 segundos cada.
 
