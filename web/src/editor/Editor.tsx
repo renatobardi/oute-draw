@@ -12,7 +12,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
-import { EngineCanvas, readSceneFile, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { EngineCanvas, commandKey, exportBlob, exportSvg, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type KeyCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import { navigate } from "../nav";
@@ -27,6 +27,8 @@ import { ExportDialog } from "./ExportDialog";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
+import { ContextMenu, type ContextItem } from "./ContextMenu";
+import { pickElements } from "./exportImage";
 import { GuestHeader } from "./GuestHeader";
 import { GuestToolbar, HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, useEscape, type MenuItem } from "./Chrome";
 import { Dialog } from "../ui/components";
@@ -109,6 +111,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [toolLocked, setToolLocked] = useState(false);
   const [frameKey, setFrameKey] = useState("");
   const [codeKey, setCodeKey] = useState("");
+  const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
+  const closeCtx = useCallback(() => setCtx(null), []);
   const [pasted, setPasted] = useState<string>();
   const codeKeyRef = useRef("");
   // O que o painel de código tinha quando foi fechado: a edição não aplicada não se perde.
@@ -654,6 +658,60 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     { label: theme === "dark" ? "Tema claro" : "Tema escuro", onSelect: toggleTheme },
   ];
 
+  // ------------------------------------------------------------ menu de contexto
+
+  const hasSelection = selected.length > 0;
+  const key = (cmd: KeyCommand) => formatHint(commandKey(cmd, IS_MAC), IS_MAC);
+  const modKey = (label: string) => formatHint({ key: label, label, mod: true }, IS_MAC);
+
+  // Copiar como imagem: a seleção com o texto preso às formas, ou o desenho inteiro sem seleção.
+  const copyImage = async (format: "png" | "svg") => {
+    if (!engine) return;
+    const elements = pickElements(
+      engine.elements(),
+      hasSelection ? { kind: "selection", ids: selected.map((el) => el.id) } : { kind: "board" },
+    );
+    if (!elements.length) return notice("Nada para copiar.");
+    const opts = {
+      elements,
+      appState: { ...engine.appState(), exportBackground: true, exportWithDarkMode: false },
+      files: engine.files(),
+      exportPadding: 16,
+    };
+    try {
+      if (format === "png") {
+        // A promessa vai dentro do item: o Safari exige que a escrita comece no clique (como o ExportDialog).
+        const blob = exportBlob({ ...opts, mimeType: "image/png" });
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      } else {
+        // Como texto, com a promessa dentro do item: o Safari exige que a escrita comece no clique.
+        const text = exportSvg(opts).then((svg) => new Blob([new XMLSerializer().serializeToString(svg)], { type: "text/plain" }));
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+      }
+      notice("Copiado.");
+    } catch {
+      notice("Não foi possível copiar. O navegador pode ter bloqueado a área de transferência.");
+    }
+  };
+
+  // Colar: o erro da leitura da área de transferência chega ao usuário, não some.
+  const pasteAt = (at?: { x: number; y: number }) =>
+    engine?.paste(at).catch((err: unknown) => notice(err instanceof Error ? err.message : "Não foi possível colar."));
+
+  const contextItems: ContextItem[] = [
+    { label: "Copiar", inGesture: true, hint: modKey("C"), disabled: !hasSelection, onSelect: () => engine?.copy() },
+    { label: "Colar", inGesture: true, hint: modKey("V"), disabled: !canEdit || !engine, onSelect: () => void pasteAt(ctx ?? undefined) },
+    { label: "Duplicar", hint: key("duplicate"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("duplicate") },
+    { label: "Trazer para o topo", hint: key("bringToFront"), disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("bringToFront") },
+    { label: "Trazer para frente", hint: key("bringForward"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("bringForward") },
+    { label: "Enviar para trás", hint: key("sendBackward"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("sendBackward") },
+    { label: "Enviar para o fundo", hint: key("sendToBack"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("sendToBack") },
+    { label: "Envolver em slide", disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("wrapInFrame") },
+    { label: "Copiar como PNG", inGesture: true, disabled: !engine, separatorBefore: true, onSelect: () => void copyImage("png") },
+    { label: "Copiar como SVG", inGesture: true, disabled: !engine, onSelect: () => void copyImage("svg") },
+    { label: "Excluir", hint: key("delete"), destructive: true, disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("delete") },
+  ];
+
   // ------------------------------------------------------------ render
 
   if (fatal) {
@@ -814,7 +872,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             onPointer={onPointer}
             onLibraryChange={(items) => persistLibrary(items as LibItem[])}
             onHelp={() => !bare && setHelpOpen(true)}
+            onContextMenu={(p) => !bare && setCtx(p)}
           />
+          {ctx && !bare && <ContextMenu at={ctx} items={contextItems} onClose={closeCtx} />}
           {laser && (
             <span ref={laserDot} aria-hidden="true" data-laser className="pointer-events-none absolute left-0 top-0 z-30 -ml-2 -mt-2 size-4 rounded-full bg-[var(--laser)] opacity-0 shadow-[0_0_0_10px_color-mix(in_oklab,var(--laser)_20%,transparent)]" />
           )}

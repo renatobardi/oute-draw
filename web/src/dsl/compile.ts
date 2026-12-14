@@ -1,7 +1,7 @@
 // Diagrama → elementos do modelo `.draw`, já posicionados. Cada elemento leva em `custom.dsl` o
 // que ele representa, para o desenho poder virar código de novo (`decompile.ts`).
 
-import { toExcalidraw, toModel } from "../engine/draw.ts";
+import { toSceneElement, toModel } from "../engine/draw.ts";
 import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { SceneElement } from "./decompile.ts";
 import { EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
@@ -63,7 +63,7 @@ const ancestors = (d: Diagram, key: string | null) => {
 
 /** Aplica o estilo ao que o layout desenhou: o mesmo caminho do painel "Estilo do diagrama". */
 const paint = (elements: ModelElement[], style: DiagramStyle): Compiled => {
-  const scene = elements.map(toExcalidraw) as unknown as SceneElement[];
+  const scene = elements.map(toSceneElement) as unknown as SceneElement[];
   const { patches, files } = restyle(scene, style);
   return { elements: scene.map((el) => toModel({ ...el, ...patches.get(el.id) }) as ModelElement), files };
 };

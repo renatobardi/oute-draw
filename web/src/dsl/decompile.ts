@@ -1,4 +1,4 @@
-// Desenho → diagrama: lê os elementos do canvas (formato `.excalidraw`) que vieram do código, mais
+// Desenho → diagrama: lê os elementos do canvas (formato do desenho) que vieram do código, mais
 // as setas feitas à mão entre nós do diagrama. Posições não contam: o layout é automático.
 
 import type { DslDocument, DslMeta } from "./compile.ts";

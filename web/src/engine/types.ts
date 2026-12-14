@@ -91,7 +91,9 @@ export type EngineCommand =
   | "bringToFront"
   | "bringForward"
   | "sendBackward"
-  | "sendToBack";
+  | "sendToBack"
+  /** Envolve a seleção num slide (quadro); o slide entra antes do primeiro elemento envolvido. */
+  | "wrapInFrame";
 
 export interface EngineCollaborator {
   id: string;
@@ -134,8 +136,15 @@ export interface CanvasEngine {
   /** Leva um elemento (ex.: um slide) a caber na tela; `animate` suaviza. */
   fitElement(id: string, animate: boolean): void;
 
-  /** Comandos de edição (desfazer, duplicar, camadas, zoom…). */
+  /** Comandos de edição (desfazer, duplicar, camadas…). */
   command(cmd: EngineCommand): void;
+  /** Copia a seleção para a área de transferência, no formato do desenho. */
+  copy(): void;
+  /**
+   * Cola o que estiver na área de transferência (texto ou imagem). Com `at` (ponto da tela), entra
+   * ali. Rejeita quando o navegador nega a leitura ou a área de transferência não tem nada útil.
+   */
+  paste(at?: { x: number; y: number }): Promise<void>;
 
   /** Criação e merge: `addElements` recebe elementos completos ou parciais (o motor completa). */
   addElements(raw: unknown[]): void;

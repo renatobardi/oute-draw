@@ -96,7 +96,7 @@ export const toModel = (element: Obj): Obj => {
 };
 
 /** Elemento do modelo para o `.excalidraw`. */
-export const toExcalidraw = (element: Obj): Obj => {
+export const toSceneElement = (element: Obj): Obj => {
   const out: Obj = isObj(element.ext) ? { ...element.ext } : {};
   const kind = element.kind;
   if (typeof kind === "string" && kind !== "") out.type = kind === "slide" ? "frame" : kind;
@@ -221,7 +221,7 @@ export const readDrawing = (text: string): { scene: Obj; slides: string[] } => {
       type: "excalidraw",
       version: 2,
       source: "",
-      elements: elements.map(toExcalidraw),
+      elements: elements.map(toSceneElement),
       appState: isObj(data.appState) ? data.appState : {},
       files: isObj(data.files) ? data.files : {},
     },
