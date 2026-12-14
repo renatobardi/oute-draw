@@ -3,17 +3,14 @@
 import { ArrowUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { exportSvg, type CanvasEngine, type EngineElement } from "../engine";
+import type { CanvasEngine } from "../engine";
 import { withPngMetadata } from "../engine/brand";
 import { Button, Dialog, Icon, Select, Switch } from "../ui/components";
 import { cn } from "../ui/cn";
 import { IconButton, useEscape } from "./Chrome";
 import {
   ExportTooLargeError,
-  composeSvg,
   fileName,
-  paddingFor,
-  pickElements,
   produce,
   type Composed,
   type ExportArea,
@@ -23,6 +20,7 @@ import {
   type ExportScale,
 } from "./exportImage";
 import { slideName, slidesOf } from "./Presentation";
+import { renderArea, svgDataURL } from "./renderArea";
 
 const FONT_URL = "/fonts/inter-latin-wght-normal.woff2";
 
@@ -44,8 +42,6 @@ const loadFooterFont = () =>
       footerFont = undefined;
       return "";
     }));
-
-const svgDataURL = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 const raster = async (image: Composed): Promise<Blob> => {
   const img = new Image();
@@ -142,28 +138,8 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
   }, [areaKey, source]);
 
   const render = useCallback(async (): Promise<Composed> => {
-    const elements = pickElements<EngineElement>(source.elements, area);
-    const frame = area.kind === "slide" ? source.elements.find((e) => e.id === area.id) : null;
-    const padding = paddingFor(area, margin);
-    const svg = await exportSvg({
-      elements,
-      // As cores do tema escuro são convertidas na composição.
-      appState: { ...source.appState, exportBackground: false, exportWithDarkMode: false },
-      files: source.files,
-      exportPadding: padding.engine,
-      exportingFrame: frame,
-    });
-    const width = Number(svg.getAttribute("width"));
-    const height = Number(svg.getAttribute("height"));
-    if (area.kind !== "slide") svg.setAttribute("overflow", "visible");
-    return composeSvg({
-      content: new XMLSerializer().serializeToString(svg),
-      width,
-      height,
-      padding: padding.compose,
-      background,
-      footer: footer ? { title, date: new Date().toLocaleDateString("pt-BR"), font: await loadFooterFont() } : null,
-    });
+    const stamp = footer ? { title, date: new Date().toLocaleDateString("pt-BR"), font: await loadFooterFont() } : null;
+    return renderArea(source, area, { margin, background, footer: stamp });
   }, [source, area, margin, background, footer, title]);
 
   useEffect(() => {

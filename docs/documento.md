@@ -1,0 +1,50 @@
+# Documento do desenho
+
+Cada desenho tem um documento: texto rico com figuras que saem do próprio canvas. A troca fica no
+cabeçalho do editor, em **Canvas | Documento**.
+
+## Texto
+
+Títulos (1 a 4), negrito, itálico, riscado, código na linha, link, listas, citação, bloco de código e
+tabela. Os atalhos de Markdown valem enquanto se escreve: `# ` abre um título, `- ` uma lista, `> `
+uma citação e três crases um bloco de código.
+
+## Figuras
+
+Uma figura aponta para um **slide** ou para uma **seleção** do canvas. Ela guarda só os ids, nunca a
+imagem: quando o desenho muda, por quem for, a figura é desenhada de novo.
+
+- No documento: **Inserir figura** lista os slides e a seleção atual do canvas.
+- No canvas: botão direito, **Levar para o documento**. Um slide sozinho vira figura de slide.
+- A figura de slide acompanha o que entra e sai dele. A de seleção fica com os elementos escolhidos.
+- Slide ou seleção apagados: a figura avisa que não existem mais e volta se a exclusão for desfeita.
+
+## Colaboração e acesso
+
+O conteúdo é um CRDT (Yjs): quem escreve ao mesmo tempo não sobrescreve ninguém, nem depois de uma
+queda de conexão. O desfazer só desfaz o que a própria pessoa fez. Quem abre por link vê o documento;
+com link de edição, também escreve. O histórico de versões é do canvas: restaurar uma versão não mexe
+no documento. O arquivo `.draw` também não leva o documento. Duplicar o desenho copia os dois.
+
+## Exportar
+
+- **Markdown:** baixa um `.md`. Com figuras, baixa um `.zip` com `documento.md` e um SVG por figura em
+  `figuras/`.
+- **PDF:** abre a impressão do navegador (também com Ctrl+P ou ⌘P); escolha "Salvar como PDF". Texto e
+  figuras saem em vetor, sempre em claro.
+
+## Como é guardado
+
+A tabela `scene_doc_updates` (migração `0004_documents.sql`, aplicada na subida) é um registro que só
+cresce, com as mudanças em binário. O servidor não as interpreta. Quem abre um documento com 100
+registros ou mais os troca por um só, equivalente. O limite é 16 MiB por documento. Uma imagem
+anterior ignora a tabela.
+
+| Rota (em `/api/scenes/{id}` e `/api/public/s/{token}`) | Acesso | O que faz |
+| --- | --- | --- |
+| `GET /document` | leitura | `{updates, last}`, com cada mudança em base64 |
+| `POST /document` | edição | soma uma mudança (corpo binário) |
+| `PUT /document?last=N` | edição | troca os registros até `N` por um; 409 se alguém já trocou |
+
+Ao vivo, as mudanças vão pelo mesmo socket do canvas, em `doc`, `doc-cursor` (só de quem edita) e
+`doc-sync` (pede o que falta).

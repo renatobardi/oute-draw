@@ -12,9 +12,10 @@ import (
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
-// Messages that change the drawing need edit access; the rest (cursors, call
-// signalling) is open to everyone in the room.
-var editOnly = map[string]bool{"update": true}
+// Messages that change the drawing or its document need edit access, and so does the
+// text cursor, which only an editor has; the rest (pointers, call signalling, asking for
+// the document) is open to everyone in the room.
+var editOnly = map[string]bool{"update": true, "doc": true, "doc-cursor": true}
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string, a actor) {
 	// Accept checks that Origin matches Host, so another site cannot open the socket
