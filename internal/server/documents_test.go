@@ -211,9 +211,37 @@ func TestDocumentRelay(t *testing.T) {
 		}
 		_ = guest.Write(ctx, websocket.MessageText, []byte(`{"t":"`+typ+`","u":"AA=="}`))
 	}
+	// The type is read as written, whatever else the message carries; same for the canvas.
+	for _, typ := range []string{"update", "doc", "doc-cursor"} {
+		for _, m := range []string{
+			`{"t":"` + typ + `","T":"x","u":"AA==","elements":[]}`,
+			`{"T":"x","t":"` + typ + `","u":"AA==","elements":[]}`,
+			`{"t":"x","t":"` + typ + `","u":"AA==","elements":[]}`,
+		} {
+			_ = guest.Write(ctx, websocket.MessageText, []byte(m))
+		}
+	}
 	// Asking for the document is all a read-only guest may do.
 	_ = guest.Write(ctx, websocket.MessageText, []byte(`{"t":"doc-sync","sv":"AA=="}`))
 	if got := until(member); got != "doc-sync" {
 		t.Fatalf("a read-only guest pushed %q", got)
+	}
+}
+
+func TestEnvelope(t *testing.T) {
+	for _, c := range []struct{ in, kind, to string }{
+		{`{"t":"doc","to":"a"}`, "doc", "a"},
+		{`{"t":"doc","T":"x","to":"a","TO":"b"}`, "doc", "a"},
+		{`{"T":"doc"}`, "", ""},
+		{`{"t":"x","t":"doc"}`, "doc", ""},
+		{`{"t":1}`, "", ""},
+		{`{"t":"doc","to":1}`, "", ""},
+		{`{"t":null}`, "", ""},
+		{`[]`, "", ""},
+		{`nope`, "", ""},
+	} {
+		if kind, to := envelope([]byte(c.in)); kind != c.kind || to != c.to {
+			t.Errorf("envelope(%s) = %q, %q; want %q, %q", c.in, kind, to, c.kind, c.to)
+		}
 	}
 }

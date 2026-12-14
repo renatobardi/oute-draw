@@ -23,7 +23,7 @@ imagem: quando o desenho muda, por quem for, a figura é desenhada de novo.
 
 O conteúdo é um CRDT (Yjs): quem escreve ao mesmo tempo não sobrescreve ninguém, nem depois de uma
 queda de conexão. O desfazer só desfaz o que a própria pessoa fez. Quem abre por link vê o documento;
-com link de edição, também escreve. O histórico de versões é do canvas: restaurar uma versão não mexe
+com link de edição, também escreve. A janela Compartilhar avisa isso. O histórico de versões é do canvas: restaurar uma versão não mexe
 no documento. O arquivo `.draw` também não leva o documento. Duplicar o desenho copia os dois.
 
 ## Exportar

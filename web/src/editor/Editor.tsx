@@ -23,6 +23,7 @@ import { Button, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
 import { guardOutside } from "../ui/keys";
 import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
+import { RoomAccess } from "./access";
 import { AiDialog } from "./AiDialog";
 import { CodePanel } from "./CodePanel";
 import { pickAppState } from "./appState";
@@ -284,10 +285,12 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         })
         .catch(() => undefined);
 
+    const room = new RoomAccess();
     let greeted = false;
     const onEvent = (e: ServerEvent) => {
       switch (e.t) {
         case "hello": {
+          room.hello(e.peers);
           docRef.current?.start();
           collaborators.current = new Map(e.peers.map((p) => [p.id, { id: p.id, name: p.name }]));
           setPeers(e.peers);
@@ -300,12 +303,14 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           break;
         }
         case "join":
+          room.join(e.peer);
           collaborators.current.set(e.peer.id, { id: e.peer.id, name: e.peer.name });
           setPeers((ps) => [...ps.filter((p) => p.id !== e.peer.id), e.peer]);
           sync.relayAll();
           voice.peerJoined(e.peer.id);
           break;
         case "leave":
+          room.leave(e.id);
           collaborators.current.delete(e.id);
           setPeers((ps) => ps.filter((p) => p.id !== e.id));
           voice.peerLeft(e.id);
@@ -313,6 +318,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           break;
         case "relay": {
           const m = e.m;
+          if (!room.accepts(e.from, m.t)) return;
           if (m.t === "doc" || m.t === "doc-sync" || m.t === "doc-cursor") {
             docRef.current?.handle(e.from, m);
             return;
