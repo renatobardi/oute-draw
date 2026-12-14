@@ -26,7 +26,8 @@ inventario sincronizar -catalogo <entities/> -nginx /etc/nginx/sites-enabled -es
 
 - `-dry-run` mostra o código do mapa na saída padrão e as mudanças na saída de erro. Não publica nem grava estado.
 - `-desenho` é o id do desenho do Draw (o trecho depois de `/scene/` na URL).
-- `-estado` é a pasta do `estado.json` (a coleta anterior) e do `historico.jsonl` (todas as mudanças).
+- `-estado` é a pasta do `estado.json` (a coleta anterior) e do `historico.jsonl` (todas as mudanças). Só uma coleta por vez usa a
+  pasta (ver [Coletas simultâneas](#coletas-simultâneas)).
 - `-url` é a origem do Draw; padrão `https://draw.oute.pro`.
 
 Compilar e instalar (fora do `Dockerfile`, que só gera `oute-draw`):
@@ -66,6 +67,20 @@ comentário são refeitos na coleta seguinte. Um desenho apagado não é recriad
 
 A ordem de gravação é: publicar o código; comentar as mudanças; gravar o histórico; gravar o estado. Se
 uma etapa falha, o estado da coleta anterior fica, e a próxima coleta refaz a comparação.
+
+## Coletas simultâneas
+
+A coleta que publica pega uma trava na pasta de estado (`flock` no arquivo `trava`) antes de ler o estado
+anterior e a solta no fim. Uma segunda coleta na mesma pasta não espera: sai com código 1 e a mensagem
+`outra coleta em andamento nesta pasta de estado`, sem ler o host, chamar o Draw nem gravar estado ou
+histórico. A coleta seguinte roda normalmente.
+
+- O kernel solta a trava quando o processo acaba, mesmo numa queda: não há trava velha para apagar à mão.
+- Não apague o arquivo `trava` com uma coleta rodando: a coleta seguinte criaria outro arquivo e não veria a
+  primeira.
+- O `-dry-run` não pega a trava: ele não publica nem grava estado.
+- A trava vale por pasta de estado. Duas coletas com `-estado` diferentes no mesmo desenho não se enxergam.
+- Todas as coletas de uma pasta rodam com o mesmo usuário (a pasta e o arquivo são criados só para o dono).
 
 ## Falhas
 

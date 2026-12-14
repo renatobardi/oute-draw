@@ -76,6 +76,16 @@ func sincronizar(args []string, saida, erroSaida io.Writer) error {
 		return errors.New("falta a variável DRAW_TOKEN (token de API do Draw, escopos read, write e comment)")
 	}
 
+	// A trava cobre a coleta inteira, da leitura do estado anterior à gravação do novo. O
+	// -dry-run não grava nada e não a pega.
+	if !*dryRun {
+		liberar, err := inventario.Travar(*estado)
+		if err != nil {
+			return err
+		}
+		defer liberar()
+	}
+
 	plano, err := inventario.Planejar(execLeitor{}, *catalogo, *nginx, *host, *estado)
 	if err != nil {
 		return err
