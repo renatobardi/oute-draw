@@ -14,6 +14,7 @@ export { decompile, type Decompiled, type SceneElement } from "./decompile.ts";
 export type { Diagram, Direction, ParseResult, Problem } from "./model.ts";
 export { type ResolvedStyle } from "./restyle.ts";
 export { printDsl } from "./print.ts";
+export { loadBrands, registerTeamIcons, type TeamIcon } from "./packs.ts";
 
 // Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui.
 const OTHER_MERMAID = /^(sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|gantt|journey|mindmap|timeline|gitGraph|quadrantChart|C4Context)(?![\p{L}\p{N}_-])/u;
@@ -96,7 +97,7 @@ export interface StyleChange {
 /** O nó, grupo ou conexão a que um elemento pertence; o feito à mão responde por si. */
 const ownerOf = (el: SceneElement) => {
   const m = metaOf(el);
-  if (m?.k === "node" || m?.k === "nlabel" || m?.k === "icon") return `n ${m.id}`;
+  if (m?.k === "node" || m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon") return `n ${m.id}`;
   if (m?.k === "group" || m?.k === "gpill" || m?.k === "gname") return `g ${m.gid}`;
   return el.id;
 };

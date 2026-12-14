@@ -56,7 +56,7 @@ func byID(t *testing.T, list []json.RawMessage) map[string]element {
 
 func TestApplyAndReadBack(t *testing.T) {
 	e, ctx := engine(t), context.Background()
-	res, err := e.Apply(ctx, code, nil)
+	res, err := e.Apply(ctx, code, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestApplyAndReadBack(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(svg), "<svg") {
 		t.Fatalf("icon = %q, %v", svg, err)
 	}
-	back, err := e.Code(ctx, res.Elements)
+	back, err := e.Code(ctx, res.Elements, nil)
 	if err != nil || back != code {
 		t.Fatalf("code read back = %q, %v", back, err)
 	}
@@ -83,13 +83,13 @@ func TestApplyAndReadBack(t *testing.T) {
 
 func TestApplyKeepsWhatIsNotCode(t *testing.T) {
 	e, ctx := engine(t), context.Background()
-	first, err := e.Apply(ctx, code, nil)
+	first, err := e.Apply(ctx, code, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	hand := json.RawMessage(`{"id":"hand","type":"ellipse","x":-500,"y":0,"width":10,"height":10,"version":4,"versionNonce":1,"isDeleted":false,"index":"b00"}`)
 	stored := append(first.Elements, hand)
-	second, err := e.Apply(ctx, "navegador \"Cliente\"\n", stored)
+	second, err := e.Apply(ctx, "navegador \"Cliente\"\n", stored, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestApplyKeepsWhatIsNotCode(t *testing.T) {
 // index in the stored drawing does not stop it.
 func TestApplyBesideExistingShapes(t *testing.T) {
 	stored := []json.RawMessage{json.RawMessage(`{"id":"h","type":"rectangle","x":100,"y":50,"width":200,"height":80,"version":1,"index":"!!"}`)}
-	res, err := engine(t).Apply(context.Background(), "a\nb\na > b\n", stored)
+	res, err := engine(t).Apply(context.Background(), "a\nb\na > b\n", stored, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestApplyBesideExistingShapes(t *testing.T) {
 }
 
 func TestApplyMermaidIsConverted(t *testing.T) {
-	res, err := engine(t).Apply(context.Background(), "flowchart LR\n  a[Um] --> b[Dois]\n", nil)
+	res, err := engine(t).Apply(context.Background(), "flowchart LR\n  a[Um] --> b[Dois]\n", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestApplyInvalidCode(t *testing.T) {
 		"unknown node": "a > b\n",
 		"too large":    strings.Repeat("x", MaxSource+1),
 	} {
-		_, err := e.Apply(context.Background(), src, nil)
+		_, err := e.Apply(context.Background(), src, nil, nil)
 		var bad *InvalidError
 		if !errors.As(err, &bad) || len(bad.Problems) == 0 || bad.Problems[0].Line != 1 {
 			t.Errorf("%s: err = %v", name, err)
@@ -153,7 +153,7 @@ func TestApplyInvalidCode(t *testing.T) {
 }
 
 func TestCodeOfDrawingWithoutDiagram(t *testing.T) {
-	got, err := engine(t).Code(context.Background(), nil)
+	got, err := engine(t).Code(context.Background(), nil, nil)
 	if err != nil || got != "" {
 		t.Fatalf("code = %q, %v", got, err)
 	}
@@ -172,7 +172,7 @@ func TestApplyLargeDiagram(t *testing.T) {
 		fmt.Fprintf(&b, "n%d > n%d\n", from, from+1+(i*7)%min(9, nodes-1-from))
 	}
 	// Generous on purpose: the race detector makes the interpreter many times slower.
-	res, err := New(web.AgentScript(), 1, 5*time.Minute).Apply(context.Background(), b.String(), nil)
+	res, err := New(web.AgentScript(), 1, 5*time.Minute).Apply(context.Background(), b.String(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestApplyLargeDiagram(t *testing.T) {
 
 func TestTimeout(t *testing.T) {
 	e := New([]byte(`globalThis.drawCode = () => { for (;;); }`), 1, 50*time.Millisecond)
-	if _, err := e.Code(context.Background(), nil); !errors.Is(err, ErrTimeout) {
+	if _, err := e.Code(context.Background(), nil, nil); !errors.Is(err, ErrTimeout) {
 		t.Fatalf("err = %v, want ErrTimeout", err)
 	}
 	// The slot is free again.
@@ -196,17 +196,17 @@ func TestBusyAndCancelled(t *testing.T) {
 	e := New([]byte(`globalThis.drawCode = () => "ok"`), 1, time.Second)
 	e.wait = 20 * time.Millisecond
 	e.slots <- struct{}{}
-	if _, err := e.Code(context.Background(), nil); !errors.Is(err, ErrBusy) {
+	if _, err := e.Code(context.Background(), nil, nil); !errors.Is(err, ErrBusy) {
 		t.Fatalf("err = %v, want ErrBusy", err)
 	}
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()
 	e.wait = time.Minute
-	if _, err := e.Code(gone, nil); !errors.Is(err, context.Canceled) {
+	if _, err := e.Code(gone, nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 	<-e.slots
-	if got, err := e.Code(context.Background(), nil); err != nil || got != "ok" {
+	if got, err := e.Code(context.Background(), nil, nil); err != nil || got != "ok" {
 		t.Fatalf("after release: %q, %v", got, err)
 	}
 }
@@ -222,7 +222,7 @@ func TestBrokenScripts(t *testing.T) {
 		"timer":    `globalThis.drawCode = () => { setTimeout(() => { throw new Error("x") }, 0); return "a" }`,
 		"btoa":     `globalThis.drawCode = () => btoa("€")`,
 	} {
-		_, err := New([]byte(script), 1, time.Second).Code(context.Background(), nil)
+		_, err := New([]byte(script), 1, time.Second).Code(context.Background(), nil, nil)
 		if err == nil {
 			t.Errorf("%s: no error", name)
 		}

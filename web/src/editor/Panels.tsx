@@ -1,8 +1,10 @@
 // Painéis do editor no DS: biblioteca de elementos guardados e busca pelo texto do desenho.
+import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import type { EngineElement } from "../engine";
-import { Button, Input } from "../ui/components";
+import { Button, Icon, Input } from "../ui/components";
+import { IconLibrary } from "./IconLibrary";
 
 export interface LibItem {
   id: string;
@@ -15,33 +17,49 @@ export interface LibItem {
 export const LibraryPanel = (p: {
   items: LibItem[];
   selectedCount: number;
+  canManageIcons: boolean;
   onSave: () => void;
   onInsert: (item: LibItem) => void;
   onRemove: (id: string) => void;
-}) => (
-  <div className="flex flex-col gap-3">
-    {p.selectedCount > 0 && (
-      <Button size="sm" onClick={p.onSave}>
-        <span className="text-primary-foreground">Guardar seleção ({p.selectedCount})</span>
-      </Button>
-    )}
-    {!p.items.length && <p className="text-sm text-muted-foreground">Nada guardado ainda. Selecione elementos e guarde-os aqui.</p>}
-    <ul className="flex flex-col gap-2">
-      {p.items.map((item) => (
-        <li key={item.id} className="flex items-center gap-2 rounded-xl border border-border p-2">
-          <span className="min-w-0 flex-1 truncate text-sm">{item.name || "Sem nome"}</span>
-          <span className="text-xs text-muted-foreground">{item.elements.length}</span>
-          <Button size="xs" variant="outline" onClick={() => p.onInsert(item)}>
-            Inserir
-          </Button>
-          <Button size="xs" variant="ghost" aria-label="Excluir da biblioteca" onClick={() => p.onRemove(item.id)}>
-            ×
-          </Button>
-        </li>
-      ))}
-    </ul>
-  </div>
-);
+  onInsertIcon: (icon: string, name: string, caption: string) => void;
+}) => {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const items = p.items.filter((i) => !q || (i.name || "Sem nome").toLowerCase().includes(q));
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="relative">
+        <Icon icon={Search} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground" />
+        <Input className="pl-9" aria-label="Buscar formas e ícones" placeholder="Buscar formas e ícones" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      <IconLibrary query={query} canManage={p.canManageIcons} onInsert={p.onInsertIcon}>
+        <section className="flex flex-col gap-2" aria-label="Minha biblioteca">
+          <h3 className="text-xs text-muted-foreground">Minha biblioteca · salva no servidor</h3>
+          {p.selectedCount > 0 && (
+            <Button size="sm" onClick={p.onSave}>
+              <span className="text-primary-foreground">Guardar seleção ({p.selectedCount})</span>
+            </Button>
+          )}
+          {!p.items.length && <p className="text-sm text-muted-foreground">Nada guardado ainda. Selecione elementos e guarde-os aqui.</p>}
+          <ul className="flex flex-col gap-2">
+            {items.map((item) => (
+              <li key={item.id} className="flex items-center gap-2 rounded-xl border border-border p-2">
+                <span className="min-w-0 flex-1 truncate text-sm">{item.name || "Sem nome"}</span>
+                <span className="text-xs text-muted-foreground">{item.elements.length}</span>
+                <Button size="xs" variant="outline" onClick={() => p.onInsert(item)}>
+                  Inserir
+                </Button>
+                <Button size="xs" variant="ghost" aria-label="Excluir da biblioteca" onClick={() => p.onRemove(item.id)}>
+                  ×
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </IconLibrary>
+    </div>
+  );
+};
 
 export const SearchPanel = ({ elements, onPick }: { elements: readonly EngineElement[]; onPick: (el: EngineElement) => void }) => {
   const [query, setQuery] = useState("");

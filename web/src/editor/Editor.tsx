@@ -14,6 +14,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, commandKey, exportBlob, exportSvg, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { iconNode } from "../dsl/iconNode";
 import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
@@ -37,6 +38,7 @@ import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comment
 import { ContextMenu, type ContextItem } from "./ContextMenu";
 import { pickElements } from "./exportImage";
 import { gridStyle } from "./grid";
+import { loadIconPacks } from "./iconPacks";
 import { GuestHeader } from "./GuestHeader";
 import { GuestToolbar, HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, useEscape, type MenuItem } from "./Chrome";
 import { Dialog } from "../ui/components";
@@ -224,7 +226,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   useEffect(() => {
     let live = true;
-    Promise.all([sceneApi.load(), isMember ? api.library().catch(() => []) : Promise.resolve([])])
+    Promise.all([sceneApi.load(), isMember ? api.library().catch(() => []) : Promise.resolve([]), isMember ? loadIconPacks() : null])
       .then(([res, lib]) => {
         if (!live) return;
         setLibrary(lib as LibItem[]);
@@ -726,6 +728,21 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     engine.select([...ids.values()]);
   };
 
+  const insertIcon = (icon: string, name: string, caption: string) => {
+    if (!engine) return;
+    const s = engine.appState();
+    let cx = s.width / 2 / s.zoom.value - s.scrollX;
+    const cy = s.height / 2 / s.zoom.value - s.scrollY;
+    // Um atrás do outro vão lado a lado, não empilhados no meio.
+    const taken = () => engine.elements().some((e) => !e.isDeleted && e.type === "rectangle" && Math.abs(e.x + e.width / 2 - cx) < 90 && Math.abs(e.y + e.height / 2 - cy) < 60);
+    for (let i = 0; i < 8 && taken(); i++) cx += 120;
+    const node = iconNode({ icon, name, caption, cx, cy, id: () => crypto.randomUUID() });
+    if (!node) return notice("Esse ícone não está mais disponível.");
+    engine.addFiles([node.file]);
+    engine.addElements(node.elements);
+    engine.select(node.elements.map((e) => e.id as string));
+  };
+
   // ------------------------------------------------------------ menu
 
   const menuItems: MenuItem[] = [
@@ -1123,6 +1140,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 <LibraryPanel
                   items={library}
                   selectedCount={selected.length}
+                  canManageIcons={me?.user.role !== "viewer"}
+                  onInsertIcon={insertIcon}
                   onSave={saveSelectionToLibrary}
                   onInsert={insertLibraryItem}
                   onRemove={(id) => persistLibrary(library.filter((i) => i.id !== id))}

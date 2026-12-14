@@ -2,6 +2,7 @@
 // as setas feitas à mão entre nós do diagrama. Posições não contam: o layout é automático.
 
 import type { DslDocument, DslMeta } from "./compile.ts";
+import { isIconId } from "./icons.ts";
 import type { Diagram, DiagramEdge, DiagramNode, Role } from "./model.ts";
 
 export interface SceneElement {
@@ -44,6 +45,7 @@ export const metaOf = (el: SceneElement): DslMeta | null => {
   switch (m.k) {
     case "node":
     case "nlabel":
+    case "ncaption":
     case "icon":
       return str("id") ? (m as unknown as DslMeta) : null;
     case "group":
@@ -141,7 +143,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   const used = new Set<string>();
   /** Id de qualquer parte de um nó → id do nó no código. */
   const partOf = new Map<string, string>();
-  const parts = live.filter((el) => ["nlabel", "icon"].includes(metaOf(el)?.k ?? ""));
+  const parts = live.filter((el) => ["nlabel", "ncaption", "icon"].includes(metaOf(el)?.k ?? ""));
   const tiles = live
     .filter((el) => metaOf(el)?.k === "node")
     .sort((a, b) => Number((metaOf(a) as { order: number }).order) - Number((metaOf(b) as { order: number }).order));
@@ -154,10 +156,13 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     const bound = live.find((t) => t.type === "text" && t.containerId === el.id);
     const labelEl = bound ?? own.find((p) => metaOf(p)!.k === "nlabel");
     const icon = own.find((p) => metaOf(p)!.k === "icon");
+    const captionEl = own.find((p) => metaOf(p)!.k === "ncaption");
+    const caption = captionEl ? content(captionEl) : "";
     nodes.push({
       id,
+      ...(caption ? { caption } : {}),
       label: (labelEl ? content(labelEl) : "") || id,
-      icon: icon && typeof m.icon === "string" ? m.icon : undefined,
+      icon: icon && isIconId(m.icon) ? m.icon : undefined,
       role: roleNow(el, m),
       group: alive(m.group),
       order: Number(m.order) || 0,

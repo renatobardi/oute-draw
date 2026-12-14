@@ -1,0 +1,111 @@
+package svgclean
+
+import (
+	"encoding/xml"
+	"io"
+	"strings"
+	"testing"
+)
+
+const ns = `xmlns="http://www.w3.org/2000/svg"`
+
+func clean(t *testing.T, in string) string {
+	t.Helper()
+	out, err := Clean([]byte(in))
+	if err != nil {
+		t.Fatalf("Clean(%q): %v", in, err)
+	}
+	dec := xml.NewDecoder(strings.NewReader(string(out)))
+	for {
+		if _, err := dec.Token(); err == io.EOF {
+			return string(out)
+		} else if err != nil {
+			t.Fatalf("output is not XML: %v\n%s", err, out)
+		}
+	}
+}
+
+func TestKeepsTheDrawing(t *testing.T) {
+	out := clean(t, `<?xml version="1.0"?><!DOCTYPE svg><!-- c --><svg `+ns+` xmlns:xlink="http://www.w3.org/1999/xlink" width="48px" height="48px">
+		<defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/></linearGradient><path id="p" d="M0 0h4"/></defs>
+		<style>.a{fill:url(#g);stroke:rgb(1,2,3)}</style>
+		<path class="a" d="M0 0h48v48z" transform="rotate(45 24 24)"/><use xlink:href="#p"/><text x="1">a &lt; b</text></svg>`)
+	for _, want := range []string{`viewBox="0 0 48 48"`, `width="24"`, `<linearGradient id="g">`, `<style>.a{fill:url(#g);stroke:rgb(1,2,3)}</style>`,
+		`d="M0 0h48v48z"`, `transform="rotate(45 24 24)"`, `<use href="#p"/>`, `a &lt; b`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+}
+
+func TestDropsWhatIsHostile(t *testing.T) {
+	const shape = `<path d="M0 0h1"/>`
+	for name, hostile := range map[string]string{
+		"script":           `<script>alert(1)</script>`,
+		"script em CDATA":  `<script><![CDATA[alert(1)]]></script>`,
+		"handler":          `<rect onload="alert(1)" onclick="alert(1)" width="1" height="1"/>`,
+		"foreignObject":    `<foreignObject><body xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="alert(1)"/></body></foreignObject>`,
+		"outro namespace":  `<h:script xmlns:h="http://www.w3.org/1999/xhtml">alert(1)</h:script>`,
+		"link javascript":  `<a href="javascript:alert(1)"><rect width="1" height="1"/></a>`,
+		"imagem externa":   `<image href="https://evil.example/x.png"/>`,
+		"use externo":      `<use href="https://evil.example/x.svg#a"/>`,
+		"use data":         `<use href="data:image/svg+xml;base64,PHN2Zz4=#a"/>`,
+		"animação de href": `<set attributeName="href" to="javascript:alert(1)"/><animate attributeName="href" values="javascript:alert(1)"/>`,
+		"url externa":      `<rect fill="url(https://evil.example/a)" width="1" height="1"/>`,
+		"url no style":     `<rect style="background:url( 'http://evil.example/a' )" width="1" height="1"/>`,
+		"import":           `<style>@import "https://evil.example/a.css";</style>`,
+		"escape de CSS":    `<style>.a{fill:u\72l(https://evil.example/a)}</style>`,
+		"comentário CSS":   `<style>.a{fill:u/**/rl(https://evil.example/a)}</style>`,
+		"image-set":        `<style>.a{background:image-set("https://evil.example/a" 1x)}</style>`,
+		"style com filho":  `<style><![CDATA[a{}</style><script>alert(1)</script>]]></style>`,
+		"svg dentro":       `<svg onload="alert(1)"><script>alert(1)</script></svg>`,
+		"xml-stylesheet":   `<?xml-stylesheet href="https://evil.example/a.css"?>`,
+	} {
+		out := clean(t, `<svg `+ns+` viewBox="0 0 1 1" onload="alert(1)">`+shape+hostile+`</svg>`)
+		for _, bad := range []string{"alert", "evil", "<script", "onload", "onclick", "onerror", "javascript", "foreignObject", "<image", "data:", "@import"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%s: %q survived: %s", name, bad, out)
+			}
+		}
+		if !strings.Contains(out, `d="M0 0h1"`) {
+			t.Errorf("%s: the drawing is gone: %s", name, out)
+		}
+	}
+}
+
+// References to references would make a small file expand without limit.
+func TestNestedUse(t *testing.T) {
+	out := clean(t, `<svg `+ns+` viewBox="0 0 1 1"><defs><path id="a" d="M0 0h1"/><g id="b"><use href="#a"/></g><g id="c"><use href="#b"/></g></defs><use href="#c"/><use href="#a"/><use href="#nada"/></svg>`)
+	if got := strings.Count(out, "<use"); got != 2 { // the one in b and the last but one
+		t.Errorf("uses = %d: %s", got, out)
+	}
+	many := clean(t, `<svg `+ns+` viewBox="0 0 1 1"><path id="a" d="M0 0h1"/>`+strings.Repeat(`<use href="#a"/>`, 500)+`</svg>`)
+	if got := strings.Count(many, "<use"); got != maxUses {
+		t.Errorf("uses = %d, want %d", got, maxUses)
+	}
+}
+
+func TestRefuses(t *testing.T) {
+	for name, in := range map[string]string{
+		"vazio":            ``,
+		"não é XML":        `olá`,
+		"html":             `<html><body/></html>`,
+		"sem desenho":      `<svg ` + ns + ` viewBox="0 0 1 1"><script>alert(1)</script></svg>`,
+		"sem tamanho":      `<svg ` + ns + `><path d="M0 0"/></svg>`,
+		"viewBox ruim":     `<svg ` + ns + ` viewBox="0 0 -1 NaN"><path d="M0 0"/></svg>`,
+		"entidade":         `<!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;">]><svg ` + ns + ` viewBox="0 0 1 1"><text>&b;</text></svg>`,
+		"entidade externa": `<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg ` + ns + ` viewBox="0 0 1 1"><text>&x;</text></svg>`,
+		"sem fechar":       `<svg ` + ns + ` viewBox="0 0 1 1"><path d="M0 0"/>`,
+		"duas raízes":      `<svg viewBox="0 0 1 1"><path d="M0 0"/></svg><svg viewBox="0 0 1 1"/>`,
+		"texto depois":     `<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>x`,
+		"outro charset":    `<?xml version="1.0" encoding="UTF-16"?><svg viewBox="0 0 1 1"><path d="M0 0"/></svg>`,
+		"grande demais":    `<svg viewBox="0 0 1 1"><path d="` + strings.Repeat("M0 0", MaxSize) + `"/></svg>`,
+		"aninhado demais":  `<svg viewBox="0 0 1 1">` + strings.Repeat("<g>", maxDepth+1) + `<path d="M0 0"/>` + strings.Repeat("</g>", maxDepth+1) + `</svg>`,
+		"elementos demais": `<svg viewBox="0 0 1 1">` + strings.Repeat("<g/>", maxElements+1) + `<path d="M0 0"/></svg>`,
+		"saída inflada":    `<svg viewBox="0 0 1 1"><text>` + strings.Repeat(`"`, MaxSize-100) + `</text></svg>`,
+	} {
+		if out, err := Clean([]byte(in)); err == nil {
+			t.Errorf("%s: accepted as %.200s", name, out)
+		}
+	}
+}

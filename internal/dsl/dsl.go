@@ -77,6 +77,13 @@ func (f File) Data() ([]byte, error) {
 	return base64.StdEncoding.DecodeString(b64)
 }
 
+// TeamIcon is an SVG of the team's library, which the code may name.
+type TeamIcon struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+	SVG  string `json:"svg"`
+}
+
 // Result is a diagram ready to be merged into a drawing.
 type Result struct {
 	Code     string            `json:"code"`
@@ -104,7 +111,7 @@ func New(script []byte, slots int, timeout time.Duration) *Engine {
 
 // Apply lays the code out and returns what changes in a drawing that has these
 // elements (`.excalidraw` shape). Elements that did not come from code are kept.
-func (e *Engine) Apply(ctx context.Context, source string, elements []json.RawMessage) (Result, error) {
+func (e *Engine) Apply(ctx context.Context, source string, elements []json.RawMessage, team []TeamIcon) (Result, error) {
 	var res struct {
 		Result
 		OK     bool      `json:"ok"`
@@ -113,7 +120,7 @@ func (e *Engine) Apply(ctx context.Context, source string, elements []json.RawMe
 	if len(source) > MaxSource {
 		return Result{}, &InvalidError{[]Problem{{Line: 1, Column: 1, Message: "Código grande demais."}}}
 	}
-	out, err := e.call(ctx, "drawApply", source, list(elements))
+	out, err := e.call(ctx, "drawApply", source, list(elements), teamList(team))
 	if err != nil {
 		return Result{}, err
 	}
@@ -127,8 +134,8 @@ func (e *Engine) Apply(ctx context.Context, source string, elements []json.RawMe
 }
 
 // Code returns the code of the diagram in a drawing, "" when it has none.
-func (e *Engine) Code(ctx context.Context, elements []json.RawMessage) (string, error) {
-	return e.call(ctx, "drawCode", list(elements))
+func (e *Engine) Code(ctx context.Context, elements []json.RawMessage, team []TeamIcon) (string, error) {
+	return e.call(ctx, "drawCode", list(elements), teamList(team))
 }
 
 func list(elements []json.RawMessage) string {
@@ -136,6 +143,14 @@ func list(elements []json.RawMessage) string {
 		return "[]"
 	}
 	b, _ := json.Marshal(elements)
+	return string(b)
+}
+
+func teamList(team []TeamIcon) string {
+	if team == nil {
+		return "[]"
+	}
+	b, _ := json.Marshal(team)
 	return string(b)
 }
 

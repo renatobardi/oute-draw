@@ -25,6 +25,8 @@ export interface DiagramNode {
   id: string;
   label: string;
   icon?: string;
+  /** Linha menor embaixo do nome. */
+  caption?: string;
   /** Só o papel escrito no código; sem ele vale o do grupo. */
   role?: Role;
   /** Chave do grupo que o contém. */

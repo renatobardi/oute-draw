@@ -182,10 +182,22 @@ export async function request<T>(
 
 const get = <T>(path: string) => request<T>("GET", path);
 
+/** Ícone SVG do time; o servidor o limpa antes de guardar. */
+export interface TeamIcon {
+  id: string;
+  slug: string;
+  name: string;
+  svg: string;
+}
+
 export const api = {
   me: () => get<Me>("/api/me"),
   users: () => get<User[]>("/api/users"),
   setRole: (id: string, role: Role) => request<void>("PATCH", `/api/users/${id}`, { role }),
+
+  icons: () => get<TeamIcon[]>("/api/icons"),
+  addIcon: (name: string, svg: string) => request<TeamIcon>("POST", "/api/icons", { name, svg }),
+  deleteIcon: (id: string) => request<void>("DELETE", `/api/icons/${id}`),
 
   library: () => get<unknown[]>("/api/library"),
   saveLibrary: (items: unknown) => request<void>("PUT", "/api/library", items),

@@ -10,3 +10,5 @@ node_modules/
 *.local
 test-results/
 playwright-report/
+# brand icon pack, generated from simple-icons by `npm run icons`
+web/src/dsl/brands.gen.json

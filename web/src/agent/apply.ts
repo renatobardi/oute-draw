@@ -5,6 +5,7 @@
 import { generateNKeysBetween } from "fractional-indexing";
 
 import { codeFromScene, compileDiagram, decompile, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
+import { registerBrands, registerTeamIcons, type BrandPack, type TeamIcon } from "../dsl/packs.ts";
 import { toSceneElement } from "../engine/draw.ts";
 
 type Obj = Record<string, unknown>;
@@ -64,6 +65,12 @@ const complete = (el: Obj): Obj => ({
   ...(el.type === "arrow" ? { lastCommittedPoint: null } : {}),
   ...el,
 });
+
+/** O servidor entrega os pacotes a cada chamada: as marcas do bundle e os ícones do time. */
+export const useIcons = (brands: BrandPack, team: readonly TeamIcon[]) => {
+  registerBrands(brands);
+  registerTeamIcons(team);
+};
 
 export const codeOf = (elements: readonly unknown[]): string => codeFromScene(elements as SceneElement[]) ?? "";
 

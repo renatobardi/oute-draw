@@ -2,10 +2,10 @@
 // grupos. O "Aplicar" do código e o painel passam por aqui, então os dois desenham igual.
 // Entram e saem elementos no formato do canvas; só o que a chave trocada governa é reescrito.
 
-import { INK, PAPER, ROLE_COLORS } from "./colors.ts";
+import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
-import { iconSvg, ICONS } from "./icons.ts";
+import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
 import { LINE, NODE_TEXT, textWidth, type Box } from "./layout.ts";
 import type { DiagramStyle, Role } from "./model.ts";
 
@@ -80,13 +80,6 @@ const groupColors = (role: Role, style: ResolvedStyle) => {
 const PILL_BORDER = { pastel: "73", strong: "", outline: "b3" } as const;
 
 const SHAPES = new Set(["rectangle", "diamond", "ellipse"]);
-
-const iconFile = (icon: string, color: string): ModelFile => ({
-  id: `dsl-icon-${icon}-${color.slice(1)}`,
-  mimeType: "image/svg+xml",
-  dataURL: `data:image/svg+xml;base64,${btoa(iconSvg(icon, color))}`,
-  created: 1,
-});
 
 // ---------------------------------------------------------------- conectores
 
@@ -281,19 +274,21 @@ export const restyle = (
   };
   const iconOf = (tile: SceneElement) => {
     const icon = (dslOf(tile) as { icon?: unknown }).icon;
-    return typeof icon === "string" && Object.hasOwn(ICONS, icon) ? icon : undefined;
+    return isIconId(icon) ? icon : undefined;
   };
+  /** O ícone do time tem cores próprias: num quadrado cheio elas sumiriam, então ele fica no suave. */
+  const iconStyle = (icon: string): ResolvedStyle => (isTeamIcon(icon) && style.color === "strong" ? { ...style, color: "pastel" } : style);
   // Caixa sem ícone tem o texto por dentro.
   const tileOfPart = (el: SceneElement) => {
     if (typeof el.containerId === "string") return tiles.get(el.containerId);
     const m = dslOf(el);
-    return m?.k === "nlabel" || m?.k === "icon" ? nodeOf.get(m.id) : undefined;
+    return m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" ? nodeOf.get(m.id) : undefined;
   };
 
   const label = (el: SceneElement, tile: SceneElement) => {
     const icon = iconOf(tile);
     const patch: Patch = {};
-    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), style, !icon).text;
+    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), icon ? iconStyle(icon) : style, !icon).text;
     if (does.has("font") || does.has("text")) {
       const size = nodeTextSize(style);
       const lines = String(el.text ?? "").split("\n");
@@ -312,6 +307,14 @@ export const restyle = (
     set(el, patch);
   };
 
+  /** Arquivo nulo: o ícone não está disponível aqui, e a imagem que já existe fica. */
+  const recolor = (el: SceneElement, icon: string, role: Role) => {
+    const file = iconFile(icon, nodeColors(role, iconStyle(icon), false).icon);
+    if (!file) return;
+    files.set(file.id, file);
+    set(el, { fileId: file.id });
+  };
+
   // Conector do código que ganhou um papel fica com a cor dele.
   if (does.has("color")) {
     for (const el of live) {
@@ -325,7 +328,7 @@ export const restyle = (
 
     if (m?.k === "node") {
       const icon = iconOf(el);
-      const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(el), style, !icon);
+      const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(el), icon ? iconStyle(icon) : style, !icon);
       set(el, { ...sketch, ...(does.has("color") ? { strokeColor, backgroundColor, strokeWidth } : {}) });
     } else if (m?.k === "group") {
       set(el, { ...sketch, ...(does.has("color") ? groupColors(groupRoles.get(m.gid)!, style) : {}) });
@@ -339,11 +342,13 @@ export const restyle = (
     } else if (m?.k === "icon") {
       const tile = nodeOf.get(m.id);
       const icon = tile && iconOf(tile);
-      if (tile && icon && does.has("color")) {
-        const file = iconFile(icon, nodeColors(roleOfTile(tile), style, false).icon);
-        files.set(file.id, file);
-        set(el, { fileId: file.id });
-      }
+      if (tile && icon && does.has("color")) recolor(el, icon, roleOfTile(tile));
+    } else if (m?.k === "ncaption") {
+      continue;
+    } else if (!m && el.type === "image") {
+      // Ícone posto pela biblioteca: acompanha o papel que tiver.
+      const icon = el.customData?.icon;
+      if (isIconId(icon) && isRole(el.customData?.role) && does.has("color")) recolor(el, icon, el.customData.role);
     } else if (el.type === "text" && tileOfPart(el)) {
       label(el, tileOfPart(el)!);
     } else if (!m && isRole(el.customData?.role) && does.has("color")) {
@@ -359,6 +364,24 @@ export const restyle = (
     }
   }
 
+  // Legenda: embaixo do nome, com o tamanho que ele tiver depois desta troca.
+  for (const el of live) {
+    const m = dslOf(el);
+    if (m?.k !== "ncaption") continue;
+    const tile = nodeOf.get(m.id);
+    if (!tile) continue;
+    const name = live.find((t) => t.type === "text" && dslOf(t)?.k === "nlabel" && (dslOf(t) as { id: string }).id === m.id);
+    const patch: Patch = {};
+    const filled = !iconOf(tile) && style.color === "strong";
+    if (does.has("color")) patch.strokeColor = filled ? PAPER : MUTED;
+    if (name && (does.has("font") || does.has("text"))) {
+      const above = box({ ...name, ...patches.get(name.id) });
+      patch.x = above.x + above.width / 2 - box(el).width / 2;
+      patch.y = above.y + above.height;
+    }
+    set(el, patch);
+  }
+
   // Conectores do código. Seta feita à mão fica com o traçado de quem a desenhou. Com o conector
   // reto, o nome que cresce também muda onde a linha começa.
   const reroute = does.has("connector") || (style.connector === "straight" && (does.has("font") || does.has("text")));
@@ -367,8 +390,16 @@ export const restyle = (
     const text = iconOf(tile)
       ? live.find((el) => el.type === "text" && (el.containerId === tile.id || (dslOf(el)?.k === "nlabel" && (dslOf(el) as { id: string }).id === id)))
       : undefined;
-    // Com as medidas que o nome terá depois desta troca.
-    return { tile: box(tile), ...(text ? { name: box({ ...text, ...patches.get(text.id) }) } : {}) };
+    if (!text) return { tile: box(tile) };
+    // Com as medidas que o nome terá depois desta troca, e a legenda embaixo dele.
+    const name = box({ ...text, ...patches.get(text.id) });
+    const caption = live.find((el) => dslOf(el)?.k === "ncaption" && (dslOf(el) as { id: string }).id === id);
+    if (caption) {
+      const under = box({ ...caption, ...patches.get(caption.id) });
+      const x = Math.min(name.x, under.x);
+      return { tile: box(tile), name: { x, y: name.y, width: Math.max(name.x + name.width, under.x + under.width) - x, height: under.y + under.height - name.y } };
+    }
+    return { tile: box(tile), name };
   };
   const nodeAt = (binding: unknown) => {
     const el = byId.get(String((binding as { elementId?: unknown } | null)?.elementId ?? ""));

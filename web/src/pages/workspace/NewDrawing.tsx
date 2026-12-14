@@ -3,6 +3,7 @@ import { Code, Play, Sparkles, Square, type LucideIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { parseCode, type Problem } from "../../dsl";
+import { loadIconPacks } from "../../editor/iconPacks";
 import { Button, Icon, Textarea } from "../../ui/components";
 import { cn } from "../../ui/cn";
 import { Modal } from "./dialogs";
@@ -32,9 +33,11 @@ api > db : SQL`;
 const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => void }) => {
   const [code, setCode] = useState(SAMPLE);
   const [errors, setErrors] = useState<Problem[]>([]);
-  const submit = (e?: FormEvent) => {
+  const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     if (busy || !code.trim()) return;
+    // Os nomes de ícone só são conhecidos com os pacotes carregados.
+    await loadIconPacks();
     const found = parseCode(code).errors;
     setErrors(found);
     if (!found.length) onDraw(code);
