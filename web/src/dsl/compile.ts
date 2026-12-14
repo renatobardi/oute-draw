@@ -4,7 +4,7 @@
 import { toSceneElement, toModel } from "../engine/draw.ts";
 import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { SceneElement } from "./decompile.ts";
-import { EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
+import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
 import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Role } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
@@ -18,7 +18,7 @@ export interface DslDocument {
 
 export type DslMeta =
   | { k: "node"; id: string; group: string | null; order: number; declared?: Role; eff: Role; icon?: string; doc?: DslDocument }
-  | { k: "nlabel" | "icon"; id: string }
+  | { k: "nlabel" | "ncaption" | "icon"; id: string }
   | { k: "group"; gid: string; name: string; parent: string | null; order: number; declared?: Role; eff: Role; doc?: DslDocument }
   | { k: "gpill" | "gname"; gid: string }
   | ({ k: "edge"; i: number; from: string; to: string } & Partial<EdgeRoute>)
@@ -137,8 +137,14 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
         image: { status: "saved", scale: [1, 1] },
       });
     }
-    const labelY = n.icon ? box.y + TILE + LABEL_GAP + (NODE_TEXT * LINE) / 2 : box.y + box.height / 2;
+    // Na caixa sem ícone, nome e legenda dividem o meio.
+    const under = !n.icon && n.caption ? CAPTION_HEIGHT / 2 : 0;
+    const labelY = n.icon ? box.y + TILE + LABEL_GAP + (NODE_TEXT * LINE) / 2 : box.y + box.height / 2 - under;
     addText(`dsl-n-${n.id}-label`, { k: "nlabel", id: n.id }, groups, text(n.label, cx, labelY, NODE_TEXT, INK));
+    if (n.caption) {
+      const captionY = labelY + (NODE_TEXT * LINE) / 2 + CAPTION_HEIGHT / 2;
+      addText(`dsl-n-${n.id}-caption`, { k: "ncaption", id: n.id }, groups, text(n.caption, cx, captionY, CAPTION_TEXT, MUTED));
+    }
   };
   for (const n of d.nodes) nodeElement(n);
 

@@ -24,6 +24,7 @@ export const printDsl = (d: Diagram): string => {
   const node = (n: DiagramNode) => {
     const attrs = [
       ...(n.icon ? [`${words.icon}: ${iconWord(n.icon, d.lang)}`] : []),
+      ...(n.caption ? [`${words.caption}: ${quote(n.caption)}`] : []),
       ...(n.role ? [`${words.role}: ${roleWord(n.role, d.lang)}`] : []),
     ];
     const label = n.label === n.id ? "" : ` ${quote(n.label)}`;

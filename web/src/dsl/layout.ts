@@ -31,6 +31,8 @@ export const EDGE_TEXT = 11;
 export const PILL_TEXT = 10;
 export const LABEL_GAP = 6;
 export const LINE = 1.3;
+export const CAPTION_TEXT = 11;
+export const CAPTION_HEIGHT = Math.round(CAPTION_TEXT * LINE * 10) / 10;
 
 /**
  * Largura estimada de um texto, sem medir a fonte: o layout precisa dar o mesmo resultado no
@@ -54,9 +56,10 @@ export const textWidth = (text: string, size: number, mono = false) => {
  */
 export const nodeSize = (n: DiagramNode) => {
   const widest = Math.max(textWidth(n.label, NODE_TEXT_MAX), textWidth(n.label, NODE_TEXT_MAX, true), textWidth(n.label, HAND_TEXT_MAX));
+  const caption = n.caption ? textWidth(n.caption, CAPTION_TEXT) : 0;
   return n.icon
-    ? { width: Math.max(TILE, widest), height: TILE + LABEL_GAP + Math.ceil(HAND_TEXT_MAX * LINE) }
-    : { width: Math.max(120, textWidth(n.label, NODE_TEXT) + 32, widest + 16), height: TILE };
+    ? { width: Math.max(TILE, widest, caption), height: TILE + LABEL_GAP + Math.ceil(HAND_TEXT_MAX * LINE) + Math.ceil(n.caption ? CAPTION_HEIGHT : 0) }
+    : { width: Math.max(120, textWidth(n.label, NODE_TEXT) + 32, widest + 16, caption + 24), height: TILE };
 };
 
 export const pillWidth = (name: string) => textWidth(name.toUpperCase(), PILL_TEXT, true) + 16;

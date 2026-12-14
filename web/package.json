@@ -4,9 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "icons": "node brand-icons.mjs",
+    "predev": "npm run --silent icons",
     "dev": "vite",
+    "prebuild": "npm run --silent icons",
     "build": "tsc --noEmit && vite build && vite build -c vite.agent.config.ts && touch dist/.gitkeep dist-agent/.gitkeep",
+    "precheck": "npm run --silent icons",
     "check": "tsc --noEmit",
+    "pretest": "npm run --silent icons",
     "test": "node --test 'src/**/*.test.ts' test/*.test.mjs"
   },
   "dependencies": {
@@ -41,6 +46,7 @@
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.0",
+    "simple-icons": "16.39.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"

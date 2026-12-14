@@ -1,11 +1,12 @@
 // Janela "Novo desenho": em branco, IA, código ou um modelo.
 import { Code, Play, Sparkles, Square, type LucideIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { parseCode, type Problem } from "../../dsl";
+import { loadBrands, parseCode, type Problem } from "../../dsl";
 import { Button, Icon, Textarea } from "../../ui/components";
 import { cn } from "../../ui/cn";
 import { Modal } from "./dialogs";
+import { singleFlight } from "./singleFlight";
 import { TEMPLATES, type Template } from "./templates";
 
 const card =
@@ -29,15 +30,33 @@ api > auth : valida token
 api > db : SQL`;
 
 /** "Colar código": confere antes de criar o desenho, para o erro aparecer aqui. */
-const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => void }) => {
+const PasteCode = ({ busy, onDraw, onSending }: { busy: boolean; onDraw: (code: string) => void; onSending: (sending: boolean) => void }) => {
   const [code, setCode] = useState(SAMPLE);
   const [errors, setErrors] = useState<Problem[]>([]);
+  const [sending, setSending] = useState(false);
+  const [once] = useState(singleFlight);
+  // A janela pode fechar enquanto o pacote carrega: aí nada é criado.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (busy || !code.trim()) return;
-    const found = parseCode(code).errors;
-    setErrors(found);
-    if (!found.length) onDraw(code);
+    void once(async () => {
+      // Os nomes das marcas só são conhecidos com o pacote carregado.
+      await loadBrands().catch(() => undefined);
+      if (!open.current) return;
+      const found = parseCode(code).errors;
+      setErrors(found);
+      if (!found.length) onDraw(code);
+    }, (running) => {
+      setSending(running);
+      onSending(running);
+    });
   };
   return (
     <form className="flex flex-col gap-2" onSubmit={submit}>
@@ -49,6 +68,7 @@ const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => 
         aria-invalid={errors.length > 0}
         className="font-mono text-xs leading-[1.6]"
         value={code}
+        readOnly={sending}
         onChange={(e) => {
           setCode(e.target.value);
           setErrors([]);
@@ -68,7 +88,7 @@ const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => 
       )}
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">Aceita a linguagem do Draw, Mermaid e PlantUML.</span>
-        <Button type="submit" size="sm" disabled={busy || !code.trim()}>
+        <Button type="submit" size="sm" disabled={busy || sending || !code.trim()}>
           <span className="inline-flex items-center gap-1.5 text-primary-foreground">
             <Icon icon={Play} />
             Desenhar
@@ -118,25 +138,28 @@ export const NewDrawingDialog = ({
   onClose: () => void;
 }) => {
   const [pasting, setPasting] = useState(false);
+  // Enquanto o código colado espera o pacote, as outras entradas criariam um segundo desenho.
+  const [sending, setSending] = useState(false);
+  const waiting = busy || sending;
   return (
   <Modal title="Novo desenho" description="Comece do zero, peça à IA, cole código ou use um modelo." onClose={onClose} className="w-[min(50rem,calc(100%-2rem))]">
     <div className="flex flex-col gap-4">
       <div className="grid gap-2 sm:grid-cols-3">
-        <Start icon={Square} title="Em branco" hint="Quadro vazio." disabled={busy} onClick={onBlank} />
+        <Start icon={Square} title="Em branco" hint="Quadro vazio." disabled={waiting} onClick={onBlank} />
         <Start
           icon={Sparkles}
           title="Descrever para a IA"
           hint={ai ? "Abre um quadro em branco; descreva no botão de IA do editor." : "A IA não está configurada neste servidor."}
-          disabled={busy || !ai}
+          disabled={waiting || !ai}
           onClick={onBlank}
         />
-        <Start icon={Code} title="Colar código" hint="Linguagem do Draw, Mermaid ou PlantUML." disabled={busy} expanded={pasting} onClick={() => setPasting((v) => !v)} />
+        <Start icon={Code} title="Colar código" hint="Linguagem do Draw, Mermaid ou PlantUML." disabled={waiting} expanded={pasting} onClick={() => setPasting((v) => !v)} />
       </div>
-      {pasting && <PasteCode busy={busy} onDraw={onCode} />}
+      {pasting && <PasteCode busy={busy} onDraw={onCode} onSending={setSending} />}
       <h3 className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Modelos</h3>
       <div className="grid gap-2 sm:grid-cols-3">
         {TEMPLATES.map((t) => (
-          <button key={t.id} type="button" className={`${card} overflow-hidden`} disabled={busy} onClick={() => onTemplate(t)}>
+          <button key={t.id} type="button" className={`${card} overflow-hidden`} disabled={waiting} onClick={() => onTemplate(t)}>
             <div className="border-b border-border p-2">
               <Preview elements={t.elements()} />
             </div>

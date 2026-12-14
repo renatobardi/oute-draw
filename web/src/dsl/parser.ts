@@ -106,7 +106,7 @@ export const parseDsl = (source: string): ParseResult => {
   };
 
   /** `chave: valor` de nó ou grupo. */
-  const attribute = (target: { icon?: string; role?: Role }, iconAllowed: boolean) => {
+  const attribute = (target: { icon?: string; caption?: string; role?: Role }, node: boolean) => {
     skipSpace();
     const at = pos;
     const key = read(WORD);
@@ -120,7 +120,11 @@ export const parseDsl = (source: string): ParseResult => {
       if (k === KEYWORDS.en.role) english++;
       else portuguese++;
       target.role = role(valueAt, raw);
-    } else if (iconAllowed && (k === KEYWORDS.pt.icon || k === KEYWORDS.en.icon)) {
+    } else if (node && (k === KEYWORDS.pt.caption || k === KEYWORDS.en.caption)) {
+      if (k === KEYWORDS.en.caption) english++;
+      else portuguese++;
+      target.caption = raw.trim() || undefined;
+    } else if (node && (k === KEYWORDS.pt.icon || k === KEYWORDS.en.icon)) {
       if (k === KEYWORDS.en.icon) english++;
       else portuguese++;
       const icon = iconFrom(raw);
@@ -206,7 +210,7 @@ export const parseDsl = (source: string): ParseResult => {
     let label = id;
     skipSpace();
     if (text[pos] === '"') label = string();
-    const attrs: { icon?: string; role?: Role } = {};
+    const attrs: { icon?: string; caption?: string; role?: Role } = {};
     if (take("[")) {
       while (!take("]")) {
         skipSpace();

@@ -29,6 +29,8 @@ import {
   Zap,
 } from "lucide";
 
+import { brand } from "./packs.ts";
+
 type IconNode = [string, Record<string, string | number | undefined>][];
 
 /** Por nome canônico (`ICON_WORDS` em `vocab.ts`). */
@@ -60,11 +62,28 @@ export const ICONS: Record<string, IconNode> = {
   container: Container,
 };
 
-export const iconSvg = (icon: string, color: string) => {
+/** Forma de um id de ícone. O que vem de um arquivo de fora só passa se tiver esta. */
+export const isIconId = (v: unknown): v is string => typeof v === "string" && (Object.hasOwn(ICONS, v) || /^si:[a-z0-9_-]{1,64}$/.test(v));
+
+// O namespace é um identificador, não um endereço que alguém acesse.
+const NS = ["http:", "", "www.w3.org", "2000", "svg"].join("/");
+const open = `<svg xmlns="${NS}" width="24" height="24" viewBox="0 0 24 24"`;
+
+/** O SVG do ícone na cor do papel. `null`: o pacote carregado não tem esse ícone. */
+export const iconSvg = (icon: string, color: string): string | null => {
+  if (icon.startsWith("si:")) {
+    const found = brand(icon.slice(3));
+    return found ? `${open} fill="${color}"><path d="${found[1]}"/></svg>` : null;
+  }
+  if (!Object.hasOwn(ICONS, icon)) return null;
   const body = ICONS[icon]
     .map(([tag, attrs]) => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v}"`).join(" ")}/>`)
     .join("");
-  // O namespace é um identificador, não um endereço que alguém acesse.
-  const ns = ["http:", "", "www.w3.org", "2000", "svg"].join("/");
-  return `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  return `${open} fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+};
+
+export const iconFile = (icon: string, color: string) => {
+  const svg = iconSvg(icon, color);
+  if (svg === null) return null;
+  return { id: `dsl-icon-${icon.replace(":", "-")}-${color.slice(1)}`, mimeType: "image/svg+xml", dataURL: `data:image/svg+xml;base64,${btoa(svg)}`, created: 1 };
 };

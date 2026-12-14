@@ -6,3 +6,4 @@ web/dist-agent
 docs
 deploy
 third_party
+web/src/dsl/brands.gen.json

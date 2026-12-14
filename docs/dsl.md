@@ -28,7 +28,7 @@ Uma instrução por linha (ou separadas por `;`). Erros dizem a linha e a coluna
 
 | O quê | Como |
 |---|---|
-| Nó | `id "Rótulo" [icone: nome, papel: nome]`. Sem rótulo vale o id; sem ícone o nó é uma caixa |
+| Nó | `id "Rótulo" [icone: nome, legenda: "texto", papel: nome]`. Sem rótulo vale o id; sem ícone o nó é uma caixa; a legenda fica embaixo do nome |
 | Grupo | `grupo "Nome" papel: nome { … }`; grupos aninham (até 8 níveis) |
 | Conexão | `a > b : rótulo`; `-->` é assíncrona (tracejada); `a > b > c` encadeia. Os dois lados são nós declarados |
 | Rótulo da conexão | Vai até o fim da linha; com aspas pode ter ` //` |
@@ -39,7 +39,7 @@ Tetos: 20.000 caracteres, 300 nós, 600 conexões.
 
 ### Inglês
 
-`group`, `style`, `icon`, `role` e os valores em inglês valem do mesmo jeito. Acentos são opcionais
+`group`, `style`, `icon`, `caption`, `role` e os valores em inglês valem do mesmo jeito. Acentos são opcionais
 (`servico` ou `serviço`).
 
 ### Papéis
@@ -65,6 +65,12 @@ grupo; sem nenhum, `externo`.
 | cadeado | lock | conteiner | container |
 | email | mail | arquivo | file |
 | pasta | folder | | |
+
+**Marcas.** Além dos genéricos da tabela, `icone` aceita o nome ou o slug de uma marca de
+tecnologia do [Simple Icons](https://simpleicons.org): `docker`, `PostgreSQL`, `"Google Cloud"`.
+Quando o mesmo nome é genérico e marca, vale o genérico; `marca-nome` (`brand-`) escolhe a marca.
+Conjuntos oficiais da AWS, do Azure e do Google Cloud não acompanham o Draw (os termos deles não
+permitem redistribuir ou não dizem que permitem).
 
 ### Chaves de `estilo`
 

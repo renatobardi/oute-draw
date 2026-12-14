@@ -1,10 +1,11 @@
 // Vocabulário PT/EN da linguagem: palavras-chave, papéis, ícones e chaves do bloco `estilo`.
 
 import type { DiagramStyle, Lang, Role } from "./model.ts";
+import { brand, brandEntries, brandPack } from "./packs.ts";
 
 export const KEYWORDS = {
-  pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel" },
-  en: { group: "group", style: "style", icon: "icon", role: "role" },
+  pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel", caption: "legenda" },
+  en: { group: "group", style: "style", icon: "icon", role: "role", caption: "caption" },
 } as const;
 
 /** Minúsculas e sem acento, para `Serviço`, `servico` e `ícone` valerem. */
@@ -73,7 +74,6 @@ const lookup = <T extends string>(words: Word<T>[], text: string): T | undefined
 };
 
 export const roleFrom = (text: string) => lookup(ROLE_WORDS, text);
-export const iconFrom = (text: string) => lookup(ICON_WORDS, text);
 export const styleKeyFrom = (text: string) => {
   const t = fold(text);
   return STYLE_KEYS.find((k) => k.pt === t || k.en === t);
@@ -86,8 +86,41 @@ const word = <T extends string>(words: Word<T>[], value: string, lang: Lang) => 
 };
 
 export const roleWord = (role: Role, lang: Lang) => word(ROLE_WORDS, role, lang);
-export const iconWord = (icon: string, lang: Lang) => word(ICON_WORDS, icon, lang);
 export const styleWord = (key: StyleKey, value: string, lang: Lang) => word(key.values, value, lang);
 
 export const roleList = (lang: Lang) => ROLE_WORDS.map(([, pt, en]) => (lang === "pt" ? pt : en)).join(", ");
-export const iconList = (lang: Lang) => ICON_WORDS.map(([, pt, en]) => (lang === "pt" ? pt : en)).join(", ");
+
+// Ícones. No desenho o genérico é o nome do Lucide e a marca é `si:<slug>`. No código valem o
+// nome ou o slug; quando os dois pacotes têm o mesmo, o genérico vence, e o prefixo abaixo
+// escolhe a marca.
+const BRAND_PREFIXES = ["marca-", "brand-"];
+
+// Título → slug, montado uma vez por pacote: varrer as marcas a cada nome pesaria no servidor.
+let titles: { of: ReturnType<typeof brandPack>; bySlug: Map<string, string> } | undefined;
+const brandBy = (t: string) => {
+  if (brand(t)) return t;
+  const pack = brandPack();
+  if (titles?.of !== pack) {
+    const bySlug = new Map<string, string>();
+    for (const [slug, [title]] of brandEntries()) if (!bySlug.has(fold(title))) bySlug.set(fold(title), slug);
+    titles = { of: pack, bySlug };
+  }
+  return titles.bySlug.get(t);
+};
+export const iconFrom = (text: string): string | undefined => {
+  const t = fold(text);
+  const generic = lookup(ICON_WORDS, t);
+  if (generic) return generic;
+  const prefix = BRAND_PREFIXES.find((p) => t.startsWith(p));
+  const slug = brandBy(t) ?? (prefix ? brandBy(t.slice(prefix.length)) : undefined);
+  return slug ? `si:${slug}` : undefined;
+};
+
+export const iconWord = (icon: string, lang: Lang) => {
+  if (!icon.startsWith("si:")) return word(ICON_WORDS, icon, lang);
+  const slug = icon.slice(3);
+  return lookup(ICON_WORDS, slug) ? `${lang === "pt" ? "marca" : "brand"}-${slug}` : slug;
+};
+
+export const iconList = (lang: Lang) =>
+  `${ICON_WORDS.map(([, pt, en]) => (lang === "pt" ? pt : en)).join(", ")}, ${lang === "pt" ? "ou o nome de uma marca" : "or the name of a brand"}`;
