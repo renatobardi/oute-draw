@@ -62,14 +62,18 @@ type Picture struct {
 	Version  int64
 	Updated  time.Time
 	AppState json.RawMessage
+	// Files is how many files the drawing has. One may arrive after the elements that
+	// use it, which changes the picture but not the drawing; files are never replaced.
+	Files int64
 }
 
 // PictureByEmbed resolves a token; an unknown or revoked one, or a trashed drawing,
 // is ErrNotFound. It does not read the elements: a cached copy does not need them.
 func (s *Store) PictureByEmbed(ctx context.Context, token string) (Picture, error) {
 	var p Picture
-	err := s.pool.QueryRow(ctx, `SELECT s.id, s.version, s.updated_at, s.app_state
+	err := s.pool.QueryRow(ctx, `SELECT s.id, s.version, s.updated_at, s.app_state,
+			(SELECT count(*) FROM scene_files f WHERE f.scene_id = s.id)
 		FROM embed_tokens e JOIN scenes s ON s.id = e.scene_id
-		WHERE e.token = $1 AND s.deleted_at IS NULL`, token).Scan(&p.SceneID, &p.Version, &p.Updated, &p.AppState)
+		WHERE e.token = $1 AND s.deleted_at IS NULL`, token).Scan(&p.SceneID, &p.Version, &p.Updated, &p.AppState, &p.Files)
 	return p, notFound(err)
 }
