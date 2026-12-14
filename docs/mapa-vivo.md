@@ -82,6 +82,7 @@ histórico. A coleta seguinte roda normalmente.
 - A trava vale por pasta de estado. Duas coletas com `-estado` diferentes no mesmo desenho não se enxergam.
 - Todas as coletas de uma pasta rodam com o mesmo usuário (a pasta e o arquivo são criados só para o dono).
 
+## Falhas
 
 - `pct list` ou a pasta do nginx falharem: a coleta para. Sem essas leituras o mapa sairia vazio e a
   próxima coleta mostraria o ambiente inteiro como removido.

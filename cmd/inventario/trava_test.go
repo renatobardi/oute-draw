@@ -79,9 +79,11 @@ func TestColetasSimultaneasNaoCorrompemEstadoNemHistorico(t *testing.T) {
 	raiz := t.TempDir()
 	// `pct` falso no PATH: nada do host real é lido.
 	lista := filepath.Join(raiz, "lista")
-	grava(t, filepath.Join(raiz, "bin", "pct"), "#!/bin/sh\nif [ \"$1\" = list ]; then cat \"$LISTA_PCT\"; fi\n", 0o755)
+	grava(t, filepath.Join(raiz, "bin", "pct"), "#!/bin/sh\necho \"$1\" >>\"$CHAMADAS_PCT\"\nif [ \"$1\" = list ]; then cat \"$LISTA_PCT\"; fi\n", 0o755)
 	t.Setenv("PATH", filepath.Join(raiz, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("LISTA_PCT", lista)
+	chamadasPct := filepath.Join(raiz, "chamadas-pct")
+	t.Setenv("CHAMADAS_PCT", chamadasPct)
 	t.Setenv("DRAW_TOKEN", "token-de-teste")
 	for _, pasta := range []string{"catalogo/lxc", "catalogo/vhost", "nginx"} {
 		if err := os.MkdirAll(filepath.Join(raiz, pasta), 0o755); err != nil {
@@ -120,7 +122,11 @@ func TestColetasSimultaneasNaoCorrompemEstadoNemHistorico(t *testing.T) {
 
 	estadoAntes := le(t, filepath.Join(estado, "estado.json"))
 	chamadasAntes, _ := draw.contagem()
+	pctAntes := le(t, chamadasPct)
 	err := coleta()
+	if got := le(t, chamadasPct); got != pctAntes {
+		t.Errorf("a segunda coleta leu o host: pct %q", strings.TrimPrefix(got, pctAntes))
+	}
 	if err == nil || !strings.Contains(err.Error(), "outra coleta em andamento") {
 		t.Errorf("a segunda coleta tinha que ser recusada, veio %v", err)
 	}
