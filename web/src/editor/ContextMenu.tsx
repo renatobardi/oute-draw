@@ -1,5 +1,5 @@
-// Menu de contexto do canvas, no DS. Abre com o botão direito (ou o toque longo que o navegador
-// converte em menu de contexto) sobre o desenho. Os itens agem sobre a seleção; o atalho aparece
+// Menu de contexto do canvas, no DS. Abre com o botão direito ou o toque longo sobre o desenho (pelo
+// evento `contextmenu` do navegador ou, no toque, quando o menu oculto da biblioteca aparece). Os itens agem sobre a seleção; o atalho aparece
 // como dica, para quem usa teclado. Teclado: setas, Home e End andam entre os itens habilitados.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 

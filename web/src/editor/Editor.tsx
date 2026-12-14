@@ -699,8 +699,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     engine?.paste(at).catch((err: unknown) => notice(err instanceof Error ? err.message : "Não foi possível colar."));
 
   const contextItems: ContextItem[] = [
-    { label: "Copiar", hint: modKey("C"), disabled: !hasSelection, onSelect: () => engine?.copy() },
-    { label: "Colar", hint: modKey("V"), disabled: !canEdit || !engine, onSelect: () => void pasteAt(ctx ?? undefined) },
+    { label: "Copiar", inGesture: true, hint: modKey("C"), disabled: !hasSelection, onSelect: () => engine?.copy() },
+    { label: "Colar", inGesture: true, hint: modKey("V"), disabled: !canEdit || !engine, onSelect: () => void pasteAt(ctx ?? undefined) },
     { label: "Duplicar", hint: key("duplicate"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("duplicate") },
     { label: "Trazer para o topo", hint: key("bringToFront"), disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("bringToFront") },
     { label: "Trazer para frente", hint: key("bringForward"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("bringForward") },
