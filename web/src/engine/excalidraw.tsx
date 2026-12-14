@@ -29,13 +29,14 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
-import { centerOffsets, fitBoundText, type TextAlign } from "./arrange";
+import { fitBoundText, type TextAlign } from "./arrange";
+import { centerAction, centerKey } from "./center";
 import { resnapshot, type SceneElement } from "../formats/drawio-scene";
 import { readForeign } from "../formats/open";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
-import { arrangement, isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
+import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
 import type {
   CanvasEngine,
@@ -166,6 +167,7 @@ export const focusCanvasRoot = () => document.querySelector<HTMLElement>(".engin
  * só trata copiar, colar e alguns atalhos com o foco ali: um botão do app ou um menu deixariam o comando sem efeito.
  */
 export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLElement | null = () => null): CanvasEngine => {
+  for (const cmd of ["alignCenterX", "alignCenterY"] as const) api.registerAction(centerAction(cmd) as never);
   const appState = () => api.getAppState() as unknown as EngineAppState;
   const focusCanvas = () => root()?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
 
@@ -282,38 +284,6 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
       // Índice fracionário ordena por código de caractere, não pela ordem do idioma.
       .sort((a, b) => ((a.index as string) ?? "") < ((b.index as string) ?? "") ? -1 : 1);
     api.updateScene({ elements: elements as readonly OrderedExcalidrawElement[], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-  };
-
-  // Centralizar não tem atalho na biblioteca: os blocos (grupos inteiros) andam para o centro do
-  // conjunto, com o texto preso, e as setas presas acompanham quando a forma for movida.
-  const centerSelection = (axis: "x" | "y") => {
-    const scene = api.getSceneElementsIncludingDeleted();
-    const picked = api.getAppState().selectedElementIds;
-    const selected = scene.filter((el) => !el.isDeleted && picked[el.id]);
-    if (arrangement(selected).hasSlide) return;
-    const blocks = new Map<string, ExcalidrawElement[]>();
-    for (const el of selected) {
-      if (el.type === "text" && el.containerId && picked[el.containerId]) continue;
-      const key = el.groupIds.at(-1) ?? el.id;
-      blocks.set(key, [...(blocks.get(key) ?? []), el]);
-    }
-    if (blocks.size < 2) return;
-    const list = [...blocks.values()];
-    const boxes = list.map((els) =>
-      els.map((el) => {
-        const [x1, y1, x2, y2] = getCommonBounds([el]);
-        return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
-      }),
-    );
-    const delta = new Map<string, number>();
-    centerOffsets(boxes, axis).forEach((d, i) => {
-      for (const id of withBoundText(scene, list[i].map((el) => el.id))) delta.set(id, d);
-    });
-    const elements = scene.map((el) => {
-      const d = delta.get(el.id);
-      return d ? newElementWith(el, { [axis]: el[axis] + d }) : el;
-    });
-    api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   };
 
   // Fonte e alinhamento: a biblioteca não tem atalho para escolher um valor. O texto é remedido por
@@ -436,7 +406,9 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
       focusCanvas();
       if (cmd === "wrapInFrame") wrapInFrame();
       else if (cmd === "bringToFront" || cmd === "sendToBack") restack(cmd === "bringToFront");
-      else if (cmd === "alignCenterX" || cmd === "alignCenterY") centerSelection(cmd === "alignCenterX" ? "x" : "y");
+      else if (cmd === "alignCenterX" || cmd === "alignCenterY") {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: centerKey(cmd), bubbles: true, cancelable: true }));
+      }
       else press(cmd);
     },
 

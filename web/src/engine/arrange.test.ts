@@ -1,19 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { centerOffsets, fitBoundText } from "./arrange.ts";
-
-const box = (x: number, y: number, width = 10, height = 10) => ({ x, y, width, height });
-
-test("centraliza cada bloco no meio do conjunto, no eixo pedido", () => {
-  const blocks = [[box(0, 0)], [box(90, 40)]];
-  assert.deepEqual(centerOffsets(blocks, "x"), [45, -45]);
-  assert.deepEqual(centerOffsets(blocks, "y"), [20, -20]);
-});
-
-test("um grupo anda junto, pelo centro da caixa dele", () => {
-  assert.deepEqual(centerOffsets([[box(0, 0), box(20, 0)], [box(100, 0)]], "x"), [40, -50]);
-});
+import { fitBoundText } from "./arrange.ts";
 
 const shape = { type: "rectangle", x: 0, y: 0, width: 100, height: 60 };
 

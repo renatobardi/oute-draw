@@ -7,25 +7,6 @@ export interface Box {
   height: number;
 }
 
-/**
- * Quanto cada bloco anda para o centro dele ficar no centro do conjunto, num eixo. Cada bloco é uma
- * lista de caixas (um elemento solto, ou os membros de um grupo), que andam juntas.
- */
-export const centerOffsets = (blocks: readonly (readonly Box[])[], axis: "x" | "y"): number[] => {
-  const size = axis === "x" ? "width" : "height";
-  const span = (boxes: readonly Box[]) => {
-    const min = Math.min(...boxes.map((b) => b[axis]));
-    const max = Math.max(...boxes.map((b) => b[axis] + b[size]));
-    return { min, max };
-  };
-  const all = span(blocks.flat());
-  const middle = (all.min + all.max) / 2;
-  return blocks.map((boxes) => {
-    const own = span(boxes);
-    return middle - (own.min + own.max) / 2;
-  });
-};
-
 /** Folga entre o texto e a borda da forma, a mesma da biblioteca. */
 const PADDING = 5;
 

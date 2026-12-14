@@ -7,8 +7,8 @@ const ALLOWED = new Set(["http:", "https:", "mailto:"]);
 export const linkFrom = (typed: string): string | null => {
   const value = typed.trim();
   if (!value || /\s/.test(value)) return null;
-  // "exemplo.com:8080/a" não é um protocolo: o que vem depois dos dois-pontos é uma porta.
-  const scheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(value);
+  // "exemplo.com:8080/a" não é um protocolo: só é porta quando depois dos números vem "/", "?", "#" ou o fim.
+  const scheme = /^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(value);
   try {
     const url = new URL(scheme ? value : `https://${value}`);
     if (!ALLOWED.has(url.protocol)) return null;

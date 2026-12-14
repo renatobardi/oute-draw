@@ -25,7 +25,7 @@ export type KeyCommand =
   | "distributeX"
   | "distributeY";
 
-/** Comandos que são atalho da biblioteca; os dois "centralizar" não têm atalho (ver o adaptador). */
+/** Comandos que são atalho da biblioteca; os dois "centralizar" não têm atalho (ver `center.ts`). */
 export type ShortcutCommand = Exclude<KeyCommand, "alignCenterX" | "alignCenterY">;
 
 export interface KeySpec {

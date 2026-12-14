@@ -17,6 +17,14 @@ test("recusa protocolo que roda código ou lê arquivo", () => {
   }
 });
 
+test("número depois dos dois-pontos não vira porta quando o endereço continua", () => {
+  assert.equal(linkFrom("mailto:123@exemplo.com"), "mailto:123@exemplo.com");
+  assert.equal(linkFrom("javascript:1@exemplo.com"), null);
+  assert.equal(linkFrom("data:1@exemplo.com"), null);
+  assert.equal(linkFrom("exemplo.com:8080"), "https://exemplo.com:8080/");
+  assert.equal(linkFrom("exemplo.com:8080?a=1"), "https://exemplo.com:8080/?a=1");
+});
+
 test("recusa vazio, frase e palavra solta", () => {
   for (const bad of ["", "   ", "um texto qualquer", "palavra", "https://"]) assert.equal(linkFrom(bad), null, bad);
 });
