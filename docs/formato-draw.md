@@ -27,6 +27,8 @@ O modelo está em `internal/scene/model.go`. A conversão está em `internal/sce
 
 ## Arquivo de fora
 
+Os outros formatos que entram e os limites deles estão em [Outros formatos](formatos.md).
+
 Um arquivo aberto é tratado como não confiável:
 
 | Limite | Valor |

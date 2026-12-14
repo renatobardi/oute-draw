@@ -111,6 +111,10 @@ interface Label {
   valign: string;
 }
 
+/** `%nome%` de um `<object placeholders="1">` vale o atributo dele, como o draw.io mostra. */
+const filled = (cell: Cell) =>
+  cell.attrs.placeholders === "1" ? cell.value.replace(/%([A-Za-z_][\w-]{0,60})%/g, (whole, name: string) => (Object.hasOwn(cell.attrs, name) ? cell.attrs[name] : whole)) : cell.value;
+
 const labelOf = (style: Style, value: string): Label => ({
   text: plainLabel(value, style.get("html") === "1"),
   size: Math.min(Math.max(num(style, "fontSize", 12), 4), 200),
@@ -365,7 +369,7 @@ export const importPage = (page: Page): Imported => {
     const contour = polygonOf(style);
     let kind = contour ? "polygon" : found.kind;
     if (found.unknown && !contour) warnings.add(`a forma "${found.unknown.slice(0, 40)}" virou retângulo`);
-    const label = labelOf(style, cell.value);
+    const label = labelOf(style, filled(cell));
     // `fillColor=none` e `strokeColor=none` são o texto solto; com cor, é uma caixa com nome.
     if (kind === "text" && (color(style, "fillColor", "transparent") !== "transparent" || color(style, "strokeColor", "transparent") !== "transparent")) kind = "rectangle";
     const angle = (num(style, "rotation", 0) * Math.PI) / 180;
@@ -396,12 +400,12 @@ export const importPage = (page: Page): Imported => {
     };
     /** Caixa invisível que recebe setas e nome, com o contorno desenhado por cima, no mesmo grupo. */
     const carrier = (shape: SceneElement[]) => {
-      const main = push(element("rectangle", box, { strokeColor: "transparent", angle, link }), meta, [`dio-v-${cell.id}`, ...groups]);
+      // O contorno vai por baixo: o canvas desenha o nome logo depois da forma a que está preso.
       for (const s of shape) {
         s.angle = angle;
         push(s, { part: "deco", id: cell.id }, [`dio-v-${cell.id}`, ...groups]);
       }
-      return main;
+      return push(element("rectangle", box, { strokeColor: "transparent", angle, link }), meta, [`dio-v-${cell.id}`, ...groups]);
     };
 
     let main: SceneElement;
@@ -432,8 +436,9 @@ export const importPage = (page: Page): Imported => {
       main = push(element("rectangle", box, { ...paint(style, "transparent", "#000000"), backgroundColor: "transparent", angle, link }), meta, groups);
       const lane = [`dio-v-${cell.id}`, ...groups];
       main.groupIds = lane;
-      const line: Point[] = upright ? [[box.x, box.y + start], [box.x + box.w, box.y + start]] : [[box.x + start, box.y], [box.x + start, box.y + box.h]];
-      push(path("line", line, { strokeColor: color(style, "strokeColor", "#000000") }), { part: "deco", id: cell.id }, lane);
+      // `fillColor` de uma raia pinta só o cabeçalho.
+      const band: Box = upright ? { x: box.x, y: box.y, w: box.w, h: start } : { x: box.x, y: box.y, w: start, h: box.h };
+      push(element("rectangle", band, { ...paint(style, "transparent", "#000000"), angle }), { part: "deco", id: cell.id }, lane);
       if (label.text) {
         const header: Box = upright ? { x: box.x, y: box.y, w: box.w, h: start } : { x: box.x + start / 2 - box.h / 2, y: box.y + box.h / 2 - start / 2, w: box.h, h: start };
         const text = push(textElement({ ...label, valign: "middle" }, header, null, false), { part: "label", id: cell.id }, lane);
@@ -505,7 +510,7 @@ export const importPage = (page: Page): Imported => {
       elbowed: false,
     });
     const extraLabels = edgeLabels.get(cell.id) ?? [];
-    const parts = [labelOf(style, cell.value).text, ...extraLabels.map((c) => labelOf(styles.get(c.id)!, c.value).text)].filter(Boolean);
+    const parts = [labelOf(style, filled(cell)).text, ...extraLabels.map((c) => labelOf(styles.get(c.id)!, filled(c)).text)].filter(Boolean);
     const text = parts.join(" / ");
     push(el, { part: "main", id: cell.id, cell, ancestors: ancestorsOf(cell), labels: extraLabels, text }, groupsOf(cell));
     for (const id of new Set([cell.source, cell.target])) {

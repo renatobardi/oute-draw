@@ -209,23 +209,28 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
     return [meta.at[0] + el.x - meta.snap.x, meta.at[1] + el.y - meta.snap.y];
   };
 
-  const groupsMade = new Set<string>();
+  const groupsMade = new Map<string, Point | null>();
   const groupParent = (el: SceneElement): { id: string; origin: Point } => {
     // Grupos desenhados aqui (os do arquivo têm célula própria e os de apoio não contam).
     const own = el.groupIds.filter((g) => !g.startsWith("dio-"));
     let parent = { id: "1", origin: [0, 0] as Point };
     for (const group of own.reverse()) {
-      const inside = live.filter((e) => e.groupIds.includes(group) && !isPart(e));
-      if (inside.length < 2) continue;
       const id = `g-${group}`;
+      // Cada grupo é medido uma vez, na primeira parte dele que sai.
+      const known = groupsMade.get(id);
+      if (known !== undefined) {
+        if (known) parent = { id, origin: known };
+        continue;
+      }
+      const inside = live.filter((e) => e.groupIds.includes(group) && !isPart(e));
+      groupsMade.set(id, null);
+      if (inside.length < 2) continue;
       const xs = inside.flatMap((e) => [e.x, e.x + e.width]);
       const ys = inside.flatMap((e) => [e.y, e.y + e.height]);
       const [x, y] = [Math.min(...xs), Math.min(...ys)];
-      if (!groupsMade.has(id)) {
-        groupsMade.add(id);
-        taken.add(id);
-        cells.push({ id, parent: parent.id, value: "", style: "group", vertex: true, geometry: { x: round(x - parent.origin[0]), y: round(y - parent.origin[1]), width: round(Math.max(...xs) - x), height: round(Math.max(...ys) - y) } });
-      }
+      groupsMade.set(id, [x, y]);
+      taken.add(id);
+      cells.push({ id, parent: parent.id, value: "", style: "group", vertex: true, geometry: { x: round(x - parent.origin[0]), y: round(y - parent.origin[1]), width: round(Math.max(...xs) - x), height: round(Math.max(...ys) - y) } });
       parent = { id, origin: [x, y] };
     }
     return parent;

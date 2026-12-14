@@ -27,7 +27,7 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
         const url = embedUrl(location.origin, e.token);
         return (
           <div key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
-            <span className="min-w-0 flex-1 truncate font-mono text-xs" title={url}>
+            <span className="min-w-0 basis-full truncate font-mono text-xs" title={url}>
               {url}
             </span>
             <Action variant="ghost" onClick={() => p.onCopy(`${e.id}m`, embedMarkdown(p.title, url))}>

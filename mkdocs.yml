@@ -4,6 +4,7 @@ nav:
   - Visão geral: index.md
   - Deploy no oute-server: deploy.md
   - Formato .draw: formato-draw.md
+  - Outros formatos: formatos.md
   - Documento do desenho: documento.md
   - Linguagem de diagrama: dsl.md
   - API e MCP para agentes: api.md

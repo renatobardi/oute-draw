@@ -6,6 +6,7 @@ import { deflateRawSync, deflateSync } from "node:zlib";
 
 import { unzipSync } from "fflate";
 
+import { applyCode } from "../src/agent/apply.ts";
 import { parseCode } from "../src/dsl/index.ts";
 import { parsePlantUml } from "../src/dsl/plantuml.ts";
 import { embedHtml, embedMarkdown, embedUrl } from "../src/editor/embed.ts";
@@ -326,6 +327,25 @@ test("draw.io: raias deitadas, contêiner, porta relativa, cores do tema e liga�
   assert.equal(page.cells.find((c) => c.id === "porta").relative, true);
 });
 
+test("draw.io: nome com %campo% mostra o valor e volta como era; raia e cilindro ficam legíveis", async () => {
+  const d = await importOne(
+    wrapCells(
+      '<object id="c4" label="%c4Name% [%c4Type%] %nada%" placeholders="1" c4Name="Loja" c4Type="Sistema"><mxCell vertex="1" parent="1"><mxGeometry width="200" height="80" as="geometry"/></mxCell></object>' +
+        vertex("cil", 'value="Base" style="shape=cylinder3;"', 'x="0" y="200" width="60" height="70"') +
+        vertex("raia", 'value="R" style="swimlane;fillColor=#dae8fc;startSize=30;"', 'x="300" y="0" width="200" height="100"'),
+    ),
+  );
+  assert.equal(boundText(d, main(d, "c4")).originalText, "Loja [Sistema] %nada%");
+  const { page } = await roundTrip(d);
+  assert.equal(page.cells.find((c) => c.id === "c4").value, "%c4Name% [%c4Type%] %nada%");
+  // O contorno vem antes da caixa que leva o nome, para o nome ficar por cima.
+  const order = d.elements.filter((e) => metaOf(e)?.id === "cil").map((e) => metaOf(e).part);
+  assert.deepEqual(order, ["deco", "deco", "main", "label"]);
+  const band = part(d, "raia", "deco");
+  assert.deepEqual([band.backgroundColor, band.width, band.height], ["#dae8fc", 200, 30]);
+  assert.equal(main(d, "raia").backgroundColor, "transparent");
+});
+
 test("XML: entidades, CDATA, comentários e instruções", () => {
   const root = parseXml('<?xml version="1.0"?><!-- c --><a t="&lt;&amp;&#65;&#x42;&nada;" u=\'1\'><![CDATA[<x>]]> &quot;</a>');
   assert.equal(root.attrs.t, "<&AB&nada;");
@@ -403,6 +423,15 @@ Pedido "1" *-- "*" Item
   const node = (name) => diagram.nodes.find((n) => n.label === name);
   assert.deepEqual([node("Cliente").icon, node("Pedidos").icon, node("Pedidos").role, node("Pedidos").group], ["user", "database", "dados", "g1"]);
   assert.equal(node("Pedido").group, null);
+});
+
+test("PlantUML: pela API de agentes sai o desenho, e o código guardado é o do Draw", async () => {
+  const out = await applyCode("@startuml\n[API] --> [Banco] : SQL\n@enduml", []);
+  assert.equal(out.ok, true);
+  assert.equal(out.elements.filter((e) => e.type === "arrow").length, 1);
+  assert.ok(!out.code.includes("@startuml") && out.code.includes("API > Banco"));
+  const bad = await applyCode("@startuml\nparticipant A\n@enduml", []);
+  assert.equal(bad.ok, false);
 });
 
 test("PlantUML: o que não entra diz por quê", () => {

@@ -104,6 +104,7 @@ O vhost faz três coisas que não são opcionais:
   na frente, qualquer um se passaria por você.
 - **`security_headers: true` manda `X-Frame-Options: DENY`**, o que desliga o "código de incorporação" dos
   links (o iframe é recusado pelo navegador). É deliberado: desenhos não são enquadrados por outros sites.
+  A [incorporação como imagem](formatos.md#incorporar-como-imagem) não usa iframe e funciona com esse header.
 
 ## 9. Subir o app
 

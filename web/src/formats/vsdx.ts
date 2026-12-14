@@ -115,6 +115,19 @@ export const writeVsdx = ({ elements, files = {}, title }: VsdxSource): Uint8Arr
     sections +
     "</Shape>";
 
+  const labelAt = (label: SceneElement | undefined, bx: number, by: number) => {
+    if (!label) return "";
+    const [w, h] = [inch(label.width), inch(label.height)];
+    return (
+      cell("TxtPinX", inch(label.x + label.width / 2 - bx)) +
+      cell("TxtPinY", inch(by - label.y - label.height / 2)) +
+      cell("TxtWidth", w) +
+      cell("TxtHeight", h) +
+      cell("TxtLocPinX", inch(label.width / 2)) +
+      cell("TxtLocPinY", inch(label.height / 2))
+    );
+  };
+
   const rel = (x: number, y: number) => ({ X: String(x), Y: String(y) });
   const closedPath = (points: [number, number][]) => points.map(([x, y], i) => row(i ? "RelLineTo" : "RelMoveTo", i + 1, rel(x, y))).join("");
 
@@ -147,6 +160,8 @@ export const writeVsdx = ({ elements, files = {}, title }: VsdxSource): Uint8Arr
           cell("EndArrow", ARROWS[el.endArrowhead ?? ""] ?? 0) +
           style(el) +
           text.cells +
+          // O nome fica onde o canvas o mostra, não no meio da caixa do traçado.
+          labelAt(bound.get(el.id), bx, by) +
           geometry(path, !closed) +
           text.body +
           "</Shape>",
