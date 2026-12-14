@@ -21,6 +21,7 @@ import {
   Square,
   Type,
   Undo2,
+  Wand2,
   ZoomIn,
   ZoomOut,
   Maximize,
@@ -53,6 +54,7 @@ export const TOOLS: ToolDef[] = [
   { tool: "image", label: "Imagem", key: "I", icon: ImageIcon },
   { tool: "eraser", label: "Borracha", key: "E", icon: Eraser },
   { tool: "frame", label: "Slide", key: "F", icon: Frame },
+  { tool: "laser", label: "Laser", key: "K", icon: Wand2 },
 ];
 
 /** Ferramentas que mudam o desenho; quem só vê fica com seleção e mão. */
@@ -115,7 +117,7 @@ export const Toolbar = ({
   onLibrary?: () => void;
   libraryOpen: boolean;
 }) => (
-  <nav aria-label="Ferramentas" className="flex w-14 flex-col items-center gap-1 rounded-4xl border border-border bg-card p-2 shadow-sm">
+  <nav aria-label="Ferramentas" className="flex max-h-[calc(100dvh-8.5rem)] w-14 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none] rounded-4xl border border-border bg-card p-2 shadow-sm">
     <IconButton label={locked ? "Desbloquear ferramenta" : "Manter ferramenta ativa"} pressed={locked} onClick={onLock} title={tip(locked ? "Ferramenta fixa" : "Manter ferramenta ativa")}>
       <Icon icon={locked ? Lock : LockOpen} />
     </IconButton>

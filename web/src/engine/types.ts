@@ -52,6 +52,20 @@ export interface EngineStyle {
   roundness?: { type: number } | null;
   opacity?: number;
   customData?: Record<string, unknown>;
+  startArrowhead?: EngineArrowhead;
+  endArrowhead?: EngineArrowhead;
+  link?: string | null;
+}
+
+export type EngineArrowhead = "arrow" | "triangle" | "bar" | "circle" | null;
+
+/** Fonte e alinhamento de um texto. As famílias são as do motor: Inter, manuscrita própria e mono. */
+export interface EngineTextStyle {
+  fontFamily?: 6 | 5 | 3;
+  fontSize?: number;
+  textAlign?: "left" | "center" | "right";
+  /** Só vale para texto dentro de uma forma. */
+  verticalAlign?: "top" | "middle" | "bottom";
 }
 
 export interface EngineViewport {
@@ -92,6 +106,19 @@ export type EngineCommand =
   | "bringForward"
   | "sendBackward"
   | "sendToBack"
+  | "group"
+  | "ungroup"
+  | "toggleLock"
+  | "flipHorizontal"
+  | "flipVertical"
+  | "alignLeft"
+  | "alignCenterX"
+  | "alignRight"
+  | "alignTop"
+  | "alignCenterY"
+  | "alignBottom"
+  | "distributeX"
+  | "distributeY"
   /** Envolve a seleção num slide (quadro); o slide entra antes do primeiro elemento envolvido. */
   | "wrapInFrame";
 
@@ -123,6 +150,8 @@ export interface CanvasEngine {
   /** Seleção e estilo. `setStyle` altera só os elementos com os ids dados; lista vazia não muda nada. */
   select(ids: string[]): void;
   setStyle(ids: string[], style: EngineStyle): void;
+  /** Fonte e alinhamento dos textos com esses ids (ou presos às formas com esses ids), remedidos. */
+  setTextStyle(ids: string[], style: EngineTextStyle): Promise<void>;
   /** Aplica de uma vez mudanças já calculadas (estilo do diagrama): um passo só no desfazer. */
   patchElements(patches: ReadonlyMap<string, Record<string, unknown>>, files: EngineFile[]): void;
 

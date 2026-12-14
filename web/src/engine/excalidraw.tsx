@@ -29,11 +29,13 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
+import { fitBoundText, type TextAlign } from "./arrange";
+import { centerAction, centerKey } from "./center";
 import { resnapshot, type SceneElement } from "../formats/drawio-scene";
 import { readForeign } from "../formats/open";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
-import { IS_MAC, commandKey, type KeyCommand } from "./keys";
+import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
 import type {
@@ -44,6 +46,7 @@ import type {
   EngineExportOptions,
   EngineFile,
   EngineFiles,
+  EngineTextStyle,
   EngineTool,
 } from "./types";
 
@@ -63,7 +66,7 @@ const ZOOM_MAX = 8;
 
 // Atalhos que a biblioteca já escuta, por plataforma (`keys.ts`): o comando do app dispara o mesmo
 // evento de teclado, com o modificador que o sistema usa.
-const press = (cmd: KeyCommand) => {
+const press = (cmd: ShortcutCommand) => {
   const k = commandKey(cmd, IS_MAC);
   document.dispatchEvent(
     new KeyboardEvent("keydown", {
@@ -164,6 +167,7 @@ export const focusCanvasRoot = () => document.querySelector<HTMLElement>(".engin
  * só trata copiar, colar e alguns atalhos com o foco ali: um botão do app ou um menu deixariam o comando sem efeito.
  */
 export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLElement | null = () => null): CanvasEngine => {
+  for (const cmd of ["alignCenterX", "alignCenterY"] as const) api.registerAction(centerAction(cmd) as never);
   const appState = () => api.getAppState() as unknown as EngineAppState;
   const focusCanvas = () => root()?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
 
@@ -282,6 +286,53 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
     api.updateScene({ elements: elements as readonly OrderedExcalidrawElement[], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   };
 
+  // Fonte e alinhamento: a biblioteca não tem atalho para escolher um valor. O texto é remedido por
+  // ela (`restoreElements`), com a fonte já carregada, e posto de novo dentro da forma que o contém.
+  const setTextStyle = async (ids: string[], style: EngineTextStyle) => {
+    const patched = () => {
+      const scene = api.getSceneElementsIncludingDeleted();
+      const picked = withBoundText(scene, ids);
+      const next = scene.map((el) =>
+        el.type === "text" && !el.isDeleted && picked.has(el.id)
+          ? // O texto quebrado volta ao original: a quebra é refeita para a largura e a fonte novas.
+            newElementWith(el, { ...style, text: el.originalText } as never)
+          : el,
+      );
+      return { scene, next, texts: next.filter((el, i) => el !== scene[i]) };
+    };
+    const before = patched();
+    if (!before.texts.length) return;
+    await loadFonts(before.texts);
+    // Outra pessoa pode ter mexido enquanto a fonte carregava: parte da cena de agora.
+    const { next, texts } = patched();
+    const changed = new Set(texts.map((el) => el.id));
+    const measured = new Map(
+      restoreElements(next as ExcalidrawElement[], null, { repairBindings: true, refreshDimensions: true })
+        .filter((el) => changed.has(el.id))
+        .map((el) => [el.id, el]),
+    );
+    const byId = new Map(next.map((el) => [el.id, el]));
+    const updates = new Map<string, Record<string, unknown>>();
+    for (const el of texts) {
+      const m = measured.get(el.id);
+      if (m?.type !== "text" || el.type !== "text") continue;
+      const size = { text: m.text, width: m.width, height: m.height };
+      const container = el.containerId ? byId.get(el.containerId) : undefined;
+      if (container && container.type !== "arrow") {
+        const fit = fitBoundText(container, { ...size, textAlign: m.textAlign as TextAlign, verticalAlign: m.verticalAlign });
+        if (fit.containerHeight !== container.height) updates.set(container.id, { height: fit.containerHeight });
+        updates.set(el.id, { ...size, x: fit.x, y: fit.y });
+      } else {
+        updates.set(el.id, { ...size, x: m.x, y: m.y });
+      }
+    }
+    const elements = next.map((el) => {
+      const update = updates.get(el.id);
+      return update ? newElementWith(el, update as Parameters<typeof newElementWith>[1]) : el;
+    });
+    api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  };
+
   const engine: CanvasEngine = {
     elements: () => asElements(api.getSceneElementsIncludingDeleted()),
     appState,
@@ -305,6 +356,8 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
       });
       api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
     },
+
+    setTextStyle,
 
     patchElements(patches, files) {
       if (!patches.size) return;
@@ -353,6 +406,9 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
       focusCanvas();
       if (cmd === "wrapInFrame") wrapInFrame();
       else if (cmd === "bringToFront" || cmd === "sendToBack") restack(cmd === "bringToFront");
+      else if (cmd === "alignCenterX" || cmd === "alignCenterY") {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: centerKey(cmd), bubbles: true, cancelable: true }));
+      }
       else press(cmd);
     },
 
@@ -574,6 +630,8 @@ export interface EngineCanvasProps {
   onLibraryChange: (items: unknown[]) => void;
   /** A tecla `?`: a ajuda é do app. */
   onHelp: () => void;
+  /** Ctrl/Cmd+K: a janela do link é do app, não da biblioteca. */
+  onLink: () => void;
   /** Botão direito sobre o canvas: o menu de contexto é do app, não da biblioteca. */
   onContextMenu: (p: { x: number; y: number }) => void;
 }
@@ -622,6 +680,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
+      if (action === "link" && !e.repeat && !latest.current.readOnly && !dialogOpen) latest.current.onLink();
       if (action === "help" && !e.repeat) latest.current.onHelp();
     };
     window.addEventListener("keydown", onKey, true);

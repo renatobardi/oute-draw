@@ -37,10 +37,12 @@
 }
 
 /* Telas da biblioteca que um arrasto, um toque longo ou um atalho novo ainda poderiam abrir:
-   menu de contexto, ajuda, painel lateral (com as bibliotecas públicas) e links para o site dela. */
+   menu de contexto, ajuda, painel lateral (com as bibliotecas públicas), o balão de link (o app
+   edita o link no painel; o ícone no elemento continua abrindo) e links para o site dela. */
 .excalidraw .context-menu,
 .excalidraw .HelpDialog,
 .excalidraw .default-sidebar,
+.excalidraw .excalidraw-hyperlinkContainer,
 .excalidraw a[href*="excalidraw.com"] {
   display: none !important;
 }

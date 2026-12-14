@@ -56,3 +56,21 @@ test("seleção estendida: texto preso entra, texto solto e apagado não", () =>
   assert.deepEqual([...withBoundText(els, ["t3"])].sort(), ["t3"]);
   assert.deepEqual([...withBoundText(els, [])], []);
 });
+
+test("atalhos das ações de organizar, alinhar e distribuir", () => {
+  const spec = (cmd: Parameters<typeof commandKey>[0]) => {
+    const k = commandKey(cmd, false);
+    return [k.key, !!k.mod, !!k.shift, !!k.alt];
+  };
+  assert.deepEqual(spec("group"), ["g", true, false, false]);
+  assert.deepEqual(spec("ungroup"), ["G", true, true, false]);
+  assert.deepEqual(spec("toggleLock"), ["l", true, true, false]);
+  assert.deepEqual(spec("flipHorizontal"), ["H", false, true, false]);
+  assert.deepEqual(spec("flipVertical"), ["V", false, true, false]);
+  assert.deepEqual(spec("alignLeft"), ["ArrowLeft", true, true, false]);
+  assert.deepEqual(spec("alignRight"), ["ArrowRight", true, true, false]);
+  assert.deepEqual(spec("alignTop"), ["ArrowUp", true, true, false]);
+  assert.deepEqual(spec("alignBottom"), ["ArrowDown", true, true, false]);
+  assert.deepEqual(spec("distributeX"), ["h", false, false, true]);
+  assert.deepEqual(spec("distributeY"), ["v", false, false, true]);
+});

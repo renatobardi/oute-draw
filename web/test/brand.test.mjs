@@ -136,3 +136,9 @@ test("os atalhos de edição e de ferramenta seguem para o motor", () => {
   assert.equal(press("P", { ctrlKey: true, shiftKey: true }), null);
   assert.equal(press("s", { altKey: true, code: "KeyS" }), null);
 });
+
+test("Ctrl/Cmd+K abre a janela de link do app", () => {
+  assert.equal(press("k", { ctrlKey: true }), "link");
+  assert.equal(press("k", { metaKey: true }), "link");
+  assert.equal(press("k", { ctrlKey: true, shiftKey: true }), null);
+});

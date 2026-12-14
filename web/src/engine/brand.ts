@@ -81,13 +81,15 @@ export interface Shortcut {
 
 /**
  * Atalhos da biblioteca que abrem telas dela (ajuda, exportar imagem, limpar a tela, seletores
- * com a paleta e as fontes dela, estatísticas). `help` abre a ajuda do app; `block` não faz nada.
+ * com a paleta e as fontes dela, estatísticas, editor de link). `help` abre a ajuda do app, `link` a
+ * janela de link do app; `block` não faz nada.
  */
-export const shortcutAction = (e: Shortcut): "help" | "block" | null => {
+export const shortcutAction = (e: Shortcut): "help" | "link" | "block" | null => {
   const key = e.key.toLowerCase();
   const mod = e.ctrlKey || e.metaKey;
   if (e.altKey) return !mod && e.code === "Slash" ? "block" : null;
   if (mod) {
+    if (key === "k" && !e.shiftKey) return "link";
     if (key === "p" && !e.shiftKey) return "block";
     if (key === "e" && e.shiftKey) return "block";
     if (key === "delete" || key === "backspace") return "block";
