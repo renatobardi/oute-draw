@@ -1,6 +1,6 @@
 // Figuras do documento: cada uma aponta para um slide ou para elementos do canvas e é desenhada de
 // novo quando eles mudam. Aqui fica o que ela mostra e quando muda; sem DOM e sem o motor de canvas.
-import { pickElements, type ExportArea } from "../editor/exportImage.ts";
+import { clipFramesFor, pickElements, type ExportArea } from "../editor/exportImage.ts";
 import type { EngineElement, EngineFiles } from "../engine/types.ts";
 
 export interface FigureRef {
@@ -30,7 +30,8 @@ const mayTouch = (el: EngineElement, frame: EngineElement) => {
 /** Os elementos que podem mudar a figura; vazio quando o slide ou a seleção não existe mais. */
 export const figureElements = (elements: readonly EngineElement[], ref: FigureRef): EngineElement[] => {
   const picked = pickElements(elements, areaOf(ref));
-  if (ref.source === "selection") return picked;
+  // O slide que só recorta a seleção também muda a figura.
+  if (ref.source === "selection") return [...picked, ...clipFramesFor(elements, picked)];
   const frame = picked.find((e) => e.id === ref.ids[0] && e.type === "frame");
   return frame ? picked.filter((e) => e === frame || e.frameId === frame.id || mayTouch(e, frame)) : [];
 };

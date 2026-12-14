@@ -1,7 +1,7 @@
 // Uma área do desenho como SVG, pronta para ver ou gravar: a janela de exportar e as figuras do
 // documento usam a mesma.
-import { exportSvg, type EngineAppState, type EngineElement, type EngineFiles } from "../engine";
-import { composeSvg, paddingFor, pickElements, type Composed, type ExportArea, type ExportBackground, type ExportFooter } from "./exportImage";
+import { elementBounds, exportSvg, type EngineAppState, type EngineElement, type EngineFiles } from "../engine";
+import { clipFramesFor, composeSvg, FRAME_NAME_HEIGHT, paddingFor, pickElements, viewBoxFor, visibleBox, type Composed, type ExportArea, type ExportBackground, type ExportFooter } from "./exportImage";
 
 export interface AreaSource {
   elements: readonly EngineElement[];
@@ -16,14 +16,19 @@ export const renderArea = async (
 ): Promise<Composed> => {
   const frame = area.kind === "slide" ? source.elements.find((e) => e.id === area.id) : null;
   const padding = paddingFor(area, look.margin);
+  const picked = pickElements<EngineElement>(source.elements, area);
+  // No quadro inteiro os slides já vão junto; na seleção, o que ficou de fora ainda recorta.
+  const clipFrames = area.kind === "selection" ? clipFramesFor(source.elements, picked) : [];
   const svg = await exportSvg({
-    elements: pickElements<EngineElement>(source.elements, area),
+    elements: picked,
+    clipFrames,
     // As cores do tema escuro são convertidas na composição.
     appState: { ...source.appState, exportBackground: false, exportWithDarkMode: false },
     files: source.files,
     exportPadding: padding.engine,
     exportingFrame: frame,
   });
+  if (clipFrames.length) cropToVisible(svg, source, picked, clipFrames, padding.engine);
   const width = Number(svg.getAttribute("width"));
   const height = Number(svg.getAttribute("height"));
   if (area.kind !== "slide") svg.setAttribute("overflow", "visible");
@@ -35,6 +40,25 @@ export const renderArea = async (
     background: look.background,
     footer: look.footer,
   });
+};
+
+/** O motor enquadra a seleção com os slides de recorte dentro: reenquadra no que se vê. */
+const cropToVisible = (
+  svg: SVGSVGElement,
+  source: AreaSource,
+  picked: readonly EngineElement[],
+  clipFrames: readonly EngineElement[],
+  padding: number,
+): void => {
+  const rendering = source.appState.frameRendering as { enabled: boolean; name: boolean } | undefined;
+  const box = visibleBox(picked, clipFrames, elementBounds, rendering?.enabled && rendering.name ? FRAME_NAME_HEIGHT : 0);
+  const [frame] = clipFrames;
+  const transform = [...svg.querySelectorAll("clipPath")].find((c) => c.id === frame.id)?.firstElementChild?.getAttribute("transform");
+  const view = box && viewBoxFor(box, transform ?? "", frame, padding);
+  if (!view) return;
+  svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.width} ${view.height}`);
+  svg.setAttribute("width", String(view.width));
+  svg.setAttribute("height", String(view.height));
 };
 
 export const svgDataURL = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

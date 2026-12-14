@@ -255,6 +255,72 @@ export const pickElements = <T extends Pickable>(elements: readonly T[], area: E
   return live.filter((e) => picked.has(e.id) || (typeof e.containerId === "string" && picked.has(e.containerId)));
 };
 
+// ---------------------------------------------------------------- seleção sem o slide
+
+/** Caixa na cena: `[x1, y1, x2, y2]`. */
+export type Box = [number, number, number, number];
+
+interface Placed extends Pickable {
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Altura do nome que o motor escreve acima de cada slide. */
+export const FRAME_NAME_HEIGHT = 21;
+
+/** Os slides que ficaram fora da seleção e ainda assim recortam algo dela. */
+export const clipFramesFor = <T extends Placed>(elements: readonly T[], picked: readonly T[]): T[] => {
+  const inside = new Set(picked.map((e) => e.id));
+  const wanted = new Set(picked.map((e) => e.frameId));
+  return elements.filter((e) => e.type === "frame" && !e.isDeleted && wanted.has(e.id) && !inside.has(e.id));
+};
+
+/**
+ * A caixa do que se vê de uma seleção: cada elemento de slide conta só até a borda do slide.
+ * `null` quando nada aparece. `nameHeight` é o espaço do nome dos slides que vão na seleção.
+ */
+export const visibleBox = <T extends Placed>(
+  picked: readonly T[],
+  clipFrames: readonly T[],
+  boundsOf: (element: T) => Box,
+  nameHeight: number,
+): Box | null => {
+  const frames = new Map([...clipFrames, ...picked.filter((e) => e.type === "frame")].map((f) => [f.id, f]));
+  let out: Box | null = null;
+  for (const e of picked) {
+    let [x1, y1, x2, y2] = boundsOf(e);
+    const frame = typeof e.frameId === "string" ? frames.get(e.frameId) : undefined;
+    if (frame) {
+      x1 = Math.max(x1, frame.x);
+      y1 = Math.max(y1, frame.y);
+      x2 = Math.min(x2, frame.x + frame.width);
+      y2 = Math.min(y2, frame.y + frame.height);
+      if (x1 >= x2 || y1 >= y2) continue;
+    }
+    if (e.type === "frame") y1 -= nameHeight;
+    out = out ? [Math.min(out[0], x1), Math.min(out[1], y1), Math.max(out[2], x2), Math.max(out[3], y2)] : [x1, y1, x2, y2];
+  }
+  return out;
+};
+
+/**
+ * O `viewBox` que enquadra uma caixa da cena. O deslocamento entre a cena e o SVG sai do `transform`
+ * do retângulo de recorte de um slide; `null` quando não dá para ler.
+ */
+export const viewBoxFor = (box: Box, clipTransform: string, frame: { x: number; y: number }, padding: number) => {
+  const found = /translate\(\s*([-+\d.e]+)[\s,]+([-+\d.e]+)/.exec(clipTransform);
+  if (!found) return null;
+  return {
+    x: box[0] + Number(found[1]) - frame.x - padding,
+    y: box[1] + Number(found[2]) - frame.y - padding,
+    width: box[2] - box[0] + padding * 2,
+    height: box[3] - box[1] + padding * 2,
+  };
+};
+
 /**
  * Quanto de margem o motor desenha e quanto a composição soma. No slide o motor exporta o quadro
  * justo, sem margem; nas outras áreas a margem já vem do motor.

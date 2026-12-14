@@ -138,6 +138,8 @@ export interface EngineExportOptions {
   files: EngineFiles;
   exportPadding?: number;
   exportingFrame?: EngineElement | null;
+  /** Slides fora de `elements` que só emprestam a borda para recortar o que é deles (só no SVG). */
+  clipFrames?: readonly EngineElement[];
   maxWidthOrHeight?: number;
 }
 
