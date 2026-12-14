@@ -34,7 +34,7 @@ Linguagem, uma instrução por linha:
 O id de um nó é a primeira palavra da linha dele (web, api, db); é ele que as conexões e add_comment usam.
 Declare cada nó antes de usá-lo numa conexão; conexões ligam nós, não grupos.
 Papéis: externo, servico, seguranca, dados, mensageria, destaque.
-Ícones: globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, pasta, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo. Valem também nomes de marcas (docker, PostgreSQL, "Google Cloud") e dos SVGs do time. Uma linha extra embaixo do nome: [legenda: "texto"].
+Ícones: globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, pasta, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo. Valem também nomes de marcas (docker, PostgreSQL, "Google Cloud"). Uma linha extra embaixo do nome: [legenda: "texto"].
 Também aceita Mermaid (flowchart e graph), que é convertido.
 Limites: 20.000 caracteres, 300 nós, 600 conexões.
 Um erro no código volta com linha:coluna, e nada é gravado.

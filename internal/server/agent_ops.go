@@ -138,11 +138,7 @@ func (s *Server) sceneCode(ctx context.Context, sc store.Scene) (string, error) 
 	if size > maxCodeInput {
 		return "", refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to be read as code")
 	}
-	team, err := s.teamIcons(ctx)
-	if err != nil {
-		return "", err
-	}
-	return s.dsl.Code(ctx, sc.Elements, team)
+	return s.dsl.Code(ctx, sc.Elements)
 }
 
 func (s *Server) agentGet(ctx context.Context, id string) (sceneDetail, error) {
@@ -173,11 +169,8 @@ func (s *Server) agentCreate(ctx context.Context, c *agentCall, title string, co
 	n := store.NewScene{Title: cleanTitle(title, "Sem título"), CollectionID: collectionID, OwnerID: c.user.ID}
 	var res dsl.Result
 	if strings.TrimSpace(code) != "" {
-		team, err := s.teamIcons(ctx)
-		if err != nil {
-			return sceneDetail{}, err
-		}
-		if res, err = s.dsl.Apply(ctx, code, nil, team); err != nil {
+		var err error
+		if res, err = s.dsl.Apply(ctx, code, nil); err != nil {
 			return sceneDetail{}, err
 		}
 		n.Elements = res.Elements
@@ -216,11 +209,7 @@ func (s *Server) agentRewrite(ctx context.Context, c *agentCall, id string, vers
 		if err != nil {
 			return sceneDetail{}, err
 		}
-		team, err := s.teamIcons(ctx)
-		if err != nil {
-			return sceneDetail{}, err
-		}
-		res, err := s.dsl.Apply(ctx, code, sc.Elements, team)
+		res, err := s.dsl.Apply(ctx, code, sc.Elements)
 		if err != nil {
 			return sceneDetail{}, err
 		}

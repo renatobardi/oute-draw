@@ -15,7 +15,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, commandKey, exportBlob, exportSvg, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { iconNode } from "../dsl/iconNode";
-import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
+import { loadBrands, restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
@@ -38,7 +38,6 @@ import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comment
 import { ContextMenu, type ContextItem } from "./ContextMenu";
 import { pickElements } from "./exportImage";
 import { gridStyle } from "./grid";
-import { loadIconPacks } from "./iconPacks";
 import { GuestHeader } from "./GuestHeader";
 import { GuestToolbar, HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, useEscape, type MenuItem } from "./Chrome";
 import { Dialog } from "../ui/components";
@@ -226,7 +225,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   useEffect(() => {
     let live = true;
-    Promise.all([sceneApi.load(), isMember ? api.library().catch(() => []) : Promise.resolve([]), isMember ? loadIconPacks() : null])
+    Promise.all([sceneApi.load(), isMember ? api.library().catch(() => []) : Promise.resolve([]), // Só para quem tem login: o convidado não tem código, estilo nem biblioteca. Sem o pacote,
+    // o editor abre só com os genéricos.
+    isMember ? loadBrands().catch(() => undefined) : null])
       .then(([res, lib]) => {
         if (!live) return;
         setLibrary(lib as LibItem[]);
@@ -1140,7 +1141,6 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 <LibraryPanel
                   items={library}
                   selectedCount={selected.length}
-                  canManageIcons={me?.user.role !== "viewer"}
                   onInsertIcon={insertIcon}
                   onSave={saveSelectionToLibrary}
                   onInsert={insertLibraryItem}

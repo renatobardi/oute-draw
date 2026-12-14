@@ -2,8 +2,7 @@
 import { Code, Play, Sparkles, Square, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { parseCode, type Problem } from "../../dsl";
-import { loadIconPacks } from "../../editor/iconPacks";
+import { loadBrands, parseCode, type Problem } from "../../dsl";
 import { Button, Icon, Textarea } from "../../ui/components";
 import { cn } from "../../ui/cn";
 import { Modal } from "./dialogs";
@@ -36,7 +35,7 @@ const PasteCode = ({ busy, onDraw, onSending }: { busy: boolean; onDraw: (code: 
   const [errors, setErrors] = useState<Problem[]>([]);
   const [sending, setSending] = useState(false);
   const [once] = useState(singleFlight);
-  // A janela pode fechar enquanto os pacotes carregam: aí nada é criado.
+  // A janela pode fechar enquanto o pacote carrega: aí nada é criado.
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
@@ -48,8 +47,8 @@ const PasteCode = ({ busy, onDraw, onSending }: { busy: boolean; onDraw: (code: 
     e?.preventDefault();
     if (busy || !code.trim()) return;
     void once(async () => {
-      // Os nomes de ícone só são conhecidos com os pacotes carregados.
-      await loadIconPacks();
+      // Os nomes das marcas só são conhecidos com o pacote carregado.
+      await loadBrands().catch(() => undefined);
       if (!open.current) return;
       const found = parseCode(code).errors;
       setErrors(found);
@@ -139,7 +138,7 @@ export const NewDrawingDialog = ({
   onClose: () => void;
 }) => {
   const [pasting, setPasting] = useState(false);
-  // Enquanto o código colado espera os pacotes, as outras entradas criariam um segundo desenho.
+  // Enquanto o código colado espera o pacote, as outras entradas criariam um segundo desenho.
   const [sending, setSending] = useState(false);
   const waiting = busy || sending;
   return (

@@ -1,0 +1,47 @@
+package server
+
+import (
+	"encoding/base64"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The agents' door names brand icons and captions, and the drawing gets the files.
+func TestAgentUsesBrandIcons(t *testing.T) {
+	e := setup(t)
+	tok := e.token("editor@oute.pro", "read", "write")
+
+	code := "a [icone: PostgreSQL]\nb [icone: docker, legenda: \"imagens\"]\na > b\n"
+	var made struct{ ID, Code string }
+	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "Ícones", "code": code}), http.StatusCreated).json(t, &made)
+	if made.Code != code {
+		t.Errorf("code = %q, want it as written", made.Code)
+	}
+	var file struct {
+		Files    map[string]struct{ DataURL string }
+		Elements []struct{ Text string }
+	}
+	e.want(e.agent("GET", "/api/v1/scenes/"+made.ID+"/export?format=excalidraw", tok.Secret, nil), http.StatusOK).json(t, &file)
+	found := map[string]bool{}
+	for id, f := range file.Files {
+		b64, _ := strings.CutPrefix(f.DataURL, "data:image/svg+xml;base64,")
+		data, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		for _, slug := range []string{"postgresql", "docker"} {
+			if strings.HasPrefix(id, "dsl-icon-si-"+slug+"-") && strings.Contains(string(data), "<path d=") {
+				found[slug] = true
+			}
+		}
+	}
+	if len(found) != 2 {
+		t.Fatalf("files = %v", file.Files)
+	}
+	if !slices.ContainsFunc(file.Elements, func(el struct{ Text string }) bool { return el.Text == "imagens" }) {
+		t.Errorf("caption missing: %+v", file.Elements)
+	}
+	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "x", "code": "a [icone: nao-existe]\n"}), http.StatusUnprocessableEntity)
+}

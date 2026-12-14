@@ -5,7 +5,7 @@
 import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
-import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
+import { iconFile, isIconId } from "./icons.ts";
 import { LINE, NODE_TEXT, textWidth, type Box } from "./layout.ts";
 import type { DiagramStyle, Role } from "./model.ts";
 
@@ -276,8 +276,6 @@ export const restyle = (
     const icon = (dslOf(tile) as { icon?: unknown }).icon;
     return isIconId(icon) ? icon : undefined;
   };
-  /** O ícone do time tem cores próprias: num quadrado cheio elas sumiriam, então ele fica no suave. */
-  const iconStyle = (icon: string): ResolvedStyle => (isTeamIcon(icon) && style.color === "strong" ? { ...style, color: "pastel" } : style);
   // Caixa sem ícone tem o texto por dentro.
   const tileOfPart = (el: SceneElement) => {
     if (typeof el.containerId === "string") return tiles.get(el.containerId);
@@ -288,7 +286,7 @@ export const restyle = (
   const label = (el: SceneElement, tile: SceneElement) => {
     const icon = iconOf(tile);
     const patch: Patch = {};
-    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), icon ? iconStyle(icon) : style, !icon).text;
+    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), style, !icon).text;
     if (does.has("font") || does.has("text")) {
       const size = nodeTextSize(style);
       const lines = String(el.text ?? "").split("\n");
@@ -309,7 +307,7 @@ export const restyle = (
 
   /** Arquivo nulo: o ícone não está disponível aqui, e a imagem que já existe fica. */
   const recolor = (el: SceneElement, icon: string, role: Role) => {
-    const file = iconFile(icon, nodeColors(role, iconStyle(icon), false).icon);
+    const file = iconFile(icon, nodeColors(role, style, false).icon);
     if (!file) return;
     files.set(file.id, file);
     set(el, { fileId: file.id });
@@ -328,7 +326,7 @@ export const restyle = (
 
     if (m?.k === "node") {
       const icon = iconOf(el);
-      const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(el), icon ? iconStyle(icon) : style, !icon);
+      const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(el), style, !icon);
       set(el, { ...sketch, ...(does.has("color") ? { strokeColor, backgroundColor, strokeWidth } : {}) });
     } else if (m?.k === "group") {
       set(el, { ...sketch, ...(does.has("color") ? groupColors(groupRoles.get(m.gid)!, style) : {}) });

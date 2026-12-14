@@ -7,17 +7,10 @@ import { decompile, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId } from "./icons.ts";
 import { iconNode } from "./iconNode.ts";
 import { codeFromScene, parseCode, restyleScene } from "./index.ts";
-import { loadBrands, registerTeamIcons } from "./packs.ts";
+import { loadBrands } from "./packs.ts";
 import { searchIcons } from "./search.ts";
 
 await loadBrands();
-const SVG = '<svg xmlns="x" width="24" height="24" viewBox="0 0 24 24"><text>ação ✓</text></svg>';
-registerTeamIcons([
-  { slug: "meu-servico", name: "Meu Serviço", svg: SVG },
-  { slug: "docker", name: "docker", svg: SVG },
-  { slug: "banco", name: "banco", svg: SVG },
-]);
-
 const iconsOf = (code: string) => {
   const { diagram, errors } = parseCode(code);
   assert.deepEqual(errors, []);
@@ -29,11 +22,14 @@ const scene = async (code: string) => {
 };
 const svgOf = (dataURL: string) => Buffer.from(dataURL.split(",")[1], "base64").toString("utf8");
 
-test("DSL: acha o ícone pelo nome ou slug, na ordem genérico, marca, time", () => {
-  assert.deepEqual(
-    iconsOf('a [icone: banco]\nb [icone: PostgreSQL]\nc [icone: "Google Cloud"]\nd [icone: "meu serviço"]\ne [icon: meu-servico]\nf [icone: docker]\ng [icone: time-docker]\nh [icone: time-banco]\ni [icone: marca-docker]\n'),
-    ["database", "si:postgresql", "si:googlecloud", "team:meu-servico", "team:meu-servico", "si:docker", "team:docker", "team:banco", "si:docker"],
-  );
+test("DSL: acha o ícone pelo nome ou slug, com o genérico antes da marca", () => {
+  assert.deepEqual(iconsOf('a [icone: banco]\nb [icone: PostgreSQL]\nc [icone: "Google Cloud"]\nd [icon: docker]\ne [icone: marca-docker]\n'), [
+    "database",
+    "si:postgresql",
+    "si:googlecloud",
+    "si:docker",
+    "si:docker",
+  ]);
   assert.match(parseCode("a [icone: nao-existe]").errors[0].message, /Ícone desconhecido "nao-existe".*marca/);
 });
 
@@ -42,13 +38,13 @@ test("o pacote deixa de fora a biblioteca de canvas e marcas com licença própr
   assert.deepEqual(searchIcons("excalidraw").brands, []);
 });
 
-test("o desenho volta a ser o mesmo código, com o prefixo quando o nome é de dois pacotes", async () => {
-  const code = 'a [icone: docker, legenda: "imagens"]\nb [icone: time-docker]\nc [icone: time-banco]\nd [icone: meu-servico]\n';
+test("o desenho volta a ser o mesmo código", async () => {
+  const code = 'a [icone: docker, legenda: "imagens"]\nb [icone: PostgreSQL]\nc [icone: banco]\n';
   const { elements } = await scene(code);
   assert.equal(codeFromScene(elements), code);
-  // Sem o texto escrito, a forma canônica diz a mesma coisa.
+  // Sem o texto escrito, a forma canônica usa o slug e diz a mesma coisa.
   const stripped = elements.map((el) => ({ ...el, customData: el.customData?.dsl ? { ...el.customData, dsl: { ...(el.customData.dsl as object), doc: undefined } } : el.customData }));
-  assert.equal(codeFromScene(stripped), code);
+  assert.deepEqual(iconsOf(codeFromScene(stripped)!), ["si:docker", "si:postgresql", "database"]);
 });
 
 test("a legenda fica embaixo do nome, é lida de volta e acompanha o tamanho do texto", async () => {
@@ -80,33 +76,27 @@ test("a legenda fica embaixo do nome, é lida de volta e acompanha o tamanho do 
   assert.equal(decompile(elements)!.owned.includes("dsl-n-a-caption"), true);
 });
 
-test("cor forte: a marca vira papel no quadrado cheio; o ícone do time fica no suave", async () => {
-  const { elements } = await scene("a [icone: docker]\nb [icone: meu-servico]\n");
+test("cor forte: a marca vira papel no quadrado cheio", async () => {
+  const { elements } = await scene("a [icone: docker]\n");
   const { patches, files } = restyleScene(elements, { style: { color: "strong" } });
   assert.equal(patches.get("dsl-n-a")!.backgroundColor, "#69625d");
   assert.match(svgOf(files.find((f) => f.id.startsWith("dsl-icon-si-docker-"))!.dataURL), /fill="#fbfaf8"/);
-  assert.equal(patches.get("dsl-n-b")?.backgroundColor, undefined);
 });
 
-test("ícone que este navegador não tem (do time, sem login): o arquivo que existe fica", async () => {
-  const { elements } = await scene("a [icone: meu-servico]\n");
-  registerTeamIcons([]);
-  try {
-    const { patches, files } = restyleScene(elements, { style: { color: "outline" } });
-    assert.equal(patches.get("dsl-n-a-icon")?.fileId, undefined);
-    assert.deepEqual(files, []);
-    // Continua sendo um nó-ícone: o quadrado não vira caixa.
-    assert.equal(patches.get("dsl-n-a")!.backgroundColor, "#fbfaf8");
-    assert.equal(iconFile("team:meu-servico", "#000000"), null);
-    assert.match(codeFromScene(elements)!, /icone: meu-servico/);
-  } finally {
-    registerTeamIcons([{ slug: "meu-servico", name: "Meu Serviço", svg: SVG }]);
-  }
+test("marca que o pacote carregado não tem: o arquivo que existe fica", async () => {
+  const { elements } = await scene("a [icone: docker]\n");
+  const gone = elements.map((el) => (el.id === "dsl-n-a" ? { ...el, customData: { ...el.customData, dsl: { ...(el.customData!.dsl as object), icon: "si:sumiu" } } } : el));
+  const { patches, files } = restyleScene(gone, { style: { color: "outline" } });
+  assert.equal(patches.get("dsl-n-a-icon")?.fileId, undefined);
+  assert.deepEqual(files, []);
+  // Continua sendo um nó-ícone: o quadrado não vira caixa.
+  assert.equal(patches.get("dsl-n-a")!.backgroundColor, "#fbfaf8");
+  assert.equal(iconFile("si:sumiu", "#000000"), null);
 });
 
 test("id de ícone vindo de um arquivo: só passa o que tem a forma de um", () => {
-  for (const ok of ["database", "si:docker", "team:meu-servico"]) assert.equal(isIconId(ok), true, ok);
-  for (const bad of ["toString", "si:", "si:../x", 'x"\n> y', "http:x", 1, null]) assert.equal(isIconId(bad), false, String(bad));
+  for (const ok of ["database", "si:docker"]) assert.equal(isIconId(ok), true, ok);
+  for (const bad of ["toString", "si:", "si:../x", 'x"\n> y', "http:x", "team:x", 1, null]) assert.equal(isIconId(bad), false, String(bad));
 });
 
 test("busca: exato antes de começo e meio; sem texto não lista as marcas", () => {
@@ -115,7 +105,6 @@ test("busca: exato antes de começo e meio; sem texto não lista as marcas", () 
   assert.deepEqual([all.brands, all.more], [[], 0]);
   assert.equal(searchIcons("docker").brands[0].icon, "si:docker");
   assert.equal(searchIcons("POSTGRES").brands[0].icon, "si:postgresql");
-  assert.deepEqual(searchIcons("servico").team, [{ icon: "team:meu-servico", name: "Meu Serviço" }]);
   assert.deepEqual(searchIcons("banco").generic[0], { icon: "database", name: "banco" });
   const many = searchIcons("a", 5);
   assert.equal(many.brands.length, 5);
@@ -136,22 +125,5 @@ test("nó-ícone da biblioteca: quadrado, ícone, nome e legenda num grupo, fora
   assert.equal(patches.get(els[0].id)!.backgroundColor, "#daf3e1");
   assert.match(svgOf(files[0].dataURL), /fill="#267b4c"/);
   assert.equal(patches.get(els[1].id)!.fileId, files[0].id);
-  assert.equal(iconNode({ icon: "team:sumiu", name: "x", cx: 0, cy: 0, id: () => "i" }), null);
-});
-
-test("ícone do time com o título de uma marca não vira a marca ao reescrever o código", async () => {
-  registerTeamIcons([
-    { slug: "a-frame", name: "A-Frame", svg: SVG },
-    { slug: "coca-cola", name: "Coca-Cola", svg: SVG },
-  ]);
-  try {
-    assert.deepEqual(iconsOf("a [icone: a-frame]\nb [icone: time-a-frame]\nc [icone: time-coca-cola]\n"), ["si:aframe", "team:a-frame", "team:coca-cola"]);
-    const { elements } = await scene("a [icone: time-a-frame]\nb [icone: time-coca-cola]\n");
-    // Sem o texto escrito, como depois de editar o nó no desenho.
-    const stripped = elements.map((el) => ({ ...el, customData: el.customData?.dsl ? { ...el.customData, dsl: { ...(el.customData.dsl as object), doc: undefined } } : el.customData }));
-    const code = codeFromScene(stripped)!;
-    assert.deepEqual(iconsOf(code), ["team:a-frame", "team:coca-cola"]);
-  } finally {
-    registerTeamIcons([{ slug: "meu-servico", name: "Meu Serviço", svg: SVG }]);
-  }
+  assert.equal(iconNode({ icon: "si:sumiu", name: "x", cx: 0, cy: 0, id: () => "i" }), null);
 });

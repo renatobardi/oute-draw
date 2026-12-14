@@ -17,7 +17,6 @@ export interface LibItem {
 export const LibraryPanel = (p: {
   items: LibItem[];
   selectedCount: number;
-  canManageIcons: boolean;
   onSave: () => void;
   onInsert: (item: LibItem) => void;
   onRemove: (id: string) => void;
@@ -32,7 +31,7 @@ export const LibraryPanel = (p: {
         <Icon icon={Search} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground" />
         <Input className="pl-9" aria-label="Buscar formas e ícones" placeholder="Buscar formas e ícones" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      <IconLibrary query={query} canManage={p.canManageIcons} onInsert={p.onInsertIcon}>
+      <IconLibrary query={query} onInsert={p.onInsertIcon}>
         <section className="flex flex-col gap-2" aria-label="Minha biblioteca">
           <h3 className="text-xs text-muted-foreground">Minha biblioteca · salva no servidor</h3>
           {p.selectedCount > 0 && (
