@@ -113,6 +113,10 @@ func run(log *slog.Logger) error {
 		log.Warn("DRAW_AUTH_MODE=dev signs everyone in as an admin; never expose this to a network")
 	}
 
+	if cfg.AuthMode == "proxy" && cfg.EmailsFile == "" {
+		log.Warn("DRAW_EMAILS_FILE is not set: API tokens keep working for people taken out of emails.txt")
+	}
+
 	select {
 	case err := <-errc:
 		return err

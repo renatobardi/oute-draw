@@ -20,6 +20,7 @@ Authorization: Bearer draw_…
 - O token age em nome da pessoa e nunca passa do papel **atual** dela: se ela virar leitora, `write` deixa de valer.
 - Vale de 1 a 365 dias (90 por padrão). Cada pessoa tem até 20 tokens ativos.
 - **Revogar vale na chamada seguinte**, inclusive numa conexão MCP já aberta. Um admin revoga o de qualquer pessoa.
+- **Quem sai de `emails.txt` perde o acesso por token** na chamada seguinte ([deploy](deploy.md)).
 - O servidor guarda só o hash do token.
 - Cada chamada com um token conhecido fica registrada por 90 dias: quando, token, rota ou ferramenta, desenho e
   resposta. A tela mostra as 100 últimas. O que foi recusado por excesso (429), também dentro de um lote no MCP, ou com token desconhecido não
