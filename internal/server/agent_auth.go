@@ -83,7 +83,7 @@ func bearer(r *http.Request) string {
 	return strings.TrimSpace(secret)
 }
 
-// agentGate admits only calls with a live token, within the rate and size limits, and
+// agentGate admits only calls with a live token of someone still listed, within the rate and size limits, and
 // records each one. The identity headers of the login proxy mean nothing here.
 func (s *Server) agentGate(next http.Handler) http.Handler {
 	deny := func(w http.ResponseWriter) {
@@ -101,6 +101,15 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 		case err != nil && !dead:
 			s.fail(w, r, err)
 			return
+		}
+		// Out of emails.txt is as dead as revoked, until the person is back in it.
+		if !dead {
+			listed, err := s.listed(user.Email)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			dead = !listed
 		}
 		// A dead token has its own allowance: whoever still holds it cannot use up its
 		// owner's, nor fill the trail.

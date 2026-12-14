@@ -22,6 +22,9 @@ type Config struct {
 	DevEmail    string
 	AdminEmails map[string]bool
 	DefaultRole string
+	// EmailsFile is the list of who may sign in, the same one the login proxy reads.
+	// A token of someone out of it is refused.
+	EmailsFile string
 
 	// Secret signs the tokens that prove a share-link password was given.
 	Secret []byte
@@ -54,6 +57,7 @@ func Load() (Config, error) {
 		AnthropicAPIKey: env("ANTHROPIC_API_KEY", ""),
 		AIModel:         env("DRAW_AI_MODEL", "claude-opus-5-5"),
 		AdminEmails:     map[string]bool{},
+		EmailsFile:      env("DRAW_EMAILS_FILE", ""),
 		ICEServers:      json.RawMessage(env("DRAW_ICE_SERVERS", `[{"urls":"stun:stun.l.google.com:19302"}]`)),
 	}
 	for _, e := range strings.Split(env("DRAW_ADMIN_EMAILS", ""), ",") {

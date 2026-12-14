@@ -1,0 +1,84 @@
+package server
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/renatobardi/oute-draw/internal/store"
+)
+
+// Whoever left emails.txt gets nothing through the agents' door, whatever the request
+// carries: the answer says only that the token is not valid.
+func TestTokenOfRemovedPersonIsRefused(t *testing.T) {
+	e := setup(t)
+	const stays = "other@oute.pro"
+	gone, kept := e.token(editor, "read", "write", "comment"), e.token(stays, "read")
+	id := e.create(gone, "segredo \"Plano secreto\"\n").ID
+
+	file := filepath.Join(t.TempDir(), "emails.txt")
+	list := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.srv.cfg.EmailsFile = file
+	list(editor + "\n" + stays + "\n")
+	s, err := e.mcp(gone.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(e.agent("GET", "/api/v1/scenes/"+id, gone.Secret, nil), 200)
+
+	// Commented out, or only part of another address: not in the list.
+	for name, content := range map[string]string{
+		"removed":   stays + "\n",
+		"commented": "# " + editor + "\n" + stays + "\n",
+		"substring": "x" + editor + "\n" + editor + ".br\n" + stays + "\n",
+		"empty":     "",
+	} {
+		list(content)
+		targets := [][2]string{{"POST", "/mcp"}, {"GET", "/mcp"}}
+		for _, rt := range (&Server{}).agentRoutes() {
+			targets = append(targets, [2]string{rt.method, strings.ReplaceAll(rt.path, "{id}", id)})
+		}
+		for _, tg := range targets {
+			r := e.do(tg[0], tg[1], "", map[string]any{"title": "x", "code": "a\n"},
+				"Authorization", "Bearer "+gone.Secret, "X-Forwarded-Email", stays)
+			if r.status != 401 || strings.Contains(string(r.body), "Plano secreto") || strings.Contains(string(r.body), editor) {
+				t.Errorf("%s: %s %s: %d %s", name, tg[0], tg[1], r.status, r.body)
+			}
+		}
+	}
+	// The MCP session that was already open too.
+	if _, err := s.ListTools(t.Context(), nil); err == nil {
+		t.Error("an open MCP session outlived its owner's access")
+	}
+	// The attempt stays in the trail, as with a revoked token.
+	var calls []store.APICall
+	e.want(e.do("GET", "/api/tokens/calls?all=1", admin, nil), 200).json(t, &calls)
+	if len(calls) == 0 || calls[0].Status != 401 || calls[0].UserEmail != editor {
+		t.Errorf("trail = %+v", calls)
+	}
+
+	// Who stays keeps access, and the list is read as the proxy reads it.
+	list("# gente\n  " + strings.ToUpper(stays) + " ,nome\n")
+	e.want(e.agent("GET", "/api/v1/me", kept.Secret, nil), 200)
+
+	// Back in the list, a token that nobody revoked works again (docs/deploy.md).
+	list(editor + "\n" + stays + "\n")
+	e.want(e.agent("GET", "/api/v1/me", gone.Secret, nil), 200)
+
+	// Without a list to ask, nobody comes in.
+	for name, broken := range map[string]func(){
+		"missing":   func() { e.srv.cfg.EmailsFile = file + ".nope" },
+		"malformed": func() { e.srv.cfg.EmailsFile = file; list(stays + "\n\"sem fim\n") },
+	} {
+		broken()
+		if r := e.agent("GET", "/api/v1/scenes/"+id, kept.Secret, nil); r.status != 500 || strings.Contains(string(r.body), "Plano secreto") {
+			t.Errorf("%s list: %d %s", name, r.status, r.body)
+		}
+	}
+}
