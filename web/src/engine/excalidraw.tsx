@@ -29,12 +29,13 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
+import { centerOffsets, fitBoundText, type TextAlign } from "./arrange";
 import { resnapshot, type SceneElement } from "../formats/drawio-scene";
 import { readForeign } from "../formats/open";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
-import { IS_MAC, commandKey, type KeyCommand } from "./keys";
-import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
+import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
+import { arrangement, isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
 import type {
   CanvasEngine,
@@ -44,6 +45,7 @@ import type {
   EngineExportOptions,
   EngineFile,
   EngineFiles,
+  EngineTextStyle,
   EngineTool,
 } from "./types";
 
@@ -63,7 +65,7 @@ const ZOOM_MAX = 8;
 
 // Atalhos que a biblioteca já escuta, por plataforma (`keys.ts`): o comando do app dispara o mesmo
 // evento de teclado, com o modificador que o sistema usa.
-const press = (cmd: KeyCommand) => {
+const press = (cmd: ShortcutCommand) => {
   const k = commandKey(cmd, IS_MAC);
   document.dispatchEvent(
     new KeyboardEvent("keydown", {
@@ -282,6 +284,85 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
     api.updateScene({ elements: elements as readonly OrderedExcalidrawElement[], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   };
 
+  // Centralizar não tem atalho na biblioteca: os blocos (grupos inteiros) andam para o centro do
+  // conjunto, com o texto preso, e as setas presas acompanham quando a forma for movida.
+  const centerSelection = (axis: "x" | "y") => {
+    const scene = api.getSceneElementsIncludingDeleted();
+    const picked = api.getAppState().selectedElementIds;
+    const selected = scene.filter((el) => !el.isDeleted && picked[el.id]);
+    if (arrangement(selected).hasSlide) return;
+    const blocks = new Map<string, ExcalidrawElement[]>();
+    for (const el of selected) {
+      if (el.type === "text" && el.containerId && picked[el.containerId]) continue;
+      const key = el.groupIds.at(-1) ?? el.id;
+      blocks.set(key, [...(blocks.get(key) ?? []), el]);
+    }
+    if (blocks.size < 2) return;
+    const list = [...blocks.values()];
+    const boxes = list.map((els) =>
+      els.map((el) => {
+        const [x1, y1, x2, y2] = getCommonBounds([el]);
+        return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+      }),
+    );
+    const delta = new Map<string, number>();
+    centerOffsets(boxes, axis).forEach((d, i) => {
+      for (const id of withBoundText(scene, list[i].map((el) => el.id))) delta.set(id, d);
+    });
+    const elements = scene.map((el) => {
+      const d = delta.get(el.id);
+      return d ? newElementWith(el, { [axis]: el[axis] + d }) : el;
+    });
+    api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  };
+
+  // Fonte e alinhamento: a biblioteca não tem atalho para escolher um valor. O texto é remedido por
+  // ela (`restoreElements`), com a fonte já carregada, e posto de novo dentro da forma que o contém.
+  const setTextStyle = async (ids: string[], style: EngineTextStyle) => {
+    const patched = () => {
+      const scene = api.getSceneElementsIncludingDeleted();
+      const picked = withBoundText(scene, ids);
+      const next = scene.map((el) =>
+        el.type === "text" && !el.isDeleted && picked.has(el.id)
+          ? // O texto quebrado volta ao original: a quebra é refeita para a largura e a fonte novas.
+            newElementWith(el, { ...style, text: el.originalText } as never)
+          : el,
+      );
+      return { scene, next, texts: next.filter((el, i) => el !== scene[i]) };
+    };
+    const before = patched();
+    if (!before.texts.length) return;
+    await loadFonts(before.texts);
+    // Outra pessoa pode ter mexido enquanto a fonte carregava: parte da cena de agora.
+    const { next, texts } = patched();
+    const changed = new Set(texts.map((el) => el.id));
+    const measured = new Map(
+      restoreElements(next as ExcalidrawElement[], null, { repairBindings: true, refreshDimensions: true })
+        .filter((el) => changed.has(el.id))
+        .map((el) => [el.id, el]),
+    );
+    const byId = new Map(next.map((el) => [el.id, el]));
+    const updates = new Map<string, Record<string, unknown>>();
+    for (const el of texts) {
+      const m = measured.get(el.id);
+      if (m?.type !== "text" || el.type !== "text") continue;
+      const size = { text: m.text, width: m.width, height: m.height };
+      const container = el.containerId ? byId.get(el.containerId) : undefined;
+      if (container && container.type !== "arrow") {
+        const fit = fitBoundText(container, { ...size, textAlign: m.textAlign as TextAlign, verticalAlign: m.verticalAlign });
+        if (fit.containerHeight !== container.height) updates.set(container.id, { height: fit.containerHeight });
+        updates.set(el.id, { ...size, x: fit.x, y: fit.y });
+      } else {
+        updates.set(el.id, { ...size, x: m.x, y: m.y });
+      }
+    }
+    const elements = next.map((el) => {
+      const update = updates.get(el.id);
+      return update ? newElementWith(el, update as Parameters<typeof newElementWith>[1]) : el;
+    });
+    api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  };
+
   const engine: CanvasEngine = {
     elements: () => asElements(api.getSceneElementsIncludingDeleted()),
     appState,
@@ -305,6 +386,8 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
       });
       api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
     },
+
+    setTextStyle,
 
     patchElements(patches, files) {
       if (!patches.size) return;
@@ -353,6 +436,7 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
       focusCanvas();
       if (cmd === "wrapInFrame") wrapInFrame();
       else if (cmd === "bringToFront" || cmd === "sendToBack") restack(cmd === "bringToFront");
+      else if (cmd === "alignCenterX" || cmd === "alignCenterY") centerSelection(cmd === "alignCenterX" ? "x" : "y");
       else press(cmd);
     },
 
@@ -574,6 +658,8 @@ export interface EngineCanvasProps {
   onLibraryChange: (items: unknown[]) => void;
   /** A tecla `?`: a ajuda é do app. */
   onHelp: () => void;
+  /** Ctrl/Cmd+K: a janela do link é do app, não da biblioteca. */
+  onLink: () => void;
   /** Botão direito sobre o canvas: o menu de contexto é do app, não da biblioteca. */
   onContextMenu: (p: { x: number; y: number }) => void;
 }
@@ -622,6 +708,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
+      if (action === "link" && !e.repeat && !latest.current.readOnly && !dialogOpen) latest.current.onLink();
       if (action === "help" && !e.repeat) latest.current.onHelp();
     };
     window.addEventListener("keydown", onKey, true);

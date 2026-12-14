@@ -67,6 +67,28 @@ export const STROKE_STYLES = [
   { id: "dotted", label: "Pontos" },
 ] as const;
 
+export const ARROWHEADS = [
+  { id: "none", label: "Nenhuma" },
+  { id: "arrow", label: "Aberta" },
+  { id: "triangle", label: "Cheia" },
+  { id: "bar", label: "Barra" },
+  { id: "circle", label: "Círculo" },
+];
+
+/** Famílias do motor: Inter, a manuscrita própria (ver `engine-assets.mjs`) e a mono. */
+export const FONT_FAMILIES = [
+  { id: 6, label: "Inter" },
+  { id: 5, label: "Manuscrita" },
+  { id: 3, label: "Mono" },
+] as const;
+
+export const FONT_SIZES = [
+  { id: 16, label: "P" },
+  { id: 20, label: "M" },
+  { id: 28, label: "G" },
+  { id: 36, label: "GG" },
+];
+
 /** Atalhos mostrados na ajuda do editor. Os de mercado (Ctrl/Cmd) são os do motor de canvas. */
 export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
   {
@@ -100,6 +122,9 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
       ["Ctrl/⌘ Shift G", "Desagrupar"],
       ["Ctrl/⌘ Shift L", "Travar e destravar"],
       ["Shift H / V", "Inverter"],
+      ["Ctrl/⌘ Shift setas", "Alinhar"],
+      ["Alt H / V", "Distribuir"],
+      ["Ctrl/⌘ K", "Link do elemento"],
       ["Ctrl/⌘ S", "Salvar em arquivo"],
       ["Ctrl/⌘ Shift E", "Exportar imagem"],
       ["Delete", "Excluir"],

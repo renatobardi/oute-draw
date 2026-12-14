@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isElementMenu, keepThroughRelease, layerUnit } from "./selection.ts";
+import { arrangement, isElementMenu, keepThroughRelease, layerUnit } from "./selection.ts";
 
 const box = (id: string, x: number, y: number, w: number, h: number, extra: Record<string, unknown> = {}) => ({
   id, type: "rectangle", x, y, width: w, height: h, frameId: null, containerId: null, isDeleted: false, ...extra,
@@ -74,4 +74,20 @@ test("somente leitura: menu aberto com o botão já solto não espera o próximo
   keepThroughRelease(target, 0, () => runs++, () => runs++);
   await release(target);
   assert.equal(runs, 0);
+});
+
+const el = (id: string, more: Record<string, unknown> = {}) => ({ id, type: "rectangle", groupIds: [] as string[], ...more });
+
+test("arranjo: um grupo conta como um bloco e o texto preso não conta", () => {
+  const group = [el("a", { groupIds: ["g"] }), el("b", { groupIds: ["g"] }), el("t", { type: "text", containerId: "a", groupIds: ["g"] })];
+  assert.deepEqual(arrangement(group), { units: 1, canGroup: false, canUngroup: true, locked: false, hasSlide: false });
+  assert.equal(arrangement([...group, el("c")]).units, 2);
+  assert.equal(arrangement([...group, el("c")]).canGroup, true);
+});
+
+test("arranjo: trava só quando tudo está travado, e slide é apontado", () => {
+  assert.equal(arrangement([el("a", { locked: true }), el("b")]).locked, false);
+  assert.equal(arrangement([el("a", { locked: true })]).locked, true);
+  assert.equal(arrangement([]).locked, false);
+  assert.equal(arrangement([el("f", { type: "frame" }), el("a")]).hasSlide, true);
 });

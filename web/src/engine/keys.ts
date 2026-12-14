@@ -10,7 +10,23 @@ export type KeyCommand =
   | "bringToFront"
   | "bringForward"
   | "sendBackward"
-  | "sendToBack";
+  | "sendToBack"
+  | "group"
+  | "ungroup"
+  | "toggleLock"
+  | "flipHorizontal"
+  | "flipVertical"
+  | "alignLeft"
+  | "alignCenterX"
+  | "alignRight"
+  | "alignTop"
+  | "alignCenterY"
+  | "alignBottom"
+  | "distributeX"
+  | "distributeY";
+
+/** Comandos que são atalho da biblioteca; os dois "centralizar" não têm atalho (ver o adaptador). */
+export type ShortcutCommand = Exclude<KeyCommand, "alignCenterX" | "alignCenterY">;
 
 export interface KeySpec {
   /** Valor de `KeyboardEvent.key`. */
@@ -30,7 +46,7 @@ export const isMacPlatform = (platform: string) => /Mac|iPod|iPhone|iPad/.test(p
 
 export const IS_MAC = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
 
-export const commandKey = (cmd: KeyCommand, mac: boolean): KeySpec => {
+export const commandKey = (cmd: ShortcutCommand, mac: boolean): KeySpec => {
   switch (cmd) {
     case "undo":
       return { key: "z", code: "KeyZ", mod: true, label: "Z" };
@@ -52,6 +68,28 @@ export const commandKey = (cmd: KeyCommand, mac: boolean): KeySpec => {
       return mac
         ? { key: "{", code: "BracketLeft", mod: true, alt: true, label: "[" }
         : { key: "{", code: "BracketLeft", mod: true, shift: true, label: "[" };
+    case "group":
+      return { key: "g", code: "KeyG", mod: true, label: "G" };
+    case "ungroup":
+      return { key: "G", code: "KeyG", mod: true, shift: true, label: "G" };
+    case "toggleLock":
+      return { key: "l", code: "KeyL", mod: true, shift: true, label: "L" };
+    case "flipHorizontal":
+      return { key: "H", code: "KeyH", shift: true, label: "H" };
+    case "flipVertical":
+      return { key: "V", code: "KeyV", shift: true, label: "V" };
+    case "alignLeft":
+      return { key: "ArrowLeft", code: "ArrowLeft", mod: true, shift: true, label: "←" };
+    case "alignRight":
+      return { key: "ArrowRight", code: "ArrowRight", mod: true, shift: true, label: "→" };
+    case "alignTop":
+      return { key: "ArrowUp", code: "ArrowUp", mod: true, shift: true, label: "↑" };
+    case "alignBottom":
+      return { key: "ArrowDown", code: "ArrowDown", mod: true, shift: true, label: "↓" };
+    case "distributeX":
+      return { key: "h", code: "KeyH", alt: true, label: "H" };
+    case "distributeY":
+      return { key: "v", code: "KeyV", alt: true, label: "V" };
   }
 };
 

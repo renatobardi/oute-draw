@@ -65,3 +65,34 @@ export const keepThroughRelease = <T>(target: EventTarget, buttons: number, read
   };
   target.addEventListener("pointerup", onUp, { capture: true, once: true });
 };
+
+export interface Arrangeable extends Boxed {
+  groupIds?: readonly string[];
+  locked?: boolean;
+}
+
+export interface Arrangement {
+  /** Blocos que alinhar e distribuir movem: um grupo conta como um. */
+  units: number;
+  canGroup: boolean;
+  canUngroup: boolean;
+  /** Tudo o que está selecionado está travado: o botão vira "Destravar". */
+  locked: boolean;
+  /** Há slide na seleção: a biblioteca não alinha nem distribui quadros. */
+  hasSlide: boolean;
+}
+
+/** O que dá para fazer com a seleção. O texto preso a uma forma anda junto com ela e não conta. */
+export const arrangement = (selected: readonly Arrangeable[]): Arrangement => {
+  const picked = new Set(selected.map((el) => el.id));
+  const items = selected.filter((el) => !(el.containerId && picked.has(el.containerId)));
+  const outer = items.map((el) => el.groupIds?.at(-1) ?? null);
+  const units = new Set(items.map((el, i) => outer[i] ?? el.id)).size;
+  return {
+    units,
+    canGroup: units > 1,
+    canUngroup: outer.some((g) => g !== null),
+    locked: items.length > 0 && items.every((el) => !!el.locked),
+    hasSlide: items.some((el) => el.type === "frame"),
+  };
+};

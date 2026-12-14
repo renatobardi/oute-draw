@@ -13,7 +13,7 @@ import {
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
-import { EngineCanvas, commandKey, exportBlob, exportSvg, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type KeyCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { EngineCanvas, commandKey, exportBlob, exportSvg, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
@@ -44,6 +44,7 @@ import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
 import { PanelBody } from "./panel";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
+import { LinkDialog } from "./LinkDialog";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -137,6 +138,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [frameKey, setFrameKey] = useState("");
   const [codeKey, setCodeKey] = useState("");
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
+  // Elemento cujo link está sendo editado.
+  const [linkFor, setLinkFor] = useState<string | null>(null);
   const closeCtx = useCallback(() => setCtx(null), []);
   const [pasted, setPasted] = useState<string>();
   const codeKeyRef = useRef("");
@@ -397,7 +400,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
     // The properties panel follows the selection and every change to what is selected.
     const picked = elements.filter((e) => !e.isDeleted && v.selectedElementIds[e.id]);
-    const key = picked.map((e) => `${e.id}:${e.version}`).join(",");
+    // O texto preso entra na chave: fonte e alinhamento mudam nele, não na forma selecionada.
+    const bound = elements.filter((e) => !e.isDeleted && v.selectedElementIds[e.containerId as string]);
+    const key = [...picked, ...bound].map((e) => `${e.id}:${e.version}`).join(",");
     if (key !== selectedKeyRef.current) {
       selectedKeyRef.current = key;
       setSelected(picked);
@@ -755,7 +760,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   // ------------------------------------------------------------ menu de contexto
 
   const hasSelection = selected.length > 0;
-  const key = (cmd: KeyCommand) => formatHint(commandKey(cmd, IS_MAC), IS_MAC);
+  const key = (cmd: ShortcutCommand) => formatHint(commandKey(cmd, IS_MAC), IS_MAC);
   const modKey = (label: string) => formatHint({ key: label, label, mod: true }, IS_MAC);
 
   // Copiar como imagem: a seleção com o texto preso às formas, ou o desenho inteiro sem seleção.
@@ -979,6 +984,10 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             onPointer={onPointer}
             onLibraryChange={(items) => persistLibrary(items as LibItem[])}
             onHelp={() => !bare && setHelpOpen(true)}
+            onLink={() => {
+              const ids = Object.keys(engine?.appState().selectedElementIds ?? {});
+              if (!bare && ids.length === 1) setLinkFor(ids[0]);
+            }}
             onContextMenu={(p) => !bare && setCtx(p)}
           />
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
@@ -1041,6 +1050,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                       onCommand={(c) => engine.command(c)}
                       onRole={(ids, role) => changeStyle({ role: { ids, role } })}
                       onComment={isMember ? () => setPlacing((v) => !v) : undefined}
+                      onLink={() => setLinkFor(selected.length === 1 ? selected[0].id : null)}
                     />
                   </div>
                 )}
@@ -1217,6 +1227,17 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             setLaser(!laser);
           }}
           onExit={stopPresenting}
+        />
+      )}
+
+      {linkFor && engine && (
+        <LinkDialog
+          link={(engine.elements().find((e) => e.id === linkFor)?.link as string | null | undefined) ?? null}
+          onSave={(link) => {
+            engine.setStyle([linkFor], { link });
+            setLinkFor(null);
+          }}
+          onClose={() => setLinkFor(null)}
         />
       )}
 

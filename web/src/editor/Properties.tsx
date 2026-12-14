@@ -1,58 +1,13 @@
 // Painel de propriedades do elemento selecionado (docs/design/draw-v1, seção 6): papel, traço,
-// fundo, preenchimento, espessura, estilo do traço, bordas, opacidade, camadas e ações.
+// fundo, preenchimento, espessura, estilo do traço, bordas, opacidade, organizar (`Arrange.tsx`),
+// camadas e ações.
 import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, Copy, MessageSquare, Trash } from "lucide-react";
-import type { ReactNode } from "react";
-
 import { canvasColorFilter, type CanvasEngine, type EngineCommand, type EngineElement, type EngineStyle } from "../engine";
 import { Icon } from "../ui/components";
 import { cn } from "../ui/cn";
+import { Arrange } from "./Arrange";
+import { Choice, Section } from "./panelParts";
 import { FILL_STYLES, FILL_SWATCHES, ROLES, STROKE_STYLES, STROKE_SWATCHES, STROKE_WIDTHS, roleOf, type Role, type Theme } from "./style";
-
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="space-y-2">
-    <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-    {children}
-  </section>
-);
-
-/** Botões de uma escolha só (Hachura · Cruzado · Sólido…). */
-function Choice<T extends string | number>({
-  value,
-  options,
-  onChange,
-  disabled,
-  label,
-}: {
-  value: T | undefined;
-  options: readonly { id: T; label: string }[];
-  onChange: (v: T) => void;
-  disabled?: boolean;
-  label: string;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1">
-      {options.map((o) => {
-        const on = o.id === value;
-        return (
-          <button
-            key={String(o.id)}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            disabled={disabled}
-            onClick={() => onChange(o.id)}
-            className={cn(
-              "h-8 rounded-control border px-2.5 text-sm transition disabled:pointer-events-none disabled:opacity-40",
-              on ? "border-foreground/20 bg-background font-medium shadow-sm" : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 const Swatches = ({
   value,
@@ -103,6 +58,7 @@ export const Properties = ({
   onCommand,
   onComment,
   onRole,
+  onLink,
 }: {
   engine: CanvasEngine;
   selected: EngineElement[];
@@ -114,6 +70,8 @@ export const Properties = ({
   onComment?: () => void;
   /** Troca o papel: quem pinta segue o modo de cor do quadro. */
   onRole: (ids: string[], role: Role) => void;
+  /** Abre a janela do link do elemento selecionado. */
+  onLink: () => void;
 }) => {
   const first = selected[0];
   const ids = selected.map((e) => e.id);
@@ -199,6 +157,8 @@ export const Properties = ({
           className="w-full accent-foreground disabled:opacity-40"
         />
       </Section>
+
+      <Arrange engine={engine} selected={selected} canEdit={canEdit} onCommand={onCommand} onLink={onLink} />
 
       <Section title="Camadas">
         <div className="flex gap-1">
