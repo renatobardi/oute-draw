@@ -24,10 +24,19 @@ test("o clip-path perde o namespace, e o resto do SVG fica como está", () => {
   const other = node([], "");
   const svg = { namespaceURI: SVG_NS, querySelectorAll: (selector) => (selector === "*" ? [clipped, plain, other] : []) };
 
-  assert.equal(plainClipPaths(svg), svg);
+  assert.equal(plainClipPaths(svg, ["slide"]), svg);
   assert.deepEqual([...clipped.map], [["null clip-path", "url(#slide)"]]);
   assert.deepEqual([...plain.map], [["null clip-path", "url(#mask)"]]);
   assert.deepEqual([...other.map], []);
+});
+
+test("o recorte dos cantos de uma imagem fica como veio: convertido, apagaria a imagem cortada", () => {
+  const rounded = node([[SVG_NS, "clip-path", "url(#image-clipPath-foto)"]]);
+  const inSlide = node([[SVG_NS, "clip-path", "url(#slide)"]]);
+  plainClipPaths({ namespaceURI: SVG_NS, querySelectorAll: () => [rounded, inSlide] }, ["slide"]);
+
+  assert.deepEqual([...rounded.map], [[`${SVG_NS} clip-path`, "url(#image-clipPath-foto)"]]);
+  assert.deepEqual([...inSlide.map], [["null clip-path", "url(#slide)"]]);
 });
 
 const el = (id, x, y, width, height, over = {}) => ({ id, type: "ellipse", isDeleted: false, frameId: null, x, y, width, height, ...over });

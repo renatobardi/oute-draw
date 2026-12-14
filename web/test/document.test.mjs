@@ -320,6 +320,18 @@ test("a figura de uma seleção leva o texto preso e some com os elementos", () 
 const text = (s, ...marks) => ({ type: "text", text: s, ...(marks.length && { marks }) });
 const p = (...content) => ({ type: "paragraph", content });
 const cell = (type, ...content) => ({ type, content: [p(...content)] });
+test("figura de seleção: muda quando só o slide que a recorta muda", () => {
+  const slide = { id: "s1", type: "frame", isDeleted: false, frameId: null, x: 0, y: 0, width: 400, height: 300, version: 1, versionNonce: 1 };
+  const inside = { id: "out", type: "ellipse", isDeleted: false, frameId: "s1", x: 350, y: 100, width: 100, height: 80, version: 1, versionNonce: 1 };
+  const ref = { source: "selection", ids: ["out"] };
+  const before = figureKey([slide, inside], {}, ref);
+
+  assert.notEqual(figureKey([{ ...slide, width: 380, version: 2 }, inside], {}, ref), before);
+  assert.notEqual(figureKey([{ ...slide, isDeleted: true, version: 2 }, inside], {}, ref), before);
+  // Sem nada escolhido no canvas, o slide sozinho não segura a figura.
+  assert.equal(figureKey([slide], {}, ref), "");
+});
+
 const figure = (caption) => ({ type: "figure", attrs: { source: "slide", ids: ["s1"], caption } });
 const doc = (...content) => ({ type: "doc", content });
 

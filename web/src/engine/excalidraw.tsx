@@ -592,18 +592,18 @@ export const exportBlob = async (opts: EngineExportOptions & { mimeType: "image/
   return new Blob([withPngMetadata(new Uint8Array(await blob.arrayBuffer()))], { type: opts.mimeType });
 };
 
-export const exportSvg = async (opts: EngineExportOptions) =>
-  brandSvg(
-    plainClipPaths(
-      await exportToSvg({
-        elements: asLib([...opts.elements.filter((el) => !el.isDeleted), ...(opts.clipFrames ?? []).map(hiddenFrame)]) as readonly never[],
-        appState: opts.appState as never,
-        files: opts.files as unknown as BinaryFiles,
-        exportPadding: opts.exportPadding,
-        exportingFrame: opts.exportingFrame as unknown as ExcalidrawElement | undefined,
-      } as Parameters<typeof exportToSvg>[0]),
-    ),
-  );
+export const exportSvg = async (opts: EngineExportOptions) => {
+  const elements = [...opts.elements.filter((el) => !el.isDeleted), ...(opts.clipFrames ?? []).map(hiddenFrame)];
+  const svg = await exportToSvg({
+    elements: asLib(elements) as readonly never[],
+    appState: opts.appState as never,
+    files: opts.files as unknown as BinaryFiles,
+    exportPadding: opts.exportPadding,
+    exportingFrame: opts.exportingFrame as unknown as ExcalidrawElement | undefined,
+  } as Parameters<typeof exportToSvg>[0]);
+  const frameIds = elements.filter((el) => el.type === "frame" || el.type === "magicframe").map((el) => el.id);
+  return brandSvg(plainClipPaths(svg, frameIds));
+};
 
 /** Um slide que só recorta: apagado não é desenhado, e sem nome não ganha rótulo. */
 const hiddenFrame = (frame: EngineElement) => ({ ...frame, isDeleted: true, name: "" });
