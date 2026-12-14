@@ -8,7 +8,7 @@ import { toSceneElement } from "../engine/draw.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
 import { codeFromScene, decompile, parseCode } from "./index.ts";
-import { layoutDiagram, returnEdges, type Box } from "./layout.ts";
+import { layoutDiagram, pillWidth, returnEdges, type Box } from "./layout.ts";
 
 const url = (name: string) => new URL(`../../test/fixtures/${name}`, import.meta.url);
 const fixture = (name: string) => readFileSync(url(name), "utf8");
@@ -87,6 +87,101 @@ test("conexões de volta e de um nó para ele mesmo passam por fora", async () =
       assert.ok(e.points.every(([x, y]) => x >= 0 && y >= 0));
     }
   }
+});
+
+const DIRECTIONS = ["right", "left", "down", "up"] as const;
+
+/** O trecho (ortogonal) passa por dentro da caixa. */
+const through = (p: [number, number], q: [number, number], b: Box) =>
+  Math.min(p[0], q[0]) < b.x + b.width && Math.max(p[0], q[0]) > b.x && Math.min(p[1], q[1]) < b.y + b.height && Math.max(p[1], q[1]) > b.y;
+
+/** O que cada ligação de volta cruza e não devia: nós e nomes que não são os das duas pontas. */
+const crossings = async (source: string, direction: (typeof DIRECTIONS)[number]) => {
+  const d = read(source);
+  d.style.direction = direction;
+  const l = await layoutDiagram(d);
+  const back = returnEdges(d);
+  const found: string[] = [];
+  d.edges.forEach((e, i) => {
+    if (!back[i]) return;
+    const { points, label } = l.edges[i];
+    const others: [string, Box][] = [
+      ...d.nodes.filter((n) => n.id !== e.from && n.id !== e.to).map((n) => [n.id, l.nodes[n.id]] as [string, Box]),
+      // A etiqueta do grupo, como `compile.ts` a desenha.
+      ...d.groups.map((g) => [`grupo ${g.name}`, { x: l.groups[g.key].x + 16, y: l.groups[g.key].y - 10, width: pillWidth(g.name), height: 20 }] as [string, Box]),
+      ...l.edges.flatMap((o, j) => (j !== i && o.label ? [[`nome da ligação ${j}`, o.label] as [string, Box]] : [])),
+    ];
+    const where = `${direction}: ${e.from} > ${e.to}`;
+    for (let k = 1; k < points.length; k++) {
+      const [p, q] = [points[k - 1], points[k]];
+      assert.ok(p[0] === q[0] || p[1] === q[1], `${where}: linha inclinada`);
+      for (const [name, box] of others) if (through(p, q, box)) found.push(`${where} cruza ${name}`);
+    }
+    assert.equal(!!label, !!e.label, `${where}: nome`);
+    if (label) {
+      const all = [...others, ...[e.from, e.to].map((id) => [id, l.nodes[id]] as [string, Box])];
+      for (const [name, box] of all) if (overlap(label, box)) found.push(`${where}: nome em cima de ${name}`);
+    }
+  });
+  return found;
+};
+
+const ISSUE_67 = `p "Proxy" [icone: escudo]
+grupo "G" {
+  a "Auth" [icone: cubo]
+  c "Caixa C"
+  d "Caixa D"
+}
+p > a
+p > c
+p > d
+a > p : volta`;
+
+const BACK_CASES: Record<string, string> = {
+  "issue #67": ISSUE_67,
+  "volta do nó do meio": "p\na\nb\nc\np > a\np > b\np > c\nb > p : volta",
+  "volta do último da camada": "p\na\nb\nc\np > a\np > b\np > c\nc > p",
+  "laço no meio da camada": "p\na\nb\nc\np > a\np > b\np > c\nb > b : de novo\na > a",
+  "várias voltas no mesmo alvo": "p\na\nb\nc\np > a\np > b\np > c\na > p : um\nb > p : dois\nc > p : três",
+  "entre nós da mesma camada": 'p\na "Um nome bem comprido de serviço"\nb [icone: cubo]\nc\np > a\np > b\np > c\nc > a\na > c : volta',
+  "fluxo.mmd": fixture("fluxo.mmd"),
+  "arquitetura.dsl com voltas": `${fixture("arquitetura.dsl")}\ndb > navegador : volta\napp > app : laço\n`,
+};
+
+for (const [name, source] of Object.entries(BACK_CASES)) {
+  test(`ligação de volta não cruza nó nem nome alheio: ${name}`, async () => {
+    for (const direction of DIRECTIONS) assert.deepEqual(await crossings(source, direction), []);
+  });
+}
+
+/** Diagramas sorteados com semente fixa: nós em grupos, ligações quaisquer. */
+const random = (seed: number) => {
+  let state = seed;
+  const next = (n: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % n;
+  };
+  const ids = Array.from({ length: 4 + next(8) }, (_, i) => `n${i}`);
+  const lines = ids.map((id) => `${id}${next(3) === 0 ? " [icone: cubo]" : ""}`);
+  const cut = next(ids.length);
+  const body = [...lines.slice(0, cut), 'grupo "Grupo de dentro" {', ...lines.slice(cut), "}"];
+  for (let i = 0; i < ids.length + next(8); i++) body.push(`${ids[next(ids.length)]} > ${ids[next(ids.length)]}${next(3) === 0 ? " : chama" : ""}`);
+  return body.join("\n");
+};
+
+test("ligação de volta não cruza nó nem nome alheio: diagramas sorteados", async () => {
+  for (let seed = 1; seed <= 150; seed++) {
+    for (const direction of DIRECTIONS) assert.deepEqual(await crossings(random(seed), direction), [], `semente ${seed}`);
+  }
+});
+
+test("ligação de volta com o caminho livre continua como era", async () => {
+  const d = read("a\nb\na > b\nb > a");
+  const right = await layoutDiagram(d);
+  assert.equal(right.edges[1].points.length, 4);
+  assert.equal(right.edges[1].points[0][1], right.nodes.b.y);
+  const down = await layoutDiagram({ ...d, style: { direction: "down" } });
+  assert.equal(down.edges[1].points[0][0], down.nodes.b.x + down.nodes.b.width);
 });
 
 test("diagrama vazio", async () => {
