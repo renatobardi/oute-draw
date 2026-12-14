@@ -22,6 +22,10 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
         Para README, wiki ou site: <strong className="font-medium text-foreground">quem tiver o endereço vê o desenho sem login</strong>, sempre
         na versão atual. O token só entrega a imagem; não abre o editor, o documento nem os comentários.
       </p>
+      <p className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground">
+        <strong className="font-medium">O token não tem validade nem senha</strong>, e revogar os links não o revoga: revogue o próprio token.
+        A imagem carrega o que está coberto por outra forma; para esconder um dado, apague o elemento.
+      </p>
       {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive">{error}</div>}
       {embeds?.map((e) => {
         const url = embedUrl(location.origin, e.token);
