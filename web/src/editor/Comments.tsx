@@ -1,11 +1,14 @@
 import { sceneToViewport, viewportToScene } from "../engine";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { Check, Plus, RotateCcw, X } from "lucide-react";
 import { ApiError, timeAgo, type Comment, type SceneApi } from "../api";
-import { Textarea } from "../ui/components";
+import { Badge, Icon, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
+import { popoverTop } from "./labels";
+import { PanelBody, PanelFooter, PanelToolbar } from "./panel";
 
 /** The part of the canvas state that decides where a scene point is on screen. */
 export interface Viewport {
@@ -42,7 +45,8 @@ const initials = (name: string) =>
 
 export const threadsOf = (comments: Comment[]) => {
   const roots = comments.filter((c) => !c.threadId);
-  return roots.map((root) => ({ root, replies: comments.filter((c) => c.threadId === root.id) }));
+  // O número é o do pino: a ordem de criação, contando as conversas resolvidas.
+  return roots.map((root, i) => ({ root, n: i + 1, replies: comments.filter((c) => c.threadId === root.id) }));
 };
 
 /** Pins over the canvas, the composer for a new comment and the open thread. */
@@ -82,26 +86,26 @@ export const CommentLayer = (p: Props) => {
       )}
       {threads
         .filter((t) => !t.root.resolvedAt || t.root.id === p.openThread)
-        .map((t, i) => {
+        .map((t) => {
           const at = toScreen(t.root.x, t.root.y);
           return (
             <button
               key={t.root.id}
               type="button"
               className={cn(
-                "absolute z-[25] size-[30px] -translate-x-1 -translate-y-[30px] rounded-[50%_50%_50%_4px] border-2 border-card shadow-md",
+                "absolute z-[25] flex size-[26px] -translate-x-1 -translate-y-[26px] items-center justify-center rounded-[13px_13px_13px_2px] border-2 border-background shadow-md",
                 t.root.resolvedAt ? "bg-muted-foreground" : "bg-primary",
                 t.root.id === p.openThread && "outline-2 outline-offset-2 outline-ring",
               )}
               style={{ left: at.x - p.viewport.offsetLeft, top: at.y - p.viewport.offsetTop }}
               title={`${t.root.authorName}: ${t.root.body}`}
-              aria-label={`Comentário ${i + 1} de ${t.root.authorName}`}
+              aria-label={`Comentário ${t.n} de ${t.root.authorName}`}
               onClick={() => {
                 setDraft(null);
                 p.setOpenThread(t.root.id === p.openThread ? null : t.root.id);
               }}
             >
-              <span className="text-[11px] font-bold text-primary-foreground">{initials(t.root.authorName)}</span>
+              <span className="text-xs font-semibold text-primary-foreground">{t.n}</span>
             </button>
           );
         })}
@@ -146,7 +150,7 @@ export const CommentLayer = (p: Props) => {
                         }
                       }}
                     >
-                      ×
+                      <Icon icon={X} />
                     </IconButton>
                   )}
                 </div>
@@ -182,11 +186,17 @@ export const CommentLayer = (p: Props) => {
 
 /** Keeps a floating box next to a screen point without letting it leave the window. */
 const Popover = ({ at, children }: { at: { x: number; y: number }; children: React.ReactNode }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  // A altura muda com o tamanho da conversa: sem ela, os botões saem pela borda de baixo.
+  useLayoutEffect(() => {
+    setHeight(box.current?.offsetHeight ?? 0);
+  });
   const width = Math.min(300, window.innerWidth - 24);
   const left = Math.max(12, Math.min(at.x + 18, window.innerWidth - width - 12));
-  const top = Math.max(12, Math.min(at.y - 10, window.innerHeight - 260));
+  const top = popoverTop(at.y - 10, height, window.innerHeight);
   return (
-    <div className="fixed z-40 flex flex-col gap-2 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-lg" style={{ left, top, width }} onPointerDown={(e) => e.stopPropagation()}>
+    <div ref={box} className="fixed z-40 flex max-h-[calc(100dvh-24px)] flex-col gap-2 overflow-y-auto rounded-2xl border border-border bg-popover p-3 text-popover-foreground shadow-lg" style={{ left, top, width }} onPointerDown={(e) => e.stopPropagation()}>
       {children}
     </div>
   );
@@ -240,46 +250,100 @@ const Composer = (props: {
   );
 };
 
-/** The side panel: every conversation of the scene, open ones first. */
+/** The side panel: every conversation of the scene, open or resolved. */
 export const CommentsPanel = (props: {
   comments: Comment[];
+  sceneApi: SceneApi;
   canComment: boolean;
   placing: boolean;
   onPlace: () => void;
   onFocus: (c: Comment) => void;
+  onChanged: () => void;
+  onError: (message: string) => void;
 }) => {
-  const [showResolved, setShowResolved] = useState(false);
+  const [resolvedTab, setResolvedTab] = useState(false);
   const threads = threadsOf(props.comments);
-  const visible = threads.filter((t) => showResolved || !t.root.resolvedAt);
-  const resolved = threads.length - threads.filter((t) => !t.root.resolvedAt).length;
+  const open = threads.filter((t) => !t.root.resolvedAt);
+  const visible = resolvedTab ? threads.filter((t) => t.root.resolvedAt) : open;
+
+  const toggleResolved = async (c: Comment) => {
+    try {
+      await props.sceneApi.patchComment(c.id, { resolved: !c.resolvedAt });
+      props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof ApiError ? e.message : "Não foi possível salvar o comentário.");
+    }
+  };
+
+  const tab = (resolved: boolean, label: string) => (
+    <button
+      type="button"
+      aria-pressed={resolvedTab === resolved}
+      onClick={() => setResolvedTab(resolved)}
+      className={cn("h-7 rounded-full px-3 text-[13px]", resolvedTab === resolved ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <>
-      {props.canComment && (
-        <Action variant={props.placing ? "primary" : "outline"} size="default" onClick={props.onPlace}>
-          {props.placing ? "Clique no desenho…" : "Novo comentário"}
-        </Action>
-      )}
-      {visible.length === 0 && <p className="text-muted-foreground">Nenhum comentário aberto.</p>}
-      <div className="flex flex-col gap-2">
+      <PanelToolbar>
+        <div role="group" aria-label="Filtro" className="flex gap-0.5 rounded-full bg-muted p-0.5">
+          {tab(false, `Abertos · ${open.length}`)}
+          {tab(true, `Resolvidos · ${threads.length - open.length}`)}
+        </div>
+      </PanelToolbar>
+      <PanelBody>
+        {visible.length === 0 && <p className="text-muted-foreground">{resolvedTab ? "Nenhum comentário resolvido." : "Nenhum comentário aberto."}</p>}
         {visible.map((t) => (
-          <button key={t.root.id} type="button" className="flex w-full flex-col gap-1 rounded-lg border border-border bg-background px-2.5 py-2 text-left hover:border-ring" onClick={() => props.onFocus(t.root)}>
-            <div className="flex min-w-0 items-center gap-2">
-              <strong className="min-w-0 truncate">{t.root.authorName}</strong>
-              <span className="text-xs text-muted-foreground">{timeAgo(t.root.createdAt)}</span>
+          <article key={t.root.id} className="flex shrink-0 flex-col gap-2.5 rounded-xl p-3 ring-1 ring-foreground/10">
+            <button type="button" className="flex w-full flex-col gap-2.5 rounded-lg text-left" title="Ver no desenho" onClick={() => props.onFocus(t.root)}>
+              <span className="flex w-full items-center gap-2">
+                <span className="flex size-[22px] items-center justify-center rounded-[11px_11px_11px_2px] bg-primary text-[11px] font-semibold text-primary-foreground">{t.n}</span>
+                <span className="flex-1" />
+                {t.root.resolvedAt && (
+                  <Badge variant="secondary">
+                    <Icon icon={Check} />
+                    Resolvido
+                  </Badge>
+                )}
+              </span>
+              {[t.root, ...t.replies].map((c) => (
+                <span key={c.id} className="flex w-full gap-2">
+                  <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold">
+                    {initials(c.authorName)}
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-xs">
+                      <strong className="font-semibold">{c.authorName}</strong> <span className="text-muted-foreground">· {timeAgo(c.createdAt)}</span>
+                    </span>
+                    <span className="whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]">{c.body}</span>
+                  </span>
+                </span>
+              ))}
+            </button>
+            <div className="flex gap-1.5">
+              <Action variant="ghost" size="xs" onClick={() => props.onFocus(t.root)}>
+                Responder
+              </Action>
+              {props.canComment && (
+                <Action size="xs" onClick={() => void toggleResolved(t.root)}>
+                  <Icon icon={t.root.resolvedAt ? RotateCcw : Check} />
+                  {t.root.resolvedAt ? "Reabrir" : "Resolver"}
+                </Action>
+              )}
             </div>
-            <div className={cn("line-clamp-2 [overflow-wrap:anywhere]", t.root.resolvedAt && "text-muted-foreground")}>{t.root.body}</div>
-            <div className="text-xs text-muted-foreground">
-              {t.replies.length > 0 && `${t.replies.length} resposta${t.replies.length > 1 ? "s" : ""}`}
-              {t.root.resolvedAt && " · resolvido"}
-            </div>
-          </button>
+          </article>
         ))}
-      </div>
-      {resolved > 0 && (
-        <label className="flex items-center gap-1.5 text-muted-foreground">
-          <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
-          Mostrar resolvidos ({resolved})
-        </label>
+      </PanelBody>
+      {props.canComment && (
+        <PanelFooter>
+          <Action variant={props.placing ? "secondary" : "primary"} onClick={props.onPlace}>
+            <Icon icon={Plus} />
+            {props.placing ? "Clique no desenho…" : "Novo comentário"}
+          </Action>
+        </PanelFooter>
       )}
     </>
   );

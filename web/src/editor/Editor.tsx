@@ -5,6 +5,7 @@ import {
   History as HistoryIcon,
   Moon,
   Phone,
+  X,
   Presentation as PresentationIcon,
   Sun,
   MessageSquare,
@@ -25,6 +26,7 @@ import { guardOutside } from "../ui/keys";
 import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
 import { RoomAccess } from "./access";
 import { AiDialog } from "./AiDialog";
+import { CallBar } from "./CallBar";
 import { CodePanel } from "./CodePanel";
 import { pickAppState } from "./appState";
 import { DiagramStylePanel } from "./DiagramStylePanel";
@@ -34,11 +36,13 @@ import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
 import { ContextMenu, type ContextItem } from "./ContextMenu";
 import { pickElements } from "./exportImage";
+import { gridStyle } from "./grid";
 import { GuestHeader } from "./GuestHeader";
 import { GuestToolbar, HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, useEscape, type MenuItem } from "./Chrome";
 import { Dialog } from "../ui/components";
 import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
+import { PanelBody } from "./panel";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
@@ -63,6 +67,15 @@ interface Props {
 }
 
 type Panel = "comments" | "history" | "slides" | "library" | "search" | "code" | null;
+
+const PANEL_TITLES: Record<Exclude<Panel, null>, string> = {
+  comments: "Comentários",
+  history: "Histórico de versões",
+  slides: "Apresentação",
+  library: "Biblioteca",
+  search: "Buscar",
+  code: "Código do diagrama",
+};
 
 const saveLabel: Record<SaveState, string> = {
   saved: "Salvo",
@@ -137,7 +150,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const laserDot = useRef<HTMLSpanElement>(null);
   const [theme, setThemeState] = useState<Theme>(getPreferredTheme);
   const [toast, setToast] = useState("");
-  const [call, setCall] = useState<CallState>({ inCall: false, muted: false, sharing: false, peers: new Map(), error: "" });
+  const [call, setCall] = useState<CallState>({ inCall: false, since: null, muted: false, sharing: false, peers: new Map(), error: "" });
 
   const syncRef = useRef<SceneSync | null>(null);
   const collabRef = useRef<Collab | null>(null);
@@ -890,24 +903,16 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             </span>
           )}
 
-          {call.inCall ? (
-            <span className="flex items-center gap-2 max-md:hidden">
-              <Button size="sm" variant={call.muted ? "outline" : "secondary"} onClick={() => callRef.current?.toggleMute()}>
-                {call.muted ? "Mudo" : "Microfone ligado"}
-              </Button>
-              <Button size="sm" variant={call.sharing ? "secondary" : "outline"} onClick={() => void callRef.current?.toggleScreen()}>
-                {call.sharing ? "Parar tela" : "Compartilhar tela"}
-              </Button>
-              <Button size="sm" variant="destructive" onClick={() => callRef.current?.leave()}>
-                <span className="text-destructive">Sair da chamada ({inCallCount})</span>
-              </Button>
-            </span>
-          ) : (
-            <IconButton label="Chamada" title="Chamada de voz com quem está no desenho" onClick={() => void callRef.current?.join()} className={cn("max-md:hidden", inCallCount > 0 && "w-auto px-2")}>
-              <Icon icon={Phone} />
-              {inCallCount > 0 && <span className="ml-1 text-xs">{inCallCount}</span>}
-            </IconButton>
-          )}
+          <IconButton
+            label="Chamada"
+            title={call.inCall ? "Sair da chamada" : "Chamada de voz com quem está no desenho"}
+            pressed={call.inCall}
+            onClick={() => (call.inCall ? callRef.current?.leave() : void callRef.current?.join())}
+            className={cn("max-md:hidden", inCallCount > 0 && "w-auto px-2")}
+          >
+            <Icon icon={Phone} />
+            {inCallCount > 0 && <span className="ml-1 text-xs">{inCallCount}</span>}
+          </IconButton>
 
           {access?.canComment && (
             <IconButton label="Comentários" pressed={panel === "comments"} onClick={() => toggle("comments")} className="w-auto px-2 max-md:hidden">
@@ -976,6 +981,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             onHelp={() => !bare && setHelpOpen(true)}
             onContextMenu={(p) => !bare && setCtx(p)}
           />
+          {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
+          {canEdit && !bare && <div aria-hidden="true" className="paper-grid" style={gridStyle(viewport)} />}
           {ctx && !bare && <ContextMenu at={ctx} items={contextItems} onClose={closeCtx} />}
           {laser && (
             <span ref={laserDot} aria-hidden="true" data-laser className="pointer-events-none absolute left-0 top-0 z-30 -ml-2 -mt-2 size-4 rounded-full bg-[var(--laser)] opacity-0 shadow-[0_0_0_10px_color-mix(in_oklab,var(--laser)_20%,transparent)]" />
@@ -1062,7 +1069,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 )
               )}
               {toast && !onDocument && (
-                <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
+                <div className={cn("pointer-events-none absolute left-1/2 z-20 -translate-x-1/2", call.inCall ? "bottom-32 md:bottom-18" : "bottom-3")}>
                   <Toast message={toast} onClose={() => setToast("")} />
                 </div>
               )}
@@ -1071,29 +1078,19 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         </div>
 
         {panel && !bare && (
-          <aside className="flex w-[300px] flex-none flex-col gap-2.5 overflow-y-auto border-l border-border bg-card p-3 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:shadow-lg">
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-medium">
-                {panel === "comments"
-                  ? "Comentários"
-                  : panel === "history"
-                    ? "Histórico de versões"
-                    : panel === "library"
-                      ? "Biblioteca"
-                      : panel === "search"
-                        ? "Buscar"
-                        : panel === "code"
-                          ? "Código do diagrama"
-                          : "Slides"}
-              </h2>
-              <span className="flex-1" />
-              <IconButton label="Fechar painel" onClick={() => setPanel(null)} className="size-[30px] text-lg">
-                ×
+          <aside className="my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg">
+            <div className="flex shrink-0 items-center gap-2 border-b border-border py-2.5 pl-4 pr-3">
+              <h2 className="flex-1 text-base font-medium">{PANEL_TITLES[panel]}</h2>
+              <IconButton label="Fechar painel" onClick={() => setPanel(null)} className="size-8">
+                <Icon icon={X} />
               </IconButton>
             </div>
             {panel === "comments" && (
               <CommentsPanel
                 comments={comments}
+                sceneApi={sceneApi}
+                onChanged={loadComments}
+                onError={notice}
                 canComment={!!access?.canComment}
                 placing={placing}
                 onPlace={() => setPlacing((v) => !v)}
@@ -1110,35 +1107,39 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 onError={notice}
               />
             )}
-            {panel === "library" && (
-              <LibraryPanel
-                items={library}
-                selectedCount={selected.length}
-                onSave={saveSelectionToLibrary}
-                onInsert={insertLibraryItem}
-                onRemove={(id) => persistLibrary(library.filter((i) => i.id !== id))}
-              />
-            )}
-            {panel === "search" && engine && (
-              <SearchPanel
-                elements={engine.elements()}
-                onPick={(el) => {
-                  engine.select([el.id]);
-                  engine.centerOn(el.x, el.y);
-                }}
-              />
-            )}
-            {panel === "code" && engine && (
-              <CodePanel
-                engine={engine}
-                canEdit={canEdit}
-                revision={codeKey}
-                initial={pasted}
-                onInitialUsed={dropPasted}
-                draft={codeDraft.current}
-                onDraft={keepDraft}
-                onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
-              />
+            {(panel === "library" || panel === "search" || panel === "code") && (
+              <PanelBody className="gap-2.5">
+              {panel === "library" && (
+                <LibraryPanel
+                  items={library}
+                  selectedCount={selected.length}
+                  onSave={saveSelectionToLibrary}
+                  onInsert={insertLibraryItem}
+                  onRemove={(id) => persistLibrary(library.filter((i) => i.id !== id))}
+                />
+              )}
+              {panel === "search" && engine && (
+                <SearchPanel
+                  elements={engine.elements()}
+                  onPick={(el) => {
+                    engine.select([el.id]);
+                    engine.centerOn(el.x, el.y);
+                  }}
+                />
+              )}
+              {panel === "code" && engine && (
+                <CodePanel
+                  engine={engine}
+                  canEdit={canEdit}
+                  revision={codeKey}
+                  initial={pasted}
+                  onInitialUsed={dropPasted}
+                  draft={codeDraft.current}
+                  onDraft={keepDraft}
+                  onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
+                />
+              )}
+              </PanelBody>
             )}
             {panel === "slides" && engine && (
               <SlidesPanel
@@ -1152,6 +1153,20 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               />
             )}
           </aside>
+        )}
+
+        {/* Fora do canvas: a barra continua ao alcance também na aba do documento. */}
+        {call.inCall && call.since !== null && !bare && (
+          <CallBar
+            since={call.since}
+            count={inCallCount}
+            muted={call.muted}
+            sharing={call.sharing}
+            onMute={() => callRef.current?.toggleMute()}
+            onScreen={() => void callRef.current?.toggleScreen()}
+            onLeave={() => callRef.current?.leave()}
+            className={cn("bottom-16 md:bottom-3", panel && "max-[760px]:hidden")}
+          />
         )}
 
         {docOpen && (

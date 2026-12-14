@@ -11,6 +11,21 @@
   --color-selection: oklch(0.216 0.006 56.043);
 }
 
+/* Grade de pontos do papel (design v1, seção 3). Fica por cima do canvas, mas a mistura só
+   deixa o ponto aparecer onde há papel (ou um preenchimento claro): traço e texto o cobrem. */
+.paper-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  mix-blend-mode: darken;
+  background-image: radial-gradient(color-mix(in oklab, var(--foreground) 16%, var(--canvas-background)) 1px, transparent 1.5px);
+}
+
+.dark .paper-grid {
+  mix-blend-mode: lighten;
+}
+
 /* Narrow screens: the library draws its own top and bottom bars outside the layer above. */
 .engine-canvas .excalidraw .FixedSideContainer,
 .engine-canvas .excalidraw .App-bottom-bar,
