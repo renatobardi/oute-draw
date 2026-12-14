@@ -1,20 +1,27 @@
 # Capturas da home
 
-Imagens de `web/src/pages/Home.tsx`, tiradas do próprio app, rodando local com pessoas de teste (`Ana`, `Lucas`,
-`Rita`). Nunca use dado real: o repositório é público.
+Imagens de `web/src/pages/Home.tsx`, tiradas do próprio app, rodando local com a pessoa de teste `Ana`. Nunca use
+dado real: o repositório é público.
 
 | Arquivo | Tela | Janela |
 |---|---|---|
-| `editor-claro.webp`, `editor-escuro.webp` | editor visto por quem só lê, com `Ana` e `Lucas` no desenho | 1072 × 640, escala 2 |
-| `editor-*-estreito.webp` | o mesmo, com `direcao: baixo` (largura abaixo de 640 px) | 390 × 780, escala 2 |
-| `exemplo-*.webp` | recorte do canvas em 1000 × 700, ponto (80, 125), 840 × 510 | reduzido a 840 px de largura |
+| `editor-claro.webp`, `editor-escuro.webp` | editor visto por quem edita, sem mais ninguém no desenho | 1280 × 800, escala 2, reduzido a 2144 px de largura |
+| `editor-*-estreito.webp` | o mesmo, com `direcao: baixo` (largura abaixo de 640 px) | 390 × 800, escala 2 |
+| `exemplo-*.webp` | recorte do canvas visto por quem só lê, em 1000 × 700, ponto (80, 125), 840 × 510 | reduzido a 840 px de largura |
 
-O enquadramento é "Caber na tela" seguido de um "Afastar" (dois na janela estreita), para a barra de ferramentas não
-cobrir o diagrama.
+Enquadramento, depois de "Caber na tela":
+
+- editor largo: dois "Afastar" e rolagem de 190 px na horizontal, para o painel "Estilo do diagrama" não cobrir o
+  diagrama;
+- editor estreito: dois "Afastar";
+- exemplos: um "Afastar".
+
+Sem outra pessoa no desenho: os cursores remotos ainda saem com as cores padrão, fora do design.
 
 ## Código do diagrama
 
-Cole em "Novo desenho" → "Colar código". O título usado foi "Arquitetura oute-server".
+Cole em "Novo desenho" → "Colar código". O título usado foi "Arquitetura oute-server"; na captura estreita, "Arquitetura", porque o título longo passa
+por baixo do botão "Compartilhar" a 390 px.
 
 ```
 estilo direcao: direita

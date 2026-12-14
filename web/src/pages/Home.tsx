@@ -40,8 +40,8 @@ function HeroCapture({ dark }: { dark: boolean }) {
   return (
     <Card className="w-full overflow-hidden shadow-[0_24px_48px_-24px_color-mix(in_oklab,var(--foreground)_18%,transparent)]">
       <picture>
-        <source media="(max-width: 639px)" srcSet={dark ? editorDarkNarrow : editorLightNarrow} width={780} height={1560} />
-        <img src={dark ? editorDark : editorLight} width={2144} height={1280} alt="Editor do Draw com o diagrama da arquitetura de um servidor aberto" className="block h-auto w-full" />
+        <source media="(max-width: 639px)" srcSet={dark ? editorDarkNarrow : editorLightNarrow} width={780} height={1600} />
+        <img src={dark ? editorDark : editorLight} width={2144} height={1340} alt="Editor do Draw com o diagrama da arquitetura de um servidor aberto" className="block h-auto w-full" />
       </picture>
     </Card>
   );
