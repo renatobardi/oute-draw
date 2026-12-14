@@ -3,6 +3,7 @@ import { ApiError, api, memberDoor, sceneApi } from "../../api";
 import { pickAppState } from "../../editor/appState";
 // Direto do adaptador, que não tem imports: o motor de canvas continua fora do workspace.
 import { checkSize, readDrawing, toDrawDocument } from "../../engine/draw";
+import type { SceneElement } from "../../formats/drawio-scene";
 import type { ExportFormat } from "./dialogs";
 
 const uploadEmbeddedFiles = async (sceneId: string, files: Record<string, { dataURL?: string }> | undefined) => {
@@ -22,27 +23,72 @@ const uploadEmbeddedFiles = async (sceneId: string, files: Record<string, { data
  * Importing .draw and .excalidraw files; the latter is the migration path from other whiteboards.
  * A file is untrusted: the reader checks its size and content before anything is sent.
  */
+const EXTENSION = /\.(draw|excalidraw|json|drawio|xml|png|svg|puml|plantuml|pu)$/i;
+
+/** O que um arquivo vira: um desenho, ou um por página num arquivo do draw.io. */
+interface Drawing {
+  title: string;
+  elements: unknown[];
+  appState?: object;
+  slides: string[];
+  files?: Record<string, { dataURL?: string }>;
+  notices: string[];
+}
+
+const drawingsOf = async (file: File): Promise<Drawing[]> => {
+  checkSize(file.size);
+  const title = file.name.replace(EXTENSION, "").replace(/\.drawio$/i, "");
+  // Os leitores de fora e o motor de canvas só são baixados quando há o que importar.
+  const { readForeign } = await import("../../formats/open");
+  const foreign = await readForeign(file);
+  if (!foreign) {
+    const { scene, slides } = readDrawing(await file.text());
+    const files = scene.files as Drawing["files"];
+    return [{ title, elements: scene.elements as unknown[], appState: scene.appState as object | undefined, slides, files, notices: [] }];
+  }
+  if (foreign.kind === "plantuml") {
+    const { applyCode } = await import("../../agent/apply");
+    const out = await applyCode(foreign.source, []);
+    if (!out.ok) throw new Error(`linha ${out.errors[0].line}: ${out.errors[0].message}`);
+    return [{ title, elements: out.elements, slides: [], files: Object.fromEntries(out.files.map((f) => [f.id, f])), notices: out.warnings.map((w) => w.message) }];
+  }
+  const { settleImported } = await import("../../engine");
+  return foreign.pages.map((page, i) => ({
+    title: foreign.pages.length > 1 ? `${title} (${page.name || i + 1})` : title,
+    elements: settleImported(page.elements),
+    slides: [],
+    files: Object.fromEntries(page.files.map((f) => [f.id, f])),
+    notices: page.warnings,
+  }));
+};
+
+/**
+ * Importing .draw, .excalidraw, draw.io and PlantUML files. A file is untrusted: each reader
+ * checks its size and content before anything is sent.
+ */
 export const importFiles = async (files: File[], collectionId: string | null) => {
   let ok = 0;
   const failed: string[] = [];
+  const notices: string[] = [];
   for (const file of files) {
     try {
-      checkSize(file.size);
-      const { scene, slides } = readDrawing(await file.text());
-      const { id } = await api.createScene({
-        title: file.name.replace(/\.(draw|excalidraw|json)$/i, ""),
-        collectionId,
-        elements: scene.elements as unknown[],
-        appState: pickAppState(scene.appState as object | undefined),
-      });
-      if (slides.length) await api.patchScene(id, { slideOrder: slides });
-      await uploadEmbeddedFiles(id, scene.files as Record<string, { dataURL?: string }> | undefined);
-      ok++;
-    } catch {
-      failed.push(file.name);
+      for (const drawing of await drawingsOf(file)) {
+        const { id } = await api.createScene({
+          title: drawing.title,
+          collectionId,
+          elements: drawing.elements,
+          appState: pickAppState(drawing.appState),
+        });
+        if (drawing.slides.length) await api.patchScene(id, { slideOrder: drawing.slides });
+        await uploadEmbeddedFiles(id, drawing.files);
+        notices.push(...drawing.notices.map((n) => `${drawing.title}: ${n}`));
+        ok++;
+      }
+    } catch (e) {
+      failed.push(e instanceof Error && e.message ? `${file.name} (${e.message.replace(/^Não foi possível abrir o arquivo: |\.$/g, "")})` : file.name);
     }
   }
-  return { ok, failed };
+  return { ok, failed, notices };
 };
 
 const toDataURL = (blob: Blob) =>
@@ -62,6 +108,17 @@ const save = (blob: Blob, name: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
+/** O mesmo arquivo sai do workspace e do menu do editor. */
+export const exportForeign = async (format: "drawio" | "vsdx", elements: unknown[], files: Record<string, { id: string; dataURL: string; mimeType: string; created: number }>, title: string): Promise<Blob> => {
+  const source = { elements: elements as SceneElement[], files, title };
+  if (format === "drawio") {
+    const { writeDrawio } = await import("../../formats/drawio-write");
+    return new Blob([writeDrawio(source)], { type: "application/vnd.jgraph.mxfile" });
+  }
+  const { writeVsdx } = await import("../../formats/vsdx");
+  return new Blob([writeVsdx(source) as BlobPart], { type: "application/vnd.ms-visio.drawing" });
+};
+
 /**
  * Baixa um desenho sem abrir o editor. Falta de qualquer imagem interrompe a exportação:
  * um arquivo incompleto não sai calado.
@@ -79,6 +136,8 @@ export const exportScene = async (sceneId: string, title: string, format: Export
     files[id] = { id, dataURL: await toDataURL(blob), mimeType: blob.type, created: Date.now() };
   }
   const filename = `${title.replace(/[\\/:*?"<>|]+/g, "-").trim() || "desenho"}.${format}`;
+
+  if (format === "drawio" || format === "vsdx") return save(await exportForeign(format, elements, files, title), filename);
 
   if (format === "draw" || format === "excalidraw") {
     const data = { type: "excalidraw", version: 2, source: location.origin, elements, appState: pickAppState(scene.appState), files };

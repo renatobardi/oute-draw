@@ -1,0 +1,61 @@
+// "Incorporar como imagem", na janela Compartilhar: o token que só entrega o desenho desenhado.
+import { useCallback, useEffect, useState } from "react";
+
+import { ApiError, api, type Embed } from "../api";
+import { Action } from "./controls";
+import { embedHtml, embedMarkdown, embedUrl } from "./embed";
+
+export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boolean; copied: string; onCopy: (key: string, text: string) => void }) => {
+  const [embeds, setEmbeds] = useState<Embed[] | null>(null);
+  const [error, setError] = useState("");
+  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado.");
+  const load = useCallback(() => api.embeds(p.sceneId).then(setEmbeds).catch(fail), [p.sceneId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const run = (action: Promise<unknown>) => action.then(() => setError(""), fail).then(load);
+
+  return (
+    <section className="flex flex-col gap-2 border-t border-border pt-3" aria-label="Incorporar como imagem">
+      <h3 className="text-sm font-medium">Incorporar como imagem</h3>
+      <p className="text-xs text-muted-foreground">
+        Para README, wiki ou site: <strong className="font-medium text-foreground">quem tiver o endereço vê o desenho sem login</strong>, sempre
+        na versão atual. O token só entrega a imagem; não abre o editor, o documento nem os comentários.
+      </p>
+      {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive">{error}</div>}
+      {embeds?.map((e) => {
+        const url = embedUrl(location.origin, e.token);
+        return (
+          <div key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
+            <span className="min-w-0 flex-1 truncate font-mono text-xs" title={url}>
+              {url}
+            </span>
+            <Action variant="ghost" onClick={() => p.onCopy(`${e.id}m`, embedMarkdown(p.title, url))}>
+              {p.copied === `${e.id}m` ? "Copiado" : "Copiar Markdown"}
+            </Action>
+            <Action variant="ghost" onClick={() => p.onCopy(`${e.id}h`, embedHtml(p.title, url))}>
+              {p.copied === `${e.id}h` ? "Copiado" : "Copiar HTML"}
+            </Action>
+            {p.canEdit && (
+              <Action
+                variant="destructive"
+                onClick={() => {
+                  if (confirm("Revogar este token? A imagem some das páginas que a usam.")) void run(api.deleteEmbed(p.sceneId, e.id));
+                }}
+              >
+                Revogar
+              </Action>
+            )}
+          </div>
+        );
+      })}
+      {p.canEdit && (
+        <div>
+          <Action variant="ghost" onClick={() => void run(api.createEmbed(p.sceneId))}>
+            Criar token de incorporação
+          </Action>
+        </div>
+      )}
+    </section>
+  );
+};

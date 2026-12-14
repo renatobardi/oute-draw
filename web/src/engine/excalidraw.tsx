@@ -29,6 +29,8 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
+import { resnapshot, type SceneElement } from "../formats/drawio-scene";
+import { readForeign } from "../formats/open";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type KeyCommand } from "./keys";
@@ -92,16 +94,41 @@ const softDelete = (els: readonly ExcalidrawElement[]) =>
   els.map((el) => (el.isDeleted ? el : newElementWith(el, { isDeleted: true })));
 
 /**
+ * Elementos vindos de um arquivo de fora: o motor mede os textos com as fontes de verdade e
+ * completa o que falta; o retrato que a exportação compara é tirado depois disso.
+ */
+export const settleImported = (raw: readonly unknown[]): EngineElement[] =>
+  asElements(resnapshot(restoreElements(raw as ExcalidrawElement[], null, { refreshDimensions: true, repairBindings: true }) as unknown as SceneElement[]));
+
+/** Um arquivo do draw.io ou um PlantUML, já em elementos; `null` quando não é nenhum dos dois. */
+const readOtherFile = async (file: Blob) => {
+  const foreign = await readForeign(file);
+  if (!foreign) return null;
+  if (foreign.kind === "plantuml") {
+    const { applyCode } = await import("../agent/apply");
+    const out = await applyCode(foreign.source, []);
+    if (!out.ok) throw new Error(`Não foi possível abrir o arquivo: linha ${out.errors[0].line}: ${out.errors[0].message}`);
+    return { elements: asElements(restoreElements(out.elements as unknown as ExcalidrawElement[], null)), files: Object.fromEntries(out.files.map((f) => [f.id, f])) as unknown as EngineFiles, slides: [], notices: out.warnings.map((w) => w.message) };
+  }
+  const [page, ...rest] = foreign.pages;
+  const notices = [...page.warnings];
+  if (rest.length) notices.push(`o arquivo tem ${rest.length + 1} páginas e só a primeira abriu aqui; importe pelo workspace para trazer todas`);
+  return { elements: settleImported(page.elements), files: Object.fromEntries(page.files.map((f) => [f.id, f])) as unknown as EngineFiles, slides: [], notices };
+};
+
+/**
  * Lê um arquivo de desenho (`.draw`, `.excalidraw` ou `.json`), tratado como não confiável.
  * Arquivos de biblioteca são recusados. `slides` é a ordem da apresentação que o `.draw` traz.
  */
 export const readSceneFile = async (file: Blob) => {
   checkSize(file.size);
+  const other = await readOtherFile(file);
+  if (other) return other;
   const { scene, slides } = readDrawing(await file.text());
   const blob = new Blob([JSON.stringify(scene)], { type: "application/json" });
   const res = await loadSceneOrLibraryFromBlob(blob, null, null);
   if (res.type !== "application/vnd.excalidraw+json") throw new Error("Este arquivo não tem um desenho.");
-  return { elements: asElements(res.data.elements), files: res.data.files as unknown as EngineFiles, slides };
+  return { elements: asElements(res.data.elements), files: res.data.files as unknown as EngineFiles, slides, notices: [] as string[] };
 };
 
 /** Converte Mermaid em elementos do motor; o conversor só é baixado no primeiro uso. */

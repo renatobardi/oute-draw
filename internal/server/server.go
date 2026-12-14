@@ -37,6 +37,9 @@ type Server struct {
 	// dsl and agentLimit serve the agents' door (agent_*.go).
 	dsl        *dsl.Engine
 	agentLimit *limiter
+	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
+	embedLimit *limiter
+	embedSlot  chan struct{}
 
 	usersMu sync.Mutex
 	users   map[string]cachedUser
@@ -55,6 +58,8 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 
 		dsl:        dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
 		agentLimit: newLimiter(agentPerMinute, agentBurst),
+		embedLimit: newLimiter(embedPerMinute, embedBurst),
+		embedSlot:  make(chan struct{}, embedSlots),
 	}
 }
 
@@ -101,6 +106,9 @@ func (s *Server) Handler() http.Handler {
 	u("GET /api/scenes/{id}/shares", "viewer", s.handleListShares)
 	u("POST /api/scenes/{id}/shares", "editor", s.handleCreateShare)
 	u("DELETE /api/scenes/{id}/shares/{sid}", "editor", s.handleDeleteShare)
+	u("GET /api/scenes/{id}/embeds", "viewer", s.handleListEmbeds)
+	u("POST /api/scenes/{id}/embeds", "editor", s.handleCreateEmbed)
+	u("DELETE /api/scenes/{id}/embeds/{eid}", "editor", s.handleDeleteEmbed)
 
 	u("POST /api/ai/text-to-diagram", "editor", s.handleTextToDiagram)
 
@@ -119,6 +127,9 @@ func (s *Server) Handler() http.Handler {
 	s.sceneRoutes(mux, "/api/public/s/{token}", s.linkAccess)
 	mux.HandleFunc("GET /api/public/s/{token}/info", s.handleShareInfo)
 	mux.HandleFunc("POST /api/public/s/{token}/unlock", s.handleShareUnlock)
+	// Without a login, and on the same prefix as share links so the proxy already lets it
+	// through. The token here is an embed token: it opens this picture and nothing else.
+	mux.HandleFunc("GET /api/public/s/{token}/embed.svg", s.handleEmbedImage)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

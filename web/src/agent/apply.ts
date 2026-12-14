@@ -14,7 +14,7 @@ export type Applied =
   | { ok: false; errors: Problem[]; warnings: Problem[] }
   | {
       ok: true;
-      /** O código guardado no desenho (Mermaid sai convertido). */
+      /** O código guardado no desenho (Mermaid e PlantUML saem convertidos). */
       code: string;
       warnings: Problem[];
       /** Só o que muda: o diagrama novo e o que saiu dele, marcado como apagado. */
@@ -69,9 +69,9 @@ export const codeOf = (elements: readonly unknown[]): string => codeFromScene(el
 
 export const applyCode = async (source: string, stored: readonly unknown[]): Promise<Applied> => {
   const code = source.replace(/\r\n?/g, "\n");
-  const { diagram, errors, warnings, mermaid } = parseCode(code);
+  const { diagram, errors, warnings, converted } = parseCode(code);
   if (errors.length) return { ok: false, errors, warnings };
-  const kept = mermaid ? printDsl(diagram) : code;
+  const kept = converted ? printDsl(diagram) : code;
   const compiled = await compileDiagram(diagram, kept);
 
   const current = stored as El[];

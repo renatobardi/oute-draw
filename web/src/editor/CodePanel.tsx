@@ -94,8 +94,8 @@ export const CodePanel = ({
       if (parsed.errors.length) return;
       running.current = true;
       setBusy(true);
-      // Mermaid entra convertido: dali em diante o código é o do Draw.
-      const kept = parsed.mermaid ? printDsl(parsed.diagram) : source;
+      // Mermaid e PlantUML entram convertidos: dali em diante o código é o do Draw.
+      const kept = parsed.converted ? printDsl(parsed.diagram) : source;
       try {
         const { elements, files } = await compileDiagram(parsed.diagram, kept);
         if (!alive.current) return;

@@ -613,6 +613,18 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     download(new Blob([engine.serialize(ext, slides.map((f) => f.id))], { type: "application/json" }), `${safeName(title)}.${ext}`);
   };
 
+  // draw.io e Visio: o mesmo conversor do workspace, baixado no primeiro uso.
+  const exportAs = async (ext: "drawio" | "vsdx") => {
+    if (!engine) return;
+    try {
+      const { exportForeign } = await import("../pages/workspace/files");
+      const elements = engine.elements().filter((e) => !e.isDeleted);
+      download(await exportForeign(ext, elements, engine.files(), title.trim() || "Sem título"), `${safeName(title)}.${ext}`);
+    } catch {
+      notice("Não foi possível exportar o desenho.");
+    }
+  };
+
   // O motor tem um atalho próprio de salvar, com a extensão dele: o app trata o atalho antes.
   const saveShortcut = useRef(saveFile);
   saveShortcut.current = saveFile;
@@ -646,9 +658,10 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const openFile = async (file: File) => {
     if (!engine) return;
     try {
-      const { elements, files, slides: order } = await readSceneFile(file);
+      const { elements, files, slides: order, notices } = await readSceneFile(file);
       engine.replaceScene(elements, Object.values(files));
       if (order.length) reorderSlides(order);
+      if (notices.length) notice(`Aberto com ressalvas: ${notices.slice(0, 3).join("; ")}.`);
     } catch (e) {
       notice(e instanceof Error ? e.message : "Não foi possível abrir o arquivo.");
     }
@@ -718,6 +731,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => setAiOpen(true), disabled: !engine }] : []),
     { label: "Exportar imagem…", onSelect: () => setExportOpen(true), disabled: !engine },
     { label: "Exportar compatível (.excalidraw)", onSelect: () => saveFile("excalidraw"), disabled: !engine },
+    { label: "Exportar para draw.io", onSelect: () => void exportAs("drawio"), disabled: !engine },
+    { label: "Exportar para Visio (.vsdx)", onSelect: () => void exportAs("vsdx"), disabled: !engine },
     ...(canEdit ? [{ label: "Destravar tudo", onSelect: () => engine?.unlockAll(), disabled: !engine }] : []),
     ...(canEdit ? [{ label: "Limpar a tela", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
     { label: "Atalhos de teclado", onSelect: () => setHelpOpen(true), separatorBefore: true },
@@ -1189,11 +1204,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       )}
 
       {exportOpen && engine && <ExportDialog engine={engine} title={title.trim() || "Sem título"} slideOrder={slideOrder} onClose={closeExport} />}
-      {shareOpen && sceneId && <ShareDialog sceneId={sceneId} canEdit={canEdit} onClose={() => setShareOpen(false)} />}
+      {shareOpen && sceneId && <ShareDialog sceneId={sceneId} title={title.trim() || "Sem título"} canEdit={canEdit} onClose={() => setShareOpen(false)} />}
       <input
         ref={fileRef}
         type="file"
-        accept=".draw,.excalidraw,.json,application/json"
+        accept=".draw,.excalidraw,.json,.drawio,.xml,.png,.svg,.puml,.plantuml,.pu,application/json"
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];

@@ -67,7 +67,7 @@ const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => 
         </ul>
       )}
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground">Aceita a linguagem do Draw e Mermaid.</span>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">Aceita a linguagem do Draw, Mermaid e PlantUML.</span>
         <Button type="submit" size="sm" disabled={busy || !code.trim()}>
           <span className="inline-flex items-center gap-1.5 text-primary-foreground">
             <Icon icon={Play} />
@@ -130,7 +130,7 @@ export const NewDrawingDialog = ({
           disabled={busy || !ai}
           onClick={onBlank}
         />
-        <Start icon={Code} title="Colar código" hint="Linguagem do Draw ou Mermaid." disabled={busy} expanded={pasting} onClick={() => setPasting((v) => !v)} />
+        <Start icon={Code} title="Colar código" hint="Linguagem do Draw, Mermaid ou PlantUML." disabled={busy} expanded={pasting} onClick={() => setPasting((v) => !v)} />
       </div>
       {pasting && <PasteCode busy={busy} onDraw={onCode} />}
       <h3 className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Modelos</h3>

@@ -4,6 +4,7 @@ import { ApiError, api, type ShareLink } from "../api";
 import { Input, Select } from "../ui/components";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
+import { EmbedSection } from "./EmbedSection";
 
 const expiryOptions = [
   { label: "Nunca expira", days: 0 },
@@ -14,7 +15,7 @@ const expiryOptions = [
 
 export const linkUrl = (l: ShareLink) => `${location.origin}/s/${l.token}`;
 
-export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () => void }) => {
+export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolean; onClose: () => void }) => {
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [mode, setMode] = useState<"view" | "edit">("view");
   const [password, setPassword] = useState("");
@@ -49,7 +50,7 @@ export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () 
       setCopied(key);
       setTimeout(() => setCopied(""), 1500);
     } catch {
-      prompt("Copie o link:", text);
+      prompt("Copie o texto:", text);
     }
   };
 
@@ -152,6 +153,7 @@ export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () 
             ))}
           </div>
         )}
+        <EmbedSection sceneId={p.sceneId} title={p.title} canEdit={p.canEdit} copied={copied} onCopy={(key, text) => void copy(key, text)} />
       </div>
     </div>
   );
