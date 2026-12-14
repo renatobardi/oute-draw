@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Wand2, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText, Play, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { exportCanvas, type EngineAppState, type EngineElement, type EngineFiles } from "../engine";
@@ -6,6 +6,7 @@ import { Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
+import { PanelBody, PanelToolbar } from "./panel";
 import { PAPER } from "./style";
 
 export type Frame = EngineElement;
@@ -146,49 +147,58 @@ export const SlidesPanel = (p: PanelProps) => {
 
   if (!p.slides.length) {
     return (
-      <p className="text-muted-foreground">
-        Cada <strong>frame</strong> do desenho é um slide. Use a ferramenta de frame (tecla <kbd className="rounded border border-border px-1 font-mono text-xs">F</kbd>) para
-        enquadrar o que entra em cada um.
-      </p>
+      <PanelBody>
+        <p className="text-muted-foreground">
+          Cada slide é uma área do quadro. Use a ferramenta Slide (tecla <kbd className="rounded border border-border px-1 font-mono text-xs">F</kbd>) para enquadrar o que entra em cada um.
+        </p>
+      </PanelBody>
     );
   }
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Action variant="primary" size="default" onClick={() => p.onPresent(0)}>
+      <PanelToolbar>
+        <Action variant="primary" onClick={() => p.onPresent(0)}>
+          <Icon icon={Play} />
           Apresentar
         </Action>
-        <Action size="default" disabled={!!busy} onClick={() => void run("pdf")}>
+        <Action disabled={!!busy} onClick={() => void run("pdf")}>
+          <Icon icon={FileText} />
           {busy === "pdf" ? "Gerando…" : "PDF"}
         </Action>
-        <Action size="default" disabled={!!busy} onClick={() => void run("pptx")}>
+        <Action disabled={!!busy} onClick={() => void run("pptx")}>
+          <Icon icon={FileText} />
           {busy === "pptx" ? "Gerando…" : "PPTX"}
         </Action>
-      </div>
-      <div className="flex flex-col gap-2">
+      </PanelToolbar>
+      <PanelBody className="gap-2.5">
+        <p className="text-xs font-medium text-muted-foreground">Cada slide é uma área do quadro.</p>
         {p.slides.map((f, i) => (
-          <div key={f.id} className="flex flex-col gap-1">
-            <button type="button" className="flex aspect-video items-center justify-center overflow-hidden rounded-lg border border-border hover:border-ring" style={{ background: PAPER }} onClick={() => p.onPresent(i)} title="Apresentar a partir daqui">
+          <div key={f.id} className="flex shrink-0 items-center gap-2.5 rounded-xl p-2 ring-1 ring-foreground/10">
+            <span className="w-4 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+            <button
+              type="button"
+              className="flex h-[42px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-border hover:border-ring"
+              style={{ background: PAPER }}
+              onClick={() => p.onPresent(i)}
+              aria-label={`Apresentar a partir do slide ${i + 1}`}
+              title="Apresentar a partir daqui"
+            >
               {thumbs[f.id] ? <img src={thumbs[f.id]} alt="" className="size-full object-contain" /> : <span className="text-xs text-neutral-500">…</span>}
             </button>
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="text-xs text-muted-foreground">{i + 1}</span>
-              <span className="min-w-0 truncate">{slideName(f, i)}</span>
-              <span className="flex-1" />
-              {p.canEdit && (
-                <>
-                  <IconButton label="Mover para cima" className="size-6" disabled={i === 0} onClick={() => move(i, -1)}>
-                    ↑
-                  </IconButton>
-                  <IconButton label="Mover para baixo" className="size-6" disabled={i === p.slides.length - 1} onClick={() => move(i, 1)}>
-                    ↓
-                  </IconButton>
-                </>
-              )}
-            </div>
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{slideName(f, i)}</span>
+            {p.canEdit && (
+              <span className="flex">
+                <IconButton label="Mover para cima" className="size-7" disabled={i === 0} onClick={() => move(i, -1)}>
+                  <Icon icon={ChevronUp} />
+                </IconButton>
+                <IconButton label="Mover para baixo" className="size-7" disabled={i === p.slides.length - 1} onClick={() => move(i, 1)}>
+                  <Icon icon={ChevronDown} />
+                </IconButton>
+              </span>
+            )}
           </div>
         ))}
-      </div>
+      </PanelBody>
     </>
   );
 };

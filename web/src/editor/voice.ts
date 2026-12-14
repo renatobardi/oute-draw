@@ -12,6 +12,8 @@ export interface CallPeer {
 
 export interface CallState {
   inCall: boolean;
+  /** Quando entramos na chamada (ms); null fora dela. */
+  since: number | null;
   muted: boolean;
   sharing: boolean;
   peers: Map<string, CallPeer>;
@@ -35,7 +37,7 @@ export class Call {
   private mic: MediaStream | null = null;
   private screen: MediaStream | null = null;
   private links = new Map<string, Link>();
-  state: CallState = { inCall: false, muted: false, sharing: false, peers: new Map(), error: "" };
+  state: CallState = { inCall: false, since: null, muted: false, sharing: false, peers: new Map(), error: "" };
 
   constructor(
     private collab: () => Collab | null,
@@ -60,7 +62,7 @@ export class Call {
       this.emit({ error: "Não foi possível acessar o microfone. Verifique a permissão do navegador." });
       return;
     }
-    this.emit({ inCall: true, muted: false, error: "" });
+    this.emit({ inCall: true, since: Date.now(), muted: false, error: "" });
     this.announce();
     // People already in the call answer the announcement by connecting to us.
   }
@@ -73,7 +75,7 @@ export class Call {
     this.mic = this.screen = null;
     // The others are still talking: keep showing who is in the call.
     for (const [id, peer] of this.state.peers) this.state.peers.set(id, { ...peer, screen: null });
-    this.emit({ inCall: false, sharing: false, muted: false });
+    this.emit({ inCall: false, since: null, sharing: false, muted: false });
     this.announce();
   }
 

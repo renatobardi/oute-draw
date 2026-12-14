@@ -1,10 +1,12 @@
+import { Copy, Check, Link as LinkIcon, Lock, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, api, type ShareLink } from "../api";
-import { Input, Select } from "../ui/components";
-import { IconButton } from "./Chrome";
+import { Badge, Dialog, Icon, Input, Select } from "../ui/components";
+import { IconButton, useEscape } from "./Chrome";
 import { Action } from "./controls";
 import { EmbedSection } from "./EmbedSection";
+import { expiryLabel } from "./labels";
 
 const expiryOptions = [
   { label: "Nunca expira", days: 0 },
@@ -23,6 +25,8 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado.");
+
+  useEscape(true, p.onClose);
 
   const load = useCallback(() => api.shares(p.sceneId).then(setLinks).catch(fail), [p.sceneId]);
   useEffect(() => {
@@ -54,91 +58,96 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
     }
   };
 
+  const field = "flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground [&>select]:text-foreground [&>input]:text-foreground";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4" onClick={p.onClose}>
-      <div className="flex max-h-full w-[min(560px,100%)] flex-col gap-3 overflow-y-auto rounded-4xl bg-popover p-5 text-popover-foreground shadow-xl" role="dialog" data-modal aria-label="Compartilhar" onClick={(e) => e.stopPropagation()}>
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="text-base font-medium">Compartilhar</h2>
-          <span className="flex-1" />
-          <IconButton label="Fechar" className="size-[30px] text-lg" onClick={p.onClose}>
-            ×
-          </IconButton>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Quem tem login no workspace já abre este desenho pelo endereço da página. Os links abaixo dão acesso a quem
-          não tem login, sem precisar de conta.
-        </p>
+    <Dialog
+      open
+      closeOnBackdrop
+      onOpenChange={(o) => !o && p.onClose()}
+      title={`Compartilhar “${p.title}”`}
+      description="Membros do workspace já têm acesso. Links abrem sem login, só com um token válido."
+      className="relative m-auto w-[min(35rem,calc(100%-2rem))] [&_h2]:pr-10 [&_h2]:[overflow-wrap:anywhere]"
+    >
+      <IconButton label="Fechar" onClick={p.onClose} className="absolute right-4 top-4">
+        <Icon icon={X} />
+      </IconButton>
+      <div className="flex flex-col gap-4">
         <p className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground">
-          <strong className="font-medium">O link também abre o documento deste desenho.</strong> Quem recebe um link que
-          pode editar também escreve nele, e o documento não tem histórico de versões.
+          <strong className="font-medium">O link também abre o documento deste desenho.</strong> Quem recebe um link que pode editar também escreve nele, e o documento não
+          tem histórico de versões.
         </p>
         {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive">{error}</div>}
 
         {p.canEdit && (
-          <div className="flex flex-wrap gap-2 [&>*]:grow [&>*]:basis-[calc(50%-0.25rem)] max-[480px]:[&>*]:basis-full">
-            <Select value={mode} onChange={(e) => setMode(e.target.value as "view" | "edit")} aria-label="Permissão">
-              <option value="view">Somente leitura</option>
-              <option value="edit">Pode editar e comentar</option>
-            </Select>
-            <Select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Validade">
-              {expiryOptions.map((o) => (
-                <option key={o.days} value={o.days}>
-                  {o.label}
-                </option>
-              ))}
-            </Select>
-            <Input
-              type="text"
-              autoComplete="off"
-              placeholder="Senha (opcional)"
-              value={password}
-              maxLength={72}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <Action variant="primary" size="default" onClick={() => void create()}>
-              Criar link
-            </Action>
-          </div>
+          <section aria-label="Novo link" className="flex flex-col gap-2.5 rounded-2xl bg-muted/50 p-3.5">
+            <h3 className="font-medium">Novo link</h3>
+            <div className="grid grid-cols-2 gap-2.5 max-[480px]:grid-cols-1">
+              <label className={field}>
+                Permissão
+                <Select value={mode} onChange={(e) => setMode(e.target.value as "view" | "edit")}>
+                  <option value="view">Pode ver</option>
+                  <option value="edit">Pode editar e comentar</option>
+                </Select>
+              </label>
+              <label className={field}>
+                Validade
+                <Select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                  {expiryOptions.map((o) => (
+                    <option key={o.days} value={o.days}>
+                      {o.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            </div>
+            <label className={field}>
+              Senha (opcional)
+              <Input type="text" autoComplete="off" placeholder="Sem senha" value={password} maxLength={72} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            <div className="flex justify-end">
+              <Action variant="primary" onClick={() => void create()}>
+                <Icon icon={LinkIcon} />
+                Criar link
+              </Action>
+            </div>
+          </section>
         )}
 
-        {links === null ? (
-          <p className="text-muted-foreground">Carregando…</p>
-        ) : links.length === 0 ? (
-          <p className="text-muted-foreground">Nenhum link criado.</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {links.map((l) => (
-              <div key={l.id} className="flex flex-col gap-1 rounded-lg border border-border bg-background px-2.5 py-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <strong>{l.mode === "edit" ? "Pode editar" : "Somente leitura"}</strong>
-                  <span className="text-xs text-muted-foreground">
-                    {l.hasPassword && "com senha · "}
-                    {l.expiresAt ? `expira ${new Date(l.expiresAt).toLocaleDateString("pt-BR")}` : "não expira"}
-                  </span>
-                </div>
-                <Input className="font-mono text-xs" readOnly value={linkUrl(l)} onFocus={(e) => e.target.select()} />
-                <div className="flex flex-wrap items-center gap-2">
-                  <Action variant="ghost" onClick={() => void copy(l.id, linkUrl(l))}>
-                    {copied === l.id ? "Copiado" : "Copiar link"}
-                  </Action>
-                  <Action variant="ghost" onClick={() => void copy(`${l.id}p`, `${linkUrl(l)}?present=1`)}>
-                    {copied === `${l.id}p` ? "Copiado" : "Link de apresentação"}
-                  </Action>
-                  <Action
-                    variant="ghost"
-                    onClick={() =>
-                      void copy(
-                        `${l.id}e`,
-                        `<iframe src="${linkUrl(l)}?embed=1" width="100%" height="600" style="border:0" allowfullscreen></iframe>`,
-                      )
-                    }
-                  >
-                    {copied === `${l.id}e` ? "Copiado" : "Código de incorporação"}
-                  </Action>
-                  <span className="flex-1" />
+        <section aria-label="Links criados" className="flex flex-col gap-2">
+          <h3 className="font-medium">Links criados</h3>
+          {links === null ? (
+            <p className="text-muted-foreground">Carregando…</p>
+          ) : links.length === 0 ? (
+            <p className="text-muted-foreground">Nenhum link criado.</p>
+          ) : (
+            links.map((l) => (
+              <div key={l.id} className="flex flex-col gap-1.5 rounded-xl px-3 py-2.5 ring-1 ring-foreground/10">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant={l.mode === "edit" ? "default" : "secondary"}>{l.mode === "edit" ? "Pode editar" : "Pode ver"}</Badge>
+                      {l.hasPassword && (
+                        <Badge variant="outline">
+                          <Icon icon={Lock} />
+                          senha
+                        </Badge>
+                      )}
+                      <span className="text-xs text-muted-foreground" title={l.expiresAt ? new Date(l.expiresAt).toLocaleString("pt-BR") : undefined}>
+                        {expiryLabel(l.expiresAt, Date.now())}
+                      </span>
+                    </div>
+                    <code className="truncate font-mono text-xs text-muted-foreground" title={linkUrl(l)}>
+                      {linkUrl(l)}
+                    </code>
+                  </div>
+                  <IconButton label={copied === l.id ? "Copiado" : "Copiar link"} onClick={() => void copy(l.id, linkUrl(l))}>
+                    <Icon icon={copied === l.id ? Check : Copy} />
+                  </IconButton>
                   {p.canEdit && (
                     <Action
                       variant="destructive"
+                      size="xs"
                       onClick={() => {
                         if (confirm("Revogar este link? Quem o tiver perde o acesso na hora.")) {
                           api.deleteShare(p.sceneId, l.id).then(load).catch(fail);
@@ -149,12 +158,24 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
                     </Action>
                   )}
                 </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Action variant="ghost" size="xs" onClick={() => void copy(`${l.id}p`, `${linkUrl(l)}?present=1`)}>
+                    {copied === `${l.id}p` ? "Copiado" : "Link de apresentação"}
+                  </Action>
+                  <Action
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => void copy(`${l.id}e`, `<iframe src="${linkUrl(l)}?embed=1" width="100%" height="600" style="border:0" allowfullscreen></iframe>`)}
+                  >
+                    {copied === `${l.id}e` ? "Copiado" : "Código de incorporação"}
+                  </Action>
+                </div>
               </div>
-            ))}
-          </div>
-        )}
+            ))
+          )}
+        </section>
         <EmbedSection sceneId={p.sceneId} title={p.title} canEdit={p.canEdit} copied={copied} onCopy={(key, text) => void copy(key, text)} />
       </div>
-    </div>
+    </Dialog>
   );
 };

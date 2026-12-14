@@ -1,9 +1,12 @@
+import { Pencil, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Version } from "../api";
 import { exportSvg, restoreScene, type EngineFiles } from "../engine";
-import { IconButton } from "./Chrome";
+import { Badge, Dialog, Icon } from "../ui/components";
+import { IconButton, useEscape } from "./Chrome";
 import { Action } from "./controls";
+import { PanelBody, PanelFooter, PanelToolbar } from "./panel";
 
 interface Props {
   sceneId: string;
@@ -61,56 +64,71 @@ export const HistoryPanel = (p: Props) => {
   return (
     <>
       {p.canEdit && (
-        <Action size="default" onClick={() => void saveVersion()}>
-          Salvar versão agora
-        </Action>
+        <PanelToolbar>
+          <Action onClick={() => void saveVersion()}>
+            <Icon icon={Pencil} />
+            Nomear versão atual
+          </Action>
+        </PanelToolbar>
       )}
-      <p className="text-xs text-muted-foreground">
-        Além das versões que você salva, um ponto automático é guardado no início de cada período de edição.
-      </p>
-      {versions === null ? (
-        <p className="text-muted-foreground">Carregando…</p>
-      ) : versions.length === 0 ? (
-        <p className="text-muted-foreground">Nenhuma versão ainda.</p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {versions.map((v) => (
-            <div key={v.id} className="flex flex-col gap-1 rounded-lg border border-border bg-background px-2.5 py-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <strong className="min-w-0 truncate">{v.auto ? "Ponto automático" : v.label}</strong>
+      <PanelBody className="gap-1 px-2.5">
+        {versions === null ? (
+          <p className="px-2 text-muted-foreground">Carregando…</p>
+        ) : (
+          <>
+            <div className="flex shrink-0 flex-col gap-0.5 p-2">
+              <div className="flex items-center gap-2">
+                <span className="flex-1 font-medium">Agora</span>
+                <Badge>atual</Badge>
               </div>
-              <div className="text-xs text-muted-foreground">
-                {when(v.createdAt)}
-                {v.authorName && ` · ${v.authorName}`}
-              </div>
-              <div className="flex min-w-0 items-center gap-2">
-                <Action variant="ghost" onClick={() => setPreview(v)}>
-                  Ver
-                </Action>
-                {p.canEdit && (
-                  <>
-                    <Action variant="ghost" onClick={() => void restore(v)}>
-                      Restaurar
-                    </Action>
-                    <span className="flex-1" />
-                    <IconButton
-                      label="Excluir versão"
-                      className="size-6"
-                      onClick={() => {
-                        if (confirm("Excluir esta versão do histórico?")) {
-                          api.deleteVersion(p.sceneId, v.id).then(load).catch(fail);
-                        }
-                      }}
-                    >
-                      ×
-                    </IconButton>
-                  </>
-                )}
-              </div>
+              <span className="text-xs text-muted-foreground">O desenho como está na tela</span>
             </div>
-          ))}
-        </div>
-      )}
+            {versions.length === 0 && <p className="px-2 text-muted-foreground">Nenhuma versão guardada ainda.</p>}
+            {versions.map((v) => (
+              <div key={v.id} className="flex shrink-0 flex-col gap-0.5 p-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-medium">{v.auto ? "Ponto automático" : v.label}</span>
+                  {!v.auto && <Badge variant="outline">nomeada</Badge>}
+                </div>
+                <span className="text-xs text-muted-foreground">
+                  {v.authorName && `${v.authorName} · `}
+                  {when(v.createdAt)}
+                </span>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <Action variant="ghost" size="xs" onClick={() => setPreview(v)}>
+                    Prévia
+                  </Action>
+                  {p.canEdit && (
+                    <>
+                      <Action size="xs" onClick={() => void restore(v)}>
+                        Restaurar
+                      </Action>
+                      <span className="flex-1" />
+                      <IconButton
+                        label="Excluir versão"
+                        className="size-6"
+                        onClick={() => {
+                          if (confirm("Excluir esta versão do histórico?")) {
+                            api.deleteVersion(p.sceneId, v.id).then(load).catch(fail);
+                          }
+                        }}
+                      >
+                        <Icon icon={X} />
+                      </IconButton>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </>
+        )}
+      </PanelBody>
+      <PanelFooter>
+        <p className="text-xs text-muted-foreground">
+          Um ponto automático é guardado no início de cada período de edição.
+          {p.canEdit && " Restaurar cria um ponto novo no histórico, então também dá para desfazer."}
+        </p>
+      </PanelFooter>
       {preview && (
         <VersionPreview
           sceneId={p.sceneId}
@@ -165,26 +183,31 @@ const VersionPreview = (p: {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.sceneId, p.version.id]);
+  useEscape(true, p.onClose);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4" onClick={p.onClose}>
-      <div className="flex max-h-full w-[min(1000px,100%)] flex-col gap-3 overflow-y-auto rounded-4xl bg-popover p-5 text-popover-foreground shadow-xl" role="dialog" data-modal aria-label="Prévia da versão" onClick={(e) => e.stopPropagation()}>
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="min-w-0 truncate text-base font-medium">{p.version.auto ? "Ponto automático" : p.version.label}</h2>
-          <span className="text-xs text-muted-foreground">{when(p.version.createdAt)}</span>
-          <span className="flex-1" />
+    <Dialog
+      open
+      closeOnBackdrop
+      onOpenChange={(o) => !o && p.onClose()}
+      title={p.version.auto ? "Ponto automático" : p.version.label}
+      description={when(p.version.createdAt)}
+      className="w-[min(62.5rem,calc(100%-2rem))]"
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex max-h-[60vh] min-h-60 items-center justify-center overflow-auto rounded-lg border border-border bg-white [&>svg]:h-auto [&>svg]:max-h-[58vh] [&>svg]:w-full" ref={box}>
+          <span className="text-neutral-500">{empty ? "Esta versão estava vazia." : "Carregando…"}</span>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Action variant="ghost" onClick={p.onClose}>
+            Fechar
+          </Action>
           {p.canRestore && (
             <Action variant="primary" onClick={p.onRestore}>
               Restaurar esta versão
             </Action>
           )}
-          <Action variant="ghost" onClick={p.onClose}>
-            Fechar
-          </Action>
-        </div>
-        <div className="flex max-h-[70vh] min-h-60 items-center justify-center overflow-auto rounded-lg border border-border bg-white [&>svg]:h-auto [&>svg]:max-h-[68vh] [&>svg]:w-full" ref={box}>
-          <span className="text-neutral-500">{empty ? "Esta versão estava vazia." : "Carregando…"}</span>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };
