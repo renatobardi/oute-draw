@@ -283,6 +283,22 @@ test("draw.io: arquivo malformado ou hostil é recusado com o motivo", async () 
   await assert.rejects(readForeign(new Blob([new Uint8Array(DRAWIO_LIMITS.bytes + 1).fill(0x41)])), /grande demais/);
 });
 
+test("draw.io: o teto de 64 grupos aninhados vale em qualquer ordem", async () => {
+  // `n` células em cadeia: g0 é filha de g1, que é filha de g2…
+  const chain = (n) => Array.from({ length: n }, (_, i) => `<mxCell id="g${i}" vertex="1" parent="g${i + 1}"/>`);
+  // Começa do meio da cadeia: parte da altura já está contada quando o resto chega.
+  const middle = (cells) => [...cells.slice(30), ...cells.slice(0, 30)];
+  const orders = [
+    ["filho antes do pai", (c) => c],
+    ["pai antes do filho", (c) => c.toReversed()],
+    ["do meio", middle],
+  ];
+  for (const [name, order] of orders) {
+    await assert.rejects(pagesOf(wrapCells(order(chain(65)).join(""))), /aninhados/, name);
+    assert.equal((await pagesOf(wrapCells(order(chain(64)).join(""))))[0].cells.length, 66, name); // com as células 0 e 1
+  }
+});
+
 test("draw.io: o que não dá para levar entra avisado, sem buscar nada fora", async () => {
   const d = await importOne(
     wrapCells(

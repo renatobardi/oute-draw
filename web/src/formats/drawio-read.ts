@@ -232,18 +232,20 @@ const readModel = (model: XmlNode | undefined, name: string): Page => {
     seen.set(cell.id, cell);
     cells.push(cell);
   }
-  // Uma célula que é pai de si mesma, direta ou não, prenderia a conta das posições.
-  const clear = new Set<string>();
+  // Uma célula que é pai de si mesma, direta ou não, prenderia a conta das posições. A altura já
+  // contada fica guardada: o teto vale com o pai antes ou depois do filho no arquivo.
+  const depth = new Map<string, number>();
   for (const cell of cells) {
     const path = new Set<string>();
     let current: Cell | undefined = cell;
-    while (current && !clear.has(current.id)) {
+    while (current && !depth.has(current.id)) {
       if (path.has(current.id)) refuse("há um ciclo entre grupos");
       path.add(current.id);
-      if (path.size > 64) refuse("grupos aninhados demais");
       current = seen.get(current.parent);
     }
-    for (const id of path) clear.add(id);
+    let level = (current ? depth.get(current.id)! : 0) + path.size;
+    if (level > 64) refuse("grupos aninhados demais");
+    for (const id of path) depth.set(id, level--);
   }
   return { name, cells };
 };
