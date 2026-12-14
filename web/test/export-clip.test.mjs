@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { clipFramesFor, FRAME_NAME_HEIGHT, pickElements, viewBoxFor, visibleBox } from "../src/editor/exportImage.ts";
 import { plainClipPaths } from "../src/engine/clip.ts";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
+const SVG_NS = "urn:svg"; // o código lê o namespace da própria raiz
 
 /** Um nó que guarda o atributo por namespace, como o DOM. */
 const node = (attributes, absent = null) => {
@@ -22,7 +22,7 @@ test("o clip-path perde o namespace, e o resto do SVG fica como está", () => {
   const clipped = node([[SVG_NS, "clip-path", "url(#slide)"]]);
   const plain = node([["null", "clip-path", "url(#mask)"]]);
   const other = node([], "");
-  const svg = { querySelectorAll: (selector) => (selector === "*" ? [clipped, plain, other] : []) };
+  const svg = { namespaceURI: SVG_NS, querySelectorAll: (selector) => (selector === "*" ? [clipped, plain, other] : []) };
 
   assert.equal(plainClipPaths(svg), svg);
   assert.deepEqual([...clipped.map], [["null clip-path", "url(#slide)"]]);

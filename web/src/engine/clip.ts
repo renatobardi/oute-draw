@@ -1,5 +1,3 @@
-const SVG_NS = "http://www.w3.org/2000/svg";
-
 interface Clippable {
   getAttributeNS(namespace: string, name: string): string | null;
   removeAttributeNS(namespace: string, name: string): void;
@@ -11,12 +9,13 @@ interface Clippable {
  * (`ns1:clip-path`) e quem abre o arquivo ignora o recorte: o desenho de um slide sai da borda.
  * Passa o atributo para o nome sem namespace.
  */
-export const plainClipPaths = <T extends { querySelectorAll(selector: string): Iterable<Clippable> }>(svg: T): T => {
+export const plainClipPaths = <T extends { namespaceURI: string | null; querySelectorAll(selector: string): Iterable<Clippable> }>(svg: T): T => {
+  const namespace = svg.namespaceURI ?? "";
   for (const node of svg.querySelectorAll("*")) {
-    const value = node.getAttributeNS(SVG_NS, "clip-path");
+    const value = node.getAttributeNS(namespace, "clip-path");
     // Sem o atributo, o DOM devolve `null` ou "".
     if (!value) continue;
-    node.removeAttributeNS(SVG_NS, "clip-path");
+    node.removeAttributeNS(namespace, "clip-path");
     node.setAttribute("clip-path", value);
   }
   return svg;
