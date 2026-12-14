@@ -12,9 +12,10 @@ import (
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
-// Messages that change the drawing need edit access; the rest (cursors, call
-// signalling) is open to everyone in the room.
-var editOnly = map[string]bool{"update": true}
+// Messages that change the drawing or its document need edit access, and so does the
+// text cursor, which only an editor has; the rest (pointers, call signalling, asking for
+// the document) is open to everyone in the room.
+var editOnly = map[string]bool{"update": true, "doc": true, "doc-cursor": true}
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string, a actor) {
 	// Accept checks that Origin matches Host, so another site cannot open the socket
@@ -67,16 +68,27 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 		if err != nil {
 			return
 		}
-		var head struct {
-			T  string `json:"t"`
-			To string `json:"to"`
-		}
-		if json.Unmarshal(data, &head) != nil || head.T == "" {
+		kind, to := envelope(data)
+		if kind == "" || (editOnly[kind] && !a.CanEdit) {
 			continue
 		}
-		if editOnly[head.T] && !a.CanEdit {
-			continue
-		}
-		s.hub.Relay(sceneID, client, head.To, data)
+		s.hub.Relay(sceneID, client, to, data)
 	}
+}
+
+// envelope reads a message's type and addressee. The message is relayed as it came, so
+// both must be read exactly as the browsers on the other side read them: a map keeps the
+// key names as written, which a struct would not. An unreadable message has no type.
+func envelope(data []byte) (kind, to string) {
+	var frame map[string]json.RawMessage
+	if json.Unmarshal(data, &frame) != nil {
+		return "", ""
+	}
+	if json.Unmarshal(frame["t"], &kind) != nil {
+		return "", ""
+	}
+	if raw, ok := frame["to"]; ok && json.Unmarshal(raw, &to) != nil {
+		return "", ""
+	}
+	return kind, to
 }

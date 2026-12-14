@@ -333,6 +333,10 @@ func (s *Store) DuplicateScene(ctx context.Context, id, title, ownerID string) (
 		SELECT $2::uuid, file_id, mime_type, data FROM scene_files WHERE scene_id = $1`, id, newID); err != nil {
 		return "", err
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO scene_doc_updates (scene_id, data)
+		SELECT $2::uuid, data FROM scene_doc_updates WHERE scene_id = $1 ORDER BY id`, id, newID); err != nil {
+		return "", err
+	}
 	return newID, tx.Commit(ctx)
 }
 

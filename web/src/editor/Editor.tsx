@@ -9,16 +9,21 @@ import {
   Sun,
   MessageSquare,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, commandKey, exportBlob, exportSvg, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type KeyCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
+import type { FigureRequest } from "../document/DocumentPane";
+import { figureFor } from "../document/figures";
+import { useDocument } from "../document/useDocument";
 import { navigate } from "../nav";
 import { Button, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
+import { guardOutside } from "../ui/keys";
 import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
+import { RoomAccess } from "./access";
 import { AiDialog } from "./AiDialog";
 import { CodePanel } from "./CodePanel";
 import { pickAppState } from "./appState";
@@ -39,7 +44,11 @@ import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
 import { SceneSync, type SaveState } from "./sync";
+import { ViewTabs, type View } from "./ViewTabs";
 import { Call, type CallState } from "./voice";
+
+// O editor de texto é um pedaço à parte: só baixa quem abre o documento.
+const DocumentPane = lazy(() => import("../document/DocumentPane"));
 
 interface Props {
   door: Door;
@@ -61,6 +70,9 @@ const saveLabel: Record<SaveState, string> = {
   saving: "Salvando…",
   error: "Falha ao salvar. Tentando de novo…",
 };
+
+/** O pior estado entre o canvas e o documento: é ele que o cabeçalho mostra. */
+const worstSave = (a: SaveState, b: SaveState): SaveState => (["error", "saving", "dirty", "saved"] as const).find((s) => s === a || s === b)!;
 
 const sameViewport = (a: Viewport, b: Viewport) =>
   a.scrollX === b.scrollX &&
@@ -152,6 +164,46 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const noticeRef = useRef(notice);
   noticeRef.current = notice;
 
+  // ------------------------------------------------------------ document
+
+  const [view, setView] = useState<View>("canvas");
+  const [docOpen, setDocOpen] = useState(false);
+  const [figureRequest, setFigureRequest] = useState<FigureRequest | null>(null);
+  const figureInserted = useCallback(() => setFigureRequest(null), []);
+  const canvasBox = useRef<HTMLDivElement>(null);
+  const sceneListeners = useRef(new Set<() => void>());
+  const onSceneChange = useCallback((listener: () => void) => {
+    sceneListeners.current.add(listener);
+    return () => void sceneListeners.current.delete(listener);
+  }, []);
+  // Antes do efeito da colaboração: ao sair, o documento se despede com o socket ainda aberto.
+  const doc = useDocument({ open: docOpen && !!loaded, sceneApi, canEdit, collab: collabRef, onNotice: notice });
+  const docRef = doc.ref;
+
+  const showView = useCallback((next: View) => {
+    if (next === "document") {
+      setDocOpen(true);
+      setPanel(null);
+      setPlacing(false);
+      setOpenThread(null);
+      setCtx(null);
+    }
+    setView(next);
+  }, []);
+
+  // O canvas continua montado atrás do documento, para as figuras, mas sem foco, teclado nem colagem.
+  useEffect(() => {
+    const box = canvasBox.current;
+    if (view !== "document" || !box) return;
+    box.inert = true;
+    (document.activeElement as HTMLElement | null)?.blur();
+    const release = guardOutside(window, { contains: (n) => n !== document.body && !box.contains(n) });
+    return () => {
+      release();
+      box.inert = false;
+    };
+  }, [view]);
+
   // ------------------------------------------------------------ load
 
   useEffect(() => {
@@ -233,10 +285,13 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         })
         .catch(() => undefined);
 
+    const room = new RoomAccess();
     let greeted = false;
     const onEvent = (e: ServerEvent) => {
       switch (e.t) {
         case "hello": {
+          room.hello(e.peers);
+          docRef.current?.start();
           collaborators.current = new Map(e.peers.map((p) => [p.id, { id: p.id, name: p.name }]));
           setPeers(e.peers);
           // After a reconnect, whatever happened meanwhile is in the stored scene.
@@ -248,18 +303,26 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           break;
         }
         case "join":
+          room.join(e.peer);
           collaborators.current.set(e.peer.id, { id: e.peer.id, name: e.peer.name });
           setPeers((ps) => [...ps.filter((p) => p.id !== e.peer.id), e.peer]);
           sync.relayAll();
           voice.peerJoined(e.peer.id);
           break;
         case "leave":
+          room.leave(e.id);
           collaborators.current.delete(e.id);
           setPeers((ps) => ps.filter((p) => p.id !== e.id));
           voice.peerLeft(e.id);
+          docRef.current?.peerLeft(e.id);
           break;
         case "relay": {
           const m = e.m;
+          if (!room.accepts(e.from, m.t)) return;
+          if (m.t === "doc" || m.t === "doc-sync" || m.t === "doc-cursor") {
+            docRef.current?.handle(e.from, m);
+            return;
+          }
           if (m.t === "update" && Array.isArray(m.elements)) {
             sync.applyRemote(m.elements);
             return;
@@ -305,10 +368,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       void sync.flush({ forceThumbnail: loaded.access.canEdit }).finally(() => sync.dispose());
       syncRef.current = null;
     };
-  }, [engine, loaded, sceneApi, loadComments]);
+  }, [engine, loaded, sceneApi, loadComments, docRef]);
 
   const onChange = useCallback((elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => {
     syncRef.current?.onChange(elements, appState, files);
+    for (const listener of sceneListeners.current) listener();
 
     const v = appState;
     if (!sameViewport(viewportRef.current, v)) {
@@ -450,9 +514,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         // Quem abre por link não tem o painel de slides: só o aviso.
         if (!isMember) return notice("Este desenho não tem slides para apresentar.");
         notice("Crie slides (tecla F) para definir a apresentação.");
+        setView("canvas");
         setPanel("slides");
         return;
       }
+      setView("canvas");
       setPanel(null);
       setPlacing(false);
       setOpenThread(null);
@@ -648,7 +714,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     ...(isMember ? [{ label: "Código do diagrama", onSelect: () => toggle("code"), disabled: !engine }] : []),
     ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
     { label: "Salvar em arquivo", onSelect: () => saveFile(), disabled: !engine },
-    { label: "Buscar no desenho", onSelect: () => setPanel("search") },
+    { label: "Buscar no desenho", onSelect: () => openPanel("search") },
     ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => setAiOpen(true), disabled: !engine }] : []),
     { label: "Exportar imagem…", onSelect: () => setExportOpen(true), disabled: !engine },
     { label: "Exportar compatível (.excalidraw)", onSelect: () => saveFile("excalidraw"), disabled: !engine },
@@ -698,6 +764,14 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const pasteAt = (at?: { x: number; y: number }) =>
     engine?.paste(at).catch((err: unknown) => notice(err instanceof Error ? err.message : "Não foi possível colar."));
 
+  /** A seleção vira uma figura no fim do documento, ou onde o cursor dele estiver. */
+  const sendToDocument = () => {
+    const ref = figureFor(selected);
+    const slide = slides.findIndex((f) => f.id === ref.ids[0]);
+    setFigureRequest({ figure: { ...ref, caption: ref.source === "slide" && slide >= 0 ? slideName(slides[slide], slide) : "" } });
+    showView("document");
+  };
+
   const contextItems: ContextItem[] = [
     { label: "Copiar", inGesture: true, hint: modKey("C"), disabled: !hasSelection, onSelect: () => engine?.copy() },
     { label: "Colar", inGesture: true, hint: modKey("V"), disabled: !canEdit || !engine, onSelect: () => void pasteAt(ctx ?? undefined) },
@@ -706,7 +780,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     { label: "Trazer para frente", hint: key("bringForward"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("bringForward") },
     { label: "Enviar para trás", hint: key("sendBackward"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("sendBackward") },
     { label: "Enviar para o fundo", hint: key("sendToBack"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("sendToBack") },
-    { label: "Envolver em slide", disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("wrapInFrame") },
+    { label: "Levar para o documento", disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: sendToDocument },
+    { label: "Envolver em slide", disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("wrapInFrame") },
     { label: "Copiar como PNG", inGesture: true, disabled: !engine, separatorBefore: true, onSelect: () => void copyImage("png") },
     { label: "Copiar como SVG", inGesture: true, disabled: !engine, onSelect: () => void copyImage("svg") },
     { label: "Excluir", hint: key("delete"), destructive: true, disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("delete") },
@@ -728,7 +803,14 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   const isPresenting = presenting !== null;
   const bare = embed || isPresenting;
-  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  // Os painéis são do canvas: abrir um deles sai do documento.
+  const openPanel = (p: Panel) => {
+    setView("canvas");
+    setPanel(p);
+  };
+  const toggle = (p: Panel) => openPanel(panel === p ? null : p);
+  const saved = worstSave(saveState, doc.save);
+  const onDocument = view === "document" && !bare;
   const zoom = viewport.zoom.value;
   const onTool = (t: EngineTool) => engine?.setTool(t, toolLocked);
   const dark = theme === "dark";
@@ -740,12 +822,13 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           title={title}
           ownerName={loaded.scene.ownerName}
           canEdit={canEdit}
-          status={saveState === "error" ? saveLabel.error : online ? "" : "Reconectando…"}
-          failed={saveState === "error"}
+          status={saved === "error" ? saveLabel.error : online ? "" : "Reconectando…"}
+          failed={saved === "error"}
           guestName={loaded.access.name}
           peers={peers}
           onPresent={() => startPresenting(0)}
           onExport={() => setExportOpen(true)}
+          tabs={<ViewTabs view={view} onView={showView} className="max-md:hidden" />}
         />
       )}
 
@@ -772,12 +855,13 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             ) : (
               <strong className="truncate px-1 text-sm font-medium">{title}</strong>
             )}
-            <span role="status" className={cn("truncate px-1 text-xs", saveState === "error" ? "text-destructive" : "text-muted-foreground")}>
-              {loaded.scene.deletedAt ? "Na lixeira · somente leitura" : canEdit ? saveLabel[saveState] : "Somente leitura"}
+            <span role="status" className={cn("truncate px-1 text-xs", saved === "error" ? "text-destructive" : "text-muted-foreground")}>
+              {loaded.scene.deletedAt ? "Na lixeira · somente leitura" : canEdit ? saveLabel[saved] : "Somente leitura"}
               {!online && " · reconectando…"}
             </span>
           </div>
 
+          <ViewTabs view={view} onView={showView} className="max-md:hidden" />
           <span className="flex-1" />
 
           {peers.length > 0 && (
@@ -839,6 +923,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         </header>
       )}
 
+      {!bare && <ViewTabs view={view} onView={showView} className="mx-3 my-1.5 md:hidden" />}
+
       {call.error && !bare && (
         <div role="alert" className="flex items-center gap-3 border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           <span className="flex-1">{call.error}</span>
@@ -852,6 +938,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         {/* Com o laser, o ponteiro só aponta: o clique não chega ao canvas, que em apresentação arrastaria o slide.
             O movimento chega, e é ele que leva o laser a quem está junto. */}
         <div
+          ref={canvasBox}
           className={cn("relative min-w-0 flex-1 overflow-hidden", laser && "[&_canvas]:cursor-none!")}
           onPointerDownCapture={(e) => laser && e.stopPropagation()}
           onPointerMove={(e) => {
@@ -959,7 +1046,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   </p>
                 )
               )}
-              {toast && (
+              {toast && !onDocument && (
                 <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
                   <Toast message={toast} onClose={() => setToast("")} />
                 </div>
@@ -1050,6 +1137,35 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               />
             )}
           </aside>
+        )}
+
+        {docOpen && (
+          <section aria-label="Documento do desenho" hidden={!onDocument} className="absolute inset-0 z-30 bg-background">
+            <Suspense fallback={<p className="p-6 text-center text-muted-foreground">Abrindo o documento…</p>}>
+              <DocumentPane
+                sync={doc.sync}
+                state={engine ? doc.state : "loading"}
+                canEdit={canEdit}
+                userName={loaded.access.name}
+                dark={dark}
+                active={onDocument}
+                source={source}
+                subscribe={onSceneChange}
+                slides={slides.map((f, i) => ({ id: f.id, name: slideName(f, i) }))}
+                selected={selected}
+                request={figureRequest}
+                onInserted={figureInserted}
+                fileName={safeName(title)}
+                onDownload={download}
+                onNotice={notice}
+              />
+            </Suspense>
+            {toast && (
+              <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
+                <Toast message={toast} onClose={() => setToast("")} />
+              </div>
+            )}
+          </section>
         )}
       </div>
 

@@ -260,6 +260,8 @@ export const linkDoor = (token: string, guestName: string, access: string): Door
 
 export const sceneApi = (door: Door) => {
   const h = { headers: door.headers };
+  const binary = { headers: { ...door.headers, "Content-Type": "application/octet-stream" } };
+  const bytes = (u: Uint8Array) => new Blob([u as Uint8Array<ArrayBuffer>]);
   return {
     load: () => request<SceneResponse>("GET", door.base, undefined, h),
     save: (body: { elements: unknown[]; appState?: unknown; thumbnail?: string }, keepalive = false) =>
@@ -274,6 +276,11 @@ export const sceneApi = (door: Door) => {
         headers: { ...door.headers, "Content-Type": blob.type },
         raw: blob,
       }),
+    document: () => request<{ updates: string[]; last: number }>("GET", `${door.base}/document`, undefined, h),
+    appendDocument: (update: Uint8Array, keepalive = false) =>
+      request<void>("POST", `${door.base}/document`, undefined, { ...binary, raw: bytes(update), keepalive }),
+    compactDocument: (last: number, update: Uint8Array) =>
+      request<void>("PUT", `${door.base}/document?last=${last}`, undefined, { ...binary, raw: bytes(update) }),
     comments: () => request<Comment[]>("GET", `${door.base}/comments`, undefined, h),
     addComment: (c: { body: string; x?: number; y?: number; threadId?: string }) =>
       request<Comment>("POST", `${door.base}/comments`, c, h),

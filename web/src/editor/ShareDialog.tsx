@@ -67,6 +67,10 @@ export const ShareDialog = (p: { sceneId: string; canEdit: boolean; onClose: () 
           Quem tem login no workspace já abre este desenho pelo endereço da página. Os links abaixo dão acesso a quem
           não tem login, sem precisar de conta.
         </p>
+        <p className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground">
+          <strong className="font-medium">O link também abre o documento deste desenho.</strong> Quem recebe um link que
+          pode editar também escreve nele, e o documento não tem histórico de versões.
+        </p>
         {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive">{error}</div>}
 
         {p.canEdit && (

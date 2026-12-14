@@ -1,5 +1,6 @@
 // Topo de quem abre um desenho por link (docs/design/draw-v1, prints 06-link-pode-ver e -editar).
 import { Download, Lock, Pencil, Presentation as PresentationIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Badge, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
@@ -30,6 +31,8 @@ export const GuestHeader = (p: {
   peers: Peer[];
   onPresent: () => void;
   onExport: () => void;
+  /** Troca entre canvas e documento, nas telas largas. */
+  tabs: ReactNode;
 }) => (
   <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border/50 bg-background px-4 max-sm:gap-1.5 max-sm:px-2">
     <Sakura className="size-[22px] shrink-0" />
@@ -43,6 +46,7 @@ export const GuestHeader = (p: {
       <Icon icon={p.canEdit ? Pencil : Lock} />
       <span className="max-sm:sr-only">{p.canEdit ? "Pode editar" : "Somente leitura"}</span>
     </Badge>
+    {p.tabs}
     <span className="flex-1" />
     {p.canEdit && (
       <div className="mr-1 flex items-center max-sm:hidden">

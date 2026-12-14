@@ -1,0 +1,83 @@
+/* O texto do documento, na tela e no papel. Cores por variável: o papel é sempre claro. */
+.doc-content {
+  --doc-text: var(--foreground);
+  --doc-muted: var(--muted-foreground);
+  --doc-line: var(--border);
+  --doc-soft: var(--muted);
+  color: var(--doc-text);
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.doc-content:focus { outline: none; }
+.doc-content > * + * { margin-top: 0.85em; }
+.doc-content :is(h1, h2, h3, h4) { font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
+.doc-content h1 { font-size: 1.75em; }
+.doc-content h2 { font-size: 1.35em; }
+.doc-content h3 { font-size: 1.12em; }
+.doc-content h4 { font-size: 1em; }
+.doc-content > * + :is(h1, h2) { margin-top: 1.6em; }
+.doc-content > * + :is(h3, h4) { margin-top: 1.25em; }
+.doc-content :is(ul, ol) { padding-left: 1.5em; }
+.doc-content ul { list-style: disc; }
+.doc-content ol { list-style: decimal; }
+.doc-content li + li { margin-top: 0.25em; }
+.doc-content li > :is(ul, ol) { margin-top: 0.25em; }
+.doc-content a { color: var(--doc-text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--doc-muted); }
+.doc-content blockquote { border-left: 3px solid var(--doc-line); padding-left: 1em; color: var(--doc-muted); }
+.doc-content hr { border-top: 1px solid var(--doc-line); margin: 1.8em 0; }
+.doc-content code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; background: var(--doc-soft); border-radius: 5px; padding: 0.12em 0.35em; }
+.doc-content pre { tab-size: 4; background: var(--doc-soft); border-radius: 12px; padding: 0.9em 1.1em; overflow-x: auto; line-height: 1.5; }
+.doc-content pre code { background: none; padding: 0; white-space: pre; overflow-wrap: normal; }
+.doc-content .tableWrapper { overflow-x: auto; }
+.doc-content table { border-collapse: collapse; width: 100%; font-size: 0.94em; }
+.doc-content :is(th, td) { border: 1px solid var(--doc-line); padding: 0.45em 0.7em; text-align: left; vertical-align: top; min-width: 5em; position: relative; }
+.doc-content th { background: var(--doc-soft); font-weight: 600; }
+.doc-content .selectedCell::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--ring) 25%, transparent); pointer-events: none; }
+.doc-content p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--doc-muted); float: left; height: 0; pointer-events: none; }
+
+.doc-content .doc-figure { margin: 1.4em 0; border-radius: 12px; }
+.doc-content .doc-figure img { display: block; margin: 0 auto; max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 0 0 1px var(--doc-line); }
+.doc-content .doc-figure.is-selected img,
+.doc-content .doc-figure.is-selected .doc-figure-empty { box-shadow: 0 0 0 2px var(--ring); }
+.doc-content .doc-figure :is(input, figcaption) { display: block; width: 100%; margin-top: 0.5em; text-align: center; font-size: 0.85em; color: var(--doc-muted); }
+.doc-content .doc-figure input { border-radius: 8px; outline: none; background: transparent; }
+.doc-content .doc-figure input:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.doc-content .doc-figure-empty { border-radius: 8px; background: var(--doc-soft); color: var(--doc-muted); padding: 2em 1em; text-align: center; }
+
+.doc-content .collaboration-carets__caret { position: relative; margin: 0 -1px; border-left: 2px solid; pointer-events: none; }
+.doc-content .collaboration-carets__label { position: absolute; bottom: 100%; left: -2px; border-radius: 6px 6px 6px 0; padding: 1px 6px; font-size: 11px; line-height: 1.4; color: #fff; white-space: nowrap; user-select: none; }
+
+.doc-print { display: none; }
+
+@media print {
+  @page { margin: 18mm 16mm; }
+  html, body.doc-printing { background: #fff; }
+  body.doc-printing { margin: 0; }
+  body.doc-printing > :not(.doc-print) { display: none !important; }
+  body.doc-printing > .doc-print {
+    --doc-text: #1c1917;
+    --doc-muted: #57534e;
+    --doc-line: #d6d3d1;
+    --doc-soft: #f5f5f4;
+    display: block;
+    font-family: "Inter Variable", Inter, sans-serif;
+    font-size: 10.5pt;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .doc-print *, .doc-print { box-sizing: border-box; }
+  .doc-print :is(h1, h2, h3, h4, p, ul, ol, pre, blockquote, figure) { margin-bottom: 0; }
+  .doc-print :is(h1, h2, h3, h4) { break-after: avoid; }
+  .doc-print > :first-child { margin-top: 0; }
+  /* As bordas de tabelas e figuras passam meio pixel da caixa: sem folga, o corte da folha as come. */
+  .doc-print { padding: 0 1px; }
+  .doc-print tr:first-child { break-after: avoid; }
+  .doc-print :is(li, td, th) > p { margin: 0; }
+  .doc-print blockquote { margin-left: 0; margin-right: 0; }
+  .doc-print hr { border: 0; border-top: 1px solid var(--doc-line); }
+  .doc-print :is(figure, tr) { break-inside: avoid; }
+  .doc-print .doc-figure img { max-height: 225mm; }
+  .doc-print pre { overflow: visible; }
+  .doc-print pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
