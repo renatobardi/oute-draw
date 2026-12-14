@@ -1,7 +1,7 @@
 // Vocabulário PT/EN da linguagem: palavras-chave, papéis, ícones e chaves do bloco `estilo`.
 
 import type { DiagramStyle, Lang, Role } from "./model.ts";
-import { brand, brandEntries, teamIcon, teamIcons } from "./packs.ts";
+import { brand, brandEntries, brandPack, teamIcon, teamIcons } from "./packs.ts";
 
 export const KEYWORDS = {
   pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel", caption: "legenda" },
@@ -96,7 +96,18 @@ export const roleList = (lang: Lang) => ROLE_WORDS.map(([, pt, en]) => (lang ===
 const BRAND_PREFIXES = ["marca-", "brand-"];
 const TEAM_PREFIXES = ["time-", "team-"];
 
-const brandBy = (t: string) => (brand(t) ? t : brandEntries().find(([, [title]]) => fold(title) === t)?.[0]);
+// Título → slug, montado uma vez por pacote: varrer as marcas a cada nome pesaria no servidor.
+let titles: { of: ReturnType<typeof brandPack>; bySlug: Map<string, string> } | undefined;
+const brandBy = (t: string) => {
+  if (brand(t)) return t;
+  const pack = brandPack();
+  if (titles?.of !== pack) {
+    const bySlug = new Map<string, string>();
+    for (const [slug, [title]] of brandEntries()) if (!bySlug.has(fold(title))) bySlug.set(fold(title), slug);
+    titles = { of: pack, bySlug };
+  }
+  return titles.bySlug.get(t);
+};
 const teamBy = (t: string) => (teamIcon(t) ? t : teamIcons().find((i) => fold(i.name) === t)?.slug);
 
 const prefixed = (t: string, prefixes: string[]) => {
@@ -126,7 +137,8 @@ export const iconWord = (icon: string, lang: Lang) => {
   const slug = icon.slice(colon + 1);
   const taken = !!lookup(ICON_WORDS, slug);
   if (icon.startsWith("si:")) return taken ? `${lang === "pt" ? "marca" : "brand"}-${slug}` : slug;
-  return taken || brand(slug) ? `${lang === "pt" ? "time" : "team"}-${slug}` : slug;
+  // Marca pelo slug ou pelo título ("A-Frame"): sem o prefixo, o nome voltaria como marca.
+  return taken || brandBy(slug) ? `${lang === "pt" ? "time" : "team"}-${slug}` : slug;
 };
 
 export const iconList = (lang: Lang) =>

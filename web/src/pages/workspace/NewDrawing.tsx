@@ -1,12 +1,13 @@
 // Janela "Novo desenho": em branco, IA, código ou um modelo.
 import { Code, Play, Sparkles, Square, type LucideIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { parseCode, type Problem } from "../../dsl";
 import { loadIconPacks } from "../../editor/iconPacks";
 import { Button, Icon, Textarea } from "../../ui/components";
 import { cn } from "../../ui/cn";
 import { Modal } from "./dialogs";
+import { singleFlight } from "./singleFlight";
 import { TEMPLATES, type Template } from "./templates";
 
 const card =
@@ -33,14 +34,27 @@ api > db : SQL`;
 const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => void }) => {
   const [code, setCode] = useState(SAMPLE);
   const [errors, setErrors] = useState<Problem[]>([]);
-  const submit = async (e?: FormEvent) => {
+  const [sending, setSending] = useState(false);
+  const [once] = useState(singleFlight);
+  // A janela pode fechar enquanto os pacotes carregam: aí nada é criado.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (busy || !code.trim()) return;
-    // Os nomes de ícone só são conhecidos com os pacotes carregados.
-    await loadIconPacks();
-    const found = parseCode(code).errors;
-    setErrors(found);
-    if (!found.length) onDraw(code);
+    void once(async () => {
+      // Os nomes de ícone só são conhecidos com os pacotes carregados.
+      await loadIconPacks();
+      if (!open.current) return;
+      const found = parseCode(code).errors;
+      setErrors(found);
+      if (!found.length) onDraw(code);
+    }, setSending);
   };
   return (
     <form className="flex flex-col gap-2" onSubmit={submit}>
@@ -52,6 +66,7 @@ const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => 
         aria-invalid={errors.length > 0}
         className="font-mono text-xs leading-[1.6]"
         value={code}
+        readOnly={sending}
         onChange={(e) => {
           setCode(e.target.value);
           setErrors([]);
@@ -71,7 +86,7 @@ const PasteCode = ({ busy, onDraw }: { busy: boolean; onDraw: (code: string) => 
       )}
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">Aceita a linguagem do Draw, Mermaid e PlantUML.</span>
-        <Button type="submit" size="sm" disabled={busy || !code.trim()}>
+        <Button type="submit" size="sm" disabled={busy || sending || !code.trim()}>
           <span className="inline-flex items-center gap-1.5 text-primary-foreground">
             <Icon icon={Play} />
             Desenhar

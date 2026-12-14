@@ -77,7 +77,7 @@ func Clean(data []byte) ([]byte, error) {
 		return nil, ErrInvalid
 	}
 	dropUses(root)
-	if !draws(root) {
+	if !draws(root) || !bounded(root) {
 		return nil, ErrInvalid
 	}
 	kept := []xml.Attr{attr("xmlns", svgSpace), attr("width", "24"), attr("height", "24"), attr("viewBox", box)}
@@ -144,7 +144,7 @@ func parse(data []byte) (*node, error) {
 		case xml.EndElement:
 			n := open[len(open)-1]
 			open = open[:len(open)-1]
-			if n.name == "style" && !safeStyle(n) {
+			if n.name == "style" && !safe(sheet(n)) {
 				n.children = nil
 			}
 		case xml.CharData:
@@ -221,12 +221,13 @@ func safe(v string) bool {
 	return true
 }
 
-func safeStyle(n *node) bool {
+// sheet is the text of a <style>, as a browser reads it: its own runs of text only.
+func sheet(n *node) string {
 	var css strings.Builder
 	for _, c := range n.children {
 		css.WriteString(c.text)
 	}
-	return safe(css.String())
+	return css.String()
 }
 
 func get(n *node, name string) string {

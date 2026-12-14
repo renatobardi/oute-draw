@@ -29,5 +29,6 @@ export const loadBrands = async () => {
 
 export const brand = (slug: string) => (Object.hasOwn(brands, slug) ? brands[slug] : undefined);
 export const teamIcon = (slug: string) => team.get(slug);
+export const brandPack = () => brands;
 export const brandEntries = () => Object.entries(brands);
 export const teamIcons = () => [...team.values()];

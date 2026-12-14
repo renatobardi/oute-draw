@@ -2,6 +2,7 @@ package svgclean
 
 import (
 	"encoding/xml"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -106,6 +107,68 @@ func TestRefuses(t *testing.T) {
 	} {
 		if out, err := Clean([]byte(in)); err == nil {
 			t.Errorf("%s: accepted as %.200s", name, out)
+		}
+	}
+}
+
+// What one file expands to is bounded: each of these, a few KB, froze the tab.
+func TestRefusesExpansion(t *testing.T) {
+	const rect = `<rect width="24" height="24" fill="#fff"`
+	// Masks that point at masks: eight copies each, nine deep.
+	chain := func(apply func(next int) string, extra string) string {
+		s := `<svg viewBox="0 0 24 24">` + extra
+		for i := 9; i > 0; i-- {
+			body := rect + `/>`
+			if i < 9 {
+				body = strings.Repeat(apply(i+1), 8)
+			}
+			s += fmt.Sprintf(`<mask id="m%d">%s</mask>`, i, body)
+		}
+		return s + rect + ` mask="url(#m1)"/></svg>`
+	}
+	// The repeated id: the check read the empty one, the browser the full one.
+	hidden := `<svg viewBox="0 0 24 24"><use href="#none">`
+	full := `<defs><path id="l0" d="M0 0h24v24z"/>`
+	for i := range 10 {
+		hidden += fmt.Sprintf(`<g id="l%d"/>`, i)
+		if i > 0 {
+			full += fmt.Sprintf(`<g id="l%d">%s</g>`, i, strings.Repeat(fmt.Sprintf(`<use href="#l%d"/>`, i-1), 6))
+		}
+	}
+	hidden += `</use>` + full + `</defs><use href="#l9"/></svg>`
+
+	group := `<svg viewBox="0 0 1 1"><defs><g id="g">` + strings.Repeat(`<path d="M0 0h1"/>`, 200) + `</g></defs>`
+	one := `<svg viewBox="0 0 1 1"><mask id="a">` + rect + `/></mask>`
+	for name, in := range map[string]string{
+		"id repetido":                  hidden,
+		"máscara em máscara":           chain(func(n int) string { return fmt.Sprintf(`%s mask="url(#m%d)"/>`, rect, n) }, ""),
+		"pelo style":                   chain(func(n int) string { return fmt.Sprintf(`%s style="mask:url('#m%d')"/>`, rect, n) }, ""),
+		"pelo clip-path":               `<svg viewBox="0 0 1 1"><clipPath id="c">` + strings.Repeat(`<path d="M0 0h1"/>`, 100) + `</clipPath>` + strings.Repeat(`<path d="M0 0h1" clip-path="url(#c)"/>`, 100) + `</svg>`,
+		"use de um grupo grande":       group + strings.Repeat(`<use href="#g"/>`, 60) + `</svg>`,
+		"herdada":                      one + `<g mask="url(#a)"><rect mask="inherit"/></g></svg>`,
+		"herdada no style":             one + `<g mask="url(#a)"><rect style="MASK: Inherit"/></g></svg>`,
+		"all no style":                 one + `<g mask="url(#a)"><rect style="all:inherit"/></g></svg>`,
+		"folha com máscara":            one + `<style>rect{mask:url(#a)}</style>` + rect + `/></svg>`,
+		"folha com recorte":            one + `<style>*{-webkit-clip-path :url(#a)}</style>` + rect + `/></svg>`,
+		"url que se lê de dois jeitos": `<svg viewBox="0 0 1 1"><mask id="a)b">` + rect + `/></mask>` + rect + ` mask="url(&quot;#a)b&quot;)"/></svg>`,
+		"url sem fechar":               one + rect + ` mask="url(#a"/></svg>`,
+		"ciclo":                        `<svg viewBox="0 0 1 1"><mask id="a">` + rect + ` mask="url(#a)"/></mask>` + rect + ` mask="url(#a)"/></svg>`,
+	} {
+		if len(in) > MaxSize {
+			t.Fatalf("%s: the case is over the size limit", name)
+		}
+		if out, err := Clean([]byte(in)); err == nil {
+			t.Errorf("%s: accepted as %.200s", name, out)
+		}
+	}
+}
+
+// The references icons normally carry stay.
+func TestKeepsOrdinaryReferences(t *testing.T) {
+	out := clean(t, `<svg viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0"/></linearGradient><clipPath id="clip-path"><rect width="24" height="24"/></clipPath><mask id="m" style="mask-type:alpha"><rect width="24" height="24" fill="url(#g)"/></mask></defs><style>.a{fill:url(#g)}</style><g clip-path="url(#clip-path)" mask="url( '#m' )"><path class="a" d="M0 0h24" style="fill:inherit"/></g></svg>`)
+	for _, want := range []string{`clip-path="url(#clip-path)"`, `<mask id="m" style="mask-type:alpha">`, `.a{fill:url(#g)}`, `style="fill:inherit"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
 		}
 	}
 }

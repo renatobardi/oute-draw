@@ -138,3 +138,20 @@ test("nó-ícone da biblioteca: quadrado, ícone, nome e legenda num grupo, fora
   assert.equal(patches.get(els[1].id)!.fileId, files[0].id);
   assert.equal(iconNode({ icon: "team:sumiu", name: "x", cx: 0, cy: 0, id: () => "i" }), null);
 });
+
+test("ícone do time com o título de uma marca não vira a marca ao reescrever o código", async () => {
+  registerTeamIcons([
+    { slug: "a-frame", name: "A-Frame", svg: SVG },
+    { slug: "coca-cola", name: "Coca-Cola", svg: SVG },
+  ]);
+  try {
+    assert.deepEqual(iconsOf("a [icone: a-frame]\nb [icone: time-a-frame]\nc [icone: time-coca-cola]\n"), ["si:aframe", "team:a-frame", "team:coca-cola"]);
+    const { elements } = await scene("a [icone: time-a-frame]\nb [icone: time-coca-cola]\n");
+    // Sem o texto escrito, como depois de editar o nó no desenho.
+    const stripped = elements.map((el) => ({ ...el, customData: el.customData?.dsl ? { ...el.customData, dsl: { ...(el.customData.dsl as object), doc: undefined } } : el.customData }));
+    const code = codeFromScene(stripped)!;
+    assert.deepEqual(iconsOf(code), ["team:a-frame", "team:coca-cola"]);
+  } finally {
+    registerTeamIcons([{ slug: "meu-servico", name: "Meu Serviço", svg: SVG }]);
+  }
+});
