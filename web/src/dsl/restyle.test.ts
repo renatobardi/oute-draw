@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { hub, loops, random, scattered } from "../../test/diagrams.ts";
 import { toSceneElement } from "../engine/draw.ts";
 import { INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
 import { codeFromScene, parseCode, restyleScene, styleFromScene, withStyle, type StyleChange } from "./index.ts";
+import { returnEdges } from "./layout.ts";
 import { arc, resolveStyle, roundCorners } from "./restyle.ts";
 
 
@@ -375,4 +377,98 @@ test("contraste AA dos rótulos nos dois temas e nos três modos de cor", async 
   }
   assert.ok(checked > 100);
   assert.deepEqual(worst, []);
+});
+
+type Rect = { x: number; y: number; width: number; height: number };
+type XY = [number, number];
+
+/** O trecho, inclinado ou não, passa por dentro do retângulo (1 px de tolerância na borda). */
+const through = ([x1, y1]: XY, [x2, y2]: XY, r: Rect) => {
+  let from = 0;
+  let to = 1;
+  for (const [p, q] of [[x1 - x2, x1 - r.x - 1], [x2 - x1, r.x + r.width - 1 - x1], [y1 - y2, y1 - r.y - 1], [y2 - y1, r.y + r.height - 1 - y1]]) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else if (p < 0) from = Math.max(from, q / p);
+    else to = Math.min(to, q / p);
+  }
+  return from < to;
+};
+
+/** O que cada linha de volta do desenho cruza e não devia: nós (quadrado e nome) e nomes alheios. */
+const crossings = (elements: El[]) => {
+  const dsl = (e: El) => (e.customData?.dsl ?? {}) as Record<string, any>;
+  const arrows = elements.filter((e) => dsl(e).k === "edge").sort((a, b) => dsl(a).i - dsl(b).i);
+  const back = returnEdges({ edges: arrows.map(dsl) } as never);
+  const nodes = elements.filter((e) => ["node", "nlabel", "ncaption"].includes(dsl(e).k));
+  const names = elements.filter((e) => ["gpill", "epill"].includes(dsl(e).k));
+  const found: string[] = [];
+  arrows.forEach((arrow, i) => {
+    if (!back[i]) return;
+    const { from, to } = dsl(arrow);
+    const others = [...nodes.filter((n) => dsl(n).id !== from && dsl(n).id !== to), ...names.filter((n) => dsl(n).edge !== arrow.id)];
+    const points = (arrow.points as XY[]).map(([x, y]): XY => [(arrow.x as number) + x, (arrow.y as number) + y]);
+    for (let k = 1; k < points.length; k++) {
+      for (const other of others) if (through(points[k - 1], points[k], other as unknown as Rect)) found.push(`${from} > ${to} cruza ${other.id}`);
+    }
+  });
+  return [...new Set(found)];
+};
+
+const GROUP_NAME = `p "Proxy"
+grupo "Um grupo de nome bem comprido mesmo, de ponta a ponta" {
+  c "C"
+}
+a "Auth" [icone: cubo]
+p > c
+c > a
+a > p : volta`;
+
+const BENT: Record<string, string> = {
+  "issue #67": 'p "Proxy" [icone: escudo]\ngrupo "G" {\n  a "Auth" [icone: cubo]\n  c "Caixa C"\n  d "Caixa D"\n}\np > a\np > c\np > d\na > p : volta',
+  "nome de grupo no caminho": GROUP_NAME,
+  "30 laços num nó": loops(30),
+  "hub com 100 voltas": hub(100),
+  "sorteio de 300 nós e 600 ligações": scattered(300, 600),
+  ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`sorteado ${i + 1}`, random(i + 1)])),
+};
+
+for (const connector of ["arc", "straight"] as const) {
+  test(`conector ${connector}: a ligação de volta não cruza nó nem nome alheio`, async () => {
+    for (const direction of ["right", "left", "down", "up"] as const) {
+      for (const [name, source] of Object.entries(BENT)) {
+        const d = parseCode(source).diagram;
+        d.style = { direction, connector };
+        const { elements } = await compileDiagram(d, source);
+        assert.deepEqual(crossings(elements.map(toSceneElement) as unknown as El[]), [], `${name} ${direction}`);
+      }
+    }
+  });
+}
+
+test("conector arco: a volta livre continua curva, e a que cruzaria fica no desvio arredondado", async () => {
+  const free = apply(await scene("a\nb\na > b\nb > a"), { style: { connector: "arc" } }).elements;
+  assert.equal((get(free, "dsl-e-1").points as unknown[]).length, 25);
+  const blocked = await scene(`estilo {\n  direcao: cima\n}\n${BENT["issue #67"]}`);
+  const out = apply(blocked, { style: { connector: "arc" } }).elements;
+  const points = get(out, "dsl-e-3").points as unknown[];
+  assert.ok(points.length > 4 && points.length !== 25, "cantos arredondados, não uma curva só");
+  assert.deepEqual(crossings(out), []);
+});
+
+test("arco ou reto num desenho com nó movido: nenhuma ligação some, e voltar ao cotovelo vale", async () => {
+  const base = await scene("p\na\nb\nc\np > a\np > b\np > c\nb > p : volta");
+  // O nó `c` vai para cima da rota de volta: nenhuma linha livre, vale o cotovelo arredondado.
+  const moved = base.map((e) => (e.id.startsWith("dsl-n-c") ? { ...e, x: (get(base, "dsl-n-b").x as number) - 20, y: (get(base, "dsl-n-b").y as number) - 30 } : e));
+  for (const connector of ["arc", "straight"] as const) {
+    const out = apply(moved, { style: { connector } }).elements;
+    assert.ok((get(out, "dsl-e-3").points as unknown[]).length >= 2);
+    assert.ok(Number.isFinite(get(out, "dsl-e-3-label").x));
+  }
+});
+
+test("com arco, o nome que muda de fonte volta a conferir o caminho", async () => {
+  const arced = apply(await scene(SOURCE), { style: { connector: "arc" } }).elements;
+  const bigger = apply(arced, { style: { text: "l", font: "handwritten" } }).elements;
+  assert.deepEqual(crossings(bigger), []);
 });

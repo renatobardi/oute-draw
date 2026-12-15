@@ -6,8 +6,9 @@ import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId } from "./icons.ts";
-import { LINE, NODE_TEXT, textWidth, type Box } from "./layout.ts";
-import type { DiagramStyle, Role } from "./model.ts";
+import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
+import type { Diagram, DiagramStyle, Role } from "./model.ts";
+import { overlapping, segments, spatial, type Segment } from "./route.ts";
 
 export type StyleAspect = "color" | "finish" | "font" | "connector" | "text";
 export const ASPECTS: StyleAspect[] = ["color", "finish", "font", "connector", "text"];
@@ -95,6 +96,8 @@ export interface EdgeRoute {
 }
 
 const RADIUS = 6;
+/** Canto da ligação de volta que não pode ser uma curva só. */
+const WIDE_RADIUS = 24;
 const STEPS = 24;
 
 const towards = ([x1, y1]: Point, [x2, y2]: Point, by: number): Point => {
@@ -109,12 +112,12 @@ const quadratic = (a: Point, c: Point, b: Point, t: number): Point => [
 ];
 
 /** Cotovelo com os cantos arredondados (o canvas só desenha trechos retos ou a curva inteira). */
-export const roundCorners = (points: Point[]): Point[] => {
+export const roundCorners = (points: Point[], radius = RADIUS): Point[] => {
   if (points.length < 3) return points;
   const out: Point[] = [points[0]];
   for (let i = 1; i < points.length - 1; i++) {
-    const a = towards(points[i], points[i - 1], RADIUS);
-    const b = towards(points[i], points[i + 1], RADIUS);
+    const a = towards(points[i], points[i - 1], radius);
+    const b = towards(points[i], points[i + 1], radius);
     out.push(a, quadratic(a, points[i], b, 0.25), quadratic(a, points[i], b, 0.5), quadratic(a, points[i], b, 0.75), b);
   }
   out.push(points[points.length - 1]);
@@ -206,6 +209,79 @@ const elbowBetween = (from: Shape, to: Shape): Point[] => {
   return Math.abs(zx - ax) < 1 ? [start, end] : [start, [start[0], mid], [end[0], mid], end];
 };
 
+// ---------------------------------------------------------------- o que a ligação de volta evita
+
+/** Onde o nome pode ficar ao longo da linha, do preferido ao último. */
+const ALONG = [0.5, 0.25, 0.75, 0.375, 0.625];
+
+/** Nomes ao lado da linha, nunca em cima: primeiro em cima ou à direita, depois do outro lado. */
+const beside = (points: Point[], size: Box): Point[] => {
+  const lengths = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
+  const total = lengths.reduce((a, b) => a + b, 0);
+  const spots = ALONG.map((t) => {
+    let left = total * t;
+    let i = 0;
+    while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
+    const [a, b] = [points[i], points[i + 1]];
+    return { at: towardsExact(a, b, left), flat: Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) };
+  });
+  return [false, true].flatMap((other) =>
+    spots.map(({ at, flat }): Point => {
+      if (flat) return [at[0] - size.width / 2, other ? at[1] + 4 : at[1] - size.height - 4];
+      return [other ? at[0] - 6 - size.width : at[0] + 6, at[1] - size.height / 2];
+    }),
+  );
+};
+
+/**
+ * Nós, nomes e linhas de volta do quadro, por ladrilhos. Nome e linha de uma ligação mudam de
+ * lugar quando ela é traçada: vale só o último de cada dono.
+ */
+const obstacleMap = () => {
+  const nodes = spatial<{ box: Box; owner: string }>();
+  const names = new Map<string, Box>();
+  const nameCells = spatial<{ box: Box; owner: string }>();
+  const lines = new Map<string, Point[]>();
+  const lineCells = spatial<{ segment: Segment; owner: string; points: Point[] }>();
+  const bounds = ([[x1, y1], [x2, y2]]: Segment) => [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)] as const;
+  // Encostar na borda não conta.
+  const hits = (s: Segment, b: Box) => clip(s[0], s[1], grow(b, -0.5)) !== null;
+  /** Nenhuma linha de volta de outra ligação passa por cima deste nome. */
+  const uncrossed = (box: Box, owner: string) =>
+    !lineCells.some(box.x, box.y, box.x + box.width, box.y + box.height, (o) => o.owner !== owner && lines.get(o.owner) === o.points && hits(o.segment, box));
+  return {
+    node(owner: string, box: Box) {
+      nodes.add({ box, owner }, box.x, box.y, box.x + box.width, box.y + box.height);
+    },
+    name(owner: string, box: Box) {
+      names.set(owner, box);
+      nameCells.add({ box, owner }, box.x, box.y, box.x + box.width, box.y + box.height);
+    },
+    line(owner: string, points: Point[]) {
+      lines.set(owner, points);
+      for (const segment of segments(points)) lineCells.add({ segment, owner, points }, ...bounds(segment));
+    },
+    /** A linha não passa por nó que não é das duas pontas, nem por nome que não é o dela. */
+    clears(points: Point[], owner: string, ends: string[]) {
+      return !segments(points).some(
+        (s) =>
+          nodes.some(...bounds(s), (o) => !ends.includes(o.owner) && hits(s, o.box)) ||
+          nameCells.some(...bounds(s), (o) => o.owner !== owner && names.get(o.owner) === o.box && hits(s, o.box)),
+      );
+    },
+    uncrossed,
+    /** O nome não fica em cima de nó, de outro nome nem de linha de volta. */
+    fits(box: Box, owner: string) {
+      const [x2, y2] = [box.x + box.width, box.y + box.height];
+      return (
+        !nodes.some(box.x, box.y, x2, y2, (o) => overlapping(box, o.box)) &&
+        !nameCells.some(box.x, box.y, x2, y2, (o) => o.owner !== owner && names.get(o.owner) === o.box && overlapping(box, o.box)) &&
+        uncrossed(box, owner)
+      );
+    },
+  };
+};
+
 const isPoint = (p: unknown): p is Point => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number" && Number.isFinite(n));
 
 /** Rota guardada, se ainda vale: os dois quadrados continuam na mesma posição um do outro. */
@@ -213,16 +289,6 @@ const storedRoute = (data: Partial<EdgeRoute> | undefined, from: Box, to: Box): 
   if (!data || !Array.isArray(data.route) || data.route.length < 2 || !data.route.every(isPoint) || !isPoint(data.rel)) return null;
   if (Math.abs(to.x - from.x - data.rel[0]) > 1 || Math.abs(to.y - from.y - data.rel[1]) > 1) return null;
   return data.route.map(([x, y]) => [from.x + x, from.y + y] as Point);
-};
-
-/** Meio do caminho, e se o trecho ali é mais deitado que em pé. */
-const middle = (points: Point[]) => {
-  const lengths = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
-  let left = lengths.reduce((a, b) => a + b, 0) / 2;
-  let i = 0;
-  while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
-  const [a, b] = [points[i], points[i + 1]];
-  return { at: towardsExact(a, b, left), flat: Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) };
 };
 
 function towardsExact([x1, y1]: Point, [x2, y2]: Point, by: number): Point {
@@ -381,8 +447,8 @@ export const restyle = (
   }
 
   // Conectores do código. Seta feita à mão fica com o traçado de quem a desenhou. Com o conector
-  // reto, o nome que cresce também muda onde a linha começa.
-  const reroute = does.has("connector") || (style.connector === "straight" && (does.has("font") || does.has("text")));
+  // reto ou em arco, o nome que cresce também muda por onde a linha pode passar.
+  const reroute = does.has("connector") || (style.connector !== "elbow" && (does.has("font") || does.has("text")));
   const shapeOf = (tile: SceneElement): Shape => {
     const id = (dslOf(tile) as { id: string }).id;
     const text = iconOf(tile)
@@ -409,45 +475,95 @@ export const restyle = (
     .map((el) => ({ el, meta: dslOf(el), from: nodeAt(el.startBinding), to: nodeAt(el.endBinding) }));
   const shapes = new Map(reroute ? [...tiles.values()].map((t) => [t, shapeOf(t)]) : []);
   const linked = new Set(arrows.flatMap((a) => (a.from && a.to ? [`${a.from.id} ${a.to.id}`] : [])));
+  const labelsOf = new Map<string, SceneElement[]>();
+  for (const el of reroute ? live : []) {
+    const pm = dslOf(el);
+    if (pm?.k !== "epill" && pm?.k !== "elabel") continue;
+    labelsOf.set(pm.edge, [...(labelsOf.get(pm.edge) ?? []), el]);
+  }
 
-  for (const { el, meta, from, to } of arrows) {
+  // O que o diagrama liga de volta: as mesmas ligações que o layout desviou.
+  const drawn = arrows.flatMap((a) => (a.meta?.k === "edge" ? [{ id: a.el.id, meta: a.meta }] : [])).sort((a, b) => num(a.meta.i) - num(b.meta.i));
+  const isBack = returnEdges({ edges: drawn.map((a) => a.meta) } as unknown as Diagram);
+  const back = new Set(drawn.filter((_, i) => isBack[i]).map((a) => a.id));
+
+  for (const { el, meta } of arrows) {
     if (meta?.k === "edge" && does.has("finish")) set(el, { roughness: style.finish === "sketch" ? 1 : 0 });
-    if (!reroute || meta?.k !== "edge" || !from || !to) continue;
+  }
+
+  // Ligações a traçar, com a rota do cotovelo de cada uma e o lugar do nome nela.
+  const edges = arrows.flatMap(({ el, meta, from, to }) => {
+    if (!reroute || meta?.k !== "edge" || !from || !to) return [];
     const a = box(from);
-    const z = box(to);
     const data = meta as unknown as Partial<EdgeRoute>;
-    const stored = storedRoute(data, a, z);
+    const stored = storedRoute(data, a, box(to));
     const route = stored ?? (from === to ? null : elbowBetween(shapes.get(from)!, shapes.get(to)!));
     // Laço num nó movido: sem rota que valha, a linha fica como está.
-    if (!route) continue;
-    let points: Point[] | null = null;
+    if (!route) return [];
+    const labels = labelsOf.get(el.id) ?? [];
+    const pill = labels.find((p) => dslOf(p)!.k === "epill") ?? labels[0];
+    const size = pill && box(pill);
+    const kept: Point | null = size && stored && data.pill?.length === 4 ? [a.x + data.pill[0], a.y + data.pill[1]] : null;
+    return [{ el, from, to, route, labels, size, kept, back: back.has(el.id) }];
+  });
+
+  // Com o cotovelo nada se move do que o layout conferiu.
+  const avoid = style.connector === "elbow" ? null : obstacleMap();
+  if (avoid) {
+    for (const [tile, shape] of shapes) for (const b of parts(shape)) avoid.node(tile.id, b);
+    for (const el of live) if (dslOf(el)?.k === "gpill") avoid.name(el.id, box(el));
+    for (const e of edges) {
+      if (e.back) avoid.line(e.el.id, e.route);
+      if (e.size) avoid.name(e.el.id, e.kept ? { ...e.size, x: e.kept[0], y: e.kept[1] } : e.size);
+    }
+  }
+
+  // As de volta por último: desviam também do nome das outras já no lugar novo.
+  for (const e of [...edges.filter((e) => !e.back), ...edges.filter((e) => e.back)]) {
+    const { el, from, to, route, size, kept } = e;
+    let direct: Point[] | null = null;
     if (style.connector === "straight" && from !== to) {
       // Com um nó ou um nome no caminho, a ligação continua dando a volta.
       const others = [...shapes].filter(([t]) => t !== from && t !== to).map(([, s]) => s);
-      points = straight(shapes.get(from)!, shapes.get(to)!, others, linked.has(`${to.id} ${from.id}`) ? 8 : 0);
-    } else if (style.connector === "arc") points = arc(route);
-    const direct = style.connector !== "elbow" && points !== null;
-    points ??= roundCorners(route);
+      direct = straight(shapes.get(from)!, shapes.get(to)!, others, linked.has(`${to.id} ${from.id}`) ? 8 : 0);
+    } else if (style.connector === "arc") direct = arc(route);
+
+    // Do traçado preferido ao cotovelo como o layout fez, que já desviou de tudo.
+    const lines: { points: Point[]; direct: boolean }[] = direct ? [{ points: direct, direct: true }] : [];
+    if (e.back && style.connector === "arc") lines.push({ points: roundCorners(route, WIDE_RADIUS), direct: false });
+    lines.push({ points: roundCorners(route), direct: false });
+    if (e.back && avoid) lines.push({ points: route, direct: false });
+
+    // Sem nenhuma que sirva (nó movido à mão), vale o cotovelo arredondado.
+    let points = roundCorners(route);
+    let at: Point | null = null;
+    for (const line of lines) {
+      if (e.back && avoid && !avoid.clears(line.points, el.id, [from.id, to.id])) continue;
+      let spot = line.direct ? null : kept;
+      if (size && !spot) {
+        const spots = beside(line.points, size);
+        // Sem onde pôr o nome ao lado desta linha, vale a próxima.
+        const at = (s: Point): Box => ({ ...size, x: s[0], y: s[1] });
+        // A ligação que não é de volta aceita encostar num nó, como antes; só não numa linha de volta.
+        const found = avoid ? (spots.find((s) => avoid.fits(at(s), el.id)) ?? (e.back ? undefined : spots.find((s) => avoid.uncrossed(at(s), el.id)))) : spots[0];
+        if (!found) continue;
+        spot = found;
+      }
+      points = line.points;
+      at = spot;
+      break;
+    }
+    if (size && !at) at = kept ?? beside(points, size)[0];
+    if (avoid) {
+      if (e.back) avoid.line(el.id, points);
+      if (size) avoid.name(el.id, { ...size, x: at![0], y: at![1] });
+    }
     const { points: local, ...geometry } = lineGeometry(points);
     set(el, { ...geometry, points: local, roundness: null });
-
-    const labels = live.filter((p) => {
-      const pm = dslOf(p);
-      return (pm?.k === "epill" || pm?.k === "elabel") && pm.edge === el.id;
-    });
-    if (!labels.length) continue;
-    const pill = labels.find((p) => dslOf(p)!.k === "epill");
-    const size = box(pill ?? labels[0]);
-    let at: Point;
-    if (!direct && stored && data.pill?.length === 4) at = [a.x + data.pill[0], a.y + data.pill[1]];
-    else {
-      // Ao lado da linha, nunca em cima.
-      const mid = middle(points);
-      at = mid.flat ? [mid.at[0] - size.width / 2, mid.at[1] - size.height - 4] : [mid.at[0] + 6, mid.at[1] - size.height / 2];
-    }
-    for (const p of labels) {
+    if (!size) continue;
+    for (const p of e.labels) {
       const own = box(p);
-      set(p, { x: round(at[0] + (size.width - own.width) / 2), y: round(at[1] + (size.height - own.height) / 2) });
+      set(p, { x: round(at![0] + (size.width - own.width) / 2), y: round(at![1] + (size.height - own.height) / 2) });
     }
   }
 
