@@ -26,6 +26,61 @@
   mix-blend-mode: lighten;
 }
 
+/* Quem está junto (`Presence.tsx`): acima da grade do papel (3) e abaixo dos pinos e das barras. Fora do
+   filtro do tema escuro, então as cores do design valem nos dois temas. */
+.presence-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.presence-selection {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed;
+  border-radius: 4px;
+}
+
+.presence-cursor {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  /* A ponta da seta está em (3, 2.25) do desenho de 18 px. */
+  margin: -2.25px 0 0 -3px;
+}
+
+.presence-press {
+  position: absolute;
+  left: -12px;
+  top: -12.75px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px #ffffff88;
+}
+
+.presence-name {
+  margin-top: 14px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* O rastro do laser de quem aponta sai num vermelho fixo da biblioteca; vale a cor de laser do DS.
+   O de quem está junto já chega com ela (`presence.ts`). */
+.excalidraw .SVGLayer path[fill="red"] {
+  fill: var(--laser);
+}
+
 /* Narrow screens: the library draws its own top and bottom bars outside the layer above. */
 .engine-canvas .excalidraw .FixedSideContainer,
 .engine-canvas .excalidraw .App-bottom-bar,
