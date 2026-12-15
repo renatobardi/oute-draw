@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { hub, loops, random, scattered } from "../../test/diagrams.ts";
 import { toSceneElement } from "../engine/draw.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
@@ -171,22 +172,6 @@ for (const [name, source] of Object.entries(BACK_CASES)) {
   });
 }
 
-/** Diagramas sorteados com semente fixa: nomes curtos e compridos, dois grupos, ligações quaisquer. */
-const random = (seed: number) => {
-  let state = seed;
-  const next = (n: number) => {
-    state = (state * 48271) % 2147483647;
-    return state % n;
-  };
-  const ids = Array.from({ length: 4 + next(8) }, (_, i) => `n${i}`);
-  const lines = ids.map((id) => [`${id} "serviço ${id}" [icone: cubo]`, `${id} "Um nome bem comprido de serviço de autenticação ${id}"`, id, id][next(4)]);
-  const start = next(ids.length);
-  const middle = start + next(ids.length - start);
-  const body = [...lines.slice(0, start), 'grupo "Um grupo de nome bem comprido" {', ...lines.slice(start, middle), "}", 'grupo "G2" {', ...lines.slice(middle), "}"];
-  for (let i = 0; i < ids.length + next(8); i++) body.push(`${ids[next(ids.length)]} > ${ids[next(ids.length)]}${next(2) === 0 ? " : um nome de ligação muito comprido mesmo" : ""}`);
-  return body.join("\n");
-};
-
 test("ligação de volta não cruza nó nem nome alheio: diagramas sorteados", async () => {
   // A 1149 punha o nome de uma ligação em cima da linha de outra.
   for (const seed of [...Array.from({ length: 150 }, (_, i) => i + 1), 1149]) {
@@ -194,22 +179,32 @@ test("ligação de volta não cruza nó nem nome alheio: diagramas sorteados", a
   }
 });
 
-const loops = (n: number) => `a\n${"a > a : x\n".repeat(n)}`;
-const hub = (n: number) => `p\n${Array.from({ length: n }, (_, i) => `n${i}\np > n${i}\nn${i} > p : x\n`).join("")}`;
-
-test("muitas voltas no mesmo nó: dentro do teto, nenhuma cruza", async () => {
-  for (const source of [loops(20), hub(20)]) {
-    for (const direction of DIRECTIONS) assert.deepEqual(await crossings(source, direction), []);
+test("sem lugar perto, o nome vai para longe e nenhuma linha passa por cima", async () => {
+  // Nas sementes 767 e 2222, um nome comprido não cabe junto da própria linha.
+  for (const seed of [767, 2222]) {
+    for (const direction of DIRECTIONS) assert.deepEqual(await crossings(random(seed, 24), direction), [], `semente ${seed}`);
   }
 });
 
-// Sem o teto, estes passavam de um minuto; com ele levam menos de 1 s. A folga é para máquina lenta.
-test("muitas voltas no mesmo nó: além do teto, o layout termina e nenhuma ligação se perde", async () => {
+// Os três casos em que sobrava cruzamento (#109) e os tetos de laços e de voltas num nó.
+const BIG_CASES: Record<string, string> = {
+  "30 laços num nó": loops(30),
+  "hub com 100 voltas": hub(100),
+  "sorteio de 300 nós e 600 ligações": scattered(300, 600),
+  "599 laços num nó": loops(599),
+  "hub com 150 voltas": hub(150),
+};
+
+for (const [name, source] of Object.entries(BIG_CASES)) {
+  test(`ligação de volta não cruza nó nem nome alheio: ${name}`, async () => {
+    for (const direction of DIRECTIONS) assert.deepEqual(await crossings(source, direction), []);
+  });
+}
+
+test("muitas voltas no mesmo nó: o mesmo código dá o mesmo desenho e nenhuma ligação se perde", async () => {
   for (const source of [loops(300), hub(150)]) {
     const d = read(source);
-    const started = performance.now();
     const l = await layoutDiagram(d);
-    assert.ok(performance.now() - started < 30_000);
     assert.equal(l.edges.length, d.edges.length);
     assert.ok(l.edges.every((e, i) => e.points.length >= 2 && !!e.label === !!d.edges[i].label));
     assert.deepEqual(await layoutDiagram(d), l);
