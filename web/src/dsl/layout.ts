@@ -168,9 +168,6 @@ const scene = (nodes: Box[]) => {
     get top() {
       return top;
     },
-    get grid() {
-      return grid;
-    },
     name(b: Box) {
       names.push(b);
       solid.add(b);
