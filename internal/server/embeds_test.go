@@ -1,7 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"image"
+	"image/png"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -155,5 +160,63 @@ func TestEmbedLimits(t *testing.T) {
 	}
 	if last != 429 {
 		t.Fatalf("status after the burst = %d, want 429", last)
+	}
+}
+
+// An image may be uploaded after the element that shows it: the cached picture is
+// then out of date, though the drawing did not change.
+func TestEmbedImageArrivesLater(t *testing.T) {
+	e := setup(t)
+	id := e.newScene("Foto", `{"id":"i","type":"image","x":0,"y":0,"width":40,"height":40,"fileId":"foto","version":1,"versionNonce":1}`)
+	embed := e.newEmbed(id)
+	get := func(etag string) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", e.url+picture(embed.Token), nil)
+		req.Header.Set("If-None-Match", etag)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res, string(body)
+	}
+
+	before, svg := get("")
+	old := before.Header.Get("ETag")
+	if before.StatusCode != 200 || strings.Contains(svg, "data:") {
+		t.Fatalf("before = %d %s", before.StatusCode, svg)
+	}
+	if res, _ := get(old); res.StatusCode != 304 {
+		t.Fatalf("unchanged = %d, want 304", res.StatusCode)
+	}
+
+	var file bytes.Buffer
+	if err := png.Encode(&file, image.NewGray(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	// The file is not trusted: what follows the end of the picture must not get out.
+	hostile := append(file.Bytes(), `<script>alert("SEGREDO")</script>`...)
+	e.want(e.do("PUT", "/api/scenes/"+id+"/files/foto", admin, hostile, "Content-Type", "image/png"), 204)
+
+	after, svg := get(old)
+	if after.StatusCode != 200 || after.Header.Get("ETag") == old {
+		t.Fatalf("after the upload = %d, etag %q (was %q)", after.StatusCode, after.Header.Get("ETag"), old)
+	}
+	want := `href="data:image/png;base64,` + base64.StdEncoding.EncodeToString(file.Bytes()) + `"`
+	if !strings.Contains(svg, want) || strings.Contains(svg, "<script") {
+		t.Fatalf("after the upload = %s", svg)
+	}
+
+	// A made up validator gets the current picture, and nothing of it is echoed.
+	current := after.Header.Get("ETag")
+	for _, forged := range []string{"*", old, "W/" + current, `"1-1-1"`, `"'; DROP TABLE scene_files;--"`, "<script>", strings.Repeat("9", 1<<16)} {
+		res, got := get(forged)
+		if res.StatusCode != 200 || res.Header.Get("ETag") != current || got != svg {
+			t.Errorf("%.20q = %d, etag %q", forged, res.StatusCode, res.Header.Get("ETag"))
+		}
 	}
 }

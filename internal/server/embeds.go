@@ -78,7 +78,7 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	// Always revalidate, so revoking the token takes effect on the next view.
-	etag := fmt.Sprintf(`"%d-%d"`, p.Version, p.Updated.UnixMicro())
+	etag := fmt.Sprintf(`"%d-%d-%d"`, p.Version, p.Updated.UnixMicro(), p.Files)
 	h.Set("ETag", etag)
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Cross-Origin-Resource-Policy", "cross-origin")
