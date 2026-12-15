@@ -32,6 +32,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { EngineTool } from "../engine";
 import { Dialog, Icon } from "../ui/components";
 import { cn } from "../ui/cn";
+import { guardCanvas } from "../ui/keys";
 import { SHORTCUTS } from "./style";
 
 interface ToolDef {
@@ -233,7 +234,9 @@ export const MainMenu = ({ items }: { items: MenuItem[] }) => {
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
+    const unguard = guardCanvas(window);
     return () => {
+      unguard();
       document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
     };

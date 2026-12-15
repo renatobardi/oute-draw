@@ -5,6 +5,7 @@ import { Check, Plus, RotateCcw, X } from "lucide-react";
 import { ApiError, timeAgo, type Comment, type SceneApi } from "../api";
 import { Badge, Icon, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
+import { guardCanvas } from "../ui/keys";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
 import { popoverTop } from "./labels";
@@ -70,6 +71,12 @@ export const CommentLayer = (p: Props) => {
   }, [p.placing]);
 
   const open = threads.find((t) => t.root.id === p.openThread);
+
+  // Com o balão aberto, o teclado e a área de transferência não mudam o desenho.
+  const balloon = !!draft || !!open;
+  useEffect(() => {
+    if (balloon) return guardCanvas(window);
+  }, [balloon]);
 
   return (
     <>
