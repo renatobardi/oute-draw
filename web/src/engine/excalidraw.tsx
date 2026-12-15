@@ -39,6 +39,8 @@ import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
+import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
+import { createPresenceStore, enginePresence, type PresenceStore } from "./presence";
 import type {
   CanvasEngine,
   EngineAppState,
@@ -167,7 +169,11 @@ export const focusCanvasRoot = () => document.querySelector<HTMLElement>(".engin
  * `root` é o elemento do canvas; dele o motor acha o contêiner da biblioteca, onde põe o foco. A biblioteca
  * só trata copiar, colar e alguns atalhos com o foco ali: um botão do app ou um menu deixariam o comando sem efeito.
  */
-export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLElement | null = () => null): CanvasEngine => {
+export const createEngine = (
+  api: ExcalidrawImperativeAPI,
+  root: () => HTMLElement | null = () => null,
+  presence: PresenceStore = createPresenceStore(),
+): CanvasEngine => {
   for (const cmd of ["alignCenterX", "alignCenterY"] as const) api.registerAction(centerAction(cmd) as never);
   const appState = () => api.getAppState() as unknown as EngineAppState;
   const focusCanvas = () => root()?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
@@ -440,20 +446,10 @@ export const createEngine = (api: ExcalidrawImperativeAPI, root: () => HTMLEleme
     },
 
     setCollaborators(list: EngineCollaborator[]) {
+      // Cursor e seleção vão para a camada do app; o motor só recebe o que o rastro do laser usa.
+      presence.set(list);
       const map = new Map(
-        list.map((c) => [
-          c.id as SocketId,
-          {
-            id: c.id,
-            socketId: c.id as SocketId,
-            username: c.name,
-            pointer: c.pointer,
-            button: c.button,
-            selectedElementIds: c.selectedElementIds,
-            isInCall: c.isInCall,
-            isMuted: c.isMuted,
-          } as Collaborator,
-        ]),
+        list.map((c) => [c.id as SocketId, { ...enginePresence(c), socketId: c.id as SocketId } as Collaborator]),
       );
       api.updateScene({ collaborators: map, captureUpdate: CaptureUpdateAction.NEVER });
     },
@@ -628,6 +624,30 @@ export const exportCanvas = (
 
 // ---------------------------------------------------------------- componente
 
+/** O que a camada de presença lê da cena: a vista e a caixa de cada elemento. */
+const presenceScene = (api: ExcalidrawImperativeAPI): PresenceScene => ({
+  view: () => {
+    const s = api.getAppState();
+    return { scrollX: s.scrollX, scrollY: s.scrollY, zoom: s.zoom.value, width: s.width, height: s.height };
+  },
+  boxes: (ids) => {
+    const boxes = new Map<string, PresenceBox>();
+    if (!ids.size) return boxes;
+    for (const el of api.getSceneElements()) {
+      if (!ids.has(el.id)) continue;
+      // Linha, seta e traço começam num ponto, não no canto: vale a caixa já girada.
+      if ("points" in el) {
+        const [x1, y1, x2, y2] = elementBounds(el as unknown as EngineElement);
+        boxes.set(el.id, { x: x1, y: y1, width: x2 - x1, height: y2 - y1, angle: 0 });
+      } else {
+        boxes.set(el.id, { x: el.x, y: el.y, width: el.width, height: el.height, angle: el.angle });
+      }
+    }
+    return boxes;
+  },
+  subscribe: (listener) => api.onChange(listener),
+});
+
 export interface EngineCanvasProps {
   /** Tema da interface. Só muda a pintura: elementos e cores salvas ficam como estão. */
   theme: "light" | "dark";
@@ -661,12 +681,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   const pointerType = useRef("");
   const libraryMenuOpen = useRef(false);
   const engineRef = useRef<CanvasEngine | null>(null);
+  const [presence] = useState(createPresenceStore);
+  const scene = useMemo(() => (api ? presenceScene(api) : null), [api]);
   const engine = useMemo(
     () =>
       api
-        ? createEngine(api, () => box.current)
+        ? createEngine(api, () => box.current, presence)
         : null,
-    [api],
+    [api, presence],
   );
   engineRef.current = engine;
   useEffect(() => {
@@ -789,6 +811,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         }
         onLibraryChange={(items) => latest.current.onLibraryChange(items as unknown[])}
       />
+      {scene && <PresenceLayer scene={scene} store={presence} />}
     </div>
   );
 });
