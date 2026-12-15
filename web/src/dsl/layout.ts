@@ -209,8 +209,10 @@ const placeLabel = (points: Point[], size: { width: number; height: number }, dr
   if (preferred && free(preferred) && clear(preferred)) return preferred;
   const length = ([p, q]: [Point, Point]) => Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]);
   const sorted = segments(points).sort((a, b) => length(b) - length(a));
-  const spots: Box[] = [];
+  let found: Box | undefined;
+  // O mais perto primeiro; na mesma distância, com folga para outra linha passar, se houver.
   for (const away of [4, 28, 52, 76, 100, 148, 196]) {
+    const spots: Box[] = [];
     for (const [p, q] of sorted) {
       for (const t of [0.5, 0.25, 0.75, 0, 1]) {
         const x = p[0] + (q[0] - p[0]) * t;
@@ -219,8 +221,9 @@ const placeLabel = (points: Point[], size: { width: number; height: number }, dr
         else spots.push({ x: x + away + 2, y: y - size.height / 2, ...size }, { x: x - away - 2 - size.width, y: y - size.height / 2, ...size });
       }
     }
+    found = spots.find((b) => drawn.roomy(b) && clear(b)) ?? spots.find((b) => free(b) && clear(b));
+    if (found) break;
   }
-  const found = spots.find((b) => drawn.roomy(b) && clear(b)) ?? spots.find((b) => free(b) && clear(b));
   // Sem lugar perto, vai para cima de todas as caixas e linhas: nunca em cima de outra linha.
   return found ?? { x: points[0][0] - size.width / 2, y: Math.min(drawn.top, ...points.map((p) => p[1])) - size.height - 4, ...size };
 };
