@@ -11,8 +11,8 @@ dado real: o repositório é público.
 
 Enquadramento, depois de "Caber na tela":
 
-- editor largo: dois "Afastar" e rolagem de 190 px na horizontal, para o painel "Estilo do diagrama" não cobrir o
-  diagrama;
+- editor largo: dois "Afastar" e rolagem de 190 px na horizontal, que leva o diagrama para a direita (roda do mouse
+  com deltaX -190), para o painel "Estilo do diagrama" não cobrir o diagrama;
 - editor estreito: dois "Afastar";
 - exemplos: um "Afastar".
 
