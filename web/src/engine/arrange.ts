@@ -33,3 +33,12 @@ export const fitBoundText = (
   const y = top + (text.verticalAlign === "top" ? 0 : text.verticalAlign === "bottom" ? down : down / 2);
   return { x, y, containerHeight: height };
 };
+
+/**
+ * Posição do rótulo de uma seta depois de remedido. O rótulo fica centrado no ponto do meio da linha,
+ * então o centro dele não muda com o tamanho do texto; o canto, sim.
+ */
+export const centeredLabel = (label: Box, size: { width: number; height: number }) => ({
+  x: label.x + (label.width - size.width) / 2,
+  y: label.y + (label.height - size.height) / 2,
+});

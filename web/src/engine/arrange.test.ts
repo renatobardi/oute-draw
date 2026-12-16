@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { fitBoundText } from "./arrange.ts";
+import { centeredLabel, fitBoundText } from "./arrange.ts";
 
 const shape = { type: "rectangle", x: 0, y: 0, width: 100, height: 60 };
 
@@ -28,4 +28,14 @@ test("na elipse e no losango o texto fica dentro da área inscrita", () => {
   assert.equal(diamond.x, 30);
   const ellipse = fitBoundText({ ...shape, type: "ellipse" }, { width: 10, height: 10, textAlign: "left" });
   assert.ok(ellipse.x > 19 && ellipse.x < 20);
+});
+
+test("o rótulo da seta continua centrado no mesmo ponto depois de mudar o tamanho", () => {
+  // Seta de (565, 130) a (795, 130): o meio é (680, 130).
+  const label = { x: 656, y: 120, width: 48, height: 20 };
+  for (const size of [{ width: 84, height: 35 }, { width: 108, height: 45 }, { width: 30, height: 12.5 }]) {
+    const at = centeredLabel(label, size);
+    assert.equal(at.x + size.width / 2, 680);
+    assert.equal(at.y + size.height / 2, 130);
+  }
 });
