@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { startLoad } from "./load.ts";
+import { afterIcons, startLoad } from "./load.ts";
 
 const never = () => new Promise<void>(() => undefined);
 const scene = async () => "cena";
@@ -40,4 +41,37 @@ test("convidado não pede biblioteca nem marcas", async () => {
   const out = startLoad({ scene, library: no, icons: no }, false);
   assert.deepEqual(await out.ready, ["cena", []]);
   await out.icons;
+});
+
+test("o pedido que espera o pacote de marcas conta como esperando até ele chegar", async () => {
+  let arrive = () => {};
+  let waiting = 0;
+  let ran = 0;
+  const icons = new Promise<void>((resolve) => (arrive = resolve));
+  const count = (delta: number) => (waiting += delta);
+  const first = afterIcons(icons, count, () => ran++);
+  const second = afterIcons(icons, count, () => ran++);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([waiting, ran], [2, 0]);
+  arrive();
+  await Promise.all([first, second]);
+  assert.deepEqual([waiting, ran], [0, 2]);
+});
+
+test("o pedido que falha deixa de contar como esperando", async () => {
+  let waiting = 0;
+  const failed = afterIcons(Promise.resolve(), (delta) => (waiting += delta), () => {
+    throw new Error("não repintou");
+  });
+  await assert.rejects(failed, /não repintou/);
+  assert.equal(waiting, 0);
+});
+
+// O editor não roda no Node: o teste confere a ligação entre a espera e o aviso do painel.
+test("a troca de estilo espera por afterIcons, e o painel recebe a espera", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const editor = read("./Editor.tsx");
+  assert.match(editor, /afterIcons\(icons\.current, \(delta\) => setStyleWaiting\(\(n\) => n \+ delta\)/);
+  assert.match(editor, /<DiagramStylePanel [^>]*waiting=\{styleWaiting > 0\}/);
+  assert.match(read("./DiagramStylePanel.tsx"), /\{waiting && /);
 });

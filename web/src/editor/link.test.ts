@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { asksBeforeOpening, linkFrom, openableLink } from "./link.ts";
+import { asksBeforeOpening, linkFrom, linkOpener, openableLink } from "./link.ts";
 
 test("aceita https, http e mailto, e completa o que veio sem protocolo", () => {
   assert.equal(linkFrom("https://exemplo.com/a"), "https://exemplo.com/a");
@@ -50,4 +51,20 @@ test("endereço hostil vindo do desenho não ganha botão de abrir", () => {
   for (const url of ["javascript:alert(1)", "JavaScript:alert(1)", " javascript:alert(1)", "java\tscript:alert(1)", "data:text/html,<script>alert(1)</script>", "vbscript:x", "file:///etc/passwd", "about:blank", "https://["]) {
     assert.equal(openableLink(url, page), null, url);
   }
+});
+
+test("o toque mostra o endereço e segura o motor; o mouse deixa o motor abrir", () => {
+  const shown: string[] = [];
+  const open = linkOpener((link) => shown.push(link));
+  assert.equal(open("https://exemplo.com/a", "touch"), true);
+  assert.equal(open("https://exemplo.com/b", "pen"), true);
+  assert.equal(open("https://exemplo.com/c", "mouse"), false);
+  assert.deepEqual(shown, ["https://exemplo.com/a", "https://exemplo.com/b"]);
+});
+
+// O editor e o adaptador não rodam no Node: o teste confere que o link passa de um para o outro.
+test("o editor liga onLinkOpen a linkOpener, e o adaptador segura o link assumido", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.match(read("./Editor.tsx"), /onLinkOpen=\{linkOpener\(setLinkPreview\)\}/);
+  assert.match(read("../engine/excalidraw.tsx"), /latest\.current\.onLinkOpen\(element\.link, pointerType\.current\)\) event\.preventDefault\(\);/);
 });

@@ -34,3 +34,10 @@ export const openableLink = (link: string, page: string): string | null => {
     return null;
   }
 };
+
+/** O que o editor faz quando um link vai abrir. `true`: mostrou o endereço, e o motor não abre nada. */
+export const linkOpener = (show: (link: string) => void) => (link: string, pointerType: string) => {
+  if (!asksBeforeOpening(pointerType)) return false;
+  show(link);
+  return true;
+};
