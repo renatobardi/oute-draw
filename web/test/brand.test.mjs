@@ -13,7 +13,7 @@ const library = () =>
     .map((f) => readFileSync(new URL(f, dist), "utf8"));
 
 test("o build tira da biblioteca as fontes manuscritas, o CDN, o roxo e o nome do quadro", () => {
-  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0 };
+  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0 };
   let out = "";
   for (const code of library()) {
     const res = rewrite(code);
@@ -27,6 +27,15 @@ test("o build tira da biblioteca as fontes manuscritas, o CDN, o roxo e o nome d
   assert.doesNotMatch(out, /"Frame":"AI Frame"/);
   // A ponta dos conectores é pequena (#18).
   assert.match(out, /case"triangle":return 9;case"arrow":return 25;/);
+  // Os ganchos do tema escuro (#66): um no canvas da cena e um par no canvas de cada elemento.
+  assert.equal(total.scene, 1);
+  assert.equal(total.element, 1);
+  for (const hook of ["scene", "before", "after"]) assert.equal(out.split(`__drawDark?.${hook}(`).length, 2, hook);
+  // O conta-gotas: uma guarda ao abrir, uma na amostra arrastando e uma na amostra do clique.
+  assert.equal(total.eyedropper, 3);
+  assert.match(out, /"openEyeDropper",\(\{type:\w+\}\)=>\{if\(globalThis\.__drawDark\?\.dark\(\)\)return;/);
+  assert.match(out, /\(globalThis\.__drawDark\?\.dark\(\)\?\(\)=>\{\}:\w+\.onChange\)\(\w+,\w+,\w+\.selectedElements,/);
+  assert.match(out, /globalThis\.__drawDark\?\.dark\(\)\?(\w+)\.onCancel\(\):\1\.onSelect\(/);
 });
 
 test("o build para se a biblioteca mudar um trecho trocado ou trouxer uma fonte nova", () => {
@@ -39,9 +48,48 @@ test("o build para se a biblioteca mudar um trecho trocado ou trouxer uma fonte 
   assert.equal(errors.length, 0, "o servidor de desenvolvimento não confere o total");
   plugin.configResolved({ command: "build" });
   plugin.buildEnd.call(context);
-  assert.match(errors[0], /nenhuma troca de fonts, cdn, colors, frame, arrow/);
+  assert.match(errors[0], /nenhuma troca de fonts, cdn, colors, frame, arrow, scene, element, eyedropper/);
   assert.throws(() => rewrite('"./fonts/Nova/Nova-Regular.woff2"'), /família de fonte desconhecida: Nova/);
 });
+
+for (const [name, openIn, sampleIn, expected] of [
+  ["no escuro não abre", "dark", "dark", { opened: false, saved: "#ffffff", cancelled: false }],
+  ["aberto no claro, com o tema trocado para o escuro, não grava e fecha", "light", "dark", { opened: true, saved: "#ffffff", cancelled: true }],
+  ["no claro abre e grava a amostra", "light", "light", { opened: true, saved: "#ddedff", cancelled: false }],
+]) {
+  for (const gesture of ["drag", "pick"]) {
+    test(`conta-gotas ${name} (${gesture === "drag" ? "arrastando" : "clique"})`, () => {
+      // O trecho tem a forma do da biblioteca.
+      const { code, found } = rewrite(`
+        field(app, "openEyeDropper", ({type}) => { open = true });
+        const drag = (color) => { props.onChange(kind, color, props.selectedElements, {}) };
+        const pick = (color, event) => { props.onSelect(color, event); };
+      `);
+      assert.equal(found.eyedropper, 3);
+      let theme = openIn;
+      const element = { backgroundColor: "#ffffff" };
+      const res = new Function("globalThis", "element", "setTheme", "gesture", "sample", `
+        let open = false, cancelled = false;
+        const app = {}, field = (o, k, v) => (o[k] = v), kind = "elementBackground";
+        const write = (color) => { element.backgroundColor = color };
+        const props = { selectedElements: [], onChange: (k, color) => write(color), onSelect: write, onCancel: () => { cancelled = true } };
+        ${code}
+        app.openEyeDropper({ type: "background" });
+        setTheme();
+        if (open) (gesture === "drag" ? drag : pick)(sample, {});
+        return { opened: open, saved: element.backgroundColor, cancelled: cancelled && gesture === "pick" };
+      `)(
+        { __drawDark: { dark: () => theme === "dark" } },
+        element,
+        () => (theme = sampleIn),
+        gesture,
+        // O suave de Serviço como o canvas o pinta em cada tema.
+        sampleIn === "dark" ? "#192f46" : "#ddedff",
+      );
+      assert.deepEqual(res, { ...expected, cancelled: expected.cancelled && gesture === "pick" });
+    });
+  }
+}
 
 test("o plugin só mexe na biblioteca de canvas", () => {
   assert.equal(engineAssets().transform("#6965db", "/x/src/a.ts"), null);

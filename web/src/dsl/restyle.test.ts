@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { hub, loops, random, scattered } from "../../test/diagrams.ts";
+import { darkColor } from "../engine/dark.ts";
 import { toSceneElement } from "../engine/draw.ts";
 import { INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import { compileDiagram } from "./compile.ts";
@@ -323,16 +324,6 @@ const over = (under: Rgb, hex: string): Rgb => {
   const [color, alpha] = rgb(hex);
   return under.map((c, i) => color[i] * alpha + c * (1 - alpha)) as Rgb;
 };
-/** O filtro que o canvas usa no tema escuro: `invert(93%) hue-rotate(180deg)`. */
-const dark = (c: Rgb): Rgb => {
-  const [r, g, b] = c.map((v) => v * (1 - 0.93) + (1 - v) * 0.93);
-  const clamp = (v: number) => Math.min(1, Math.max(0, v));
-  return [
-    clamp(-0.574 * r + 1.43 * g + 0.144 * b),
-    clamp(0.426 * r + 0.43 * g + 0.144 * b),
-    clamp(0.426 * r + 1.43 * g - 0.856 * b),
-  ];
-};
 const luminance = (c: Rgb) => {
   const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -355,21 +346,22 @@ test("contraste AA dos rótulos nos dois temas e nos três modos de cor", async 
   for (const color of KEYS.color) {
     const list = color === "pastel" ? base : apply(base, { style: { color } }).elements;
     // O que está por baixo de cada texto, na ordem em que o canvas pinta.
-    const under = (text: El): Rgb => {
+    const under = (text: El, paint: (color: string) => string): Rgb => {
       const k = (text.customData!.dsl as any).k;
-      let at = rgb(PAPER)[0];
+      let at = rgb(paint(PAPER))[0];
       const inside = (e: El) =>
         text.x! >= e.x! && text.y! >= e.y! && (text.x as number) + (text.width as number) <= (e.x as number) + (e.width as number) + 0.5 && (text.y as number) < (e.y as number) + (e.height as number);
       if (k === "nlabel") {
-        for (const e of list) if (["group", "node"].includes((e.customData!.dsl as any).k) && inside(e)) at = over(at, e.backgroundColor as string);
-      } else at = over(at, get(list, text.id.replace(/-(name|label)$/, "-pill")).backgroundColor as string);
+        for (const e of list) if (["group", "node"].includes((e.customData!.dsl as any).k) && inside(e)) at = over(at, paint(e.backgroundColor as string));
+      } else at = over(at, paint(get(list, text.id.replace(/-(name|label)$/, "-pill")).backgroundColor as string));
       return at;
     };
     for (const text of list.filter((e) => e.type === "text")) {
-      const back = under(text);
-      const front = over(back, text.strokeColor as string);
-      for (const [theme, filter] of [["claro", (c: Rgb) => c], ["escuro", dark]] as const) {
-        const ratio = contrast(filter(front), filter(back));
+      // No escuro, cada cor é a que o canvas pinta (`engine/dark.ts`), composta na mesma ordem.
+      for (const [theme, paint] of [["claro", (c: string) => c], ["escuro", darkColor]] as const) {
+        const back = under(text, paint);
+        const front = over(back, paint(text.strokeColor as string));
+        const ratio = contrast(front, back);
         checked++;
         if (ratio < 4.5) worst.push(`${color} ${theme} ${text.id} ${text.strokeColor} ${ratio.toFixed(2)}`);
       }

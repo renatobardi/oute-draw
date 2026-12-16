@@ -35,6 +35,7 @@ import { plainClipPaths } from "./clip";
 import { resnapshot, type SceneElement } from "../formats/drawio-scene";
 import { readForeign } from "../formats/open";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
+import { darkColor, darkHooks } from "./dark";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
@@ -55,11 +56,13 @@ import type {
 } from "./types";
 
 /**
- * No tema escuro o motor pinta o canvas com este filtro; as cores salvas continuam as do papel claro.
- * A interface usa o mesmo filtro nas amostras, para mostrar a cor que aparece no desenho.
+ * A cor com que o canvas pinta uma cor salva; as cores salvas continuam as do papel claro. A
+ * interface usa nas amostras, para mostrar a cor que aparece no desenho.
  */
-export const canvasColorFilter = (theme: "light" | "dark") =>
-  theme === "dark" ? "invert(93%) hue-rotate(180deg)" : undefined;
+export const canvasColor = (theme: "light" | "dark", color: string) => (theme === "dark" ? darkColor(color) : color);
+
+// Os ganchos de pintura que o build põe na biblioteca (`engine-assets.mjs`).
+(globalThis as { __drawDark?: typeof darkHooks }).__drawDark = darkHooks;
 
 // Padrões de quem desenha: tinta do DS, texto em Inter e traço limpo, no lugar dos da biblioteca.
 // A família 6 é a que o build troca por Inter (`engine-assets.mjs`).

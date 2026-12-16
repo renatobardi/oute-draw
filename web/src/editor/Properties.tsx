@@ -2,7 +2,7 @@
 // fundo, preenchimento, espessura, estilo do traço, bordas, opacidade, organizar (`Arrange.tsx`),
 // camadas e ações.
 import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, Copy, MessageSquare, Trash } from "lucide-react";
-import { canvasColorFilter, type CanvasEngine, type EngineCommand, type EngineElement, type EngineStyle } from "../engine";
+import { canvasColor, type CanvasEngine, type EngineCommand, type EngineElement, type EngineStyle } from "../engine";
 import { Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 import { Arrange } from "./Arrange";
@@ -15,14 +15,15 @@ const Swatches = ({
   onChange,
   disabled,
   label,
-  filter,
+  paint,
 }: {
   value: string | undefined;
   swatches: { label: string; color: string }[];
   onChange: (c: string) => void;
   disabled?: boolean;
   label: string;
-  filter: string | undefined;
+  /** A cor com que o canvas pinta esta. */
+  paint: (color: string) => string;
 }) => (
   <div role="radiogroup" aria-label={label} className="flex gap-2">
     {swatches.map((s) => {
@@ -42,7 +43,7 @@ const Swatches = ({
             on && "ring-2 ring-foreground ring-offset-2 ring-offset-card",
           )}
         >
-          <span className="block size-full" style={{ background: s.color, filter }} />
+          <span className="block size-full" style={{ background: paint(s.color) }} />
         </button>
       );
     })}
@@ -75,7 +76,7 @@ export const Properties = ({
 }) => {
   const first = selected[0];
   const ids = selected.map((e) => e.id);
-  const filter = canvasColorFilter(theme);
+  const paint = (color: string) => canvasColor(theme, color);
   const apply = (style: EngineStyle) => engine.setStyle(ids, style);
   const role = first ? roleOf(first) : null;
   const strokeWidth = first?.strokeWidth as 1 | 2 | 4 | undefined;
@@ -104,7 +105,7 @@ export const Properties = ({
                 role === r.id ? "border border-foreground/20 bg-background font-medium shadow-sm" : "border border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
             >
-              <span className="size-2.5 rounded-full" style={{ background: r.stroke, filter }} />
+              <span className="size-2.5 rounded-full" style={{ background: paint(r.stroke) }} />
               {r.label}
             </button>
           ))}
@@ -112,11 +113,11 @@ export const Properties = ({
       </Section>
 
       <Section title="Traço livre">
-        <Swatches label="Cor do traço" value={first?.strokeColor} filter={filter} swatches={STROKE_SWATCHES} disabled={!canEdit} onChange={(c) => apply({ strokeColor: c })} />
+        <Swatches label="Cor do traço" value={first?.strokeColor} paint={paint} swatches={STROKE_SWATCHES} disabled={!canEdit} onChange={(c) => apply({ strokeColor: c })} />
       </Section>
 
       <Section title="Fundo livre">
-        <Swatches label="Cor de fundo" value={first?.backgroundColor} filter={filter} swatches={FILL_SWATCHES} disabled={!canEdit} onChange={(c) => apply({ backgroundColor: c })} />
+        <Swatches label="Cor de fundo" value={first?.backgroundColor} paint={paint} swatches={FILL_SWATCHES} disabled={!canEdit} onChange={(c) => apply({ backgroundColor: c })} />
       </Section>
 
       <Section title="Preenchimento">

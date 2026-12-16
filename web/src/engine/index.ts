@@ -14,7 +14,7 @@ export type {
   EngineTool,
   EngineViewport,
 } from "./types";
-export { EngineCanvas, canvasColorFilter, elementBounds, exportBlob, exportCanvas, exportSvg, focusCanvasRoot, readSceneFile, restoreScene, settleImported } from "./excalidraw";
+export { EngineCanvas, canvasColor, elementBounds, exportBlob, exportCanvas, exportSvg, focusCanvasRoot, readSceneFile, restoreScene, settleImported } from "./excalidraw";
 export type { EngineCanvasProps } from "./excalidraw";
 export { IS_MAC, commandKey, formatHint, type KeyCommand, type KeySpec, type ShortcutCommand } from "./keys";
 export { arrangement, type Arrangement } from "./selection";
