@@ -12,6 +12,7 @@ const node = (attributes, absent = null) => {
   const map = new Map(attributes.map(([ns, name, value]) => [`${ns} ${name}`, value]));
   return {
     map,
+    getAttribute: (name) => map.get(`null ${name}`) ?? null,
     getAttributeNS: (ns, name) => map.get(`${ns} ${name}`) ?? absent,
     removeAttributeNS: (ns, name) => void map.delete(`${ns} ${name}`),
     setAttribute: (name, value) => void map.set(`null ${name}`, value),
@@ -24,19 +25,77 @@ test("o clip-path perde o namespace, e o resto do SVG fica como está", () => {
   const other = node([], "");
   const svg = { namespaceURI: SVG_NS, querySelectorAll: (selector) => (selector === "*" ? [clipped, plain, other] : []) };
 
-  assert.equal(plainClipPaths(svg, ["slide"]), svg);
+  assert.equal(plainClipPaths(svg, ["slide"], []), svg);
   assert.deepEqual([...clipped.map], [["null clip-path", "url(#slide)"]]);
   assert.deepEqual([...plain.map], [["null clip-path", "url(#mask)"]]);
   assert.deepEqual([...other.map], []);
 });
 
-test("o recorte dos cantos de uma imagem fica como veio: convertido, apagaria a imagem cortada", () => {
-  const rounded = node([[SVG_NS, "clip-path", "url(#image-clipPath-foto)"]]);
-  const inSlide = node([[SVG_NS, "clip-path", "url(#slide)"]]);
-  plainClipPaths({ namespaceURI: SVG_NS, querySelectorAll: () => [rounded, inSlide] }, ["slide"]);
+// O que o motor monta para uma imagem com cantos: o `<g>` com o recorte, o `<clipPath>` com o
+// retângulo em 0,0 e, se a imagem está cortada, a máscara do corte, que começa em (cropX, cropY).
+const tag = (attributes, child = null, namespaced = []) => {
+  const map = new Map([...Object.entries(attributes).map(([name, value]) => [`null ${name}`, value]), ...namespaced]);
+  return {
+    map,
+    firstElementChild: child,
+    getAttribute: (name) => map.get(`null ${name}`) ?? null,
+    getAttributeNS: (ns, name) => map.get(`${ns} ${name}`) ?? null,
+    removeAttributeNS: (ns, name) => void map.delete(`${ns} ${name}`),
+    setAttribute: (name, value) => void map.set(`null ${name}`, value),
+  };
+};
+const image = (id, crop) => {
+  const g = tag({}, null, [[`${SVG_NS} clip-path`, `url(#image-clipPath-${id})`]]);
+  const rect = tag({ width: "200", height: "100", rx: "25", ry: "25" });
+  const nodes = [g, tag({ id: `image-clipPath-${id}` }, rect), rect];
+  if (crop) {
+    const window = tag({ x: crop[0], y: crop[1], width: "200", height: "100" });
+    nodes.push(tag({ id: `mask-image-crop-${id}` }, window), window);
+  }
+  return { g, rect, nodes };
+};
+const plain = (nodes, frames, images) => plainClipPaths({ namespaceURI: SVG_NS, querySelectorAll: () => nodes }, frames, images);
 
-  assert.deepEqual([...rounded.map], [[`${SVG_NS} clip-path`, "url(#image-clipPath-foto)"]]);
-  assert.deepEqual([...inSlide.map], [["null clip-path", "url(#slide)"]]);
+test("os cantos de uma imagem inteira valem no arquivo, com o retângulo onde veio", () => {
+  const photo = image("foto");
+  plain(photo.nodes, [], ["foto"]);
+
+  assert.deepEqual([...photo.g.map], [["null clip-path", "url(#image-clipPath-foto)"]]);
+  assert.equal(photo.rect.getAttribute("x"), null);
+  assert.equal(photo.rect.getAttribute("y"), null);
+});
+
+test("numa imagem cortada o retângulo dos cantos vai para a janela do corte", () => {
+  const photo = image("foto", ["320.5", "140"]);
+  plain(photo.nodes, [], ["foto"]);
+
+  assert.deepEqual([...photo.g.map], [["null clip-path", "url(#image-clipPath-foto)"]]);
+  assert.equal(photo.rect.getAttribute("x"), "320.5");
+  assert.equal(photo.rect.getAttribute("y"), "140");
+  assert.equal(photo.rect.getAttribute("rx"), "25");
+});
+
+test("cada imagem cortada recebe o deslocamento do próprio corte", () => {
+  const a = image("a", ["10", "20"]);
+  const b = image("b", ["30", "40"]);
+  const c = image("c");
+  plain([...a.nodes, ...b.nodes, ...c.nodes], [], ["a", "b", "c"]);
+
+  assert.deepEqual([a.rect, b.rect, c.rect].map((r) => [r.getAttribute("x"), r.getAttribute("y")]), [["10", "20"], ["30", "40"], [null, null]]);
+});
+
+test("um recorte que não é de slide nem de imagem da cena fica como veio", () => {
+  const stray = tag({}, null, [[`${SVG_NS} clip-path`, "url(#image-clipPath-outra)"]]);
+  plain([stray], ["slide"], ["foto"]);
+
+  assert.deepEqual([...stray.map], [[`${SVG_NS} clip-path`, "url(#image-clipPath-outra)"]]);
+});
+
+test("sem o clipPath da imagem no SVG, o atributo fica como veio", () => {
+  const photo = image("foto", ["10", "20"]);
+  plain([photo.g], [], ["foto"]);
+
+  assert.deepEqual([...photo.g.map], [[`${SVG_NS} clip-path`, "url(#image-clipPath-foto)"]]);
 });
 
 const el = (id, x, y, width, height, over = {}) => ({ id, type: "ellipse", isDeleted: false, frameId: null, x, y, width, height, ...over });

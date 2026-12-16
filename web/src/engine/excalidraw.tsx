@@ -600,7 +600,8 @@ export const exportSvg = async (opts: EngineExportOptions) => {
     exportingFrame: opts.exportingFrame as unknown as ExcalidrawElement | undefined,
   } as Parameters<typeof exportToSvg>[0]);
   const frameIds = elements.filter((el) => el.type === "frame" || el.type === "magicframe").map((el) => el.id);
-  return brandSvg(plainClipPaths(svg, frameIds));
+  const imageIds = elements.filter((el) => el.type === "image").map((el) => el.id);
+  return brandSvg(plainClipPaths(svg, frameIds, imageIds));
 };
 
 /** Um slide que só recorta: apagado não é desenhado, e sem nome não ganha rótulo. */
