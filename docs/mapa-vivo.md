@@ -107,7 +107,8 @@ editor mostra então o botão **Mapa vivo** (no menu, em tela estreita), que abr
   no desenho. Nada no desenho é escondido nem alterado.
 - **Mudanças**: o histórico, da coleta mais nova para a mais antiga. É lido dos comentários que o coletor
   publica (`Mudanças desde a coleta anterior (…)`), resolvidos ou não, e cada coleta mostra o autor do
-  comentário. Comentário apagado sai do histórico; o `historico.jsonl` do host não entra aqui. O formato do
+  comentário. Comentário de convidado de link (sem login) não entra, nem o de uma conta que foi excluída.
+  Comentário apagado sai do histórico; o `historico.jsonl` do host não entra aqui. O formato do
   texto é conferido dos dois lados por `internal/inventario/testdata/mudancas.txt`.
 
 Por link compartilhado o painel não aparece.

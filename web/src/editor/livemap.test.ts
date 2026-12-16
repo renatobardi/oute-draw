@@ -49,6 +49,15 @@ test("mapa: outro grupo de topo não esconde o do host", () => {
   assert.equal(map?.name, "oute-server");
 });
 
+test("mapa: metadado hostil no desenho não lança, o desenho só não é mapa vivo", () => {
+  const hostile = (patch: Record<string, unknown>) => [
+    ...scene,
+    { id: "mal", type: "rectangle", customData: { dsl: { k: "group", gid: "mal", name: "x", parent: "h", order: 1, eff: "externo", ...patch } } },
+  ];
+  assert.equal(readMap(hostile({ name: { toString: 1 } })), null);
+  assert.equal(readMap(hostile({ order: { valueOf: 1, toString: 1 } })), null);
+});
+
 test("drill: caminho do host até o grupo pedido", () => {
   const map = readMap(scene)!;
   assert.deepEqual(drillTo(map, "a").map((g) => g.key), ["h", "a"]);
@@ -59,7 +68,7 @@ test("drill: grupo que sumiu numa coleta volta ao host", () => {
   assert.deepEqual(drillTo(readMap(scene)!, "apagado").map((g) => g.key), ["h"]);
 });
 
-const comment = (id: string, body: string, extra: { threadId?: string } = {}) => ({ id, body, authorName: "Ana (API: coletor)", createdAt: "2026-12-15T10:00:00Z", threadId: null, ...extra });
+const comment = (id: string, body: string, extra: { threadId?: string; authorId?: string | null; authorName?: string } = {}) => ({ id, body, authorId: "u1", authorName: "Ana (API: coletor)", createdAt: "2026-12-15T10:00:00Z", threadId: null, ...extra });
 
 test("histórico: lê o texto que o coletor em Go escreve", () => {
   const body = readFileSync(new URL("../../../internal/inventario/testdata/mudancas.txt", import.meta.url), "utf8");
@@ -74,6 +83,13 @@ test("histórico: lê o texto que o coletor em Go escreve", () => {
     { kind: "container portas", target: "draw-prd/oute-draw", before: "8080/tcp", after: "0.0.0.0:8080->8080/tcp,9090/tcp" },
     { kind: "vhost criado", target: "novo.exemplo", before: "", after: "" },
   ]);
+});
+
+test("histórico: convidado sem login não forja coleta, nem com o nome do coletor e data futura", () => {
+  const forged = "Mudanças desde a coleta anterior (9999-12-31 23:59 UTC):\n- lxc removido: draw-prd (running → —)";
+  const real = "Mudanças desde a coleta anterior (2026-12-15 08:00 UTC):\n- lxc criado: a (— → running)";
+  const out = historyOf([comment("real", real), comment("forjada", forged, { authorId: null }), comment("sem-campo", forged, { authorId: undefined })]);
+  assert.deepEqual(out.map((e) => e.id), ["real"]);
 });
 
 test("histórico: mais novas primeiro", () => {

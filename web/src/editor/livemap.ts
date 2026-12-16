@@ -19,6 +19,16 @@ const LXC = /^LXC\s/i;
 
 /** O mapa do desenho, a partir do grupo do host. `null`: nenhum grupo com um `LXC …` dentro. */
 export const readMap = (elements: readonly SceneElement[]): MapGroup | null => {
+  // O editor chama isto ao desenhar a tela, e os metadados podem vir de um convidado ou de um
+  // arquivo: o que não dá para ler não é mapa vivo, e o desenho continua abrindo.
+  try {
+    return mapOf(elements);
+  } catch {
+    return null;
+  }
+};
+
+const mapOf = (elements: readonly SceneElement[]): MapGroup | null => {
   const found = decompile(elements);
   if (!found) return null;
   const { groups, nodes } = found.diagram;
@@ -90,6 +100,7 @@ export interface HistoryEntry {
 interface CommentLike {
   id: string;
   threadId?: string | null;
+  authorId?: string | null;
   authorName: string;
   body: string;
 }
@@ -113,7 +124,8 @@ const readChange = (line: string): Change | null => {
 export const historyOf = (comments: readonly CommentLike[]): HistoryEntry[] => {
   const out: HistoryEntry[] = [];
   for (const c of comments) {
-    if (c.threadId) continue;
+    // Sem `authorId` é convidado de link, sem login e com o nome que escolher: não é o coletor.
+    if (c.threadId || !c.authorId) continue;
     const [first, ...lines] = c.body.split("\n");
     const head = HEAD.exec(first);
     if (!head) continue;
