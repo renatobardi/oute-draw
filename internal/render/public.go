@@ -50,7 +50,7 @@ func Shows(elements []scene.Element, files map[string]string) []Shown {
 		if el.Style != nil && el.Style.Opacity <= 0 {
 			continue
 		}
-		if !marks(el) {
+		if !keep(el) {
 			continue
 		}
 		shown := Shown{Element: el}
@@ -98,7 +98,7 @@ func Images(shown []Shown) []scene.Element {
 func against(el, slide scene.Element) (inside, outside bool) {
 	b, ok := Bounds([]scene.Element{el})
 	if el.Kind == "text" {
-		b, ok = textReach(el)
+		b, ok = extent(el)
 	}
 	s, _ := Bounds([]scene.Element{slide})
 	if !ok {
@@ -139,7 +139,7 @@ func Public(shown []Shown, files map[string]File, background string) (string, er
 		body, drawn := "", el.Element
 		switch {
 		case el.clip != nil && (el.Kind == "line" || el.Kind == "arrow"):
-			body, drawn.Angle = cutLine(el.Element, *el.clip), 0
+			body, drawn.Angle = outline(el.Element, *el.clip), 0
 		case el.Kind != "image":
 			body = shape(el.Element, nil)
 		case !el.withheld:

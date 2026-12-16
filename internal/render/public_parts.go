@@ -5,80 +5,123 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/renatobardi/oute-draw/internal/scene"
 )
 
-// paints reports whether a colour, as stored, leaves a mark in the editor. A colour
-// this cannot read is taken not to.
-func paints(c string) bool {
+// usable reads a stored colour for the public picture.
+func usable(c string) bool {
 	s := strings.ToLower(strings.TrimSpace(c))
 	switch {
 	case s == "":
-		return true // the default ink
+		return true
 	case s == "transparent" || s == "none":
 		return false
 	case colorRe.MatchString(s):
 		return !seeThrough(s)
 	}
 	name, rest, ok := strings.Cut(s, "(")
-	if !ok || !strings.HasSuffix(rest, ")") {
+	if !ok || !strings.HasSuffix(rest, ")") || strings.ContainsAny(strings.TrimSuffix(rest, ")"), "()") {
 		return false
 	}
 	switch name {
-	case "rgb", "rgba", "hsl", "hsla":
+	case "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color":
 	default:
 		return false
 	}
-	parts := strings.FieldsFunc(strings.TrimSuffix(rest, ")"), func(r rune) bool {
-		return r == ',' || r == '/' || r == ' '
-	})
-	switch len(parts) {
-	case 3:
-		return true
-	case 4:
-		alpha, err := strconv.ParseFloat(strings.TrimSuffix(parts[3], "%"), 64)
-		return err == nil && alpha > 0
+	body, alpha, slash := strings.Cut(strings.TrimSuffix(rest, ")"), "/")
+	parts := strings.FieldsFunc(body, func(r rune) bool { return r == ',' || r == ' ' })
+	if !slash {
+		if len(parts) == 4 && name != "color" {
+			alpha = parts[3]
+		} else {
+			return len(parts) == 3 || len(parts) == 4
+		}
 	}
-	return false
+	v, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(alpha), "%"), 64)
+	return err == nil && v > 0
 }
 
-// marks reports whether a text, line, arrow or stroke shows anything at all.
-func marks(el scene.Element) bool {
-	if el.Style == nil || paints(el.Style.Stroke) {
+func keep(el scene.Element) bool {
+	if el.Style == nil || usable(el.Style.Stroke) {
 		return true
 	}
+	filled := el.Style.Fill != "" && usable(el.Style.Fill)
 	switch el.Kind {
 	case "text", "arrow", "freedraw":
 		return false
+	case "rectangle", "embeddable", "iframe", "ellipse", "diamond":
+		return filled
 	case "line":
 		pts := points(el)
-		closed := len(pts) > 1 && pts[0] == pts[len(pts)-1]
-		return closed && el.Style.Fill != "" && paints(el.Style.Fill)
+		return filled && len(pts) > 1 && pts[0] == pts[len(pts)-1]
 	}
 	return true
 }
 
-// advance is roughly how wide a character is, in units of the font size.
-func advance(r rune) float64 {
-	switch {
-	case strings.ContainsRune("iIjl.,:;'!| ", r):
-		return 0.28
-	case strings.ContainsRune("frt()[]-", r):
-		return 0.38
-	case strings.ContainsRune("mwMW@", r):
-		return 0.85
-	case r >= 'A' && r <= 'Z':
-		return 0.65
-	case r >= 0x1100:
-		return 1
+// advance is an upper bound for the width of a character, in units of the font size.
+func advance(r rune, font float64) float64 {
+	mono := font == 3 || font == 8
+	scale := 1.0
+	if font == 1 || font == 5 {
+		scale = 1.15
 	}
-	return 0.5
+	switch {
+	case unicode.In(r, unicode.Mn, unicode.Me) || r < 0x20 && r != '\t':
+		return 0
+	case r >= 0x3041 && r <= 0x30ff || r >= 0x3400 && r <= 0x4dbf || r >= 0x4e00 && r <= 0x9fff || r >= 0xac00 && r <= 0xd7a3 || r >= 0xff01 && r <= 0xff60:
+		if mono {
+			return 1.25
+		}
+		return 1.05
+	case r >= 0x1f300 && r <= 0x1faff || r >= 0x2600 && r <= 0x27bf:
+		return 1.5
+	}
+	latin := r == '\t' || r >= 0x20 && r <= 0x7e || r >= 0xa0 && r <= 0x24f
+	punct := r >= 0x2010 && r <= 0x2027
+	other := r >= 0x370 && r <= 0x4ff
+	if !latin && !punct && !other {
+		return math.Inf(1)
+	}
+	if mono {
+		return 0.62
+	}
+	w := 0.7
+	switch {
+	case strings.ContainsRune("iIjl.,:;'! \t", r):
+		w = 0.3
+	case strings.ContainsRune("frt()[]-/\\", r):
+		w = 0.42
+	case r == '•':
+		w = 0.55
+	case r == 'm':
+		w = 0.9
+	case r == 'M':
+		w = 0.93
+	case r == 'w':
+		w = 0.84
+	case r == 'W' || r == '@' || r == '%':
+		w = 1.04
+	case r == '—' || r == '―' || r == '…':
+		w = 1.03
+	case strings.ContainsRune("ÆŒæœǄǅǆǇǈǊǋǱǲ", r):
+		w = 1.3
+	case other:
+		w = 1.15
+	case punct:
+		w = 0.75
+	case unicode.IsUpper(r):
+		w = 0.8
+	case unicode.IsLower(r):
+		w = 0.63
+	case unicode.IsDigit(r):
+		w = 0.65
+	}
+	return w * scale
 }
 
-// textReach is the area a text takes: its declared box together with what its content
-// needs, since the two are stored separately and need not agree.
-func textReach(el scene.Element) (Box, bool) {
+func extent(el scene.Element) (Box, bool) {
 	b, ok := Bounds([]scene.Element{el})
 	t := el.Text
 	if t == nil || t.Value == "" {
@@ -95,9 +138,13 @@ func textReach(el scene.Element) (Box, bool) {
 	for _, l := range strings.Split(t.Value, "\n") {
 		w := 0.0
 		for _, r := range l {
-			w += advance(r)
+			w += advance(r, t.Font)
 		}
 		lines, width = lines+1, max(width, w*size)
+	}
+	if math.IsInf(width, 1) || math.IsNaN(width) {
+		inf := math.Inf(1)
+		return Box{-inf, -inf, inf, inf}, true
 	}
 	left := el.X
 	switch t.Align {
@@ -106,10 +153,12 @@ func textReach(el scene.Element) (Box, bool) {
 	case "right":
 		left = el.X + el.Width - width
 	}
-	height := float64(lines) * size * lead
+	first := el.Y + 0.5*size*lead + 0.35*size
+	last := first + float64(lines-1)*size*lead
+	top, bottom := min(el.Y, first-0.95*size), max(el.Y+float64(lines)*size*lead, last+0.25*size)
 	cx, cy := el.X+el.Width/2, el.Y+el.Height/2
 	sin, cos := math.Sincos(el.Angle)
-	for _, p := range [][2]float64{{left, el.Y}, {left + width, el.Y}, {left, el.Y + height}, {left + width, el.Y + height}} {
+	for _, p := range [][2]float64{{left, top}, {left + width, top}, {left, bottom}, {left + width, bottom}} {
 		x, y := p[0]-cx, p[1]-cy
 		px, py := cx+x*cos-y*sin, cy+x*sin+y*cos
 		b.MinX, b.MinY = min(b.MinX, px), min(b.MinY, py)
@@ -118,12 +167,9 @@ func textReach(el scene.Element) (Box, bool) {
 	return b, true
 }
 
-// curveSteps is how many straight pieces stand for one span of a curve that is cut.
 const curveSteps = 8
 
-// cutLine draws a line or arrow with only the geometry that is inside the slide. A clip
-// path alone would hide the rest and still carry it. The result is already rotated.
-func cutLine(el scene.Element, slide scene.Element) string {
+func outline(el scene.Element, slide scene.Element) string {
 	pts := points(el)
 	if len(pts) < 2 {
 		return ""
@@ -147,7 +193,7 @@ func cutLine(el scene.Element, slide scene.Element) string {
 
 	var out strings.Builder
 	if closed && paint(el, true) != paint(el, false) {
-		if poly := cutPolygon(pts, area); len(poly) > 2 {
+		if poly := region(pts, area); len(poly) > 2 {
 			var d strings.Builder
 			for i, p := range poly {
 				cmd := "L"
@@ -163,7 +209,7 @@ func cutLine(el scene.Element, slide scene.Element) string {
 	var pen [2]float64
 	down := false
 	for i := 1; i < len(pts); i++ {
-		a, b, ok := cutSegment(pts[i-1], pts[i], area)
+		a, b, ok := span(pts[i-1], pts[i], area)
 		if !ok {
 			down = false
 			continue
@@ -210,8 +256,7 @@ func flatten(pts [][2]float64) [][2]float64 {
 	return out
 }
 
-// cutSegment is the part of a–b inside the box (Liang–Barsky); ok is false when none is.
-func cutSegment(a, b [2]float64, box Box) (from, to [2]float64, ok bool) {
+func span(a, b [2]float64, box Box) (from, to [2]float64, ok bool) {
 	t0, t1 := 0.0, 1.0
 	dx, dy := b[0]-a[0], b[1]-a[1]
 	for _, e := range [4][2]float64{{-dx, a[0] - box.MinX}, {dx, box.MaxX - a[0]}, {-dy, a[1] - box.MinY}, {dy, box.MaxY - a[1]}} {
@@ -244,8 +289,7 @@ func clamp(p [2]float64, box Box) [2]float64 {
 	return [2]float64{min(max(p[0], box.MinX), box.MaxX), min(max(p[1], box.MinY), box.MaxY)}
 }
 
-// cutPolygon is the part of a polygon inside the box (Sutherland–Hodgman).
-func cutPolygon(poly [][2]float64, box Box) [][2]float64 {
+func region(poly [][2]float64, box Box) [][2]float64 {
 	edges := []struct {
 		axis  int
 		limit float64
