@@ -2,7 +2,7 @@
 // metadados da linguagem, então não entra no código do diagrama.
 
 import { toSceneElement } from "../engine/draw.ts";
-import { INK, MUTED, ROLE_COLORS } from "./colors.ts";
+import { CAPTION, INK, ROLE_COLORS } from "./colors.ts";
 import type { ModelFile } from "./compile.ts";
 import { iconFile } from "./icons.ts";
 import { CAPTION_TEXT, LABEL_GAP, LINE, NODE_TEXT, TILE, textWidth } from "./layout.ts";
@@ -44,7 +44,7 @@ export const iconNode = (opts: { icon: string; name: string; caption?: string; c
       image: { file: file.id, status: "saved", scale: [1, 1] },
     }),
     text(opts.name, top + TILE + LABEL_GAP, NODE_TEXT, INK),
-    ...(caption ? [text(caption, top + TILE + LABEL_GAP + NODE_TEXT * LINE, CAPTION_TEXT, MUTED)] : []),
+    ...(caption ? [text(caption, top + TILE + LABEL_GAP + NODE_TEXT * LINE, CAPTION_TEXT, CAPTION)] : []),
   ];
   return { elements, file };
 };

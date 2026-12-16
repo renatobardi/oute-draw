@@ -2,7 +2,7 @@
 // grupos. O "Aplicar" do código e o painel passam por aqui, então os dois desenham igual.
 // Entram e saem elementos no formato do canvas; só o que a chave trocada governa é reescrito.
 
-import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
+import { CAPTION, INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
@@ -439,7 +439,7 @@ export const restyle = (
     const name = live.find((t) => t.type === "text" && dslOf(t)?.k === "nlabel" && (dslOf(t) as { id: string }).id === m.id);
     const patch: Patch = {};
     const filled = !iconOf(tile) && style.color === "strong";
-    if (does.has("color")) patch.strokeColor = filled ? PAPER : MUTED;
+    if (does.has("color")) patch.strokeColor = filled ? PAPER : CAPTION;
     if (name && (does.has("font") || does.has("text"))) {
       const above = box({ ...name, ...patches.get(name.id) });
       patch.x = above.x + above.width / 2 - box(el).width / 2;
