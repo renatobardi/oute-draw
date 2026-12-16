@@ -196,7 +196,8 @@ const scene = (nodes: Box[]) => {
   const paths: Point[][] = [];
   const lines = lineIndex();
   let top = Math.min(...nodes.map((b) => b.y));
-  let grid: RouteGrid | null = null;
+  // `undefined` até alguma ligação precisar desviar; `null` quando a grade passaria do teto.
+  let grid: RouteGrid | null | undefined;
   return {
     solid,
     lines,
@@ -222,9 +223,9 @@ const scene = (nodes: Box[]) => {
     roomy: (b: Box) => !nodeBoxes.overlaps(b, NODE_ROOM) && !nameBoxes.overlaps(b, NAME_ROOM),
     /** A grade só é montada quando alguma ligação precisa desviar. */
     open(ends: Point[]) {
-      if (!grid) {
+      if (grid === undefined) {
         grid = routeGrid([...nodes, ...names], ends);
-        for (const points of paths) grid.use(points);
+        for (const points of paths) grid?.use(points);
       }
       return grid;
     },
@@ -326,7 +327,9 @@ const detour = (d: Diagram, out: Layout, drawn: Scene, ends: Point[], from: stri
   if (total.left > 0 && segments(points).some((s) => drawn.solid.crossed(s, own))) {
     const share = Math.min(EDGE_WORK, total.left);
     const meter = { left: share };
-    const found = around(own[0], own[1], [hasIcon(from), hasIcon(to)], self, horizontal ? "top" : "right", drawn, drawn.open(ends), meter);
+    const grid = drawn.open(ends);
+    // Sem grade (passaria do teto de memória), a ligação fica na raia, como sem saldo.
+    const found = grid && around(own[0], own[1], [hasIcon(from), hasIcon(to)], self, horizontal ? "top" : "right", drawn, grid, meter);
     total.left -= share - meter.left;
     if (found) {
       points = found;

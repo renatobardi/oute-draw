@@ -198,9 +198,18 @@ const USED = 4;
 /** Saldo de trabalho, em estados visitados pela busca. */
 export type Meter = { left: number };
 
+/** Por ponto da grade: dois bytes de passos, e por direção de chegada um Float64 e três Int32. */
+const POINT_BYTES = 2 + 4 * (8 + 3 * 4);
+/**
+ * Teto de memória da grade (#115). Ela cresce com largura × altura do desenho, o limite de tempo do
+ * servidor não a segura, e há duas vagas de layout num LXC de 512 MiB. O sorteio de 300 nós e 600
+ * ligações usa até 14,6 MiB.
+ */
+export const MAX_GRID_BYTES = 32 * 2 ** 20;
+
 /**
  * A grade do diagrama. `obstacles` e `points` dão as linhas; depois disso `block` e `use` só marcam
- * passos, sem refazer nada.
+ * passos, sem refazer nada. `null` quando ela passaria de `MAX_GRID_BYTES`: nada é alocado.
  */
 export const routeGrid = (obstacles: Box[], points: Point[]) => {
   const xs: number[] = [];
@@ -223,6 +232,7 @@ export const routeGrid = (obstacles: Box[], points: Point[]) => {
   const gy = lines(ys);
   const width = gx.length;
   const size = width * gy.length;
+  if (size * POINT_BYTES > MAX_GRID_BYTES) return null;
   // Passos: do ponto para o leste e do ponto para o sul.
   const east = new Uint8Array(size);
   const south = new Uint8Array(size);
@@ -355,4 +365,4 @@ export const routeGrid = (obstacles: Box[], points: Point[]) => {
 
   return { block, use, route };
 };
-export type RouteGrid = ReturnType<typeof routeGrid>;
+export type RouteGrid = NonNullable<ReturnType<typeof routeGrid>>;
