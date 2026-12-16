@@ -1,12 +1,14 @@
 // Memória da grade de roteamento (#115). Para medir: node --test src/dsl/route.test.ts
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { scattered } from "../../test/diagrams.ts";
 import { parseCode } from "./index.ts";
 import { layoutDiagram } from "./layout.ts";
 import { returnEdges } from "./layout.ts";
-import { MAX_GRID_BYTES, crosses, routeGrid, segments } from "./route.ts";
+import type { Box } from "./layout.ts";
+import { MAX_GRID_BYTES, crosses, routeGrid, segments, type Port } from "./route.ts";
 
 const MIB = 2 ** 20;
 const mib = (bytes: number) => `${(bytes / MIB).toFixed(1)} MiB`;
@@ -137,4 +139,64 @@ test("routeGrid: monta até o teto e recusa acima dele", async () => {
   const over = await gridBytes(() => square(side + 1));
   assert.equal(over.result, null);
   assert.equal(over.bytes, 0);
+});
+
+/** Quantos px das duas linhas (ortogonais) correm uma por cima da outra. */
+const shared = (a: [number, number][], b: [number, number][]) => {
+  let px = 0;
+  for (const [p, q] of segments(a)) {
+    for (const [r, s] of segments(b)) {
+      for (const axis of [0, 1]) {
+        const across = 1 - axis;
+        if (![q, r, s].every((point) => Math.abs(point[across] - p[across]) < 0.5)) continue;
+        px += Math.max(0, Math.min(Math.max(p[axis], q[axis]), Math.max(r[axis], s[axis])) - Math.max(Math.min(p[axis], q[axis]), Math.min(r[axis], s[axis])));
+      }
+    }
+  }
+  return px;
+};
+
+for (const direction of ["right", "left", "down", "up"] as const) {
+  test(`fluxo.mmd (${direction}): a volta de D para B não se sobrepõe à ligação "não" (#108)`, async () => {
+    const d = read(readFileSync(new URL("../../test/fixtures/fluxo.mmd", import.meta.url), "utf8"));
+    d.style.direction = direction;
+    const no = d.edges.findIndex((e) => e.from === "B" && e.to === "D");
+    const back = d.edges.findIndex((e) => e.from === "D" && e.to === "B");
+    assert.equal(d.edges[no].label, "não");
+    assert.ok(returnEdges(d)[back]);
+    const l = await layoutDiagram(d);
+    assert.equal(shared(l.edges[back].points, l.edges[no].points), 0, JSON.stringify([l.edges[no].points, l.edges[back].points]));
+  });
+}
+
+// Uma linha entre os dois nós já chega pela esquerda do de baixo, que é por onde a volta sairia.
+const twinCase = (far: Box[]) => {
+  const from: Box = { x: 300, y: 200, width: 120, height: 44 };
+  const to: Box = { x: 0, y: 0, width: 120, height: 44 };
+  const left: Port = { side: "left", at: [300, 222], out: [290, 222] };
+  const top: Port = { side: "top", at: [360, 200], out: [360, 190] };
+  const goal: Port = { side: "right", at: [120, 22], out: [130, 22] };
+  const other: Port = { side: "bottom", at: [60, 44], out: [60, 54] };
+  const grid = routeGrid([from, to, ...far], [left, top, goal, other].map((p) => p.out))!;
+  const route = (open: Port[]) => grid.route(open, [goal, other], "left", { left: 100_000 })!;
+  const before = route([left, top]);
+  grid.use([goal.at, [200, 22], [200, 222], left.at]);
+  return { before, after: route([left, top]), only: route([left]), left, top };
+};
+
+test("routeGrid: a volta não usa a ponta de uma linha entre os mesmos dois nós", () => {
+  const { before, after, left, top } = twinCase([]);
+  assert.deepEqual(before[0], left.at);
+  assert.deepEqual(after[0], top.at);
+});
+
+test("routeGrid: sem outra saída, a volta usa a ponta ocupada", () => {
+  const { only, left } = twinCase([]);
+  assert.deepEqual(only[0], left.at);
+});
+
+test("routeGrid: em grade acima de TWIN_MAX_POINTS não há segunda busca", () => {
+  const far = Array.from({ length: 60 }, (_, i): Box => ({ x: 1000 + i * 61, y: 1000 + i * 61, width: 20, height: 20 }));
+  const { after, left } = twinCase(far);
+  assert.deepEqual(after[0], left.at);
 });

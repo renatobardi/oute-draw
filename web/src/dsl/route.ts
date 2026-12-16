@@ -18,6 +18,14 @@ export interface Port {
 
 const BEND_COST = 24;
 const SIDE_COST = 48;
+/**
+ * A segunda busca, a que tenta não usar a ponta de uma linha entre os mesmos dois nós, só roda em
+ * grade de até `TWIN_MAX_POINTS` pontos: o diagrama grande já chega perto do tempo do servidor e
+ * não paga por ela. Os outros dois tetos são o de cada ligação e o do diagrama, em estados.
+ */
+export const TWIN_MAX_POINTS = 40_000;
+const TWIN_WORK = 2_000;
+const TWIN_DIAGRAM_WORK = 10_000;
 /** Andar em cima de outra linha custa este tanto a mais por px; rente a uma caixa, o seguinte. */
 const SHARED_COST = 1;
 const NEAR_COST = 0.5;
@@ -259,8 +267,22 @@ export const routeGrid = (obstacles: Box[], points: Point[]) => {
   const row = (y: number) => after(gy, y - 0.001);
   const node = ([x, y]: Point) => row(y) * width + column(x);
 
-  /** Marca os passos por onde uma linha já passa. */
+  /** De cada ponta de linha já desenhada às pontas opostas, ao décimo de px (o layout arredonda assim). */
+  const taken = new Map<string, Set<string>>();
+  const spot = ([x, y]: Point) => `${Math.round(x * 10)},${Math.round(y * 10)}`;
+  const link = (a: string, b: string) => {
+    const far = taken.get(a);
+    if (far) far.add(b);
+    else taken.set(a, new Set([b]));
+  };
+
+  /** Marca os passos por onde uma linha já passa, e as duas pontas dela. */
   const use = (path: Point[]) => {
+    if (path.length > 1) {
+      const [a, b] = [spot(path[0]), spot(path[path.length - 1])];
+      link(a, b);
+      link(b, a);
+    }
     for (const [p, q] of segments(path)) {
       if (p[1] === q[1]) {
         const j = row(p[1]);
@@ -283,7 +305,7 @@ export const routeGrid = (obstacles: Box[], points: Point[]) => {
   let round = 0;
 
   /** Caminho barato de uma das saídas a uma das chegadas; `null` quando não há, ou sem saldo. */
-  const route = (open: Port[], closed: Port[], preferred: Side, meter: Meter): Point[] | null => {
+  const search = (open: Port[], closed: Port[], preferred: Side, meter: Meter): Point[] | null => {
     if (!open.length || !closed.length || meter.left <= 0) return null;
     round++;
     queue.clear();
@@ -361,6 +383,30 @@ export const routeGrid = (obstacles: Box[], points: Point[]) => {
       }
     }
     return null;
+  };
+
+  /**
+   * `search`, evitando o ponto por onde uma ligação entre os mesmos dois nós já sai ou chega: por
+   * ele, as duas linhas correriam uma por cima da outra (#108). Sem outro caminho barato, fica o primeiro.
+   */
+  let twinLeft = size <= TWIN_MAX_POINTS ? TWIN_DIAGRAM_WORK : 0;
+  const route = (open: Port[], closed: Port[], preferred: Side, meter: Meter): Point[] | null => {
+    const found = search(open, closed, preferred, meter);
+    if (!found || twinLeft <= 0) return found;
+    const twin = (p: Port, others: Port[]) => {
+      const far = taken.get(spot(p.at));
+      return !!far && others.some((o) => far.has(spot(o.at)));
+    };
+    const starts = open.filter((p) => !twin(p, closed));
+    const goals = closed.filter((p) => !twin(p, open));
+    const kept = (ports: Port[], at: Point) => ports.some((p) => spot(p.at) === spot(at));
+    if (kept(starts, found[0]) && kept(goals, found[found.length - 1])) return found;
+    const share = Math.min(TWIN_WORK, twinLeft, meter.left);
+    const retry = { left: share };
+    const other = search(starts, goals, preferred, retry);
+    twinLeft -= share - retry.left;
+    meter.left -= share - retry.left;
+    return other ?? found;
   };
 
   return { block, use, route };
