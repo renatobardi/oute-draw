@@ -1,0 +1,6 @@
+Mudanças desde a coleta anterior (2026-12-15 09:30 UTC):
+- lxc criado: kuma (— → running)
+- lxc removido: velho (stopped → —)
+- lxc recriado: draw-prd (101 → 109)
+- container portas: draw-prd/oute-draw (8080/tcp → 0.0.0.0:8080->8080/tcp,9090/tcp)
+- vhost criado: novo.exemplo

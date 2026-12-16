@@ -420,9 +420,9 @@ export const createEngine = (
       });
     },
 
-    fitElement(id, animate) {
+    fitElement(id, animate, room) {
       const el = api.getSceneElements().find((e) => e.id === id);
-      if (el) api.scrollToContent(el, { fitToViewport: true, viewportZoomFactor: 1, animate, duration: 350 });
+      if (el) api.scrollToContent(el, { fitToViewport: true, viewportZoomFactor: room?.factor ?? 1, canvasOffsets: { bottom: room?.bottom ?? 0 }, animate, duration: 350 });
     },
 
     command(cmd) {
