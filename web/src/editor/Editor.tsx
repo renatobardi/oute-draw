@@ -9,6 +9,7 @@ import {
   Presentation as PresentationIcon,
   Sun,
   MessageSquare,
+  Network,
 } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -47,6 +48,8 @@ import { PanelBody } from "./panel";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { LinkDialog } from "./LinkDialog";
 import { LinkPreview } from "./LinkPreview";
+import { LiveMapPanel } from "./LiveMap";
+import { readMap } from "./livemap";
 import { asksBeforeOpening } from "./link";
 import { startLoad } from "./load";
 import { Properties } from "./Properties";
@@ -71,7 +74,7 @@ interface Props {
   onRefused?: (status: 401 | 404) => void;
 }
 
-type Panel = "comments" | "history" | "slides" | "library" | "search" | "code" | null;
+type Panel = "comments" | "history" | "slides" | "library" | "search" | "code" | "map" | null;
 
 const PANEL_TITLES: Record<Exclude<Panel, null>, string> = {
   comments: "Comentários",
@@ -80,6 +83,7 @@ const PANEL_TITLES: Record<Exclude<Panel, null>, string> = {
   library: "Biblioteca",
   search: "Buscar",
   code: "Código do diagrama",
+  map: "Mapa vivo",
 };
 
 const saveLabel: Record<SaveState, string> = {
@@ -491,6 +495,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [engine, codeKey],
   );
+  const liveMap = useMemo(
+    () => (engine && isMember ? readMap(engine.elements()) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [engine, isMember, codeKey],
+  );
   const changeStyle = useCallback(
     (change: StyleChange) => {
       if (!engine) return;
@@ -772,6 +781,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       : [{ label: "Entrar na chamada", onSelect: () => void callRef.current?.join() }]),
     ...(access?.canComment ? [{ label: "Comentários", onSelect: () => toggle("comments") }] : []),
     ...(isMember ? [{ label: "Histórico de versões", onSelect: () => toggle("history") }] : []),
+    ...(liveMap ? [{ label: "Mapa vivo", onSelect: () => toggle("map") }] : []),
     { label: "Slides", onSelect: () => toggle("slides") },
     ...(isMember ? [{ label: "Código do diagrama", onSelect: () => toggle("code"), disabled: !engine }] : []),
     ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
@@ -962,6 +972,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-md:hidden">
             <Icon icon={HistoryIcon} />
           </IconButton>
+          {liveMap && (
+            <IconButton label="Mapa vivo" pressed={panel === "map"} onClick={() => toggle("map")} className="max-md:hidden">
+              <Icon icon={Network} />
+            </IconButton>
+          )}
           <IconButton label="Apresentar" onClick={() => startPresenting(0)} className="max-md:hidden">
             <Icon icon={PresentationIcon} />
           </IconButton>
@@ -1124,7 +1139,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         </div>
 
         {panel && !bare && (
-          <aside className="my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg">
+          <aside data-panel className="my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg">
             <div className="flex shrink-0 items-center gap-2 border-b border-border py-2.5 pl-4 pr-3">
               <h2 className="flex-1 text-base font-medium">{PANEL_TITLES[panel]}</h2>
               <IconButton label="Fechar painel" onClick={() => setPanel(null)} className="size-8">
@@ -1191,6 +1206,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               )}
               </PanelBody>
             )}
+            {panel === "map" && engine && <LiveMapPanel engine={engine} map={liveMap} comments={comments} />}
             {panel === "slides" && engine && (
               <SlidesPanel
                 source={source}

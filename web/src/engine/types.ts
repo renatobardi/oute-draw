@@ -164,8 +164,11 @@ export interface CanvasEngine {
   zoomTo(zoom: number): void;
   zoomToFit(): void;
   centerOn(sceneX: number, sceneY: number): void;
-  /** Leva um elemento (ex.: um slide) a caber na tela; `animate` suaviza. */
-  fitElement(id: string, animate: boolean): void;
+  /**
+   * Leva um elemento (ex.: um slide) a caber na tela; `animate` suaviza. `room.factor` é a fração da
+   * área que ele ocupa e `room.bottom`, os px de baixo que um painel cobre.
+   */
+  fitElement(id: string, animate: boolean, room?: { factor: number; bottom: number }): void;
 
   /** Comandos de edição (desfazer, duplicar, camadas…). */
   command(cmd: EngineCommand): void;

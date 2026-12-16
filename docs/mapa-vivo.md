@@ -97,10 +97,21 @@ histórico. A coleta seguinte roda normalmente.
 O código vai até 20.000 caracteres e 300 nós (limites do Draw; acima disso a API responde 422 e nada
 é gravado). O comentário de mudanças é cortado em 9.000 caracteres, com a contagem do que ficou de fora.
 
+## No editor
+
+Um desenho é tratado como mapa vivo quando tem um grupo de topo com um grupo `LXC …` dentro. Para um membro, o
+editor mostra então o botão **Mapa vivo** (no menu, em tela estreita), que abre um painel com duas abas:
+
+- **Mapa**: o drill-down. Começa no host, com um item por LXC; abrir um LXC enquadra o grupo dele no canvas e
+  lista os containers e vhosts. O caminho no alto volta ao host, e clicar num container ou vhost o seleciona
+  no desenho. Nada no desenho é escondido nem alterado.
+- **Mudanças**: o histórico, da coleta mais nova para a mais antiga. É lido dos comentários que o coletor
+  publica (`Mudanças desde a coleta anterior (…)`), resolvidos ou não, e cada coleta mostra o autor do
+  comentário. Comentário apagado sai do histórico; o `historico.jsonl` do host não entra aqui. O formato do
+  texto é conferido dos dois lados por `internal/inventario/testdata/mudancas.txt`.
+
+Por link compartilhado o painel não aparece.
+
 ## O que não está aqui
 
 - O agendamento da coleta no host (timer ou cron) e o usuário que roda o `pct` com permissão.
-- O drill-down clicável no editor do Draw: o mapa é um desenho com grupos aninhados; a navegação
-  interativa ainda não existe.
-- Uma tela de histórico no Draw: as mudanças saem como comentários no desenho e ficam também em
-  `historico.jsonl`, na pasta de estado do host.
