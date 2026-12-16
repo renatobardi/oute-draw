@@ -2,7 +2,7 @@
 // que ele representa, para o desenho poder virar código de novo (`decompile.ts`).
 
 import { toSceneElement, toModel } from "../engine/draw.ts";
-import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
+import { CAPTION, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { SceneElement } from "./decompile.ts";
 import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, textWidth, type Box, type Layout } from "./layout.ts";
 import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Role } from "./model.ts";
@@ -143,7 +143,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     addText(`dsl-n-${n.id}-label`, { k: "nlabel", id: n.id }, groups, text(n.label, cx, labelY, NODE_TEXT, INK));
     if (n.caption) {
       const captionY = labelY + (NODE_TEXT * LINE) / 2 + CAPTION_HEIGHT / 2;
-      addText(`dsl-n-${n.id}-caption`, { k: "ncaption", id: n.id }, groups, text(n.caption, cx, captionY, CAPTION_TEXT, MUTED));
+      addText(`dsl-n-${n.id}-caption`, { k: "ncaption", id: n.id }, groups, text(n.caption, cx, captionY, CAPTION_TEXT, CAPTION));
     }
   };
   for (const n of d.nodes) nodeElement(n);

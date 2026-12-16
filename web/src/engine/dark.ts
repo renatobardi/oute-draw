@@ -21,6 +21,12 @@ export const ROLE_DARK: Record<string, string> = {
   "#f4c9d4": "#4d2d37", // destaque, suave: oklch(0.34 0.05 0)
 };
 
+/**
+ * O mesmo para texto que não é de papel. A legenda do nó (`CAPTION` em `dsl/colors.ts`): a conta
+ * abaixo não a deixa clara o bastante para dar AA sobre o grupo Destaque no modo Forte.
+ */
+const TEXT_DARK: Record<string, string> = { "#5f5853": "#beb7b1" };
+
 /** Matriz do `hue-rotate(180deg)` da especificação de filtros. */
 const HUE_180 = [
   [-0.574, 1.43, 0.144],
@@ -31,8 +37,9 @@ const HUE_180 = [
 const hex2 = (v: number) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0");
 
 const darkRgb = (rgb: number[]): string => {
-  const role = ROLE_DARK[`#${rgb.map(hex2).join("")}`];
-  if (role) return role;
+  const key = `#${rgb.map(hex2).join("")}`;
+  const paired = ROLE_DARK[key] ?? TEXT_DARK[key];
+  if (paired) return paired;
   const inverted = rgb.map((c) => 0.93 * 255 - 0.86 * c);
   return `#${HUE_180.map((row) => hex2(row[0] * inverted[0] + row[1] * inverted[1] + row[2] * inverted[2])).join("")}`;
 };

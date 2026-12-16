@@ -336,13 +336,15 @@ const contrast = (a: Rgb, b: Rgb) => {
 test("contraste AA dos rótulos nos dois temas e nos três modos de cor", async () => {
   const roles = Object.keys(ROLE_COLORS) as (keyof typeof ROLE_COLORS)[];
   const word = { externo: "externo", servico: "servico", seguranca: "seguranca", dados: "dados", mensageria: "mensageria", destaque: "destaque" };
-  // Para cada papel: grupo, grupo dentro, nó com ícone, caixa sem ícone e conexões com rótulo.
+  // Para cada papel: grupo, grupo dentro, nó com ícone e caixa sem ícone, os dois com legenda, e
+  // conexões com rótulo.
   const source = roles
-    .map((r, i) => `grupo "F${i}" papel: ${word[r]} {\n grupo "D${i}" {\n  n${i} [icone: cubo]\n  c${i} "Caixa"\n }\n}\nn${i} > c${i} : rótulo`)
+    .map((r, i) => `grupo "F${i}" papel: ${word[r]} {\n grupo "D${i}" {\n  n${i} [icone: cubo, legenda: primeira]\n  c${i} "Caixa" [legenda: segunda]\n }\n}\nn${i} > c${i} : rótulo`)
     .join("\n");
   const base = await scene(source);
   const worst: string[] = [];
   let checked = 0;
+  let captions = 0;
   for (const color of KEYS.color) {
     const list = color === "pastel" ? base : apply(base, { style: { color } }).elements;
     // O que está por baixo de cada texto, na ordem em que o canvas pinta.
@@ -351,7 +353,7 @@ test("contraste AA dos rótulos nos dois temas e nos três modos de cor", async 
       let at = rgb(paint(PAPER))[0];
       const inside = (e: El) =>
         text.x! >= e.x! && text.y! >= e.y! && (text.x as number) + (text.width as number) <= (e.x as number) + (e.width as number) + 0.5 && (text.y as number) < (e.y as number) + (e.height as number);
-      if (k === "nlabel") {
+      if (k === "nlabel" || k === "ncaption") {
         for (const e of list) if (["group", "node"].includes((e.customData!.dsl as any).k) && inside(e)) at = over(at, paint(e.backgroundColor as string));
       } else at = over(at, paint(get(list, text.id.replace(/-(name|label)$/, "-pill")).backgroundColor as string));
       return at;
@@ -363,11 +365,13 @@ test("contraste AA dos rótulos nos dois temas e nos três modos de cor", async 
         const front = over(back, paint(text.strokeColor as string));
         const ratio = contrast(front, back);
         checked++;
+        if ((text.customData!.dsl as any).k === "ncaption") captions++;
         if (ratio < 4.5) worst.push(`${color} ${theme} ${text.id} ${text.strokeColor} ${ratio.toFixed(2)}`);
       }
     }
   }
   assert.ok(checked > 100);
+  assert.equal(captions, roles.length * 2 * KEYS.color.length * 2);
   assert.deepEqual(worst, []);
 });
 

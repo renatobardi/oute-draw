@@ -19,3 +19,5 @@ export const ROLE_COLORS: Record<Role, { stroke: string; soft: string; ink: stri
 export const INK = "#1c1917";
 export const PAPER = "#fbfaf8";
 export const MUTED = "#69625d";
+/** Legenda do nó: mais escura que `MUTED`, para dar AA também sobre fundo de grupo e suave. */
+export const CAPTION = "#5f5853";
