@@ -9,6 +9,9 @@ const LIBRARY_ACTION: Record<CenterCommand, string> = {
   alignCenterY: "alignVerticallyCentered",
 };
 
+/** Todos os nomes internos da biblioteca de que o app depende (aqui e em `rebind.ts`). */
+export const LIBRARY_ACTION_NAMES = [...Object.values(LIBRARY_ACTION), "increaseFontSize", "decreaseFontSize"];
+
 /** Tecla que nenhum teclado manda: só o adaptador a dispara. */
 export const centerKey = (cmd: CenterCommand) => `oute:${cmd}`;
 

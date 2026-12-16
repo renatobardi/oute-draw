@@ -46,6 +46,9 @@ import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
 import { PanelBody } from "./panel";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { LinkDialog } from "./LinkDialog";
+import { LinkPreview } from "./LinkPreview";
+import { asksBeforeOpening } from "./link";
+import { startLoad } from "./load";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -141,6 +144,12 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   // Elemento cujo link está sendo editado.
   const [linkFor, setLinkFor] = useState<string | null>(null);
+  // Link tocado, à espera de a pessoa ver o endereço e decidir.
+  const [linkPreview, setLinkPreview] = useState<string | null>(null);
+  const closeLinkPreview = useCallback(() => setLinkPreview(null), []);
+  // O pacote de marcas chega depois do desenho: código, biblioteca e estilo esperam por ele.
+  const brands = useRef<Promise<void>>(Promise.resolve());
+  const [brandsReady, setBrandsReady] = useState(false);
   const closeCtx = useCallback(() => setCtx(null), []);
   const [pasted, setPasted] = useState<string>();
   const codeKeyRef = useRef("");
@@ -225,9 +234,10 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   useEffect(() => {
     let live = true;
-    Promise.all([sceneApi.load(), isMember ? api.library().catch(() => []) : Promise.resolve([]), // Só para quem tem login: o convidado não tem código, estilo nem biblioteca. Sem o pacote,
-    // o editor abre só com os genéricos.
-    isMember ? loadBrands().catch(() => undefined) : null])
+    const loading = startLoad({ scene: () => sceneApi.load(), library: api.library, brands: loadBrands }, isMember);
+    brands.current = loading.brands;
+    void loading.brands.then(() => live && setBrandsReady(true));
+    loading.ready
       .then(([res, lib]) => {
         if (!live) return;
         setLibrary(lib as LibItem[]);
@@ -484,8 +494,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const changeStyle = useCallback(
     (change: StyleChange) => {
       if (!engine) return;
-      const { patches, files } = restyleScene(engine.elements(), change);
-      engine.patchElements(patches, files);
+      // Repintar um ícone de marca precisa do desenho dele.
+      void brands.current.then(() => {
+        const { patches, files } = restyleScene(engine.elements(), change);
+        engine.patchElements(patches, files);
+      });
     },
     [engine],
   );
@@ -1006,6 +1019,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               const ids = Object.keys(engine?.appState().selectedElementIds ?? {});
               if (!bare && ids.length === 1) setLinkFor(ids[0]);
             }}
+            onLinkOpen={(link, pointerType) => {
+              if (!asksBeforeOpening(pointerType)) return false;
+              setLinkPreview(link);
+              return true;
+            }}
             onContextMenu={(p) => !bare && setCtx(p)}
           />
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
@@ -1137,7 +1155,10 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             )}
             {(panel === "library" || panel === "search" || panel === "code") && (
               <PanelBody className="gap-2.5">
-              {panel === "library" && (
+              {(panel === "library" || panel === "code") && !brandsReady && (
+                <p role="status" className="text-xs text-muted-foreground">Carregando os ícones…</p>
+              )}
+              {panel === "library" && brandsReady && (
                 <LibraryPanel
                   items={library}
                   selectedCount={selected.length}
@@ -1156,7 +1177,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   }}
                 />
               )}
-              {panel === "code" && engine && (
+              {panel === "code" && engine && brandsReady && (
                 <CodePanel
                   engine={engine}
                   canEdit={canEdit}
@@ -1259,6 +1280,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           onClose={() => setLinkFor(null)}
         />
       )}
+
+      {linkPreview !== null && <LinkPreview link={linkPreview} onClose={closeLinkPreview} />}
 
       {exportOpen && engine && <ExportDialog engine={engine} title={title.trim() || "Sem título"} slideOrder={slideOrder} onClose={closeExport} />}
       {shareOpen && sceneId && <ShareDialog sceneId={sceneId} title={title.trim() || "Sem título"} canEdit={canEdit} onClose={() => setShareOpen(false)} />}

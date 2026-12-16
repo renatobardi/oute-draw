@@ -29,7 +29,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
-import { fitBoundText, type TextAlign } from "./arrange";
+import { centeredLabel, fitBoundText, type TextAlign } from "./arrange";
 import { centerAction, centerKey } from "./center";
 import { plainClipPaths } from "./clip";
 import { resnapshot, type SceneElement } from "../formats/drawio-scene";
@@ -39,6 +39,7 @@ import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
+import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
 import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
 import { createPresenceStore, enginePresence, type PresenceStore } from "./presence";
 import type {
@@ -83,6 +84,16 @@ const press = (cmd: ShortcutCommand) => {
       cancelable: true,
     }),
   );
+};
+
+const fire = (key: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+
+// O pedido de recálculo em curso: a ação registrada no motor o lê quando a tecla dela chega.
+let rebinding: { ids: readonly string[]; capture: unknown } = { ids: [], capture: CaptureUpdateAction.EVENTUALLY };
+const rebindArrows = (ids: readonly string[], capture: unknown) => {
+  if (!ids.length) return;
+  rebinding = { ids, capture };
+  fire(rebindKey);
 };
 
 const asElements = (els: readonly unknown[]) => els as unknown as EngineElement[];
@@ -175,6 +186,8 @@ export const createEngine = (
   presence: PresenceStore = createPresenceStore(),
 ): CanvasEngine => {
   for (const cmd of ["alignCenterX", "alignCenterY"] as const) api.registerAction(centerAction(cmd) as never);
+  api.registerAction(rebindAction(() => rebinding) as never);
+  for (const step of ["increaseFontSize", "decreaseFontSize"] as const) api.registerAction(fontSizeAction(step) as never);
   const appState = () => api.getAppState() as unknown as EngineAppState;
   const focusCanvas = () => root()?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
 
@@ -330,14 +343,17 @@ export const createEngine = (
         if (fit.containerHeight !== container.height) updates.set(container.id, { height: fit.containerHeight });
         updates.set(el.id, { ...size, x: fit.x, y: fit.y });
       } else {
-        updates.set(el.id, { ...size, x: m.x, y: m.y });
+        updates.set(el.id, { ...size, ...(container ? centeredLabel(el, size) : { x: m.x, y: m.y }) });
       }
     }
     const elements = next.map((el) => {
       const update = updates.get(el.id);
       return update ? newElementWith(el, update as Parameters<typeof newElementWith>[1]) : el;
     });
-    api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    // Com seta a recalcular, quem fecha o passo do desfazer é o recálculo, logo depois da cena nova.
+    const grown = grownWithArrows(containerSizes(next as never), elements as never);
+    api.updateScene({ elements, captureUpdate: grown.length ? CaptureUpdateAction.EVENTUALLY : CaptureUpdateAction.IMMEDIATELY });
+    rebindArrows(grown, CaptureUpdateAction.IMMEDIATELY);
   };
 
   const engine: CanvasEngine = {
@@ -664,6 +680,8 @@ export interface EngineCanvasProps {
   onHelp: () => void;
   /** Ctrl/Cmd+K: a janela do link é do app, não da biblioteca. */
   onLink: () => void;
+  /** O link de um elemento vai abrir. `true`: o app assumiu, e o motor não abre nada. */
+  onLinkOpen: (link: string, pointerType: string) => boolean;
   /** Botão direito sobre o canvas: o menu de contexto é do app, não da biblioteca. */
   onContextMenu: (p: { x: number; y: number }) => void;
 }
@@ -680,6 +698,8 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   const box = useRef<HTMLDivElement>(null);
   const pointerType = useRef("");
   const libraryMenuOpen = useRef(false);
+  // A forma do texto em digitação, com o tamanho que ela tinha na última conferida.
+  const typing = useRef<{ id: string; sizes: Map<string, string> } | null>(null);
   const engineRef = useRef<CanvasEngine | null>(null);
   const [presence] = useState(createPresenceStore);
   const scene = useMemo(() => (api ? presenceScene(api) : null), [api]);
@@ -710,6 +730,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         if (!e.repeat) engineRef.current?.command(e.code === "BracketRight" ? "bringToFront" : "sendToBack");
         return;
       }
+      // Tamanho de fonte: a ação da biblioteca, seguida do recálculo das setas (`rebind.ts`).
+      const step = fontSizeStep(e);
+      if (step && !latest.current.readOnly && !dialogOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        fire(fontSizeKey(step));
+        return;
+      }
       const action = shortcutAction(e);
       if (!action) return;
       e.preventDefault();
@@ -732,6 +760,22 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  // Digitar numa forma a faz crescer sem passar por nenhuma ação: as setas são recalculadas aqui, também
+  // na última mudança, a de quando a edição termina.
+  const followTyping = (elements: readonly EngineElement[], editing: { containerId?: string | null } | null) => {
+    const now = typing.current;
+    if (now) {
+      const ids = grownWithArrows(now.sizes, elements.filter((el) => el.id === now.id) as never);
+      if (ids.length) {
+        now.sizes = containerSizes(elements.filter((el) => el.id === now.id) as never);
+        queueMicrotask(() => rebindArrows(ids, CaptureUpdateAction.EVENTUALLY));
+      }
+    }
+    const id = editing?.containerId ?? null;
+    if (!id) typing.current = null;
+    else if (now?.id !== id) typing.current = { id, sizes: containerSizes(elements.filter((el) => el.id === id) as never) };
+  };
 
   // Abre o menu do app. `buttons` diz se o botão (ou o dedo) ainda está apertado.
   const openMenu = (at: { x: number; y: number }, buttons: number) => {
@@ -801,6 +845,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         }}
         onChange={(els, state, files) => {
           followLibraryMenu(state.contextMenu);
+          followTyping(asElements(els), (state as unknown as { editingTextElement: { containerId?: string | null } | null }).editingTextElement);
           latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
         }}
         onPointerUpdate={(payload) =>
@@ -809,6 +854,9 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
             button: payload.button,
           })
         }
+        onLinkOpen={(element, event) => {
+          if (element.link && latest.current.onLinkOpen(element.link, pointerType.current)) event.preventDefault();
+        }}
         onLibraryChange={(items) => latest.current.onLibraryChange(items as unknown[])}
       />
       {scene && <PresenceLayer scene={scene} store={presence} />}

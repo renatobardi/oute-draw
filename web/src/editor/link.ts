@@ -18,3 +18,19 @@ export const linkFrom = (typed: string): string | null => {
     return null;
   }
 };
+
+/** Sem ponteiro de mouse não há como passar por cima do link para ver aonde ele vai. */
+export const asksBeforeOpening = (pointerType: string) => pointerType === "touch" || pointerType === "pen";
+
+/**
+ * O endereço absoluto que o link de um elemento abre, ou `null` quando o protocolo não é aceito. O link
+ * vem do desenho, que outra pessoa pode ter escrito; `page` resolve os links para o próprio app.
+ */
+export const openableLink = (link: string, page: string): string | null => {
+  try {
+    const url = new URL(link, page);
+    return ALLOWED.has(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+};
