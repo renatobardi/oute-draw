@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { scattered } from "../../test/diagrams.ts";
 import { parseCode } from "./index.ts";
 import { layoutDiagram } from "./layout.ts";
-import { MAX_GRID_BYTES, routeGrid } from "./route.ts";
+import { returnEdges } from "./layout.ts";
+import { MAX_GRID_BYTES, crosses, routeGrid, segments } from "./route.ts";
 
 const MIB = 2 ** 20;
 const mib = (bytes: number) => `${(bytes / MIB).toFixed(1)} MiB`;
@@ -75,6 +76,54 @@ for (const [chain, fan, nodes] of [[30, 150, 241], [50, 145, 296]]) {
     assert.equal(bytes, 0);
     assert.equal(result.edges.length, d.edges.length);
     assert.ok(result.edges.every((e) => e.points.length >= 2));
+  });
+}
+
+test("acima do teto a ligação de volta fica na raia, mesmo passando por cima de nó alheio", async () => {
+  const d = read(wideAndTall(30, 150));
+  const { bytes, result } = await gridBytes(() => layoutDiagram(d));
+  assert.equal(bytes, 0);
+  const back = returnEdges(d);
+  let returning = 0;
+  let crossing = 0;
+  d.edges.forEach((e, i) => {
+    if (!back[i]) return;
+    returning++;
+    const { points } = result.edges[i];
+    const [a, z] = [result.nodes[e.from], result.nodes[e.to]];
+    // Sobe do meio de cima da origem, corre acima das duas pontas e desce no meio de cima do destino.
+    assert.equal(points.length, 4);
+    const [p, q, r, s] = points;
+    const near = (found: number, wanted: number) => assert.ok(Math.abs(found - wanted) < 0.2, `${found} != ${wanted}`);
+    near(p[0], a.x + a.width / 2);
+    near(p[1], a.y);
+    assert.equal(q[0], p[0]);
+    assert.equal(r[1], q[1]);
+    assert.equal(s[0], r[0]);
+    near(s[0], z.x + z.width / 2);
+    near(s[1], z.y);
+    assert.ok(q[1] < Math.min(a.y, z.y));
+    const others = Object.entries(result.nodes).filter(([id]) => id !== e.from && id !== e.to);
+    if (segments(points).some((segment) => others.some(([, b]) => crosses(segment, b)))) crossing++;
+  });
+  assert.equal(returning, 3);
+  // Sem isto o teste passaria com uma raia livre, que não pede grade.
+  assert.ok(crossing > 0);
+});
+
+// Os nomes das ligações entram na grade: o mesmo sorteio passa do teto e perde o desvio. Custo
+// conhecido, a melhorar na #125; se o número mudar, atualize a issue junto.
+for (const [nodes, edges, over] of [[150, 300, 38], [300, 600, 46]]) {
+  test(`sorteio de ${nodes} nós e ${edges} ligações com nome nas ligações: passa do teto e fica sem desvio`, async (t) => {
+    const d = read(scattered(nodes, edges).replace(/^(n\d+ > n\d+)$/gm, "$1 : chama o serviço"));
+    assert.ok(d.edges.every((e) => e.label));
+    const { bytes, result } = await gridBytes(() => layoutDiagram(d));
+    const found = result.edges.filter((e, i) =>
+      segments(e.points).some((s) => Object.entries(result.nodes).some(([id, b]) => id !== d.edges[i].from && id !== d.edges[i].to && crosses(s, b))),
+    ).length;
+    t.diagnostic(`grade: ${mib(bytes)}; ligações por cima de nó alheio: ${found}`);
+    assert.equal(bytes, 0);
+    assert.equal(found, over);
   });
 }
 
