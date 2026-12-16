@@ -11,6 +11,12 @@
   --color-selection: oklch(0.216 0.006 56.043);
 }
 
+/* No tema escuro a cena e o elemento em criação já são pintados com as cores escuras (`dark.ts`):
+   o filtro da biblioteca fica só no canvas interativo (seleção e alças). */
+html .engine-canvas .excalidraw.theme--dark canvas:not(.interactive) {
+  filter: none;
+}
+
 /* Grade de pontos do papel (design v1, seção 3). Fica por cima do canvas, mas a mistura só
    deixa o ponto aparecer onde há papel (ou um preenchimento claro): traço e texto o cobrem. */
 .paper-grid {

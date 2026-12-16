@@ -2,6 +2,8 @@
 // Uma só composição em SVG alimenta a prévia e os três formatos, então a prévia é o arquivo.
 // Sem DOM e sem o motor de canvas: os testes rodam isto direto no Node.
 
+import { darkColor } from "../engine/dark.ts";
+
 export type ExportFormat = "png" | "svg" | "pdf";
 export type ExportScale = 1 | 2 | 3;
 export type ExportBackground = "paper" | "transparent" | "dark";
@@ -32,40 +34,9 @@ export interface ExportFooter {
 
 // ---------------------------------------------------------------- tema escuro
 
-// No canvas o tema escuro é o filtro CSS `invert(93%) hue-rotate(180deg)`. Na imagem a conta é feita
-// cor a cor: o WebKit só aplica filtro de SVG no elemento raiz, e outros visualizadores, em nenhum.
-
-/** Matriz do `hue-rotate(180deg)` da especificação de filtros. */
-const HUE_180 = [
-  [-0.574, 1.43, 0.144],
-  [0.426, 0.43, 0.144],
-  [0.426, 1.43, -0.856],
-];
-
-const hex2 = (v: number) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0");
-
-const invertRotate = (rgb: number[]) => {
-  const inverted = rgb.map((c) => 0.93 * 255 - 0.86 * c);
-  return `#${HUE_180.map((row) => hex2(row[0] * inverted[0] + row[1] * inverted[1] + row[2] * inverted[2])).join("")}`;
-};
-
-const NAMED: Record<string, string> = { black: "#000000", white: "#ffffff" };
-
-/** A cor no tema escuro. `none`, `transparent`, `url(…)` e nomes que não sejam preto e branco ficam como estão. */
-export const darkColor = (value: string): string => {
-  const color = NAMED[value.trim().toLowerCase()] ?? value.trim();
-  const hex = /^#([0-9a-f]{3,8})$/i.exec(color)?.[1];
-  if (hex && (hex.length === 3 || hex.length === 4 || hex.length === 6 || hex.length === 8)) {
-    const full = hex.length < 6 ? [...hex].map((c) => c + c).join("") : hex;
-    const rgb = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
-    return invertRotate(rgb) + full.slice(6);
-  }
-  const call = /^rgba?\(([^)]*)\)$/i.exec(color)?.[1];
-  const parts = call?.split(/[\s,/]+/).filter(Boolean);
-  if (!parts || parts.length < 3 || parts.slice(0, 3).some((p) => !/^[0-9.]+$/.test(p))) return value;
-  const out = invertRotate(parts.slice(0, 3).map(Number));
-  return parts.length > 3 ? out + hex2(parseFloat(parts[3]) * 255 / (parts[3].endsWith("%") ? 100 : 1)) : out;
-};
+// As cores são as do canvas (`engine/dark.ts`), convertidas uma a uma no SVG: o WebKit só aplica
+// filtro de SVG no elemento raiz, e outros visualizadores, em nenhum.
+export { darkColor };
 
 const SVG_DATA = /^data:image\/svg\+xml(?:;charset=[\w-]+)?(;base64)?,(.*)$/s;
 
