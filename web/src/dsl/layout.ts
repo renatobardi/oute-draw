@@ -97,6 +97,43 @@ export const returnEdges = (d: Diagram): boolean[] => {
   });
 };
 
+/**
+ * Quantas camadas as ligações atravessam além da primeira, numa camada por caminho mais longo. É
+ * uma estimativa dos pontos auxiliares que o ELK cria, e com eles cresce o custo da ordenação pelo
+ * código. `back` são as de volta: sem elas não há ciclo.
+ */
+export const longSpan = (d: Diagram, back: boolean[]): number => {
+  const next = new Map<string, string[]>(d.nodes.map((n) => [n.id, []]));
+  const waiting = new Map<string, number>(d.nodes.map((n) => [n.id, 0]));
+  const forward = d.edges.filter((_, i) => !back[i]);
+  for (const e of forward) {
+    next.get(e.from)!.push(e.to);
+    waiting.set(e.to, waiting.get(e.to)! + 1);
+  }
+  const layer = new Map<string, number>(d.nodes.map((n) => [n.id, 0]));
+  const ready = d.nodes.filter((n) => !waiting.get(n.id)).map((n) => n.id);
+  for (const id of ready) {
+    for (const to of next.get(id)!) {
+      layer.set(to, Math.max(layer.get(to)!, layer.get(id)! + 1));
+      waiting.set(to, waiting.get(to)! - 1);
+      if (!waiting.get(to)) ready.push(to);
+    }
+  }
+  return forward.reduce((sum, e) => sum + layer.get(e.to)! - layer.get(e.from)! - 1, 0);
+};
+
+/**
+ * Acima disto o ELK deixa de ordenar pelo código e faz menos tentativas contra cruzamento de linhas:
+ * a ordenação sozinha era 85% do tempo no sorteio de 300 nós e 600 ligações, e o servidor tem 20 s
+ * (#114). Por volta daqui o diagrama já chegava perto desse limite; abaixo, nada muda.
+ */
+export const LONG_SPAN = 2_000;
+
+export const ordering = (d: Diagram, back: boolean[]): Record<string, string> =>
+  longSpan(d, back) > LONG_SPAN
+    ? { "elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.thoroughness": "3" }
+    : { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES" };
+
 const labelSize = (label: string) => ({ width: textWidth(label, EDGE_TEXT) + 12, height: 20 });
 
 /** A etiqueta com o nome do grupo, em cima da borda. */
@@ -384,8 +421,8 @@ export const layoutDiagram = async (d: Diagram): Promise<Layout> => {
       "elk.spacing.edgeLabel": "6",
       "elk.layered.spacing.nodeNodeBetweenLayers": "64",
       "elk.layered.spacing.edgeNodeBetweenLayers": "24",
-      // Respeita a ordem do código quando o resto empata.
-      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+      // Respeita a ordem do código quando o resto empata, se o diagrama couber no tempo.
+      ...ordering(d, back),
       "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
     },
     children: children(null),

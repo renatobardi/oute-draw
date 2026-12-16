@@ -9,7 +9,7 @@ import { toSceneElement } from "../engine/draw.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
 import { codeFromScene, decompile, parseCode } from "./index.ts";
-import { groupPill, layoutDiagram, returnEdges, type Box } from "./layout.ts";
+import { LONG_SPAN, groupPill, layoutDiagram, longSpan, ordering, returnEdges, type Box } from "./layout.ts";
 
 const url = (name: string) => new URL(`../../test/fixtures/${name}`, import.meta.url);
 const fixture = (name: string) => readFileSync(url(name), "utf8");
@@ -200,6 +200,23 @@ for (const [name, source] of Object.entries(BIG_CASES)) {
     for (const direction of DIRECTIONS) assert.deepEqual(await crossings(source, direction), []);
   });
 }
+
+test("a ordem do código vale até o limiar de ligações compridas, e acima dele o ELK não ordena", () => {
+  const options = (source: string) => {
+    const d = read(source);
+    return ordering(d, returnEdges(d));
+  };
+  const span = (source: string) => {
+    const d = read(source);
+    return longSpan(d, returnEdges(d));
+  };
+  // Uma cadeia de 4 nós com um atalho da ponta à ponta: o atalho passa por 2 camadas a mais.
+  assert.equal(span("a\nb\nc\ne\na > b\nb > c\nc > e\na > e\ne > a"), 2);
+  assert.ok(span(scattered(150, 300)) <= LONG_SPAN);
+  assert.deepEqual(options(scattered(150, 300)), { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES" });
+  assert.ok(span(scattered(300, 600)) > LONG_SPAN);
+  assert.deepEqual(options(scattered(300, 600)), { "elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.thoroughness": "3" });
+});
 
 test("muitas voltas no mesmo nó: o mesmo código dá o mesmo desenho e nenhuma ligação se perde", async () => {
   for (const source of [loops(300), hub(150)]) {
