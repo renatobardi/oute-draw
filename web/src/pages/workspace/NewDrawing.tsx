@@ -2,7 +2,8 @@
 import { Code, Play, Sparkles, Square, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { loadBrands, parseCode, type Problem } from "../../dsl";
+import { parseCode, type Problem } from "../../dsl";
+import { loadIconPacks } from "../../editor/iconPacks";
 import { Button, Icon, Textarea } from "../../ui/components";
 import { cn } from "../../ui/cn";
 import { Modal } from "./dialogs";
@@ -47,8 +48,8 @@ const PasteCode = ({ busy, onDraw, onSending }: { busy: boolean; onDraw: (code: 
     e?.preventDefault();
     if (busy || !code.trim()) return;
     void once(async () => {
-      // Os nomes das marcas só são conhecidos com o pacote carregado.
-      await loadBrands().catch(() => undefined);
+      // Os nomes das marcas e dos ícones do time só são conhecidos com os pacotes carregados.
+      await loadIconPacks();
       if (!open.current) return;
       const found = parseCode(code).errors;
       setErrors(found);

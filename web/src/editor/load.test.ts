@@ -17,27 +17,27 @@ const soon = async <T>(p: Promise<T>): Promise<T> => {
 
 test("o desenho fica pronto com o pacote de marcas ainda por chegar", async () => {
   let brandsDone = false;
-  const out = startLoad({ scene, library: async () => ["item"], brands: never }, true);
-  void out.brands.then(() => (brandsDone = true));
+  const out = startLoad({ scene, library: async () => ["item"], icons: never }, true);
+  void out.icons.then(() => (brandsDone = true));
   assert.deepEqual(await soon(out.ready), ["cena", ["item"]]);
   assert.equal(brandsDone, false);
 });
 
 test("o pacote que falha não derruba o editor", async () => {
-  const out = startLoad({ scene, library: async () => [], brands: () => Promise.reject(new Error("sem rede")) }, true);
+  const out = startLoad({ scene, library: async () => [], icons: () => Promise.reject(new Error("sem rede")) }, true);
   assert.deepEqual(await out.ready, ["cena", []]);
-  await assert.doesNotReject(out.brands);
+  await assert.doesNotReject(out.icons);
 });
 
 test("a biblioteca que falha abre vazia; a cena que falha recusa", async () => {
   const lost = () => Promise.reject(new Error("caiu"));
-  assert.deepEqual(await soon(startLoad({ scene, library: lost, brands: never }, true).ready), ["cena", []]);
-  await assert.rejects(soon(startLoad({ scene: lost, library: async () => [], brands: never }, true).ready), /caiu/);
+  assert.deepEqual(await soon(startLoad({ scene, library: lost, icons: never }, true).ready), ["cena", []]);
+  await assert.rejects(soon(startLoad({ scene: lost, library: async () => [], icons: never }, true).ready), /caiu/);
 });
 
 test("convidado não pede biblioteca nem marcas", async () => {
   const no = (): never => assert.fail("não devia ser chamado");
-  const out = startLoad({ scene, library: no, brands: no }, false);
+  const out = startLoad({ scene, library: no, icons: no }, false);
   assert.deepEqual(await out.ready, ["cena", []]);
-  await out.brands;
+  await out.icons;
 });

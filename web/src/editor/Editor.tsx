@@ -16,7 +16,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, commandKey, exportBlob, exportSvg, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { iconNode } from "../dsl/iconNode";
-import { loadBrands, restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
+import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
@@ -52,6 +52,7 @@ import { LiveMapPanel } from "./LiveMap";
 import { readMap } from "./livemap";
 import { asksBeforeOpening } from "./link";
 import { startLoad } from "./load";
+import { loadIconPacks } from "./iconPacks";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -151,9 +152,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   // Link tocado, à espera de a pessoa ver o endereço e decidir.
   const [linkPreview, setLinkPreview] = useState<string | null>(null);
   const closeLinkPreview = useCallback(() => setLinkPreview(null), []);
-  // O pacote de marcas chega depois do desenho: código, biblioteca e estilo esperam por ele.
-  const brands = useRef<Promise<void>>(Promise.resolve());
-  const [brandsReady, setBrandsReady] = useState(false);
+  // Marcas e ícones do time chegam depois do desenho: código, biblioteca e estilo esperam por eles.
+  const icons = useRef<Promise<void>>(Promise.resolve());
+  const [iconsReady, setIconsReady] = useState(false);
   const closeCtx = useCallback(() => setCtx(null), []);
   const [pasted, setPasted] = useState<string>();
   const codeKeyRef = useRef("");
@@ -238,9 +239,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   useEffect(() => {
     let live = true;
-    const loading = startLoad({ scene: () => sceneApi.load(), library: api.library, brands: loadBrands }, isMember);
-    brands.current = loading.brands;
-    void loading.brands.then(() => live && setBrandsReady(true));
+    const loading = startLoad({ scene: () => sceneApi.load(), library: api.library, icons: loadIconPacks }, isMember);
+    icons.current = loading.icons;
+    void loading.icons.then(() => live && setIconsReady(true));
     loading.ready
       .then(([res, lib]) => {
         if (!live) return;
@@ -504,7 +505,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     (change: StyleChange) => {
       if (!engine) return;
       // Repintar um ícone de marca precisa do desenho dele.
-      void brands.current.then(() => {
+      void icons.current.then(() => {
         const { patches, files } = restyleScene(engine.elements(), change);
         engine.patchElements(patches, files);
       });
@@ -1171,13 +1172,14 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             )}
             {(panel === "library" || panel === "search" || panel === "code") && (
               <PanelBody className="gap-2.5">
-              {(panel === "library" || panel === "code") && !brandsReady && (
+              {(panel === "library" || panel === "code") && !iconsReady && (
                 <p role="status" className="text-xs text-muted-foreground">Carregando os ícones…</p>
               )}
-              {panel === "library" && brandsReady && (
+              {panel === "library" && iconsReady && (
                 <LibraryPanel
                   items={library}
                   selectedCount={selected.length}
+                  canManageIcons={!!me && me.user.role !== "viewer"}
                   onInsertIcon={insertIcon}
                   onSave={saveSelectionToLibrary}
                   onInsert={insertLibraryItem}
@@ -1193,7 +1195,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   }}
                 />
               )}
-              {panel === "code" && engine && brandsReady && (
+              {panel === "code" && engine && iconsReady && (
                 <CodePanel
                   engine={engine}
                   canEdit={canEdit}

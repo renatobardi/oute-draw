@@ -29,7 +29,7 @@ import {
   Zap,
 } from "lucide";
 
-import { brand } from "./packs.ts";
+import { brand, teamIcon } from "./packs.ts";
 
 type IconNode = [string, Record<string, string | number | undefined>][];
 
@@ -63,7 +63,10 @@ export const ICONS: Record<string, IconNode> = {
 };
 
 /** Forma de um id de ícone. O que vem de um arquivo de fora só passa se tiver esta. */
-export const isIconId = (v: unknown): v is string => typeof v === "string" && (Object.hasOwn(ICONS, v) || /^si:[a-z0-9_-]{1,64}$/.test(v));
+export const isIconId = (v: unknown): v is string => typeof v === "string" && (Object.hasOwn(ICONS, v) || /^(si|team):[a-z0-9_-]{1,64}$/.test(v));
+
+/** O ícone do time é uma figura com as cores dele: não há o que repintar. */
+export const isTeamIcon = (icon: string) => icon.startsWith("team:");
 
 // O namespace é um identificador, não um endereço que alguém acesse.
 const NS = ["http:", "", "www.w3.org", "2000", "svg"].join("/");
@@ -83,6 +86,10 @@ export const iconSvg = (icon: string, color: string): string | null => {
 };
 
 export const iconFile = (icon: string, color: string) => {
+  if (isTeamIcon(icon)) {
+    const own = teamIcon(icon.slice(5));
+    return own ? { id: `dsl-icon-team-${own.slug}-${own.hash}`, mimeType: "image/png", dataURL: `data:image/png;base64,${own.png ?? ""}`, created: 1 } : null;
+  }
   const svg = iconSvg(icon, color);
   if (svg === null) return null;
   return { id: `dsl-icon-${icon.replace(":", "-")}-${color.slice(1)}`, mimeType: "image/svg+xml", dataURL: `data:image/svg+xml;base64,${btoa(svg)}`, created: 1 };

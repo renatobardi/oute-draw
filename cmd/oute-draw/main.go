@@ -15,6 +15,7 @@ import (
 	"github.com/renatobardi/oute-draw/internal/config"
 	"github.com/renatobardi/oute-draw/internal/server"
 	"github.com/renatobardi/oute-draw/internal/store"
+	"github.com/renatobardi/oute-draw/internal/svgicon"
 	"github.com/renatobardi/oute-draw/web"
 )
 
@@ -22,6 +23,10 @@ func main() {
 	// The image has no shell or curl: the container healthcheck is the binary itself.
 	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
 		os.Exit(healthcheck())
+	}
+	// An uploaded icon is painted by the binary running itself (internal/svgicon).
+	if len(os.Args) > 1 && os.Args[1] == svgicon.ChildArg {
+		os.Exit(svgicon.RunChild(os.Args[2:], os.Stdin, os.Stdout))
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	// -format status|check|up|down: the stored element format (docs/deploy.md).

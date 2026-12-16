@@ -72,6 +72,18 @@ Quando o mesmo nome é genérico e marca, vale o genérico; `marca-nome` (`brand
 Conjuntos oficiais da AWS, do Azure e do Google Cloud não acompanham o Draw (os termos deles não
 permitem redistribuir ou não dizem que permitem).
 
+**Ícones do time.** `icone` aceita também o nome ou o slug de um ícone enviado em Biblioteca →
+"Enviar SVG" (editor ou admin). Quando o nome é genérico ou marca, `time-nome` (`team-`) escolhe o
+do time. O slug vem do nome do arquivo: `Gateway Interno.svg` vira `gateway-interno`. Excluir o
+ícone não mexe nos desenhos que o usam, mas reaplicar o código deles passa a dar "Ícone
+desconhecido".
+
+O SVG enviado não é guardado nem servido. O servidor o reescreve por uma lista de elementos e
+atributos permitidos, pinta o resultado num processo à parte (5 s e 192 MB) e guarda só o PNG de
+128 × 128. É recusado o arquivo com mais de 64 KB, com texto, recorte (`clipPath`), máscara ou
+padrão (`pattern`), ou que não termine de pintar dentro dos limites. Outros efeitos (filtros, por
+exemplo) ficam fora da figura.
+
 ### Chaves de `estilo`
 
 | Chave | Valores (o primeiro é o padrão, fora `direcao`) | Efeito |

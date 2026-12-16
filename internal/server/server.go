@@ -18,6 +18,7 @@ import (
 	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/hub"
 	"github.com/renatobardi/oute-draw/internal/store"
+	"github.com/renatobardi/oute-draw/internal/svgicon"
 	"github.com/renatobardi/oute-draw/web"
 )
 
@@ -40,6 +41,8 @@ type Server struct {
 	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
 	embedLimit *limiter
 	embedSlot  chan struct{}
+	// painter turns an uploaded SVG icon into a PNG (icons.go).
+	painter *svgicon.Painter
 
 	usersMu sync.Mutex
 	users   map[string]cachedUser
@@ -60,6 +63,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		agentLimit: newLimiter(agentPerMinute, agentBurst),
 		embedLimit: newLimiter(embedPerMinute, embedBurst),
 		embedSlot:  make(chan struct{}, embedSlots),
+		painter:    svgicon.NewPainter(),
 	}
 }
 
@@ -83,6 +87,10 @@ func (s *Server) Handler() http.Handler {
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
 	u("GET /api/library", "viewer", s.handleGetLibrary)
 	u("PUT /api/library", "viewer", s.handlePutLibrary)
+
+	u("GET /api/icons", "viewer", s.handleListIcons)
+	u("POST /api/icons", "editor", s.handleAddIcon)
+	u("DELETE /api/icons/{id}", "editor", s.handleDeleteIcon)
 
 	u("GET /api/collections", "viewer", s.handleListCollections)
 	u("POST /api/collections", "editor", s.handleCreateCollection)

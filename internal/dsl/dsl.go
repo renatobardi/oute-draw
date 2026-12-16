@@ -63,6 +63,15 @@ func (e *InvalidError) Error() string {
 	return b.String()
 }
 
+// TeamIcon is an icon of the team's library, which the code may name. The language
+// only needs to know that it exists: the picture is filled in by the caller, into the
+// File named for Slug and Hash, which comes back without data.
+type TeamIcon struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+	Hash string `json:"hash"`
+}
+
 // File is an image the diagram uses.
 type File struct {
 	ID       string `json:"id"`
@@ -107,6 +116,15 @@ func New(script []byte, slots int, timeout time.Duration) *Engine {
 // Apply lays the code out and returns what changes in a drawing that has these
 // elements (`.excalidraw` shape). Elements that did not come from code are kept.
 func (e *Engine) Apply(ctx context.Context, source string, elements []json.RawMessage) (Result, error) {
+	return e.ApplyWith(ctx, source, elements, nil)
+}
+
+// ApplyWith is Apply for code that may also name the team's icons.
+func (e *Engine) ApplyWith(ctx context.Context, source string, elements []json.RawMessage, team []TeamIcon) (Result, error) {
+	if team == nil {
+		team = []TeamIcon{}
+	}
+	icons, _ := json.Marshal(team)
 	var res struct {
 		Result
 		OK     bool      `json:"ok"`
@@ -115,7 +133,7 @@ func (e *Engine) Apply(ctx context.Context, source string, elements []json.RawMe
 	if len(source) > MaxSource {
 		return Result{}, &InvalidError{[]Problem{{Line: 1, Column: 1, Message: "Código grande demais."}}}
 	}
-	out, err := e.call(ctx, "drawApply", source, list(elements))
+	out, err := e.call(ctx, "drawApply", source, list(elements), string(icons))
 	if err != nil {
 		return Result{}, err
 	}
