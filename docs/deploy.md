@@ -259,7 +259,7 @@ vale nelas. Um token não abre nenhuma outra rota.
 - **Ordem:** com o compose novo e a imagem antiga, `/api/v1/…` responde 404 e `/mcp` mostra a casca pública do
   app; nenhum dado fica exposto.
 - **Tirar uma pessoa de `emails.txt` recusa os tokens dela** (#68): o app lê a mesma lista, por
-  `DRAW_EMAILS_FILE` no `compose.yaml`. Siga a procedimento "Saída de uma pessoa" (seção 11). Sem essa variável
+  `DRAW_EMAILS_FILE` no `compose.yaml`. Siga o procedimento "Saída de uma pessoa" (seção 11). Sem essa variável
   o app não consulta a lista, avisa no log ao subir, e os tokens valem até vencer ou serem revogados.
 - **Migração:** `0003_api_tokens.sql` cria `api_tokens` e `api_calls` na subida. Uma imagem anterior ignora as duas.
 - **CPU e memória:** montar um diagrama usa CPU no servidor: até 2 de cada vez, 20 segundos cada.

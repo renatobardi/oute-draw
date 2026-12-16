@@ -20,7 +20,9 @@ func (s *Server) listed(email string) (bool, error) {
 		return false, fmt.Errorf("emails file: %w", err)
 	}
 	defer f.Close()
-	// Parsed as oauth2-proxy does: CSV, "#" comments, the address in the first column.
+	// CSV, "#" comments and the address in the first column, as in oauth2-proxy. One
+	// difference: it refuses the whole file when the lines differ in number of columns,
+	// and this accepts it. Either way, an address that is not in the file is not listed.
 	r := csv.NewReader(f)
 	r.Comment, r.TrimLeadingSpace, r.FieldsPerRecord = '#', true, -1
 	records, err := r.ReadAll()

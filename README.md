@@ -83,6 +83,7 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_LISTEN` | `:8080` | Endereço de escuta |
 | `ANTHROPIC_API_KEY` | — | Liga o texto para diagrama |
 | `DRAW_AI_MODEL` | `claude-opus-5-5` | Modelo usado pela IA |
+| `DRAW_EMAILS_FILE` | — | A lista `emails.txt` que o oauth2-proxy lê: token de API de quem não está nela é recusado. Sem a variável, o app não consulta a lista |
 | `DRAW_ICE_SERVERS` | STUN público | Servidores ICE das chamadas, em JSON |
 
 ## Deploy
