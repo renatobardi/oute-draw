@@ -182,7 +182,20 @@ export async function request<T>(
 
 const get = <T>(path: string) => request<T>("GET", path);
 
+/** Ícone do time: o servidor pinta o SVG enviado e só guarda e devolve o PNG (base64). */
+export interface TeamIcon {
+  id: string;
+  slug: string;
+  name: string;
+  hash: string;
+  png: string;
+}
+
 export const api = {
+  icons: () => get<TeamIcon[]>("/api/icons"),
+  addIcon: (name: string, svg: string) => request<TeamIcon>("POST", "/api/icons", { name, svg }),
+  deleteIcon: (id: string) => request<void>("DELETE", `/api/icons/${id}`),
+
   me: () => get<Me>("/api/me"),
   users: () => get<User[]>("/api/users"),
   setRole: (id: string, role: Role) => request<void>("PATCH", `/api/users/${id}`, { role }),

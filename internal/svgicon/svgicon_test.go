@@ -1,0 +1,220 @@
+package svgicon
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image/png"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The painter is the binary running itself: under `go test` that is the test binary.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == ChildArg {
+		os.Exit(RunChild(os.Args[2:], os.Stdin, os.Stdout))
+	}
+	os.Exit(m.Run())
+}
+
+const ns = `xmlns="` + svgSpace + `"`
+
+func icon(body string) string { return `<svg ` + ns + ` viewBox="0 0 24 24">` + body + `</svg>` }
+
+func convert(t *testing.T, in string) []byte {
+	t.Helper()
+	out, err := NewPainter().PNG(context.Background(), []byte(in))
+	if err != nil {
+		t.Fatalf("PNG(%.200q): %v", in, err)
+	}
+	return out
+}
+
+// pixel is the colour at (x, y) of the stored icon, as 8-bit r, g, b, a.
+func pixel(t *testing.T, data []byte, x, y int) [4]uint32 {
+	t.Helper()
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, b, a := img.At(x, y).RGBA()
+	return [4]uint32{r >> 8, g >> 8, b >> 8, a >> 8}
+}
+
+func TestPaintsTheDrawing(t *testing.T) {
+	red := [4]uint32{255, 0, 0, 255}
+	none := [4]uint32{}
+	for _, c := range []struct {
+		name, svg string
+		x, y      int
+		want      [4]uint32
+	}{
+		{"atributo", icon(`<rect width="12" height="24" fill="#f00"/>`), 20, 64, red},
+		{"fora do desenho é transparente", icon(`<rect width="12" height="24" fill="#f00"/>`), 110, 64, none},
+		{"style", icon(`<rect width="24" height="24" style="fill:#f00"/>`), 64, 64, red},
+		{"folha", icon(`<style>.a{fill:#f00}</style><rect class="a" width="24" height="24"/>`), 64, 64, red},
+		{"use", icon(`<defs><rect id="r" width="24" height="24" fill="#f00"/></defs><use href="#r"/>`), 64, 64, red},
+		{"xlink:href", `<svg ` + ns + ` xmlns:xlink="` + xlinkSpace + `" viewBox="0 0 24 24"><defs><rect id="r" width="24" height="24" fill="#f00"/></defs><use xlink:href="#r"/></svg>`, 64, 64, red},
+		{"viewBox fora da origem", `<svg ` + ns + ` viewBox="100 100 24 24"><rect x="100" y="100" width="12" height="24" fill="#f00"/></svg>`, 20, 64, red},
+		{"largo fica centrado", `<svg ` + ns + ` viewBox="0 0 100 50"><rect width="100" height="50" fill="#f00"/></svg>`, 64, 64, red},
+		{"largo sobra em cima", `<svg ` + ns + ` viewBox="0 0 100 50"><rect width="100" height="50" fill="#f00"/></svg>`, 64, 10, none},
+		{"sem viewBox", `<svg ` + ns + ` width="48px" height="48px"><rect width="48" height="48" fill="#f00"/></svg>`, 64, 64, red},
+		{"traço acompanha a escala", icon(`<path d="M0 12H24" fill="none" stroke="#f00" stroke-width="6"/>`), 64, 53, red},
+		{"traço não passa da largura", icon(`<path d="M0 12H24" fill="none" stroke="#f00" stroke-width="6"/>`), 64, 40, none},
+		{"traço dentro de transform", icon(`<path transform="scale(2)" d="M0 6H12" fill="none" stroke="#f00" stroke-width="3"/>`), 64, 53, red},
+		{"com BOM", "\xEF\xBB\xBF" + icon(`<rect width="24" height="24" fill="#f00"/>`), 64, 64, red},
+	} {
+		if got := pixel(t, convert(t, c.svg), c.x, c.y); got != c.want {
+			t.Errorf("%s: pixel (%d,%d) = %v, want %v", c.name, c.x, c.y, got, c.want)
+		}
+	}
+}
+
+func TestCleanDropsWhatIsHostile(t *testing.T) {
+	const shape = `<path d="M 0 0h 1"/>`
+	for name, hostile := range map[string]string{
+		"script":           `<script>alert(1)</script>`,
+		"script em CDATA":  `<script><![CDATA[alert(1)]]></script>`,
+		"handler":          `<rect onload="alert(1)" onclick="alert(1)" width="1" height="1"/>`,
+		"foreignObject":    `<foreignObject><body xmlns="` + w3 + `1999/xhtml"><img src="x" onerror="alert(1)"/></body></foreignObject>`,
+		"outro namespace":  `<h:script xmlns:h="` + w3 + `1999/xhtml">alert(1)</h:script>`,
+		"link javascript":  `<a href="javascript:alert(1)"><rect width="1" height="1"/></a>`,
+		"imagem externa":   `<image href="https://evil.example/x.png"/>`,
+		"use externo":      `<use href="https://evil.example/x.svg#a"/>`,
+		"use data":         `<use href="data:image/svg+xml;base64,PHN2Zz4=#a"/>`,
+		"animação de href": `<set attributeName="href" to="javascript:alert(1)"/><animate attributeName="href" values="javascript:alert(1)"/>`,
+		"url externa":      `<rect fill="url(https://evil.example/a)" width="1" height="1"/>`,
+		"url no style":     `<rect style="background:url( 'https://evil.example/a' )" width="1" height="1"/>`,
+		"import":           `<style>@import "https://evil.example/a.css";</style>`,
+		"escape de CSS":    `<style>.a{fill:u\72l(https://evil.example/a)}</style>`,
+		"comentário CSS":   `<style>.a{fill:u/**/rl(https://evil.example/a)}</style>`,
+		"image-set":        `<style>.a{background:image-set("https://evil.example/a" 1x)}</style>`,
+		"style com filho":  `<style><![CDATA[a{}</style><script>alert(1)</script>]]></style>`,
+		"svg dentro":       `<svg onload="alert(1)"><script>alert(1)</script></svg>`,
+		"xml-stylesheet":   `<?xml-stylesheet href="https://evil.example/a.css"?>`,
+	} {
+		out, err := Clean([]byte(`<svg ` + ns + ` viewBox="0 0 1 1" onload="alert(1)">` + shape + hostile + `</svg>`))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, bad := range []string{"alert", "evil", "<script", "onload", "onclick", "onerror", "javascript", "foreignObject", "<image", "data:", "@import"} {
+			if strings.Contains(string(out), bad) {
+				t.Errorf("%s: %q survived: %s", name, bad, out)
+			}
+		}
+		if !strings.Contains(string(out), `d="M 0 0h 1"`) {
+			t.Errorf("%s: the drawing is gone: %s", name, out)
+		}
+	}
+}
+
+func TestRefuses(t *testing.T) {
+	for name, c := range map[string]struct {
+		svg  string
+		want error
+	}{
+		"vazio":             {``, ErrInvalid},
+		"não é XML":         {`olá`, ErrInvalid},
+		"html":              {`<html><body/></html>`, ErrInvalid},
+		"sem desenho":       {icon(`<script>alert(1)</script>`), ErrInvalid},
+		"sem tamanho":       {`<svg ` + ns + `><path d="M0 0"/></svg>`, ErrInvalid},
+		"viewBox ruim":      {`<svg viewBox="0 0 -1 NaN"><path d="M0 0"/></svg>`, ErrInvalid},
+		"entidade":          {`<!DOCTYPE svg [<!ENTITY a "aaaa">]>` + icon(`<path d="&a;"/>`), ErrInvalid},
+		"entidade externa":  {`<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]>` + icon(`<style>&x;</style><path d="M0 0"/>`), ErrInvalid},
+		"sem fechar":        {`<svg viewBox="0 0 1 1"><path d="M0 0"/>`, ErrInvalid},
+		"duas raízes":       {icon(`<path d="M0 0"/>`) + icon(``), ErrInvalid},
+		"texto depois":      {icon(`<path d="M0 0"/>`) + "x", ErrInvalid},
+		"outro charset":     {`<?xml version="1.0" encoding="UTF-16"?>` + icon(`<path d="M0 0"/>`), ErrInvalid},
+		"filho quebrado":    {`<svg viewBox="0 0 1 1"><script><a></b></script></svg>`, ErrInvalid},
+		"grande demais":     {icon(`<path d="` + strings.Repeat("M0 0", MaxSize) + `"/>`), ErrInvalid},
+		"saída inflada":     {icon(`<style>` + strings.Repeat(`"`, MaxSize-200) + `</style><path d="M0 0"/>`), ErrInvalid},
+		"aninhado demais":   {icon(strings.Repeat("<g>", maxDepth+1) + strings.Repeat("</g>", maxDepth+1)), ErrInvalid},
+		"elementos demais":  {icon(strings.Repeat("<g/>", maxElements+1)), ErrInvalid},
+		"texto":             {icon(`<text y="20">A</text>`), ErrUnsupported},
+		"recorte":           {icon(`<clipPath id="c"><rect width="5" height="5"/></clipPath><rect clip-path="url(#c)" width="24" height="24"/>`), ErrUnsupported},
+		"máscara":           {icon(`<mask id="m"/><rect width="24" height="24"/>`), ErrUnsupported},
+		"padrão":            {icon(`<pattern id="p"/><rect width="24" height="24"/>`), ErrUnsupported},
+		"nada pintado":      {icon(`<rect width="24" height="24" fill="none"/>`), ErrInvalid},
+		"referência a nada": {icon(`<use href="#nada"/>`), ErrInvalid},
+	} {
+		if _, err := NewPainter().PNG(context.Background(), []byte(c.svg)); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, c.want)
+		}
+	}
+}
+
+// Optimised files glue the numbers of a path together.
+func TestPathData(t *testing.T) {
+	for in, want := range map[string]string{
+		"M0 0h24v24z":    "M 0 0h 24v 24z",
+		"M1.5.5L-1-2":    "M 1.5 0.5L -1 -2",
+		"a1 1 0 011 1":   "a 1 1 0 0 1 1 1",
+		"a1,1,0,1,0-2,0": "a 1 1 0 1 0 -2 0",
+		"M1e2 2E-1":      "M 100 0.2",
+		"":               "",
+	} {
+		if got, ok := pathData(in); !ok || got != want {
+			t.Errorf("pathData(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	for _, bad := range []string{"10 10", "M0 0z5", "M.", "a1 1 0 2 1 1 1", "M0 0 x"} {
+		if got, ok := pathData(bad); ok {
+			t.Errorf("pathData(%q) = %q, want a refusal", bad, got)
+		}
+	}
+}
+
+func TestDeadline(t *testing.T) {
+	p := NewPainter()
+	p.timeout = time.Nanosecond
+	if _, err := p.PNG(context.Background(), []byte(icon(`<rect width="24" height="24"/>`))); !errors.Is(err, ErrTooHeavy) {
+		t.Fatalf("err = %v, want ErrTooHeavy", err)
+	}
+}
+
+func TestMemoryCeiling(t *testing.T) {
+	p := NewPainter()
+	p.memory = 1
+	// Enough work for the watcher to look at least once.
+	var body strings.Builder
+	for i := range 1500 {
+		fmt.Fprintf(&body, `<circle cx="12" cy="12" r="%d" fill="#f00"/>`, 5+i%7)
+	}
+	if _, err := p.PNG(context.Background(), []byte(icon(body.String()))); !errors.Is(err, ErrTooHeavy) {
+		t.Fatalf("err = %v, want ErrTooHeavy", err)
+	}
+}
+
+func TestBusy(t *testing.T) {
+	p := NewPainter()
+	p.wait = time.Millisecond
+	for range cap(p.slots) {
+		p.slots <- struct{}{}
+	}
+	if _, err := p.PNG(context.Background(), []byte(icon(`<rect width="24" height="24"/>`))); !errors.Is(err, ErrBusy) {
+		t.Fatalf("err = %v, want ErrBusy", err)
+	}
+}
+
+func TestCallerGone(t *testing.T) {
+	p := NewPainter()
+	for range cap(p.slots) {
+		p.slots <- struct{}{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := p.PNG(ctx, []byte(icon(`<rect width="24" height="24"/>`))); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestRunChildArguments(t *testing.T) {
+	for _, args := range [][]string{nil, {"muito"}} {
+		if code := RunChild(args, strings.NewReader(""), &bytes.Buffer{}); code != 2 {
+			t.Errorf("RunChild(%v) = %d, want 2", args, code)
+		}
+	}
+}

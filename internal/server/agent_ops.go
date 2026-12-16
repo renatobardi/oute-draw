@@ -170,7 +170,7 @@ func (s *Server) agentCreate(ctx context.Context, c *agentCall, title string, co
 	var res dsl.Result
 	if strings.TrimSpace(code) != "" {
 		var err error
-		if res, err = s.dsl.Apply(ctx, code, nil); err != nil {
+		if res, err = s.applyCode(ctx, code, nil); err != nil {
 			return sceneDetail{}, err
 		}
 		n.Elements = res.Elements
@@ -209,7 +209,7 @@ func (s *Server) agentRewrite(ctx context.Context, c *agentCall, id string, vers
 		if err != nil {
 			return sceneDetail{}, err
 		}
-		res, err := s.dsl.Apply(ctx, code, sc.Elements)
+		res, err := s.applyCode(ctx, code, sc.Elements)
 		if err != nil {
 			return sceneDetail{}, err
 		}

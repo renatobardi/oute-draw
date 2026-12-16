@@ -96,7 +96,7 @@ test("marca que o pacote carregado não tem: o arquivo que existe fica", async (
 
 test("id de ícone vindo de um arquivo: só passa o que tem a forma de um", () => {
   for (const ok of ["database", "si:docker"]) assert.equal(isIconId(ok), true, ok);
-  for (const bad of ["toString", "si:", "si:../x", 'x"\n> y', "http:x", "team:x", 1, null]) assert.equal(isIconId(bad), false, String(bad));
+  for (const bad of ["toString", "si:", "si:../x", 'x"\n> y', "http:x", 1, null]) assert.equal(isIconId(bad), false, String(bad));
 });
 
 test("busca: exato antes de começo e meio; sem texto não lista as marcas", () => {

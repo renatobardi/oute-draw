@@ -1,0 +1,139 @@
+package server
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"unicode"
+
+	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/internal/store"
+	"github.com/renatobardi/oute-draw/internal/svgicon"
+)
+
+const (
+	// maxIconBody leaves room for the JSON escaping of a full-size SVG.
+	maxIconBody = 6*svgicon.MaxSize + 4<<10
+	maxIconName = 60
+	maxIconSlug = 40
+)
+
+func (s *Server) handleListIcons(w http.ResponseWriter, r *http.Request, _ store.User) {
+	icons, err := s.store.TeamIcons(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, icons)
+}
+
+// handleAddIcon is the only door into the team's library. The SVG stops here: what is
+// stored, and what every browser gets, is the PNG painted from it.
+func (s *Server) handleAddIcon(w http.ResponseWriter, r *http.Request, u store.User) {
+	var body struct {
+		Name string `json:"name"`
+		SVG  string `json:"svg"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxIconBody)
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if len(body.SVG) > svgicon.MaxSize {
+		writeError(w, http.StatusRequestEntityTooLarge, "the SVG is too large")
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if r := []rune(name); len(r) > maxIconName {
+		name = strings.TrimSpace(string(r[:maxIconName]))
+	}
+	slug := iconSlug(name)
+	if slug == "" {
+		writeError(w, http.StatusBadRequest, "the icon needs a name with letters or numbers")
+		return
+	}
+	png, err := s.painter.PNG(r.Context(), []byte(body.SVG))
+	switch {
+	case errors.Is(err, svgicon.ErrInvalid), errors.Is(err, svgicon.ErrUnsupported), errors.Is(err, svgicon.ErrTooHeavy):
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case errors.Is(err, svgicon.ErrBusy):
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	icon, err := s.store.AddTeamIcon(r.Context(), slug, name, png, u.ID)
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "there is already an icon with this name")
+	case errors.Is(err, store.ErrTooMany):
+		writeError(w, http.StatusUnprocessableEntity, "the team library is full")
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		writeJSON(w, http.StatusCreated, icon)
+	}
+}
+
+func (s *Server) handleDeleteIcon(w http.ResponseWriter, r *http.Request, _ store.User) {
+	if err := s.store.DeleteTeamIcon(r.Context(), r.PathValue("id")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var unaccented = strings.NewReplacer("á", "a", "à", "a", "â", "a", "ã", "a", "ä", "a", "é", "e", "ê", "e", "è", "e", "ë", "e",
+	"í", "i", "î", "i", "ï", "i", "ó", "o", "ô", "o", "õ", "o", "ö", "o", "ú", "u", "û", "u", "ü", "u", "ç", "c", "ñ", "n")
+
+// iconSlug is how the diagram code names the icon: lower-case letters, digits and hyphens.
+func iconSlug(name string) string {
+	words := strings.FieldsFunc(unaccented.Replace(strings.ToLower(name)), func(r rune) bool {
+		return r > unicode.MaxASCII || !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	slug := strings.Join(words, "-")
+	if len(slug) > maxIconSlug {
+		slug = strings.TrimRight(slug[:maxIconSlug], "-")
+	}
+	return slug
+}
+
+// applyCode runs the diagram language with the team's icons known to it, and puts the
+// pictures of the ones the diagram uses into its files.
+func (s *Server) applyCode(ctx context.Context, code string, elements []json.RawMessage) (dsl.Result, error) {
+	icons, err := s.store.TeamIconNames(ctx)
+	if err != nil {
+		return dsl.Result{}, err
+	}
+	team := make([]dsl.TeamIcon, len(icons))
+	ids := make(map[string]string, len(icons))
+	for i, icon := range icons {
+		team[i] = dsl.TeamIcon{Slug: icon.Slug, Name: icon.Name, Hash: icon.Hash}
+		ids["dsl-icon-team-"+icon.Slug+"-"+icon.Hash] = icon.ID
+	}
+	res, err := s.dsl.ApplyWith(ctx, code, elements, team)
+	if err != nil {
+		return dsl.Result{}, err
+	}
+	for i, f := range res.Files {
+		id, ours := ids[f.ID]
+		if !ours {
+			continue
+		}
+		png, err := s.store.TeamIconPNG(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			// Deleted while the diagram was being laid out.
+			return dsl.Result{}, store.ErrConflict
+		}
+		if err != nil {
+			return dsl.Result{}, err
+		}
+		res.Files[i].MimeType = "image/png"
+		res.Files[i].DataURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	}
+	return res, nil
+}

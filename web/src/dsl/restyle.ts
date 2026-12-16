@@ -5,7 +5,7 @@
 import { INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
-import { iconFile, isIconId } from "./icons.ts";
+import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Diagram, DiagramStyle, Role } from "./model.ts";
 import { overlapping, segments, spatial, type Segment } from "./route.ts";
@@ -342,6 +342,8 @@ export const restyle = (
     const icon = (dslOf(tile) as { icon?: unknown }).icon;
     return isIconId(icon) ? icon : undefined;
   };
+  /** O ícone do time tem cores próprias: num quadrado cheio elas sumiriam, então ele fica no suave. */
+  const iconStyle = (icon: string | undefined): ResolvedStyle => (icon && isTeamIcon(icon) && style.color === "strong" ? { ...style, color: "pastel" } : style);
   // Caixa sem ícone tem o texto por dentro.
   const tileOfPart = (el: SceneElement) => {
     if (typeof el.containerId === "string") return tiles.get(el.containerId);
@@ -352,7 +354,7 @@ export const restyle = (
   const label = (el: SceneElement, tile: SceneElement) => {
     const icon = iconOf(tile);
     const patch: Patch = {};
-    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), style, !icon).text;
+    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), iconStyle(icon), !icon).text;
     if (does.has("font") || does.has("text")) {
       const size = nodeTextSize(style);
       const lines = String(el.text ?? "").split("\n");
@@ -392,7 +394,7 @@ export const restyle = (
 
     if (m?.k === "node") {
       const icon = iconOf(el);
-      const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(el), style, !icon);
+      const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(el), iconStyle(icon), !icon);
       set(el, { ...sketch, ...(does.has("color") ? { strokeColor, backgroundColor, strokeWidth } : {}) });
     } else if (m?.k === "group") {
       set(el, { ...sketch, ...(does.has("color") ? groupColors(groupRoles.get(m.gid)!, style) : {}) });
