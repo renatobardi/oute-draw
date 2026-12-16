@@ -151,9 +151,10 @@ type APICall struct {
 	DurationMS int64     `json:"durationMs"`
 }
 
-// RecordCall adds a line to the trail and marks the token as used.
+// RecordCall adds a line to the trail and marks the token as used, unless the call was
+// refused (401: the owner is no longer listed).
 func (s *Store) RecordCall(ctx context.Context, c APICall) error {
-	_, err := s.pool.Exec(ctx, `WITH used AS (UPDATE api_tokens SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL)
+	_, err := s.pool.Exec(ctx, `WITH used AS (UPDATE api_tokens SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL AND $6::int <> 401)
 		INSERT INTO api_calls (token_id, method, route, tool, scene_id, status, duration_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		c.TokenID, c.Method, c.Route, c.Tool, c.SceneID, c.Status, c.DurationMS)
 	return err

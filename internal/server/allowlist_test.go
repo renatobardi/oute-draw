@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/renatobardi/oute-draw/internal/store"
 )
@@ -31,6 +32,19 @@ func TestTokenOfRemovedPersonIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.want(e.agent("GET", "/api/v1/scenes/"+id, gone.Secret, nil), 200)
+	lastUsed := func() time.Time {
+		t.Helper()
+		var tokens []store.APIToken
+		e.want(e.do("GET", "/api/tokens", editor, nil), 200).json(t, &tokens)
+		for _, tk := range tokens {
+			if tk.ID == gone.Token.ID && tk.LastUsedAt != nil {
+				return *tk.LastUsedAt
+			}
+		}
+		t.Fatalf("no last use in %+v", tokens)
+		return time.Time{}
+	}
+	used := lastUsed()
 
 	// Commented out, or only part of another address: not in the list.
 	for name, content := range map[string]string{
@@ -61,6 +75,11 @@ func TestTokenOfRemovedPersonIsRefused(t *testing.T) {
 	e.want(e.do("GET", "/api/tokens/calls?all=1", admin, nil), 200).json(t, &calls)
 	if len(calls) == 0 || calls[0].Status != 401 || calls[0].UserEmail != editor {
 		t.Errorf("trail = %+v", calls)
+	}
+
+	// A refused call is not a use of the token.
+	if now := lastUsed(); !now.Equal(used) {
+		t.Errorf("last use moved from %v to %v with refused calls", used, now)
 	}
 
 	// Who stays keeps access, and the list is read as the proxy reads it.
