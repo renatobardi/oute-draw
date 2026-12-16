@@ -126,6 +126,10 @@ export const longSpan = (d: Diagram, back: boolean[]): number => {
  * Acima disto o ELK deixa de ordenar pelo código e faz menos tentativas contra cruzamento de linhas:
  * a ordenação sozinha era 85% do tempo no sorteio de 300 nós e 600 ligações, e o servidor tem 20 s
  * (#114). Por volta daqui o diagrama já chegava perto desse limite; abaixo, nada muda.
+ *
+ * É uma estimativa do custo, não o tempo: um diagrama que cabia nos 20 s também passa daqui e sai
+ * desenhado sem a ordem do código (uma cadeia de 80 nós com 30 atalhos da ponta à ponta levava 4 s).
+ * Troca aceita (#121): subir o limiar devolveria ao estouro os sorteios que ele tirou de lá.
  */
 export const LONG_SPAN = 2_000;
 

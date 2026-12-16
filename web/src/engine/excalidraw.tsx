@@ -29,7 +29,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
-import { centeredLabel, fitBoundText, type TextAlign } from "./arrange";
+import { placeTexts } from "./textStyle";
 import { centerAction, centerKey } from "./center";
 import { plainClipPaths } from "./clip";
 import { resnapshot, type SceneElement } from "../formats/drawio-scene";
@@ -334,29 +334,12 @@ export const createEngine = (
         .filter((el) => changed.has(el.id))
         .map((el) => [el.id, el]),
     );
-    const byId = new Map(next.map((el) => [el.id, el]));
-    const updates = new Map<string, Record<string, unknown>>();
-    for (const el of texts) {
-      const m = measured.get(el.id);
-      if (m?.type !== "text" || el.type !== "text") continue;
-      const size = { text: m.text, width: m.width, height: m.height };
-      const container = el.containerId ? byId.get(el.containerId) : undefined;
-      if (container && container.type !== "arrow") {
-        const fit = fitBoundText(container, { ...size, textAlign: m.textAlign as TextAlign, verticalAlign: m.verticalAlign });
-        if (fit.containerHeight !== container.height) updates.set(container.id, { height: fit.containerHeight });
-        updates.set(el.id, { ...size, x: fit.x, y: fit.y });
-      } else {
-        updates.set(el.id, { ...size, ...(container ? centeredLabel(el, size) : { x: m.x, y: m.y }) });
-      }
-    }
-    const elements = next.map((el) => {
-      const update = updates.get(el.id);
-      return update ? newElementWith(el, update as Parameters<typeof newElementWith>[1]) : el;
+    placeTexts(next as never, texts as never, measured as never, {
+      patch: (el, update) => newElementWith(el as never, update as never) as never,
+      show: (elements, captureUpdate) => api.updateScene({ elements, captureUpdate } as never),
+      rebind: rebindArrows,
+      capture: { now: CaptureUpdateAction.IMMEDIATELY as unknown, later: CaptureUpdateAction.EVENTUALLY as unknown },
     });
-    // Com seta a recalcular, quem fecha o passo do desfazer é o recálculo, logo depois da cena nova.
-    const grown = grownWithArrows(containerSizes(next as never), elements as never);
-    api.updateScene({ elements, captureUpdate: grown.length ? CaptureUpdateAction.EVENTUALLY : CaptureUpdateAction.IMMEDIATELY });
-    rebindArrows(grown, CaptureUpdateAction.IMMEDIATELY);
   };
 
   const engine: CanvasEngine = {

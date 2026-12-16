@@ -12,3 +12,12 @@ export const startLoad = <S, L>(
   // Só para quem tem login: o convidado não tem código nem biblioteca. Sem eles, o editor segue só com os genéricos.
   icons: isMember ? sources.icons().then(() => undefined, () => undefined) : Promise.resolve(),
 });
+
+/**
+ * Faz `run` depois do pacote de marcas. `waiting` recebe +1 já e -1 quando termina, mesmo com erro:
+ * a soma é quantos pedidos ainda esperam, que é o que a tela mostra.
+ */
+export const afterIcons = (icons: Promise<void>, waiting: (delta: 1 | -1) => void, run: () => void) => {
+  waiting(1);
+  return icons.then(run).finally(() => waiting(-1));
+};

@@ -218,6 +218,17 @@ test("a ordem do código vale até o limiar de ligações compridas, e acima del
   assert.deepEqual(options(scattered(300, 600)), { "elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.thoroughness": "3" });
 });
 
+test("o limiar mede ligações compridas, não o tempo: a cadeia com atalhos perde a ordem do código (#121)", () => {
+  const nodes = Array.from({ length: 80 }, (_, i) => `n${i}`);
+  const chain = (shortcuts: number) => read([...nodes, ...nodes.slice(1).map((id, i) => `n${i} > ${id}`), ...Array<string>(shortcuts).fill("n0 > n79")].join("\n"));
+  // Cada atalho passa por 78 camadas a mais: com 25 ainda cabe no limiar, com 26 já não.
+  for (const [shortcuts, strategy] of [[25, "NODES_AND_EDGES"], [26, "NONE"], [30, "NONE"]] as const) {
+    const d = chain(shortcuts);
+    assert.equal(longSpan(d, returnEdges(d)), shortcuts * 78);
+    assert.equal(ordering(d, returnEdges(d))["elk.layered.considerModelOrder.strategy"], strategy, `${shortcuts} atalhos`);
+  }
+});
+
 test("muitas voltas no mesmo nó: o mesmo código dá o mesmo desenho e nenhuma ligação se perde", async () => {
   for (const source of [loops(300), hub(150)]) {
     const d = read(source);

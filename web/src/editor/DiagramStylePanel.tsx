@@ -15,7 +15,7 @@ const ROWS: { key: keyof ResolvedStyle; label: string; options: [string, string]
   { key: "text", label: "Texto", options: [["s", "P"], ["m", "M"], ["l", "G"]] },
 ];
 
-export const DiagramStylePanel = ({ style, onChange }: { style: ResolvedStyle; onChange: (patch: Partial<ResolvedStyle>) => void }) => {
+export const DiagramStylePanel = ({ style, waiting, onChange }: { style: ResolvedStyle; waiting: boolean; onChange: (patch: Partial<ResolvedStyle>) => void }) => {
   // Em tela estreita o painel cobriria o desenho: abre pelo botão.
   const [open, setOpen] = useState(false);
   return (
@@ -38,6 +38,7 @@ export const DiagramStylePanel = ({ style, onChange }: { style: ResolvedStyle; o
           <h2 className="text-sm font-medium">Estilo do diagrama</h2>
           <p className="text-xs text-muted-foreground">Vale para o quadro todo. Clique num elemento para editá-lo.</p>
         </div>
+        {waiting && <p role="status" className="text-xs text-muted-foreground">Carregando os ícones…</p>}
         {ROWS.map((row) => (
           <div key={row.key} className="space-y-1.5">
             <h3 className="text-xs font-medium text-muted-foreground">{row.label}</h3>

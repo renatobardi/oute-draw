@@ -50,9 +50,9 @@ import { LinkDialog } from "./LinkDialog";
 import { LinkPreview } from "./LinkPreview";
 import { LiveMapPanel } from "./LiveMap";
 import { readMap } from "./livemap";
-import { asksBeforeOpening } from "./link";
-import { startLoad } from "./load";
+import { linkOpener } from "./link";
 import { loadIconPacks } from "./iconPacks";
+import { afterIcons, startLoad } from "./load";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -155,6 +155,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   // Marcas e ícones do time chegam depois do desenho: código, biblioteca e estilo esperam por eles.
   const icons = useRef<Promise<void>>(Promise.resolve());
   const [iconsReady, setIconsReady] = useState(false);
+  // Trocas de estilo à espera do pacote de marcas: o painel avisa enquanto houver alguma.
+  const [styleWaiting, setStyleWaiting] = useState(0);
   const closeCtx = useCallback(() => setCtx(null), []);
   const [pasted, setPasted] = useState<string>();
   const codeKeyRef = useRef("");
@@ -505,7 +507,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     (change: StyleChange) => {
       if (!engine) return;
       // Repintar um ícone de marca precisa do desenho dele.
-      void icons.current.then(() => {
+      void afterIcons(icons.current, (delta) => setStyleWaiting((n) => n + delta), () => {
         const { patches, files } = restyleScene(engine.elements(), change);
         engine.patchElements(patches, files);
       });
@@ -1035,11 +1037,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               const ids = Object.keys(engine?.appState().selectedElementIds ?? {});
               if (!bare && ids.length === 1) setLinkFor(ids[0]);
             }}
-            onLinkOpen={(link, pointerType) => {
-              if (!asksBeforeOpening(pointerType)) return false;
-              setLinkPreview(link);
-              return true;
-            }}
+            onLinkOpen={linkOpener(setLinkPreview)}
             onContextMenu={(p) => !bare && setCtx(p)}
           />
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
@@ -1088,7 +1086,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 )}
                 {canEdit && isMember && selected.length === 0 && diagramStyle && (
                   <div className="pointer-events-auto">
-                    <DiagramStylePanel style={diagramStyle} onChange={(style) => changeStyle({ style })} />
+                    <DiagramStylePanel style={diagramStyle} waiting={styleWaiting > 0} onChange={(style) => changeStyle({ style })} />
                   </div>
                 )}
                 {canEdit && selected.length > 0 && engine && (
