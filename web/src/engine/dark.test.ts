@@ -270,3 +270,12 @@ for (const [name, size, dark, pixels] of [
     } else assert.deepEqual(drawn, [icon, icon]);
   });
 }
+
+for (const on of [true, false]) {
+  test(`conta-gotas: o gancho diz que o canvas do app ${on ? "está" : "não está"} no escuro`, (t) => {
+    const g = globalThis as Record<string, unknown>;
+    g.document = { querySelector: (s: string) => (on && s === ".engine-canvas .excalidraw.theme--dark" ? {} : null) };
+    t.after(() => void delete g.document);
+    assert.equal(darkHooks.dark(), on);
+  });
+}

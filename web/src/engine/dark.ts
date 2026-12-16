@@ -134,6 +134,10 @@ export const iconColor = (element: Painted): string | null => {
  * motor desenha em canvas fora do DOM e não passa pelo segundo.
  */
 export const darkHooks = {
+  /** O canvas do app está no tema escuro: o conta-gotas da biblioteca fica desligado. */
+  dark(): boolean {
+    return !!document.querySelector(".engine-canvas .excalidraw.theme--dark");
+  },
   /** Canvas da cena e do elemento em criação (o interativo continua com o filtro CSS). */
   scene(ctx: Ctx): void {
     const canvas = ctx.canvas;

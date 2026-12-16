@@ -44,9 +44,17 @@ const ARROW_SIZE = /case\s*"arrow":\s*return 25;/g;
 const SCENE_CANVAS = /(\w+)\.setTransform\(1,\s*0,\s*0,\s*1,\s*0,\s*0\)([,;])(\s*\1\.scale\((\w+),\s*\4\))/g;
 const ELEMENT_CANVAS = /(\.filter\s*=\s*\w+[);,\s}]+)(\w+)\((\w+),\s*(\w+),\s*(\w+),\s*(\w+),\s*(\w+)\)([,;])(\s*\5\.restore\(\))/g;
 
+// O conta-gotas lê o pixel do canvas da cena, que no escuro é a cor pintada: gravaria a cor escura no
+// desenho. No escuro ele não abre; e, se já estava aberto quando o tema mudou, a amostra não é
+// gravada (arrastando) e o clique o fecha. A conferência é na hora do evento: durante o render o
+// DOM ainda tem o tema anterior.
+const EYEDROPPER_OPEN = /("openEyeDropper",\s*\(\{[^}]*\}\)\s*=>\s*\{)/g;
+const EYEDROPPER_DRAG = /(\w+)\.onChange\((\w+,\s*\w+,\s*\1\.selectedElements,)/g;
+const EYEDROPPER_PICK = /(=>\s*\{\s*)(\w+)\.onSelect\((\w+),\s*(\w+)\)(;?\s*\})/g;
+
 /** Devolve o código ajustado e quantas trocas de cada tipo houve. */
 export const rewrite = (code) => {
-  const found = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0 };
+  const found = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0 };
   let out = code.replace(FONT_URI, (uri, family) => {
     if (KEPT.includes(family)) return uri;
     if (!HAND.includes(family) && !NORMAL.includes(family)) throw new Error(`família de fonte desconhecida: ${family}`);
@@ -73,6 +81,18 @@ export const rewrite = (code) => {
     found.element++;
     return `${before}globalThis.__drawDark?.before(${ctx},${el},${state})${sep}${draw}(${el},${rc},${ctx},${config},${state})${sep}globalThis.__drawDark?.after(${ctx},${el},${state},${config}.imageCache.get(${el}.fileId)?.mimeType)${sep}${rest}`;
   });
+  out = out.replace(EYEDROPPER_OPEN, (head) => {
+    found.eyedropper++;
+    return `${head}if(globalThis.__drawDark?.dark())return;`;
+  });
+  out = out.replace(EYEDROPPER_DRAG, (_, props, args) => {
+    found.eyedropper++;
+    return `(globalThis.__drawDark?.dark()?()=>{}:${props}.onChange)(${args}`;
+  });
+  out = out.replace(EYEDROPPER_PICK, (_, open, props, color, event, close) => {
+    found.eyedropper++;
+    return `${open}globalThis.__drawDark?.dark()?${props}.onCancel():${props}.onSelect(${color},${event})${close}`;
+  });
   for (const [from, to] of COLORS) {
     out = out.replace(from, () => {
       found.colors++;
@@ -90,7 +110,7 @@ const keptFonts = () =>
   );
 
 export const engineAssets = () => {
-  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0 };
+  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0 };
   let isBuild = false;
   return {
     name: "oute-draw-engine-assets",
