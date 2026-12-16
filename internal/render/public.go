@@ -50,7 +50,7 @@ func Shows(elements []scene.Element, files map[string]string) []Shown {
 		if el.Style != nil && el.Style.Opacity <= 0 {
 			continue
 		}
-		if el.Kind == "text" && el.Style != nil && seeThrough(el.Style.Stroke) {
+		if !marks(el) {
 			continue
 		}
 		shown := Shown{Element: el}
@@ -97,6 +97,9 @@ func Images(shown []Shown) []scene.Element {
 // against places an element relative to the slide that cuts it.
 func against(el, slide scene.Element) (inside, outside bool) {
 	b, ok := Bounds([]scene.Element{el})
+	if el.Kind == "text" {
+		b, ok = textReach(el)
+	}
 	s, _ := Bounds([]scene.Element{slide})
 	if !ok {
 		return true, false
@@ -133,8 +136,10 @@ func Public(shown []Shown, files map[string]File, background string) (string, er
 	defined := map[string]string{} // file id → symbol id, "" when its content is unusable
 	clips := 0
 	for _, el := range shown {
-		body := ""
+		body, drawn := "", el.Element
 		switch {
+		case el.clip != nil && (el.Kind == "line" || el.Kind == "arrow"):
+			body, drawn.Angle = cutLine(el.Element, *el.clip), 0
 		case el.Kind != "image":
 			body = shape(el.Element, nil)
 		case !el.withheld:
@@ -171,7 +176,7 @@ func Public(shown []Shown, files map[string]File, background string) (string, er
 			fmt.Fprintf(&s, `<clipPath id="%s"><rect x="%s" y="%s" width="%s" height="%s"/></clipPath><g clip-path="url(#%s)">`,
 				id, n(slide.X), n(slide.Y), n(slide.Width), n(slide.Height), id)
 		}
-		wrap(&s, el.Element, body)
+		wrap(&s, drawn, body)
 		if el.clip != nil {
 			s.WriteString(`</g>`)
 		}

@@ -159,7 +159,7 @@ func cleanJPEG(data []byte) ([]byte, bool) {
 			if bytes.HasPrefix(body, []byte("Adobe")) && len(body) >= 12 {
 				segment(marker, body[:12])
 			}
-		case marker >= 0xe3 && marker <= 0xef || marker == 0xfe: // other blocks and comments
+		case !codes(marker): // comments, other blocks and markers that paint nothing
 		default:
 			segment(marker, body)
 			if marker != 0xda {
@@ -178,6 +178,18 @@ func cleanJPEG(data []byte) ([]byte, bool) {
 		}
 	}
 	return nil, false
+}
+
+// codes reports whether a segment is one the picture is decoded from: frames, tables,
+// the restart interval, the line count and scans.
+func codes(marker byte) bool {
+	switch {
+	case marker == 0xc8:
+		return false
+	case marker >= 0xc0 && marker <= 0xcf:
+		return true
+	}
+	return marker >= 0xda && marker <= 0xdf && marker != 0xd9
 }
 
 // cleanGIF keeps the first frame.
