@@ -1,0 +1,78 @@
+// Os três caminhos que trazem um desenho de fora para o editor: um arquivo `.draw`/`.excalidraw`
+// (`readSceneFile`), um arquivo do draw.io ou um PlantUML (também dentro de `readSceneFile`) e os
+// elementos de uma página importada (`settleImported`, que o workspace também chama). Todos passam
+// pela migração da legenda antiga (#136, #153): desenho salvo antes do PR #134 abre com a legenda
+// em contraste AA, qualquer que seja a porta de entrada.
+//
+// A biblioteca de desenho entra por `OpenLib`: o adaptador (`excalidraw.tsx`) passa a de verdade, e
+// o teste passa uma de mentira, porque a biblioteca não carrega no Node.
+import { migrateLegacyCaptions } from "../dsl/legacyCaption.ts";
+import { resnapshot, type SceneElement } from "../formats/drawio-scene.ts";
+import { readForeign } from "../formats/open.ts";
+import { checkSize, readDrawing } from "./draw.ts";
+import type { EngineElement, EngineFiles } from "./types.ts";
+
+type RestoreOptions = { refreshDimensions: boolean; repairBindings: boolean };
+
+/** O que a biblioteca de desenho faz por estes caminhos. */
+export type OpenLib = {
+  /** `restoreElements(raw, null, options)`: completa o que falta nos elementos. */
+  restore: (raw: readonly unknown[], options?: RestoreOptions) => readonly unknown[];
+  /** `loadSceneOrLibraryFromBlob`: lê o JSON do desenho e diz se é desenho ou biblioteca. */
+  loadScene: (blob: Blob) => Promise<{ type: string; data: { elements: readonly unknown[]; files: unknown } }>;
+  /** Carrega as fontes dos textos, para o motor medi-los com a fonte de verdade. */
+  loadFonts: (elements: readonly unknown[]) => Promise<void>;
+};
+
+const asElements = (els: readonly unknown[]) => els as unknown as EngineElement[];
+
+export const createOpeners = (lib: OpenLib) => {
+  /**
+   * Elementos vindos de um arquivo de fora: o motor mede os textos com as fontes de verdade e
+   * completa o que falta; o retrato que a exportação compara é tirado depois disso, já com a
+   * legenda migrada.
+   */
+  const settleImported = async (raw: readonly unknown[]): Promise<EngineElement[]> => {
+    await lib.loadFonts(lib.restore(raw));
+    const restored = lib.restore(raw, { refreshDimensions: true, repairBindings: true });
+    return asElements(resnapshot(migrateLegacyCaptions(restored as SceneElement[])));
+  };
+
+  /** Um arquivo do draw.io ou um PlantUML, já em elementos; `null` quando não é nenhum dos dois. */
+  const readOtherFile = async (file: Blob) => {
+    const foreign = await readForeign(file);
+    if (!foreign) return null;
+    if (foreign.kind === "plantuml") {
+      const { applyCode } = await import("../agent/apply.ts");
+      const out = await applyCode(foreign.source, []);
+      if (!out.ok) throw new Error(`Não foi possível abrir o arquivo: linha ${out.errors[0].line}: ${out.errors[0].message}`);
+      return {
+        elements: asElements(migrateLegacyCaptions(lib.restore(out.elements) as Record<string, any>[])),
+        files: Object.fromEntries(out.files.map((f) => [f.id, f])) as unknown as EngineFiles,
+        slides: [] as string[],
+        notices: out.warnings.map((w) => w.message),
+      };
+    }
+    const [page, ...rest] = foreign.pages;
+    const notices = [...page.warnings];
+    if (rest.length) notices.push(`o arquivo tem ${rest.length + 1} páginas e só a primeira abriu aqui; importe pelo workspace para trazer todas`);
+    return { elements: await settleImported(page.elements), files: Object.fromEntries(page.files.map((f) => [f.id, f])) as unknown as EngineFiles, slides: [] as string[], notices };
+  };
+
+  /**
+   * Lê um arquivo de desenho (`.draw`, `.excalidraw` ou `.json`), tratado como não confiável.
+   * Arquivos de biblioteca são recusados. `slides` é a ordem da apresentação que o `.draw` traz.
+   */
+  const readSceneFile = async (file: Blob) => {
+    checkSize(file.size);
+    const other = await readOtherFile(file);
+    if (other) return other;
+    const { scene, slides } = readDrawing(await file.text());
+    const blob = new Blob([JSON.stringify(scene)], { type: "application/json" });
+    const res = await lib.loadScene(blob);
+    if (res.type !== "application/vnd.excalidraw+json") throw new Error("Este arquivo não tem um desenho.");
+    return { elements: asElements(migrateLegacyCaptions(res.data.elements as Record<string, any>[])), files: res.data.files as EngineFiles, slides, notices: [] as string[] };
+  };
+
+  return { readSceneFile, settleImported };
+};
