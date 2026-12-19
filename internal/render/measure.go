@@ -61,6 +61,7 @@ func layout(el scene.Element) []row {
 	var rows []row
 	for i, l := range strings.Split(t.Value, "\n") {
 		r := row{index: i, text: l, exact: true, runes: []rune(l)}
+		r.advance, r.from = make([]float64, 0, len(r.runes)), make([]float64, 0, len(r.runes))
 		for _, c := range r.runes {
 			w, exact := glyph(c, t.Font)
 			r.advance = append(r.advance, w*size)

@@ -1,10 +1,12 @@
 package render
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Widths measured in Firefox 140 (getComputedTextLength of an SVG text with
@@ -142,6 +144,50 @@ func TestTurnedTextIsWholeOrGone(t *testing.T) {
 		}
 		if got := strings.Contains(out, ">Hello Hello Hello</tspan>"); got != want {
 			t.Errorf("angle %s: shown = %v, want %v: %s", angle, got, want, out)
+		}
+	}
+}
+
+func TestTextInASlideIsMeasuredWithinTheCap(t *testing.T) {
+	// A line as long as the scene allows is not laid out: it is left out, fast.
+	huge := strings.Repeat("a", 8<<20)
+	start := time.Now()
+	out, err := public(t, nil, slideAt(200), textIn("6", "", huge))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > time.Second || strings.Contains(out, "<text") {
+		t.Errorf("took %v, text in the picture = %v", took, strings.Contains(out, "<text"))
+	}
+}
+
+// BenchmarkLongLineInASlide is the most a picture lets through: a line of the whole text cap.
+func BenchmarkLongLineInASlide(b *testing.B) {
+	line := strings.Repeat("a", maxPublicText-1)
+	raw := []json.RawMessage{json.RawMessage(slideAt(200)), json.RawMessage(textIn("6", "", line))}
+	b.ReportAllocs()
+	for range b.N {
+		Shows(Elements(raw), nil)
+	}
+}
+
+func TestTextAtEveryEditorSize(t *testing.T) {
+	for _, size := range []float64{16, 20, 28, 36} {
+		for _, tc := range []struct{ font, face string }{{"6", "inter"}, {"5", "hand"}, {"3", "mono"}} {
+			end := 10 + browserEm[tc.face]*size
+			for name, c := range map[string]struct {
+				edge float64
+				want string
+			}{"inside": {end + 1, ">" + lineText + "</tspan>"}, "outside": {end - 1, ">" + lineCut + "</tspan>"}} {
+				extra := `,"fontSize":` + strconv.FormatFloat(size, 'f', -1, 64)
+				out, err := public(t, nil, slideAt(c.edge), textIn(tc.font, extra, lineText))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(out, c.want) {
+					t.Errorf("size %v, %s, 1 px %s: want %s in %s", size, tc.face, name, c.want, out)
+				}
+			}
 		}
 	}
 }

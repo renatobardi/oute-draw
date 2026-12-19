@@ -252,6 +252,13 @@ func TestEmbedImagePublic(t *testing.T) {
 			return append(append([]byte{0xff, 0xd8}, extra...), plain.Bytes()[2:]...)
 		}
 		agree(t, "plain", "image/jpeg", plain.Bytes(), jpegDecode)
+		// A JPEG goes out as a JPEG: the plain one and the ones whose extra block only holds data.
+		for name, file := range map[string][]byte{"plain": plain.Bytes(), "app0": with(segment(0xe0, value)), "exif": with(segment(0xe1, value)),
+			"app3": with(segment(0xe3, value)), "comment": with(segment(0xfe, value))} {
+			if kind, _ := served(t, "image/jpeg", file); kind != "image/jpeg" {
+				t.Errorf("%s: served as %q, want image/jpeg", name, kind)
+			}
+		}
 		for _, marker := range []byte{0x02, 0xbf, 0xc4, 0xc8, 0xcc, 0xdb, 0xdc, 0xdd, 0xde, 0xdf, 0xe0, 0xe1, 0xe3, 0xe9, 0xef, 0xf0, 0xf7, 0xfd, 0xfe} {
 			agree(t, string(rune('a'+marker%26))+strings.ToUpper(string(rune('a'+marker/26))), "image/jpeg", with(segment(marker, value)), jpegDecode)
 		}

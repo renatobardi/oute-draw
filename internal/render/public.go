@@ -49,6 +49,7 @@ func Shows(elements []scene.Element, files map[string]string) []Shown {
 		}
 	}
 	out := make([]Shown, 0, len(elements))
+	measured := 0 // bytes of text laid out so far: laying out costs memory per character
 	for _, el := range elements {
 		if el.Style != nil && el.Style.Opacity <= 0 {
 			continue
@@ -67,6 +68,11 @@ func Shows(elements []scene.Element, files map[string]string) []Shown {
 		}
 		if el.SlideID != nil && el.Kind != scene.KindSlide {
 			if slide, ok := slides[*el.SlideID]; ok && el.Kind == "text" && el.Text != nil && el.Text.Value != "" {
+				// More text than a picture may carry is not laid out (affordable would refuse it
+				// later, but only after this had been paid for): what is left unmeasured is left out.
+				if measured += len(el.Text.Value); measured > maxPublicText {
+					continue
+				}
 				keep, cut := fitText(el, slide)
 				if !keep {
 					continue

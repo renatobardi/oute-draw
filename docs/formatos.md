@@ -71,7 +71,11 @@ Quem baixa a imagem tem o código dela, então ela leva o que o editor mostra:
   arquivo. Linha acima ou abaixo do slide sai por inteiro. Linha com caractere que as fontes do app não têm (por
   exemplo CJK) não é cortada por caractere: sai inteira, se cabe com a largura máxima que ele poderia ter, ou não sai.
   Texto girado sai inteiro ou não sai. O texto é desenhado sem kerning nem ligaduras, para que a largura medida seja a
-  do desenho.
+  do desenho **num leitor que tenha a fonte medida**: a imagem não embute fontes e pede `Inter`, `Patrick Hand` e
+  `ui-monospace` (não a Cascadia), então a linha pode passar da borda na tela de quem não as tem. O corte é no arquivo,
+  e o que foi cortado não volta. O editor desenha com kerning, que em Inter alarga algumas linhas (`WWWWWWWWWW` mede
+  10,07 em ems com kerning e 9,85 sem): nelas o servidor pode manter um caractere que o editor esconde. Texto mais
+  longo que 1 MiB no total, dentro de slides, não é medido e sai da imagem.
 - **Imagem recortada, imagem que passa da borda do slide, SVG, BMP, AVIF, ícone e animação em WebP viram um retângulo
   vazio.**
 - PNG, GIF e WebP são redesenhados como PNG, só com os pixels: sem comentários, EXIF, miniatura nem outros dados
