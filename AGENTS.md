@@ -46,7 +46,15 @@ Vale para o PR que muda uma tela da interface (o que o usuário vê ou faz em `w
 - **Onde ficam as capturas:** em `docs/design/capturas/pr-<n>/`, um arquivo por tela, tema (só quando o PR cobre mais de um), estado e largura, com o nome da tela no arquivo. Um tema só: `<tela>-<estado>-<largura>.png`, por exemplo `05-editor-exportar-depois-390.png`. Mais de um tema: `<tela>-<tema>-<estado>-<largura>.png`, por exemplo `01-home-claro-antes-390.png` e `01-home-escuro-antes-390.png`, com `<tema>` = `claro` ou `escuro`. A tela usa o nome do print em `docs/design/draw-v1/prints/` quando ele existe. Ficam commitadas no próprio PR e são mantidas depois do merge: não se remove num commit seguinte. O corpo do PR linka cada uma pelo SHA do head (`blob/<sha>/…`).
 - Conferência por leitura, não teste automático de tela.
 
+## Issues, PRs e decisões do Bardi
+
+As regras valem para todos os repositórios do parque e estão em `oute-infra-ops/docs/agents/operations.md`, seção "Issues, PRs and the owner's decisions" (origem: #154).
+
+- **PR com `Refs` não fecha a issue.** Depois do merge, atualize o corpo da própria issue: o que o PR entregou e o que falta, cada item com critério de aceite. Ela continua aberta. Issue nova só quando o resto é de outra área; ela cita a origem e copia os critérios.
+- **Critério marcado `[x]` exige a evidência do próprio critério.** Medição extrapolada, leitura de código no lugar de exercício ou ambiente diferente do pedido ficam `[ ]`, com o motivo no `## Falta`.
+- **Decisão do Bardi fica num lugar só:** um comentário na própria issue, com o título "Decisão do Bardi (data)". A página de merge e as outras sessões citam esse comentário em vez de perguntar de novo.
+- **Fora da rodada, não mexa nas issues dela.** Com uma rodada aberta, outra sessão não edita, fecha nem reabre issue que esteja na lista da rodada ou com PR aberto. Ela comenta, e o dispatcher da rodada age.
+
 ## Pendências
 
-- #5: importar draw.io e melhorar o texto para diagrama (diagram-design).
-- #6: configurar `ANTHROPIC_API_KEY` para ligar o texto para diagrama.
+- #6: configurar `ANTHROPIC_API_KEY` e `DRAW_SECRET_KEY` no draw-prd, depois do merge da #146 (crédito de IA por pessoa).
