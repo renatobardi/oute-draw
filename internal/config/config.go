@@ -71,6 +71,9 @@ func Load() (Config, error) {
 		}
 	}
 	var errs []error
+	if !ai.Priced(c.AIModel) {
+		errs = append(errs, fmt.Errorf("DRAW_AI_MODEL %q is not in the price table (internal/ai/price.go)", c.AIModel))
+	}
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("DRAW_DATABASE_URL is required"))
 	}

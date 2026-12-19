@@ -30,3 +30,19 @@ func TestSecretKeyIsOptionalAndMustBe32Bytes(t *testing.T) {
 		}
 	}
 }
+
+func TestAIModelMustBeInThePriceTable(t *testing.T) {
+	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+	t.Setenv("DRAW_AUTH_MODE", "dev")
+	if c, err := Load(); err != nil || c.AIModel == "" {
+		t.Fatalf("default model: %q, %v", c.AIModel, err)
+	}
+	t.Setenv("DRAW_AI_MODEL", "claude-mystery-9")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_AI_MODEL") {
+		t.Fatalf("a model with no price was accepted: %v", err)
+	}
+	t.Setenv("DRAW_AI_MODEL", "claude-sonnet-5-5")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
+	}
+}

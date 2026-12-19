@@ -376,21 +376,84 @@ func TestLastCallMayLeaveBalanceNegativeAndNoneStartsAfterIt(t *testing.T) {
 	}
 }
 
-func TestModelOutsideThePriceTableIsRefusedAndNeverChargedAsZero(t *testing.T) {
+func TestModelOutsideThePriceTableIsRefusedAndChargedTheReservedCeiling(t *testing.T) {
 	e := withAI(t, true, true)
 	e.fake.set(usage{model: "claude-mystery-9", input: 100, output: 100})
-	e.want(e.generate(person), 502)
-	if got := e.balance(person); got != 3_000_000 {
-		t.Fatalf("balance = %d: an unpriced call was charged", got)
+	// The house key pays the provider for every one of these calls, so each one costs the
+	// person the ceiling reserved for it: the credit runs out, and then the 402 comes.
+	calls := 0
+	e.status(person)
+	for ; calls < 10; calls++ {
+		before := e.balance(person)
+		r := e.generate(person)
+		if r.status == 402 {
+			break
+		}
+		if r.status != 502 {
+			t.Fatalf("call %d answered %d, want 502", calls, r.status)
+		}
+		step := before - e.balance(person)
+		if step <= 0 {
+			t.Fatalf("call %d with an unpriced model charged %d: the house paid for it", calls, step)
+		}
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit'`); n != 0 {
-		t.Fatalf("%d debits, want none", n)
+	if calls < 2 || calls > 4 {
+		t.Fatalf("%d unpriced calls before the 402, want 2 to 4 (the ceiling is about a third of the credit)", calls)
+	}
+	if got := len(e.fake.messageKeys()); got != calls {
+		t.Fatalf("the provider got %d calls, want %d", got, calls)
+	}
+	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit' AND model = 'claude-mystery-9' AND amount_micro < 0`); n != int64(calls) {
+		t.Fatalf("%d debits, want %d", n, calls)
 	}
 	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
 		t.Fatalf("%d holds left", h)
 	}
-	if !strings.Contains(e.logText(), "claude-mystery-9") {
+	if !strings.Contains(e.logText(), "claude-mystery-9") || !strings.Contains(e.logText(), "not priced") {
 		t.Fatalf("the refusal was not logged: %s", e.logText())
+	}
+}
+
+func TestOwnKeyCallNeverTouchesTheLedgerNotEvenWithAnUnpricedModel(t *testing.T) {
+	e := withAI(t, true, true)
+	e.want(e.saveKey(person, ownKey), 200)
+	e.status(person)
+	entries := e.intq(`SELECT count(*) FROM ai_credit_entries`)
+	for _, model := range []string{"claude-opus-5-5", "claude-mystery-9"} {
+		e.fake.set(usage{model: model, input: 1000, output: 500})
+		e.want(e.generate(person), 200)
+	}
+	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit'`); n != 0 {
+		t.Fatalf("%d debits for calls on the person's own key", n)
+	}
+	if n := e.intq(`SELECT count(*) FROM ai_credit_entries`); n != entries {
+		t.Fatal("an own-key call wrote to the ledger")
+	}
+	if got := e.balance(person); got != 3_000_000 {
+		t.Fatalf("balance = %d", got)
+	}
+	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
+		t.Fatalf("%d holds", h)
+	}
+	if strings.Contains(e.logText(), "debit") || strings.Contains(e.logText(), "not priced") {
+		t.Fatalf("an own-key call went through the charge: %s", e.logText())
+	}
+}
+
+func TestSavingTheSameKeyTwiceSealsItDifferently(t *testing.T) {
+	e := withAI(t, true, true)
+	id := e.userID(person)
+	seal := func() []byte {
+		e.want(e.saveKey(person, ownKey), 200)
+		var b []byte
+		if err := e.pg.QueryRow(context.Background(), `SELECT ciphertext FROM ai_user_keys WHERE user_id = $1`, id).Scan(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	a, b := seal(), seal()
+	if bytes.Equal(a, b) {
+		t.Fatal("the same key sealed twice gives the same bytes: the nonce repeats")
 	}
 }
 

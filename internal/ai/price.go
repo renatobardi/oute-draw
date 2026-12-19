@@ -66,3 +66,9 @@ func maxCost(inputBytes int, maxOutput int64) int64 {
 	}
 	return (int64(inputBytes)*in + maxOutput*out + 999) / 1000
 }
+
+// Priced reports whether the table has the model: DRAW_AI_MODEL must be one of them.
+func Priced(model string) bool {
+	_, ok := prices[model]
+	return ok
+}

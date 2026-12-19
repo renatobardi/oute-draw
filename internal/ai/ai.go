@@ -176,7 +176,7 @@ type Result struct {
 
 // Complete runs one call. Order: the person's own key, then the credit, else ErrNoCredit.
 func (s *Service) Complete(ctx context.Context, userID string, req Request) (Result, error) {
-	key, hold, own, err := s.pick(ctx, userID, req)
+	key, hold, holdAmount, own, err := s.pick(ctx, userID, req)
 	if err != nil {
 		return Result{}, err
 	}
@@ -204,27 +204,6 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 	res := Result{ResponseID: resp.ID, OwnKey: own, Refused: resp.StopReason == anthropic.BetaStopReasonRefusal}
 	steps := usageOf(resp)
 	res.Model = steps[len(steps)-1].Model
-	cost, costErr := Cost(steps)
-	res.CostMicro = cost
-	if !own {
-		// Not priced: refused and logged, never charged as zero. The call is already
-		// paid to the provider; that is the house's loss and the log says so.
-		if costErr != nil {
-			s.release(hold)
-			s.log.Error("ai call not charged", "user", userID, "response", resp.ID, "model", res.Model, "err", costErr)
-			return Result{}, costErr
-		}
-		err := s.store.SettleAICredit(context.WithoutCancel(ctx), hold, store.AIDebit{
-			UserID: userID, ResponseID: resp.ID, Model: res.Model, CostMicro: cost,
-			InputTokens: sum(steps, func(u Usage) int64 { return u.Input }), OutputTokens: sum(steps, func(u Usage) int64 { return u.Output }),
-			CacheReadTokens: sum(steps, func(u Usage) int64 { return u.CacheRead }), CacheWriteTokens: sum(steps, func(u Usage) int64 { return u.CacheWrite }),
-		})
-		if err != nil {
-			// The person gets the answer they already cost; the debit failed and is logged.
-			s.release(hold)
-			s.log.Error("ai debit failed", "user", userID, "response", resp.ID, "cost_micro", cost, "err", err)
-		}
-	}
 	var out strings.Builder
 	for _, block := range resp.Content {
 		if t, ok := block.AsAny().(anthropic.BetaTextBlock); ok {
@@ -232,11 +211,41 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 		}
 	}
 	res.Text = out.String()
+	// The person's own key pays on their own account: nothing below touches the credit.
+	if own {
+		return res, nil
+	}
+
+	cost, costErr := Cost(steps)
+	debit := store.AIDebit{
+		UserID: userID, ResponseID: resp.ID, Model: res.Model, CostMicro: cost,
+		InputTokens: sum(steps, func(u Usage) int64 { return u.Input }), OutputTokens: sum(steps, func(u Usage) int64 { return u.Output }),
+		CacheReadTokens: sum(steps, func(u Usage) int64 { return u.CacheRead }), CacheWriteTokens: sum(steps, func(u Usage) int64 { return u.CacheWrite }),
+	}
+	if costErr != nil {
+		// Not priced: refused and logged, never charged as zero. The house key already
+		// paid for the call, so the person is charged the ceiling reserved for it: a
+		// model outside the table cannot be called for free again and again.
+		debit.CostMicro = holdAmount
+		s.log.Error("ai call not priced, charged the reserved ceiling", "user", userID, "response", resp.ID,
+			"model", res.Model, "charged_micro", holdAmount, "err", costErr)
+		if err := s.store.SettleAICredit(context.WithoutCancel(ctx), hold, debit); err != nil {
+			s.release(hold)
+			s.log.Error("ai debit failed", "user", userID, "response", resp.ID, "cost_micro", holdAmount, "err", err)
+		}
+		return Result{}, costErr
+	}
+	res.CostMicro = cost
+	if err := s.store.SettleAICredit(context.WithoutCancel(ctx), hold, debit); err != nil {
+		// The person gets the answer they already cost; the debit failed and is logged.
+		s.release(hold)
+		s.log.Error("ai debit failed", "user", userID, "response", resp.ID, "cost_micro", cost, "err", err)
+	}
 	return res, nil
 }
 
 // pick chooses the key and, for the house key, reserves the credit.
-func (s *Service) pick(ctx context.Context, userID string, req Request) (key, hold string, own bool, err error) {
+func (s *Service) pick(ctx context.Context, userID string, req Request) (key, hold string, holdAmount int64, own bool, err error) {
 	if s.OwnKeyEnabled() {
 		k, err := s.store.AIKey(ctx, userID)
 		switch {
@@ -244,24 +253,25 @@ func (s *Service) pick(ctx context.Context, userID string, req Request) (key, ho
 			plain, err := s.cfg.Box.Open(userID, k.Ciphertext)
 			if err != nil {
 				s.log.Error("ai own key does not open", "user", userID)
-				return "", "", true, ErrKeyUnreadable
+				return "", "", 0, true, ErrKeyUnreadable
 			}
-			return plain, "", true, nil
+			return plain, "", 0, true, nil
 		case !errors.Is(err, store.ErrNotFound):
-			return "", "", false, err
+			return "", "", 0, false, err
 		}
 	}
 	if !s.CreditEnabled() {
-		return "", "", false, ErrNotConfigured
+		return "", "", 0, false, ErrNotConfigured
 	}
 	if _, err := s.store.GrantAICredit(ctx, userID, InitialCredit); err != nil {
-		return "", "", false, err
+		return "", "", 0, false, err
 	}
-	hold, err = s.store.ReserveAICredit(ctx, userID, maxCost(len(req.System)+len(req.Prompt), req.MaxTokens), holdTTL)
+	holdAmount = maxCost(len(req.System)+len(req.Prompt), req.MaxTokens)
+	hold, err = s.store.ReserveAICredit(ctx, userID, holdAmount, holdTTL)
 	if err != nil {
-		return "", "", false, err
+		return "", "", 0, false, err
 	}
-	return s.cfg.PlatformKey, hold, false, nil
+	return s.cfg.PlatformKey, hold, holdAmount, false, nil
 }
 
 func (s *Service) release(hold string) {
