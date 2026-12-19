@@ -4,18 +4,22 @@ import { Upload, X } from "lucide-react";
 import { createElement, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ApiError, api } from "../api";
-import { ICONS } from "../dsl/icons";
-import { brand, teamIcon } from "../dsl/packs";
+import { ICONS, svgDataURL } from "../dsl/icons";
+import { brand, cloud, teamIcon } from "../dsl/packs";
 import { searchIcons, type IconHit } from "../dsl/search";
 import { Button, Icon, Input } from "../ui/components";
 import { loadTeamIcons } from "./iconPacks";
 import { MAX_UPLOAD, uploadError } from "./iconUpload";
 
-/** O desenho do ícone na cor do texto; o do time, com as cores dele. */
+/** O desenho do ícone na cor do texto; o do time e o de nuvem, com as cores deles. */
 const Glyph = ({ icon }: { icon: string }) => {
   if (icon.startsWith("team:")) {
     const png = teamIcon(icon.slice(5))?.png;
     return png ? <img alt="" className="size-6 rounded-md bg-white" src={`data:image/png;base64,${png}`} /> : null;
+  }
+  if (icon.startsWith("cloud:")) {
+    const svg = cloud(icon.slice(6))?.[1];
+    return svg ? <img alt="" className="size-6" src={svgDataURL(svg)} /> : null;
   }
   if (icon.startsWith("si:")) {
     return (
@@ -166,9 +170,11 @@ export const IconLibrary = ({
       )}
       {children}
       {found.generic.length > 0 && <Grid title="Ícones" hits={found.generic} onPick={insert} />}
+      {found.clouds.length > 0 && <Grid title="AWS, Azure e Google Cloud" hits={found.clouds} onPick={insert} />}
+      {found.moreClouds > 0 && <p className="text-xs text-muted-foreground">Mais {found.moreClouds} ícones de nuvem. Escreva mais do nome.</p>}
       {found.brands.length > 0 && <Grid title="Marcas" hits={found.brands} onPick={insert} />}
       {found.more > 0 && <p className="text-xs text-muted-foreground">Mais {found.more} marcas. Escreva mais do nome.</p>}
-      {!query.trim() && <p className="text-xs text-muted-foreground">Busque pelo nome para ver as marcas.</p>}
+      {!query.trim() && <p className="text-xs text-muted-foreground">Busque pelo nome para ver as marcas e os ícones de nuvem.</p>}
     </>
   );
 };

@@ -69,8 +69,16 @@ grupo; sem nenhum, `externo`.
 **Marcas.** Além dos genéricos da tabela, `icone` aceita o nome ou o slug de uma marca de
 tecnologia do [Simple Icons](https://simpleicons.org): `docker`, `PostgreSQL`, `"Google Cloud"`.
 Quando o mesmo nome é genérico e marca, vale o genérico; `marca-nome` (`brand-`) escolhe a marca.
-Conjuntos oficiais da AWS, do Azure e do Google Cloud não acompanham o Draw (os termos deles não
-permitem redistribuir ou não dizem que permitem).
+
+**Ícones de nuvem.** `icone` aceita também os ícones oficiais de arquitetura da AWS, do Azure e do
+Google Cloud, com o fornecedor no nome: `aws-lambda`, `azure-function-apps`, `gcp-bigquery`. O
+nome sem prefixo também vale quando o título é único (`"Google Cloud BigQuery"`). A ordem é
+genérico, marca, nuvem, time: quando o nome também é de uma marca (`"Google Cloud Storage"`),
+`nuvem-nome` (`cloud-`) escolhe o de nuvem; o slug com o fornecedor (`gcp-cloud-storage`) já o
+escolhe. O ícone aparece como o fornecedor o desenhou: o Draw não o recolore, corta, gira nem
+distorce, e a cor do papel e o modo de cor do quadro não o mudam (no modo `forte` o quadrado fica
+no suave, como no ícone do time). Os arquivos não estão no repositório: o build os baixa dos
+pacotes oficiais e confere o SHA-256 de cada um. Origem, versão e termos: [`NOTICE`](https://github.com/renatobardi/oute-draw/blob/main/NOTICE).
 
 **Ícones do time.** `icone` aceita também o nome ou o slug de um ícone enviado em Biblioteca →
 "Enviar SVG" (editor ou admin). Quando o nome é genérico ou marca, `time-nome` (`team-`) escolhe o

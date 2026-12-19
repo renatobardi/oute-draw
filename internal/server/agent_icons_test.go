@@ -45,3 +45,41 @@ func TestAgentUsesBrandIcons(t *testing.T) {
 	}
 	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "x", "code": "a [icone: nao-existe]\n"}), http.StatusUnprocessableEntity)
 }
+
+// The cloud icon packs (AWS, Azure, Google Cloud) reach the agents' door too, and the drawing gets
+// the vendor's file as it came: the same bytes for any colour, never repainted.
+func TestAgentUsesCloudIcons(t *testing.T) {
+	e := setup(t)
+	tok := e.token("editor@oute.pro", "read", "write")
+
+	code := "a [icone: aws-lambda]\nb [icone: azure-function-apps]\nc [icone: gcp-bigquery]\na > b\nb > c\n"
+	var made struct{ ID, Code string }
+	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "Nuvem", "code": code}), http.StatusCreated).json(t, &made)
+	if made.Code != code {
+		t.Errorf("code = %q, want it as written", made.Code)
+	}
+	var file struct {
+		Files map[string]struct{ DataURL string }
+	}
+	e.want(e.agent("GET", "/api/v1/scenes/"+made.ID+"/export?format=excalidraw", tok.Secret, nil), http.StatusOK).json(t, &file)
+	found := map[string]bool{}
+	for id, f := range file.Files {
+		b64, ok := strings.CutPrefix(f.DataURL, "data:image/svg+xml;base64,")
+		if !ok {
+			continue
+		}
+		data, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		for _, slug := range []string{"aws-lambda", "azure-function-apps", "gcp-bigquery"} {
+			if id == "dsl-icon-cloud-"+slug && strings.Contains(string(data), "<svg") && strings.HasSuffix(strings.TrimSpace(string(data)), "</svg>") {
+				found[slug] = true
+			}
+		}
+	}
+	if len(found) != 3 {
+		t.Fatalf("cloud icon files found = %v", found)
+	}
+	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "x", "code": "a [icone: aws-nao-existe]\n"}), http.StatusUnprocessableEntity)
+}

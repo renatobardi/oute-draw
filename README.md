@@ -21,7 +21,7 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 | Histórico de versões | Pontos automáticos + versões nomeadas, prévia e restauração (que também pode ser desfeita) |
 | Apresentações | Cada frame é um slide: ordenar, apresentar em tela cheia com laser, exportar **PDF** e **PPTX** |
 | Chamada de voz e tela | WebRTC ponto a ponto entre quem está no desenho |
-| Biblioteca | Biblioteca pessoal de formas salva no servidor; ícones genéricos, de marcas (Simple Icons) e do time (SVG enviado, guardado como PNG), com busca por nome |
+| Biblioteca | Biblioteca pessoal de formas salva no servidor; ícones genéricos, de marcas (Simple Icons), de nuvem (AWS, Azure e Google Cloud oficiais, baixados no build; ver [`NOTICE`](NOTICE)) e do time (SVG enviado, guardado como PNG), com busca por nome |
 | Diagrama como código | [Linguagem própria](docs/dsl.md) (PT/EN) ou Mermaid flowchart, com layout automático e painel de código em sincronia com o desenho |
 | API e MCP para agentes | [REST e servidor MCP](docs/api.md) com token por pessoa, escopos, revogação na hora, limites e registro das chamadas |
 | Texto para diagrama (IA) | Opcional, com a sua chave da Claude API (`ANTHROPIC_API_KEY`); Mermaid para diagrama funciona sempre |

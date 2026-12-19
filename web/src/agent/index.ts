@@ -2,10 +2,12 @@
 // não troca objetos com o interpretador.
 
 import brands from "../dsl/brands.gen.json" with { type: "json" };
-import { registerBrands, registerTeamIcons, type BrandPack, type TeamIcon } from "../dsl/packs.ts";
+import clouds from "../dsl/cloud.gen.json" with { type: "json" };
+import { registerBrands, registerClouds, registerTeamIcons, type BrandPack, type CloudPack, type TeamIcon } from "../dsl/packs.ts";
 import { applyCode, codeOf } from "./apply.ts";
 
 registerBrands(brands as unknown as BrandPack);
+registerClouds(clouds as unknown as CloudPack);
 
 Object.assign(globalThis, {
   drawApply: async (source: string, elements: string, team: string) => {

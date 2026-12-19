@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "icons": "node brand-icons.mjs",
+    "icons": "node brand-icons.mjs && node cloud-icons.mjs",
     "predev": "npm run --silent icons",
     "dev": "vite",
     "prebuild": "npm run --silent icons",

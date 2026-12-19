@@ -14,7 +14,7 @@ export { decompile, type Decompiled, type SceneElement } from "./decompile.ts";
 export type { Diagram, Direction, ParseResult, Problem } from "./model.ts";
 export { type ResolvedStyle } from "./restyle.ts";
 export { printDsl } from "./print.ts";
-export { loadBrands, registerTeamIcons, type TeamIcon } from "./packs.ts";
+export { loadBrands, loadClouds, registerTeamIcons, type TeamIcon } from "./packs.ts";
 
 // Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui.
 const OTHER_MERMAID = /^(sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|gantt|journey|mindmap|timeline|gitGraph|quadrantChart|C4Context)(?![\p{L}\p{N}_-])/u;

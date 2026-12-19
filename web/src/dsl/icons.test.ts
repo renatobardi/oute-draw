@@ -7,10 +7,11 @@ import { decompile, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId } from "./icons.ts";
 import { iconNode } from "./iconNode.ts";
 import { codeFromScene, parseCode, restyleScene } from "./index.ts";
-import { loadBrands } from "./packs.ts";
+import { cloud, cloudPack as cloudPackOf, loadBrands, loadClouds } from "./packs.ts";
 import { searchIcons } from "./search.ts";
 
 await loadBrands();
+await loadClouds();
 const iconsOf = (code: string) => {
   const { diagram, errors } = parseCode(code);
   assert.deepEqual(errors, []);
@@ -126,4 +127,72 @@ test("nó-ícone da biblioteca: quadrado, ícone, nome e legenda num grupo, fora
   assert.match(svgOf(files[0].dataURL), /fill="#267b4c"/);
   assert.equal(patches.get(els[1].id)!.fileId, files[0].id);
   assert.equal(iconNode({ icon: "si:sumiu", name: "x", cx: 0, cy: 0, id: () => "i" }), null);
+});
+
+test("nuvem: aws-, azure- e gcp- acham o ícone oficial, e o código volta igual", async () => {
+  const code = 'a [icone: aws-lambda]\nb [icone: azure-function-apps]\nc [icone: gcp-bigquery]\nd [icone: nuvem-aws-lambda]\ne [icone: "Google Cloud BigQuery"]\n';
+  assert.deepEqual(iconsOf(code), ["cloud:aws-lambda", "cloud:azure-function-apps", "cloud:gcp-bigquery", "cloud:aws-lambda", "cloud:gcp-bigquery"]);
+  assert.match(parseCode("a [icone: aws-nao-existe]").errors[0].message, /Ícone desconhecido "aws-nao-existe"/);
+  const own = 'a [icone: aws-lambda]\nb [icone: azure-function-apps]\nc [icone: gcp-bigquery]\n';
+  const { elements } = await scene(own);
+  assert.equal(codeFromScene(elements), own);
+  const stripped = elements.map((el) => ({ ...el, customData: el.customData?.dsl ? { ...el.customData, dsl: { ...(el.customData.dsl as object), doc: undefined } } : el.customData }));
+  assert.deepEqual(iconsOf(codeFromScene(stripped)!), ["cloud:aws-lambda", "cloud:azure-function-apps", "cloud:gcp-bigquery"]);
+});
+
+test("nuvem: o genérico vence a marca, que vence a nuvem, e a forma com prefixo escolhe a nuvem", () => {
+  // O título "Google Cloud Storage" existe nos dois pacotes: sem prefixo, vale a marca.
+  assert.deepEqual(iconsOf('a [icone: "Google Cloud Storage"]\nb [icone: gcp-cloud-storage]\nc [icone: nuvem-gcp-cloud-storage]\nd [icone: cloud-gcp-cloud-storage]\n'), [
+    "si:googlecloudstorage",
+    "cloud:gcp-cloud-storage",
+    "cloud:gcp-cloud-storage",
+    "cloud:gcp-cloud-storage",
+  ]);
+  assert.equal(iconsOf("a [icone: nuvem]\n")[0], "cloud");
+});
+
+test("nuvem: o ícone sai do pacote como veio, na cor dele, nos dois temas", async () => {
+  for (const slug of ["aws-lambda", "azure-function-apps", "gcp-bigquery"]) {
+    const original = cloud(slug)![1];
+    const file = iconFile(`cloud:${slug}`, "#123456")!;
+    // A cor do papel não entra: o arquivo é o mesmo para qualquer cor, e o texto é o do original.
+    assert.deepEqual(file, iconFile(`cloud:${slug}`, "#abcdef"));
+    assert.equal(svgOf(file.dataURL), original);
+  }
+  const { elements, files } = await scene("a [icone: aws-lambda]\n");
+  const image = elements.find((e) => e.type === "image")!;
+  assert.equal(svgOf(files.find((f) => f.id === (image as unknown as { fileId: string }).fileId)!.dataURL), cloud("aws-lambda")![1]);
+  // Cor forte (quadrado cheio), papel e cor do quadro não repintam o ícone: o arquivo é o mesmo.
+  const before = (image as unknown as { fileId: string }).fileId;
+  for (const change of [{ style: { color: "strong" } }, { style: { color: "outline" } }, { role: { ids: elements.map((e) => e.id), role: "dados" } }] as const) {
+    const out = restyleScene(elements, change as never);
+    for (const f of out.files) assert.equal(svgOf(f.dataURL), cloud("aws-lambda")![1]);
+    for (const [, patch] of out.patches) if (patch.fileId) assert.equal(patch.fileId, before);
+  }
+  const strong = restyleScene(elements, { style: { color: "strong" } });
+  const tile = elements.find((e) => e.type === "rectangle")!;
+  // O quadrado fica no suave: o ícone tem cores próprias e sumiria no cheio.
+  assert.equal(strong.patches.get(tile.id)!.backgroundColor, restyleScene(elements, { style: { color: "pastel" } }).patches.get(tile.id)!.backgroundColor);
+});
+
+test("nuvem: id vindo de um arquivo só passa com a forma de um, e o pacote não leva script", () => {
+  assert.equal(isIconId("cloud:aws-lambda"), true);
+  assert.equal(isIconId("cloud:../x"), false);
+  assert.equal(isIconId("aws:lambda"), false);
+  for (const [slug, [, svg]] of Object.entries(cloudPackOf())) {
+    assert.match(svg, /<svg[\s>]/, slug);
+    assert.doesNotMatch(svg, /<script|<foreignObject|\son[a-z]+\s*=|javascript:/i, slug);
+  }
+});
+
+test("nuvem: busca na Biblioteca por nome, com o fornecedor no título", () => {
+  assert.deepEqual(searchIcons("").clouds, []);
+  assert.equal(searchIcons("aws-lambda").clouds[0].icon, "cloud:aws-lambda");
+  assert.equal(searchIcons("function apps").clouds[0].icon, "cloud:azure-function-apps");
+  assert.equal(searchIcons("bigquery").clouds[0].icon, "cloud:gcp-bigquery");
+  const many = searchIcons("a", 5);
+  assert.equal(many.clouds.length, 5);
+  assert.ok(many.moreClouds > 0);
+  const vendors = new Set(Object.keys(cloudPackOf()).map((s) => s.split("-")[0]));
+  assert.deepEqual([...vendors].sort(), ["aws", "azure", "gcp"]);
 });

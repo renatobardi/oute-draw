@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { ROLE_COLORS } from "../dsl/colors.ts";
 import type { Role } from "../dsl/model.ts";
 import { ROLES } from "../editor/style.ts";
-import { ROLE_DARK, darkColor, darkHooks, iconColor, paintDark } from "./dark.ts";
+import { ROLE_DARK, darkColor, darkHooks, iconColor, isCloudIcon, paintDark } from "./dark.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -217,6 +217,28 @@ test("outra imagem vetorial no escuro: pixels com a conta do filtro, transparên
   const { ctx, calls } = fake({ pixels: [0, 0, 0, 255, 255, 255, 255, 128, 9, 9, 9, 0] });
   darkHooks.after(ctx, { ...rect, type: "image", fileId: "f" }, dark, "image/svg+xml");
   assert.deepEqual(calls, [["put", 237, 237, 237, 255, 18, 18, 18, 128, 9, 9, 9, 0]]);
+});
+
+test("ícone de nuvem no escuro: o SVG oficial fica como veio, sem repintar nem inverter pixel", () => {
+  for (const fileId of ["dsl-icon-cloud-aws-lambda", "dsl-icon-cloud-azure-metrics-abcdef"]) {
+    const { ctx, calls } = fake({ pixels: [0, 0, 0, 255, 255, 255, 255, 128] });
+    const icon = { type: "image", width: 24, height: 24, fileId };
+    assert.equal(isCloudIcon(icon), true);
+    assert.equal(iconColor(icon), null);
+    darkHooks.after(ctx, icon, dark, "image/svg+xml");
+    assert.deepEqual(calls, [], fileId);
+  }
+  assert.equal(isCloudIcon({ ...rect, type: "image", fileId: "dsl-icon-si-docker-1f6cb0" }), false);
+  assert.equal(isCloudIcon({ ...rect, type: "image", fileId: "dsl-icon-cloud-aws-lambda" }), true);
+  assert.equal(isCloudIcon({ ...rect, fileId: "dsl-icon-cloud-aws-x" }), false);
+  // O ícone genérico "cloud" (Lucide) tem id `dsl-icon-cloud-<cor>` e continua sendo repintado.
+  const generic = { type: "image", width: 24, height: 24, fileId: "dsl-icon-cloud-1f6cb0" };
+  assert.equal(isCloudIcon(generic), false);
+  assert.equal(iconColor(generic), "#1f6cb0");
+  const { ctx, calls } = fake();
+  darkHooks.before(ctx, generic, dark);
+  darkHooks.after(ctx, generic, dark, "image/svg+xml");
+  assert.deepEqual(calls, [["fillRect", "source-in", "#73b0ee", 0, 0, 24, 24]]);
 });
 
 test("foto no escuro: nenhum pixel mexido", () => {
