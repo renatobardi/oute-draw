@@ -1,7 +1,8 @@
 // Uma área do desenho como SVG, pronta para ver ou gravar: a janela de exportar e as figuras do
 // documento usam a mesma.
 import { elementBounds, exportSvg, type EngineAppState, type EngineElement, type EngineFiles } from "../engine";
-import { clipFramesFor, composeSvg, FRAME_NAME_HEIGHT, paddingFor, pickElements, viewBoxFor, visibleBox, type Composed, type ExportArea, type ExportBackground, type ExportFooter } from "./exportImage";
+import { withPngMetadata } from "../engine/brand";
+import { clipFramesFor, composeSvg, ExportTooLargeError, FRAME_NAME_HEIGHT, paddingFor, pickElements, viewBoxFor, visibleBox, type Composed, type ExportArea, type ExportBackground, type ExportFooter } from "./exportImage";
 
 export interface AreaSource {
   elements: readonly EngineElement[];
@@ -62,3 +63,19 @@ const cropToVisible = (
 };
 
 export const svgDataURL = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+
+/** O SVG pronto como PNG no tamanho dele. */
+export const rasterPng = async (image: Composed): Promise<Blob> => {
+  const img = new Image();
+  img.src = svgDataURL(image.svg);
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new ExportTooLargeError();
+  context.drawImage(img, 0, 0, image.width, image.height);
+  const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!png) throw new ExportTooLargeError();
+  return new Blob([withPngMetadata(new Uint8Array(await png.arrayBuffer()))], { type: "image/png" });
+};
