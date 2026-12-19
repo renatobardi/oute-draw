@@ -70,6 +70,7 @@ test("o arquivo do ícone do time é o PNG, com o mesmo id em qualquer cor", () 
   assert.deepEqual(iconFile("team:gateway-interno", "#267b4c"), file);
   assert.deepEqual(iconFile("team:gateway-interno", "#000000"), file);
   // No servidor a lista vem sem a figura: o id sai igual, e quem chama põe os pontos.
+  registerTeamIcons([]);
   registerTeamIcons([{ slug: "gateway-interno", name: "Gateway Interno", hash: "abc123" }]);
   assert.deepEqual(iconFile("team:gateway-interno", "#000000"), { ...file, dataURL: "data:image/png;base64," });
 });

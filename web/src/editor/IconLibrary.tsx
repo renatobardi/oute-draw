@@ -14,8 +14,9 @@ import { MAX_UPLOAD, uploadError } from "./iconUpload";
 /** O desenho do ícone na cor do texto; o do time e o de nuvem, com as cores deles. */
 const Glyph = ({ icon }: { icon: string }) => {
   if (icon.startsWith("team:")) {
-    const png = teamIcon(icon.slice(5))?.png;
-    return png ? <img alt="" className="size-6 rounded-md bg-white" src={`data:image/png;base64,${png}`} /> : null;
+    // `lazy`: só a grade que aparece pede a figura. O ETag (#158) faz o navegador revalidar com um 304.
+    const id = teamIcon(icon.slice(5))?.id;
+    return id ? <img alt="" loading="lazy" decoding="async" width={24} height={24} className="size-6 rounded-md bg-white" src={`/api/icons/${encodeURIComponent(id)}/png`} /> : null;
   }
   if (icon.startsWith("cloud:")) {
     const svg = cloud(icon.slice(6))?.[1];

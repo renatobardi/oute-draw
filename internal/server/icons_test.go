@@ -75,6 +75,39 @@ func onlyPixels(t *testing.T, raw json.RawMessage) storedIcon {
 	return icon
 }
 
+// onlyNames fails unless a list entry is exactly the names of an icon: no picture goes with the list.
+func onlyNames(t *testing.T, raw json.RawMessage) storedIcon {
+	t.Helper()
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	for _, k := range []string{"id", "slug", "name", "hash"} {
+		if _, ok := fields[k]; !ok {
+			t.Errorf("no %q in %s", k, raw)
+		}
+	}
+	if len(fields) != 4 {
+		t.Errorf("the list entry has more than the names: %s", raw)
+	}
+	var icon storedIcon
+	if err := json.Unmarshal(raw, &icon); err != nil {
+		t.Fatal(err)
+	}
+	return icon
+}
+
+// mustPNG reads an icon's picture the way the editor does and wraps it as the JSON onlyPixels reads.
+func mustPNG(t *testing.T, e *env, id string) json.RawMessage {
+	t.Helper()
+	r := e.want(e.do("GET", "/api/icons/"+id+"/png", iconEditor, nil), http.StatusOK)
+	raw, err := json.Marshal(map[string]any{"png": r.body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 func TestTeamIcons(t *testing.T) {
 	e := setup(t)
 	var made json.RawMessage
@@ -85,7 +118,7 @@ func TestTeamIcons(t *testing.T) {
 	}
 	var list []json.RawMessage
 	e.want(e.do("GET", "/api/icons", iconEditor, nil), http.StatusOK).json(t, &list)
-	if len(list) != 1 || onlyPixels(t, list[0]).ID != icon.ID {
+	if len(list) != 1 || onlyNames(t, list[0]).ID != icon.ID {
 		t.Fatalf("list = %s", list)
 	}
 	e.want(e.upload("gateway  interno!", squareSVG("")), http.StatusConflict)
@@ -116,7 +149,7 @@ func TestTeamIconsListRevalidates(t *testing.T) {
 	icon := onlyPixels(t, made)
 	second := e.want(e.do("GET", "/api/icons", iconEditor, nil, "If-None-Match", tag), http.StatusOK)
 	tag2 := second.header.Get("ETag")
-	if tag2 == tag || !bytes.Contains(second.body, []byte(icon.ID)) {
+	if tag2 == tag || !bytes.Contains(second.body, []byte(icon.ID)) || bytes.Contains(second.body, []byte(`"png"`)) {
 		t.Fatalf("new icon: ETag %q (was %q), body %s", tag2, tag, second.body)
 	}
 	e.want(e.do("GET", "/api/icons", iconEditor, nil, "If-None-Match", tag2), http.StatusNotModified)
@@ -126,6 +159,38 @@ func TestTeamIconsListRevalidates(t *testing.T) {
 		t.Errorf("empty library again: ETag %q, want %q", third.header.Get("ETag"), tag)
 	}
 	e.want(e.do("GET", "/api/icons", "", nil, "If-None-Match", tag), http.StatusUnauthorized)
+}
+
+// The editor asks for a picture only when something on screen uses it (#127): by id, with the hash
+// as the tag, so a picture it already has costs a 304; a deleted icon is a 404 on the next look.
+func TestTeamIconPNGRevalidates(t *testing.T) {
+	e := setup(t)
+	var made json.RawMessage
+	e.want(e.upload("Gateway Interno", squareSVG("")), http.StatusCreated).json(t, &made)
+	icon := onlyPixels(t, made)
+
+	first := e.want(e.do("GET", "/api/icons/"+icon.ID+"/png", iconEditor, nil), http.StatusOK)
+	tag := first.header.Get("ETag")
+	if tag != `"`+icon.Hash+`"` || first.header.Get("Cache-Control") != "private, no-cache" || first.header.Get("Content-Type") != "image/png" {
+		t.Fatalf("ETag %q, Cache-Control %q, Content-Type %q", tag, first.header.Get("Cache-Control"), first.header.Get("Content-Type"))
+	}
+	if !bytes.Equal(first.body, icon.PNG) {
+		t.Error("the picture is not the one that was stored")
+	}
+	if again := e.want(e.do("GET", "/api/icons/"+icon.ID+"/png", iconEditor, nil, "If-None-Match", tag), http.StatusNotModified); len(again.body) != 0 {
+		t.Errorf("a 304 with a body: %q", again.body)
+	}
+	e.want(e.do("GET", "/api/icons/"+icon.ID+"/png", iconEditor, nil, "If-None-Match", `"outro"`), http.StatusOK)
+
+	// Hostile ids are not found, whatever they look like, and nobody without a login sees a picture.
+	for _, id := range []string{"nao-e-uuid", "..%2Fme", "%27%20OR%201%3D1", "00000000-0000-0000-0000-000000000000"} {
+		e.want(e.do("GET", "/api/icons/"+id+"/png", iconEditor, nil), http.StatusNotFound)
+	}
+	e.want(e.do("GET", "/api/icons/"+icon.ID+"/png", "", nil, "If-None-Match", tag), http.StatusUnauthorized)
+	e.want(e.agent("GET", "/api/icons/"+icon.ID+"/png", e.token(iconEditor, "read").Secret, nil), http.StatusUnauthorized)
+
+	e.want(e.do("DELETE", "/api/icons/"+icon.ID, iconEditor, nil), http.StatusNoContent)
+	e.want(e.do("GET", "/api/icons/"+icon.ID+"/png", iconEditor, nil, "If-None-Match", tag), http.StatusNotFound)
 }
 
 func TestTeamIconsAccess(t *testing.T) {
@@ -242,7 +307,9 @@ func TestTeamIconHostileInput(t *testing.T) {
 		t.Fatalf("stored %d icons", len(list))
 	}
 	for _, raw := range list {
-		onlyPixels(t, raw)
+		// The list carries names; the picture is one request away, and it is a PNG.
+		listed := onlyNames(t, raw)
+		onlyPixels(t, mustPNG(t, e, listed.ID))
 	}
 }
 

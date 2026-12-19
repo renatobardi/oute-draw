@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 
 import { codeFromScene, compileDiagram, decompile, openDraft, parseCode, printDsl, withDirection, type CodeDraft, type Direction, type Problem } from "../dsl";
 import type { CanvasEngine } from "../engine";
+import { ensureTeamPngs } from "./iconPacks";
 import { Button, Icon, Textarea } from "../ui/components";
 
 const DIRECTIONS: { id: Direction; label: string }[] = [
@@ -97,6 +98,8 @@ export const CodePanel = ({
       // Mermaid e PlantUML entram convertidos: dali em diante o código é o do Draw.
       const kept = parsed.converted ? printDsl(parsed.diagram) : source;
       try {
+        // As figuras do time que o código cita vêm agora, só as que faltam.
+        await ensureTeamPngs(parsed.diagram.nodes.map((n) => n.icon));
         const { elements, files } = await compileDiagram(parsed.diagram, kept);
         if (!alive.current) return;
         engine.applyDiagram(elements, files, decompile(engine.elements())?.owned ?? []);

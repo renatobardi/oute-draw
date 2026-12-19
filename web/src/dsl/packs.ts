@@ -10,11 +10,13 @@ export type BrandPack = Record<string, [string, string]>;
 export type CloudPack = Record<string, [string, string]>;
 
 export interface TeamIcon {
+  /** Quem busca a figura no servidor; o agente (que não busca) não o tem. */
+  id?: string;
   slug: string;
   name: string;
   /** Distingue dois ícones que tiveram o mesmo nome em momentos diferentes. */
   hash: string;
-  /** PNG em base64. No servidor não vem: quem chama a linguagem põe a figura no arquivo. */
+  /** PNG em base64. A lista não traz a figura: o editor a busca quando algo na tela a usa, e o servidor a põe no arquivo. */
   png?: string;
 }
 
@@ -23,7 +25,15 @@ let clouds: CloudPack = {};
 let team = new Map<string, TeamIcon>();
 
 export const registerTeamIcons = (icons: readonly TeamIcon[]) => {
-  team = new Map(icons.map((i) => [i.slug, i]));
+  const before = team;
+  // A figura já baixada fica enquanto o ícone for o mesmo (mesmo hash): reler a lista não baixa de novo.
+  team = new Map(icons.map((i) => [i.slug, i.png === undefined && before.get(i.slug)?.hash === i.hash ? { ...i, png: before.get(i.slug)?.png } : i]));
+};
+
+/** Guarda a figura que o editor baixou. Ignorada se o ícone mudou ou saiu da lista nesse meio-tempo. */
+export const setTeamPng = (slug: string, hash: string, png: string) => {
+  const own = team.get(slug);
+  if (own?.hash === hash) team.set(slug, { ...own, png });
 };
 
 export const teamIcon = (slug: string) => team.get(slug);
