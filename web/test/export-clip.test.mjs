@@ -152,3 +152,20 @@ test("o viewBox segue o deslocamento do recorte do motor, com a margem", () => {
   });
   assert.equal(viewBoxFor([0, 0, 1, 1], "", scene[0], 48), null);
 });
+
+// Copiar como imagem (issue #101): a seleção sem o slide entra na área "selection", a que recorta.
+test("copiar leva a seleção, ou o desenho inteiro sem seleção", async () => {
+  const { copyArea } = await import("../src/editor/exportImage.ts");
+  assert.deepEqual(copyArea(["elipse"]), { kind: "selection", ids: ["elipse"] });
+  assert.deepEqual(copyArea([]), { kind: "board" });
+});
+
+test("a elipse selecionada, sem o slide, copia só até a borda dele", () => {
+  const frame = { id: "slide", type: "frame", isDeleted: false, x: 0, y: 0, width: 100, height: 100 };
+  const ellipse = { id: "elipse", type: "ellipse", isDeleted: false, frameId: "slide", x: 50, y: 20, width: 100, height: 60 };
+  const scene = [frame, ellipse];
+  const picked = pickElements(scene, { kind: "selection", ids: ["elipse"] });
+  const clip = clipFramesFor(scene, picked);
+  assert.deepEqual(clip.map((f) => f.id), ["slide"]);
+  assert.deepEqual(visibleBox(picked, clip, (e) => [e.x, e.y, e.x + e.width, e.y + e.height], 0), [50, 20, 100, 80]);
+});

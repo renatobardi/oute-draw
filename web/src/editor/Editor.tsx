@@ -14,7 +14,7 @@ import {
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
-import { EngineCanvas, commandKey, exportBlob, exportSvg, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { iconNode } from "../dsl/iconNode";
 import { restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
@@ -37,7 +37,8 @@ import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
 import { ContextMenu, type ContextItem } from "./ContextMenu";
-import { pickElements } from "./exportImage";
+import { copyArea, pickElements } from "./exportImage";
+import { rasterPng, renderArea } from "./renderArea";
 import { gridStyle } from "./grid";
 import { GuestHeader } from "./GuestHeader";
 import { GuestToolbar, HelpButton, HelpDialog, IconButton, MainMenu, Toast, Toolbar, ZoomDock, useEscape, type MenuItem } from "./Chrome";
@@ -810,25 +811,18 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   // Copiar como imagem: a seleção com o texto preso às formas, ou o desenho inteiro sem seleção.
   const copyImage = async (format: "png" | "svg") => {
     if (!engine) return;
-    const elements = pickElements(
-      engine.elements(),
-      hasSelection ? { kind: "selection", ids: selected.map((el) => el.id) } : { kind: "board" },
-    );
-    if (!elements.length) return notice("Nada para copiar.");
-    const opts = {
-      elements,
-      appState: { ...engine.appState(), exportBackground: true, exportWithDarkMode: false },
-      files: engine.files(),
-      exportPadding: 16,
-    };
+    const area = copyArea(selected.map((el) => el.id));
+    const source = { elements: engine.elements(), appState: engine.appState(), files: engine.files() };
+    if (!pickElements(source.elements, area).length) return notice("Nada para copiar.");
+    // A mesma imagem da janela de exportar: a seleção sem o slide sai cortada na borda dele.
+    const image = renderArea(source, area, { margin: false, background: "paper", footer: null });
     try {
       if (format === "png") {
         // A promessa vai dentro do item: o Safari exige que a escrita comece no clique (como o ExportDialog).
-        const blob = exportBlob({ ...opts, mimeType: "image/png" });
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": image.then(rasterPng) })]);
       } else {
         // Como texto, com a promessa dentro do item: o Safari exige que a escrita comece no clique.
-        const text = exportSvg(opts).then((svg) => new Blob([new XMLSerializer().serializeToString(svg)], { type: "text/plain" }));
+        const text = image.then(({ svg }) => new Blob([svg], { type: "text/plain" }));
         await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
       }
       notice("Copiado.");

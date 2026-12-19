@@ -4,7 +4,6 @@ import { ArrowUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { CanvasEngine } from "../engine";
-import { withPngMetadata } from "../engine/brand";
 import { Button, Dialog, Icon, Select, Switch } from "../ui/components";
 import { cn } from "../ui/cn";
 import { IconButton, useEscape } from "./Chrome";
@@ -20,7 +19,7 @@ import {
   type ExportScale,
 } from "./exportImage";
 import { slideName, slidesOf } from "./Presentation";
-import { renderArea, svgDataURL } from "./renderArea";
+import { rasterPng, renderArea, svgDataURL } from "./renderArea";
 
 const FONT_URL = "/fonts/inter-latin-wght-normal.woff2";
 
@@ -43,21 +42,6 @@ const loadFooterFont = () =>
       return "";
     }));
 
-const raster = async (image: Composed): Promise<Blob> => {
-  const img = new Image();
-  img.src = svgDataURL(image.svg);
-  await img.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new ExportTooLargeError();
-  context.drawImage(img, 0, 0, image.width, image.height);
-  const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!png) throw new ExportTooLargeError();
-  return new Blob([withPngMetadata(new Uint8Array(await png.arrayBuffer()))], { type: "image/png" });
-};
-
 const pdf: ExportDeps["pdf"] = async (png, page) => {
   const { jsPDF } = await import("jspdf");
   const orientation = page.width >= page.height ? "landscape" : "portrait";
@@ -66,7 +50,7 @@ const pdf: ExportDeps["pdf"] = async (png, page) => {
   return doc.output("blob");
 };
 
-const DEPS: ExportDeps = { raster, pdf };
+const DEPS: ExportDeps = { raster: rasterPng, pdf };
 
 const save = (blob: Blob, name: string) => {
   const url = URL.createObjectURL(blob);

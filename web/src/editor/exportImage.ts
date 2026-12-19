@@ -207,6 +207,10 @@ export const produce = async (format: ExportFormat, image: Composed, scale: Expo
 
 export type ExportArea = { kind: "board" } | { kind: "selection"; ids: string[] } | { kind: "slide"; id: string };
 
+/** O que "Copiar como imagem" leva: a seleção, ou o desenho inteiro quando não há seleção. */
+export const copyArea = (selectedIds: readonly string[]): ExportArea =>
+  selectedIds.length ? { kind: "selection", ids: [...selectedIds] } : { kind: "board" };
+
 interface Pickable {
   id: string;
   isDeleted: boolean;
