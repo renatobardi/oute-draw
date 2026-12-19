@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><body>
+<script>
+const out = {};
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+const pixels = (img) => { const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext("2d", { colorSpace: "srgb", willReadFrequently: true }); x.drawImage(img, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
+const diff = (a, b) => { let m = 0, n = 0; for (let i = 0; i < a.length; i++) { if (i % 4 === 3) continue; const d = Math.abs(a[i] - b[i]); if (d > m) m = d; if (d > 2) n++; } return { max: m, over2: n }; };
+(async () => {
+  const [tagged, clean, raw] = await Promise.all(["tagged.png", "clean.png", "raw.png"].map(load));
+  const t = pixels(tagged), c = pixels(clean), r = pixels(raw);
+  out.colour = { channels: t.length / 4 * 3, taggedVsClean: diff(t, c), taggedVsRaw: diff(t, r), sample: [0, 1, 100, 200, 400, 511].map((i) => ({ i, tagged: [...t.slice(4 * i, 4 * i + 3)], clean: [...c.slice(4 * i, 4 * i + 3)], raw: [...r.slice(4 * i, 4 * i + 3)] })) };
+  out.ua = navigator.userAgent;
+  const faces = { inter: "inter.woff2", hand: "hand.woff2", mono: "mono.woff2" };
+  const texts = ["Texto no limite do slide", "Hello, World! 0123456789", "Fluxo de caixa: R$ 1.250,00", "AVATAR Wave To fi", "iiiiiiiiii", "WWWWWWWWWW"];
+  out.text = {};
+  for (const [name, file] of Object.entries(faces)) {
+    const f = new FontFace("t-" + name, `url(${file})`); await f.load(); document.fonts.add(f);
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = `1000px "t-${name}"`;
+    out.text[name] = {};
+    for (const kern of ["none", "normal"]) { ctx.fontKerning = kern; out.text[name][kern] = texts.map((s) => [s, ctx.measureText(s).width / 1000]); }
+  }
+  await fetch("/result", { method: "POST", body: JSON.stringify(out) });
+})().catch((e) => fetch("/result", { method: "POST", body: JSON.stringify({ error: String(e) }) }));
+</script>
