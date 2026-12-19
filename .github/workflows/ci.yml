@@ -58,6 +58,22 @@ jobs:
       - name: Go — binário
         run: CGO_ENABLED=0 go build -trimpath -o bin/oute-draw ./cmd/oute-draw
 
+  # #153 (achado do #141): o teste do NaN só prova a correção na arquitetura onde `float64 → uint8` dá outro valor.
+  # O runner padrão é amd64 e o build da imagem é arm64: este job roda o teste em amd64, com a arquitetura no log.
+  tone-amd64:
+    name: TestToneNeverDependsOnNaN em amd64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      # Go comes with the runner; go.mod's version line makes it fetch the exact toolchain.
+      - name: Go — arquitetura e teste do NaN
+        run: |
+          arch="$(go env GOARCH)"
+          echo "GOARCH=$arch"
+          test "$arch" = amd64
+          go test -count=1 -run '^TestToneNeverDependsOnNaN$' -v ./internal/render | tee tone.log
+          grep -q -- '--- PASS: TestToneNeverDependsOnNaN' tone.log
+
   # #83: em paralelo aos checks (sem `needs`) e em runner arm64 nativo, sem QEMU; o cache do PR também é gravado
   image-pr:
     name: imagem arm64 construída (PR, sem push)
