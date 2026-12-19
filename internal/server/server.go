@@ -144,7 +144,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/public/s/{token}/unlock", s.handleShareUnlock)
 	// Without a login, and on the same prefix as share links so the proxy already lets it
 	// through. The token here is an embed token: it opens this picture and nothing else.
-	mux.HandleFunc("GET /api/public/s/{token}/embed.svg", s.handleEmbedImage)
+	// Desligada até a correção: responde 404 sem ler o desenho.
+	mux.HandleFunc("GET /api/public/s/{token}/embed.svg", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
