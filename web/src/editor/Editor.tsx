@@ -37,7 +37,7 @@ import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
 import { ContextMenu, type ContextItem } from "./ContextMenu";
-import { copyArea, pickElements } from "./exportImage";
+import { copyImage as copyImageTo } from "./copyImage";
 import { rasterPng, renderArea } from "./renderArea";
 import { gridStyle } from "./grid";
 import { GuestHeader } from "./GuestHeader";
@@ -811,24 +811,13 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   // Copiar como imagem: a seleção com o texto preso às formas, ou o desenho inteiro sem seleção.
   const copyImage = async (format: "png" | "svg") => {
     if (!engine) return;
-    const area = copyArea(selected.map((el) => el.id));
-    const source = { elements: engine.elements(), appState: engine.appState(), files: engine.files() };
-    if (!pickElements(source.elements, area).length) return notice("Nada para copiar.");
-    // A mesma imagem da janela de exportar: a seleção sem o slide sai cortada na borda dele.
-    const image = renderArea(source, area, { margin: false, background: "paper", footer: null });
-    try {
-      if (format === "png") {
-        // A promessa vai dentro do item: o Safari exige que a escrita comece no clique (como o ExportDialog).
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": image.then(rasterPng) })]);
-      } else {
-        // Como texto, com a promessa dentro do item: o Safari exige que a escrita comece no clique.
-        const text = image.then(({ svg }) => new Blob([svg], { type: "text/plain" }));
-        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
-      }
-      notice("Copiado.");
-    } catch {
-      notice("Não foi possível copiar. O navegador pode ter bloqueado a área de transferência.");
-    }
+    notice(
+      await copyImageTo(format, selected.map((el) => el.id), { elements: engine.elements(), appState: engine.appState(), files: engine.files() }, {
+        render: (source, area) => renderArea(source, area, { margin: false, background: "paper", footer: null }),
+        raster: rasterPng,
+        write: (item) => navigator.clipboard.write([new ClipboardItem(item)]),
+      }),
+    );
   };
 
   // Colar: o erro da leitura da área de transferência chega ao usuário, não some.
