@@ -914,7 +914,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           <IconButton label="Voltar aos desenhos" onClick={() => navigate("/")}>
             <Icon icon={ArrowLeft} />
           </IconButton>
-          <Sakura className="size-6 shrink-0" />
+          {/* A 390 px, com gente no desenho, a marca cede 32 px ao título (#99). */}
+          <Sakura className={cn("size-6 shrink-0", peers.length > 0 && "max-md:hidden")} />
           <div className="flex min-w-0 flex-col">
             {canEdit ? (
               <input
@@ -942,13 +943,22 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           <span className="flex-1" />
 
           {peers.length > 0 && (
-            <span className="flex pr-1" title={peers.map((p) => p.name).join(", ")}>
+            <span className="flex shrink-0 pr-1" title={peers.map((p) => p.name).join(", ")}>
               {peers.slice(0, 4).map((p) => (
-                <span key={p.id} className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-[11px] font-semibold first:ml-0">
+                <span key={p.id} className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-[11px] font-semibold max-md:hidden first:ml-0">
                   {p.name.slice(0, 1).toUpperCase()}
                 </span>
               ))}
-              {peers.length > 4 && <span className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-[11px]">+{peers.length - 4}</span>}
+              {peers.length > 4 && <span className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-[11px] max-md:hidden">+{peers.length - 4}</span>}
+              {/* A 390 px o cabeçalho não comporta uma pilha: um só círculo de 28 px, com a inicial de quem está
+                  sozinho ou a contagem, deixa o espaço ao título (#99). */}
+              <span
+                role="img"
+                aria-label={peers.length === 1 ? peers[0].name : `${peers.length} pessoas no desenho`}
+                className="flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-[11px] font-semibold md:hidden"
+              >
+                {peers.length === 1 ? peers[0].name.slice(0, 1).toUpperCase() : peers.length}
+              </span>
             </span>
           )}
 
