@@ -36,6 +36,7 @@ import { resnapshot, type SceneElement } from "../formats/drawio-scene";
 import { readForeign } from "../formats/open";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { darkColor, darkHooks } from "./dark";
+import { migrateLegacyCaptions } from "../dsl/legacyCaption";
 import { checkSize, readDrawing, toDrawDocument, toSceneElement } from "./draw";
 import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
@@ -104,7 +105,7 @@ const asLib = (els: readonly EngineElement[]) => els as unknown as readonly Exca
 
 /** Elementos vindos de fora (servidor, colaborador, modelo): completa os campos que faltam. */
 export const restoreScene = (raw: unknown[]): EngineElement[] =>
-  asElements(restoreElements(raw as ExcalidrawElement[], null));
+  asElements(migrateLegacyCaptions(restoreElements(raw as ExcalidrawElement[], null)));
 
 const selectionOf = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, true as const]));
 
