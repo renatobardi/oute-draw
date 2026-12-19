@@ -63,13 +63,26 @@ Em **Compartilhar → Incorporar como imagem**, um editor cria um token e copia 
 
 Quem baixa a imagem tem o código dela, então ela leva o que o editor mostra:
 
-- Elemento com opacidade 0 e o que o slide esconde ficam de fora. Texto ou desenho à mão que passa da borda do slide
-  também fica de fora, e perto da borda fica de fora o texto que pode passar dela.
+- Elemento com opacidade 0 e o que o slide esconde ficam de fora. Desenho à mão que passa da borda do slide também
+  fica de fora.
+- **Texto na borda do slide:** a largura de cada linha é medida com as fontes do app (Inter, a manuscrita e a
+  monoespaçada; a tabela está em `internal/render/fontmetrics.go`, gerada por `scripts/gen_fontmetrics.py`). A linha que
+  termina dentro da borda sai inteira. Na que passa, saem só os caracteres que ficam dentro; o resto não vai para o
+  arquivo. Linha acima ou abaixo do slide sai por inteiro. Linha com caractere que as fontes do app não têm (por
+  exemplo CJK) não é cortada por caractere: sai inteira, se cabe com a largura máxima que ele poderia ter, ou não sai.
+  Texto girado sai inteiro ou não sai. O texto é desenhado sem kerning nem ligaduras, para que a largura medida seja a
+  do desenho.
 - **Imagem recortada, imagem que passa da borda do slide, SVG, BMP, AVIF, ícone e animação em WebP viram um retângulo
   vazio.**
-- PNG, JPEG, GIF e WebP são redesenhados como PNG, só com os pixels: sem comentários, EXIF, miniatura nem outros dados
+- PNG, GIF e WebP são redesenhados como PNG, só com os pixels: sem comentários, EXIF, miniatura nem outros dados
   do arquivo. A rotação do EXIF é aplicada e a cor do perfil do arquivo é convertida para sRGB. GIF e PNG animados
   saem parados no primeiro quadro.
+- **JPEG continua JPEG**, sem ser decodificado e escrito de novo (em PNG a resposta ficava de 5 a 6 vezes maior nas medições da #152). Saem só as
+  tabelas, o quadro e as varreduras; comentário, EXIF, miniatura, blocos de fabricante e o que vem depois do fim da
+  imagem ficam de fora. A rotação do EXIF vai como matriz no SVG. JPEG com perfil de cor que muda as cores, com bloco
+  Adobe, aritmético, sem fim ou que não decodifica volta ao caminho do PNG (ou não sai). **Limite:** os bytes entre o
+  último pixel e o marcador de fim, dentro da varredura, não se distinguem da imagem sem decodificar os códigos de
+  Huffman, e seguem junto.
 - Imagem com mais de 12 milhões de pixels vira um retângulo vazio.
 - **O que está coberto por outra forma continua no código da imagem.** Para esconder um dado, apague o elemento.
 - Desenho cuja imagem passaria de 32 MiB, 200 mil pontos, 20 mil linhas de texto ou 1 MiB de texto é recusado.
