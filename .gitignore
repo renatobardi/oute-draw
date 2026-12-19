@@ -12,3 +12,6 @@ test-results/
 playwright-report/
 # brand icon pack, generated from simple-icons by `npm run icons`
 web/src/dsl/brands.gen.json
+# cloud icon pack (AWS, Azure, Google Cloud), downloaded and pinned by `npm run icons`; never committed
+web/src/dsl/cloud.gen.json
+web/src/dsl/cloud.gen.stamp

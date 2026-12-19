@@ -29,6 +29,8 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/oute-draw /oute-draw
 # The licences of what the binary embeds travel with it (MIT and OFL ask for the notice).
 COPY THIRD_PARTY_LICENSES /THIRD_PARTY_LICENSES
+# Where the cloud icon packs come from and under which terms (the build downloads them).
+COPY NOTICE /NOTICE
 ENV DRAW_LISTEN=:8080
 EXPOSE 8080
 ENTRYPOINT ["/oute-draw"]

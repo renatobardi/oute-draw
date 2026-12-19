@@ -1,0 +1,54 @@
+Ícones de nuvem: AWS, Azure e Google Cloud
+==========================================
+
+O oute-draw mostra, na Biblioteca e na linguagem de diagramas (`[icone: aws-lambda]`), os ícones
+oficiais de arquitetura da AWS, do Azure e do Google Cloud. Os arquivos NÃO estão neste
+repositório. O build os baixa dos endereços abaixo (`web/cloud-icons.mjs`), confere o SHA-256 de
+cada pacote contra o valor fixado no script e para se ele for outro. O pacote gerado
+(`web/src/dsl/cloud.gen.json`) fica fora do Git e acompanha a imagem só dentro do binário.
+
+Cada ícone entra e sai como veio no arquivo oficial. O oute-draw não recolore, corta, gira nem
+distorce o desenho; o quadrado arredondado do nó-ícone fica em volta dele, sem mudá-lo. Os nomes
+e logotipos pertencem aos seus donos, e o uso deles num diagrama não indica afiliação nem endosso.
+
+Pacotes
+-------
+
+AWS
+  Pacote:   Icon-package_07312026 (31/07/2026), só os ícones de serviço de 64 px
+  Origem:   https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip
+  SHA-256:  d2d166c453526471749d520e0db022c459abef759d2946cf2dd1d1c992dc6526
+  Baixado:  19/12/2026
+  Termos:   https://aws.amazon.com/architecture/icons/ (lidos em 14/12/2026). A página diz:
+            "We allow customers and partners to use these toolkits and assets to create
+            architecture diagrams." A página não traz texto de redistribuição.
+            Diretrizes de marca: https://aws.amazon.com/trademark-guidelines/
+
+Azure
+  Pacote:   Azure_Public_Service_Icons_V25
+  Origem:   https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V25.zip
+  SHA-256:  f293d99252b3638557dd08ccbff9f2529083473d39b373fb2af29a7200351339
+  Baixado:  19/12/2026
+  Termos:   https://learn.microsoft.com/en-us/azure/architecture/icons/ (lidos em 14/12/2026). A
+            página diz: "Microsoft permits the use of these icons in architectural diagrams,
+            training materials, or documentation. You can copy, distribute, and display the icons
+            only for the permitted use unless granted explicit permission by Microsoft." Proíbe
+            cortar, girar ou distorcer o ícone. O pacote traz os termos em
+            `Microsoft_Terms_of_Use.pdf`.
+
+Google Cloud
+  Pacote:   core-products-icons.zip, os ícones únicos de produto (o arquivo não traz versão)
+  Origem:   https://services.google.com/fh/files/misc/core-products-icons.zip
+  SHA-256:  6531a10f58bc599c24d9a455d81dd757c1a03c3c43da9cddf639b859c1c1eece
+  Baixado:  19/12/2026
+  Termos:   https://cloud.google.com/icons (lidos em 14/12/2026). A página diz: "Here you can find
+            the Google Cloud product icons you need for your diagrams, technical documentation,
+            and more." Não há termo de uso nem de redistribuição na página, no PDF de apresentação
+            (https://services.google.com/fh/files/misc/google-cloud-product-icons.pdf) nem nos
+            nomes de arquivo do ZIP.
+
+Trocar de versão
+----------------
+
+Troque `url` e `sha256` em `web/cloud-icons.mjs` juntos, leia os termos de novo e atualize a
+versão, a data e o SHA-256 acima. O Draw não acompanha as versões novas sozinho.
