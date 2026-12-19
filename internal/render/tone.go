@@ -204,6 +204,11 @@ func (t *tone) apply(r, g, b uint8, l *lut) (uint8, uint8, uint8) {
 }
 
 func toByte(v float64) uint8 {
+	// NaN fails every comparison, so min and max alone would pass it on and the
+	// conversion to an integer would then depend on the architecture.
+	if math.IsNaN(v) {
+		return 0
+	}
 	v = min(max(v, 0), 1)
 	return uint8(srgb[int(v*float64(len(srgb)-1)+0.5)]*255 + 0.5)
 }
