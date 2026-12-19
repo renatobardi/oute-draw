@@ -3,16 +3,22 @@ package render
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
 	"fmt"
+	stdimage "image"
 	"image/jpeg"
 )
 
 // A photo is the biggest thing a picture carries, and as a PNG it is several times
-// the size of the JPEG it came from. So a JPEG goes out as a JPEG, without being
-// decoded and written again: only the parts that draw it are copied. Everything
-// else (comments, EXIF, thumbnails, vendor blocks, whatever follows the end of the
-// image) is left behind.
+// the size of the JPEG it came from. So a JPEG goes out as a JPEG. It is decoded and
+// written again by this package's encoder, never copied: a file's own bytes are not
+// trusted to hold only a picture, since tables, comments, EXIF, thumbnails and whatever
+// follows the end of the image can all carry what the file's owner never meant to show.
+// What goes out is only what the decoder read as pixels, in tables the encoder makes.
+
+// reencodeQuality is the quality the pixels are written with. A photo is already lossy, so
+// this is a second pass over it: high enough that it is not seen, low enough to stay well
+// under the PNG.
+const reencodeQuality = 90
 
 // picture is the image of a file, ready to be put in the public picture.
 type picture struct {
@@ -36,7 +42,7 @@ func cleanPicture(mime string, data []byte) (picture, bool) {
 	return picture{mime: "image/png", data: out}, ok
 }
 
-// keepJPEG copies the image of a JPEG file as it is.
+// keepJPEG draws a JPEG file again as a JPEG.
 func keepJPEG(mime string, data []byte) (picture, bool) {
 	sum := sha256.Sum256(append([]byte("jpeg\x00"+mime+"\x00"), data...))
 	key := string(sum[:])
@@ -46,7 +52,7 @@ func keepJPEG(mime string, data []byte) (picture, bool) {
 		}
 		return picture{"image/jpeg", []byte(v[2:]), uint16(v[0])<<8 | uint16(v[1])}, true
 	}
-	p, ok := strip(data)
+	p, ok := reencode(data)
 	if !ok {
 		repainted.Put(key, "")
 		return picture{}, false
@@ -55,131 +61,34 @@ func keepJPEG(mime string, data []byte) (picture, bool) {
 	return p, true
 }
 
-// strip keeps of a JPEG file the tables, the frame and the scans, each segment only if
-// it is exactly the size its kind has. ok is false for a file it does not take as it
-// is: one with a colour profile to apply, an arithmetic or lossless one, one with more
-// than 8 bits or with other than 1 or 3 components, one with an Adobe block (it changes
-// what the colours mean) or one that is cut short.
-func strip(data []byte) (p picture, ok bool) {
+// reencode decodes a JPEG file and writes its pixels again as a JPEG. ok is false for a file
+// it does not take: one with a colour profile to apply (that is applied when it is drawn as
+// a PNG), one the decoder refuses (cut short, arithmetic, lossless, more than 8 bits) or one
+// that does not come out as grey, YCbCr or RGB (CMYK, for one). The EXIF rotation is not
+// applied to the pixels: it goes along as turn, for the drawing to apply.
+func reencode(data []byte) (p picture, ok bool) {
 	w, h, ok := dimensions("image/jpeg", data)
-	if !ok || w*h > maxImagePixels || len(data) < 4 || data[0] != 0xff || data[1] != 0xd8 {
+	if !ok || w*h > maxImagePixels {
 		return p, false
 	}
 	profile, turn := jpegMetadata(data)
 	if readTone(profile) != nil {
 		return p, false
 	}
-	out := []byte{0xff, 0xd8}
-	var framed, scanned bool
-	for i := 2; ; {
-		for i+1 < len(data) && data[i] == 0xff && data[i+1] == 0xff {
-			i++ // fill bytes before a marker
-		}
-		if i+2 > len(data) || data[i] != 0xff {
-			return p, false
-		}
-		marker := data[i+1]
-		if marker == 0xd9 {
-			break
-		}
-		if i+4 > len(data) {
-			return p, false
-		}
-		size := int(binary.BigEndian.Uint16(data[i+2:]))
-		if size < 2 || i+2+size > len(data) {
-			return p, false
-		}
-		body, segment := data[i+4:i+2+size], data[i:i+2+size]
-		i += 2 + size
-		switch {
-		case marker == 0xdb && dqt(body), marker == 0xc4 && dht(body), marker == 0xdd && len(body) == 2:
-			out = append(out, segment...)
-		case marker == 0xc0 || marker == 0xc1 || marker == 0xc2:
-			if framed || len(body) < 6 || body[0] != 8 || (body[5] != 1 && body[5] != 3) || len(body) != 6+3*int(body[5]) {
-				return p, false
-			}
-			framed = true
-			out = append(out, segment...)
-		case marker == 0xda:
-			if !framed || len(body) < 1 || len(body) != 1+2*int(body[0])+3 || body[0] < 1 || body[0] > 3 {
-				return p, false
-			}
-			start := i
-			for i < len(data) {
-				if data[i] != 0xff {
-					i++
-					continue
-				}
-				// Inside a scan 0xff is followed by 0 or by a restart; anything else is a marker.
-				j := i + 1
-				for j < len(data) && data[j] == 0xff {
-					j++
-				}
-				if j >= len(data) {
-					return p, false
-				}
-				if data[j] == 0 || data[j] >= 0xd0 && data[j] <= 0xd7 {
-					i = j + 1
-					continue
-				}
-				i = j - 1
-				break
-			}
-			out = append(append(out, segment...), data[start:i]...)
-			scanned = true
-		case marker == 0xe0 || marker >= 0xe1 && marker <= 0xed || marker == 0xef || marker == 0xfe:
-			// A block that holds no pixels: dropped.
-		default:
-			return p, false // Adobe, arithmetic, lossless, hierarchical, or not a marker at all
-		}
-	}
-	if !framed || !scanned {
-		return p, false
-	}
-	out = append(out, 0xff, 0xd9)
-	// The file must decode whole: a JPEG the decoder refuses is not shown. Bytes the decoder
-	// skips between the last pixels and the end marker cannot be told from the scan without
-	// decoding its Huffman codes, so they are the one thing that is copied along.
-	img, err := jpeg.Decode(bytes.NewReader(out))
+	img, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil || img.Bounds().Dx() != w || img.Bounds().Dy() != h {
 		return p, false
 	}
-	return picture{"image/jpeg", out, turn}, true
-}
-
-// dqt tells whether a segment body is whole quantisation tables and nothing else.
-func dqt(b []byte) bool {
-	for len(b) > 0 {
-		n := 65
-		if b[0]>>4 == 1 {
-			n = 129
-		} else if b[0]>>4 != 0 {
-			return false
-		}
-		if b[0]&0xf > 3 || len(b) < n {
-			return false
-		}
-		b = b[n:]
+	switch img.(type) {
+	case *stdimage.Gray, *stdimage.YCbCr, *stdimage.RGBA:
+	default:
+		return p, false
 	}
-	return true
-}
-
-// dht tells whether a segment body is whole Huffman tables and nothing else.
-func dht(b []byte) bool {
-	for len(b) > 0 {
-		if len(b) < 17 || b[0]>>4 > 1 || b[0]&0xf > 3 {
-			return false
-		}
-		n := 0
-		for _, c := range b[1:17] {
-			n += int(c)
-		}
-		if n > 256 || len(b) < 17+n {
-			return false
-		}
-		b = b[17+n:]
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: reencodeQuality}); err != nil {
+		return p, false
 	}
-	return true
+	return picture{"image/jpeg", out.Bytes(), turn}, true
 }
 
 // turned is the matrix that puts a file's pixels the way its EXIF rotation says, in the

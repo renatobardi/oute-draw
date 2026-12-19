@@ -85,7 +85,7 @@ func TestAJpegGoesOutAsAJpeg(t *testing.T) {
 			t.Errorf("block %#x went out", m)
 		}
 	}
-	// The scan is the file's own: it is not decoded and written again.
+	// The pixels are drawn again, so they are close to the file's, not the same.
 	want, _ := jpeg.Decode(bytes.NewReader(plain))
 	got, err := jpeg.Decode(bytes.NewReader(out))
 	if err != nil {
@@ -93,15 +93,16 @@ func TestAJpegGoesOutAsAJpeg(t *testing.T) {
 	}
 	for y := range 48 {
 		for x := range 64 {
-			if want.At(x, y) != got.At(x, y) {
-				t.Fatalf("pixel %d,%d = %v, want %v", x, y, got.At(x, y), want.At(x, y))
+			wr, wg, wb, _ := want.At(x, y).RGBA()
+			gr, gg, gb, _ := got.At(x, y).RGBA()
+			for _, d := range []int{int(wr>>8) - int(gr>>8), int(wg>>8) - int(gg>>8), int(wb>>8) - int(gb>>8)} {
+				if d < -16 || d > 16 {
+					t.Fatalf("pixel %d,%d = %v, want near %v", x, y, got.At(x, y), want.At(x, y))
+				}
 			}
 		}
 	}
-	if !bytes.Contains(out, plain[bytes.Index(plain, []byte{0xff, 0xda}):len(plain)-2]) {
-		t.Error("the scan was changed")
-	}
-	if bytes.HasPrefix(out, []byte("\x89PNG")) || len(out) > len(plain) {
+	if bytes.HasPrefix(out, []byte("\x89PNG")) || len(out) > 2*len(plain) {
 		t.Errorf("served %d bytes for a file of %d", len(out), len(plain))
 	}
 }
@@ -131,7 +132,6 @@ func TestAJpegThatNeedsWorkIsDrawnAgain(t *testing.T) {
 	profileBlock := "ICC_PROFILE\x00\x01\x01" + string(icc)
 	for name, file := range map[string][]byte{
 		"colour profile": withBlock(plain, 0xe2, profileBlock),
-		"adobe":          withBlock(plain, 0xee, "Adobe\x00\x64\x00\x00\x00\x00\x00"),
 	} {
 		kind, out, _ := served(t, "image/jpeg", file)
 		if again, _, _ := served(t, "image/jpeg", file); again != kind { // the second time comes from the cache
@@ -144,7 +144,7 @@ func TestAJpegThatNeedsWorkIsDrawnAgain(t *testing.T) {
 		if _, err := png.Decode(bytes.NewReader(out)); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if bytes.Contains(out, []byte("ICC_PROFILE")) || bytes.Contains(out, []byte("Adobe")) {
+		if bytes.Contains(out, []byte("ICC_PROFILE")) {
 			t.Errorf("%s: the block went out", name)
 		}
 	}
@@ -173,6 +173,34 @@ func TestAJpegThatIsNotWholeIsNotServed(t *testing.T) {
 			if _, err := jpeg.Decode(bytes.NewReader(out)); err != nil {
 				t.Errorf("%s: served a file that does not decode: %v", name, err)
 			}
+		}
+	}
+}
+
+// A table the decoder reads and never uses is a place to put bytes: the file's own tables are
+// not copied, so what is in them does not go out.
+func TestAJpegDoesNotCarryItsTables(t *testing.T) {
+	plain := photo(t)
+	secret64 := strings.Repeat(secret, 10)[:64]
+	counts := make([]byte, 16)
+	counts[3] = byte(len(secret)) // as many codes of 4 bits as there are symbols
+	for name, file := range map[string][]byte{
+		"quantisation table 3": withBlock(plain, 0xdb, "\x03"+secret64),
+		"huffman table 3":      withBlock(plain, 0xc4, "\x03"+string(counts)+secret),
+		"both":                 withBlock(withBlock(plain, 0xdb, "\x03"+secret64), 0xc4, "\x13"+string(counts)+secret),
+		"restart interval":     withBlock(plain, 0xdd, "\x00\x00"),
+		"after the end":        append(append([]byte{}, plain...), secret64...),
+	} {
+		kind, out, svg := served(t, "image/jpeg", file)
+		if kind != "image/jpeg" {
+			t.Errorf("%s: served as %q", name, kind)
+			continue
+		}
+		if bytes.Contains(out, []byte(secret)) || strings.Contains(svg, secret) {
+			t.Errorf("%s: the bytes of a table went out", name)
+		}
+		if _, err := jpeg.Decode(bytes.NewReader(out)); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

@@ -214,6 +214,11 @@ func TestEmbedImagePublic(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			return
 		}
+		// A JPEG is drawn again, so its pixels are near the file's; a PNG's are the same.
+		slack := 0
+		if kind == "image/jpeg" {
+			slack = 16
+		}
 		if got.Bounds().Size() != want.Bounds().Size() {
 			t.Errorf("%s: size %v, want %v", name, got.Bounds().Size(), want.Bounds().Size())
 			return
@@ -222,7 +227,8 @@ func TestEmbedImagePublic(t *testing.T) {
 		for y := 0; y < b.Dy(); y++ {
 			for x := 0; x < b.Dx(); x++ {
 				a1, a2 := color.NRGBAModel.Convert(want.At(b.Min.X+x, b.Min.Y+y)), color.NRGBAModel.Convert(got.At(x, y))
-				if a1 != a2 {
+				c1, c2 := a1.(color.NRGBA), a2.(color.NRGBA)
+				if near(c1.R, c2.R, slack) || near(c1.G, c2.G, slack) || near(c1.B, c2.B, slack) || c1.A != c2.A {
 					t.Errorf("%s: pixel %d,%d = %v, want %v", name, x, y, a2, a1)
 					return
 				}
@@ -265,10 +271,20 @@ func TestEmbedImagePublic(t *testing.T) {
 		agree(t, "icc", "image/jpeg", with(segment(0xe2, "ICC_PROFILE\x00\x01\x01"+value)), jpegDecode)
 		agree(t, "adobe", "image/jpeg", with(segment(0xee, "Adobe"+value)), jpegDecode)
 		agree(t, "table", "image/jpeg", with(segment(0xdb, "\x03"+strings.Repeat("\x01", 64)+value)), jpegDecode)
-		// Bytes between the last pixels and the end marker are read by every decoder as part
-		// of the scan and cannot be told from it without decoding the Huffman codes, so they
-		// are the one thing a JPEG that goes out as it is can still carry (see internal/render/jpegpass.go).
+		// A well-formed table the scan never uses, with 64 bytes of the value in it, is the
+		// channel a copy of the file's tables would leave open: the tables are not copied.
+		hidden := strings.Repeat(value, 8)[:64]
+		counts := string(make([]byte, 3)) + "\x09" + string(make([]byte, 12))
+		for name, file := range map[string][]byte{
+			"quantisation table 3": with(segment(0xdb, "\x03"+hidden)),
+			"huffman table 3":      with(segment(0xc4, "\x03"+counts+value)),
+		} {
+			if kind, out := served(t, "image/jpeg", file); kind != "image/jpeg" || bytes.Contains(out, []byte("QZX")) {
+				t.Errorf("%s: served as %q, value in it = %v", name, kind, bytes.Contains(out, []byte("QZX")))
+			}
+		}
 		agree(t, "tail", "image/jpeg", append(append([]byte{}, plain.Bytes()...), value...), jpegDecode)
+		agree(t, "tail in the scan", "image/jpeg", append(append([]byte{}, plain.Bytes()[:len(plain.Bytes())-2]...), append([]byte(value), 0xff, 0xd9)...), jpegDecode)
 	})
 
 	t.Run("7", func(t *testing.T) {
@@ -324,6 +340,12 @@ func TestEmbedImagePublic(t *testing.T) {
 			agree(t, string(rune('a'+i)), "image/webp", b, webpDecode)
 		}
 	})
+}
+
+// near is true when two samples are further apart than slack.
+func near(a, b uint8, slack int) bool {
+	d := int(a) - int(b)
+	return d < -slack || d > slack
 }
 
 func jpegDecode(r io.Reader) (image.Image, error) { return jpeg.Decode(r) }

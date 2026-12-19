@@ -3,10 +3,10 @@ package render
 import (
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Widths measured in Firefox 140 (getComputedTextLength of an SVG text with
@@ -149,15 +149,30 @@ func TestTurnedTextIsWholeOrGone(t *testing.T) {
 }
 
 func TestTextInASlideIsMeasuredWithinTheCap(t *testing.T) {
-	// A line as long as the scene allows is not laid out: it is left out, fast.
+	// A line as long as the scene allows is not laid out: it is left out. The proof is what
+	// Shows allocates, not how long it takes, so a slow or instrumented run (-race) does not
+	// change the result: laying the line out would allocate hundreds of MB.
 	huge := strings.Repeat("a", 8<<20)
-	start := time.Now()
+	raw := []json.RawMessage{json.RawMessage(slideAt(200)), json.RawMessage(textIn("6", "", huge))}
+	els := Elements(raw)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	shown := Shows(els, nil)
+	runtime.ReadMemStats(&after)
+	if got := after.TotalAlloc - before.TotalAlloc; got > 64<<20 {
+		t.Errorf("Shows allocated %d MiB for a line past the cap, want it left unmeasured", got>>20)
+	}
+	for _, el := range shown {
+		if el.cut != nil {
+			t.Errorf("a line past the cap was measured: %d rows", len(el.cut))
+		}
+	}
 	out, err := public(t, nil, slideAt(200), textIn("6", "", huge))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(start); took > time.Second || strings.Contains(out, "<text") {
-		t.Errorf("took %v, text in the picture = %v", took, strings.Contains(out, "<text"))
+	if strings.Contains(out, "<text") {
+		t.Error("text past the cap is in the picture")
 	}
 }
 

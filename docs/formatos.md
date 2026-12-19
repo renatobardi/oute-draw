@@ -81,12 +81,14 @@ Quem baixa a imagem tem o código dela, então ela leva o que o editor mostra:
 - PNG, GIF e WebP são redesenhados como PNG, só com os pixels: sem comentários, EXIF, miniatura nem outros dados
   do arquivo. A rotação do EXIF é aplicada e a cor do perfil do arquivo é convertida para sRGB. GIF e PNG animados
   saem parados no primeiro quadro.
-- **JPEG continua JPEG**, sem ser decodificado e escrito de novo (em PNG a resposta ficava de 5 a 6 vezes maior nas medições da #152). Saem só as
-  tabelas, o quadro e as varreduras; comentário, EXIF, miniatura, blocos de fabricante e o que vem depois do fim da
-  imagem ficam de fora. A rotação do EXIF vai como matriz no SVG. JPEG com perfil de cor que muda as cores, com bloco
-  Adobe, aritmético, sem fim ou que não decodifica volta ao caminho do PNG (ou não sai). **Limite:** os bytes entre o
-  último pixel e o marcador de fim, dentro da varredura, não se distinguem da imagem sem decodificar os códigos de
-  Huffman, e seguem junto.
+- **JPEG continua JPEG**, mas é decodificado e escrito de novo, com qualidade 90, pelo codificador do próprio
+  servidor (em PNG a resposta ficava de 5 a 6 vezes maior nas medições da #152). Nenhum byte do arquivo vai junto:
+  tabelas, comentário, EXIF, miniatura, blocos de fabricante e o que vem depois do fim da imagem ficam de fora, e
+  uma tabela bem formada que a varredura não usa não leva dado. Como é uma segunda compressão com perda, os pixels
+  ficam próximos dos do arquivo, não iguais. Decisão do Bardi na #152 (opção 1 da auditoria do #160). A rotação do
+  EXIF vai como matriz no SVG. JPEG com perfil de cor que muda as cores (o Display P3 do iPhone, por exemplo),
+  que o decodificador recusa (aritmético, sem fim, mais de 8 bits) ou que não sai em cinza, YCbCr ou RGB (CMYK)
+  volta ao caminho do PNG, ou não sai.
 - Imagem com mais de 12 milhões de pixels vira um retângulo vazio.
 - **O que está coberto por outra forma continua no código da imagem.** Para esconder um dado, apague o elemento.
 - Desenho cuja imagem passaria de 32 MiB, 200 mil pontos, 20 mil linhas de texto ou 1 MiB de texto é recusado.
