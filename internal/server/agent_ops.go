@@ -138,7 +138,11 @@ func (s *Server) sceneCode(ctx context.Context, sc store.Scene) (string, error) 
 	if size > maxCodeInput {
 		return "", refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to be read as code")
 	}
-	return s.dsl.Code(ctx, sc.Elements)
+	team, _, err := s.teamIcons(ctx)
+	if err != nil {
+		return "", err
+	}
+	return s.dsl.CodeWith(ctx, sc.Elements, team)
 }
 
 func (s *Server) agentGet(ctx context.Context, id string) (sceneDetail, error) {

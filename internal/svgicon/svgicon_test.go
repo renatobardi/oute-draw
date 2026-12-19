@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -185,6 +188,43 @@ func TestMemoryCeiling(t *testing.T) {
 	}
 	if _, err := p.PNG(context.Background(), []byte(icon(body.String()))); !errors.Is(err, ErrTooHeavy) {
 		t.Fatalf("err = %v, want ErrTooHeavy", err)
+	}
+}
+
+// finePath is 172 bytes that ask for ~10^7 dashes: the painter allocates hundreds of MB a second.
+const finePath = `<path d="M0 0 L1000000 1000000" stroke="#000" stroke-width="2" fill="none" stroke-dasharray="0.05 0.05"/>`
+
+func TestMemoryCeilingHolds(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the peak is read in KB, as Linux reports it")
+	}
+	if raceBuild {
+		t.Skip("the kernel limit is off under the race detector; the production binary is not built with it")
+	}
+	// The ceiling the server uses, not a test value: sampled every 10 ms it was passed by 60 MB or more.
+	p := NewPainter()
+	if _, err := p.PNG(context.Background(), []byte(icon(finePath))); !errors.Is(err, ErrTooHeavy) {
+		t.Fatalf("err = %v, want ErrTooHeavy", err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean, err := Clean([]byte(icon(finePath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		cmd := exec.Command(self, ChildArg, fmt.Sprint(p.memory))
+		cmd.Env = []string{}
+		cmd.Stdin = bytes.NewReader(clean)
+		if err := cmd.Run(); err == nil {
+			t.Fatal("the painter finished a drawing that needs gigabytes")
+		}
+		peak := uint64(cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss) << 10
+		if peak > p.memory {
+			t.Errorf("run %d: peak %d MB, ceiling %d MB", i, peak>>20, p.memory>>20)
+		}
 	}
 }
 

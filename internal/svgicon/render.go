@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/srwiley/oksvg"
@@ -80,6 +81,9 @@ func (p *Painter) PNG(ctx context.Context, upload []byte) ([]byte, error) {
 	cmd.Stdin = bytes.NewReader(clean)
 	out := &limited{left: maxPNG}
 	cmd.Stdout = out
+	// The kernel limit (limitData) kills the painter through the Go runtime, which says so here.
+	said := &head{left: 512}
+	cmd.Stderr = said
 	cmd.WaitDelay = time.Second
 	err = cmd.Run()
 	var exit *exec.ExitError
@@ -89,6 +93,8 @@ func (p *Painter) PNG(ctx context.Context, upload []byte) ([]byte, error) {
 	case run.Err() != nil:
 		return nil, ErrTooHeavy
 	case errors.As(err, &exit) && exit.ExitCode() == exitMemory:
+		return nil, ErrTooHeavy
+	case errors.As(err, &exit) && bytes.Contains(said.Bytes(), []byte("out of memory")):
 		return nil, ErrTooHeavy
 	case errors.As(err, &exit):
 		return nil, ErrInvalid
@@ -116,6 +122,21 @@ func (l *limited) Write(p []byte) (int, error) {
 	return l.Buffer.Write(p)
 }
 
+// head keeps the first bytes written and drops the rest without failing the writer.
+type head struct {
+	bytes.Buffer
+	left int
+}
+
+func (h *head) Write(p []byte) (int, error) {
+	n := len(p)
+	if h.left > 0 {
+		h.Buffer.Write(p[:min(len(p), h.left)])
+		h.left -= min(len(p), h.left)
+	}
+	return n, nil
+}
+
 // RunChild is the painter process: a clean SVG on stdin, the PNG on stdout. args are
 // what follows ChildArg. It returns the exit code.
 func RunChild(args []string, in io.Reader, out io.Writer) int {
@@ -126,6 +147,7 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 	if err != nil {
 		return 2
 	}
+	limitData(ceiling)
 	// Once before any work, so a ceiling already passed does not depend on scheduling.
 	checkMemory(ceiling)
 	go func() {
@@ -146,6 +168,26 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// dataSlack is what the kernel limit leaves above the sampled ceiling: the runtime's own
+// structures, which the sampler counts too.
+const (
+	dataSlack = 16 << 20
+	minData   = 64 << 20
+)
+
+// limitData asks the kernel to refuse memory past the ceiling. The sampler below looks
+// every 10 ms, and one path with a dash that is far too fine allocates hundreds of MB in
+// that time; the kernel does not wait. Best effort: where the limit cannot be set (or does
+// not count the heap), the sampler is still there.
+func limitData(ceiling uint64) {
+	// Below minData, and under the race detector (tests only), the runtime cannot even start; the sampler alone answers.
+	if raceBuild || ceiling < minData {
+		return
+	}
+	limit := ceiling + dataSlack
+	_ = syscall.Setrlimit(syscall.RLIMIT_DATA, &syscall.Rlimit{Cur: limit, Max: limit})
 }
 
 func checkMemory(ceiling uint64) {

@@ -375,6 +375,9 @@ export const restyle = (
 
   /** Arquivo nulo: o ícone não está disponível aqui, e a imagem que já existe fica. */
   const recolor = (el: SceneElement, icon: string, role: Role) => {
+    // A figura do time não depende da cor. E o nome pode ter outra figura hoje (o ícone foi excluído e um novo
+    // entrou com o mesmo nome): o desenho antigo fica com a que ele tinha.
+    if (icon.startsWith("team:") && typeof el.fileId === "string") return;
     const file = iconFile(icon, nodeColors(role, style, false).icon);
     if (!file) return;
     files.set(file.id, file);

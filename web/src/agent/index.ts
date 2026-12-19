@@ -14,5 +14,9 @@ Object.assign(globalThis, {
     registerTeamIcons(JSON.parse(team) as TeamIcon[]);
     return JSON.stringify(await applyCode(source, JSON.parse(elements)));
   },
-  drawCode: (elements: string) => codeOf(JSON.parse(elements)),
+  // Os ícones do time também aqui: sem eles o código guardado não passa na leitura e volta reescrito, sem os comentários.
+  drawCode: (elements: string, team: string) => {
+    registerTeamIcons(JSON.parse(team) as TeamIcon[]);
+    return codeOf(JSON.parse(elements));
+  },
 });
