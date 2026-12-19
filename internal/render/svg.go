@@ -310,7 +310,10 @@ func family(id float64) string {
 	return "Inter, system-ui, sans-serif"
 }
 
-func text(el scene.Element) string {
+func text(el scene.Element) string { return textCut(el, nil) }
+
+// textCut draws a text; with cuts it draws only those lines, each from where it starts.
+func textCut(el scene.Element, cuts []Cut) string {
 	t := el.Text
 	ink := stroke(el)
 	if t == nil || t.Value == "" || !visible(ink) {
@@ -330,11 +333,20 @@ func text(el scene.Element) string {
 	case "right":
 		x, anchor = el.X+el.Width, "end"
 	}
+	// The baseline sits about a third of the size below the middle of the line.
+	baseline := func(i int) string { return n(el.Y + (float64(i)+0.5)*size*lead + size*0.35) }
 	var s strings.Builder
-	fmt.Fprintf(&s, `<text font-family="%s" font-size="%s" fill="%s" text-anchor="%s" xml:space="preserve">`, family(t.Font), n(size), ink, anchor)
-	for i, l := range strings.Split(t.Value, "\n") {
-		// The baseline sits about a third of the size below the middle of the line.
-		fmt.Fprintf(&s, `<tspan x="%s" y="%s">%s</tspan>`, n(x), n(el.Y+(float64(i)+0.5)*size*lead+size*0.35), escape(l))
+	// Without kerning and ligatures a line is as wide as the sum of its characters, which is
+	// what measure.go cuts it by.
+	fmt.Fprintf(&s, `<text font-family="%s" font-size="%s" fill="%s" text-anchor="%s" style="font-kerning:none;font-variant-ligatures:none" xml:space="preserve">`, family(t.Font), n(size), ink, anchor)
+	if cuts == nil {
+		for i, l := range strings.Split(t.Value, "\n") {
+			fmt.Fprintf(&s, `<tspan x="%s" y="%s">%s</tspan>`, n(x), baseline(i), escape(l))
+		}
+	}
+	for _, c := range cuts {
+		// What is left of a line starts where it did, so it is placed there, not by the alignment.
+		fmt.Fprintf(&s, `<tspan x="%s" y="%s" text-anchor="start">%s</tspan>`, n(c.X), baseline(c.Index), escape(c.Text))
 	}
 	s.WriteString(`</text>`)
 	return s.String()

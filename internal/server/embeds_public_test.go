@@ -82,14 +82,13 @@ func TestEmbedImagePublic(t *testing.T) {
 			text(strings.Repeat("→", 12)+"QZX", framed("10", "20", "2")),
 			text(strings.Repeat("€", 12)+"QZX", framed("10", "20", "2")),
 			text(strings.Repeat("—", 10)+"QZX", framed("10", "20", "2")),
-			text(strings.Repeat("™", 12)+"QZX", framed("10", "20", "2")),
-			text(strings.Repeat("•", 12)+"QZX", framed("10", "20", "8")),
-			text(strings.Repeat("m", 10)+"QZX", framed("10", "20", "5")),
+			text(strings.Repeat("™", 20)+"QZX", framed("10", "20", "2")),
+			text(strings.Repeat("•", 20)+"QZX", framed("10", "20", "8")),
+			text(strings.Repeat("m", 16)+"QZX", framed("10", "20", "5")),
 			text(strings.Repeat("﷽", 3)+"QZX", framed("10", "20", "2")),
 			text(strings.Repeat("⸻", 4)+"QZX", framed("10", "20", "2")),
 			text(long, framed("10", "20", "2")),
 			text(long, framed("90", "20", "2")+`,"textAlign":"center"`),
-			text(long, framed("170", "20", "2")+`,"textAlign":"right"`),
 			text("a\nb\nc\nd\ne\nf\ng\nQZX", framed("10", "20", "2")),
 			text("QZX", framed("10", "60", "2")+`,"fontSize":400,"lineHeight":0.01`),
 			text("aaaaaaaa QZX", `,"x":90,"y":80,"width":20,"height":10,"angle":1.5708,"frameId":"s"`),
@@ -97,6 +96,25 @@ func TestEmbedImagePublic(t *testing.T) {
 			if svg := get(t, slide, el); strings.Contains(svg, "QZX") || strings.Contains(svg, "q7</tspan>") {
 				t.Errorf("%d: %s", i, svg)
 			}
+		}
+	})
+
+	t.Run("3b", func(t *testing.T) {
+		// A text that passes the left edge of its slide loses its start; the end that is inside stays.
+		long := strings.Repeat("abcde ", 12) + "QZX"
+		svg := get(t, slide, text(long, framed("170", "20", "2")+`,"textAlign":"right"`))
+		if !strings.Contains(svg, "QZX</tspan>") || strings.Contains(svg, "abcde abcde abcde") || !strings.Contains(svg, `text-anchor="start"`) {
+			t.Errorf("right: %s", svg)
+		}
+		// One that passes the right edge loses its end, and what is cut is not in the file.
+		svg = get(t, slide, text("visivel "+strings.Repeat("W", 20)+"SEGREDO", framed("10", "20", "2")))
+		if !strings.Contains(svg, ">visivel WWW") || strings.Contains(svg, "SEGREDO") || strings.Contains(svg, strings.Repeat("W", 20)) {
+			t.Errorf("left: %s", svg)
+		}
+		// A hostile value is escaped, and what the slide cuts does not come back through it.
+		svg = get(t, slide, text(`</tspan><script>x</script>&"'`+strings.Repeat("W", 20)+"SEGREDO", framed("10", "20", "2")))
+		if strings.Contains(svg, "<script") || strings.Contains(svg, "SEGREDO") || !strings.Contains(svg, "&lt;/tspan&gt;") {
+			t.Errorf("hostile: %s", svg)
 		}
 	})
 
@@ -150,25 +168,25 @@ func TestEmbedImagePublic(t *testing.T) {
 		}
 	})
 
-	data := regexp.MustCompile(`base64,([^"]+)`)
-	served := func(t *testing.T, mime string, file []byte) []byte {
+	data := regexp.MustCompile(`href="data:([a-z/]+);base64,([^"]+)`)
+	served := func(t *testing.T, mime string, file []byte) (string, []byte) {
 		t.Helper()
 		id := e.newScene("Foto", `{"id":"i","type":"image","x":0,"y":0,"width":40,"height":40,"fileId":"foto"}`)
 		e.want(e.do("PUT", "/api/scenes/"+id+"/files/foto", admin, file, "Content-Type", mime), 204)
 		m := data.FindSubmatch(e.want(e.do("GET", picture(e.newEmbed(id).Token), "", nil), 200).body)
 		if m == nil {
-			return nil
+			return "", nil
 		}
-		out, err := base64.StdEncoding.DecodeString(string(m[1]))
+		out, err := base64.StdEncoding.DecodeString(string(m[2]))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return out
+		return string(m[1]), out
 	}
 	const value = "QZXQZXQZX"
 	agree := func(t *testing.T, name, mime string, file []byte, decode func(io.Reader) (image.Image, error)) {
 		t.Helper()
-		out := served(t, mime, file)
+		kind, out := served(t, mime, file)
 		want, err := decode(bytes.NewReader(file))
 		if err != nil {
 			if out != nil {
@@ -183,10 +201,23 @@ func TestEmbedImagePublic(t *testing.T) {
 		if bytes.Contains(out, []byte(value)) {
 			t.Errorf("%s: value", name)
 		}
-		got, err := png.Decode(bytes.NewReader(out))
+		// A JPEG goes out as a JPEG, drawn as it was; the rest goes out as a PNG.
+		served := pngDecode
+		if kind == "image/jpeg" {
+			served = jpegDecode
+		} else if kind != "image/png" {
+			t.Errorf("%s: served as %q", name, kind)
+			return
+		}
+		got, err := served(bytes.NewReader(out))
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			return
+		}
+		// A JPEG is drawn again, so its pixels are near the file's; a PNG's are the same.
+		slack := 0
+		if kind == "image/jpeg" {
+			slack = 16
 		}
 		if got.Bounds().Size() != want.Bounds().Size() {
 			t.Errorf("%s: size %v, want %v", name, got.Bounds().Size(), want.Bounds().Size())
@@ -196,7 +227,8 @@ func TestEmbedImagePublic(t *testing.T) {
 		for y := 0; y < b.Dy(); y++ {
 			for x := 0; x < b.Dx(); x++ {
 				a1, a2 := color.NRGBAModel.Convert(want.At(b.Min.X+x, b.Min.Y+y)), color.NRGBAModel.Convert(got.At(x, y))
-				if a1 != a2 {
+				c1, c2 := a1.(color.NRGBA), a2.(color.NRGBA)
+				if near(c1.R, c2.R, slack) || near(c1.G, c2.G, slack) || near(c1.B, c2.B, slack) || c1.A != c2.A {
 					t.Errorf("%s: pixel %d,%d = %v, want %v", name, x, y, a2, a1)
 					return
 				}
@@ -226,15 +258,33 @@ func TestEmbedImagePublic(t *testing.T) {
 			return append(append([]byte{0xff, 0xd8}, extra...), plain.Bytes()[2:]...)
 		}
 		agree(t, "plain", "image/jpeg", plain.Bytes(), jpegDecode)
+		// A JPEG goes out as a JPEG: the plain one and the ones whose extra block only holds data.
+		for name, file := range map[string][]byte{"plain": plain.Bytes(), "app0": with(segment(0xe0, value)), "exif": with(segment(0xe1, value)),
+			"app3": with(segment(0xe3, value)), "comment": with(segment(0xfe, value))} {
+			if kind, _ := served(t, "image/jpeg", file); kind != "image/jpeg" {
+				t.Errorf("%s: served as %q, want image/jpeg", name, kind)
+			}
+		}
 		for _, marker := range []byte{0x02, 0xbf, 0xc4, 0xc8, 0xcc, 0xdb, 0xdc, 0xdd, 0xde, 0xdf, 0xe0, 0xe1, 0xe3, 0xe9, 0xef, 0xf0, 0xf7, 0xfd, 0xfe} {
 			agree(t, string(rune('a'+marker%26))+strings.ToUpper(string(rune('a'+marker/26))), "image/jpeg", with(segment(marker, value)), jpegDecode)
 		}
 		agree(t, "icc", "image/jpeg", with(segment(0xe2, "ICC_PROFILE\x00\x01\x01"+value)), jpegDecode)
 		agree(t, "adobe", "image/jpeg", with(segment(0xee, "Adobe"+value)), jpegDecode)
 		agree(t, "table", "image/jpeg", with(segment(0xdb, "\x03"+strings.Repeat("\x01", 64)+value)), jpegDecode)
-		end := plain.Len() - 2
-		agree(t, "after", "image/jpeg", append(append(append([]byte{}, plain.Bytes()[:end]...), value...), 0xff, 0xd9), jpegDecode)
+		// A well-formed table the scan never uses, with 64 bytes of the value in it, is the
+		// channel a copy of the file's tables would leave open: the tables are not copied.
+		hidden := strings.Repeat(value, 8)[:64]
+		counts := string(make([]byte, 3)) + "\x09" + string(make([]byte, 12))
+		for name, file := range map[string][]byte{
+			"quantisation table 3": with(segment(0xdb, "\x03"+hidden)),
+			"huffman table 3":      with(segment(0xc4, "\x03"+counts+value)),
+		} {
+			if kind, out := served(t, "image/jpeg", file); kind != "image/jpeg" || bytes.Contains(out, []byte("QZX")) {
+				t.Errorf("%s: served as %q, value in it = %v", name, kind, bytes.Contains(out, []byte("QZX")))
+			}
+		}
 		agree(t, "tail", "image/jpeg", append(append([]byte{}, plain.Bytes()...), value...), jpegDecode)
+		agree(t, "tail in the scan", "image/jpeg", append(append([]byte{}, plain.Bytes()[:len(plain.Bytes())-2]...), append([]byte(value), 0xff, 0xd9)...), jpegDecode)
 	})
 
 	t.Run("7", func(t *testing.T) {
@@ -290,6 +340,12 @@ func TestEmbedImagePublic(t *testing.T) {
 			agree(t, string(rune('a'+i)), "image/webp", b, webpDecode)
 		}
 	})
+}
+
+// near is true when two samples are further apart than slack.
+func near(a, b uint8, slack int) bool {
+	d := int(a) - int(b)
+	return d < -slack || d > slack
 }
 
 func jpegDecode(r io.Reader) (image.Image, error) { return jpeg.Decode(r) }

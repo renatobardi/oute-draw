@@ -34,6 +34,8 @@ type Shown struct {
 	clip *scene.Element
 	// withheld is an image drawn as an empty box: its file would show more than the editor.
 	withheld bool
+	// cut is what is left of a text its slide cuts; nil when the text is drawn whole.
+	cut []Cut
 }
 
 // Shows keeps what the editor shows. Transparent elements and what its slide hides
@@ -47,6 +49,7 @@ func Shows(elements []scene.Element, files map[string]string) []Shown {
 		}
 	}
 	out := make([]Shown, 0, len(elements))
+	measured := 0 // bytes of text laid out so far: laying out costs memory per character
 	for _, el := range elements {
 		if el.Style != nil && el.Style.Opacity <= 0 {
 			continue
@@ -64,7 +67,18 @@ func Shows(elements []scene.Element, files map[string]string) []Shown {
 				files != nil && !cleanable(files[*el.Image.File])
 		}
 		if el.SlideID != nil && el.Kind != scene.KindSlide {
-			if slide, ok := slides[*el.SlideID]; ok {
+			if slide, ok := slides[*el.SlideID]; ok && el.Kind == "text" && el.Text != nil && el.Text.Value != "" {
+				// More text than a picture may carry is not laid out (affordable would refuse it
+				// later, but only after this had been paid for): what is left unmeasured is left out.
+				if measured += len(el.Text.Value); measured > maxPublicText {
+					continue
+				}
+				keep, cut := fitText(el, slide)
+				if !keep {
+					continue
+				}
+				shown.cut = cut
+			} else if ok {
 				inside, outside := against(el, slide)
 				switch {
 				case outside && len(el.Groups) > 0:
@@ -82,6 +96,29 @@ func Shows(elements []scene.Element, files map[string]string) []Shown {
 		out = append(out, shown)
 	}
 	return out
+}
+
+// fitText says what of a text its slide leaves. The text is measured with the fonts of
+// the app: a line that ends inside the slide is drawn whole, and from the character
+// that passes the edge on, the rest of the line is not in the picture.
+func fitText(el, slide scene.Element) (keep bool, cut []Cut) {
+	area, _ := Bounds([]scene.Element{slide})
+	box, _ := footprint(el)
+	if box.MaxX < area.MinX || box.MinX > area.MaxX || box.MaxY < area.MinY || box.MinY > area.MaxY {
+		return len(el.Groups) == 0, nil // the editor cuts only what overlaps its slide
+	}
+	if el.Angle != 0 { // a turned text is kept whole or not at all
+		return box.MinX >= area.MinX-textSlack && box.MinY >= area.MinY-textSlack &&
+			box.MaxX <= area.MaxX+textSlack && box.MaxY <= area.MaxY+textSlack, nil
+	}
+	kept, whole := cutText(el, area)
+	switch {
+	case whole:
+		return true, nil
+	case len(kept) == 0:
+		return false, nil
+	}
+	return true, kept
 }
 
 // Images is the elements whose file content the picture needs.
@@ -141,6 +178,8 @@ func Public(ctx context.Context, shown []Shown, files map[string]File, backgroun
 		switch {
 		case el.clip != nil && (el.Kind == "line" || el.Kind == "arrow"):
 			body, drawn.Angle = trace(el.Element, *el.clip), 0
+		case el.cut != nil:
+			body = textCut(el.Element, el.cut)
 		case el.Kind != "image":
 			body = shape(el.Element, nil)
 		case !el.withheld:
@@ -161,10 +200,10 @@ func Public(ctx context.Context, shown []Shown, files map[string]File, backgroun
 					if err := ctx.Err(); err != nil {
 						return "", err
 					}
-					if data, clean := cleanImage(f.MimeType, f.Data); clean {
+					if pic, clean := cleanPicture(f.MimeType, f.Data); clean {
 						symbol = fmt.Sprintf("f%d", len(defined))
-						fmt.Fprintf(&s, `<symbol id="%s" viewBox="0 0 1000 1000" preserveAspectRatio="none"><image width="1000" height="1000" preserveAspectRatio="none" href="data:image/png;base64,%s"/></symbol>`,
-							symbol, base64.StdEncoding.EncodeToString(data))
+						fmt.Fprintf(&s, `<symbol id="%s" viewBox="0 0 1000 1000" preserveAspectRatio="none"><image width="1000" height="1000" preserveAspectRatio="none"%s href="data:%s;base64,%s"/></symbol>`,
+							symbol, turned(pic.turn), pic.mime, base64.StdEncoding.EncodeToString(pic.data))
 					}
 				}
 				defined[id] = symbol
