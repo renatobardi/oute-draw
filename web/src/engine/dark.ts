@@ -124,7 +124,7 @@ const darkPixels = (ctx: Ctx): void => {
 };
 
 /** O ícone de nuvem é o SVG oficial, que os termos do Azure proíbem recolorir: no tema escuro fica como veio. */
-export const isCloudIcon = (element: Painted): boolean => element.type === "image" && (element.fileId ?? "").startsWith("dsl-icon-cloud-");
+export const isCloudIcon = (element: Painted): boolean => element.type === "image" && /^dsl-icon-cloud-(aws|azure|gcp)-/.test(element.fileId ?? "");
 
 interface Painted {
   type: string;

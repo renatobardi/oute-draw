@@ -229,7 +229,16 @@ test("ícone de nuvem no escuro: o SVG oficial fica como veio, sem repintar nem 
     assert.deepEqual(calls, [], fileId);
   }
   assert.equal(isCloudIcon({ ...rect, type: "image", fileId: "dsl-icon-si-docker-1f6cb0" }), false);
-  assert.equal(isCloudIcon({ ...rect, fileId: "dsl-icon-cloud-x" }), false);
+  assert.equal(isCloudIcon({ ...rect, type: "image", fileId: "dsl-icon-cloud-aws-lambda" }), true);
+  assert.equal(isCloudIcon({ ...rect, fileId: "dsl-icon-cloud-aws-x" }), false);
+  // O ícone genérico "cloud" (Lucide) tem id `dsl-icon-cloud-<cor>` e continua sendo repintado.
+  const generic = { type: "image", width: 24, height: 24, fileId: "dsl-icon-cloud-1f6cb0" };
+  assert.equal(isCloudIcon(generic), false);
+  assert.equal(iconColor(generic), "#1f6cb0");
+  const { ctx, calls } = fake();
+  darkHooks.before(ctx, generic, dark);
+  darkHooks.after(ctx, generic, dark, "image/svg+xml");
+  assert.deepEqual(calls, [["fillRect", "source-in", "#73b0ee", 0, 0, 24, 24]]);
 });
 
 test("foto no escuro: nenhum pixel mexido", () => {
