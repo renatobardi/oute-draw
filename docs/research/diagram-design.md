@@ -44,7 +44,7 @@ descarta porque redesenha). PlantUML entra depois, pelo mesmo caminho.
 
 Um botão no editor: pega o desenho (ou a seleção), extrai o IR (o
 `excalidraw_extract.py` faz exatamente isso) e pede à IA, já configurada no servidor
-(`ANTHROPIC_API_KEY`), um **SVG editorial redesenhado** seguindo `SKILL.md` e o
+(`OPENROUTER_API_KEY`), um **SVG editorial redesenhado** seguindo `SKILL.md` e o
 `type-*.md` escolhido. O resultado vira um arquivo para baixar ou uma imagem inserida
 num frame. Resolve o caso "rascunhei na reunião, agora preciso disso num documento".
 

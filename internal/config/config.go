@@ -31,8 +31,11 @@ type Config struct {
 	// Secret signs the tokens that prove a share-link password was given.
 	Secret []byte
 
-	AnthropicAPIKey string
-	AIModel         string
+	// OpenRouterAPIKey is the house key: it pays the credit of each person.
+	OpenRouterAPIKey string
+	AIModel          string
+	// AIVisionModel reads images (#149). Empty: no model chosen yet.
+	AIVisionModel string
 	// AIKeySecret seals the people's own API keys (AES-256-GCM, 32 bytes). Without it
 	// the own-key field is off and only the credit applies.
 	AIKeySecret []byte
@@ -50,20 +53,21 @@ func env(key, def string) string {
 
 func Load() (Config, error) {
 	c := Config{
-		Listen:          env("DRAW_LISTEN", ":8080"),
-		DatabaseURL:     env("DRAW_DATABASE_URL", ""),
-		DBSchema:        env("DRAW_DB_SCHEMA", ""),
-		AuthMode:        env("DRAW_AUTH_MODE", "proxy"),
-		EmailHeader:     env("DRAW_AUTH_EMAIL_HEADER", "X-Forwarded-Email"),
-		NameHeader:      env("DRAW_AUTH_NAME_HEADER", "X-Forwarded-Preferred-Username"),
-		DevEmail:        strings.ToLower(env("DRAW_DEV_EMAIL", "dev@localhost")),
-		DefaultRole:     env("DRAW_DEFAULT_ROLE", "editor"),
-		Secret:          []byte(env("DRAW_SECRET", "")),
-		AnthropicAPIKey: env("ANTHROPIC_API_KEY", ""),
-		AIModel:         env("DRAW_AI_MODEL", "claude-opus-5-5"),
-		AdminEmails:     map[string]bool{},
-		EmailsFile:      env("DRAW_EMAILS_FILE", ""),
-		ICEServers:      json.RawMessage(env("DRAW_ICE_SERVERS", `[{"urls":"stun:stun.l.google.com:19302"}]`)),
+		Listen:           env("DRAW_LISTEN", ":8080"),
+		DatabaseURL:      env("DRAW_DATABASE_URL", ""),
+		DBSchema:         env("DRAW_DB_SCHEMA", ""),
+		AuthMode:         env("DRAW_AUTH_MODE", "proxy"),
+		EmailHeader:      env("DRAW_AUTH_EMAIL_HEADER", "X-Forwarded-Email"),
+		NameHeader:       env("DRAW_AUTH_NAME_HEADER", "X-Forwarded-Preferred-Username"),
+		DevEmail:         strings.ToLower(env("DRAW_DEV_EMAIL", "dev@localhost")),
+		DefaultRole:      env("DRAW_DEFAULT_ROLE", "editor"),
+		Secret:           []byte(env("DRAW_SECRET", "")),
+		OpenRouterAPIKey: env("OPENROUTER_API_KEY", ""),
+		AIModel:          env("DRAW_AI_MODEL", "openai/gpt-6-luna"),
+		AIVisionModel:    env("DRAW_AI_VISION_MODEL", ""),
+		AdminEmails:      map[string]bool{},
+		EmailsFile:       env("DRAW_EMAILS_FILE", ""),
+		ICEServers:       json.RawMessage(env("DRAW_ICE_SERVERS", `[{"urls":"stun:stun.l.google.com:19302"}]`)),
 	}
 	for _, e := range strings.Split(env("DRAW_ADMIN_EMAILS", ""), ",") {
 		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
@@ -73,6 +77,9 @@ func Load() (Config, error) {
 	var errs []error
 	if !ai.Priced(c.AIModel) {
 		errs = append(errs, fmt.Errorf("DRAW_AI_MODEL %q is not in the price table (internal/ai/price.go)", c.AIModel))
+	}
+	if c.AIVisionModel != "" && !ai.Priced(c.AIVisionModel) {
+		errs = append(errs, fmt.Errorf("DRAW_AI_VISION_MODEL %q is not in the price table (internal/ai/price.go)", c.AIVisionModel))
 	}
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("DRAW_DATABASE_URL is required"))

@@ -12,7 +12,7 @@ O oute-draw é um app colaborativo de diagramas, um backend Go com o editor `@ex
 As regras valem para todos os repositórios do parque e estão em `oute-infra-ops/docs/agents/operations.md`. As que mais pesam aqui:
 
 - **Uma ação numerada por vez.** O dono roda os comandos no Mac dele; o agente não alcança o host. Diga qual saída esperar e o que significa "pare".
-- **Segredos** (`DRAW_SECRET`, senha do banco, `ANTHROPIC_API_KEY`) vêm do Vaultwarden e entram por `read -rs` + stdin. Nunca no chat, numa linha de comando ou num arquivo do repo. Um segredo que vazou é rotacionado.
+- **Segredos** (`DRAW_SECRET`, senha do banco, `OPENROUTER_API_KEY`) vêm do Vaultwarden e entram por `read -rs` + stdin. Nunca no chat, numa linha de comando ou num arquivo do repo. Um segredo que vazou é rotacionado.
 - **Rodar o `ops/provision_lxc.sh` de novo é uma mudança em produção:** avise antes. Ele só toca o host por `lxc info/list/config/start`; todo o resto roda dentro do LXC.
 - **Edição manual no LXC vai para este repo no mesmo dia.** O firewall do LXC (`/etc/nftables.conf`, tabela `inet oute_draw`) é gerado pelo `ops/provision_lxc.sh`: mude o script, não o arquivo.
 
@@ -57,4 +57,4 @@ As regras valem para todos os repositórios do parque e estão em `oute-infra-op
 
 ## Pendências
 
-- #6: configurar `ANTHROPIC_API_KEY` e `DRAW_SECRET_KEY` no draw-prd, depois do merge da #146 (crédito de IA por pessoa).
+- #6: configurar `OPENROUTER_API_KEY` e `DRAW_SECRET_KEY` no draw-prd, depois do merge da #146 e da #162 (crédito de IA por pessoa, pelo OpenRouter).

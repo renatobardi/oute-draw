@@ -24,7 +24,7 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 | Biblioteca | Biblioteca pessoal de formas salva no servidor; ícones genéricos, de marcas (Simple Icons), de nuvem (AWS, Azure e Google Cloud oficiais, baixados no build; ver [`NOTICE`](NOTICE)) e do time (SVG enviado, guardado como PNG), com busca por nome |
 | Diagrama como código | [Linguagem própria](docs/dsl.md) (PT/EN) ou Mermaid flowchart, com layout automático e painel de código em sincronia com o desenho |
 | API e MCP para agentes | [REST e servidor MCP](docs/api.md) com token por pessoa, escopos, revogação na hora, limites e registro das chamadas |
-| Texto para diagrama (IA) | Opcional: US$ 3,00 de crédito por pessoa (`ANTHROPIC_API_KEY`) e depois a chave própria (`DRAW_SECRET_KEY`); Mermaid para diagrama funciona sempre |
+| Texto para diagrama (IA) | Opcional: US$ 3,00 de crédito por pessoa (`OPENROUTER_API_KEY`) e depois a chave própria do OpenRouter (`DRAW_SECRET_KEY`); Mermaid para diagrama funciona sempre |
 | Membros e papéis | Admin, editor e leitor; quem entra é decidido no login (oauth2-proxy + Google) |
 | Arquivos | Salva no formato nativo [`.draw`](docs/formato-draw.md) (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens. [draw.io e PlantUML](docs/formatos.md) entram; draw.io e Visio (`.vsdx`) saem |
 
@@ -81,9 +81,10 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_ADMIN_EMAILS` | — | E-mails que são admin, separados por vírgula |
 | `DRAW_DEFAULT_ROLE` | `editor` | Papel de quem entra pela primeira vez (`editor` ou `viewer`) |
 | `DRAW_LISTEN` | `:8080` | Endereço de escuta |
-| `ANTHROPIC_API_KEY` | — | A chave da casa: paga o crédito de IA (US$ 3,00 por pessoa) |
-| `DRAW_SECRET_KEY` | — | Cifra as chaves próprias da Claude API (`openssl rand -hex 32`); sem ela o campo some |
-| `DRAW_AI_MODEL` | `claude-opus-5-5` | Modelo usado pela IA |
+| `OPENROUTER_API_KEY` | — | A chave da casa no OpenRouter: paga o crédito de IA (US$ 3,00 por pessoa) |
+| `DRAW_SECRET_KEY` | — | Cifra as chaves próprias do OpenRouter (`openssl rand -hex 32`); sem ela o campo some |
+| `DRAW_AI_MODEL` | `openai/gpt-6-luna` | Modelo usado pela IA; só vale um da tabela de `internal/ai/price.go` |
+| `DRAW_AI_VISION_MODEL` | — | Modelo que lê imagens (escolha da #149); se preenchido, tem de estar na mesma tabela |
 | `DRAW_EMAILS_FILE` | — | A lista `emails.txt` que o oauth2-proxy lê: token de API de quem não está nela é recusado. Sem a variável, o app não consulta a lista |
 | `DRAW_ICE_SERVERS` | STUN público | Servidores ICE das chamadas, em JSON |
 

@@ -34,15 +34,29 @@ func TestSecretKeyIsOptionalAndMustBe32Bytes(t *testing.T) {
 func TestAIModelMustBeInThePriceTable(t *testing.T) {
 	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
 	t.Setenv("DRAW_AUTH_MODE", "dev")
-	if c, err := Load(); err != nil || c.AIModel == "" {
-		t.Fatalf("default model: %q, %v", c.AIModel, err)
+	if c, err := Load(); err != nil || c.AIModel != "openai/gpt-6-luna" || c.AIVisionModel != "" {
+		t.Fatalf("defaults: %q, %q, %v", c.AIModel, c.AIVisionModel, err)
 	}
-	t.Setenv("DRAW_AI_MODEL", "claude-mystery-9")
+	t.Setenv("DRAW_AI_MODEL", "vendor/mystery-9")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_AI_MODEL") {
 		t.Fatalf("a model with no price was accepted: %v", err)
 	}
-	t.Setenv("DRAW_AI_MODEL", "claude-sonnet-5-5")
-	if _, err := Load(); err != nil {
-		t.Fatal(err)
+	t.Setenv("DRAW_AI_MODEL", "openai/gpt-6-luna")
+	t.Setenv("DRAW_AI_VISION_MODEL", "vision/not-priced")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_AI_VISION_MODEL") {
+		t.Fatalf("a vision model with no price was accepted: %v", err)
+	}
+	t.Setenv("DRAW_AI_VISION_MODEL", "openai/gpt-6-luna")
+	if c, err := Load(); err != nil || c.AIVisionModel != "openai/gpt-6-luna" {
+		t.Fatalf("vision model: %q, %v", c.AIVisionModel, err)
+	}
+}
+
+func TestOpenRouterKeyComesFromItsOwnVariable(t *testing.T) {
+	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+	t.Setenv("DRAW_AUTH_MODE", "dev")
+	t.Setenv("OPENROUTER_API_KEY", "sk-or-v1-house")
+	if c, err := Load(); err != nil || c.OpenRouterAPIKey != "sk-or-v1-house" {
+		t.Fatalf("house key: %q, %v", c.OpenRouterAPIKey, err)
 	}
 }

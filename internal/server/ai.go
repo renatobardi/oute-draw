@@ -49,7 +49,7 @@ func (s *Server) aiError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// handleTextToDiagram asks Claude for a Mermaid diagram; the editor converts it to
+// handleTextToDiagram asks the model for a Mermaid diagram; the editor converts it to
 // shapes. The key and the charge are the AI door's business (internal/ai).
 func (s *Server) handleTextToDiagram(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !s.ai.Enabled() {
