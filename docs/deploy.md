@@ -276,3 +276,48 @@ Para distinguir quem respondeu: o 401 do app traz `a valid API token is required
 
 **Rollback:** tire as duas rotas do `compose.yaml` e recrie o `oauth2-proxy`. Os agentes perdem o acesso e o
 resto do app não muda.
+
+## 15. IA: crédito por pessoa e chave própria (#146)
+
+Cada pessoa recebe **US$ 3,00** de crédito de IA, uma vez, pago pela chave da casa (`ANTHROPIC_API_KEY`).
+Gasto o crédito, ela salva **a própria chave da Claude API** em Configurações. Toda chamada à IA passa por
+`internal/ai`: ele escolhe a chave, mede o `usage` da resposta, multiplica pela tabela de preço por modelo e
+debita o custo. A ordem é: chave própria salva, depois crédito com saldo, depois `402`.
+
+| Variável | Para quê | Sem ela |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | A chave da casa. Paga o crédito. | Sem crédito. A chave própria funciona se houver `DRAW_SECRET_KEY`. |
+| `DRAW_SECRET_KEY` | Cifra as chaves próprias no banco (AES-256-GCM). 64 caracteres hexadecimais: `openssl rand -hex 32`. | O campo de chave própria some. Só vale o crédito. |
+
+`DRAW_SECRET_KEY` **não é** `DRAW_SECRET`. O segundo assina os tokens de senha de link; o primeiro só cifra
+chaves da Claude API. Cada um vem do Vaultwarden e entra por `read -rs` + stdin, nunca por uma linha de comando.
+Um valor com tamanho ou caracteres errados faz o app recusar a subida e dizer qual variável está errada, sem
+repetir o valor.
+
+**Ordem de ligar (#6), depois do merge desta mudança e da imagem nova no ar:**
+
+1. Gere `DRAW_SECRET_KEY` (`openssl rand -hex 32`), guarde no Vaultwarden e ponha no `/opt/app/.env`.
+2. Ponha `ANTHROPIC_API_KEY` (a chave da casa) no mesmo `.env`.
+3. Recrie o app (`docker compose -f deploy/compose.yaml --env-file .env up -d draw`).
+4. Entre como uma pessoa de teste: o diálogo de IA deve mostrar `US$ 3,00`, e Configurações deve ter o campo de chave.
+
+Ligar só o passo 2 deixa as pessoas gastarem o crédito, sem poder trazer a própria chave depois. Ligar só o
+passo 1 deixa a IA só para quem trouxer chave.
+
+- **Migração:** `0007_ai_credit.sql` cria `ai_credit_balances`, `ai_credit_entries`, `ai_credit_holds` e
+  `ai_user_keys` na subida. O crédito é dado na primeira vez que a pessoa abre a IA ou as Configurações (quem já
+  tinha conta também), nunca duas vezes. Uma imagem anterior ignora as tabelas.
+- **Razão:** os lançamentos (`ai_credit_entries`) não se alteram: o banco recusa `UPDATE` e `DELETE`. Cada débito
+  guarda o id da resposta, o modelo que respondeu, os tokens e o custo, em micro-dólares.
+- **Preço:** a tabela está em `internal/ai/price.go` e muda por commit. Resposta de modelo fora da tabela é
+  recusada e registrada no log, nunca debitada como zero. **Os preços da tabela não foram conferidos contra a
+  página de preços do provedor nesta mudança: confira antes do passo 2.**
+- **Saldo:** uma chamada só começa com saldo acima de zero, descontadas as chamadas em andamento (cada uma
+  reserva o teto de custo dela). A última pode deixar o saldo um pouco negativo; depois dela, nenhuma começa.
+  Uma reserva de chamada que caiu no meio expira em 3 minutos.
+- **Se o débito falhar** depois de a IA responder (banco fora do ar), a pessoa recebe a resposta e o erro vai ao
+  log com `ai debit failed`, o id da resposta e o custo. Procure essa linha para lançar à mão.
+- **Girar `DRAW_SECRET_KEY`** deixa as chaves salvas sem abrir: a próxima geração responde 409 e a pessoa salva
+  a chave de novo. O app não usa o crédito da casa no lugar de uma chave própria que não abre.
+- **Rollback:** tire `ANTHROPIC_API_KEY` e `DRAW_SECRET_KEY` do `.env` e recrie o app. A IA fica desligada e as
+  tabelas ficam como estão.

@@ -15,6 +15,7 @@ import type { View } from "./workspace/model";
 import { NewDrawingDialog } from "./workspace/NewDrawing";
 import { SceneGrid, SceneSkeleton, SceneTable } from "./workspace/Scenes";
 import { Sidebar } from "./workspace/Sidebar";
+import { Settings } from "./workspace/Settings";
 import { Tokens } from "./workspace/Tokens";
 import type { Template } from "./workspace/templates";
 
@@ -63,7 +64,7 @@ export const Dashboard = () => {
   const [everything, setEverything] = useState<SceneMeta[] | null>(null);
   const [trashed, setTrashed] = useState<SceneMeta[] | null>(null);
   const [users, setUsers] = useState<User[] | null>(null);
-  const [view, setView] = useState<View>({ kind: "all" });
+  const [view, setView] = useState<View>(() => (new URLSearchParams(location.search).get("view") === "configuracoes" ? { kind: "settings" } : { kind: "all" }));
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [modal, setModal] = useState<Modal | null>(null);
@@ -84,7 +85,7 @@ export const Dashboard = () => {
     api.scenes({ trash: true }).then(setTrashed).catch(fail);
   }, [fail]);
   const loadScenes = useCallback(() => {
-    if (view.kind === "members" || view.kind === "tokens") return;
+    if (view.kind === "members" || view.kind === "tokens" || view.kind === "settings") return;
     const collection = view.kind === "collection" ? view.id : view.kind === "none" ? "none" : "";
     // A resposta de um filtro antigo que chega atrasada é ignorada.
     const mine = ++request.current;
@@ -256,7 +257,9 @@ export const Dashboard = () => {
             ? "Membros"
             : view.kind === "tokens"
               ? "Tokens de API"
-              : (collections.find((c) => c.id === view.id)?.name ?? "Coleção");
+              : view.kind === "settings"
+                ? "Configurações"
+                : (collections.find((c) => c.id === view.id)?.name ?? "Coleção");
 
   const count = scenes?.length;
   const subtitle =
@@ -264,13 +267,15 @@ export const Dashboard = () => {
       ? "Pessoas com acesso ao workspace e o papel de cada uma."
       : view.kind === "tokens"
         ? "Chaves com que agentes usam o Draw em seu nome."
-        : view.kind === "trash"
+        : view.kind === "settings"
+          ? "Suas preferências e a IA do Draw."
+          : view.kind === "trash"
           ? "Desenhos removidos. Ficam aqui até você excluir de vez."
           : count === undefined
             ? " "
             : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
 
-  const scenesView = view.kind !== "members" && view.kind !== "tokens";
+  const scenesView = view.kind !== "members" && view.kind !== "tokens" && view.kind !== "settings";
   const sceneTools = scenesView && view.kind !== "trash";
 
   return (
@@ -402,6 +407,8 @@ export const Dashboard = () => {
             <Members me={me} users={users} onRole={setRole} />
           ) : view.kind === "tokens" ? (
             <Tokens me={me} />
+          ) : view.kind === "settings" ? (
+            <Settings />
           ) : loadFailed ? (
             <Empty icon={TriangleAlert} title="Não foi possível carregar os desenhos" action={{ label: "Tentar de novo", onClick: () => { setError(""); refresh(); } }} />
           ) : scenes === null ? (

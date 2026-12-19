@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/renatobardi/oute-draw/internal/ai"
 	"github.com/renatobardi/oute-draw/internal/config"
 	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/hub"
@@ -38,6 +39,8 @@ type Server struct {
 	log   *slog.Logger
 	// http is the client for outbound calls (the AI provider).
 	http *http.Client
+	// ai is the one door to the Claude API: keys, credit and cost (ai.go).
+	ai *ai.Service
 	// dsl and agentLimit serve the agents' door (agent_*.go).
 	dsl        *dsl.Engine
 	agentLimit *limiter
@@ -60,9 +63,15 @@ type cachedUser struct {
 }
 
 func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Server {
+	client := &http.Client{Timeout: 90 * time.Second}
+	var box *ai.Box
+	if len(cfg.AIKeySecret) == 32 {
+		box, _ = ai.NewBox(cfg.AIKeySecret) // 32 bytes is always a valid AES-256 key
+	}
 	return &Server{
 		cfg: cfg, store: st, hub: hub.New(), web: app, log: log,
-		http:  &http.Client{Timeout: 90 * time.Second},
+		http:  client,
+		ai:    ai.New(ai.Config{PlatformKey: cfg.AnthropicAPIKey, Model: cfg.AIModel, Box: box, HTTP: client}, st, log),
 		users: map[string]cachedUser{},
 
 		dsl:        dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
@@ -126,6 +135,9 @@ func (s *Server) Handler() http.Handler {
 	u("DELETE /api/scenes/{id}/embeds/{eid}", "editor", s.handleDeleteEmbed)
 
 	u("POST /api/ai/text-to-diagram", "editor", s.handleTextToDiagram)
+	u("GET /api/ai/status", "editor", s.handleAIStatus)
+	u("PUT /api/ai/key", "editor", s.handleSetAIKey)
+	u("DELETE /api/ai/key", "editor", s.handleDeleteAIKey)
 
 	u("GET /api/tokens", "viewer", s.handleListTokens)
 	u("POST /api/tokens", "viewer", s.handleCreateToken)

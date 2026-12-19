@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/renatobardi/oute-draw/internal/ai"
 )
 
 type Config struct {
@@ -31,6 +33,9 @@ type Config struct {
 
 	AnthropicAPIKey string
 	AIModel         string
+	// AIKeySecret seals the people's own API keys (AES-256-GCM, 32 bytes). Without it
+	// the own-key field is off and only the credit applies.
+	AIKeySecret []byte
 
 	// ICEServers is handed to browsers for voice calls, as WebRTC RTCIceServer JSON.
 	ICEServers json.RawMessage
@@ -80,6 +85,13 @@ func Load() (Config, error) {
 		}
 	default:
 		errs = append(errs, fmt.Errorf("DRAW_AUTH_MODE must be proxy or dev, got %q", c.AuthMode))
+	}
+	if v := env("DRAW_SECRET_KEY", ""); v != "" {
+		k, err := ai.ParseSecretKey(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("DRAW_SECRET_KEY %w", err))
+		}
+		c.AIKeySecret = k
 	}
 	var ice []map[string]any
 	if err := json.Unmarshal(c.ICEServers, &ice); err != nil {

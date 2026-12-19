@@ -3,7 +3,8 @@
 import { LoaderCircle, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { ApiError, api } from "../api";
+import { aiNotice, aiReady, SETTINGS_URL } from "../ai";
+import { ApiError, api, type AiStatus } from "../api";
 import type { CanvasEngine } from "../engine";
 import { Dialog, Icon, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
@@ -24,6 +25,8 @@ const PROMPT_MAX = 4000;
 // O servidor responde em inglês; a interface fala português.
 const API_ERRORS: Record<number, string> = {
   400: `A descrição precisa ter entre ${PROMPT_MIN} e ${PROMPT_MAX} caracteres.`,
+  402: "Seu crédito de IA acabou. Salve a sua chave da Claude API nas Configurações para continuar.",
+  409: "Sua chave salva não abre mais. Salve-a de novo nas Configurações.",
   422: "O modelo recusou este pedido. Reescreva a descrição.",
   429: "Limite de uso da IA atingido. Tente de novo em instantes.",
   501: "A IA não está configurada neste servidor.",
@@ -45,6 +48,18 @@ export const AiDialog = ({ open, engine, onClose }: { open: boolean; engine: Can
   const [error, setError] = useState("");
   const running = useRef<AbortController | null>(null);
   const fieldId = useId();
+  // O saldo vem do servidor a cada abertura: outra aba ou outra geração pode tê-lo mudado.
+  const [credit, setCredit] = useState<AiStatus | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    api.aiStatus().then((s) => alive && setCredit(s)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+  const notice = credit ? aiNotice(credit) : null;
+  const blocked = tab === "text" && !aiReady(credit);
 
   /** Fechar no meio do pedido desiste dele: nada entra no canvas depois. */
   const close = useCallback(() => {
@@ -91,6 +106,7 @@ export const AiDialog = ({ open, engine, onClose }: { open: boolean; engine: Can
     if (run.signal.aborted) return;
     running.current = null;
     setBusy(false);
+    if (tab === "text") api.aiStatus().then(setCredit).catch(() => {});
     if (message) return setError(message);
     if (tab === "text") setPrompt("");
     else setMermaid("");
@@ -160,8 +176,16 @@ export const AiDialog = ({ open, engine, onClose }: { open: boolean; engine: Can
           value={value}
           onChange={(e) => (tab === "text" ? setPrompt : setMermaid)(e.target.value)}
         />
-        <p id={`${fieldId}-hint`} className="text-xs text-muted-foreground">
-          {tab === "text" ? "Usa a chave da Claude API do servidor." : "Mermaid é desenhado no navegador, sem IA."}
+        <p id={`${fieldId}-hint`} role="status" className={cn("text-xs", tab === "text" && notice && (notice.kind === "empty" || notice.kind === "off") ? "text-destructive" : "text-muted-foreground")}>
+          {tab === "text" ? (notice?.text ?? "Conferindo o seu crédito de IA…") : "Mermaid é desenhado no navegador, sem IA."}
+          {tab === "text" && credit?.ownKeyAvailable && (
+            <>
+              {" "}
+              <a href={SETTINGS_URL} target="_blank" rel="noopener" className="underline underline-offset-2">
+                Abrir Configurações
+              </a>
+            </>
+          )}
         </p>
 
         {error && (
@@ -177,7 +201,7 @@ export const AiDialog = ({ open, engine, onClose }: { open: boolean; engine: Can
           <Action size="default" onClick={close}>
             Cancelar
           </Action>
-          <Action type="submit" variant="primary" size="default" disabled={!ready || busy}>
+          <Action type="submit" variant="primary" size="default" disabled={!ready || busy || blocked}>
             <span className="inline-flex items-center gap-1.5">
               <Icon icon={busy ? LoaderCircle : Sparkles} className={cn(busy && "animate-spin")} />
               {busy ? "Gerando…" : "Inserir no canvas"}

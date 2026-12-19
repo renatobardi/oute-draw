@@ -1,6 +1,6 @@
 import type { Role } from "../../api";
 
-export type View = { kind: "all" } | { kind: "none" } | { kind: "collection"; id: string } | { kind: "trash" } | { kind: "members" } | { kind: "tokens" };
+export type View = { kind: "all" } | { kind: "none" } | { kind: "collection"; id: string } | { kind: "trash" } | { kind: "members" } | { kind: "tokens" } | { kind: "settings" };
 
 export const viewKey = (v: View) => (v.kind === "collection" ? v.id : v.kind);
 
