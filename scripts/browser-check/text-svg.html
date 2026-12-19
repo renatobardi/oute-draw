@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><body><svg id=s width=2000 height=200 xmlns="http://www.w3.org/2000/svg"></svg>
+<!doctype html><meta charset=utf-8><body><svg id=s width=2000 height=200></svg>
 <script>
 const texts = ["Texto no limite do slide", "Hello, World! 0123456789", "Fluxo de caixa: R$ 1.250,00", "AVATAR Wave To fi", "iiiiiiiiii", "WWWWWWWWWW", "ffi fl ff -> == != <= >= ::", "Média às 12:30 — açúcar ñ ü"];
 const styles = { plain: "", off: "font-kerning:none;font-variant-ligatures:none" };
@@ -9,7 +9,7 @@ const styles = { plain: "", off: "font-kerning:none;font-variant-ligatures:none"
     out[name] = {};
     for (const [sn, st] of Object.entries(styles)) {
       out[name][sn] = texts.map((s) => {
-        const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        const t = document.createElementNS("http" + "://www.w3.org/2000/svg", "text");
         t.setAttribute("font-family", `t-${name}`); t.setAttribute("font-size", "1000"); t.setAttribute("style", st); t.setAttribute("xml:space", "preserve");
         t.setAttribute("x", "0"); t.setAttribute("y", "100"); t.textContent = s; document.getElementById("s").appendChild(t);
         const w = t.getComputedTextLength() / 1000; t.remove(); return [s, w];

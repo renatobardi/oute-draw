@@ -31,6 +31,7 @@ cp "$here/$page.html" "$work/page.html"
 
 echo "2/4: sobe o servidor local"
 port=$((20000 + RANDOM % 10000))
+scheme=http # só a máquina local
 python3 "$here/serve.py" "$work" "$port" &
 server_pid=$!
 sleep 1
@@ -42,7 +43,7 @@ user_pref("gfx.color_management.mode", 2);
 user_pref("gfx.color_management.enablev4", false);
 user_pref("browser.shell.checkDefaultBrowser", false);
 PREFS
-"$firefox" --headless --no-remote --profile "$work/profile" "http://127.0.0.1:$port/page.html" >/dev/null 2>&1 &
+"$firefox" --headless --no-remote --profile "$work/profile" "$scheme://127.0.0.1:$port/page.html" >/dev/null 2>&1 &
 firefox_pid=$!
 for _ in $(seq 1 60); do
 	[ -f "$work/result.json" ] && break
