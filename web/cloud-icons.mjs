@@ -2,7 +2,7 @@
 // no build. Nenhum SVG deles entra no Git (decisão do Bardi na #93): o endereço e o SHA-256 de cada
 // pacote ficam fixados aqui, e o build para se o arquivo baixado for outro. Cada ícone vai para o
 // pacote exatamente como veio no arquivo oficial: os termos do Azure proíbem recolorir, cortar,
-// girar ou distorcer, então nada aqui mexe no desenho. Origem e termos: `NOTICE-ICONES.md`.
+// girar ou distorcer, então nada aqui mexe no desenho. Origem e termos: `NOTICE`.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -21,7 +21,7 @@ const MAX_SLUG = 64;
 
 /**
  * Os pacotes oficiais. Trocar de versão é trocar `url` e `sha256` juntos, ler os termos de novo e
- * atualizar a data e a versão em `NOTICE-ICONES.md`.
+ * atualizar a data e a versão em `NOTICE`.
  * - AWS: `Icon-package_07312026` (31/07/2026), só os ícones de serviço de 64 px.
  * - Azure: `Azure_Public_Service_Icons_V25`.
  * - Google Cloud: `core-products-icons.zip`, os ícones únicos de produto (o arquivo não traz versão).
@@ -156,7 +156,7 @@ export const fetchZip = async (source, cacheDir) => {
   }
   const got = sha256(bytes);
   if (got !== source.sha256) {
-    throw new Error(`${source.vendor}: o pacote baixado não é o fixado (SHA-256 ${got}, esperado ${source.sha256}). Confira os termos e atualize web/cloud-icons.mjs e NOTICE-ICONES.md.`);
+    throw new Error(`${source.vendor}: o pacote baixado não é o fixado (SHA-256 ${got}, esperado ${source.sha256}). Confira os termos e atualize web/cloud-icons.mjs e NOTICE.`);
   }
   return bytes;
 };

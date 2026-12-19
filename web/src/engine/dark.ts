@@ -123,6 +123,9 @@ const darkPixels = (ctx: Ctx): void => {
   ctx.putImageData(image, 0, 0);
 };
 
+/** O ícone de nuvem é o SVG oficial, que os termos do Azure proíbem recolorir: no tema escuro fica como veio. */
+export const isCloudIcon = (element: Painted): boolean => element.type === "image" && (element.fileId ?? "").startsWith("dsl-icon-cloud-");
+
 interface Painted {
   type: string;
   width: number;
@@ -132,7 +135,7 @@ interface Painted {
 
 /** O ícone de um nó é uma imagem de uma cor só, e a cor está no id do arquivo (`dsl/icons.ts`). */
 export const iconColor = (element: Painted): string | null => {
-  const hex = element.type === "image" ? /^dsl-icon-.+-([0-9a-f]{6})$/.exec(element.fileId ?? "")?.[1] : undefined;
+  const hex = element.type === "image" && !isCloudIcon(element) ? /^dsl-icon-.+-([0-9a-f]{6})$/.exec(element.fileId ?? "")?.[1] : undefined;
   return hex ? `#${hex}` : null;
 };
 
@@ -163,6 +166,7 @@ export const darkHooks = {
   /** Depois: as imagens vetoriais, cujas cores não passam por `fillStyle`. */
   after(ctx: Ctx, element: Painted, appState: { theme: string }, mimeType: string | undefined): void {
     if (appState.theme !== "dark" || element.type !== "image" || mimeType !== "image/svg+xml") return;
+    if (isCloudIcon(element)) return;
     const icon = iconColor(element);
     if (!icon) return darkPixels(ctx);
     ctx.globalCompositeOperation = "source-in";
