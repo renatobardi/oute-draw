@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { test } from "node:test";
 
 import { zipSync } from "fflate";
 
-import { SOURCES, buildPack, checkSvg, fetchZip, slugify, stampOf } from "../cloud-icons.mjs";
+import { MAX_ZIP, SOURCES, buildPack, checkSvg, fetchZip, slugify, stampOf } from "../cloud-icons.mjs";
 
 const enc = (s) => new TextEncoder().encode(s);
 const svg = (n) => `<?xml version="1.0"?><svg xmlns="x" viewBox="0 0 8 8"><title>é ${n}</title><path d="M0 0h${n}"/></svg>`;
@@ -110,4 +111,43 @@ test("nenhum SVG dos pacotes oficiais nem o pacote gerado está no Git", () => {
   assert.deepEqual(tracked.filter((f) => /cloud\.gen|(^|\/)Arch_|icon-service-|Unique Icons|Architecture-Service-Icons/.test(f)), []);
   const ignored = execFileSync("git", ["check-ignore", "src/dsl/cloud.gen.json", "src/dsl/cloud.gen.stamp"], { encoding: "utf8" });
   assert.match(ignored, /cloud\.gen\.json/);
+});
+
+/** Um servidor local que serve `body` (com ou sem `Content-Length`); devolve a fonte que aponta para ele. */
+const serving = async (body, { declare }) => {
+  const server = createServer((req, res) => {
+    if (declare) res.setHeader("content-length", body.length);
+    res.end(body);
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const source = { ...SOURCES[1], url: `http://127.0.0.1:${server.address().port}/pacote.zip` };
+  return { source, close: () => new Promise((ok) => server.close(ok)) };
+};
+
+for (const declare of [true, false]) {
+  test(`o download: o pacote acima do teto para o build antes de extrair (${declare ? "com" : "sem"} Content-Length)`, async () => {
+    const big = new Uint8Array(MAX_ZIP + 1);
+    const { source, close } = await serving(big, { declare });
+    try {
+      await assert.rejects(fetchZip(source, ""), /azure: o pacote tem .* acima do teto de 50000000/);
+    } finally {
+      await close();
+    }
+  });
+}
+
+test("o download: o pacote do tamanho do teto passa pelo limite e só cai na conferência do hash", async () => {
+  const edge = new Uint8Array(MAX_ZIP);
+  const { source, close } = await serving(edge, { declare: true });
+  try {
+    await assert.rejects(fetchZip(source, ""), /o pacote baixado não é o fixado/);
+  } finally {
+    await close();
+  }
+});
+
+test("o download: o arquivo em cache acima do teto também para o build", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cloud-icons-"));
+  writeFileSync(join(dir, SOURCES[1].file), new Uint8Array(MAX_ZIP + 1));
+  await assert.rejects(fetchZip(SOURCES[1], dir), /acima do teto/);
 });

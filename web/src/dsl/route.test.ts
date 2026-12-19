@@ -48,12 +48,13 @@ const read = (source: string) => {
  * o desenho fica largo e alto ao mesmo tempo, que é o que faz a grade crescer.
  */
 const wideAndTall = (chain: number, fan: number) => {
+  const named = (edge: string) => `${edge} : chama o serviço`;
   const lines = ["r"];
   const node = (k: number, i: number) => `c${k}_${i} "Um nome bem comprido de serviço de autenticação c${k}_${i}"`;
   for (let k = 0; k < 3; k++) {
     lines.push(node(k, 0), `r > c${k}_0`);
     for (let i = 1; i < chain; i++) lines.push(node(k, i), `c${k}_${i - 1} > c${k}_${i}`);
-    lines.push(`c${k}_${chain - 1} > c${k}_0`);
+    lines.push(named(`c${k}_${chain - 1} > c${k}_0`));
   }
   for (let i = 0; i < fan; i++) lines.push(`f${i}`, `r > f${i}`);
   return lines.join("\n");
@@ -103,6 +104,8 @@ for (const [chain, fan, nodes] of [[30, 150, 241], [50, 145, 296]]) {
     assert.ok(bytes > 0 && bytes <= MAX_GRID_BYTES);
     assert.equal(result.edges.length, d.edges.length);
     assert.ok(result.edges.every((e) => e.points.length >= 2));
+    assert.ok(result.edges.some((e) => e.label), "o teste não viu os nomes");
+    // Nó e nome de outra ligação: as voltas desviam dos dois.
     assert.equal(crossing(d, result, returnEdges(d)), 0);
   });
 }
@@ -143,14 +146,13 @@ test("passando até do passo mais grosso a ligação de volta fica na raia, mesm
 // Os nomes das ligações entram na grade e o mesmo sorteio passava do teto, sem desvio (38 e 46
 // ligações por cima de nó alheio, medido na issue #125): com a grade grossa, nenhuma.
 for (const [nodes, edges] of [[150, 300], [300, 600]]) {
-  test(`sorteio de ${nodes} nós e ${edges} ligações com nome nas ligações: a grade cabe no teto e nenhuma ligação passa por cima de nó`, async (t) => {
+  test(`sorteio de ${nodes} nós e ${edges} ligações com nome nas ligações: a grade cabe no teto e nenhuma ligação passa por cima de nó nem de nome`, async (t) => {
     const d = read(scattered(nodes, edges).replace(/^(n\d+ > n\d+)$/gm, "$1 : chama o serviço"));
     assert.ok(d.edges.every((e) => e.label));
     const { bytes, result } = await gridBytes(() => layoutDiagram(d));
-    const found = result.edges.filter((e, i) =>
-      segments(e.points).some((s) => Object.entries(result.nodes).some(([id, b]) => id !== d.edges[i].from && id !== d.edges[i].to && crosses(s, b))),
-    ).length;
-    t.diagnostic(`grade: ${mib(bytes)}; ligações por cima de nó alheio: ${found}`);
+    const found = crossing(d, result);
+    assert.ok(result.edges.every((e) => e.label), "o teste não viu os nomes");
+    t.diagnostic(`grade: ${mib(bytes)}; ligações por cima de nó ou de nome alheio: ${found}`);
     assert.ok(bytes > 0 && bytes <= MAX_GRID_BYTES);
     assert.equal(found, 0);
   });
