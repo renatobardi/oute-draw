@@ -134,6 +134,9 @@ func TestAJpegThatNeedsWorkIsDrawnAgain(t *testing.T) {
 		"adobe":          withBlock(plain, 0xee, "Adobe\x00\x64\x00\x00\x00\x00\x00"),
 	} {
 		kind, out, _ := served(t, "image/jpeg", file)
+		if again, _, _ := served(t, "image/jpeg", file); again != kind { // the second time comes from the cache
+			t.Errorf("%s: served as %q, then as %q", name, kind, again)
+		}
 		if kind != "image/png" {
 			t.Errorf("%s: served as %q", name, kind)
 			continue

@@ -118,3 +118,30 @@ func TestCutTextLines(t *testing.T) {
 		}
 	}
 }
+
+func TestCutTextKeepsNoLooseMark(t *testing.T) {
+	// The base character of the first mark is cut at the left edge; the mark, which has no
+	// width of its own, would be inside, and goes with its base.
+	slide := `{"id":"s","type":"frame","x":50,"y":0,"width":50,"height":100}`
+	out, err := public(t, nil, slide, `{"id":"t","type":"text","x":0,"y":10,"width":100,"height":20,"fontSize":16,"fontFamily":3,"frameId":"s","strokeColor":"#000000","textAlign":"right","text":"e\u0301bcdef"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, ">bcdef</tspan>") || strings.Contains(out, "\u0301") {
+		t.Errorf("mark: %s", out)
+	}
+}
+
+func TestTurnedTextIsWholeOrGone(t *testing.T) {
+	for angle, want := range map[string]bool{"0.3": true, "1.2": false} {
+		// A text well inside the slide; the angle that swings its end past the bottom edge puts it out.
+		out, err := public(t, nil, `{"id":"s","type":"frame","x":0,"y":0,"width":200,"height":100}`,
+			`{"id":"t","type":"text","x":20,"y":40,"width":40,"height":20,"fontSize":16,"fontFamily":6,"frameId":"s","strokeColor":"#000000","angle":`+angle+`,"text":"Hello Hello Hello"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out, ">Hello Hello Hello</tspan>"); got != want {
+			t.Errorf("angle %s: shown = %v, want %v: %s", angle, got, want, out)
+		}
+	}
+}
