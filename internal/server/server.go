@@ -12,14 +12,17 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/config"
 	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/hub"
+	"github.com/renatobardi/oute-draw/internal/lru"
 	"github.com/renatobardi/oute-draw/internal/store"
 	"github.com/renatobardi/oute-draw/internal/svgicon"
 	"github.com/renatobardi/oute-draw/web"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -39,8 +42,11 @@ type Server struct {
 	dsl        *dsl.Engine
 	agentLimit *limiter
 	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
-	embedLimit *limiter
-	embedSlot  chan struct{}
+	embedLimit  *limiter
+	embedSlot   chan struct{}
+	embedPics   *lru.Cache[string]
+	embedFlight singleflight.Group
+	embedDrawn  atomic.Int64
 	// painter turns an uploaded SVG icon into a PNG (icons.go).
 	painter *svgicon.Painter
 
@@ -63,6 +69,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		agentLimit: newLimiter(agentPerMinute, agentBurst),
 		embedLimit: newLimiter(embedPerMinute, embedBurst),
 		embedSlot:  make(chan struct{}, embedSlots),
+		embedPics:  lru.New[string](embedCacheBytes),
 		painter:    svgicon.NewPainter(),
 	}
 }
@@ -137,10 +144,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/public/s/{token}/unlock", s.handleShareUnlock)
 	// Without a login, and on the same prefix as share links so the proxy already lets it
 	// through. The token here is an embed token: it opens this picture and nothing else.
-	// Desligada até a correção: responde 404 sem ler o desenho.
-	mux.HandleFunc("GET /api/public/s/{token}/embed.svg", func(w http.ResponseWriter, r *http.Request) {
-		http.NotFound(w, r)
-	})
+	mux.HandleFunc("GET /api/public/s/{token}/embed.svg", s.handleEmbedImage)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

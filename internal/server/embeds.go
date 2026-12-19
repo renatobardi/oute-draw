@@ -26,6 +26,10 @@ const (
 	embedWait  = 5 * time.Second
 	// embedWrite is how long a reader has to take the picture, which holds a slot.
 	embedWrite = 30 * time.Second
+	// embedDraw is how long one picture may take to build.
+	embedDraw = 8 * time.Second
+	// embedCacheBytes is how much of the pictures already built is kept.
+	embedCacheBytes = 48 << 20
 )
 
 // ---------------------------------------------------------------- members
@@ -89,16 +93,37 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	// The slot is kept until the picture is sent: it bounds what sits in memory.
-	release, err := s.takeEmbedSlot(r.Context())
-	if err == nil {
-		defer release()
-	}
-	var svg string
-	if err == nil {
-		svg, err = s.drawPicture(r.Context(), p)
+	key := p.SceneID + etag
+	svg, built := s.embedPics.Get(key)
+	if !built {
+		// The slot is kept until the picture is sent: it bounds what sits in memory.
+		var release func()
+		if release, err = s.takeEmbedSlot(r.Context()); err == nil {
+			defer release()
+			// Whoever asks for the same picture while it is built waits for that one.
+			var v any
+			v, err, _ = s.embedFlight.Do(key, func() (any, error) {
+				if out, ok := s.embedPics.Get(key); ok {
+					return out, nil
+				}
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), embedDraw)
+				defer cancel()
+				s.embedDrawn.Add(1)
+				out, err := s.drawPicture(ctx, p)
+				if err == nil {
+					s.embedPics.Put(key, out)
+				}
+				return out, err
+			})
+			if err == nil {
+				svg = v.(string)
+			}
+		}
 	}
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = refuse(http.StatusServiceUnavailable, "busy, try again")
+		}
 		if errors.Is(err, render.ErrTooLarge) {
 			err = refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to embed")
 		}
@@ -161,5 +186,5 @@ func (s *Server) drawPicture(ctx context.Context, p store.Picture) (string, erro
 		Background string `json:"viewBackgroundColor"`
 	}
 	_ = json.Unmarshal(p.AppState, &app)
-	return render.Public(render.Shows(elements, types), files, app.Background)
+	return render.Public(ctx, render.Shows(elements, types), files, app.Background)
 }

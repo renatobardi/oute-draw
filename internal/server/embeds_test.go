@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,6 @@ func (e *env) newEmbed(sceneID string) store.Embed {
 func picture(token string) string { return "/api/public/s/" + token + "/embed.svg" }
 
 func TestEmbedImage(t *testing.T) {
-	t.Skip("rota desligada até a correção")
 	e := setup(t)
 	id := e.newScene("Diagrama", boxElement)
 	embed := e.newEmbed(id)
@@ -110,6 +110,7 @@ func TestEmbedTokens(t *testing.T) {
 
 	// Another drawing cannot revoke it.
 	e.want(e.do("DELETE", "/api/scenes/"+other+"/embeds/"+embed.ID, admin, nil), 204)
+	e.want(e.do("GET", picture(embed.Token), "", nil), 200)
 	e.want(e.do("DELETE", "/api/scenes/"+id+"/embeds/"+embed.ID, admin, nil), 204)
 	e.want(e.do("GET", picture(embed.Token), "", nil), 404)
 	e.want(e.do("GET", picture("nao-existe"), "", nil), 404)
@@ -128,7 +129,6 @@ func TestEmbedTokens(t *testing.T) {
 }
 
 func TestEmbedLimits(t *testing.T) {
-	t.Skip("rota desligada até a correção")
 	e := setup(t)
 	id := e.newScene("Grande", `{"id":"t","type":"text","x":0,"y":0,"width":10,"height":10,"version":1,"versionNonce":1,"text":"`+strings.Repeat("a", maxEmbedElements)+`"}`)
 	big := e.newEmbed(id)
@@ -167,7 +167,6 @@ func TestEmbedLimits(t *testing.T) {
 // An image may be uploaded after the element that shows it: the cached picture is
 // then out of date, though the drawing did not change.
 func TestEmbedImageArrivesLater(t *testing.T) {
-	t.Skip("rota desligada até a correção")
 	e := setup(t)
 	id := e.newScene("Foto", `{"id":"i","type":"image","x":0,"y":0,"width":40,"height":40,"fileId":"foto","version":1,"versionNonce":1}`)
 	embed := e.newEmbed(id)
@@ -208,9 +207,16 @@ func TestEmbedImageArrivesLater(t *testing.T) {
 	if after.StatusCode != 200 || after.Header.Get("ETag") == old {
 		t.Fatalf("after the upload = %d, etag %q (was %q)", after.StatusCode, after.Header.Get("ETag"), old)
 	}
-	want := `href="data:image/png;base64,` + base64.StdEncoding.EncodeToString(file.Bytes()) + `"`
-	if !strings.Contains(svg, want) || strings.Contains(svg, "<script") {
+	m := regexp.MustCompile(`href="data:image/png;base64,([^"]+)"`).FindStringSubmatch(svg)
+	if m == nil || strings.Contains(svg, "<script") {
 		t.Fatalf("after the upload = %s", svg)
+	}
+	shown, err := base64.StdEncoding.DecodeString(m[1])
+	if err != nil || bytes.Contains(shown, []byte("SEGREDO")) {
+		t.Fatalf("the picture carries more than its pixels: %v", err)
+	}
+	if got, err := png.Decode(bytes.NewReader(shown)); err != nil || got.Bounds().Dx() != 4 || got.Bounds().Dy() != 4 {
+		t.Fatalf("the picture is not the one uploaded: %v", err)
 	}
 
 	// A made up validator gets the current picture, and nothing of it is echoed.
@@ -220,15 +226,5 @@ func TestEmbedImageArrivesLater(t *testing.T) {
 		if res.StatusCode != 200 || res.Header.Get("ETag") != current || got != svg {
 			t.Errorf("%.20q = %d, etag %q", forged, res.StatusCode, res.Header.Get("ETag"))
 		}
-	}
-}
-
-func TestEmbedImageOff(t *testing.T) {
-	e := setup(t)
-	id := e.newScene("Diagrama", boxElement)
-	embed := e.newEmbed(id)
-	res := e.want(e.do("GET", picture(embed.Token), "", nil), 404)
-	if strings.Contains(string(res.body), "<svg") || strings.Contains(string(res.body), "<rect") {
-		t.Fatalf("body = %s", res.body)
 	}
 }
