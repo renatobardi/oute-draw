@@ -80,5 +80,5 @@ func TestScatteredWithLabelsWithinTheTimeLimit(t *testing.T) {
 	if n := strings.Count(source, " : chamada"); n != 600 {
 		t.Fatalf("%d connections with a name, want 600", n)
 	}
-	layOut(t, "", source, ceiling{1, 3}, directions, 2*300+600)
+	layOut(t, "", source, ceiling{1, 2}, directions, 2*300+600)
 }
