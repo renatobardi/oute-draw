@@ -83,3 +83,52 @@ func TestAgentUsesCloudIcons(t *testing.T) {
 	}
 	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "x", "code": "a [icone: aws-nao-existe]\n"}), http.StatusUnprocessableEntity)
 }
+
+// Reading a drawing back keeps what the person wrote, comments and all, also when it names an icon
+// of the team: the language has to know the icon to take the stored code as valid.
+func TestAgentReadsTeamIconCodeAsWritten(t *testing.T) {
+	e := setup(t)
+	tok := e.token("editor@oute.pro", "read", "write")
+	e.want(e.upload("Gateway Interno", squareSVG("")), http.StatusCreated)
+
+	code := "// o gateway fica na frente\na [icone: gateway-interno]   // sem normalizar\nb\na > b\n"
+	var made struct{ ID, Code string }
+	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "Time", "code": code}), http.StatusCreated).json(t, &made)
+	if made.Code != code {
+		t.Fatalf("created code = %q, want it as written", made.Code)
+	}
+	var got struct{ Code string }
+	e.want(e.agent("GET", "/api/v1/scenes/"+made.ID, tok.Secret, nil), http.StatusOK).json(t, &got)
+	if got.Code != code {
+		t.Errorf("GET code = %q, want %q", got.Code, code)
+	}
+}
+
+// The agents' read is open to anyone with a token and returns what a person typed, so it is checked with
+// hostile input: comments with markup, brackets and line breaks, and an icon whose name is markup.
+// What comes back is the same code, as data: JSON escapes the markup and nothing is added.
+func TestAgentReadsHostileCodeAsData(t *testing.T) {
+	e := setup(t)
+	tok := e.token("editor@oute.pro", "read", "write")
+	e.want(e.upload(`</script><img src=x onerror=alert(1)>"]`, squareSVG("")), http.StatusCreated)
+	var list []struct{ Slug, Name string }
+	e.want(e.do("GET", "/api/icons", iconEditor, nil), http.StatusOK).json(t, &list)
+	if len(list) != 1 || strings.ContainsAny(list[0].Slug, "<>\"] ") {
+		t.Fatalf("slug = %+v", list)
+	}
+	code := "// </script><img src=x onerror=alert(1)> ] [icone: nao-e-isto]\na [icone: " + list[0].Slug + "]   // ]]> \"\\ \\u003c\nb \"</script>\"\na > b   // fim ]\n"
+	var made struct{ ID string }
+	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "x", "code": code}), http.StatusCreated).json(t, &made)
+	r := e.want(e.agent("GET", "/api/v1/scenes/"+made.ID, tok.Secret, nil), http.StatusOK)
+	if strings.Contains(string(r.body), "</script>") || strings.Contains(string(r.body), "<img") {
+		t.Errorf("markup left raw in the answer: %s", r.body)
+	}
+	var got struct{ Code string }
+	r.json(t, &got)
+	if got.Code != code {
+		t.Errorf("code = %q, want %q", got.Code, code)
+	}
+	if ct := r.header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+}

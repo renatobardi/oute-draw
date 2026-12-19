@@ -148,7 +148,17 @@ func (e *Engine) ApplyWith(ctx context.Context, source string, elements []json.R
 
 // Code returns the code of the diagram in a drawing, "" when it has none.
 func (e *Engine) Code(ctx context.Context, elements []json.RawMessage) (string, error) {
-	return e.call(ctx, "drawCode", list(elements))
+	return e.CodeWith(ctx, elements, nil)
+}
+
+// CodeWith is Code for a drawing that may use the team's icons: the code kept in it only
+// reads back as written if the language knows them, and otherwise comes out rewritten.
+func (e *Engine) CodeWith(ctx context.Context, elements []json.RawMessage, team []TeamIcon) (string, error) {
+	if team == nil {
+		team = []TeamIcon{}
+	}
+	icons, _ := json.Marshal(team)
+	return e.call(ctx, "drawCode", list(elements), string(icons))
 }
 
 func list(elements []json.RawMessage) string {

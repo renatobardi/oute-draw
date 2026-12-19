@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/renatobardi/oute-draw/internal/store"
 	"github.com/renatobardi/oute-draw/internal/svgicon"
 )
 
@@ -96,6 +99,35 @@ func TestTeamIcons(t *testing.T) {
 	e.want(e.do("DELETE", "/api/icons/nao-e-uuid", iconEditor, nil), http.StatusNotFound)
 }
 
+// An editor that already has the library asks with the tag and gets nothing back; a change in the library
+// (an icon in, an icon out) gives it a new tag and the whole list.
+func TestTeamIconsListRevalidates(t *testing.T) {
+	e := setup(t)
+	first := e.want(e.do("GET", "/api/icons", iconEditor, nil), http.StatusOK)
+	tag := first.header.Get("ETag")
+	if tag == "" || first.header.Get("Cache-Control") != "private, no-cache" {
+		t.Fatalf("ETag = %q, Cache-Control = %q", tag, first.header.Get("Cache-Control"))
+	}
+	if again := e.want(e.do("GET", "/api/icons", iconEditor, nil, "If-None-Match", tag), http.StatusNotModified); len(again.body) != 0 {
+		t.Errorf("a 304 with a body: %q", again.body)
+	}
+	var made json.RawMessage
+	e.want(e.upload("Gateway Interno", squareSVG("")), http.StatusCreated).json(t, &made)
+	icon := onlyPixels(t, made)
+	second := e.want(e.do("GET", "/api/icons", iconEditor, nil, "If-None-Match", tag), http.StatusOK)
+	tag2 := second.header.Get("ETag")
+	if tag2 == tag || !bytes.Contains(second.body, []byte(icon.ID)) {
+		t.Fatalf("new icon: ETag %q (was %q), body %s", tag2, tag, second.body)
+	}
+	e.want(e.do("GET", "/api/icons", iconEditor, nil, "If-None-Match", tag2), http.StatusNotModified)
+	e.want(e.do("DELETE", "/api/icons/"+icon.ID, iconEditor, nil), http.StatusNoContent)
+	third := e.want(e.do("GET", "/api/icons", iconEditor, nil, "If-None-Match", tag2), http.StatusOK)
+	if third.header.Get("ETag") != tag {
+		t.Errorf("empty library again: ETag %q, want %q", third.header.Get("ETag"), tag)
+	}
+	e.want(e.do("GET", "/api/icons", "", nil, "If-None-Match", tag), http.StatusUnauthorized)
+}
+
 func TestTeamIconsAccess(t *testing.T) {
 	e := setup(t)
 	body := map[string]string{"name": "x", "svg": squareSVG("")}
@@ -124,6 +156,58 @@ func TestTeamIconLibraryFull(t *testing.T) {
 		}
 	}
 	e.want(e.upload("mais um", squareSVG("")), http.StatusUnprocessableEntity)
+}
+
+// Two uploads at once, one place left: the count and the insert are one decision, not two.
+func TestTeamIconLibraryFullConcurrently(t *testing.T) {
+	e := setup(t)
+	var me struct{ User struct{ ID string } }
+	e.want(e.do("GET", "/api/me", iconEditor, nil), http.StatusOK).json(t, &me)
+	for i := range store.MaxTeamIcons - 1 {
+		if _, err := e.srv.store.AddTeamIcon(t.Context(), fmt.Sprintf("i%d", i), "i", []byte("x"), me.User.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const racers = 16
+	// The window between the count and the insert is small: many rounds, each starting from one place left.
+	for round := range 40 {
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		errs := make([]error, racers)
+		for i := range racers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, errs[i] = e.srv.store.AddTeamIcon(t.Context(), fmt.Sprintf("corrida%d-%d", round, i), "c", []byte("x"), me.User.ID)
+			}()
+		}
+		close(start)
+		wg.Wait()
+		added := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				added++
+			case !errors.Is(err, store.ErrTooMany):
+				t.Errorf("unexpected error: %v", err)
+			}
+		}
+		icons, err := e.srv.store.TeamIconNames(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if added != 1 || len(icons) != store.MaxTeamIcons {
+			t.Fatalf("round %d: %d uploads got in, library has %d icons; want 1 and %d", round, added, len(icons), store.MaxTeamIcons)
+		}
+		for _, icon := range icons {
+			if strings.HasPrefix(icon.Slug, "corrida") {
+				if err := e.srv.store.DeleteTeamIcon(t.Context(), icon.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
 }
 
 // Active content in the file never comes back, in any form: the answer to the upload

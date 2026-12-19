@@ -23,6 +23,7 @@ export interface SceneElement {
   endBinding?: unknown;
   startArrowhead?: unknown;
   endArrowhead?: unknown;
+  fileId?: unknown;
   updated?: unknown;
   customData?: Record<string, unknown>;
 }
