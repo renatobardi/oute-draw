@@ -60,7 +60,7 @@ func (s *Store) AddTeamIcon(ctx context.Context, slug, name string, png []byte, 
 	defer tx.Rollback(ctx) //nolint:errcheck
 	// Counting and inserting in one statement is not enough: two uploads at once both count 199 and
 	// both insert. The lock (held until the commit) makes the second one count the first.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('team_icons'))`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('oute-draw-team-icons'))`); err != nil {
 		return TeamIcon{}, err
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO team_icons (id, slug, name, hash, png, created_by)
