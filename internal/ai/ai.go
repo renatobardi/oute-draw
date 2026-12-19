@@ -267,6 +267,13 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 	if cost <= 0 {
 		cost, costErr = Cost([]Usage{usage})
 	}
+	// What was reserved is the most a call may take from the credit: a reported cost above
+	// it is logged and charged as the reservation, so one answer cannot drain the balance.
+	if costErr == nil && cost > holdAmount {
+		s.log.Error("ai cost above the reserved ceiling, capped", "user", userID, "response", resp.ID,
+			"reported_micro", cost, "charged_micro", holdAmount)
+		cost = holdAmount
+	}
 	debit := store.AIDebit{
 		UserID: userID, ResponseID: resp.ID, Model: res.Model, CostMicro: cost,
 		InputTokens: usage.Input, OutputTokens: usage.Output,

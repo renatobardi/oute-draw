@@ -37,7 +37,7 @@ func TestAIModelMustBeInThePriceTable(t *testing.T) {
 	if c, err := Load(); err != nil || c.AIModel != "openai/gpt-6-luna" || c.AIVisionModel != "" {
 		t.Fatalf("defaults: %q, %q, %v", c.AIModel, c.AIVisionModel, err)
 	}
-	t.Setenv("DRAW_AI_MODEL", "claude-mystery-9")
+	t.Setenv("DRAW_AI_MODEL", "vendor/mystery-9")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_AI_MODEL") {
 		t.Fatalf("a model with no price was accepted: %v", err)
 	}

@@ -37,9 +37,9 @@ type usage struct {
 
 func dollars(v float64) *float64 { return &v }
 
-// fakeClaude stands in for the provider (OpenRouter): it records which key each call
+// fakeProvider stands in for the provider (OpenRouter): it records which key each call
 // carried and answers with the usage it is told to.
-type fakeClaude struct {
+type fakeProvider struct {
 	srv *httptest.Server
 
 	mu       sync.Mutex
@@ -53,14 +53,14 @@ type fakeClaude struct {
 	n        int
 }
 
-func newFakeClaude(t *testing.T) *fakeClaude {
-	f := &fakeClaude{use: usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100, cost: dollars(0.0123)}, rejects: map[string]bool{}}
+func newFakeClaude(t *testing.T) *fakeProvider {
+	f := &fakeProvider{use: usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100, cost: dollars(0.0123)}, rejects: map[string]bool{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
 }
 
-func (f *fakeClaude) serve(w http.ResponseWriter, r *http.Request) {
+func (f *fakeProvider) serve(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	f.mu.Lock()
 	rejected := f.rejects[key]
@@ -120,13 +120,13 @@ func (f *fakeClaude) serve(w http.ResponseWriter, r *http.Request) {
 		n, use.model, use.prompt, use.output, cost, use.cached, use.wrote)
 }
 
-func (f *fakeClaude) set(u usage) {
+func (f *fakeProvider) set(u usage) {
 	f.mu.Lock()
 	f.use = u
 	f.mu.Unlock()
 }
 
-func (f *fakeClaude) messageKeys() []string {
+func (f *fakeProvider) messageKeys() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.keys...)
@@ -135,7 +135,7 @@ func (f *fakeClaude) messageKeys() []string {
 // aiEnv is a server wired to the simulated provider.
 type aiEnv struct {
 	*env
-	fake *fakeClaude
+	fake *fakeProvider
 	logs *bytes.Buffer
 	pg   *pgx.Conn
 }
@@ -487,6 +487,19 @@ func lastDebit(t *testing.T, e *aiEnv) (model string, amount, in, out int64) {
 		t.Fatal(err)
 	}
 	return
+}
+
+func TestACostAboveTheReservedCeilingIsCappedToIt(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.set(usage{model: "openai/gpt-6-luna", prompt: 100, output: 100, cost: dollars(2.5)})
+	e.want(e.generate(person), 200)
+	_, amount, _, _ := lastDebit(t, e)
+	if amount >= 0 || amount < -500_000 { // the ceiling of this call is far under US$ 0.50
+		t.Fatalf("debit = %d, want the reserved ceiling, not the 2 500 000 reported", amount)
+	}
+	if !strings.Contains(e.logText(), "capped") {
+		t.Fatalf("the cap was not logged: %s", e.logText())
+	}
 }
 
 func TestWithoutACostInTheAnswerTheTablePricesTheUsage(t *testing.T) {

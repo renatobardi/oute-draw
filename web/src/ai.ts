@@ -16,18 +16,18 @@ export type AiNotice =
 
 /** Quem paga a próxima geração, na ordem do servidor: chave própria, depois crédito. */
 export const aiNotice = (s: AiStatus): AiNotice => {
-  if (s.hasOwnKey) return { kind: "own", text: `Usa a sua chave do OpenRouter (termina em ${s.ownKeyHint}). O crédito não é gasto.` };
+  if (s.hasOwnKey) return { kind: "own", text: `Usa a sua chave da Claude API (termina em ${s.ownKeyHint}). O crédito não é gasto.` };
   if (s.creditEnabled && s.balanceMicro > 0) return { kind: "credit", text: `Seu crédito de IA: ${dollars(s.balanceMicro)}.` };
   if (s.creditEnabled) {
     return {
       kind: "empty",
       canAddKey: s.ownKeyAvailable,
       text: s.ownKeyAvailable
-        ? "Seu crédito de IA acabou. Salve a sua chave do OpenRouter nas Configurações para continuar."
+        ? "Seu crédito de IA acabou. Salve a sua chave da Claude API nas Configurações para continuar."
         : "Seu crédito de IA acabou.",
     };
   }
-  if (s.ownKeyAvailable) return { kind: "empty", canAddKey: true, text: "Para usar a IA, salve a sua chave do OpenRouter nas Configurações." };
+  if (s.ownKeyAvailable) return { kind: "empty", canAddKey: true, text: "Para usar a IA, salve a sua chave da Claude API nas Configurações." };
   return { kind: "off", text: "A IA não está configurada neste servidor." };
 };
 
@@ -38,11 +38,11 @@ export const aiReady = (s: AiStatus | null) => s === null || aiNotice(s).kind ==
 export const keyErrorText = (status: number): string => {
   switch (status) {
     case 400:
-      return "Esta chave não foi aceita. Confira se copiou a chave inteira do OpenRouter.";
+      return "Esta chave não foi aceita. Confira se copiou a chave inteira da Claude API.";
     case 501:
       return "Este servidor não guarda chaves próprias.";
     case 429:
-      return "O OpenRouter pediu para esperar. Tente de novo em instantes.";
+      return "A Claude API pediu para esperar. Tente de novo em instantes.";
     case 502:
       return "Não foi possível conferir a chave agora. Tente de novo.";
     default:

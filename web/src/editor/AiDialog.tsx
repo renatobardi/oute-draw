@@ -25,7 +25,7 @@ const PROMPT_MAX = 4000;
 // O servidor responde em inglês; a interface fala português.
 const API_ERRORS: Record<number, string> = {
   400: `A descrição precisa ter entre ${PROMPT_MIN} e ${PROMPT_MAX} caracteres.`,
-  402: "O crédito de IA acabou antes deste pedido: nada foi gerado nem cobrado. Salve a sua chave do OpenRouter nas Configurações.",
+  402: "O crédito de IA acabou antes deste pedido: nada foi gerado nem cobrado. Salve a sua chave da Claude API nas Configurações.",
   409: "Sua chave salva não abre mais. Salve-a de novo nas Configurações.",
   422: "O modelo recusou este pedido. Reescreva a descrição.",
   429: "Limite de uso da IA atingido. Tente de novo em instantes.",
