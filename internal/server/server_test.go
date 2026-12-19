@@ -93,6 +93,7 @@ func setup(t *testing.T) *env {
 type resp struct {
 	status int
 	body   []byte
+	header http.Header
 }
 
 func (r resp) json(t *testing.T, v any) {
@@ -127,7 +128,7 @@ func (e *env) do(method, path, email string, body any, headers ...string) resp {
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
-	return resp{res.StatusCode, b}
+	return resp{res.StatusCode, b, res.Header}
 }
 
 func (e *env) want(r resp, status int) resp {

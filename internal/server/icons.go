@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode"
@@ -21,13 +24,44 @@ const (
 	maxIconSlug = 40
 )
 
+// handleListIcons sends the whole library, pictures included: every editor asks for it when it opens,
+// and it weighs ~1 MB for 200 icons (#127). The tag changes only when an icon comes or goes, so an editor
+// that already has the list asks and gets a 304, and only the names are read from the database.
 func (s *Server) handleListIcons(w http.ResponseWriter, r *http.Request, _ store.User) {
+	names, err := s.store.TeamIconNames(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	tag := iconsETag(names)
+	h := w.Header()
+	h.Set("ETag", tag)
+	// Stored, but asked about every time: a deleted icon must not outlive the next open.
+	h.Set("Cache-Control", "private, no-cache")
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	icons, err := s.store.TeamIcons(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, icons)
+	// The list changed between the two reads: the tag has to say what is in the body.
+	h.Set("ETag", iconsETag(icons))
+	h.Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(icons)
+}
+
+// iconsETag names a library by which icons it holds: the hash is the picture's, so a picture that
+// changes under the same id would change the tag too.
+func iconsETag(icons []store.TeamIcon) string {
+	sum := sha256.New()
+	for _, i := range icons {
+		fmt.Fprintf(sum, "%s %s %s\n", i.ID, i.Slug, i.Hash)
+	}
+	return `"` + hex.EncodeToString(sum.Sum(nil)[:12]) + `"`
 }
 
 // handleAddIcon is the only door into the team's library. The SVG stops here: what is
@@ -102,18 +136,28 @@ func iconSlug(name string) string {
 	return slug
 }
 
-// applyCode runs the diagram language with the team's icons known to it, and puts the
-// pictures of the ones the diagram uses into its files.
-func (s *Server) applyCode(ctx context.Context, code string, elements []json.RawMessage) (dsl.Result, error) {
+// teamIcons is the team's library as the language wants it, and the id of each icon by the
+// file id the diagram gives its picture.
+func (s *Server) teamIcons(ctx context.Context) ([]dsl.TeamIcon, map[string]string, error) {
 	icons, err := s.store.TeamIconNames(ctx)
 	if err != nil {
-		return dsl.Result{}, err
+		return nil, nil, err
 	}
 	team := make([]dsl.TeamIcon, len(icons))
 	ids := make(map[string]string, len(icons))
 	for i, icon := range icons {
 		team[i] = dsl.TeamIcon{Slug: icon.Slug, Name: icon.Name, Hash: icon.Hash}
 		ids["dsl-icon-team-"+icon.Slug+"-"+icon.Hash] = icon.ID
+	}
+	return team, ids, nil
+}
+
+// applyCode runs the diagram language with the team's icons known to it, and puts the
+// pictures of the ones the diagram uses into its files.
+func (s *Server) applyCode(ctx context.Context, code string, elements []json.RawMessage) (dsl.Result, error) {
+	team, ids, err := s.teamIcons(ctx)
+	if err != nil {
+		return dsl.Result{}, err
 	}
 	res, err := s.dsl.ApplyWith(ctx, code, elements, team)
 	if err != nil {

@@ -87,6 +87,20 @@ test("cor forte: o quadrado do ícone do time continua suave", async () => {
   assert.notEqual(fill("dsl-n-b"), elements.find((e) => e.id === "dsl-n-b")!.backgroundColor);
 });
 
+test("ícone excluído e reenviado com o mesmo nome: mudar o estilo não troca a figura do desenho antigo", async () => {
+  const { elements } = await scene("a [icone: gateway-interno]\nb [icone: time-banco]\n");
+  const fileOf = (id: string) => elements.find((e) => e.id === id)!.fileId;
+  const [oldA, oldB] = [fileOf("dsl-n-a-icon"), fileOf("dsl-n-b-icon")];
+  assert.equal(oldA, "dsl-icon-team-gateway-interno-abc123");
+  // O time apagou o ícone e enviou outra figura com o mesmo nome: mesmo slug, outro hash.
+  registerTeamIcons(team.map((i) => (i.slug === "gateway-interno" ? { ...i, hash: "999999" } : i)));
+  const { patches, files } = restyleScene(elements, { style: { color: "strong" } });
+  // A cor não muda a figura do time: o desenho continua com a que ele tinha, a nova não entra nos arquivos.
+  assert.equal(patches.get("dsl-n-a-icon")?.fileId ?? oldA, oldA);
+  assert.equal(patches.get("dsl-n-b-icon")?.fileId ?? oldB, oldB);
+  assert.deepEqual(files.filter((f) => f.id.startsWith("dsl-icon-team-")), []);
+});
+
 test("busca: os do time aparecem sem digitar e pelo nome", () => {
   assert.equal(searchIcons("").team.length, 4);
   assert.deepEqual(searchIcons("gateway").team, [{ icon: "team:gateway-interno", name: "Gateway Interno" }]);

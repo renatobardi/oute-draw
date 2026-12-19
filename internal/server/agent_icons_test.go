@@ -83,3 +83,23 @@ func TestAgentUsesCloudIcons(t *testing.T) {
 	}
 	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "x", "code": "a [icone: aws-nao-existe]\n"}), http.StatusUnprocessableEntity)
 }
+
+// Reading a drawing back keeps what the person wrote, comments and all, also when it names an icon
+// of the team: the language has to know the icon to take the stored code as valid.
+func TestAgentReadsTeamIconCodeAsWritten(t *testing.T) {
+	e := setup(t)
+	tok := e.token("editor@oute.pro", "read", "write")
+	e.want(e.upload("Gateway Interno", squareSVG("")), http.StatusCreated)
+
+	code := "// o gateway fica na frente\na [icone: gateway-interno]   // sem normalizar\nb\na > b\n"
+	var made struct{ ID, Code string }
+	e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "Time", "code": code}), http.StatusCreated).json(t, &made)
+	if made.Code != code {
+		t.Fatalf("created code = %q, want it as written", made.Code)
+	}
+	var got struct{ Code string }
+	e.want(e.agent("GET", "/api/v1/scenes/"+made.ID, tok.Secret, nil), http.StatusOK).json(t, &got)
+	if got.Code != code {
+		t.Errorf("GET code = %q, want %q", got.Code, code)
+	}
+}

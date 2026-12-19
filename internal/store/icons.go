@@ -53,7 +53,17 @@ func (s *Store) TeamIconPNG(ctx context.Context, id string) ([]byte, error) {
 func (s *Store) AddTeamIcon(ctx context.Context, slug, name string, png []byte, userID string) (TeamIcon, error) {
 	sum := sha256.Sum256(png)
 	icon := TeamIcon{ID: NewID(), Slug: slug, Name: name, Hash: hex.EncodeToString(sum[:6]), PNG: png}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO team_icons (id, slug, name, hash, png, created_by)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return TeamIcon{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	// Counting and inserting in one statement is not enough: two uploads at once both count 199 and
+	// both insert. The lock (held until the commit) makes the second one count the first.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('team_icons'))`); err != nil {
+		return TeamIcon{}, err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO team_icons (id, slug, name, hash, png, created_by)
 		SELECT $1, $2, $3, $4, $5, $6 WHERE (SELECT count(*) FROM team_icons) < $7`,
 		icon.ID, slug, name, icon.Hash, png, userID, MaxTeamIcons)
 	var pg *pgconn.PgError
@@ -65,6 +75,9 @@ func (s *Store) AddTeamIcon(ctx context.Context, slug, name string, png []byte, 
 	}
 	if tag.RowsAffected() == 0 {
 		return TeamIcon{}, ErrTooMany
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return TeamIcon{}, err
 	}
 	return icon, nil
 }
