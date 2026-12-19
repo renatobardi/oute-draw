@@ -7,7 +7,8 @@ import { scattered } from "../../test/diagrams.ts";
 import { parseCode } from "./index.ts";
 import { layoutDiagram } from "./layout.ts";
 import { returnEdges } from "./layout.ts";
-import type { Box } from "./layout.ts";
+import type { Box, Layout } from "./layout.ts";
+import type { Diagram } from "./model.ts";
 import { MAX_GRID_BYTES, crosses, routeGrid, segments, type Port } from "./route.ts";
 
 const MIB = 2 ** 20;
@@ -69,27 +70,53 @@ for (const direction of ["right", "left", "down", "up"] as const) {
   });
 }
 
+/** Liga o desenho a si mesmo, em cópias: passa dos limites do parser (300 nós) e da grade, até no passo mais grosso. */
+const copies = (d: Diagram, k: number): Diagram => {
+  const out: Diagram = { ...structuredClone(d), nodes: [], edges: [] };
+  for (let c = 0; c < k; c++) {
+    for (const n of d.nodes) out.nodes.push({ ...structuredClone(n), id: `${n.id}_${c}` });
+    for (const e of d.edges) out.edges.push({ ...structuredClone(e), from: `${e.from}_${c}`, to: `${e.to}_${c}` });
+  }
+  return out;
+};
+
+/** Quantas ligações passam por cima de um nó que não é das pontas, ou do nome de outra ligação. */
+const crossing = (d: Diagram, result: Layout, only?: boolean[]) => {
+  const names = result.edges.map((e) => e.label);
+  return result.edges.filter((e, i) => {
+    if (only && !only[i]) return false;
+    const foreign = [
+      ...Object.entries(result.nodes).filter(([id]) => id !== d.edges[i].from && id !== d.edges[i].to).map(([, b]) => b),
+      ...names.filter((b, k): b is Box => k !== i && !!b),
+    ];
+    return segments(e.points).some((s) => foreign.some((b) => crosses(s, b)));
+  }).length;
+};
+
+// Acima do teto a grade engrossa (#125): a que passava de 32 MiB agora cabe, e as voltas desviam.
 for (const [chain, fan, nodes] of [[30, 150, 241], [50, 145, 296]]) {
-  test(`diagrama largo e alto de ${nodes} nós: a grade acima do teto não é alocada e o desenho sai inteiro`, async (t) => {
+  test(`diagrama largo e alto de ${nodes} nós: a grade engrossa, cabe no teto e as voltas desviam`, async (t) => {
     const d = read(wideAndTall(chain, fan));
     assert.equal(d.nodes.length, nodes);
     const { bytes, result } = await gridBytes(() => layoutDiagram(d));
     t.diagnostic(`grade: ${mib(bytes)}; teto: ${mib(MAX_GRID_BYTES)}`);
-    assert.equal(bytes, 0);
+    assert.ok(bytes > 0 && bytes <= MAX_GRID_BYTES);
     assert.equal(result.edges.length, d.edges.length);
     assert.ok(result.edges.every((e) => e.points.length >= 2));
+    assert.equal(crossing(d, result, returnEdges(d)), 0);
   });
 }
 
-test("acima do teto a ligação de volta fica na raia, mesmo passando por cima de nó alheio", async () => {
-  const d = read(wideAndTall(30, 150));
+test("passando até do passo mais grosso a ligação de volta fica na raia, mesmo passando por cima de nó alheio", async () => {
+  const d = copies(read(scattered(300, 600).replace(/^(n\d+ > n\d+)$/gm, "$1 : chama o serviço")), 2);
   const { bytes, result } = await gridBytes(() => layoutDiagram(d));
   assert.equal(bytes, 0);
   const back = returnEdges(d);
   let returning = 0;
-  let crossing = 0;
+  let over = 0;
   d.edges.forEach((e, i) => {
-    if (!back[i]) return;
+    // O laço de um nó em si mesmo tem outro desenho.
+    if (!back[i] || e.from === e.to) return;
     returning++;
     const { points } = result.edges[i];
     const [a, z] = [result.nodes[e.from], result.nodes[e.to]];
@@ -106,17 +133,17 @@ test("acima do teto a ligação de volta fica na raia, mesmo passando por cima d
     near(s[1], z.y);
     assert.ok(q[1] < Math.min(a.y, z.y));
     const others = Object.entries(result.nodes).filter(([id]) => id !== e.from && id !== e.to);
-    if (segments(points).some((segment) => others.some(([, b]) => crosses(segment, b)))) crossing++;
+    if (segments(points).some((segment) => others.some(([, b]) => crosses(segment, b)))) over++;
   });
-  assert.equal(returning, 3);
+  assert.ok(returning > 0);
   // Sem isto o teste passaria com uma raia livre, que não pede grade.
-  assert.ok(crossing > 0);
+  assert.ok(over > 0);
 });
 
-// Os nomes das ligações entram na grade: o mesmo sorteio passa do teto e perde o desvio. Custo
-// conhecido, a melhorar na #125; se o número mudar, atualize a issue junto.
-for (const [nodes, edges, over] of [[150, 300, 38], [300, 600, 46]]) {
-  test(`sorteio de ${nodes} nós e ${edges} ligações com nome nas ligações: passa do teto e fica sem desvio`, async (t) => {
+// Os nomes das ligações entram na grade e o mesmo sorteio passava do teto, sem desvio (38 e 46
+// ligações por cima de nó alheio, medido na issue #125): com a grade grossa, nenhuma.
+for (const [nodes, edges] of [[150, 300], [300, 600]]) {
+  test(`sorteio de ${nodes} nós e ${edges} ligações com nome nas ligações: a grade cabe no teto e nenhuma ligação passa por cima de nó`, async (t) => {
     const d = read(scattered(nodes, edges).replace(/^(n\d+ > n\d+)$/gm, "$1 : chama o serviço"));
     assert.ok(d.edges.every((e) => e.label));
     const { bytes, result } = await gridBytes(() => layoutDiagram(d));
@@ -124,12 +151,12 @@ for (const [nodes, edges, over] of [[150, 300, 38], [300, 600, 46]]) {
       segments(e.points).some((s) => Object.entries(result.nodes).some(([id, b]) => id !== d.edges[i].from && id !== d.edges[i].to && crosses(s, b))),
     ).length;
     t.diagnostic(`grade: ${mib(bytes)}; ligações por cima de nó alheio: ${found}`);
-    assert.equal(bytes, 0);
-    assert.equal(found, over);
+    assert.ok(bytes > 0 && bytes <= MAX_GRID_BYTES);
+    assert.equal(found, 0);
   });
 }
 
-test("routeGrid: monta até o teto e recusa acima dele", async () => {
+test("routeGrid: monta até o teto no passo fino, engrossa acima dele e só recusa quando nem o mais grosso cabe", async () => {
   // Dois pontos em diagonal: a grade tem uma linha a cada 16 px, mais a faixa de fora (3 de cada lado).
   const square = (lines: number) => routeGrid([], [[0, 0], [(lines - 7) * 16, (lines - 7) * 16]]);
   const side = Math.floor(Math.sqrt(MAX_GRID_BYTES / 82));
@@ -137,8 +164,24 @@ test("routeGrid: monta até o teto e recusa acima dele", async () => {
   assert.ok(under.result);
   assert.equal(under.bytes, side * side * 82);
   const over = await gridBytes(() => square(side + 1));
-  assert.equal(over.result, null);
-  assert.equal(over.bytes, 0);
+  assert.ok(over.result);
+  assert.ok(over.bytes > 0 && over.bytes < under.bytes);
+  // Pontos a 7 px um do outro: o enchimento não os reduz, então nenhum passo faz caber.
+  const dense = await gridBytes(() => routeGrid([], Array.from({ length: 3000 }, (_, i): [number, number] => [i * 7, i * 7])));
+  assert.equal(dense.result, null);
+  assert.equal(dense.bytes, 0);
+});
+
+test("routeGrid: na grade grossa a busca ainda acha caminho e desvia da caixa", () => {
+  const wall: Box = { x: 100, y: -2000, width: 20, height: 4000 };
+  const from: Port = { side: "right", at: [0, 0], out: [10, 0] };
+  const to: Port = { side: "left", at: [220, 0], out: [210, 0] };
+  const coarse = Array.from({ length: 400 }, (_, i): [number, number] => [-30000 + i * 150, 5000 + i * 3]);
+  const grid = routeGrid([wall], [from.out, to.out, ...coarse])!;
+  assert.ok(grid);
+  const path = grid.route([from], [to], "right", { left: 1_000_000 })!;
+  assert.ok(path);
+  assert.ok(!segments(path).some((s) => crosses(s, wall)));
 });
 
 /** Quantos px das duas linhas (ortogonais) correm uma por cima da outra. */

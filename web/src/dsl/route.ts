@@ -36,6 +36,11 @@ export const CLEAR = 2;
 export const ROOMY = 10;
 /** Distância máxima entre duas linhas da grade: sempre há uma entre dois nomes afastados. */
 const PITCH = 16;
+/**
+ * Acima do teto de memória a grade engrossa: o vão máximo dobra até caber (#125). As linhas das
+ * caixas e dos pontos ficam; só as de enchimento rareiam.
+ */
+const COARSE_PITCHES = [PITCH, 2 * PITCH, 4 * PITCH, 8 * PITCH, 16 * PITCH];
 
 /** O segmento (ortogonal) passa por dentro da caixa; encostar na borda não conta. */
 export const crosses = ([p, q]: Segment, b: Box) =>
@@ -118,15 +123,14 @@ const after = (list: number[], value: number) => {
   return lo;
 };
 
-/** Ordena, tira os repetidos e enche os vãos maiores que `PITCH`. */
-const lines = (values: number[]) => {
-  const sorted = values.sort((a, b) => a - b);
+/** Ordena, tira os repetidos e enche os vãos maiores que `pitch`. */
+const lines = (sorted: number[], pitch: number) => {
   const out: number[] = [];
   for (const v of sorted) {
     const last = out[out.length - 1];
     if (last === v) continue;
     if (last !== undefined) {
-      const parts = Math.ceil((v - last) / PITCH);
+      const parts = Math.ceil((v - last) / pitch);
       for (let i = 1; i < parts; i++) out.push(last + ((v - last) * i) / parts);
     }
     out.push(v);
@@ -236,8 +240,15 @@ export const routeGrid = (obstacles: Box[], points: Point[]) => {
   const rim = (list: number[]) => list.push(list.reduce((a, b) => Math.min(a, b), Infinity) - 3 * PITCH, list.reduce((a, b) => Math.max(a, b), -Infinity) + 3 * PITCH);
   rim(xs);
   rim(ys);
-  const gx = lines(xs);
-  const gy = lines(ys);
+  xs.sort((a, b) => a - b);
+  ys.sort((a, b) => a - b);
+  let gx: number[] = [];
+  let gy: number[] = [];
+  for (const pitch of COARSE_PITCHES) {
+    gx = lines(xs, pitch);
+    gy = lines(ys, pitch);
+    if (gx.length * gy.length * POINT_BYTES <= MAX_GRID_BYTES) break;
+  }
   const width = gx.length;
   const size = width * gy.length;
   if (size * POINT_BYTES > MAX_GRID_BYTES) return null;
