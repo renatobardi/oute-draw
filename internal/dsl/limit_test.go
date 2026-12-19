@@ -71,13 +71,14 @@ func TestScatteredWithinTheTimeLimit(t *testing.T) {
 	layOut(t, "", scattered(300, 600), ceiling{1, 3}, directions, 2*300+600)
 }
 
-// The same diagram with a name on every connection takes 18s to 21s where the plain
-// one takes 11s (issue #121): it does not fit in DefaultTimeout reliably, and this
-// is an alarm for it getting much slower.
+// The same diagram with a name on every connection took 19s to 33s with the layout
+// engine's default effort (issues #121 and #139) and did not fit in DefaultTimeout.
+// Above the threshold it now runs at the lowest effort: 13s to 15s on a quiet
+// machine, in every direction.
 func TestScatteredWithLabelsWithinTheTimeLimit(t *testing.T) {
 	source := regexp.MustCompile(`(?m)^(n\d+ > n\d+)$`).ReplaceAllString(scattered(300, 600), "$1 : chamada")
 	if n := strings.Count(source, " : chamada"); n != 600 {
 		t.Fatalf("%d connections with a name, want 600", n)
 	}
-	layOut(t, "", source, ceiling{2, 4}, []string{"direita", "baixo"}, 2*300+600)
+	layOut(t, "", source, ceiling{1, 3}, directions, 2*300+600)
 }

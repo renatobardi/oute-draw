@@ -215,7 +215,7 @@ test("a ordem do código vale até o limiar de ligações compridas, e acima del
   assert.ok(span(scattered(150, 300)) <= LONG_SPAN);
   assert.deepEqual(options(scattered(150, 300)), { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES" });
   assert.ok(span(scattered(300, 600)) > LONG_SPAN);
-  assert.deepEqual(options(scattered(300, 600)), { "elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.thoroughness": "3" });
+  assert.deepEqual(options(scattered(300, 600)), { "elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.thoroughness": "1" });
 });
 
 test("o limiar mede ligações compridas, não o tempo: a cadeia com atalhos perde a ordem do código (#121)", () => {

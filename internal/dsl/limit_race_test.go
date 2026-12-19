@@ -43,7 +43,9 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 		"TestScatteredWithinTheTimeLimit/baixo",
 		"TestScatteredWithinTheTimeLimit/cima",
 		"TestScatteredWithLabelsWithinTheTimeLimit/direita",
+		"TestScatteredWithLabelsWithinTheTimeLimit/esquerda",
 		"TestScatteredWithLabelsWithinTheTimeLimit/baixo",
+		"TestScatteredWithLabelsWithinTheTimeLimit/cima",
 	} {
 		if !strings.Contains(string(out), "--- PASS: "+name+" (") {
 			t.Errorf("%s did not run\n%s", name, out)
