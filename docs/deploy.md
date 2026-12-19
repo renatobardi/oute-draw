@@ -277,27 +277,30 @@ Para distinguir quem respondeu: o 401 do app traz `a valid API token is required
 **Rollback:** tire as duas rotas do `compose.yaml` e recrie o `oauth2-proxy`. Os agentes perdem o acesso e o
 resto do app não muda.
 
-## 15. IA: crédito por pessoa e chave própria (#146)
+## 15. IA: crédito por pessoa e chave própria (#146, #162)
 
-Cada pessoa recebe **US$ 3,00** de crédito de IA, uma vez, pago pela chave da casa (`ANTHROPIC_API_KEY`).
-Gasto o crédito, ela salva **a própria chave da Claude API** em Configurações. Toda chamada à IA passa por
-`internal/ai`: ele escolhe a chave, mede o `usage` da resposta, multiplica pela tabela de preço por modelo e
-debita o custo. A ordem é: chave própria salva, depois crédito com saldo, depois `402`.
+Cada pessoa recebe **US$ 3,00** de crédito de IA, uma vez, pago pela chave da casa (`OPENROUTER_API_KEY`).
+Gasto o crédito, ela salva **a própria chave do OpenRouter** em Configurações. Toda chamada à IA passa por
+`internal/ai` (API do OpenRouter, `https://openrouter.ai/api/v1`): ele escolhe a chave, lê o custo que o
+OpenRouter devolve na resposta (`usage.cost`) e debita esse custo. Sem custo na resposta, multiplica o `usage`
+pela tabela de preço; fora da tabela, debita o teto reservado. A ordem é: chave própria salva, depois crédito com saldo, depois `402`.
 
 | Variável | Para quê | Sem ela |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | A chave da casa. Paga o crédito. | Sem crédito. A chave própria funciona se houver `DRAW_SECRET_KEY`. |
+| `OPENROUTER_API_KEY` | A chave da casa no OpenRouter. Paga o crédito. | Sem crédito. A chave própria funciona se houver `DRAW_SECRET_KEY`. |
+| `DRAW_AI_MODEL` | Modelo das chamadas. Só vale um da tabela de `internal/ai/price.go`. | `openai/gpt-6-luna` |
+| `DRAW_AI_VISION_MODEL` | Modelo que lê imagens (escolha da #149). Se preenchido, tem de estar na mesma tabela. | Vazio: nenhum modelo de visão. |
 | `DRAW_SECRET_KEY` | Cifra as chaves próprias no banco (AES-256-GCM). 64 caracteres hexadecimais: `openssl rand -hex 32`. | O campo de chave própria some. Só vale o crédito. |
 
 `DRAW_SECRET_KEY` **não é** `DRAW_SECRET`. O segundo assina os tokens de senha de link; o primeiro só cifra
-chaves da Claude API. Cada um vem do Vaultwarden e entra por `read -rs` + stdin, nunca por uma linha de comando.
+chaves do OpenRouter. Cada um vem do Vaultwarden e entra por `read -rs` + stdin, nunca por uma linha de comando.
 Um valor com tamanho ou caracteres errados faz o app recusar a subida e dizer qual variável está errada, sem
 repetir o valor.
 
 **Ordem de ligar (#6), depois do merge desta mudança e da imagem nova no ar:**
 
 1. Gere `DRAW_SECRET_KEY` (`openssl rand -hex 32`), guarde no Vaultwarden e ponha no `/opt/app/.env`.
-2. Ponha `ANTHROPIC_API_KEY` (a chave da casa) no mesmo `.env`.
+2. Ponha `OPENROUTER_API_KEY` (a chave da casa) no mesmo `.env`.
 3. Recrie o app (`docker compose -f deploy/compose.yaml --env-file .env up -d draw`).
 4. Entre como uma pessoa de teste: o diálogo de IA deve mostrar `US$ 3,00`, e Configurações deve ter o campo de chave.
 
@@ -309,9 +312,10 @@ passo 1 deixa a IA só para quem trouxer chave.
   tinha conta também), nunca duas vezes. Uma imagem anterior ignora as tabelas.
 - **Razão:** os lançamentos (`ai_credit_entries`) não se alteram: o banco recusa `UPDATE` e `DELETE`. Cada débito
   guarda o id da resposta, o modelo que respondeu, os tokens e o custo, em micro-dólares.
-- **Preço:** a tabela está em `internal/ai/price.go` e muda por commit. Resposta de modelo fora da tabela é
-  recusada e registrada no log, nunca debitada como zero. **Os preços da tabela não foram conferidos contra a
-  página de preços do provedor nesta mudança: confira antes do passo 2.**
+- **Preço:** o custo vem da resposta do OpenRouter. A tabela em `internal/ai/price.go` (muda por commit) só
+  vale quando a resposta não traz custo. Resposta sem custo de modelo fora da tabela é recusada, registrada no
+  log e debita o teto reservado, nunca zero. **Os preços da tabela não foram conferidos contra a página de
+  preços do OpenRouter nesta mudança: confira antes do passo 2.**
 - **Saldo:** uma chamada só começa com saldo acima de zero, descontadas as chamadas em andamento (cada uma
   reserva o teto de custo dela). A última pode deixar o saldo um pouco negativo; depois dela, nenhuma começa.
   Uma reserva de chamada que caiu no meio expira em 3 minutos.
@@ -319,5 +323,5 @@ passo 1 deixa a IA só para quem trouxer chave.
   log com `ai debit failed`, o id da resposta e o custo. Procure essa linha para lançar à mão.
 - **Girar `DRAW_SECRET_KEY`** deixa as chaves salvas sem abrir: a próxima geração responde 409 e a pessoa salva
   a chave de novo. O app não usa o crédito da casa no lugar de uma chave própria que não abre.
-- **Rollback:** tire `ANTHROPIC_API_KEY` e `DRAW_SECRET_KEY` do `.env` e recrie o app. A IA fica desligada e as
+- **Rollback:** tire `OPENROUTER_API_KEY` e `DRAW_SECRET_KEY` do `.env` e recrie o app. A IA fica desligada e as
   tabelas ficam como estão.

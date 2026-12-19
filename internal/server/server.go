@@ -39,7 +39,7 @@ type Server struct {
 	log   *slog.Logger
 	// http is the client for outbound calls (the AI provider).
 	http *http.Client
-	// ai is the one door to the Claude API: keys, credit and cost (ai.go).
+	// ai is the one door to the AI provider (OpenRouter): keys, credit and cost (ai.go).
 	ai *ai.Service
 	// dsl and agentLimit serve the agents' door (agent_*.go).
 	dsl        *dsl.Engine
@@ -71,7 +71,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 	return &Server{
 		cfg: cfg, store: st, hub: hub.New(), web: app, log: log,
 		http:  client,
-		ai:    ai.New(ai.Config{PlatformKey: cfg.AnthropicAPIKey, Model: cfg.AIModel, Box: box, HTTP: client}, st, log),
+		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Box: box, HTTP: client}, st, log),
 		users: map[string]cachedUser{},
 
 		dsl:        dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),

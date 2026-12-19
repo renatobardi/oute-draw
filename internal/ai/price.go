@@ -19,15 +19,13 @@ type Price struct {
 	Input, Output, CacheRead, CacheWrite int64
 }
 
-// prices is versioned here on purpose: a change of price is a code change with a
-// review. Cache reads cost a tenth of the input price and 5-minute cache writes
-// 1.25 times it. The list prices below were NOT checked against the provider's
-// price page in this change (#146); confirm them before turning the credit on (#6).
+// prices is the explicit list of models that may be called (DRAW_AI_MODEL and
+// DRAW_AI_VISION_MODEL must be in it) and the fallback price when the answer carries no
+// cost. A change of price is a code change with a review. The numbers below were NOT
+// checked against the OpenRouter price page in this change (#162): confirm them before
+// turning the credit on (#6). The cost the provider returns in the answer wins over them.
 var prices = map[string]Price{
-	"claude-fable-5-2":  {Input: 15_000, Output: 75_000, CacheRead: 1_500, CacheWrite: 18_750},
-	"claude-opus-5-5":   {Input: 5_000, Output: 25_000, CacheRead: 500, CacheWrite: 6_250},
-	"claude-sonnet-5-5": {Input: 3_000, Output: 15_000, CacheRead: 300, CacheWrite: 3_750},
-	"claude-haiku-5-5":  {Input: 1_000, Output: 5_000, CacheRead: 100, CacheWrite: 1_250},
+	"openai/gpt-6-luna": {Input: 1_000, Output: 4_000, CacheRead: 100, CacheWrite: 1_250},
 }
 
 // Usage is the token count of one sampling step, with the model that ran it.
@@ -58,7 +56,7 @@ func Cost(steps []Usage) (int64, error) {
 
 // maxCost is the most a call can cost under any model of the table, for the hold: the
 // whole request counted as input at one token per byte (above any real tokenizer) plus
-// the output limit. The server may answer with a fallback model, hence the maximum.
+// the output limit. The maximum over the table covers whichever model answers.
 func maxCost(inputBytes int, maxOutput int64) int64 {
 	var in, out int64
 	for _, p := range prices {

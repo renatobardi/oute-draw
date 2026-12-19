@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -20,37 +21,40 @@ import (
 )
 
 const (
-	houseKey = "sk-ant-house-HOUSEHOUSEHOUSEHOUSE0000"
-	ownKey   = "sk-ant-api03-OWNKEYOWNKEYOWNKEYOWN7a9z"
+	houseKey = "sk-or-v1-house-HOUSEHOUSEHOUSEHOUSE0000"
+	ownKey   = "sk-or-v1-OWNKEYOWNKEYOWNKEYOWN7a9z"
 	secretHx = "0f0e0d0c0b0a09080706050403020100ffeeddccbbaa99887766554433221100"
 	person   = "ana@oute.pro"
 )
 
-// usage is what the simulated provider reports for one answer.
+// usage is what the simulated provider reports for one answer. prompt counts the
+// cached and cache-written tokens too, as OpenRouter does.
 type usage struct {
-	model                                 string
-	input, output, cacheRead, cacheCreate int64
-	iterations                            string // raw JSON array, optional
+	model                         string
+	prompt, output, cached, wrote int64
+	cost                          *float64 // nil: the answer carries no cost
 }
 
-// fakeClaude stands in for the provider: it records which key each call carried and
-// answers with the usage it is told to.
+func dollars(v float64) *float64 { return &v }
+
+// fakeClaude stands in for the provider (OpenRouter): it records which key each call
+// carried and answers with the usage it is told to.
 type fakeClaude struct {
 	srv *httptest.Server
 
 	mu       sync.Mutex
-	keys     []string // credential of every message call, in order
-	listKeys []string // credential of every model listing (the check at save time)
+	keys     []string // credential of every completion call, in order
+	listKeys []string // credential of every GET /key (the check at save time)
 	use      usage
-	status   int             // non-zero: fail every message call with it
+	status   int             // non-zero: fail every completion call with it
 	rejects  map[string]bool // keys that answer 401
-	entered  chan struct{}   // when set, a message call announces itself here...
+	entered  chan struct{}   // when set, a completion call announces itself here...
 	hold     chan struct{}   // ...and waits for this to close
 	n        int
 }
 
 func newFakeClaude(t *testing.T) *fakeClaude {
-	f := &fakeClaude{use: usage{model: "claude-opus-5-5", input: 1000, output: 500, cacheRead: 2000, cacheCreate: 100}, rejects: map[string]bool{}}
+	f := &fakeClaude{use: usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100, cost: dollars(0.0123)}, rejects: map[string]bool{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -63,7 +67,8 @@ func (f *fakeClaude) serve(w http.ResponseWriter, r *http.Request) {
 	use, status, entered, hold := f.use, f.status, f.entered, f.hold
 	f.n++
 	n := f.n
-	if strings.HasSuffix(r.URL.Path, "/models") {
+	isKey := r.Method == http.MethodGet && r.URL.Path == "/key"
+	if isKey {
 		f.listKeys = append(f.listKeys, key)
 	} else {
 		f.keys = append(f.keys, key)
@@ -72,11 +77,27 @@ func (f *fakeClaude) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if rejected {
 		w.WriteHeader(http.StatusUnauthorized)
-		fmt.Fprint(w, `{"type":"error","error":{"type":"authentication_error","message":"invalid credential"}}`)
+		fmt.Fprint(w, `{"error":{"code":401,"message":"invalid credential"}}`)
 		return
 	}
-	if strings.HasSuffix(r.URL.Path, "/models") {
-		fmt.Fprint(w, `{"data":[{"id":"claude-opus-5-5","type":"model","display_name":"x","created_at":"2026-01-01T00:00:00Z"}],"has_more":false,"first_id":"a","last_id":"a"}`)
+	if isKey {
+		fmt.Fprint(w, `{"data":{"label":"sk-or-v1-abc...xyz","usage":0,"limit":null}}`)
+		return
+	}
+	if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	var in struct {
+		Model string `json:"model"`
+		Usage struct {
+			Include bool `json:"include"`
+		} `json:"usage"`
+		Messages []struct{ Role string } `json:"messages"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	if in.Model != "openai/gpt-6-luna" || !in.Usage.Include || len(in.Messages) != 2 {
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	if entered != nil {
@@ -85,17 +106,18 @@ func (f *fakeClaude) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if status != 0 {
 		w.WriteHeader(status)
-		fmt.Fprint(w, `{"type":"error","error":{"type":"api_error","message":"boom"}}`)
+		fmt.Fprint(w, `{"error":{"code":0,"message":"boom"}}`)
 		return
 	}
-	iter := ""
-	if use.iterations != "" {
-		iter = `,"iterations":` + use.iterations
+	cost := ""
+	if use.cost != nil {
+		cost = fmt.Sprintf(`,"cost":%v`, *use.cost)
 	}
-	fmt.Fprintf(w, `{"id":"msg_%d","type":"message","role":"assistant","model":%q,"stop_reason":"end_turn",
-		"content":[{"type":"text","text":"flowchart LR\n  a --> b"}],
-		"usage":{"input_tokens":%d,"output_tokens":%d,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d%s}}`,
-		n, use.model, use.input, use.output, use.cacheRead, use.cacheCreate, iter)
+	fmt.Fprintf(w, `{"id":"gen-%d","model":%q,
+		"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"flowchart LR\n  a --> b"}}],
+		"usage":{"prompt_tokens":%d,"completion_tokens":%d%s,
+		"prompt_tokens_details":{"cached_tokens":%d,"cache_write_tokens":%d}}}`,
+		n, use.model, use.prompt, use.output, cost, use.cached, use.wrote)
 }
 
 func (f *fakeClaude) set(u usage) {
@@ -126,7 +148,7 @@ func withAI(t *testing.T, house, secret bool) *aiEnv {
 	f := newFakeClaude(t)
 	logs := &bytes.Buffer{}
 	e.srv.log = slog.New(slog.NewTextHandler(&syncWriter{w: logs}, nil))
-	cfg := ai.Config{Model: "claude-opus-5-5", BaseURL: f.srv.URL, HTTP: http.DefaultClient}
+	cfg := ai.Config{Model: "openai/gpt-6-luna", BaseURL: f.srv.URL, HTTP: http.DefaultClient}
 	if house {
 		cfg.PlatformKey = houseKey
 	}
@@ -234,10 +256,9 @@ func TestNewPersonSeesThreeDollarsAndAGenerationDebitsItsCost(t *testing.T) {
 	if !strings.HasPrefix(out["mermaid"], "flowchart") {
 		t.Fatalf("answer = %v", out)
 	}
-	// 1000 in + 500 out + 2000 cache read + 100 cache write on claude-opus-5-5 = 19 125 µUSD
-	// (internal/ai TestCostUsesTheTablePerModelAndRoundsUp).
-	if got := e.status(person).BalanceMicro; got != 3_000_000-19_125 {
-		t.Fatalf("balance after one generation = %d, want %d", got, 3_000_000-19_125)
+	// The answer says the call cost US$ 0.0123: that is what is debited, not the table's 3 325.
+	if got := e.status(person).BalanceMicro; got != 3_000_000-12_300 {
+		t.Fatalf("balance after one generation = %d, want %d", got, 3_000_000-12_300)
 	}
 	if keys := e.fake.messageKeys(); len(keys) != 1 || keys[0] != houseKey {
 		t.Fatalf("keys used = %v, want the house key", keys)
@@ -249,7 +270,7 @@ func TestNewPersonSeesThreeDollarsAndAGenerationDebitsItsCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if amount != -19_125 || resp != "msg_1" || model != "claude-opus-5-5" || in != 1000 || out2 != 500 || cr != 2000 || cw != 100 {
+	if amount != -12_300 || resp != "gen-1" || model != "openai/gpt-6-luna" || in != 1000 || out2 != 500 || cr != 2000 || cw != 100 {
 		t.Fatalf("debit = %d %s %s %d %d %d %d", amount, resp, model, in, out2, cr, cw)
 	}
 	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE user_id = $1`, id); n != 2 {
@@ -354,8 +375,8 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 	if got := len(e.fake.messageKeys()); got != 1 {
 		t.Fatalf("the provider got %d calls, want 1", got)
 	}
-	if got := e.balance(person); got != 20_000-19_125 {
-		t.Fatalf("balance = %d, want %d", got, 20_000-19_125)
+	if got := e.balance(person); got != 20_000-12_300 {
+		t.Fatalf("balance = %d, want %d", got, 20_000-12_300)
 	}
 	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
 		t.Fatalf("%d holds left behind", h)
@@ -367,8 +388,8 @@ func TestLastCallMayLeaveBalanceNegativeAndNoneStartsAfterIt(t *testing.T) {
 	e.status(person)
 	e.exec(`UPDATE ai_credit_balances SET balance_micro = 10000`) // less than the 19 125 the call costs
 	e.want(e.generate(person), 200)
-	if got := e.balance(person); got != 10_000-19_125 {
-		t.Fatalf("balance = %d, want %d", got, 10_000-19_125)
+	if got := e.balance(person); got != 10_000-12_300 {
+		t.Fatalf("balance = %d, want %d", got, 10_000-12_300)
 	}
 	e.want(e.generate(person), 402)
 	if got := len(e.fake.messageKeys()); got != 1 {
@@ -378,12 +399,12 @@ func TestLastCallMayLeaveBalanceNegativeAndNoneStartsAfterIt(t *testing.T) {
 
 func TestModelOutsideThePriceTableIsRefusedAndChargedTheReservedCeiling(t *testing.T) {
 	e := withAI(t, true, true)
-	e.fake.set(usage{model: "claude-mystery-9", input: 100, output: 100})
+	e.fake.set(usage{model: "vendor/mystery-9", prompt: 100, output: 100})
 	// The house key pays the provider for every one of these calls, so each one costs the
 	// person the ceiling reserved for it: the credit runs out, and then the 402 comes.
 	calls := 0
 	e.status(person)
-	for ; calls < 10; calls++ {
+	for ; calls < 200; calls++ {
 		before := e.balance(person)
 		r := e.generate(person)
 		if r.status == 402 {
@@ -393,23 +414,24 @@ func TestModelOutsideThePriceTableIsRefusedAndChargedTheReservedCeiling(t *testi
 			t.Fatalf("call %d answered %d, want 502", calls, r.status)
 		}
 		step := before - e.balance(person)
-		if step <= 0 {
+		// The usage alone would cost 500 µUSD by the table; the charge is the reserved ceiling.
+		if step <= 500 {
 			t.Fatalf("call %d with an unpriced model charged %d: the house paid for it", calls, step)
 		}
 	}
-	if calls < 2 || calls > 4 {
-		t.Fatalf("%d unpriced calls before the 402, want 2 to 4 (the ceiling is about a third of the credit)", calls)
+	if calls < 2 || calls >= 200 {
+		t.Fatalf("%d unpriced calls before the 402, want the credit to run out", calls)
 	}
 	if got := len(e.fake.messageKeys()); got != calls {
 		t.Fatalf("the provider got %d calls, want %d", got, calls)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit' AND model = 'claude-mystery-9' AND amount_micro < 0`); n != int64(calls) {
+	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit' AND model = 'vendor/mystery-9' AND amount_micro < 0`); n != int64(calls) {
 		t.Fatalf("%d debits, want %d", n, calls)
 	}
 	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
 		t.Fatalf("%d holds left", h)
 	}
-	if !strings.Contains(e.logText(), "claude-mystery-9") || !strings.Contains(e.logText(), "not priced") {
+	if !strings.Contains(e.logText(), "vendor/mystery-9") || !strings.Contains(e.logText(), "not priced") {
 		t.Fatalf("the refusal was not logged: %s", e.logText())
 	}
 }
@@ -419,8 +441,8 @@ func TestOwnKeyCallNeverTouchesTheLedgerNotEvenWithAnUnpricedModel(t *testing.T)
 	e.want(e.saveKey(person, ownKey), 200)
 	e.status(person)
 	entries := e.intq(`SELECT count(*) FROM ai_credit_entries`)
-	for _, model := range []string{"claude-opus-5-5", "claude-mystery-9"} {
-		e.fake.set(usage{model: model, input: 1000, output: 500})
+	for _, model := range []string{"openai/gpt-6-luna", "vendor/mystery-9"} {
+		e.fake.set(usage{model: model, prompt: 1000, output: 500})
 		e.want(e.generate(person), 200)
 	}
 	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit'`); n != 0 {
@@ -457,23 +479,42 @@ func TestSavingTheSameKeyTwiceSealsItDifferently(t *testing.T) {
 	}
 }
 
-func TestFallbackIsPricedByTheModelThatAnswered(t *testing.T) {
-	e := withAI(t, true, true)
-	e.fake.set(usage{model: "claude-opus-5-5", input: 100, output: 200, iterations: `[
-		{"type":"message","model":"claude-opus-5-5","input_tokens":100,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},
-		{"type":"fallback_message","model":"claude-sonnet-5-5","input_tokens":100,"output_tokens":200,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}]`})
-	e.want(e.generate(person), 200)
-	// 100*5000 (opus, declined) + 100*3000 + 200*15000 (sonnet) = 3 800 000 nano = 3 800 µUSD.
-	if got := e.balance(person); got != 3_000_000-3_800 {
-		t.Fatalf("balance = %d, want %d", got, 3_000_000-3_800)
-	}
-	var model string
-	var in int64
-	if err := e.pg.QueryRow(context.Background(), `SELECT model, input_tokens FROM ai_credit_entries WHERE kind = 'debit'`).Scan(&model, &in); err != nil {
+func lastDebit(t *testing.T, e *aiEnv) (model string, amount, in, out int64) {
+	t.Helper()
+	err := e.pg.QueryRow(context.Background(), `SELECT model, amount_micro, input_tokens, output_tokens FROM ai_credit_entries
+		WHERE kind = 'debit' ORDER BY created_at DESC LIMIT 1`).Scan(&model, &amount, &in, &out)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if model != "claude-sonnet-5-5" || in != 200 {
-		t.Fatalf("ledger says model %s, %d input tokens", model, in)
+	return
+}
+
+func TestWithoutACostInTheAnswerTheTablePricesTheUsage(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.set(usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100})
+	e.want(e.generate(person), 200)
+	// 1000 in + 500 out + 2000 cache read + 100 cache write on the table's line = 3 325 µUSD
+	// (internal/ai TestCostUsesTheTablePerModelAndRoundsUp).
+	if got := e.balance(person); got != 3_000_000-3_325 {
+		t.Fatalf("balance = %d, want %d", got, 3_000_000-3_325)
+	}
+	if model, amount, in, out := lastDebit(t, e); model != "openai/gpt-6-luna" || amount != -3_325 || in != 1000 || out != 500 {
+		t.Fatalf("ledger says %s %d %d in %d out", model, amount, in, out)
+	}
+}
+
+func TestACostInTheAnswerWinsEvenForAModelOutsideTheTable(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.set(usage{model: "vendor/routed-elsewhere", prompt: 100, output: 100, cost: dollars(0.0004)})
+	e.want(e.generate(person), 200)
+	if model, amount, _, _ := lastDebit(t, e); model != "vendor/routed-elsewhere" || amount != -400 {
+		t.Fatalf("ledger says %s %d, want the 400 µUSD the provider reported", model, amount)
+	}
+	// A cost that makes no sense (zero) is not trusted: the table prices it instead.
+	e.fake.set(usage{model: "openai/gpt-6-luna", prompt: 100, output: 100, cost: dollars(0)})
+	e.want(e.generate(person), 200)
+	if _, amount, _, _ := lastDebit(t, e); amount != -500 { // 100*1000 + 100*4000 = 500 000 nano
+		t.Fatalf("a zero cost charged %d, want the table's 500", amount)
 	}
 }
 
@@ -516,7 +557,7 @@ func TestOwnKeyNeverComesBackAndIsSealedInTheDatabase(t *testing.T) {
 	id := e.userID(person)
 
 	// Hostile input: refused before anything keeps it, and never echoed.
-	for _, bad := range []string{`"><script>alert(1)</script>sk-ant-api03-XXXXXXXXXXXXXXXX`, "sk-ant-api03-\r\nX-Evil: 1\r\n\r\n<b>html</b>", "sk-ant-short", strings.Repeat("A", 5000)} {
+	for _, bad := range []string{`"><script>alert(1)</script>sk-or-v1-XXXXXXXXXXXXXXXX`, "sk-or-v1-\r\nX-Evil: 1\r\n\r\n<b>html</b>", "sk-or-v1-short", strings.Repeat("A", 5000)} {
 		r := e.saveKey(person, bad)
 		if r.status != 400 && r.status != 413 {
 			t.Fatalf("hostile key answered %d: %s", r.status, r.body)

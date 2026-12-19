@@ -1,20 +1,27 @@
-// Package ai is the one door to the Claude API. Every use of AI goes through
+// Package ai is the one door to the AI provider (OpenRouter). Every use of AI goes through
 // Service.Complete: it picks the key, makes the call, measures it and charges it.
 package ai
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
-
 	"github.com/renatobardi/oute-draw/internal/store"
 )
+
+// DefaultBaseURL is the OpenRouter API (OpenAI-compatible).
+const DefaultBaseURL = "https://openrouter.ai/api/v1"
+
+// maxBody bounds what is read from the provider: an answer is text, never megabytes.
+const maxBody = 4 << 20
 
 // What a caller may have to tell the person apart.
 var (
@@ -37,12 +44,14 @@ const (
 )
 
 type Config struct {
-	// PlatformKey is the house key (ANTHROPIC_API_KEY) that pays the credit.
+	// PlatformKey is the house key (OPENROUTER_API_KEY) that pays the credit.
 	PlatformKey string
+	// Model must be one of the table (price.go); VisionModel is for image input (#149).
 	Model       string
+	VisionModel string
 	// Box is nil when DRAW_SECRET_KEY is not set: there are no own keys then.
 	Box *Box
-	// BaseURL replaces the provider's address; only tests set it.
+	// BaseURL replaces DefaultBaseURL; only tests set it.
 	BaseURL string
 	HTTP    *http.Client
 }
@@ -66,15 +75,50 @@ func (s *Service) OwnKeyEnabled() bool { return s.cfg.Box != nil }
 // Enabled: there is some way to pay for a call.
 func (s *Service) Enabled() bool { return s.CreditEnabled() || s.OwnKeyEnabled() }
 
-func (s *Service) client(key string) anthropic.Client {
-	opts := []option.RequestOption{option.WithAPIKey(key), option.WithMaxRetries(0)}
-	if s.cfg.HTTP != nil {
-		opts = append(opts, option.WithHTTPClient(s.cfg.HTTP))
+// providerError is a non-2xx answer: the status only, never the body or a header, so a
+// key cannot reach a log through it.
+type providerError struct{ status int }
+
+func (e *providerError) Error() string { return "provider answered " + http.StatusText(e.status) }
+
+// do sends one request to the provider with the given key and decodes the JSON answer.
+func (s *Service) do(ctx context.Context, key, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
 	}
-	if s.cfg.BaseURL != "" {
-		opts = append(opts, option.WithBaseURL(s.cfg.BaseURL))
+	base := strings.TrimRight(s.cfg.BaseURL, "/")
+	if base == "" {
+		base = DefaultBaseURL
 	}
-	return anthropic.NewClient(opts...)
+	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Accept", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	hc := s.cfg.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		// A transport error carries the URL, never the Authorization header.
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+		return &providerError{status: resp.StatusCode}
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out)
 }
 
 // Status is what the settings and the AI dialog show. The key itself is not in it.
@@ -111,7 +155,7 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 	return st, nil
 }
 
-// SaveKey checks the key with a cheap call (listing one model, which costs nothing) and
+// SaveKey checks the key with a cheap call (GET /key, which costs nothing) and
 // keeps it sealed. A key the provider refuses is not kept.
 func (s *Service) SaveKey(ctx context.Context, userID, key string) error {
 	if !s.OwnKeyEnabled() {
@@ -122,8 +166,12 @@ func (s *Service) SaveKey(ctx context.Context, userID, key string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	c := s.client(key)
-	if _, err := c.Beta.Models.List(ctx, anthropic.BetaModelListParams{Limit: anthropic.Int(1)}); err != nil {
+	var info struct {
+		Data struct {
+			Label string `json:"label"`
+		} `json:"data"`
+	}
+	if err := s.do(ctx, key, http.MethodGet, "/key", nil, &info); err != nil {
 		return s.classify(err, true)
 	}
 	sealed, err := s.cfg.Box.Seal(userID, key)
@@ -138,15 +186,15 @@ func (s *Service) DeleteKey(ctx context.Context, userID string) error {
 }
 
 // classify turns a provider failure into one of the errors above and logs the detail,
-// which never carries a key: the SDK's errors hold the status and the body only.
+// which never carries a key: a provider error holds the status only.
 func (s *Service) classify(err error, ownKey bool) error {
-	var apiErr *anthropic.Error
+	var apiErr *providerError
 	if !errors.As(err, &apiErr) {
 		s.log.Error("ai request", "err", err)
 		return ErrUnreachable
 	}
-	s.log.Error("ai request", "status", apiErr.StatusCode, "own_key", ownKey)
-	switch apiErr.StatusCode {
+	s.log.Error("ai request", "status", apiErr.status, "own_key", ownKey)
+	switch apiErr.status {
 	case http.StatusTooManyRequests:
 		return ErrRateLimited
 	case http.StatusUnauthorized, http.StatusForbidden:
@@ -183,47 +231,50 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 
-	c := s.client(key)
-	// A declined request is re-served by the fallback model inside the same call.
-	resp, err := c.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
-		Model:        s.cfg.Model,
-		MaxTokens:    req.MaxTokens,
-		Betas:        []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01},
-		Fallbacks:    anthropic.BetaFallbacksParamOfDefault(),
-		OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffortLow},
-		System:       []anthropic.BetaTextBlockParam{{Text: req.System}},
-		Messages: []anthropic.BetaMessageParam{
-			anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(req.Prompt)),
+	var resp chatResponse
+	err = s.do(ctx, key, http.MethodPost, "/chat/completions", chatRequest{
+		Model:     s.cfg.Model,
+		MaxTokens: req.MaxTokens,
+		Messages: []chatMessage{
+			{Role: "system", Content: req.System},
+			{Role: "user", Content: req.Prompt},
 		},
-	})
+		// Asks OpenRouter to put the cost of the call in the answer.
+		Usage: usageOption{Include: true},
+	}, &resp)
 	if err != nil {
 		s.release(hold)
 		return Result{}, s.classify(err, own)
 	}
 
-	res := Result{ResponseID: resp.ID, OwnKey: own, Refused: resp.StopReason == anthropic.BetaStopReasonRefusal}
-	steps := usageOf(resp)
-	res.Model = steps[len(steps)-1].Model
-	var out strings.Builder
-	for _, block := range resp.Content {
-		if t, ok := block.AsAny().(anthropic.BetaTextBlock); ok {
-			out.WriteString(t.Text)
-		}
+	res := Result{ResponseID: resp.ID, OwnKey: own, Model: resp.Model}
+	if res.Model == "" {
+		res.Model = s.cfg.Model
 	}
-	res.Text = out.String()
+	if len(resp.Choices) > 0 {
+		c := resp.Choices[0]
+		res.Text = c.Message.Content
+		res.Refused = c.FinishReason == "content_filter" || c.Message.Refusal != ""
+	}
+	usage := resp.usage(res.Model)
 	// The person's own key pays on their own account: nothing below touches the credit.
 	if own {
 		return res, nil
 	}
 
-	cost, costErr := Cost(steps)
+	// The cost the provider reports wins; without it the table prices the usage.
+	cost, costErr := resp.costMicro(), error(nil)
+	if cost <= 0 {
+		cost, costErr = Cost([]Usage{usage})
+	}
 	debit := store.AIDebit{
 		UserID: userID, ResponseID: resp.ID, Model: res.Model, CostMicro: cost,
-		InputTokens: sum(steps, func(u Usage) int64 { return u.Input }), OutputTokens: sum(steps, func(u Usage) int64 { return u.Output }),
-		CacheReadTokens: sum(steps, func(u Usage) int64 { return u.CacheRead }), CacheWriteTokens: sum(steps, func(u Usage) int64 { return u.CacheWrite }),
+		InputTokens: usage.Input, OutputTokens: usage.Output,
+		CacheReadTokens: usage.CacheRead, CacheWriteTokens: usage.CacheWrite,
 	}
 	if costErr != nil {
-		// Not priced: refused and logged, never charged as zero. The house key already
+		// No cost in the answer and not in the table: refused and logged, never charged as
+		// zero. The house key already
 		// paid for the call, so the person is charged the ceiling reserved for it: a
 		// model outside the table cannot be called for free again and again.
 		debit.CostMicro = holdAmount
@@ -283,29 +334,58 @@ func (s *Service) release(hold string) {
 	}
 }
 
-// usageOf lists what each model that ran was asked to count. With a fallback the answer
-// carries one step per attempt, each with its own model: that is the bill. Without
-// steps, the top-level usage and the model that answered are the bill.
-func usageOf(m *anthropic.BetaMessage) []Usage {
-	var steps []Usage
-	for _, it := range m.Usage.Iterations {
-		if it.Type != "message" && it.Type != "fallback_message" {
-			continue
-		}
-		steps = append(steps, Usage{Model: string(it.Model), Input: it.InputTokens, Output: it.OutputTokens,
-			CacheRead: it.CacheReadInputTokens, CacheWrite: it.CacheCreationInputTokens})
-	}
-	if len(steps) == 0 {
-		steps = []Usage{{Model: string(m.Model), Input: m.Usage.InputTokens, Output: m.Usage.OutputTokens,
-			CacheRead: m.Usage.CacheReadInputTokens, CacheWrite: m.Usage.CacheCreationInputTokens}}
-	}
-	return steps
+type chatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
 }
 
-func sum(steps []Usage, f func(Usage) int64) int64 {
-	var n int64
-	for _, u := range steps {
-		n += f(u)
+type usageOption struct {
+	Include bool `json:"include"`
+}
+
+type chatRequest struct {
+	Model     string        `json:"model"`
+	MaxTokens int64         `json:"max_tokens"`
+	Messages  []chatMessage `json:"messages"`
+	Usage     usageOption   `json:"usage"`
+}
+
+// chatResponse is the part of the OpenRouter answer that is read.
+type chatResponse struct {
+	ID      string `json:"id"`
+	Model   string `json:"model"`
+	Choices []struct {
+		FinishReason string `json:"finish_reason"`
+		Message      struct {
+			Content string `json:"content"`
+			Refusal string `json:"refusal"`
+		} `json:"message"`
+	} `json:"choices"`
+	Usage struct {
+		PromptTokens     int64    `json:"prompt_tokens"`
+		CompletionTokens int64    `json:"completion_tokens"`
+		Cost             *float64 `json:"cost"`
+		PromptDetails    struct {
+			Cached     int64 `json:"cached_tokens"`
+			CacheWrite int64 `json:"cache_write_tokens"`
+		} `json:"prompt_tokens_details"`
+	} `json:"usage"`
+}
+
+// usage splits the prompt tokens into plain input, cache reads and cache writes.
+func (r *chatResponse) usage(model string) Usage {
+	u := r.Usage
+	d := u.PromptDetails
+	return Usage{Model: model, Input: max(u.PromptTokens-d.Cached-d.CacheWrite, 0), Output: u.CompletionTokens,
+		CacheRead: d.Cached, CacheWrite: d.CacheWrite}
+}
+
+// costMicro is the cost the provider reported, in micro-dollars rounded up; 0 when it
+// reported none or something that is not a plausible cost.
+func (r *chatResponse) costMicro() int64 {
+	c := r.Usage.Cost
+	if c == nil || math.IsNaN(*c) || math.IsInf(*c, 0) || *c <= 0 || *c > 1_000_000 {
+		return 0
 	}
-	return n
+	return int64(math.Ceil(*c * MicroPerDollar))
 }
