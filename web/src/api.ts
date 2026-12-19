@@ -15,6 +15,17 @@ export interface Me {
   features: { ai: boolean };
 }
 
+/** O que o navegador sabe da IA. A chave própria nunca vem: só se existe e seus 4 últimos caracteres. */
+export interface AiStatus {
+  enabled: boolean;
+  creditEnabled: boolean;
+  /** Micro-dólares (1 US$ = 1 000 000); pode ficar negativo depois da última chamada. */
+  balanceMicro: number;
+  ownKeyAvailable: boolean;
+  hasOwnKey: boolean;
+  ownKeyHint: string;
+}
+
 export interface Collection {
   id: string;
   name: string;
@@ -245,6 +256,9 @@ export const api = {
   createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", "/api/tokens", t),
   revokeToken: (id: string) => request<void>("DELETE", `/api/tokens/${id}`),
 
+  aiStatus: () => get<AiStatus>("/api/ai/status"),
+  saveAiKey: (key: string) => request<AiStatus>("PUT", "/api/ai/key", { key }),
+  deleteAiKey: () => request<AiStatus>("DELETE", "/api/ai/key"),
   textToDiagram: (prompt: string) => request<{ mermaid: string }>("POST", "/api/ai/text-to-diagram", { prompt }),
 
   shareInfo: (token: string) => get<{ mode: "view" | "edit"; hasPassword: boolean }>(`/api/public/s/${token}/info`),

@@ -89,6 +89,7 @@ export const Sidebar = ({
       {item({ kind: "trash" }, "Lixeira", counts.trash)}
       {item({ kind: "members" }, "Membros", counts.members)}
       {item({ kind: "tokens" }, "Tokens de API")}
+      {item({ kind: "settings" }, "Configurações")}
       <div className="min-h-4 grow" />
       <div className="flex items-center gap-2 border-t border-border px-1 pt-3">
         {me && (
