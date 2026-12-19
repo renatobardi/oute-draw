@@ -6,6 +6,7 @@ package render
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -50,7 +51,7 @@ func Shows(elements []scene.Element, files map[string]string) []Shown {
 		if el.Style != nil && el.Style.Opacity <= 0 {
 			continue
 		}
-		if !keep(el) {
+		if !retain(el) {
 			continue
 		}
 		shown := Shown{Element: el}
@@ -98,7 +99,7 @@ func Images(shown []Shown) []scene.Element {
 func against(el, slide scene.Element) (inside, outside bool) {
 	b, ok := Bounds([]scene.Element{el})
 	if el.Kind == "text" {
-		b, ok = extent(el)
+		b, ok = footprint(el)
 	}
 	s, _ := Bounds([]scene.Element{slide})
 	if !ok {
@@ -117,7 +118,7 @@ func seeThrough(c string) bool {
 
 // Public draws the picture served without a login. Each image file is written once,
 // however many elements use it, and carries its pixels only.
-func Public(shown []Shown, files map[string]File, background string) (string, error) {
+func Public(ctx context.Context, shown []Shown, files map[string]File, background string) (string, error) {
 	if err := affordable(shown); err != nil {
 		return "", err
 	}
@@ -134,12 +135,12 @@ func Public(shown []Shown, files map[string]File, background string) (string, er
 	open(&s, sized, background)
 
 	defined := map[string]string{} // file id → symbol id, "" when its content is unusable
-	clips := 0
+	clips, spent := 0, 0
 	for _, el := range shown {
 		body, drawn := "", el.Element
 		switch {
 		case el.clip != nil && (el.Kind == "line" || el.Kind == "arrow"):
-			body, drawn.Angle = outline(el.Element, *el.clip), 0
+			body, drawn.Angle = trace(el.Element, *el.clip), 0
 		case el.Kind != "image":
 			body = shape(el.Element, nil)
 		case !el.withheld:
@@ -150,10 +151,21 @@ func Public(shown []Shown, files map[string]File, background string) (string, er
 				if !ok {
 					continue // the upload never arrived
 				}
-				if data, clean := cleanImage(f.MimeType, f.Data); clean {
-					symbol = fmt.Sprintf("f%d", len(defined))
-					fmt.Fprintf(&s, `<symbol id="%s" viewBox="0 0 1000 1000" preserveAspectRatio="none"><image width="1000" height="1000" preserveAspectRatio="none" href="data:%s;base64,%s"/></symbol>`,
-						symbol, f.MimeType, base64.StdEncoding.EncodeToString(data))
+				if len(defined) >= maxPictureImages {
+					return "", ErrTooLarge
+				}
+				if w, h, ok := dimensions(f.MimeType, f.Data); ok && w*h <= maxImagePixels {
+					if spent += w * h; spent > maxPicturePixels {
+						return "", ErrTooLarge
+					}
+					if err := ctx.Err(); err != nil {
+						return "", err
+					}
+					if data, clean := cleanImage(f.MimeType, f.Data); clean {
+						symbol = fmt.Sprintf("f%d", len(defined))
+						fmt.Fprintf(&s, `<symbol id="%s" viewBox="0 0 1000 1000" preserveAspectRatio="none"><image width="1000" height="1000" preserveAspectRatio="none" href="data:image/png;base64,%s"/></symbol>`,
+							symbol, base64.StdEncoding.EncodeToString(data))
+					}
 				}
 				defined[id] = symbol
 			}

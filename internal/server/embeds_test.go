@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -206,9 +207,16 @@ func TestEmbedImageArrivesLater(t *testing.T) {
 	if after.StatusCode != 200 || after.Header.Get("ETag") == old {
 		t.Fatalf("after the upload = %d, etag %q (was %q)", after.StatusCode, after.Header.Get("ETag"), old)
 	}
-	want := `href="data:image/png;base64,` + base64.StdEncoding.EncodeToString(file.Bytes()) + `"`
-	if !strings.Contains(svg, want) || strings.Contains(svg, "<script") {
+	m := regexp.MustCompile(`href="data:image/png;base64,([^"]+)"`).FindStringSubmatch(svg)
+	if m == nil || strings.Contains(svg, "<script") {
 		t.Fatalf("after the upload = %s", svg)
+	}
+	shown, err := base64.StdEncoding.DecodeString(m[1])
+	if err != nil || bytes.Contains(shown, []byte("SEGREDO")) {
+		t.Fatalf("the picture carries more than its pixels: %v", err)
+	}
+	if got, err := png.Decode(bytes.NewReader(shown)); err != nil || got.Bounds().Dx() != 4 || got.Bounds().Dy() != 4 {
+		t.Fatalf("the picture is not the one uploaded: %v", err)
 	}
 
 	// A made up validator gets the current picture, and nothing of it is echoed.

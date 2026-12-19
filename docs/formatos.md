@@ -64,10 +64,15 @@ Em **Compartilhar → Incorporar como imagem**, um editor cria um token e copia 
 Quem baixa a imagem tem o código dela, então ela leva o que o editor mostra:
 
 - Elemento com opacidade 0 e o que o slide esconde ficam de fora. Texto ou desenho à mão que passa da borda do slide
-  também fica de fora.
+  também fica de fora, e perto da borda fica de fora o texto que pode passar dela.
 - **Imagem recortada, imagem que passa da borda do slide, SVG, BMP, AVIF, ícone e animação em WebP viram um retângulo
   vazio.**
-- PNG, JPEG, GIF e WebP saem sem metadados (comentários, EXIF, miniatura); GIF e PNG animados saem parados no primeiro
-  quadro.
+- PNG, JPEG, GIF e WebP são redesenhados como PNG, só com os pixels: sem comentários, EXIF, miniatura nem outros dados
+  do arquivo. A rotação do EXIF é aplicada e a cor do perfil do arquivo é convertida para sRGB. GIF e PNG animados
+  saem parados no primeiro quadro.
+- Imagem com mais de 12 milhões de pixels vira um retângulo vazio.
 - **O que está coberto por outra forma continua no código da imagem.** Para esconder um dado, apague o elemento.
 - Desenho cuja imagem passaria de 32 MiB, 200 mil pontos, 20 mil linhas de texto ou 1 MiB de texto é recusado.
+  O mesmo vale para mais de 24 milhões de pixels de imagem ou mais de 64 imagens.
+- Uma versão do desenho é desenhada uma vez e a imagem pronta é reaproveitada. Se desenhar levar mais de 8 s, a
+  resposta é `503`.

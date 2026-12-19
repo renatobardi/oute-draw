@@ -2,10 +2,13 @@ package render
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"hash/crc32"
 	stdimage "image"
 	stdcolor "image/color"
 	"image/gif"
@@ -26,7 +29,7 @@ func public(t *testing.T, files map[string]File, elements ...string) (string, er
 	for id, f := range files {
 		types[id] = f.MimeType
 	}
-	out, err := Public(Shows(Elements(raw), types), files, "")
+	out, err := Public(context.Background(), Shows(Elements(raw), types), files, "")
 	if err != nil {
 		return "", err
 	}
@@ -57,7 +60,8 @@ func samples(t *testing.T) map[string]File {
 	}
 	// PNG: a text chunk before the end and a tail after it.
 	head, end := p.Bytes()[:p.Len()-12], p.Bytes()[p.Len()-12:]
-	withPNG := append(append(append([]byte{}, head...), []byte("\x00\x00\x00\x07tEXt"+secret+"0000")...), end...)
+	text := binary.BigEndian.AppendUint32([]byte("\x00\x00\x00\x07tEXt"+secret), crc32.ChecksumIEEE([]byte("tEXt"+secret)))
+	withPNG := append(append(append([]byte{}, head...), text...), end...)
 	withPNG = append(withPNG, secret...)
 	// JPEG: a comment, an EXIF block that turns the picture and a second picture after the end.
 	exif := append([]byte("Exif\x00\x00"), onlyOrientation(6)...)
@@ -72,39 +76,6 @@ func samples(t *testing.T) map[string]File {
 	return map[string]File{
 		"png": {"image/png", withPNG}, "jpeg": {"image/jpeg", withJPEG},
 		"gif": {"image/gif", withGIF}, "webp": {"image/webp", webp},
-	}
-}
-
-func TestCleanImage(t *testing.T) {
-	for name, f := range samples(t) {
-		if !bytes.Contains(f.Data, []byte(secret)) {
-			t.Fatalf("%s: the sample carries nothing", name)
-		}
-		out, ok := cleanImage(f.MimeType, f.Data)
-		if !ok {
-			t.Fatalf("%s: refused", name)
-		}
-		if bytes.Contains(out, []byte(secret)) {
-			t.Errorf("%s: kept %q", name, out)
-		}
-		if name == "webp" {
-			continue // not a picture the standard library reads
-		}
-		if _, _, err := stdimage.Decode(bytes.NewReader(out)); err != nil {
-			t.Errorf("%s: no longer opens: %v", name, err)
-		}
-		if name == "jpeg" && !bytes.Contains(out, onlyOrientation(6)) {
-			t.Error("jpeg: lost the rotation")
-		}
-	}
-	// Cut short or of another type, a file is refused rather than passed through.
-	for name, f := range samples(t) {
-		if _, ok := cleanImage(f.MimeType, f.Data[:14]); ok {
-			t.Errorf("%s: accepted a cut file", name)
-		}
-	}
-	if _, ok := cleanImage("image/svg+xml", []byte("<svg/>")); ok {
-		t.Error("svg accepted")
 	}
 }
 
