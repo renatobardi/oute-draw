@@ -233,48 +233,26 @@ func metricPunct(r rune) float64 {
 	return 2
 }
 
+// footprint is the area a text takes when drawn: its lines, turned with the element.
 func footprint(el scene.Element) (Box, bool) {
-	b, ok := Bounds([]scene.Element{el})
 	t := el.Text
 	if t == nil || t.Value == "" {
-		return b, ok
+		return Bounds([]scene.Element{el})
 	}
-	size, lead := t.Size, t.LineHeight
-	if size <= 0 {
-		size = 16
-	}
-	if lead <= 0 {
-		lead = 1.25
-	}
-	lines, width := 0, 0.0
-	for _, l := range strings.Split(t.Value, "\n") {
-		w := 0.0
-		for _, r := range l {
-			w += metric(r, t.Font)
-		}
-		lines, width = lines+1, max(width, w*size)
-	}
-	if math.IsInf(width, 1) || math.IsNaN(width) {
-		inf := math.Inf(1)
-		return Box{-inf, -inf, inf, inf}, true
-	}
-	left := el.X
-	switch t.Align {
-	case "center":
-		left = el.X + (el.Width-width)/2
-	case "right":
-		left = el.X + el.Width - width
-	}
-	first := el.Y + 0.5*size*lead + 0.35*size
-	last := first + float64(lines-1)*size*lead
-	top, bottom := min(el.Y, first-0.95*size), max(el.Y+float64(lines)*size*lead, last+0.25*size)
+	b := Box{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
 	cx, cy := el.X+el.Width/2, el.Y+el.Height/2
 	sin, cos := math.Sincos(el.Angle)
-	for _, p := range [][2]float64{{left, top}, {left + width, top}, {left, bottom}, {left + width, bottom}} {
-		x, y := p[0]-cx, p[1]-cy
-		px, py := cx+x*cos-y*sin, cy+x*sin+y*cos
-		b.MinX, b.MinY = min(b.MinX, px), min(b.MinY, py)
-		b.MaxX, b.MaxY = max(b.MaxX, px), max(b.MaxY, py)
+	for _, r := range layout(el) {
+		if math.IsInf(r.width, 1) || math.IsNaN(r.width) {
+			inf := math.Inf(1)
+			return Box{-inf, -inf, inf, inf}, true
+		}
+		for _, p := range [][2]float64{{r.left, r.top}, {r.left + r.width, r.top}, {r.left, r.bottom}, {r.left + r.width, r.bottom}} {
+			x, y := p[0]-cx, p[1]-cy
+			px, py := cx+x*cos-y*sin, cy+x*sin+y*cos
+			b.MinX, b.MinY = min(b.MinX, px), min(b.MinY, py)
+			b.MaxX, b.MaxY = max(b.MaxX, px), max(b.MaxY, py)
+		}
 	}
 	return b, true
 }

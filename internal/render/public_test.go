@@ -96,15 +96,15 @@ func TestPublicShowsWhatTheEditorShows(t *testing.T) {
 		shown   bool
 		box     bool
 	}{
-		"cropped image":      {imageEl("i", "png", `,"crop":{"x":0,"y":0,"width":2,"height":2,"naturalWidth":4,"naturalHeight":4}`), false, true},
-		"svg image":          {imageEl("i", "vector", ""), false, true},
-		"image over a slide": {imageEl("i", "png", `,"frameId":"s","x":180`), false, true},
-		"transparent image":  {imageEl("i", "png", `,"opacity":0`), false, false},
-		"grouped off slide":  {imageEl("i", "png", `,"frameId":"s","x":500,"groupIds":["g"]`), false, false},
-		"transparent text":   {text("t", `"opacity":0`), false, false},
-		"clear ink":          {`{"id":"t","type":"text","width":20,"height":10,"text":"t","strokeColor":"#00000000"}`, false, false},
-		"grouped text off":   {text("t", `"x":500,"frameId":"s","groupIds":["g"]`), false, false},
-		"text over a slide":  {text("t", `"x":190,"frameId":"s"`), false, false},
+		"cropped image":            {imageEl("i", "png", `,"crop":{"x":0,"y":0,"width":2,"height":2,"naturalWidth":4,"naturalHeight":4}`), false, true},
+		"svg image":                {imageEl("i", "vector", ""), false, true},
+		"image over a slide":       {imageEl("i", "png", `,"frameId":"s","x":180`), false, true},
+		"transparent image":        {imageEl("i", "png", `,"opacity":0`), false, false},
+		"grouped off slide":        {imageEl("i", "png", `,"frameId":"s","x":500,"groupIds":["g"]`), false, false},
+		"transparent text":         {text("t", `"opacity":0`), false, false},
+		"clear ink":                {`{"id":"t","type":"text","width":20,"height":10,"text":"t","strokeColor":"#00000000"}`, false, false},
+		"grouped text off":         {text("t", `"x":500,"frameId":"s","groupIds":["g"]`), false, false},
+		"turned text over a slide": {text("t", `"x":190,"frameId":"s","angle":0.4`), false, false},
 	} {
 		out, err := public(t, files, frame, tc.element)
 		if err != nil {
