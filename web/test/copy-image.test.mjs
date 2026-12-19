@@ -47,7 +47,12 @@ test("sem nada para copiar, não renderiza nem escreve", async () => {
 
 test("imagem grande demais para PNG: mensagem própria, sem rasterizar", async () => {
   const { seen, deps } = fakes({ svg: "<svg/>", width: 20000, height: 100 });
-  const message = await copyImage("png", ["elipse"], source, deps);
+  // Como o navegador: o item da área de transferência rejeita com NotAllowedError, não com o erro da promessa.
+  const write = async (item) => {
+    await item["image/png"].catch(() => {});
+    throw new DOMException("negado", "NotAllowedError");
+  };
+  const message = await copyImage("png", ["elipse"], source, { ...deps, write });
   assert.equal(message, new ExportTooLargeError().message);
   assert.equal(seen.rastered.length, 0);
 });

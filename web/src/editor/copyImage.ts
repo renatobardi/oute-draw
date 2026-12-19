@@ -23,10 +23,15 @@ export const copyImage = async <S extends CopySource>(
   const area = copyArea(selectedIds);
   if (!pickElements(source.elements, area).length) return "Nada para copiar.";
   const image = deps.render(source, area);
+  // O ClipboardItem rejeita com NotAllowedError, não com o erro da promessa: o motivo fica guardado aqui.
+  let tooLarge = false;
   try {
     if (format === "png") {
       const png = image.then((img) => {
-        if (tooLargeToRaster(img)) throw new ExportTooLargeError();
+        if (tooLargeToRaster(img)) {
+          tooLarge = true;
+          throw new ExportTooLargeError();
+        }
         return deps.raster(img);
       });
       await deps.write({ "image/png": png });
@@ -34,8 +39,8 @@ export const copyImage = async <S extends CopySource>(
       await deps.write({ "text/plain": image.then(({ svg }) => new Blob([svg], { type: "text/plain" })) });
     }
     return "Copiado.";
-  } catch (e) {
-    if (e instanceof ExportTooLargeError) return e.message;
+  } catch {
+    if (tooLarge) return new ExportTooLargeError().message;
     return "Não foi possível copiar. O navegador pode ter bloqueado a área de transferência.";
   }
 };
