@@ -4,7 +4,7 @@
 // pacote exatamente como veio no arquivo oficial: os termos do Azure proíbem recolorir, cortar,
 // girar ou distorcer, então nada aqui mexe no desenho. Origem e termos: `NOTICE`.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -18,6 +18,8 @@ const STAMP = join(here, "src", "dsl", "cloud.gen.stamp");
 const GENERATOR = 1;
 const MAX_SVG = 100_000;
 const MAX_SLUG = 64;
+/** Teto de cada pacote baixado (o maior hoje, o da AWS, tem cerca de 14 MB). Passou, o build para antes de extrair. */
+export const MAX_ZIP = 50_000_000;
 
 /**
  * Os pacotes oficiais. Trocar de versão é trocar `url` e `sha256` juntos, ler os termos de novo e
@@ -133,18 +135,45 @@ export const buildPack = (zips) => {
   return pack;
 };
 
+const tooBig = (vendor, size) => {
+  const e = new Error(`${vendor}: o pacote tem ${size} bytes, acima do teto de ${MAX_ZIP}. Confira a origem antes de subir o teto em web/cloud-icons.mjs.`);
+  e.tooBig = true;
+  return e;
+};
+
+/** Lê a resposta aos poucos e para no teto, sem juntar na memória o que passa dele. */
+const readCapped = async (vendor, res) => {
+  const declared = Number(res.headers.get("content-length"));
+  if (declared > MAX_ZIP) throw tooBig(vendor, declared);
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.byteLength;
+    if (size > MAX_ZIP) {
+      await res.body.cancel().catch(() => {});
+      throw tooBig(vendor, `mais de ${MAX_ZIP}`);
+    }
+    chunks.push(chunk);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+};
+
 export const fetchZip = async (source, cacheDir) => {
   const cached = cacheDir ? join(cacheDir, source.file) : "";
   let bytes;
-  if (cached && existsSync(cached)) bytes = new Uint8Array(readFileSync(cached));
+  if (cached && existsSync(cached)) {
+    if (statSync(cached).size > MAX_ZIP) throw tooBig(source.vendor, statSync(cached).size);
+    bytes = new Uint8Array(readFileSync(cached));
+  }
   else {
     let last;
     for (let attempt = 1; attempt <= 3 && !bytes; attempt++) {
       try {
         const res = await fetch(source.url, { signal: AbortSignal.timeout(180_000) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        bytes = new Uint8Array(await res.arrayBuffer());
+        bytes = await readCapped(source.vendor, res);
       } catch (e) {
+        if (e.tooBig) throw e;
         last = e;
       }
     }

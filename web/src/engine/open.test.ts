@@ -1,0 +1,75 @@
+// Desenho salvo antes do PR #134 abre com a legenda em contraste AA por qualquer porta de entrada
+// (#153, achado do #142): `readSceneFile`, `settleImported` e a leitura de arquivo de fora
+// (`readForeign`: draw.io e PlantUML, dentro de `readSceneFile`). A biblioteca de desenho não carrega
+// no Node; entra uma de mentira que devolve os elementos como vieram, ou, quando o caso pede, com a
+// legenda antiga junto.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { CAPTION, MUTED } from "../dsl/colors.ts";
+import { compileDiagram } from "../dsl/compile.ts";
+import { parseCode } from "../dsl/index.ts";
+import { loadBrands } from "../dsl/packs.ts";
+import { toSceneElement } from "./draw.ts";
+import { createOpeners, type OpenLib } from "./open.ts";
+
+await loadBrands();
+
+type El = Record<string, any>;
+
+const SOURCE = `grupo "G" papel: servico {
+  a [icone: cubo, legenda: primeira]
+  b "Caixa" [legenda: segunda]
+}
+a > b : rótulo`;
+
+const kind = (e: El) => e.customData?.dsl?.k;
+/** Como o PR #134 deixou gravado antes: a legenda em `MUTED`. */
+const asBefore134 = (els: El[]) => els.map((e) => (kind(e) === "ncaption" ? { ...e, strokeColor: MUTED } : e));
+const saved = async (): Promise<El[]> => {
+  const { elements } = await compileDiagram(parseCode(SOURCE).diagram, SOURCE);
+  return elements.map(toSceneElement) as El[];
+};
+const captions = (els: readonly El[]) => els.filter((e) => kind(e) === "ncaption");
+const OLD_CAPTION: El = { id: "legenda-antiga", type: "text", strokeColor: MUTED, fontSize: 11, isDeleted: false, groupIds: [], customData: { dsl: { k: "ncaption" } } };
+
+/** A biblioteca de mentira: devolve os elementos como vieram; `extra` entra junto, como a legenda antiga. */
+const lib = (extra: El[] = []): OpenLib => ({
+  restore: (raw) => [...raw, ...extra],
+  loadScene: async (blob) => ({ type: "application/vnd.excalidraw+json", data: { elements: JSON.parse(await blob.text()).elements, files: {} } }),
+  loadFonts: async () => {},
+});
+
+test("readSceneFile: o desenho salvo antes do #134 abre com a legenda em CAPTION, e o resto fica", async () => {
+  const before = asBefore134(await saved());
+  assert.equal(captions(before).length, 2);
+  const file = new Blob([JSON.stringify({ type: "excalidraw", version: 2, elements: before, appState: {}, files: {} })]);
+  const { elements } = await createOpeners(lib()).readSceneFile(file);
+  assert.equal(captions(elements as El[]).length, 2);
+  for (const e of captions(elements as El[])) assert.equal(e.strokeColor, CAPTION);
+  const label = (elements as El[]).find((e) => kind(e) === "elabel")!;
+  assert.equal(label.strokeColor, MUTED);
+});
+
+test("settleImported: os elementos importados com a legenda antiga saem com CAPTION", async () => {
+  const before = asBefore134(await saved());
+  const out = (await createOpeners(lib()).settleImported(before)) as unknown as El[];
+  assert.equal(captions(out).length, 2);
+  for (const e of captions(out)) assert.equal(e.strokeColor, CAPTION);
+  assert.equal(out.find((e) => kind(e) === "elabel")!.strokeColor, MUTED);
+});
+
+test("readForeign, draw.io: a página do arquivo passa pela migração", async () => {
+  const file = new Blob([readFileSync(new URL("../../test/fixtures/drawio/reference.drawio", import.meta.url))]);
+  const { elements } = await createOpeners(lib([OLD_CAPTION])).readSceneFile(file);
+  const found = (elements as unknown as El[]).find((e) => e.id === OLD_CAPTION.id)!;
+  assert.equal(found.strokeColor, CAPTION);
+});
+
+test("readForeign, PlantUML: o diagrama compilado passa pela migração", async () => {
+  const file = new Blob(["@startuml\nAlice -> Bob : oi\n@enduml\n"]);
+  const { elements } = await createOpeners(lib([OLD_CAPTION])).readSceneFile(file);
+  const found = (elements as unknown as El[]).find((e) => e.id === OLD_CAPTION.id)!;
+  assert.equal(found.strokeColor, CAPTION);
+});
