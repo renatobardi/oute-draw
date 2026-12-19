@@ -358,3 +358,21 @@ func TestMetricCoversFonts(t *testing.T) {
 		}
 	}
 }
+
+func TestToneNeverDependsOnNaN(t *testing.T) {
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), -1, 2} {
+		want := map[bool]uint8{true: 255}[v > 1]
+		if got := toByte(v); got != want {
+			t.Errorf("toByte(%v) = %d, want %d", v, got, want)
+		}
+	}
+	// A profile whose curve gives NaN (0 to a negative power) still yields fixed pixels.
+	tn := &tone{curve: [3]func(float64) float64{
+		func(float64) float64 { return math.NaN() },
+		func(float64) float64 { return math.NaN() },
+		func(float64) float64 { return math.NaN() },
+	}, m: [9]float64{1, 0, 0, 0, 1, 0, 0, 0, 1}}
+	if r, g, b := tn.apply(10, 20, 30, nil); r != 0 || g != 0 || b != 0 {
+		t.Errorf("NaN curve = %d %d %d, want 0 0 0", r, g, b)
+	}
+}
