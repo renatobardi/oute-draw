@@ -182,8 +182,8 @@ const (
 // that time; the kernel does not wait. Best effort: where the limit cannot be set (or does
 // not count the heap), the sampler is still there.
 func limitData(ceiling uint64) {
-	// Below this the runtime cannot even start; the sampler alone answers for such a ceiling.
-	if ceiling < minData {
+	// Below minData, and under the race detector (tests only), the runtime cannot even start; the sampler alone answers.
+	if raceBuild || ceiling < minData {
 		return
 	}
 	limit := ceiling + dataSlack

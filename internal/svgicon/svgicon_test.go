@@ -198,6 +198,9 @@ func TestMemoryCeilingHolds(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the peak is read in KB, as Linux reports it")
 	}
+	if raceBuild {
+		t.Skip("the kernel limit is off under the race detector; the production binary is not built with it")
+	}
 	// The ceiling the server uses, not a test value: sampled every 10 ms it was passed by 60 MB or more.
 	p := NewPainter()
 	if _, err := p.PNG(context.Background(), []byte(icon(finePath))); !errors.Is(err, ErrTooHeavy) {
