@@ -199,11 +199,25 @@ export interface TeamIcon {
   slug: string;
   name: string;
   hash: string;
-  png: string;
+  /** Só a resposta do envio traz a figura; a lista não (#127). */
+  png?: string;
+}
+
+/** A figura de um ícone do time. O navegador revalida pelo ETag (o hash dela): figura que ele já tem custa um 304. */
+async function iconPng(id: string): Promise<ArrayBuffer> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/icons/${encodeURIComponent(id)}/png`);
+  } catch {
+    throw new ApiError(0, "Sem conexão com o servidor.");
+  }
+  if (!res.ok) throw new ApiError(res.status, messages[res.status] ?? `Erro ${res.status}`);
+  return res.arrayBuffer();
 }
 
 export const api = {
-  icons: () => get<TeamIcon[]>("/api/icons"),
+  icons: () => get<Omit<TeamIcon, "png">[]>("/api/icons"),
+  iconPng,
   addIcon: (name: string, svg: string) => request<TeamIcon>("POST", "/api/icons", { name, svg }),
   deleteIcon: (id: string) => request<void>("DELETE", `/api/icons/${id}`),
 

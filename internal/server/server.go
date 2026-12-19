@@ -105,6 +105,7 @@ func (s *Server) Handler() http.Handler {
 	u("PUT /api/library", "viewer", s.handlePutLibrary)
 
 	u("GET /api/icons", "viewer", s.handleListIcons)
+	u("GET /api/icons/{id}/png", "viewer", s.handleIconPNG)
 	u("POST /api/icons", "editor", s.handleAddIcon)
 	u("DELETE /api/icons/{id}", "editor", s.handleDeleteIcon)
 

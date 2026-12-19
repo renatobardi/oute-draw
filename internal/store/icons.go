@@ -20,7 +20,7 @@ type TeamIcon struct {
 	Name string `json:"name"`
 	// Hash tells apart two icons that had the same name at different times.
 	Hash string `json:"hash"`
-	PNG  []byte `json:"png"`
+	PNG  []byte `json:"png,omitempty"`
 }
 
 func (s *Store) TeamIcons(ctx context.Context) ([]TeamIcon, error) {

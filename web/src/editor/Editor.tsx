@@ -52,8 +52,9 @@ import { LinkPreview } from "./LinkPreview";
 import { LiveMapPanel } from "./LiveMap";
 import { readMap } from "./livemap";
 import { linkOpener } from "./link";
-import { loadIconPacks } from "./iconPacks";
+import { ensureTeamPngs, loadIconPacks } from "./iconPacks";
 import { afterIcons, startLoad } from "./load";
+import { teamIconsOf } from "./teamPngs";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -508,10 +509,13 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     (change: StyleChange) => {
       if (!engine) return;
       // Repintar um ícone de marca precisa do desenho dele.
-      void afterIcons(icons.current, (delta) => setStyleWaiting((n) => n + delta), () => {
-        const { patches, files } = restyleScene(engine.elements(), change);
-        engine.patchElements(patches, files);
-      });
+      // Nó de ícone do time sem a figura no arquivo precisa dela antes de repintar.
+      void ensureTeamPngs(teamIconsOf(engine.elements() as never)).catch(() => undefined).then(() =>
+        afterIcons(icons.current, (delta) => setStyleWaiting((n) => n + delta), () => {
+          const { patches, files } = restyleScene(engine.elements(), change);
+          engine.patchElements(patches, files);
+        }),
+      );
     },
     [engine],
   );
@@ -755,8 +759,13 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     engine.select([...ids.values()]);
   };
 
-  const insertIcon = (icon: string, name: string, caption: string) => {
+  const insertIcon = async (icon: string, name: string, caption: string) => {
     if (!engine) return;
+    try {
+      await ensureTeamPngs([icon]);
+    } catch {
+      return notice("Não foi possível baixar esse ícone.");
+    }
     const s = engine.appState();
     let cx = s.width / 2 / s.zoom.value - s.scrollX;
     const cy = s.height / 2 / s.zoom.value - s.scrollY;

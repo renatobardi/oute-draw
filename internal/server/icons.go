@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -24,16 +25,17 @@ const (
 	maxIconSlug = 40
 )
 
-// handleListIcons sends the whole library, pictures included: every editor asks for it when it opens,
-// and it weighs ~1 MB for 200 icons (#127). The tag changes only when an icon comes or goes, so an editor
-// that already has the list asks and gets a 304, and only the names are read from the database.
+// handleListIcons sends the library without the pictures: an editor that opens a drawing needs the
+// names, not the up to 200 PNGs (~1 MB), and takes each picture from handleIconPNG when something on
+// screen uses it (#127). The tag changes only when an icon comes or goes, so an editor that already
+// has the list asks and gets a 304.
 func (s *Server) handleListIcons(w http.ResponseWriter, r *http.Request, _ store.User) {
-	names, err := s.store.TeamIconNames(r.Context())
+	icons, err := s.store.TeamIconNames(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	tag := iconsETag(names)
+	tag := iconsETag(icons)
 	h := w.Header()
 	h.Set("ETag", tag)
 	// Stored, but asked about every time: a deleted icon must not outlive the next open.
@@ -42,16 +44,42 @@ func (s *Server) handleListIcons(w http.ResponseWriter, r *http.Request, _ store
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	icons, err := s.store.TeamIcons(r.Context())
+	h.Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(icons)
+}
+
+// handleIconPNG sends one icon's picture. Its tag is the picture's hash, and the cache asks every
+// time, like the list: a deleted icon answers 404 on the next look, an unchanged one answers 304.
+func (s *Server) handleIconPNG(w http.ResponseWriter, r *http.Request, _ store.User) {
+	id := r.PathValue("id")
+	icons, err := s.store.TeamIconNames(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	// The list changed between the two reads: the tag has to say what is in the body.
-	h.Set("ETag", iconsETag(icons))
-	h.Set("Content-Type", "application/json")
+	i := slices.IndexFunc(icons, func(i store.TeamIcon) bool { return i.ID == id })
+	if i < 0 {
+		s.fail(w, r, store.ErrNotFound)
+		return
+	}
+	tag := `"` + icons[i].Hash + `"`
+	h := w.Header()
+	h.Set("ETag", tag)
+	h.Set("Cache-Control", "private, no-cache")
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	png, err := s.store.TeamIconPNG(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	h.Set("Content-Type", "image/png")
+	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(icons)
+	_, _ = w.Write(png)
 }
 
 // iconsETag names a library by which icons it holds: the hash is the picture's, so a picture that
