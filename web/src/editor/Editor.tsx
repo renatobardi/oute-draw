@@ -914,7 +914,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           <IconButton label="Voltar aos desenhos" onClick={() => navigate("/")}>
             <Icon icon={ArrowLeft} />
           </IconButton>
-          <Sakura className="size-6 shrink-0" />
+          {/* A 390 px, com gente no desenho, a marca cede 32 px ao título (#99). */}
+          <Sakura className={cn("size-6 shrink-0", peers.length > 0 && "max-md:hidden")} />
           <div className="flex min-w-0 flex-col">
             {canEdit ? (
               <input
