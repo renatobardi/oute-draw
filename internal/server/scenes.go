@@ -436,6 +436,8 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request, sce
 		X        float64 `json:"x"`
 		Y        float64 `json:"y"`
 		Body     string  `json:"body"`
+		// Mentions are ids of members whose @name is in the body.
+		Mentions []string `json:"mentions"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -443,6 +445,11 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request, sce
 	text := strings.TrimSpace(body.Body)
 	if text == "" || len(text) > 10000 {
 		writeError(w, http.StatusBadRequest, "comment must have between 1 and 10000 characters")
+		return
+	}
+	mentions, ok := mentionIDs(body.Mentions)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "mentions must be at most 20 member ids")
 		return
 	}
 	c, err := s.store.CreateComment(r.Context(), store.NewComment{
@@ -453,6 +460,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request, sce
 		s.fail(w, r, err)
 		return
 	}
+	c.Mentions = s.recordMentions(r.Context(), sceneID, c, a, mentions, text)
 	s.hub.Notify(sceneID, "comments", nil)
 	writeJSON(w, http.StatusCreated, c)
 }
@@ -476,11 +484,18 @@ func (s *Server) handlePatchComment(w http.ResponseWriter, r *http.Request, scen
 		Resolved *bool    `json:"resolved"`
 		X        *float64 `json:"x"`
 		Y        *float64 `json:"y"`
+		Mentions []string `json:"mentions"`
 	}
 	if !readJSON(w, r, &p) {
 		return
 	}
+	mentions, ok := mentionIDs(p.Mentions)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "mentions must be at most 20 member ids")
+		return
+	}
 	cid := r.PathValue("cid")
+	var cur store.Comment
 	if p.Body != nil {
 		c, err := s.store.GetComment(r.Context(), sceneID, cid)
 		if err != nil {
@@ -491,6 +506,7 @@ func (s *Server) handlePatchComment(w http.ResponseWriter, r *http.Request, scen
 			writeError(w, http.StatusForbidden, "only the author can edit a comment")
 			return
 		}
+		cur = c
 		t := strings.TrimSpace(*p.Body)
 		if t == "" || len(t) > 10000 {
 			writeError(w, http.StatusBadRequest, "comment must have between 1 and 10000 characters")
@@ -501,6 +517,10 @@ func (s *Server) handlePatchComment(w http.ResponseWriter, r *http.Request, scen
 	if err := s.store.UpdateComment(r.Context(), sceneID, cid, store.CommentPatch{Body: p.Body, Resolved: p.Resolved, X: p.X, Y: p.Y}); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if p.Body != nil {
+		// Whoever is already recorded for this comment is not notified again.
+		s.recordMentions(r.Context(), sceneID, cur, a, mentions, *p.Body)
 	}
 	s.hub.Notify(sceneID, "comments", nil)
 	w.WriteHeader(http.StatusNoContent)

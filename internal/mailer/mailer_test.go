@@ -1,0 +1,82 @@
+package mailer
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/renatobardi/oute-draw/internal/mailtest"
+)
+
+func TestBuildCannotAddHeadersFromText(t *testing.T) {
+	raw, err := Build("Draw <draw@exemplo.test>", "bia@exemplo.test", "Plano\r\nBcc: alvo@exemplo.test", "linha\r\n.\r\nQUIT\r\nBcc: alvo@exemplo.test", time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _, _ := strings.Cut(string(raw), "\r\n\r\n")
+	for _, line := range strings.Split(head, "\r\n") {
+		if strings.HasPrefix(strings.ToLower(line), "bcc:") {
+			t.Fatalf("header injected: %q", head)
+		}
+	}
+	if !strings.Contains(head, "Subject: ") || strings.Count(head, "\r\nSubject:") != 1 {
+		t.Fatalf("head = %q", head)
+	}
+}
+
+func TestBuildRefusesBadAddresses(t *testing.T) {
+	for _, to := range []string{"", "sem-arroba", "a@b.test\r\nBcc: c@d.test", "a@b.test, c@d.test"} {
+		if _, err := Build("draw@exemplo.test", to, "s", "b", time.Now()); err == nil {
+			t.Errorf("to %q accepted", to)
+		}
+	}
+	if _, err := Build("lixo", "a@b.test", "s", "b", time.Now()); err == nil {
+		t.Error("bad from accepted")
+	}
+}
+
+func TestSendDeliversAndOffIsAnError(t *testing.T) {
+	srv := mailtest.Start(t)
+	cfg := Config{Host: srv.Host, Port: srv.Port, From: "Draw <draw@exemplo.test>"}
+	if err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "Olá ação", Body: "Texto com acentuação\n.ponto\n"}); err != nil {
+		t.Fatal(err)
+	}
+	got := srv.Messages()
+	if len(got) != 1 || got[0].To != "bia@exemplo.test" || got[0].From != "draw@exemplo.test" {
+		t.Fatalf("messages = %+v", got)
+	}
+	if err := Send(context.Background(), Config{}, Message{To: "bia@exemplo.test"}); err == nil {
+		t.Fatal("sending with no config must fail, not pretend")
+	}
+}
+
+func TestSendAuthenticatesOnALocalServerAndRefusesWrongPassword(t *testing.T) {
+	srv := mailtest.Start(t)
+	srv.User, srv.Password = "draw", "certa"
+	cfg := Config{Host: srv.Host, Port: srv.Port, From: "draw@exemplo.test", User: "draw", Password: "certa"}
+	if err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"}); err != nil || srv.Authenticated() != 1 {
+		t.Fatalf("right password: %v, authed=%d", err, srv.Authenticated())
+	}
+	cfg.Password = "errada"
+	err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"})
+	if err == nil || strings.Contains(err.Error(), "errada") {
+		t.Fatalf("wrong password: err = %v", err)
+	}
+	if len(srv.Messages()) != 1 {
+		t.Fatalf("a refused login sent a message: %+v", srv.Messages())
+	}
+}
+
+func TestSendReportsAServerThatRefusesAndOneThatIsDown(t *testing.T) {
+	srv := mailtest.Start(t)
+	srv.Fail(1)
+	cfg := Config{Host: srv.Host, Port: srv.Port, From: "draw@exemplo.test"}
+	if err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"}); err == nil {
+		t.Fatal("a 451 must be an error")
+	}
+	cfg.Port = 1 // nothing listens there
+	if err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"}); err == nil {
+		t.Fatal("a closed port must be an error")
+	}
+}

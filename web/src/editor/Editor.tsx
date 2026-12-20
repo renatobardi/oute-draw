@@ -36,6 +36,7 @@ import { ExportDialog } from "./ExportDialog";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
+import type { Member } from "./mentions";
 import { ContextMenu, type ContextItem } from "./ContextMenu";
 import { copyImage as copyImageTo } from "./copyImage";
 import { rasterPng, renderArea } from "./renderArea";
@@ -140,6 +141,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   useEscape(clearOpen, closeClear);
   const fileRef = useRef<HTMLInputElement>(null);
   const [comments, setComments] = useState<Comment[]>([]);
+  // Quem se pode mencionar nos comentários; só quem é do workspace vê a lista (#150).
+  const [members, setMembers] = useState<Member[]>([]);
   const [placing, setPlacing] = useState(false);
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ scrollX: 0, scrollY: 0, zoom: { value: 1 }, offsetLeft: 0, offsetTop: 0 });
@@ -280,6 +283,11 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     // The canvas reads its scene once; later changes arrive through the engine.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, library]);
+
+  useEffect(() => {
+    if (!isMember || !access?.canComment) return;
+    api.users().then(setMembers).catch(() => undefined);
+  }, [isMember, access?.canComment]);
 
   const loadComments = useCallback(() => {
     sceneApi
@@ -1061,6 +1069,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               isAdmin={me?.user.role === "admin"}
               openThread={openThread}
               setOpenThread={setOpenThread}
+              members={members}
             />
           )}
 

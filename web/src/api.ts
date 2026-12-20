@@ -12,7 +12,7 @@ export interface User {
 
 export interface Me {
   user: User;
-  features: { ai: boolean };
+  features: { ai: boolean; email: boolean };
 }
 
 /** O que o navegador sabe da IA. A chave própria nunca vem: só se existe e seus 4 últimos caracteres. */
@@ -103,6 +103,24 @@ export interface Comment {
   body: string;
   resolvedAt: string | null;
   createdAt: string;
+  /** Quem o comentário menciona (#150). */
+  mentions: { id: string; name: string }[];
+}
+
+/** Uma linha do sino: a menção, o desenho e o começo do comentário. */
+export interface Notice {
+  commentId: string;
+  sceneId: string;
+  sceneTitle: string;
+  authorName: string;
+  excerpt: string;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export interface NoticePrefs {
+  inApp: boolean;
+  email: boolean;
 }
 
 export type Scope = "read" | "write" | "comment";
@@ -223,6 +241,10 @@ export const api = {
 
   me: () => get<Me>("/api/me"),
   users: () => get<User[]>("/api/users"),
+  notices: () => get<{ items: Notice[]; unread: number }>("/api/notifications"),
+  markNoticesRead: (commentId?: string) => request<void>("POST", "/api/notifications/read", commentId ? { commentId } : {}),
+  noticePrefs: () => get<NoticePrefs>("/api/notification-prefs"),
+  saveNoticePrefs: (p: NoticePrefs) => request<NoticePrefs>("PUT", "/api/notification-prefs", p),
   setRole: (id: string, role: Role) => request<void>("PATCH", `/api/users/${id}`, { role }),
 
   library: () => get<unknown[]>("/api/library"),
@@ -334,9 +356,9 @@ export const sceneApi = (door: Door) => {
     compactDocument: (last: number, update: Uint8Array) =>
       request<void>("PUT", `${door.base}/document?last=${last}`, undefined, { ...binary, raw: bytes(update) }),
     comments: () => request<Comment[]>("GET", `${door.base}/comments`, undefined, h),
-    addComment: (c: { body: string; x?: number; y?: number; threadId?: string }) =>
+    addComment: (c: { body: string; x?: number; y?: number; threadId?: string; mentions?: string[] }) =>
       request<Comment>("POST", `${door.base}/comments`, c, h),
-    patchComment: (id: string, p: { body?: string; resolved?: boolean }) =>
+    patchComment: (id: string, p: { body?: string; resolved?: boolean; mentions?: string[] }) =>
       request<void>("PATCH", `${door.base}/comments/${id}`, p, h),
     deleteComment: (id: string) => request<void>("DELETE", `${door.base}/comments/${id}`, undefined, h),
     wsUrl: () => {

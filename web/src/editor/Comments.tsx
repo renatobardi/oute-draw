@@ -1,5 +1,5 @@
 import { sceneToViewport, viewportToScene } from "../engine";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Check, Plus, RotateCcw, X } from "lucide-react";
 import { ApiError, timeAgo, type Comment, type SceneApi } from "../api";
@@ -9,6 +9,7 @@ import { guardCanvas } from "../ui/keys";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
 import { popoverTop } from "./labels";
+import { activeMention, insertMention, mentionedIds, parts, suggest, type Member, type Mentioned, type Pick } from "./mentions";
 import { PanelBody, PanelFooter, PanelToolbar } from "./panel";
 
 /** The part of the canvas state that decides where a scene point is on screen. */
@@ -34,7 +35,24 @@ interface Props {
   isAdmin: boolean;
   openThread: string | null;
   setOpenThread: (id: string | null) => void;
+  /** Quem se pode mencionar com @ (#150). */
+  members: Member[];
 }
+
+/** O texto do comentário, com o `@Nome` de quem foi mencionado em destaque. */
+const Body = ({ text, mentions }: { text: string; mentions: Mentioned[] }) => (
+  <>
+    {parts(text, mentions).map((p, i) =>
+      p.mention ? (
+        <span key={i} className="rounded bg-primary/15 px-0.5 font-medium text-primary">
+          {p.text}
+        </span>
+      ) : (
+        p.text
+      ),
+    )}
+  </>
+);
 
 const initials = (name: string) =>
   name
@@ -119,16 +137,18 @@ export const CommentLayer = (p: Props) => {
       {draft && (
         <Popover at={toScreen(draft.x, draft.y)}>
           <Composer
-            placeholder="Escreva um comentário"
+            placeholder="Escreva um comentário. @ menciona alguém"
             submit="Comentar"
+            members={p.members}
+            selfId={p.userId}
             autoFocus
             onCancel={() => {
               setDraft(null);
               p.onPlaced();
             }}
-            onSubmit={(body) =>
+            onSubmit={(body, mentions) =>
               run(async () => {
-                const c = await p.sceneApi.addComment({ body, x: draft.x, y: draft.y });
+                const c = await p.sceneApi.addComment({ body, x: draft.x, y: draft.y, mentions });
                 setDraft(null);
                 p.onPlaced();
                 p.setOpenThread(c.id);
@@ -161,14 +181,18 @@ export const CommentLayer = (p: Props) => {
                     </IconButton>
                   )}
                 </div>
-                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.body}</p>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  <Body text={c.body} mentions={c.mentions} />
+                </p>
               </div>
             ))}
           </div>
           <Composer
-            placeholder="Responder"
+            placeholder="Responder. @ menciona alguém"
             submit="Responder"
-            onSubmit={(body) => run(() => p.sceneApi.addComment({ body, threadId: open.root.id }))}
+            members={p.members}
+            selfId={p.userId}
+            onSubmit={(body, mentions) => run(() => p.sceneApi.addComment({ body, threadId: open.root.id, mentions }))}
           />
           <div className="flex min-w-0 items-center gap-2">
             <Action
@@ -213,35 +237,117 @@ const Composer = (props: {
   placeholder: string;
   submit: string;
   autoFocus?: boolean;
-  onSubmit: (body: string) => Promise<void> | void;
+  members: Member[];
+  selfId: string | null;
+  onSubmit: (body: string, mentions: string[]) => Promise<void> | void;
   onCancel?: () => void;
 }) => {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // Quem foi escolhido na lista; só vale quem ainda está no texto ao enviar.
+  const [picked, setPicked] = useState<Member[]>([]);
+  const [pick, setPick] = useState<Pick | null>(null);
+  const [hit, setHit] = useState(0);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const listId = useId();
+  // Onde o cursor fica depois de uma escolha: só se põe com o texto novo já no campo.
+  const [caretAt, setCaretAt] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (caretAt === null || !box.current) return;
+    box.current.focus();
+    box.current.setSelectionRange(caretAt, caretAt);
+    setCaretAt(null);
+  }, [caretAt]);
+
+  const options = useMemo(() => (pick ? suggest(props.members, pick.query, props.selfId) : []), [pick, props.members, props.selfId]);
+  const listOpen = options.length > 0;
+
+  const look = (el: HTMLTextAreaElement) => {
+    setPick(activeMention(el.value, el.selectionStart));
+    setHit(0);
+  };
+
+  const choose = (m: Member) => {
+    const el = box.current;
+    if (!el || !pick) return;
+    const r = insertMention(text, pick, el.selectionStart, m);
+    setText(r.text);
+    setPicked((list) => (list.some((x) => x.id === m.id) ? list : [...list, m]));
+    setPick(null);
+    setCaretAt(r.caret);
+  };
+
   const send = async () => {
     const body = text.trim();
     if (!body || busy) return;
     setBusy(true);
-    await props.onSubmit(body);
+    await props.onSubmit(body, mentionedIds(body, picked));
     setBusy(false);
     setText("");
+    setPicked([]);
+    setPick(null);
   };
   return (
     <div className="flex flex-col gap-1.5">
       <Textarea
+        ref={box}
         className="min-h-0"
         autoFocus={props.autoFocus}
         rows={2}
         value={text}
         placeholder={props.placeholder}
-        onChange={(e) => setText(e.target.value)}
+        role="combobox"
+        aria-expanded={listOpen}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={listOpen ? `${listId}-${hit}` : undefined}
+        onChange={(e) => {
+          setText(e.target.value);
+          look(e.target);
+        }}
+        onSelect={(e) => look(e.currentTarget)}
         onKeyDown={(e) => {
           // The canvas listens for keys globally; typing here must not draw.
           e.stopPropagation();
+          if (listOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            setHit((h) => (h + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+            return;
+          }
+          if (listOpen && (e.key === "Enter" || e.key === "Tab") && !e.metaKey && !e.ctrlKey) {
+            e.preventDefault();
+            choose(options[hit] ?? options[0]);
+            return;
+          }
+          if (e.key === "Escape") {
+            // Com a lista aberta, Esc só a fecha; sem ela, cancela o comentário.
+            if (listOpen) setPick(null);
+            else props.onCancel?.();
+            return;
+          }
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send();
-          if (e.key === "Escape") props.onCancel?.();
         }}
       />
+      {listOpen && (
+        <ul id={listId} role="listbox" aria-label="Pessoas para mencionar" className="flex max-h-40 flex-col overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-md">
+          {options.map((m, i) => (
+            <li
+              key={m.id}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={i === hit}
+              className={cn("flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1.5", i === hit && "bg-muted")}
+              // O botão do mouse tiraria o foco do campo antes do clique chegar.
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setHit(i)}
+              onClick={() => choose(m)}
+            >
+              <span className="truncate font-medium">{m.name}</span>
+              <span className="truncate text-xs text-muted-foreground">{m.email}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex min-w-0 items-center gap-2">
         {props.onCancel && (
           <Action variant="ghost" onClick={props.onCancel}>
@@ -325,7 +431,9 @@ export const CommentsPanel = (props: {
                     <span className="text-xs">
                       <strong className="font-semibold">{c.authorName}</strong> <span className="text-muted-foreground">· {timeAgo(c.createdAt)}</span>
                     </span>
-                    <span className="whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]">{c.body}</span>
+                    <span className="whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]">
+                      <Body text={c.body} mentions={c.mentions} />
+                    </span>
                   </span>
                 </span>
               ))}

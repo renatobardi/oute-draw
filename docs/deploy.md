@@ -325,3 +325,47 @@ passo 1 deixa a IA só para quem trouxer chave.
   a chave de novo. O app não usa o crédito da casa no lugar de uma chave própria que não abre.
 - **Rollback:** tire `OPENROUTER_API_KEY` e `DRAW_SECRET_KEY` do `.env` e recrie o app. A IA fica desligada e as
   tabelas ficam como estão.
+
+## 16. Menções em comentários e e-mail por SMTP (#150)
+
+Quem escreve `@` num comentário escolhe uma pessoa do workspace na lista. Cada pessoa mencionada recebe **um aviso
+por comentário**: no sino do workspace e, se o SMTP estiver ligado, por e-mail. Editar o comentário não repete o
+aviso nem o e-mail. Cada pessoa liga ou desliga o aviso no app e o e-mail em Configurações. Quem abre o desenho por
+link de convidado não menciona ninguém.
+
+| Variável | Para quê | Sem ela |
+|---|---|---|
+| `DRAW_SMTP_HOST` | Servidor SMTP do provedor escolhido. | E-mail desligado. |
+| `DRAW_SMTP_FROM` | Remetente, como `oute-draw <draw@seu-dominio>` ou só o endereço. | E-mail desligado. |
+| `DRAW_SMTP_PORT` | `587` (STARTTLS, quando o servidor oferece) ou `465` (TLS desde o primeiro byte). | `587`. Um valor que não é porta (1 a 65535) faz o app recusar a subida. |
+| `DRAW_SMTP_USER` | Usuário do SMTP. | Sem login. |
+| `DRAW_SMTP_PASSWORD` | Senha do SMTP. Vem do Vaultwarden e entra por `read -rs` + stdin, nunca por uma linha de comando. | Sem login. |
+| `DRAW_PUBLIC_URL` | Já existe no `.env`. Faz o link "Abrir o desenho" do e-mail. | E-mail sem link. |
+
+**O e-mail só liga com `DRAW_SMTP_HOST` e `DRAW_SMTP_FROM`.** Sem os dois, a subida registra um aviso no log
+(`e-mail das menções desligado`, com os nomes das variáveis que faltam, nunca os valores) e só vale o sino. Isso
+não é erro: o app sobe e as menções funcionam. O login com usuário e senha só segue em conexão com TLS, ou em
+`localhost`; num servidor sem TLS o envio falha e o aviso no log traz o motivo.
+
+**Como o envio funciona:** cada menção vira uma linha em `comment_mentions`, que é também a fila. Uma rotina do
+app envia fora do pedido: o comentário é salvo e a resposta volta sem esperar o SMTP. Se o envio falha, tenta de
+novo depois de 1 min, 5 min, 30 min e 2 h; passadas as cinco tentativas, desiste (o aviso no sino fica). Uma
+menção com mais de 72 h na fila também é descartada. O e-mail leva o nome do desenho e o começo do comentário
+(200 caracteres), nada mais do desenho. Quem estava com o e-mail desligado na hora da menção não recebe depois:
+as preferências valem na hora de cada menção, e a menção feita com o SMTP desligado não é enviada quando ele liga.
+
+**Para ligar (Bardi, depois do merge e da imagem nova no ar):**
+
+1. Escolha o provedor SMTP e configure o domínio do remetente (SPF e DKIM) no DNS, ou o e-mail cai na caixa de spam.
+2. Guarde a senha do SMTP no Vaultwarden e ponha as variáveis no `/opt/app/.env` do draw-prd (a senha por `read -rs`).
+3. Recrie o app (`docker compose -f deploy/compose.yaml --env-file .env up -d draw`).
+4. Confira no log que o aviso `e-mail das menções desligado` sumiu. Mencione uma pessoa de teste num comentário: o
+   sino mostra a menção na hora e o e-mail chega em até 15 s.
+
+- **Migração:** `0008_mentions.sql` cria `notification_prefs` e `comment_mentions` na subida. Uma imagem anterior
+  ignora as tabelas.
+- **Um e-mail por menção, no máximo:** se o app cair no meio de um envio, a linha fica reservada por 10 min e
+  depois outra rotina a retoma. Nesse caso raro o mesmo e-mail pode sair duas vezes.
+- **Ver a fila:** `SELECT email_state, count(*) FROM comment_mentions GROUP BY 1;` (`pending`, `sending`, `sent`,
+  `failed`, `none`). `none` é menção sem e-mail (SMTP desligado ou pessoa que desligou).
+- **Rollback:** tire as variáveis `DRAW_SMTP_*` do `.env` e recrie o app. O e-mail desliga e o sino continua.

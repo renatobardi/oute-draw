@@ -60,3 +60,32 @@ func TestOpenRouterKeyComesFromItsOwnVariable(t *testing.T) {
 		t.Fatalf("house key: %q, %v", c.OpenRouterAPIKey, err)
 	}
 }
+
+func TestSMTPIsOffUnlessHostAndFromAreSet(t *testing.T) {
+	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+	t.Setenv("DRAW_AUTH_MODE", "dev")
+	c, err := Load()
+	if err != nil || c.SMTP.Enabled() || len(c.SMTP.Missing()) != 0 {
+		t.Fatalf("nothing set: enabled=%v missing=%v err=%v", c.SMTP.Enabled(), c.SMTP.Missing(), err)
+	}
+	t.Setenv("DRAW_SMTP_HOST", "smtp.exemplo.test")
+	c, err = Load()
+	if err != nil || c.SMTP.Enabled() || len(c.SMTP.Missing()) != 1 || c.SMTP.Missing()[0] != "DRAW_SMTP_FROM" {
+		t.Fatalf("host only: enabled=%v missing=%v err=%v", c.SMTP.Enabled(), c.SMTP.Missing(), err)
+	}
+	t.Setenv("DRAW_SMTP_FROM", "draw@exemplo.test")
+	t.Setenv("DRAW_SMTP_PORT", "2525")
+	t.Setenv("DRAW_SMTP_USER", "u")
+	t.Setenv("DRAW_SMTP_PASSWORD", "senha-que-nao-vaza")
+	c, err = Load()
+	if err != nil || !c.SMTP.Enabled() || c.SMTP.Port != 2525 || c.SMTP.Password != "senha-que-nao-vaza" {
+		t.Fatalf("complete: %+v, %v", c.SMTP, err)
+	}
+	for _, bad := range []string{"abc", "0", "70000", "-1"} {
+		t.Setenv("DRAW_SMTP_PORT", bad)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "DRAW_SMTP_PORT") {
+			t.Errorf("port %q: err = %v, want a DRAW_SMTP_PORT error", bad, err)
+		}
+	}
+}
