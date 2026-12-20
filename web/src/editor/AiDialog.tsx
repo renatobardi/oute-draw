@@ -19,6 +19,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "mermaid", label: "Mermaid" },
 ];
 
+const REPLACE_EDIT = "O painel Código tem uma edição que ainda não foi aplicada. Gerar com a IA a substitui. Continuar?";
+
 /** O mesmo limite de `handleTextToDiagram` no servidor. */
 const PROMPT_MIN = 3;
 const PROMPT_MAX = 4000;
@@ -48,12 +50,15 @@ export const AiDialog = ({
   open,
   engine,
   onCode,
+  hasUnappliedEdit,
   onClose,
 }: {
   open: boolean;
   engine: CanvasEngine;
   /** O código do Draw que a IA escreveu: entra pelo painel de código, como o código colado. */
   onCode: (code: string) => void;
+  /** O painel de código tem edição não aplicada? A IA a substituiria. */
+  hasUnappliedEdit: () => boolean;
   onClose: () => void;
 }) => {
   const [tab, setTab] = useState<Tab>("text");
@@ -93,6 +98,8 @@ export const AiDialog = ({
 
   const submit = async () => {
     if (!ready || running.current) return;
+    // Antes do pedido: dizer não não custa crédito.
+    if (tab === "text" && hasUnappliedEdit() && !confirm(REPLACE_EDIT)) return;
     const run = new AbortController();
     running.current = run;
     setBusy(true);

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { checkCode } from "../agent/apply.ts";
 import { FRAME_BUDGET, framesOf, overBudget, ROOT_FRAME } from "./frames.ts";
 import { parseDsl } from "./parser.ts";
+import { hasUnappliedEdit } from "./index.ts";
 
 const frames = (source: string) => {
   const r = parseDsl(source);
@@ -65,4 +66,15 @@ test("checkCode: erro com linha e coluna, ou os quadros, sem desenhar", () => {
   assert.ok(!bad.ok && bad.errors[0].line === 2);
   const good = checkCode(`// tipo: fluxo\na "A"\nb "B"\na > b`);
   assert.deepEqual(good, { ok: true, frames: [{ name: ROOT_FRAME, nodes: 2, edges: 1 }], overBudget: [] });
+});
+
+test("edição não aplicada no painel: só ela conta para a IA pedir confirmação", () => {
+  const scene = `a "A"`;
+  assert.equal(hasUnappliedEdit(scene, undefined), false);
+  assert.equal(hasUnappliedEdit(scene, { base: scene, text: scene, behind: false }), false);
+  assert.equal(hasUnappliedEdit(scene, { base: scene, text: `a "A"\nb "B"`, behind: false }), true);
+  // O desenho mudou para o que estava escrito: não há mais o que perder.
+  assert.equal(hasUnappliedEdit(`a "A"\nb "B"`, { base: scene, text: `a "A"\nb "B"`, behind: false }), false);
+  // O desenho mudou e a edição ficou para trás: ainda é edição.
+  assert.equal(hasUnappliedEdit(`c "C"`, { base: scene, text: `a "A"\nb "B"`, behind: false }), true);
 });
