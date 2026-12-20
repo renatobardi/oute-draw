@@ -1153,7 +1153,14 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 )
               )}
               {toast && !onDocument && (
-                <div className={cn("pointer-events-none absolute left-1/2 z-20 -translate-x-1/2", call.inCall ? "bottom-32" : "bottom-3")}>
+                <div
+                  className={cn(
+                    "pointer-events-none absolute left-1/2 z-20 -translate-x-1/2",
+                    call.inCall ? "bottom-32" : "bottom-3",
+                    // A folha do painel cobre até 55% da altura a 390 px: o aviso sobe acima dela.
+                    panel && !bare && "max-[760px]:bottom-[calc(55%+0.75rem)]",
+                  )}
+                >
                   <Toast message={toast} onClose={() => setToast("")} />
                 </div>
               )}

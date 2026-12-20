@@ -102,6 +102,21 @@ test("ícone excluído e reenviado com o mesmo nome: mudar o estilo não troca a
   assert.deepEqual(files.filter((f) => f.id.startsWith("dsl-icon-team-")), []);
 });
 
+test("repintar nó sem a figura no arquivo e sem a figura baixada: não cria arquivo vazio nem põe fileId (#192)", async () => {
+  const { elements } = await scene("a [icone: gateway-interno]\nb [icone: time-banco]\n");
+  // O desenho abriu sem a figura no arquivo e o download dela falhou: a lista do time vem sem `png`.
+  const semFigura = elements.map(({ fileId: _f, ...el }) => (el.customData?.dsl && (el.customData.dsl as { k?: string }).k === "icon" ? el : { ...el, fileId: undefined })) as unknown as SceneElement[];
+  registerTeamIcons([]);
+  registerTeamIcons(team.map(({ png: _p, ...i }) => i));
+  const { patches, files } = restyleScene(semFigura, { style: { color: "strong" } });
+  assert.deepEqual(files.filter((f) => f.id.startsWith("dsl-icon-team-")), []);
+  for (const id of ["dsl-n-a-icon", "dsl-n-b-icon"]) assert.equal(patches.get(id)?.fileId, undefined, id);
+  // Com a figura baixada, o mesmo desenho ganha o arquivo (o caminho que já existia).
+  registerTeamIcons(team);
+  const ok = restyleScene(semFigura, { style: { color: "strong" } });
+  assert.equal(ok.files.filter((f) => f.id.startsWith("dsl-icon-team-")).length, 2);
+});
+
 test("busca: os do time aparecem sem digitar e pelo nome", () => {
   assert.equal(searchIcons("").team.length, 4);
   assert.deepEqual(searchIcons("gateway").team, [{ icon: "team:gateway-interno", name: "Gateway Interno" }]);

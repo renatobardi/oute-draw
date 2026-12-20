@@ -2,7 +2,7 @@
 == claro-1280
 ok    claro-1280 inserir: o pedido de PNG foi abortado (1)
 ok    claro-1280 inserir: o aviso "Não foi possível baixar esse ícone." aparece
-ok    claro-1280 inserir: o aviso está à vista (nada o cobre)? true
+ok    claro-1280 inserir: o aviso está à vista (nada o cobre)
 ok    claro-1280 inserir: depois do erro, nova tentativa com rede insere o ícone (1 elemento(s) com team:time-012)
 ok    claro-1280 código: a mensagem "Não foi possível montar o desenho com este código." aparece
 ok    claro-1280 código: com a rede de volta, "Aplicar" desenha os dois ícones (team:time-021, team:time-022)
@@ -10,12 +10,13 @@ ok    o desenho de origem tinha 1 nó(s) de ícone do time com figura no arquivo
 ok    claro-1280 estilo: o download da figura foi tentado e abortado (1)
 ok    claro-1280 estilo: "Contorno" ficou marcado (aria-checked=true): o desenho foi repintado
 ok    claro-1280 estilo: o app não mostra aviso de erro de download (repinta mesmo assim)
-claro-1280 estilo: avisos na tela antes do clique: ["Salvo","Conferindo o seu crédito de IA…"]; depois: ["Salvo","Não foi possível enviar a imagem: empty file×","Conferindo o seu crédito de IA…"]
+ok    claro-1280 estilo: nenhum aviso "Não foi possível enviar a imagem" (["Salvo","Conferindo o seu crédito de IA…"])
+claro-1280 estilo: avisos na tela antes do clique: ["Salvo","Conferindo o seu crédito de IA…"]; depois: ["Salvo","Conferindo o seu crédito de IA…"]
 
 == claro-390
 ok    claro-390 inserir: o pedido de PNG foi abortado (1)
 ok    claro-390 inserir: o aviso "Não foi possível baixar esse ícone." aparece
-ACHADO claro-390 inserir: o aviso está à vista (nada o cobre)? false
+ok    claro-390 inserir: o aviso está à vista (nada o cobre)
 ok    claro-390 inserir: depois do erro, nova tentativa com rede insere o ícone (1 elemento(s) com team:time-012)
 ok    claro-390 código: a mensagem "Não foi possível montar o desenho com este código." aparece
 ok    claro-390 código: com a rede de volta, "Aplicar" desenha os dois ícones (team:time-021, team:time-022)
@@ -23,12 +24,13 @@ ok    o desenho de origem tinha 1 nó(s) de ícone do time com figura no arquivo
 ok    claro-390 estilo: o download da figura foi tentado e abortado (1)
 ok    claro-390 estilo: "Contorno" ficou marcado (aria-checked=true): o desenho foi repintado
 ok    claro-390 estilo: o app não mostra aviso de erro de download (repinta mesmo assim)
-claro-390 estilo: avisos na tela antes do clique: ["Salvo","Conferindo o seu crédito de IA…"]; depois: ["Salvo","Não foi possível enviar a imagem: empty file×","Conferindo o seu crédito de IA…"]
+ok    claro-390 estilo: nenhum aviso "Não foi possível enviar a imagem" (["Salvo","Conferindo o seu crédito de IA…"])
+claro-390 estilo: avisos na tela antes do clique: ["Salvo","Conferindo o seu crédito de IA…"]; depois: ["Salvo","Conferindo o seu crédito de IA…"]
 
 == escuro-1280
 ok    escuro-1280 inserir: o pedido de PNG foi abortado (1)
 ok    escuro-1280 inserir: o aviso "Não foi possível baixar esse ícone." aparece
-ok    escuro-1280 inserir: o aviso está à vista (nada o cobre)? true
+ok    escuro-1280 inserir: o aviso está à vista (nada o cobre)
 ok    escuro-1280 inserir: depois do erro, nova tentativa com rede insere o ícone (1 elemento(s) com team:time-012)
 ok    escuro-1280 código: a mensagem "Não foi possível montar o desenho com este código." aparece
 ok    escuro-1280 código: com a rede de volta, "Aplicar" desenha os dois ícones (team:time-021, team:time-022)
@@ -36,12 +38,13 @@ ok    o desenho de origem tinha 1 nó(s) de ícone do time com figura no arquivo
 ok    escuro-1280 estilo: o download da figura foi tentado e abortado (1)
 ok    escuro-1280 estilo: "Contorno" ficou marcado (aria-checked=true): o desenho foi repintado
 ok    escuro-1280 estilo: o app não mostra aviso de erro de download (repinta mesmo assim)
-escuro-1280 estilo: avisos na tela antes do clique: ["Salvo","Conferindo o seu crédito de IA…"]; depois: ["Salvo","Não foi possível enviar a imagem: empty file×","Conferindo o seu crédito de IA…"]
+ok    escuro-1280 estilo: nenhum aviso "Não foi possível enviar a imagem" (["Salvo","Conferindo o seu crédito de IA…"])
+escuro-1280 estilo: avisos na tela antes do clique: ["Salvo","Conferindo o seu crédito de IA…"]; depois: ["Salvo","Conferindo o seu crédito de IA…"]
 
 == escuro-390
 ok    escuro-390 inserir: o pedido de PNG foi abortado (1)
 ok    escuro-390 inserir: o aviso "Não foi possível baixar esse ícone." aparece
-ACHADO escuro-390 inserir: o aviso está à vista (nada o cobre)? false
+ok    escuro-390 inserir: o aviso está à vista (nada o cobre)
 ok    escuro-390 inserir: depois do erro, nova tentativa com rede insere o ícone (1 elemento(s) com team:time-012)
 ok    escuro-390 código: a mensagem "Não foi possível montar o desenho com este código." aparece
 ok    escuro-390 código: com a rede de volta, "Aplicar" desenha os dois ícones (team:time-021, team:time-022)
@@ -49,5 +52,5 @@ ok    o desenho de origem tinha 1 nó(s) de ícone do time com figura no arquivo
 ok    escuro-390 estilo: o download da figura foi tentado e abortado (1)
 ok    escuro-390 estilo: "Contorno" ficou marcado (aria-checked=true): o desenho foi repintado
 ok    escuro-390 estilo: o app não mostra aviso de erro de download (repinta mesmo assim)
-escuro-390 estilo: avisos na tela antes do clique: ["Salvo","Conferindo o seu crédito de IA…"]; depois: ["Salvo","Não foi possível enviar a imagem: empty file×","Conferindo o seu crédito de IA…"]
-saída 0
+ok    escuro-390 estilo: nenhum aviso "Não foi possível enviar a imagem" (["Salvo","Conferindo o seu crédito de IA…"])
+escuro-390 estilo: avisos na tela antes do clique: ["Salvo","Conferindo o seu crédito de IA…"]; depois: ["Salvo","Conferindo o seu crédito de IA…"]
