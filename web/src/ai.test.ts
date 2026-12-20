@@ -57,7 +57,7 @@ test("antes de saber o saldo, o botão não trava", () => {
 });
 
 test("os erros ao salvar a chave ficam em português e não repetem o que foi digitado", () => {
-  for (const status of [400, 429, 501, 502, 500]) assert.match(keyErrorText(status), /chave|Claude|servidor/i);
+  for (const status of [400, 429, 501, 502, 500]) assert.match(keyErrorText(status), /chave|OpenRouter|servidor/i);
 });
 
 test("DSL inválida duas vezes: erro claro com no máximo três achados; outros 422 não são esse erro", () => {

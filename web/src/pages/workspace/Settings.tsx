@@ -1,4 +1,4 @@
-// Configurações: o crédito de IA e a chave própria da Claude API (#146).
+// Configurações: o crédito de IA e a chave própria do OpenRouter (#146).
 import { Bell, KeyRound, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
@@ -133,7 +133,7 @@ export const Settings = () => {
         <Card className="flex flex-col gap-3 p-5">
           <div className="flex items-center gap-2">
             <Icon icon={KeyRound} />
-            <h2 className="text-base font-semibold">Sua chave da Claude API</h2>
+            <h2 className="text-base font-semibold">Sua chave do OpenRouter</h2>
           </div>
           <p className="text-muted-foreground">
             Com a sua chave, a IA usa a sua conta e o crédito não é gasto. Ela é guardada cifrada no servidor e nunca volta para o navegador: só os 4 últimos caracteres aparecem.
@@ -147,7 +147,7 @@ export const Settings = () => {
             </div>
           )}
           <form className="flex flex-col gap-2" onSubmit={(e) => void save(e)}>
-            <Label htmlFor="ai-key">{status.hasOwnKey ? "Trocar a chave" : "Chave da Claude API"}</Label>
+            <Label htmlFor="ai-key">{status.hasOwnKey ? "Trocar a chave" : "Chave do OpenRouter"}</Label>
             <div className="flex flex-wrap gap-2">
               <Input
                 id="ai-key"
@@ -155,7 +155,7 @@ export const Settings = () => {
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={200}
-                placeholder="sk-ant-…"
+                placeholder="sk-or-v1-…"
                 className="min-w-0 max-w-sm grow"
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
