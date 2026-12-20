@@ -2,9 +2,10 @@
 # Os `paths` abaixo têm que ser os mesmos de `monitorados` em diagrama.yml: o teste
 # internal/repodiagram/workflow_test.go confere.
 #
-# Segredo do repo: DRAW_TOKEN, token de API do Draw (docs/api.md), escopos read e write, de
-# uma pessoa com papel de editor. Variável do repo (opcional): DRAW_URL (padrão
-# https://draw.oute.pro). O id do desenho da main fica em diagrama.yml (campo `desenho`).
+# Segredo do ENVIRONMENT `diagrama` (com o Bardi como revisor obrigatório): DRAW_TOKEN, token
+# de API do Draw (docs/api.md), escopos read e write, de uma pessoa com papel de editor.
+# Variáveis do repo: DRAW_SCENE_ID (id do desenho da main; vazia, o job publicar-main avisa e
+# termina sem erro) e DRAW_URL (opcional, padrão https://draw.oute.pro).
 #
 # Quem toca o segredo: só os jobs publicar-pr e publicar-main, e eles não rodam código do
 # PR: a ferramenta e o código gerado saem do job `gerar`, que não recebe o segredo. O job
@@ -80,7 +81,6 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/repo-diagram" gerar -raiz . -saida "$saida/depois.dsl"
           "$RUNNER_TEMP/repo-diagram" campo -config diagrama.yml titulo > "$saida/titulo.txt"
-          "$RUNNER_TEMP/repo-diagram" campo -config diagrama.yml desenho > "$saida/desenho.txt"
           if [ "$EVENTO" = pull_request ]; then
             if [ -f "$RUNNER_TEMP/base/diagrama.yml" ]; then
               "$RUNNER_TEMP/repo-diagram" gerar -raiz "$RUNNER_TEMP/base" -saida "$saida/antes.dsl"
@@ -99,6 +99,7 @@ jobs:
     name: publica antes e depois e comenta no PR
     needs: gerar
     runs-on: ubuntu-24.04
+    environment: diagrama
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       pull-requests: write
@@ -118,19 +119,58 @@ jobs:
       - name: Publica antes e depois (só desenhos deste token, nunca de outra pessoa)
         run: |
           set -euo pipefail
+          chamar() {
+            local metodo="$1" url="$2" saida="$3"
+            shift 3
+            local tentativa status espera
+            for tentativa in 1 2; do
+              : > "$saida"
+              status=$(curl -sS --max-time "${DRAW_MAX_TIME:-30}" -D "$RUNNER_TEMP/cabecalho.txt" -o "$saida" \
+                -w '%{http_code}' -X "$metodo" -H "Authorization: Bearer $DRAW_TOKEN" "$@" "$url") || status=000
+              if [ "$status" = 000 ]; then
+                echo "o Draw não respondeu em ${DRAW_MAX_TIME:-30} s: $metodo $url" >&2
+              fi
+              # 429 e 503 ganham uma nova tentativa, depois de Retry-After (em segundos; no máximo 60).
+              if [ "$tentativa" = 1 ] && { [ "$status" = 429 ] || [ "$status" = 503 ]; }; then
+                espera=$(tr -d '\r' < "$RUNNER_TEMP/cabecalho.txt" | sed -n 's/^[Rr]etry-[Aa]fter:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | tail -n 1)
+                espera="${espera:-5}"
+                if [ "$espera" -gt 60 ]; then espera=60; fi
+                echo "Draw respondeu HTTP $status: nova tentativa em $espera s" >&2
+                sleep "$espera"
+                continue
+              fi
+              break
+            done
+            echo "$status"
+            return 0
+          }
           titulo=$(cat saida/titulo.txt)
-          me=$(curl -fsS -H "Authorization: Bearer $DRAW_TOKEN" "$DRAW_URL/api/v1/me" | jq -r .user.name)
+          status=$(chamar GET "$DRAW_URL/api/v1/me" "$RUNNER_TEMP/me.json")
+          if [ "${status:0:1}" != 2 ]; then
+            echo "Draw recusou /api/v1/me: HTTP $status: $(jq -r '.error // "sem mensagem"' "$RUNNER_TEMP/me.json" 2>/dev/null || true)" >&2
+            exit 1
+          fi
+          me=$(jq -r '.user.name // empty' "$RUNNER_TEMP/me.json")
+          if [ -z "$me" ]; then
+            echo "/api/v1/me sem user.name: não dá para saber de quem são os desenhos" >&2
+            exit 1
+          fi
+          # Um par (antes e depois) por PR: se o token já tem o desenho com o mesmo título,
+          # atualiza; senão cria. A API não apaga, então criar de novo a cada push acumularia.
           for lado in antes depois; do
             if [ ! -f "saida/$lado.dsl" ]; then continue; fi
             t="$titulo · PR #$PR $lado"
-            busca=$(curl -sS -o "$RUNNER_TEMP/busca.json" -w '%{http_code}' -G -H "Authorization: Bearer $DRAW_TOKEN" \
-              --data-urlencode "q=$t" "$DRAW_URL/api/v1/scenes")
+            busca=$(chamar GET "$DRAW_URL/api/v1/scenes" "$RUNNER_TEMP/busca.json" -G --data-urlencode "q=$t")
             if [ "${busca:0:1}" != 2 ]; then
-              echo "Draw recusou a busca de $lado: HTTP $busca: $(jq -r '.error // "sem mensagem"' "$RUNNER_TEMP/busca.json")" >&2
+              echo "Draw recusou a busca de $lado: HTTP $busca: $(jq -r '.error // "sem mensagem"' "$RUNNER_TEMP/busca.json" 2>/dev/null || true)" >&2
               exit 1
             fi
+            # ownerName tem que ser o user.name de /api/v1/me; o de outra pessoa nunca é trocado.
             id=$(jq -r --arg t "$t" --arg me "$me" \
               '[.[] | select(.title == $t and .ownerName == $me)] | first | .id // empty' "$RUNNER_TEMP/busca.json")
+            if [ -z "$id" ] && jq -e --arg t "$t" 'any(.[]; .title == $t)' "$RUNNER_TEMP/busca.json" > /dev/null; then
+              echo "aviso: já existe desenho com o título \"$t\" de outra pessoa; não é trocado, cria um novo" >&2
+            fi
             if [ -n "$id" ]; then
               corpo=$(jq -n --rawfile c "saida/$lado.dsl" '{code: $c}')
               url_api="$DRAW_URL/api/v1/scenes/$id/code"
@@ -140,12 +180,10 @@ jobs:
               url_api="$DRAW_URL/api/v1/scenes"
               metodo=POST
             fi
-            status=$(curl -sS -o resp.json -w '%{http_code}' -X "$metodo" \
-              -H "Authorization: Bearer $DRAW_TOKEN" -H 'Content-Type: application/json' \
-              --data "$corpo" "$url_api")
+            status=$(chamar "$metodo" "$url_api" resp.json -H 'Content-Type: application/json' --data "$corpo")
             if [ "${status:0:1}" != 2 ]; then
-              echo "Draw recusou $lado: HTTP $status: $(jq -r '.error // "sem mensagem"' resp.json)" >&2
-              echo "problemas (linha e coluna): $(jq -c '.problems // []' resp.json)" >&2
+              echo "Draw recusou $lado: HTTP $status: $(jq -r '.error // "sem mensagem"' resp.json 2>/dev/null || true)" >&2
+              echo "problemas (linha e coluna): $(jq -c '.problems // []' resp.json 2>/dev/null || true)" >&2
               exit 1
             fi
             echo "$DRAW_URL$(jq -r .path resp.json)" > "saida/url-$lado.txt"
@@ -196,34 +234,64 @@ jobs:
     name: atualiza o desenho do repo (main)
     needs: gerar
     runs-on: ubuntu-24.04
+    environment: diagrama
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
     env:
       DRAW_TOKEN: ${{ secrets.DRAW_TOKEN }}
       DRAW_URL: ${{ vars.DRAW_URL || 'https://draw.oute.pro' }}
+      DRAW_SCENE_ID: ${{ vars.DRAW_SCENE_ID }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: diagrama
           path: saida
 
-      # O id vem de diagrama.yml da main. Sem id, o job para: nunca cria desenho novo aqui.
-      - name: Publica o código da main no desenho de diagrama.yml
+      # O id vem da variável do repo DRAW_SCENE_ID. Vazia, o job avisa e termina sem erro:
+      # nunca cria desenho novo aqui.
+      - name: Publica o código da main no desenho de DRAW_SCENE_ID
         run: |
           set -euo pipefail
-          id=$(cat saida/desenho.txt)
-          if [ -z "$id" ]; then
-            echo "diagrama.yml sem o campo desenho: copie o id do desenho (docs/diagrama-repo.md)" >&2
+          chamar() {
+            local metodo="$1" url="$2" saida="$3"
+            shift 3
+            local tentativa status espera
+            for tentativa in 1 2; do
+              : > "$saida"
+              status=$(curl -sS --max-time "${DRAW_MAX_TIME:-30}" -D "$RUNNER_TEMP/cabecalho.txt" -o "$saida" \
+                -w '%{http_code}' -X "$metodo" -H "Authorization: Bearer $DRAW_TOKEN" "$@" "$url") || status=000
+              if [ "$status" = 000 ]; then
+                echo "o Draw não respondeu em ${DRAW_MAX_TIME:-30} s: $metodo $url" >&2
+              fi
+              # 429 e 503 ganham uma nova tentativa, depois de Retry-After (em segundos; no máximo 60).
+              if [ "$tentativa" = 1 ] && { [ "$status" = 429 ] || [ "$status" = 503 ]; }; then
+                espera=$(tr -d '\r' < "$RUNNER_TEMP/cabecalho.txt" | sed -n 's/^[Rr]etry-[Aa]fter:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | tail -n 1)
+                espera="${espera:-5}"
+                if [ "$espera" -gt 60 ]; then espera=60; fi
+                echo "Draw respondeu HTTP $status: nova tentativa em $espera s" >&2
+                sleep "$espera"
+                continue
+              fi
+              break
+            done
+            echo "$status"
+            return 0
+          }
+          if [ -z "$DRAW_SCENE_ID" ]; then
+            echo "::warning::variável DRAW_SCENE_ID vazia: nada publicado (docs/diagrama-repo.md, passo 1)"
+            exit 0
+          fi
+          if ! [[ "$DRAW_SCENE_ID" =~ ^[A-Za-z0-9-]+$ ]]; then
+            echo "DRAW_SCENE_ID com caractere inválido: use só o id da URL /scene/<id>" >&2
             exit 1
           fi
+          id="$DRAW_SCENE_ID"
           corpo=$(jq -n --rawfile c saida/depois.dsl '{code: $c}')
-          status=$(curl -sS -o resp.json -w '%{http_code}' -X PUT \
-            -H "Authorization: Bearer $DRAW_TOKEN" -H 'Content-Type: application/json' \
-            --data "$corpo" "$DRAW_URL/api/v1/scenes/$id/code")
+          status=$(chamar PUT "$DRAW_URL/api/v1/scenes/$id/code" resp.json -H 'Content-Type: application/json' --data "$corpo")
           if [ "${status:0:1}" != 2 ]; then
-            echo "Draw recusou o desenho $id: HTTP $status: $(jq -r '.error // "sem mensagem"' resp.json)" >&2
-            echo "problemas (linha e coluna): $(jq -c '.problems // []' resp.json)" >&2
+            echo "Draw recusou o desenho $id: HTTP $status: $(jq -r '.error // "sem mensagem"' resp.json 2>/dev/null || true)" >&2
+            echo "problemas (linha e coluna): $(jq -c '.problems // []' resp.json 2>/dev/null || true)" >&2
             exit 1
           fi
           echo "atualizado: $DRAW_URL$(jq -r .path resp.json)"
