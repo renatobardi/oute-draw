@@ -109,11 +109,11 @@ func TestAHostileMessageStaysOneShortParagraph(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("findings = %+v", got)
 	}
-	body := Body(got[0])
+	body := bodyOf(got[0], scene, author)
 	if lines := strings.Count(body, "\n"); lines != 1 {
 		t.Fatalf("body has %d line breaks: %q", lines, body)
 	}
-	if k, _ := KeyOf(body); k != "dado-sem-backup|db" {
+	if k, _ := KeyOf(body, secret, scene, author); k != "dado-sem-backup|db" {
 		t.Fatalf("key = %q", k)
 	}
 	if n := len([]rune(got[0].Message)); n > maxMessage {
@@ -126,22 +126,58 @@ func jsonQuote(s string) string {
 	return `"` + r.Replace(s) + `"`
 }
 
+var (
+	secret = []byte("segredo-de-teste-com-mais-de-trinta-e-dois-bytes")
+	scene  = "11111111-1111-1111-1111-111111111111"
+	author = "22222222-2222-2222-2222-222222222222"
+)
+
+func bodyOf(f Finding, sceneID, authorID string) string {
+	return Body(f, Mark(secret, sceneID, authorID, Key(f.Rule, f.Node)))
+}
+
 func TestTheKeyIsReadBackFromTheBodyAndOnlyFromOurs(t *testing.T) {
 	f := Finding{"rota-sem-login", "alta", "web", "x"}
-	if k, ok := KeyOf(Body(f)); !ok || k != Key("rota-sem-login", "web") {
+	if k, ok := KeyOf(bodyOf(f, scene, author), secret, scene, author); !ok || k != Key("rota-sem-login", "web") {
 		t.Fatalf("key = %q %v", k, ok)
 	}
 	whole := Finding{"ponto-unico-de-falha", "media", "", "x"}
-	if k, ok := KeyOf(Body(whole)); !ok || k != Key("ponto-unico-de-falha", "") {
+	if k, ok := KeyOf(bodyOf(whole, scene, author), secret, scene, author); !ok || k != Key("ponto-unico-de-falha", "") {
 		t.Fatalf("key of a whole-diagram finding = %q %v", k, ok)
 	}
+	good := Mark(secret, scene, author, Key("rota-sem-login", "web"))
 	for _, body := range []string{
 		"", "oi", "Revisão", "Revisão · rota-sem-login", "Revisão · rota-sem-login · alta",
-		"Revisão · rota-sem-login · critica · web", "Revisão · Rota Sem Login · alta · web",
-		"Revisão · a · b · c · d", "veja: Revisão · rota-sem-login · alta · web",
+		"Revisão · rota-sem-login · alta · web", "Revisão · rota-sem-login · alta · web · ",
+		"Revisão · rota-sem-login · alta · web · #", "Revisão · rota-sem-login · alta · web · " + good,
+		"Revisão · rota-sem-login · critica · web · #" + good, "Revisão · Rota Sem Login · alta · web · #" + good,
+		"Revisão · a · b · c · d · e", "veja: Revisão · rota-sem-login · alta · web · #" + good,
+		"Revisão · rota-sem-login · alta · web · #" + strings.ToUpper(good),
 	} {
-		if k, ok := KeyOf(body); ok {
+		if k, ok := KeyOf(body, secret, scene, author); ok {
 			t.Errorf("%q read as %q", body, k)
 		}
+	}
+}
+
+// A person who copies the header of a finding, mark included, does not make a finding: the
+// mark holds only for the author, the drawing and the finding it was made for (#202).
+func TestAHeaderCopiedByAnotherAuthorOrSceneIsNotAFinding(t *testing.T) {
+	f := Finding{"rota-sem-login", "alta", "web", "x"}
+	body := bodyOf(f, scene, author)
+	other := "33333333-3333-3333-3333-333333333333"
+	if _, ok := KeyOf(body, secret, scene, other); ok {
+		t.Error("the copy of another author counted")
+	}
+	if _, ok := KeyOf(body, secret, other, author); ok {
+		t.Error("the copy on another drawing counted")
+	}
+	if _, ok := KeyOf(body, []byte("outro-segredo-de-teste-com-mais-de-trinta-e-dois"), scene, author); ok {
+		t.Error("a mark made with another secret counted")
+	}
+	// The mark is for the finding: the same mark on another node does not hold.
+	moved := strings.Replace(body, "· web ·", "· db ·", 1)
+	if _, ok := KeyOf(moved, secret, scene, author); ok {
+		t.Error("the mark of one node counted for another")
 	}
 }

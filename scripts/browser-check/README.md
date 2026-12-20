@@ -9,6 +9,9 @@ Dois grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servi
 | `biblioteca-pedidos.mjs` | Biblioteca antes e depois do #166, nos dois temas e larguras, pixel a pixel; pedidos de figura da grade visível e da margem do `loading="lazy"`. |
 | `biblioteca-capturas.mjs` | As capturas da Biblioteca do #168 (busca, dica, nós, caber na tela, exportar). |
 | `caber-na-tela.mjs` | "Caber na tela" a 390 e 1280 px (#194): três nós de cor viva, conferidos por pixel inteiros, fora da barra, do dock de zoom e da folha do painel. `DRAW_FASE=antes` ou `depois` dá o sufixo das capturas. |
+| `caber-na-tela-ramos.mjs` | O `Shift 1` nos ramos do #194 que só tinham sido lidos no código (folha fechada, chamada de voz, 391 a 761 px, painel Propriedades com seleção) e as ações do dock de zoom e da Biblioteca (#202). Não use Ctrl + roda: o Firefox toma como zoom da página e o grava para o site. Rode sem outra carga na máquina. |
+| `revisar-fora-da-barra.mjs` | O botão Revisar no menu principal e a barra de ferramentas que cabe sem rolar a 1280 x 800 (#202), com a IA simulada. `DRAW_FASE=antes` contra um app da `main`. |
+| `barra-sobre-o-dock.mjs` | O fundo da barra de ferramentas acima do topo do dock de zoom a 500x800, 390x844 e 1280x800 (#202). |
 | `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
 | `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |

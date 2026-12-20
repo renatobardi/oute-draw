@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/hub"
 	"github.com/renatobardi/oute-draw/internal/review"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
@@ -91,7 +93,7 @@ func TestTheReviewOfTheReferenceDrawingFindsAndCommentsOnTheNodes(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for node, header := range map[string]string{"app": "Revisão · rota-sem-login · alta · app\n", "db": "Revisão · dado-sem-backup · media · db\n"} {
+	for node, header := range map[string]string{"app": "Revisão · rota-sem-login · alta · app · #", "db": "Revisão · dado-sem-backup · media · db · #"} {
 		el, ok := findNode(sc.Elements, node)
 		if !ok {
 			t.Fatalf("no node %s", node)
@@ -259,10 +261,145 @@ func TestAHostileAnswerBecomesOneComment(t *testing.T) {
 	if len(out.Created) != 1 || len(list) != 1 {
 		t.Fatalf("created %d, stored %d", len(out.Created), len(list))
 	}
-	if strings.Count(list[0].Body, "\n") != 1 || !strings.HasPrefix(list[0].Body, "Revisão · rota-sem-login · alta · app\n") {
+	if strings.Count(list[0].Body, "\n") != 1 || !strings.HasPrefix(list[0].Body, "Revisão · rota-sem-login · alta · app · #") {
 		t.Fatalf("body = %q", list[0].Body)
 	}
 	if again := e.reviewOK(editor, id); len(again.Created) != 0 || again.Skipped != 1 {
 		t.Fatalf("second run: created %d, skipped %d", len(again.Created), again.Skipped)
+	}
+}
+
+// A person who can comment copies the header of a finding, mark and all: the copy is not an
+// open finding, so when the real one is resolved the review writes it again (#202).
+func TestACopiedHeaderDoesNotHideARealFinding(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(referenceFindings, referenceFindings)
+	first := e.reviewOK(editor, id)
+
+	copied := first.Created[0].Body
+	e.want(e.do("POST", "/api/scenes/"+id+"/comments", "outra@oute.pro", map[string]any{"body": copied, "x": 1, "y": 2}), 201)
+	e.want(e.do("PATCH", "/api/scenes/"+id+"/comments/"+first.Created[0].ID, editor, map[string]any{"resolved": true}), 204)
+
+	second := e.reviewOK(editor, id)
+	if len(second.Created) != 1 || second.Skipped != 1 {
+		t.Fatalf("second run: created %d, skipped %d: the copy hid the finding", len(second.Created), second.Skipped)
+	}
+	if second.Created[0].Body != copied {
+		t.Errorf("the finding came back as %q", second.Created[0].Body)
+	}
+}
+
+// The lock of a drawing lives only while a review of it runs or waits.
+func TestTheLockOfAReviewIsDroppedWhenItEnds(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(referenceFindings, `{"findings":[]}`, "not json")
+	e.reviewOK(editor, id)
+	e.reviewOK(editor, id)
+	e.want(e.review(editor, id), 502) // a failed review gives it back too
+	if n := reviewRuns.size(); n != 0 {
+		t.Fatalf("%d locks left after the reviews ended", n)
+	}
+}
+
+func TestTheLockOfAReviewIsSharedByWhoWaitsAndDroppedByTheLast(t *testing.T) {
+	var l reviewLocks
+	first := l.acquire("a")
+	got := make(chan func(), 1)
+	go func() { got <- l.acquire("a") }()
+	for l.runs["a"] == nil || func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.runs["a"].refs < 2 }() {
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case <-got:
+		t.Fatal("a second review of the same drawing ran together with the first")
+	case <-time.After(20 * time.Millisecond):
+	}
+	other := l.acquire("b") // another drawing does not wait
+	other()
+	first()
+	second := <-got
+	if n := l.size(); n != 1 {
+		t.Fatalf("%d locks while the second review runs, want 1", n)
+	}
+	second()
+	if n := l.size(); n != 0 {
+		t.Fatalf("%d locks after the last review, want 0", n)
+	}
+}
+
+// A comment that cannot be stored (a NUL byte, which text columns refuse) stops the loop
+// after the first one. The caller is told how far it got, the comment that was written is
+// there, and the next run writes only what is missing.
+func TestAReviewThatFailsMidwayTellsHowFarItGot(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(`{"findings":[
+	  {"rule":"rota-sem-login","node":"app","message":"primeiro"},
+	  {"rule":"dado-sem-backup","node":"db","message":"segundo\u0000quebra"}]}`, referenceFindings)
+
+	var failed struct {
+		Error string `json:"error"`
+	}
+	e.want(e.review(editor, id), 500).json(t, &failed)
+	if !strings.Contains(failed.Error, "stopped after writing 1 of 2 comments") {
+		t.Fatalf("error = %q", failed.Error)
+	}
+	list := e.comments(id)
+	if len(list) != 1 || !strings.HasPrefix(list[0].Body, "Revisão · rota-sem-login · alta · app · #") {
+		t.Fatalf("comments after the failure: %+v", list)
+	}
+	again := e.reviewOK(editor, id)
+	if len(again.Created) != 1 || again.Skipped != 1 || len(e.comments(id)) != 2 {
+		t.Fatalf("new run: created %d, skipped %d", len(again.Created), again.Skipped)
+	}
+}
+
+// A review that stops midway still tells who is in the drawing that comments appeared; one that
+// wrote nothing says nothing.
+func TestAReviewThatFailsMidwayStillNotifiesTheRoom(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	listener := e.srv.hub.Join(id, hub.Peer{ID: "ouvinte", Name: "Ouvinte"})
+	<-listener.Send // hello
+	broken := func(first string) string {
+		return `{"findings":[{"rule":"rota-sem-login","node":"app","message":` + jsonString(first) + `},
+		  {"rule":"dado-sem-backup","node":"db","message":"segundo\u0000quebra"}]}`
+	}
+	e.fake.reply(broken("primeiro"))
+	e.want(e.review(editor, id), 500)
+	select {
+	case m := <-listener.Send:
+		if !strings.Contains(string(m), `"t":"comments"`) {
+			t.Fatalf("message = %s", m)
+		}
+	default:
+		t.Fatal("the room was not told about the comment written before the failure")
+	}
+
+	// Nothing written (the first comment is the one that breaks): no notice.
+	other := e.referenceScene()
+	l2 := e.srv.hub.Join(other, hub.Peer{ID: "ouvinte2", Name: "Ouvinte"})
+	<-l2.Send
+	e.fake.reply(`{"findings":[{"rule":"rota-sem-login","node":"app","message":"quebra\u0000"}]}`)
+	e.want(e.review(editor, other), 500)
+	select {
+	case m := <-l2.Send:
+		t.Fatalf("notice with nothing written: %s", m)
+	default:
+	}
+}
+
+// A comment with no author (the person was deleted) is never read as a finding of the review.
+func TestACommentWithoutAuthorIsNotAnOpenFinding(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(referenceFindings, referenceFindings)
+	first := e.reviewOK(editor, id)
+	e.exec(`UPDATE comments SET author_id = NULL WHERE id = $1`, first.Created[0].ID)
+	second := e.reviewOK(editor, id)
+	if len(second.Created) != 1 || second.Skipped != 1 {
+		t.Fatalf("created %d, skipped %d", len(second.Created), second.Skipped)
 	}
 }

@@ -1,0 +1,93 @@
+  folha-fechada-390: zoom 100% → 110% (rolar e Ctrl+=) → 80% (Shift 1)
+ok A claro-folha-fechada-390: zoom 80%; nós 3 (larguras 82/82/82); caixa {"left":92,"right":365,"top":405,"bottom":457}; cobertos por nada
+  folha-fechada-1280: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A claro-folha-fechada-1280: zoom 100%; nós 3 (larguras 102/102/102); caixa {"left":503,"right":844,"top":352,"bottom":417}; cobertos por nada
+  folha-fechada-391: zoom 100% → 110% (rolar e Ctrl+=) → 80% (Shift 1)
+ok A claro-folha-fechada-391: zoom 80%; nós 3 (larguras 82/82/82); caixa {"left":93,"right":366,"top":405,"bottom":457}; cobertos por nada
+  folha-aberta-391: zoom 100% → 110% (rolar e Ctrl+=) → 80% (Shift 1)
+ok A claro-folha-aberta-391: zoom 80%; nós 3 (larguras 82/82/82); caixa {"left":93,"right":366,"top":230,"bottom":282}; cobertos por nada
+  folha-fechada-500: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A claro-folha-fechada-500: zoom 100%; nós 3 (larguras 102/102/102); caixa {"left":113,"right":454,"top":374,"bottom":439}; cobertos por nada
+  folha-aberta-500: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A claro-folha-aberta-500: zoom 100%; nós 3 (larguras 102/102/102); caixa {"left":113,"right":454,"top":211,"bottom":276}; cobertos por nada
+  folha-fechada-600: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A claro-folha-fechada-600: zoom 100%; nós 3 (larguras 102/102/102); caixa {"left":163,"right":504,"top":374,"bottom":439}; cobertos por nada
+  folha-aberta-600: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A claro-folha-aberta-600: zoom 100%; nós 3 (larguras 102/102/102); caixa {"left":163,"right":504,"top":211,"bottom":276}; cobertos por nada
+  folha-fechada-760: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A claro-folha-fechada-760: zoom 100%; nós 3 (larguras 102/102/102); caixa {"left":243,"right":584,"top":374,"bottom":439}; cobertos por nada
+  folha-aberta-760: zoom 100% → 110% (rolar e Ctrl+=) → 90% (Shift 1)
+ok A claro-folha-aberta-760: zoom 90%; nós 3 (larguras 92/92/92); caixa {"left":84,"right":391,"top":379,"bottom":437}; cobertos por nada
+  folha-aberta-761: zoom 100% → 110% (rolar e Ctrl+=) → 90% (Shift 1)
+ok A claro-folha-aberta-761: zoom 90%; nós 3 (larguras 91/91/91); caixa {"left":85,"right":391,"top":379,"bottom":437}; cobertos por nada
+  chamada-390: zoom 100% → 110% (rolar e Ctrl+=) → 80% (Shift 1)
+  claro-chamada-390: faixa da chamada {"left":203.1999969482422,"top":737,"right":363.15000915527344,"bottom":773}
+ok A claro-chamada-390: a faixa da chamada foi achada
+ok A claro-chamada-390: zoom 80%; nós 3 (larguras 82/82/82); caixa {"left":92,"right":365,"top":405,"bottom":457}; cobertos por nada
+  chamada-1280: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+  claro-chamada-1280: faixa da chamada {"left":673.0833129882812,"top":745,"right":833.0333251953125,"bottom":781}
+ok A claro-chamada-1280: a faixa da chamada foi achada
+ok A claro-chamada-1280: zoom 100%; nós 3 (larguras 102/102/102); caixa {"left":503,"right":844,"top":352,"bottom":417}; cobertos por nada
+ok A claro-propriedades-1280: o painel Propriedades segue aberto na hora de medir
+  propriedades-1280: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A claro-propriedades-1280: zoom 100%; nós 3 (larguras 102/102/102); caixa {"left":637,"right":978,"top":352,"bottom":417}; cobertos por nada
+ok A claro-propriedades-390: o painel Propriedades segue aberto na hora de medir
+  propriedades-390: zoom 100% → 110% (rolar e Ctrl+=) → 40% (Shift 1)
+ACHADO #205 A claro-propriedades-390: zoom 40%; nós 3
+ok B claro-1280: Afastar: 100% → 80%
+ok B claro-1280: Aproximar (2 cliques): 80% → 125%
+ok B claro-1280: o botão do valor volta a 100% (estava em 125%)
+ok B claro-1280: nós à vista: antes 3, depois de apagar 0, Desfazer 3, Refazer 0
+ok B claro-1280: Biblioteca: abre o painel (1, aria-pressed true) e fecha (0)
+ok B claro-390: Afastar: 100% → 80%
+ok B claro-390: Aproximar (2 cliques): 80% → 125%
+ok B claro-390: o botão do valor volta a 100% (estava em 125%)
+ok B claro-390: nós à vista: antes 3, depois de apagar 0, Desfazer 3, Refazer 0
+ok B claro-390: Biblioteca: abre o painel (1, aria-pressed true) e fecha (0)
+  folha-fechada-390: zoom 100% → 110% (rolar e Ctrl+=) → 80% (Shift 1)
+ok A escuro-folha-fechada-390: zoom 80%; nós 3 (larguras 80/80/80); caixa {"left":93,"right":364,"top":406,"bottom":456}; cobertos por nada
+  folha-fechada-1280: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A escuro-folha-fechada-1280: zoom 100%; nós 3 (larguras 100/100/100); caixa {"left":504,"right":843,"top":353,"bottom":416}; cobertos por nada
+  folha-fechada-391: zoom 100% → 110% (rolar e Ctrl+=) → 80% (Shift 1)
+ok A escuro-folha-fechada-391: zoom 80%; nós 3 (larguras 80/80/80); caixa {"left":94,"right":365,"top":406,"bottom":456}; cobertos por nada
+  folha-aberta-391: zoom 100% → 110% (rolar e Ctrl+=) → 80% (Shift 1)
+ok A escuro-folha-aberta-391: zoom 80%; nós 3 (larguras 80/80/80); caixa {"left":94,"right":365,"top":231,"bottom":281}; cobertos por nada
+  folha-fechada-500: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A escuro-folha-fechada-500: zoom 100%; nós 3 (larguras 100/100/100); caixa {"left":114,"right":453,"top":375,"bottom":438}; cobertos por nada
+  folha-aberta-500: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A escuro-folha-aberta-500: zoom 100%; nós 3 (larguras 100/100/100); caixa {"left":114,"right":453,"top":212,"bottom":275}; cobertos por nada
+  folha-fechada-600: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A escuro-folha-fechada-600: zoom 100%; nós 3 (larguras 100/100/100); caixa {"left":164,"right":503,"top":375,"bottom":438}; cobertos por nada
+  folha-aberta-600: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A escuro-folha-aberta-600: zoom 100%; nós 3 (larguras 100/100/100); caixa {"left":164,"right":503,"top":212,"bottom":275}; cobertos por nada
+  folha-fechada-760: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A escuro-folha-fechada-760: zoom 100%; nós 3 (larguras 100/100/100); caixa {"left":244,"right":583,"top":375,"bottom":438}; cobertos por nada
+  folha-aberta-760: zoom 100% → 110% (rolar e Ctrl+=) → 90% (Shift 1)
+ok A escuro-folha-aberta-760: zoom 90%; nós 3 (larguras 90/90/90); caixa {"left":85,"right":390,"top":380,"bottom":436}; cobertos por nada
+  folha-aberta-761: zoom 100% → 110% (rolar e Ctrl+=) → 90% (Shift 1)
+ok A escuro-folha-aberta-761: zoom 90%; nós 3 (larguras 89/89/89); caixa {"left":86,"right":390,"top":380,"bottom":436}; cobertos por nada
+  chamada-390: zoom 100% → 110% (rolar e Ctrl+=) → 80% (Shift 1)
+  escuro-chamada-390: faixa da chamada {"left":203.1999969482422,"top":737,"right":363.15000915527344,"bottom":773}
+ok A escuro-chamada-390: a faixa da chamada foi achada
+ok A escuro-chamada-390: zoom 80%; nós 3 (larguras 80/80/80); caixa {"left":93,"right":364,"top":406,"bottom":456}; cobertos por nada
+  chamada-1280: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+  escuro-chamada-1280: faixa da chamada {"left":673.0833129882812,"top":745,"right":833.0333251953125,"bottom":781}
+ok A escuro-chamada-1280: a faixa da chamada foi achada
+ok A escuro-chamada-1280: zoom 100%; nós 3 (larguras 100/100/100); caixa {"left":504,"right":843,"top":353,"bottom":416}; cobertos por nada
+ok A escuro-propriedades-1280: o painel Propriedades segue aberto na hora de medir
+  propriedades-1280: zoom 100% → 110% (rolar e Ctrl+=) → 100% (Shift 1)
+ok A escuro-propriedades-1280: zoom 100%; nós 3 (larguras 100/100/100); caixa {"left":638,"right":977,"top":353,"bottom":416}; cobertos por nada
+ok A escuro-propriedades-390: o painel Propriedades segue aberto na hora de medir
+  propriedades-390: zoom 100% → 110% (rolar e Ctrl+=) → 40% (Shift 1)
+ACHADO #205 A escuro-propriedades-390: zoom 40%; nós 3
+ok B escuro-1280: Afastar: 100% → 80%
+ok B escuro-1280: Aproximar (2 cliques): 80% → 125%
+ok B escuro-1280: o botão do valor volta a 100% (estava em 125%)
+ok B escuro-1280: nós à vista: antes 3, depois de apagar 0, Desfazer 3, Refazer 0
+ok B escuro-1280: Biblioteca: abre o painel (1, aria-pressed true) e fecha (0)
+ok B escuro-390: Afastar: 100% → 80%
+ok B escuro-390: Aproximar (2 cliques): 80% → 125%
+ok B escuro-390: o botão do valor volta a 100% (estava em 125%)
+ok B escuro-390: nós à vista: antes 3, depois de apagar 0, Desfazer 3, Refazer 0
+ok B escuro-390: Biblioteca: abre o painel (1, aria-pressed true) e fecha (0)
+todas as conferências ok

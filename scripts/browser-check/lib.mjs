@@ -20,7 +20,7 @@ export const shots = process.env.DRAW_SHOTS ?? "docs/design/capturas";
 export const widths = [1280, 390];
 export const themes = ["claro", "escuro"];
 
-export const launch = () => firefox.launch();
+export const launch = (opts) => firefox.launch(opts);
 
 /** Uma página nova na largura e no tema pedidos (`claro` ou `escuro`). Altura: 800 px a 1280 de largura, 844 px a 390 (a de um celular). */
 export async function open(browser, { width, theme }) {

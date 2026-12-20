@@ -658,7 +658,7 @@
       "post": {
         "operationId": "reviewScene",
         "summary": "Revisa a arquitetura e a segurança",
-        "description": "Escopos: `write` e `read` (os achados citam o diagrama). Aplica as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) com IA e cria os achados como comentários presos aos nós, com severidade e id da regra. Rodar de novo não repete um achado que segue aberto. Gasta o crédito de IA da pessoa dona do token (ou a chave própria dela).",
+        "description": "Escopos: `write` e `read` (os achados citam o diagrama). Aplica as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) com IA e cria os achados como comentários presos aos nós, com severidade e id da regra. Rodar de novo não repete um achado que segue aberto (só conta o comentário escrito pela revisão, em nome da mesma pessoa: o cabeçalho leva uma marca que uma cópia não tem). Gasta o crédito de IA da pessoa dona do token (ou a chave própria dela).",
         "responses": {
           "200": {
             "description": "Achados e comentários criados",
@@ -694,6 +694,16 @@
           },
           "429": {
             "$ref": "#/components/responses/E429"
+          },
+          "500": {
+            "description": "A revisão parou no meio da escrita dos comentários (a mensagem diz quantos foram escritos). Os já escritos ficam; rodar de novo escreve só o que falta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "502": {
             "description": "A IA não respondeu ou respondeu algo que não é uma lista de achados.",

@@ -1,0 +1,16 @@
+# antes (app da main fc46b7c)
+SOBREPÕE claro 500x800: fundo da barra y=776, topo do dock y=742
+SOBREPÕE claro 390x844: fundo da barra y=820, topo do dock y=786
+ok (sem sobreposição) claro 1280x800: fundo da barra y=732, topo do dock y=742
+SOBREPÕE escuro 500x800: fundo da barra y=776, topo do dock y=742
+SOBREPÕE escuro 390x844: fundo da barra y=820, topo do dock y=786
+ok (sem sobreposição) escuro 1280x800: fundo da barra y=732, topo do dock y=742
+todas as conferências ok
+# depois (este head)
+ok claro 500x800: fundo da barra y=732, topo do dock y=742
+ok claro 390x844: fundo da barra y=775, topo do dock y=786
+ok claro 1280x800: fundo da barra y=731, topo do dock y=742
+ok escuro 500x800: fundo da barra y=732, topo do dock y=742
+ok escuro 390x844: fundo da barra y=775, topo do dock y=786
+ok escuro 1280x800: fundo da barra y=731, topo do dock y=742
+todas as conferências ok
