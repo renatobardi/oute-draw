@@ -53,7 +53,7 @@ type fakeProvider struct {
 	n        int
 }
 
-func newFakeClaude(t *testing.T) *fakeProvider {
+func newFakeProvider(t *testing.T) *fakeProvider {
 	f := &fakeProvider{use: usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100, cost: dollars(0.0123)}, rejects: map[string]bool{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -145,7 +145,7 @@ type aiEnv struct {
 func withAI(t *testing.T, house, secret bool) *aiEnv {
 	t.Helper()
 	e := setup(t)
-	f := newFakeClaude(t)
+	f := newFakeProvider(t)
 	logs := &bytes.Buffer{}
 	e.srv.log = slog.New(slog.NewTextHandler(&syncWriter{w: logs}, nil))
 	cfg := ai.Config{Model: "openai/gpt-6-luna", BaseURL: f.srv.URL, HTTP: http.DefaultClient}
