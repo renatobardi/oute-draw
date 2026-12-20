@@ -644,3 +644,28 @@ func TestStaticAndHeaders(t *testing.T) {
 		t.Fatal("share pages must stay embeddable")
 	}
 }
+
+// The title filter of a search runs in the WHERE, before the LIMIT 500: a drawing that
+// matches is found even with more than 500 newer ones that do not (the diagram workflow
+// reuses its pair of drawings by title, and would otherwise create it again).
+func TestSearchFiltersBeforeTheLimitOf500(t *testing.T) {
+	e := setup(t)
+	conn := testConn(t)
+	ctx := context.Background()
+	if _, err := conn.Exec(ctx, `INSERT INTO scenes (id, title, updated_at)
+		SELECT gen_random_uuid(), 'outro ' || g, now() - interval '1 hour' + g * interval '1 second' FROM generate_series(1, 510) g`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO scenes (id, title, updated_at) VALUES (gen_random_uuid(), 'par-do-pr-42 antes', now() - interval '30 days')`); err != nil {
+		t.Fatal(err)
+	}
+	var all, found []store.SceneMeta
+	e.want(e.do("GET", "/api/scenes", admin, nil), 200).json(t, &all)
+	if len(all) != 500 {
+		t.Fatalf("the unfiltered list has %d scenes, want the limit of 500", len(all))
+	}
+	e.want(e.do("GET", "/api/scenes?q=par-do-pr-42", admin, nil), 200).json(t, &found)
+	if len(found) != 1 || found[0].Title != "par-do-pr-42 antes" {
+		t.Fatalf("the oldest matching scene was not found: %d results", len(found))
+	}
+}
