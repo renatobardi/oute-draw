@@ -48,3 +48,35 @@ export const iconNode = (opts: { icon: string; name: string; caption?: string; c
   ];
   return { elements, file };
 };
+
+/** Folga mínima entre o rótulo de um nó-ícone e o do vizinho (#204). */
+export const SLOT_GAP = 12;
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** Largura e altura do nó-ícone: a maior entre o quadrado, o nome e a legenda. */
+export const iconNodeSize = (name: string, caption?: string) => {
+  const legenda = caption?.trim();
+  return {
+    width: Math.max(TILE, textWidth(name, NODE_TEXT), legenda ? textWidth(legenda, CAPTION_TEXT) : 0),
+    height: TILE + LABEL_GAP + NODE_TEXT * LINE + (legenda ? CAPTION_TEXT * LINE : 0),
+  };
+};
+
+/**
+ * O `cx` onde um nó-ícone novo cabe sem pisar no rótulo de um vizinho (#204). Parte de `cx` e, enquanto a
+ * faixa do nó cruzar uma caixa de `boxes` (com `SLOT_GAP` de folga), vai para a direita dela. Antes o passo era
+ * fixo em 120 px e "Azure Function Apps" (142 px) pisava em "Google Cloud BigQuery" (152 px).
+ */
+export const freeSlot = (boxes: readonly Box[], cx: number, cy: number, name: string, caption?: string) => {
+  const { width, height } = iconNodeSize(name, caption);
+  const top = cy - height / 2;
+  const faixa = boxes.filter((b) => b.y < top + height && b.y + b.height > top);
+  let x = cx;
+  for (let i = 0; i <= faixa.length; i++) {
+    const hit = faixa.filter((b) => b.x < x + width / 2 + SLOT_GAP && b.x + b.width > x - width / 2 - SLOT_GAP);
+    if (!hit.length) break;
+    x = Math.max(...hit.map((b) => b.x + b.width)) + SLOT_GAP + width / 2;
+  }
+  return x;
+};
