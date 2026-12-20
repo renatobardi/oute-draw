@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Mention is who a comment points at.
@@ -136,11 +137,13 @@ func (s *Store) MarkRead(ctx context.Context, userID string, commentID *string) 
 type MailJob struct {
 	CommentID, UserID string
 	Attempts          int
-	To, ToName        string
-	AuthorName        string
-	Body              string
-	SceneID           string
-	SceneTitle        string
+	// ClaimedAt is when this caller took the e-mail; FinishMail only writes while that claim stands.
+	ClaimedAt  time.Time
+	To, ToName string
+	AuthorName string
+	Body       string
+	SceneID    string
+	SceneTitle string
 }
 
 const (
@@ -166,9 +169,9 @@ func (s *Store) ClaimMail(ctx context.Context, limit int) ([]MailJob, error) {
 		), got AS (
 			UPDATE comment_mentions m SET email_state = 'sending', email_claimed_at = now()
 			FROM due WHERE m.comment_id = due.comment_id AND m.user_id = due.user_id
-			RETURNING m.comment_id, m.user_id, m.email_attempts, m.scene_id
+			RETURNING m.comment_id, m.user_id, m.email_attempts, m.scene_id, m.email_claimed_at
 		)
-		SELECT got.comment_id, got.user_id, got.email_attempts, u.email, u.name, c.author_name, c.body, sc.id, sc.title
+		SELECT got.comment_id, got.user_id, got.email_attempts, got.email_claimed_at, u.email, u.name, c.author_name, c.body, sc.id, sc.title
 		FROM got JOIN users u ON u.id = got.user_id JOIN comments c ON c.id = got.comment_id JOIN scenes sc ON sc.id = got.scene_id`,
 		limit, MailStale.Seconds())
 	if err != nil {
@@ -176,24 +179,29 @@ func (s *Store) ClaimMail(ctx context.Context, limit int) ([]MailJob, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (MailJob, error) {
 		var j MailJob
-		return j, r.Scan(&j.CommentID, &j.UserID, &j.Attempts, &j.To, &j.ToName, &j.AuthorName, &j.Body, &j.SceneID, &j.SceneTitle)
+		return j, r.Scan(&j.CommentID, &j.UserID, &j.Attempts, &j.ClaimedAt, &j.To, &j.ToName, &j.AuthorName, &j.Body, &j.SceneID, &j.SceneTitle)
 	})
 }
 
 // FinishMail records the outcome of a claimed e-mail. After a failure it is retried once
 // the delay for that attempt has passed, and given up when delays has no entry left.
-func (s *Store) FinishMail(ctx context.Context, j MailJob, sendErr error, delays []time.Duration) error {
-	if sendErr == nil {
-		_, err := s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'sent' WHERE comment_id = $1 AND user_id = $2`, j.CommentID, j.UserID)
-		return err
+// It writes only while the claim j holds is still the current one: if the send took
+// longer than MailStale and another caller claimed the e-mail, or it was already
+// finished, the outcome of this late caller is dropped (false) and the newer state stands.
+func (s *Store) FinishMail(ctx context.Context, j MailJob, sendErr error, delays []time.Duration) (bool, error) {
+	const mine = ` WHERE comment_id = $1 AND user_id = $2 AND email_state = 'sending' AND email_claimed_at = $3`
+	var tag pgconn.CommandTag
+	var err error
+	switch {
+	case sendErr == nil:
+		tag, err = s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'sent'`+mine, j.CommentID, j.UserID, j.ClaimedAt)
+	case j.Attempts >= len(delays):
+		tag, err = s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed', email_attempts = $4`+mine,
+			j.CommentID, j.UserID, j.ClaimedAt, j.Attempts+1)
+	default:
+		tag, err = s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'pending', email_attempts = $4,
+			email_next_at = now() + make_interval(secs => $5)`+mine,
+			j.CommentID, j.UserID, j.ClaimedAt, j.Attempts+1, delays[j.Attempts].Seconds())
 	}
-	if j.Attempts >= len(delays) {
-		_, err := s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed', email_attempts = $3 WHERE comment_id = $1 AND user_id = $2`,
-			j.CommentID, j.UserID, j.Attempts+1)
-		return err
-	}
-	_, err := s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'pending', email_attempts = $3,
-		email_next_at = now() + make_interval(secs => $4) WHERE comment_id = $1 AND user_id = $2`,
-		j.CommentID, j.UserID, j.Attempts+1, delays[j.Attempts].Seconds())
-	return err
+	return tag.RowsAffected() == 1, err
 }

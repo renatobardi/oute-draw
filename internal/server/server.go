@@ -58,6 +58,10 @@ type Server struct {
 	// send delivers one mention e-mail; mailKick wakes the mailer (mentions.go).
 	send     func(context.Context, mailer.Message) error
 	mailKick chan struct{}
+	// checkDSL reads one answer of the model; nil means the language engine (a test swaps it).
+	checkDSL func(ctx context.Context, code string) (dsl.Checked, error)
+	// addMentions saves the mentions of a comment; nil means the store (a test swaps it to fail).
+	addMentions func(ctx context.Context, sceneID, commentID string, authorID *string, ids []string, body string, email bool) ([]store.Mention, error)
 
 	usersMu sync.Mutex
 	users   map[string]cachedUser

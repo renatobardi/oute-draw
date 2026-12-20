@@ -2,10 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
+	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/renatobardi/oute-draw/internal/mailer"
 	"github.com/renatobardi/oute-draw/internal/mailtest"
 	"github.com/renatobardi/oute-draw/internal/store"
@@ -457,5 +461,118 @@ func TestGuestReadsMentionsWithoutEmails(t *testing.T) {
 	// A view-only link sees no comments at all.
 	if got := e.want(e.do("GET", "/api/public/s/"+view.Token+"/comments", "", nil), 200); strings.TrimSpace(string(got.body)) != "[]" {
 		t.Fatalf("view link comments = %s", got.body)
+	}
+}
+
+func TestMentionIsSavedAgainAfterABriefDatabaseFailure(t *testing.T) {
+	e := setup(t)
+	ids := e.people(admin, bia)
+	scene := e.newScene("Falha curta")
+	old := mentionRetryWait
+	mentionRetryWait = 0
+	t.Cleanup(func() { mentionRetryWait = old })
+
+	calls := 0
+	failFirst := func(n int) {
+		calls = 0
+		e.srv.addMentions = func(ctx context.Context, sceneID, commentID string, authorID *string, ids []string, body string, email bool) ([]store.Mention, error) {
+			calls++
+			if calls <= n {
+				return nil, errors.New("conexão perdida")
+			}
+			return e.srv.store.AddMentions(ctx, sceneID, commentID, authorID, ids, body, email)
+		}
+	}
+
+	// Two failures and a third try that works: the person is still notified.
+	failFirst(2)
+	c := e.comment(admin, scene, "oi @bia", ids[bia])
+	if calls != 3 || len(c.Mentions) != 1 || len(e.bell(bia).Items) != 1 {
+		t.Fatalf("calls=%d mentions=%+v: want the mention saved on the third try", calls, c.Mentions)
+	}
+
+	// Every try fails: the comment stays, the mention is not recorded, and it says so in the log.
+	var logged strings.Builder
+	e.srv.log = slog.New(slog.NewTextHandler(&logged, nil))
+	failFirst(100)
+	c2 := e.comment(admin, scene, "outra @bia", ids[bia])
+	if calls != mentionTries || len(c2.Mentions) != 0 || len(e.bell(bia).Items) != 1 {
+		t.Fatalf("calls=%d mentions=%+v: want the comment kept and no mention", calls, c2.Mentions)
+	}
+	if !strings.Contains(logged.String(), c2.ID) || !strings.Contains(logged.String(), ids[bia]) {
+		t.Fatalf("the log does not say which comment and whom was lost: %s", logged.String())
+	}
+
+	// Saving the comment again, with the database back, records the person.
+	e.srv.addMentions = nil
+	e.want(e.do("PATCH", "/api/scenes/"+scene+"/comments/"+c2.ID, admin, map[string]any{"body": "outra @bia", "mentions": []string{ids[bia]}}), 204)
+	if got := e.bell(bia); len(got.Items) != 2 {
+		t.Fatalf("bell after saving again = %+v", got)
+	}
+}
+
+func TestFinishMailDropsTheOutcomeOfAClaimThatWasTakenOver(t *testing.T) {
+	e := setup(t)
+	ids := e.people(admin, bia)
+	e.withMail()
+	scene := e.newScene("Posse")
+	c := e.comment(admin, scene, "oi @bia", ids[bia])
+	ctx := context.Background()
+	st := e.srv.store
+
+	slow, err := st.ClaimMail(ctx, 10)
+	if err != nil || len(slow) != 1 {
+		t.Fatalf("first claim = %+v, %v", slow, err)
+	}
+	// The send of the first caller took longer than MailStale: a second one claims the same e-mail.
+	e.sql(`UPDATE comment_mentions SET email_claimed_at = now() - interval '1 hour' WHERE comment_id = $1`, c.ID)
+	fresh, err := st.ClaimMail(ctx, 10)
+	if err != nil || len(fresh) != 1 {
+		t.Fatalf("second claim = %+v, %v", fresh, err)
+	}
+
+	// The slow caller finishes late, with a failure: it must not touch the state of the new claim.
+	kept, err := st.FinishMail(ctx, slow[0], errors.New("tarde demais"), mailDelays)
+	if err != nil || kept {
+		t.Fatalf("late FinishMail: kept=%v err=%v, want dropped", kept, err)
+	}
+	var state string
+	var attempts int
+	e.sqlRow(`SELECT email_state, email_attempts FROM comment_mentions WHERE comment_id = $1`, []any{c.ID}, &state, &attempts)
+	if state != "sending" || attempts != 0 {
+		t.Fatalf("state = %s, attempts = %d: the late caller overwrote the new claim", state, attempts)
+	}
+
+	// The current claim finishes normally, and once finished a repeat is dropped too.
+	if kept, err := st.FinishMail(ctx, fresh[0], nil, mailDelays); err != nil || !kept {
+		t.Fatalf("current FinishMail: kept=%v err=%v", kept, err)
+	}
+	if kept, err := st.FinishMail(ctx, fresh[0], errors.New("de novo"), mailDelays); err != nil || kept {
+		t.Fatalf("repeat FinishMail: kept=%v err=%v, want dropped", kept, err)
+	}
+	e.sqlRow(`SELECT email_state FROM comment_mentions WHERE comment_id = $1`, []any{c.ID}, &state)
+	if state != "sent" {
+		t.Fatalf("state = %s, want sent", state)
+	}
+}
+
+// sqlRow runs a query that returns one row and scans it into dest.
+func (e *env) sqlRow(q string, args []any, dest ...any) {
+	e.t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, os.Getenv("DRAW_TEST_DATABASE_URL"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	schema := os.Getenv("DRAW_TEST_DB_SCHEMA")
+	if schema == "" {
+		schema = "draw_test"
+	}
+	if _, err := conn.Exec(ctx, "SET search_path TO "+pgx.Identifier{schema}.Sanitize()); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := conn.QueryRow(ctx, q, args...).Scan(dest...); err != nil {
+		e.t.Fatal(err)
 	}
 }
