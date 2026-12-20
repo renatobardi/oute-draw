@@ -4,7 +4,10 @@
 package review
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -186,14 +189,28 @@ func clean(s string) string {
 
 const headerPrefix = "Revisão · "
 
+// markPrefix opens the last field of the header: the mark that says who wrote the comment.
+const markPrefix = "#"
+
+// Mark proves that the review wrote a comment, in the name of that author, on that drawing,
+// for that finding. It is an HMAC with the server secret: a person who copies the header
+// of a finding, by hand or from a comment they can read, cannot make a mark that holds
+// for their own comment, so the copy never hides the real finding (#202).
+func Mark(secret []byte, sceneID, authorID, key string) string {
+	m := hmac.New(sha256.New, secret)
+	m.Write([]byte("review\x00" + sceneID + "\x00" + authorID + "\x00" + key))
+	return hex.EncodeToString(m.Sum(nil))[:12]
+}
+
 // Body is the text of the comment: a header line that says which rule, how serious and
-// which node, then the message. The header is what Key reads back on the next run.
-func Body(f Finding) string {
+// which node, and carries the mark, then the message. The header is what KeyOf reads back
+// on the next run.
+func Body(f Finding, mark string) string {
 	node := f.Node
 	if node == "" {
 		node = "-"
 	}
-	return headerPrefix + f.Rule + " · " + f.Severity + " · " + node + "\n" + f.Message
+	return headerPrefix + f.Rule + " · " + f.Severity + " · " + node + " · " + markPrefix + mark + "\n" + f.Message
 }
 
 // Key is what makes two findings the same: the rule and the node.
@@ -205,16 +222,23 @@ func Key(rule, node string) string {
 }
 
 // KeyOf reads the key from a comment the review wrote. ok is false for any other comment,
-// so a person's comment that quotes a rule never hides a finding.
-func KeyOf(body string) (key string, ok bool) {
+// so a person's comment that quotes a rule never hides a finding. The mark is checked with
+// the secret, the scene and the author of the comment: a header that is only a copy has no
+// valid mark.
+func KeyOf(body string, secret []byte, sceneID, authorID string) (key string, ok bool) {
 	header, _, _ := strings.Cut(body, "\n")
 	rest, found := strings.CutPrefix(header, headerPrefix)
 	if !found {
 		return "", false
 	}
 	parts := strings.Split(rest, " · ")
-	if len(parts) != 3 || !idShape.MatchString(parts[0]) || !validSeverity(parts[1]) {
+	if len(parts) != 4 || !idShape.MatchString(parts[0]) || !validSeverity(parts[1]) {
 		return "", false
 	}
-	return parts[0] + "|" + parts[2], true
+	mark, found := strings.CutPrefix(parts[3], markPrefix)
+	key = parts[0] + "|" + parts[2]
+	if !found || !hmac.Equal([]byte(mark), []byte(Mark(secret, sceneID, authorID, key))) {
+		return "", false
+	}
+	return key, true
 }

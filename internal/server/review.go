@@ -20,9 +20,53 @@ import (
 // reviewMaxTokens bounds the answer: a list of short findings.
 const reviewMaxTokens = 3000
 
-// reviewRuns lets one review of a drawing run at a time, so a double click, or a person and
-// an agent together, do not write the same comment twice.
-var reviewRuns sync.Map // scene id -> *sync.Mutex
+// reviewLocks lets one review of a drawing run at a time, so a double click, or a person and
+// an agent together, do not write the same comment twice. A drawing has an entry only while
+// a review of it runs or waits: the last one out removes it, so the map does not grow with
+// the drawings that were ever reviewed (#202).
+type reviewLocks struct {
+	mu   sync.Mutex
+	runs map[string]*reviewRun
+}
+
+type reviewRun struct {
+	lock sync.Mutex
+	refs int // reviews of this drawing running or waiting
+}
+
+// acquire waits for the turn of the drawing and returns what gives it back.
+func (l *reviewLocks) acquire(sceneID string) (release func()) {
+	l.mu.Lock()
+	if l.runs == nil {
+		l.runs = map[string]*reviewRun{}
+	}
+	r := l.runs[sceneID]
+	if r == nil {
+		r = &reviewRun{}
+		l.runs[sceneID] = r
+	}
+	r.refs++
+	l.mu.Unlock()
+
+	r.lock.Lock()
+	return func() {
+		r.lock.Unlock()
+		l.mu.Lock()
+		if r.refs--; r.refs == 0 {
+			delete(l.runs, sceneID)
+		}
+		l.mu.Unlock()
+	}
+}
+
+// size is how many drawings have a review running or waiting.
+func (l *reviewLocks) size() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.runs)
+}
+
+var reviewRuns reviewLocks
 
 // reviewResult is what a review did.
 type reviewResult struct {
@@ -62,10 +106,7 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 		nodes[i] = review.Node{ID: n.ID, Label: n.Label}
 	}
 
-	mu, _ := reviewRuns.LoadOrStore(sceneID, &sync.Mutex{})
-	lock := mu.(*sync.Mutex)
-	lock.Lock()
-	defer lock.Unlock()
+	defer reviewRuns.acquire(sceneID)()
 
 	res, err := s.ai.Complete(ctx, userID, ai.Request{System: review.System(rules), Prompt: review.Prompt(code, nodes), MaxTokens: reviewMaxTokens})
 	if err != nil {
@@ -86,7 +127,11 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 	}
 	open := map[string]bool{}
 	for _, c := range existing {
-		if k, ok := review.KeyOf(c.Body); ok && c.ThreadID == nil && c.ResolvedAt == nil {
+		// Only a comment the review wrote counts, and written by the person it names.
+		if c.AuthorID == nil || c.ThreadID != nil || c.ResolvedAt != nil {
+			continue
+		}
+		if k, ok := review.KeyOf(c.Body, s.cfg.Secret, sceneID, *c.AuthorID); ok {
 			open[k] = true
 		}
 	}
@@ -99,7 +144,7 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 			out.Skipped++
 			continue
 		}
-		n := store.NewComment{SceneID: sceneID, AuthorID: &userID, AuthorName: author, Body: review.Body(f)}
+		n := store.NewComment{SceneID: sceneID, AuthorID: &userID, AuthorName: author, Body: review.Body(f, review.Mark(s.cfg.Secret, sceneID, userID, review.Key(f.Rule, f.Node)))}
 		if f.Node != "" {
 			if el, ok := findNode(sc.Elements, f.Node); ok {
 				n.X, n.Y = el.X+el.Width, el.Y
@@ -107,7 +152,13 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 		}
 		c, err := s.store.CreateComment(ctx, n)
 		if err != nil {
-			return out, err
+			// The comments already written stay, and the others must see them. A new run
+			// finishes the job: what is open is not written again.
+			if len(out.Created) > 0 {
+				s.hub.Notify(sceneID, "comments", nil)
+			}
+			s.log.Error("review stopped midway", "scene", sceneID, "created", len(out.Created), "findings", len(findings), "err", err)
+			return out, refuse(http.StatusInternalServerError, "the review stopped after writing %d of %d comments: run it again, what is already open is not repeated", len(out.Created), len(findings)-out.Skipped)
 		}
 		out.Created = append(out.Created, c)
 	}
