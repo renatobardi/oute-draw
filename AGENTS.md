@@ -56,7 +56,3 @@ As regras valem para todos os repositórios do parque e estão em `oute-infra-op
 - **Critério marcado `[x]` exige a evidência do próprio critério.** Medição extrapolada, leitura de código no lugar de exercício ou ambiente diferente do pedido ficam `[ ]`, com o motivo no `## Falta`.
 - **Decisão do Bardi fica num lugar só:** um comentário na própria issue, com o título "Decisão do Bardi (data)". A página de merge e as outras sessões citam esse comentário em vez de perguntar de novo.
 - **Fora da rodada, não mexa nas issues dela.** Com uma rodada aberta, outra sessão não edita, fecha nem reabre issue que esteja na lista da rodada ou com PR aberto. Ela comenta, e o dispatcher da rodada age.
-
-## Pendências
-
-- #6: configurar `OPENROUTER_API_KEY` e `DRAW_SECRET_KEY` no draw-prd, depois do merge da #146 e da #162 (crédito de IA por pessoa, pelo OpenRouter).
