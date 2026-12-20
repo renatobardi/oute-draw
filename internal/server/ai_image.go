@@ -79,9 +79,12 @@ func pdfPages(b []byte) (int, error) {
 	}
 	pages := len(pageObject.FindAll(b, -1))
 	budget := int64(maxInflated)
+	prevEnd := 0
 	for _, m := range streamBody.FindAllSubmatchIndex(b, -1) {
-		// The dictionary sits right before the keyword "stream".
-		head := b[max(m[0]-400, 0):m[0]]
+		// The whole dictionary, from the "obj" that opens the object to the keyword "stream",
+		// however long it is. The search starts after the previous stream, so the cost stays linear.
+		head := b[prevEnd:m[0]]
+		prevEnd = m[1]
 		if i := bytes.LastIndex(head, []byte("obj")); i >= 0 {
 			head = head[i:]
 		}

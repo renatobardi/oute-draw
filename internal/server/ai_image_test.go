@@ -96,6 +96,13 @@ func makePDF(pages int, packed bool) []byte {
 	return b.Bytes()
 }
 
+// longDictPDF packs n pages in an object stream whose dictionary is long: the /Type /ObjStm
+// mark sits more than 400 bytes before the keyword "stream".
+func longDictPDF(n int) []byte {
+	pad := "/Pad (" + strings.Repeat("x", 2000) + ")"
+	return bytes.Replace(makePDF(n, true), []byte("/Type /ObjStm"), []byte("/Type /ObjStm "+pad), 1)
+}
+
 // b64Head is the first 200 characters of a file in base64: enough to know it again.
 func b64Head(b []byte) string { return base64.StdEncoding.EncodeToString(b)[:200] }
 
@@ -235,6 +242,9 @@ func TestHostileAttachmentsAreRefusedWith400AndNeverReachTheModel(t *testing.T) 
 		{"PDF with no end mark", func() resp {
 			return e.sendFile("a.pdf", "application/pdf", bytes.TrimSuffix(makePDF(3, false), []byte("%%EOF\n")))
 		}, codePDFCorrupt},
+		{"PDF with 40 pages and a long dictionary on the object stream", func() resp {
+			return e.sendFile("a.pdf", "application/pdf", longDictPDF(40))
+		}, codePDFTooManyPages},
 		{"PDF with a broken object stream", func() resp {
 			bad := bytes.Replace(makePDF(3, true), []byte("stream\nx"), []byte("stream\nNOT-ZLIB-DATA-NOT-ZLIB"), 1)
 			return e.sendFile("a.pdf", "application/pdf", bad)
@@ -446,6 +456,7 @@ func TestPDFPagesAreCountedFromTheFileAndItsObjectStreams(t *testing.T) {
 		{"plain", makePDF(4, false), 4},
 		{"packed", makePDF(7, true), 7},
 		{"/Pages is not a page", makePDF(1, false), 1},
+		{"long dictionary", longDictPDF(5), 5},
 	} {
 		if got, err := pdfPages(c.pdf); err != nil || got != c.want {
 			t.Errorf("%s: %d pages, %v; want %d", c.name, got, err, c.want)
