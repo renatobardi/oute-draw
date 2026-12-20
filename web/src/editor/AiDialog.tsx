@@ -38,8 +38,8 @@ const REPLACE_EDIT_APPLY = "O painel Código tem uma edição que ainda não foi
 const REPLACE_EDIT = "O painel Código tem uma edição que ainda não foi aplicada. Gerar com a IA a substitui. Continuar?";
 
 /** O mesmo limite de `handleTextToDiagram` no servidor. */
-const PROMPT_MIN = 3;
-const PROMPT_MAX = 4000;
+export const PROMPT_MIN = 3;
+export const PROMPT_MAX = 4000;
 
 // O servidor responde em inglês; a interface fala português.
 const API_ERRORS: Record<number, string> = {
@@ -54,7 +54,7 @@ const API_ERRORS: Record<number, string> = {
 };
 
 // 0 (sem conexão), 401 e 403 já chegam em português de `api.ts`.
-const requestError = (e: unknown) => {
+export const requestError = (e: unknown) => {
   if (!(e instanceof ApiError)) return "Não foi possível gerar o diagrama.";
   const attachment = attachmentFailureText(e.status, e.code);
   if (attachment) return attachment;
