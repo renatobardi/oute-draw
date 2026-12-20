@@ -301,3 +301,10 @@ for (const on of [true, false]) {
     assert.equal(darkHooks.dark(), on);
   });
 }
+
+// #172: no Firefox a barra de rolagem clássica sai clara mesmo com `color-scheme: dark`; o tema escuro dá a cor.
+test("o tema escuro define a cor da barra de rolagem", () => {
+  const css = read("../ui/theme.css");
+  const dark = css.slice(css.indexOf("\n.dark {"));
+  assert.match(dark.slice(0, dark.indexOf("\n}")), /scrollbar-color:/);
+});
