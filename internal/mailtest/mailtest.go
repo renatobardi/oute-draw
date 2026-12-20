@@ -4,18 +4,28 @@ package mailtest
 
 import (
 	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"math/big"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Mail is one message the server took.
 type Mail struct {
 	From, To string
 	Data     string
+	// TLS says the message came in over an encrypted connection.
+	TLS bool
 }
 
 type Server struct {
@@ -30,6 +40,54 @@ type Server struct {
 	User, Password string
 	authed         int
 	ln             net.Listener
+
+	// Roots trusts the certificate of a TLS server; nil for a clear-text one.
+	Roots *x509.CertPool
+	cert  *tls.Config
+	// implicit: TLS from the first byte (port 465). Otherwise STARTTLS is offered when cert is set.
+	implicit bool
+}
+
+// StartTLS is Start for a server that offers STARTTLS (port 587). Roots trusts its certificate.
+func StartTLS(t testing.TB) *Server {
+	t.Helper()
+	s := Start(t)
+	s.cert, s.Roots = selfSigned(t)
+	return s
+}
+
+// StartImplicitTLS is Start for a server that speaks TLS from the first byte (port 465).
+func StartImplicitTLS(t testing.TB) *Server {
+	t.Helper()
+	s := StartTLS(t)
+	s.implicit = true
+	return s
+}
+
+// selfSigned makes a certificate for 127.0.0.1 and the pool that trusts it.
+func selfSigned(t testing.TB) (*tls.Config, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "mailtest"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, IsCA: true, BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}, pool
 }
 
 // Start listens on 127.0.0.1 and stops with the test.
@@ -75,7 +133,12 @@ func (s *Server) Authenticated() int {
 }
 
 func (s *Server) serve(c net.Conn) {
-	defer c.Close()
+	defer func() { c.Close() }()
+	secure := false
+	if s.implicit {
+		c = tls.Server(c, s.cert)
+		secure = true
+	}
 	r := bufio.NewReader(c)
 	say := func(line string) { _, _ = c.Write([]byte(line + "\r\n")) }
 	say("220 mailtest ready")
@@ -89,12 +152,25 @@ func (s *Server) serve(c net.Conn) {
 		up := strings.ToUpper(line)
 		switch {
 		case strings.HasPrefix(up, "EHLO"), strings.HasPrefix(up, "HELO"):
-			if s.User != "" {
-				say("250-mailtest")
-				say("250 AUTH PLAIN")
-			} else {
-				say("250 mailtest")
+			ext := []string{"mailtest"}
+			if s.cert != nil && !secure {
+				ext = append(ext, "STARTTLS")
 			}
+			if s.User != "" {
+				ext = append(ext, "AUTH PLAIN")
+			}
+			for i, e := range ext {
+				if i == len(ext)-1 {
+					say("250 " + e)
+				} else {
+					say("250-" + e)
+				}
+			}
+		case up == "STARTTLS" && s.cert != nil && !secure:
+			say("220 go ahead")
+			c = tls.Server(c, s.cert)
+			r = bufio.NewReader(c)
+			secure = true
 		case strings.HasPrefix(up, "AUTH PLAIN"):
 			f := strings.Fields(line)
 			raw, _ := base64.StdEncoding.DecodeString(f[len(f)-1])
@@ -112,7 +188,7 @@ func (s *Server) serve(c net.Conn) {
 				say("530 auth required")
 				continue
 			}
-			cur = Mail{From: addr(line)}
+			cur = Mail{From: addr(line), TLS: secure}
 			say("250 ok")
 		case strings.HasPrefix(up, "RCPT TO:"):
 			cur.To = addr(line)
