@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -550,5 +551,42 @@ func TestPDFPagesAreCountedFromTheFileAndItsObjectStreams(t *testing.T) {
 		if _, err := pdfPages(bad); err == nil {
 			t.Errorf("%q was not refused", bad)
 		}
+	}
+}
+
+// A PDF of fake zlib starts must be refused fast: the tries are capped (#214).
+func TestPdfPagesCapsZlibTries(t *testing.T) {
+	const size = 10 << 20
+	fake := []byte("stream\n\x78\x01")
+	pad := bytes.Repeat([]byte{'a'}, size/20_000-len(fake))
+	var buf bytes.Buffer
+	buf.WriteString("%PDF-1.4\n")
+	for i := 0; i < 20_000; i++ {
+		buf.Write(fake)
+		buf.Write(pad)
+	}
+	buf.WriteString("\n%%EOF\n")
+	if buf.Len() < size-1<<20 {
+		t.Fatalf("test file is %d bytes, want about 10 MB", buf.Len())
+	}
+	start := time.Now()
+	_, err := pdfPages(buf.Bytes())
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Errorf("20000 fake streams took %s, want under 500ms", took)
+	}
+	if err == nil {
+		t.Error("20000 fake zlib starts were not refused")
+	}
+	// The worst case: the whole 10 MB is fake starts, a million of them (2.3 s before the cap).
+	dense := append([]byte("%PDF-1.4\n"), bytes.Repeat(fake, size/len(fake))...)
+	dense = append(dense, "\n%%EOF\n"...)
+	start = time.Now()
+	_, err = pdfPages(dense)
+	if took := time.Since(start); took > 500*time.Millisecond || err == nil {
+		t.Errorf("dense fake starts: %s, %v; want a refusal under 500ms", took, err)
+	}
+	// A real PDF with a few hundred streams is still read.
+	if got, err := pdfPages(makePDF(300, true)); err != nil || got != 300 {
+		t.Errorf("packed pdf = %d, %v; want 300", got, err)
 	}
 }

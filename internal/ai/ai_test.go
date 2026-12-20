@@ -134,3 +134,16 @@ func TestKeyShapeIsAClosedList(t *testing.T) {
 		}
 	}
 }
+
+// The hold counts a fixed 40 000 input tokens for each attachment; changing it is a
+// decision about credit, so the value is pinned here (#214).
+func TestAttachmentAllowanceIsPinned(t *testing.T) {
+	if attachmentAllowance != 40_000 {
+		t.Fatalf("attachmentAllowance = %d, want 40000", attachmentAllowance)
+	}
+	// One attachment raises the hold by exactly 40 000 input tokens at the dearest price.
+	base, one, two := maxCost(100, 1000), maxCost(100+attachmentAllowance, 1000), maxCost(100+2*attachmentAllowance, 1000)
+	if one <= base || two-one != one-base {
+		t.Fatalf("hold base=%d one=%d two=%d: each attachment must add the same, positive amount", base, one, two)
+	}
+}
