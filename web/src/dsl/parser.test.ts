@@ -241,3 +241,7 @@ test("a mensagem de erro repete só um trecho curto, de uma linha, do que veio n
 test("o texto repetido na mensagem não parte um caractere de dois códigos", () => {
   assert.equal(shown("😀".repeat(41)), `${"😀".repeat(40)}…`);
 });
+
+test("a mensagem de erro também tira caracteres invisíveis que invertem o texto", () => {
+  assert.equal(shown("a\u202Eb\u200Bc"), "a b c");
+});

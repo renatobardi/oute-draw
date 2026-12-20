@@ -16,7 +16,7 @@ const SHOWN_MAX = 40;
  * volta ao modelo) e é cortado em SHOWN_MAX caracteres.
  */
 export const shown = (raw: string | null): string => {
-  const one = (raw ?? "").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
+  const one = (raw ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
   const chars = Array.from(one);
   return chars.length > SHOWN_MAX ? `${chars.slice(0, SHOWN_MAX).join("")}…` : one;
 };
