@@ -1,7 +1,7 @@
 # Diagrama do repo (issue #25). Quais arquivos entram no diagrama e disparam o workflow
 # (docs/ci/diagrama.yml, que deve ter os mesmos `paths`). Ver docs/diagrama-repo.md.
 titulo: oute-draw
-# desenho: <id do desenho do repo no Draw, depois de /scene/ na URL; ver docs/diagrama-repo.md>
+# O id do desenho da main vem da variável do repo DRAW_SCENE_ID (docs/diagrama-repo.md, "Ativação").
 monitorados:
   - deploy/compose.yaml
   - "**/*.tf"
