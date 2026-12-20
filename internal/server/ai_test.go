@@ -191,6 +191,13 @@ func withAI(t *testing.T, house, secret bool) *aiEnv {
 	}
 	e.srv.ai = ai.New(cfg, e.srv.store, e.srv.log)
 
+	conn := testConn(t)
+	return &aiEnv{env: e, fake: f, logs: logs, pg: conn}
+}
+
+// testConn is a plain connection to the schema of the test, for what the API does not show.
+func testConn(t *testing.T) *pgx.Conn {
+	t.Helper()
 	schema := os.Getenv("DRAW_TEST_DB_SCHEMA")
 	if schema == "" {
 		schema = "draw_test"
@@ -205,7 +212,7 @@ func withAI(t *testing.T, house, secret bool) *aiEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close(context.Background()) })
-	return &aiEnv{env: e, fake: f, logs: logs, pg: conn}
+	return conn
 }
 
 type syncWriter struct {
