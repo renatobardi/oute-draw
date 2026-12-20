@@ -1,0 +1,18 @@
+# 2026-12-20 Firefox/Playwright 1.66.1, app local, dados de teste
+## antes: main e218882 (build do web e do Go da main)
+ok claro-1280: zoom 100%; nós visíveis 3 (larguras 102/102/102 px, esperado 100); caixa {"left":469,"right":810,"top":381,"bottom":446}; cobertos por nada
+FALHA claro-390: zoom 100%; nós visíveis 3 (larguras 58/102/102 px, esperado 100); caixa {"left":68,"right":365,"top":425,"bottom":490}; cobertos por barra[barra]
+FALHA claro-390-painel: zoom 100%; nós visíveis 3 (larguras 58/102/102 px, esperado 100); caixa {"left":68,"right":365,"top":425,"bottom":434}; cobertos por barra[barra]
+ok escuro-1280: zoom 100%; nós visíveis 3 (larguras 100/100/100 px, esperado 100); caixa {"left":470,"right":809,"top":382,"bottom":445}; cobertos por nada
+FALHA escuro-390: zoom 100%; nós visíveis 3 (larguras 56/100/100 px, esperado 100); caixa {"left":69,"right":364,"top":426,"bottom":489}; cobertos por nada
+FALHA escuro-390-painel: zoom 100%; nós visíveis 3 (larguras 56/100/100 px, esperado 100); caixa {"left":69,"right":364,"top":426,"bottom":433}; cobertos por nada
+4 FALHA(S)
+
+## depois: head d6edb96
+ok claro-1280: zoom 100%; nós visíveis 3 (larguras 102/102/102 px, esperado 100); caixa {"left":503,"right":844,"top":352,"bottom":417}; cobertos por nada
+ok claro-390: zoom 80%; nós visíveis 3 (larguras 82/82/82 px, esperado 80); caixa {"left":92,"right":365,"top":405,"bottom":457}; cobertos por nada
+ok claro-390-painel: zoom 80%; nós visíveis 3 (larguras 82/82/82 px, esperado 80); caixa {"left":92,"right":365,"top":230,"bottom":282}; cobertos por nada
+ok escuro-1280: zoom 100%; nós visíveis 3 (larguras 100/100/100 px, esperado 100); caixa {"left":504,"right":843,"top":353,"bottom":416}; cobertos por nada
+ok escuro-390: zoom 80%; nós visíveis 3 (larguras 80/80/80 px, esperado 80); caixa {"left":93,"right":364,"top":406,"bottom":456}; cobertos por nada
+ok escuro-390-painel: zoom 80%; nós visíveis 3 (larguras 80/80/80 px, esperado 80); caixa {"left":93,"right":364,"top":231,"bottom":281}; cobertos por nada
+todas as conferências ok
