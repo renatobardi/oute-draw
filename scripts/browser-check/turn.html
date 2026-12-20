@@ -3,12 +3,17 @@ const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload 
 const px = (img) => { const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
 (async () => {
   const out = {};
+  const cv = document.createElement("canvas"); cv.width = 8 * 130 + 10; cv.height = 2 * 130 + 60; document.body.append(cv);
+  const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#000"; g.font = "13px sans-serif";
+  g.fillText("em cima: o SVG do servidor (JPEG com a rotação EXIF aplicada pelo desenho); embaixo: os pixels girados antes, em PNG", 5, 16);
   for (let t = 1; t <= 8; t++) {
     const [a, b] = await Promise.all([load(`turn-${t}-new.svg`), load(`turn-${t}-old.svg`)]);
+    g.fillText("EXIF " + t, 5 + (t - 1) * 130, 38); g.drawImage(a, 5 + (t - 1) * 130, 44, 120, 120 * a.naturalHeight / a.naturalWidth); g.drawImage(b, 5 + (t - 1) * 130, 44 + 130, 120, 120 * b.naturalHeight / b.naturalWidth);
     const pa = px(a), pb = px(b); let m = 0, n = 0;
     for (let i = 0; i < pa.length; i++) { if (i % 4 === 3) continue; const d = Math.abs(pa[i] - pb[i]); if (d > m) m = d; if (d > 3) n++; }
     out[t] = { size: [a.naturalWidth, a.naturalHeight], max: m, over3: n };
   }
+  out.shot = cv.toDataURL("image/png");
   await fetch("/result", { method: "POST", body: JSON.stringify(out) });
 })().catch((e) => fetch("/result", { method: "POST", body: JSON.stringify({ error: String(e) }) }));
 </script>
