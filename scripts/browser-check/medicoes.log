@@ -1,0 +1,45 @@
+== 1. #142: pixels da legenda antiga ao trocar de tema
+1280px: desenho 2 legenda(s) gravada(s) em #69625d
+| estado (1280 px) | #69625d | #5f5853 | #aaa39d | #beb7b1 |
+| 1. claro, aberto | 0 | 6 | 0 | 0 |
+| 2. escuro, depois do clique | 0 | 0 | 0 | 5 |
+| 3. claro, depois do segundo clique | 0 | 6 | 0 | 0 |
+ok    1280px: aberto em claro, a legenda está em #5f5853 (6) e não em #beb7b1
+ok    1280px: em escuro, a legenda está em #beb7b1 (5) e não em #5f5853
+ok    1280px: o segundo clique volta aos mesmos pixels do começo
+390px: desenho 2 legenda(s) gravada(s) em #69625d
+| estado (390 px) | #69625d | #5f5853 | #aaa39d | #beb7b1 |
+| 1. claro, aberto | 0 | 6 | 0 | 0 |
+| 2. escuro, depois do clique | 0 | 0 | 0 | 5 |
+| 3. claro, depois do segundo clique | 0 | 6 | 0 | 0 |
+ok    390px: aberto em claro, a legenda está em #5f5853 (6) e não em #beb7b1
+ok    390px: em escuro, a legenda está em #beb7b1 (5) e não em #5f5853
+ok    390px: o segundo clique volta aos mesmos pixels do começo
+
+== 2. #145: title do ícone na Biblioteca e linha 'Mais N ícones de nuvem'
+busca "a": "Mais 921 ícones de nuvem. Escreva mais do nome."
+busca "lambda": title do ícone = "Inserir AWS Lambda", :hover = true
+ok    title = "Inserir AWS Lambda"
+
+== 3. #145: exportar 3 ícones de nuvem (PNG e SVG)
+1280px PNG: Exportar nuvens.png, 35367 bytes, 914×436, assinatura PNG válida
+ok    1280px: o PNG tem assinatura válida
+1280px SVG: Exportar nuvens.svg, 87501 bytes, 3 <image>, 3 com data:image/svg+xml
+ok    1280px: o SVG tem 3 <image> (3)
+390px PNG: Exportar nuvens.png, 35367 bytes, 914×436, assinatura PNG válida
+ok    390px: o PNG tem assinatura válida
+390px SVG: Exportar nuvens.svg, 87501 bytes, 3 <image>, 3 com data:image/svg+xml
+ok    390px: o SVG tem 3 <image> (3)
+
+== 4. #143: title do bloco de pessoas (app em modo proxy, http://127.0.0.1:8096; Ana no navegador, 5 pessoas em outros contextos)
+ok    1280px: um bloco de pessoas tem os 5 nomes no title
+1280px: title do bloco = "Carla, Diego, Elisa, Fabio, Bruno" (ordem de chegada)
+1280px: texto do bloco = "CDEF+15", :hover = true
+1280px: cabeçalho: estouro 0 px, título com 224 px
+ok    390px: um bloco de pessoas tem os 5 nomes no title
+390px: title do bloco = "Fabio, Bruno, Carla, Diego, Elisa" (ordem de chegada)
+390px: texto do bloco = "FBCD+15", :hover = true
+390px: cabeçalho: estouro 0 px, título com 111 px
+
+falhas: 0
+saída 0
