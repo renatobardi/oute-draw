@@ -4,7 +4,7 @@
 import brands from "../dsl/brands.gen.json" with { type: "json" };
 import clouds from "../dsl/cloud.gen.json" with { type: "json" };
 import { registerBrands, registerClouds, registerTeamIcons, type BrandPack, type CloudPack, type TeamIcon } from "../dsl/packs.ts";
-import { applyCode, checkCode, codeOf } from "./apply.ts";
+import { applyCode, checkCode, codeOf, editCode, outlineCode } from "./apply.ts";
 
 registerBrands(brands as unknown as BrandPack);
 registerClouds(clouds as unknown as CloudPack);
@@ -16,6 +16,8 @@ Object.assign(globalThis, {
   },
   // Os ícones do time também aqui: sem eles o código guardado não passa na leitura e volta reescrito, sem os comentários.
   drawCheck: (source: string) => JSON.stringify(checkCode(source)),
+  drawOutline: (source: string) => JSON.stringify(outlineCode(source)),
+  drawEdit: (source: string, ops: string) => JSON.stringify(editCode(source, ops)),
   drawCode: (elements: string, team: string) => {
     registerTeamIcons(JSON.parse(team) as TeamIcon[]);
     return codeOf(JSON.parse(elements));

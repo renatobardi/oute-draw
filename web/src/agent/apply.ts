@@ -5,7 +5,8 @@
 import { generateNKeysBetween } from "fractional-indexing";
 
 import { codeFromScene, compileDiagram, decompile, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
-import { framesOf, overBudget, type Frame } from "../dsl/frames.ts";
+import { FRAME_BUDGET, framesOf, overBudget, type Frame } from "../dsl/frames.ts";
+import { applyOps, parseOps, type Preview } from "../dsl/ops.ts";
 import { toSceneElement } from "../engine/draw.ts";
 
 type Obj = Record<string, unknown>;
@@ -129,4 +130,55 @@ export const checkCode = (source: string): Checked => {
   if (errors.length) return { ok: false, errors };
   const frames = framesOf(diagram);
   return { ok: true, frames, overBudget: overBudget(frames) };
+};
+
+/** O que a IA enxerga do diagrama para citar por id: nós, grupos (com a chave) e ligações. */
+export type Outline =
+  | { ok: false; errors: Problem[] }
+  | {
+      ok: true;
+      nodes: { id: string; label: string; group: string | null }[];
+      groups: { key: string; name: string; parent: string | null }[];
+      edges: { from: string; to: string; async: boolean; label?: string }[];
+    };
+
+export const outlineCode = (source: string): Outline => {
+  const { diagram, errors } = parseCode(source.replace(/\r\n?/g, "\n"));
+  if (errors.length) return { ok: false, errors };
+  return {
+    ok: true,
+    nodes: diagram.nodes.map((n) => ({ id: n.id, label: n.label, group: n.group })),
+    groups: diagram.groups.map((g) => ({ key: g.key, name: g.name, parent: g.parent })),
+    edges: diagram.edges.map((e) => ({ from: e.from, to: e.to, async: e.async, ...(e.label ? { label: e.label } : {}) })),
+  };
+};
+
+export type Edited = { ok: false; errors: string[] } | { ok: true; code: string; preview: Preview };
+
+/**
+ * Aplica ao código as operações que a IA devolveu (JSON em texto) e devolve o código novo e a prévia.
+ * Quadro que passa do orçamento da IA e piorou com a edição é recusado; quadro que já estava acima e não
+ * cresceu, não. Nada é aplicado pela metade.
+ */
+export const editCode = (source: string, opsJson: string): Edited => {
+  const read = parseCode(source.replace(/\r\n?/g, "\n"));
+  if (read.errors.length) return { ok: false, errors: read.errors.map((p) => `${p.line}:${p.column}: ${p.message}`) };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(opsJson);
+  } catch {
+    return { ok: false, errors: ["A resposta não é JSON."] };
+  }
+  const ops = parseOps(raw);
+  if (!ops.ok) return ops;
+  const applied = applyOps(read.diagram, ops.ops);
+  if (!applied.ok) return applied;
+
+  const before = new Map(framesOf(read.diagram).map((f) => [f.name, f]));
+  const worse = framesOf(applied.diagram).filter((f) => {
+    const was = before.get(f.name);
+    return (f.nodes > FRAME_BUDGET.nodes || f.edges > FRAME_BUDGET.edges) && (!was || f.nodes > was.nodes || f.edges > was.edges);
+  });
+  if (worse.length) return { ok: false, errors: overBudget(worse) };
+  return { ok: true, code: printDsl(applied.diagram), preview: applied.preview };
 };
