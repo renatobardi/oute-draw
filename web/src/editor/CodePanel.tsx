@@ -3,7 +3,7 @@
 import { Play, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { codeFromScene, compileDiagram, decompile, openDraft, parseCode, printDsl, withDirection, type CodeDraft, type Direction, type Problem } from "../dsl";
+import { codeFromScene, drawParsed, openDraft, parseCode, printDsl, withDirection, type CodeDraft, type Direction, type Problem } from "../dsl";
 import type { CanvasEngine } from "../engine";
 import { ensureTeamPngs } from "./iconPacks";
 import { Button, Icon, Textarea } from "../ui/components";
@@ -99,10 +99,7 @@ export const CodePanel = ({
       const kept = parsed.converted ? printDsl(parsed.diagram) : source;
       try {
         // As figuras do time que o código cita vêm agora, só as que faltam.
-        await ensureTeamPngs(parsed.diagram.nodes.map((n) => n.icon));
-        const { elements, files } = await compileDiagram(parsed.diagram, kept);
-        if (!alive.current) return;
-        engine.applyDiagram(elements, files, decompile(engine.elements())?.owned ?? []);
+        if (!(await drawParsed(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current))) return;
         setCode({ base: kept, text: kept, behind: false });
       } catch {
         if (alive.current) setFailure("Não foi possível montar o desenho com este código.");

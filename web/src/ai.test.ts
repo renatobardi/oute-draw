@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { aiNotice, aiReady, diagramFailureText, dollars, keyErrorText } from "./ai.ts";
+import { aiNotice, aiReady, diagramFailureText, dollars, editFailureText, editIsStale, keyErrorText, previewLines, previewSummary } from "./ai.ts";
 import type { AiStatus } from "./api.ts";
 
 const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 3_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "" };
@@ -68,4 +68,35 @@ test("DSL inválida duas vezes: erro claro com no máximo três achados; outros 
   assert.match(diagramFailureText(422, "invalid_diagram", undefined) ?? "", /Reescreva a descrição/);
   assert.equal(diagramFailureText(422, undefined, undefined), null);
   assert.equal(diagramFailureText(502, "invalid_diagram", []), null);
+});
+
+test("a edição recusada duas vezes diz que o desenho não mudou e o que a IA errou", () => {
+  assert.equal(editFailureText(500, "invalid_edit", []), null);
+  assert.equal(editFailureText(422, "invalid_diagram", []), null);
+  const text = editFailureText(422, "invalid_edit", ['Operação 1 (remove_node): o nó "x" não existe.', "b", "c", "d"])!;
+  assert.match(text, /O desenho não mudou/);
+  assert.match(text, /o nó "x" não existe/);
+  assert.doesNotMatch(text, / · d$/, "só os 3 primeiros");
+});
+
+test("a prévia diz o que entra, o que muda e o que sai", () => {
+  const preview = {
+    added: [{ kind: "node" as const, id: "cache", text: "Cache" }, { kind: "edge" as const, id: "api → cache", text: "API → Cache" }],
+    changed: [{ kind: "node" as const, id: "api", text: "API", what: ['rótulo: "API" → "Gateway"', "sai do grupo"] }],
+    removed: [{ kind: "group" as const, id: "g1", text: "Servidor" }],
+  };
+  assert.deepEqual(previewLines(preview), [
+    { sign: "+", text: "nó Cache" },
+    { sign: "+", text: "ligação API → Cache" },
+    { sign: "~", text: 'nó API: rótulo: "API" → "Gateway"; sai do grupo' },
+    { sign: "-", text: "grupo Servidor" },
+  ]);
+  assert.equal(previewSummary(preview), "2 entram, 1 muda, 1 sai");
+  assert.equal(previewSummary({ added: [], changed: [], removed: [] }), "Nada muda");
+});
+
+test("a prévia não vale se o desenho mudou desde o pedido", () => {
+  assert.equal(editIsStale("a > b", "a > b"), false);
+  assert.equal(editIsStale("a > b", "a > b\nc"), true);
+  assert.equal(editIsStale("a > b", null), true);
 });

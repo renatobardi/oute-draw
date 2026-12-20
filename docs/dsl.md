@@ -126,6 +126,43 @@ pelo painel de código, como o código colado. O Mermaid colado à mão continua
   a segunda também falha, o diálogo mostra o erro (422, `invalid_diagram`, com até 5 achados) e nada entra no
   desenho. Cada chamada à IA é cobrada.
 
+### Editar o desenho aberto com a IA
+
+No mesmo diálogo, a aba **Editar o desenho** pede uma mudança no diagrama que já está aberto ("agrupe os
+serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit-diagram` (`dsl`, `prompt`).
+
+- **O que a IA recebe.** O código do diagrama (o do painel Código) e a lista dos ids que ela pode citar: nós,
+  grupos (`g1`, `g2`…, na ordem do código) e ligações. Elementos feitos à mão, fora do código, não vão e não mudam.
+- **O que ela devolve.** Não o código inteiro: **operações**, em JSON, na ordem em que valem.
+
+  | Operação | Campos |
+  |---|---|
+  | `add_node` | `id` (novo), `label`, `icon`, `caption`, `role`, `group` |
+  | `update_node` | `id`, e só o que muda: `label`, `icon`, `caption`, `role`, `group` (`null` limpa ou tira do grupo) |
+  | `remove_node` | `id` (as ligações do nó saem com ele) |
+  | `add_edge` | `from`, `to`, `async`, `label` |
+  | `update_edge` | `from`, `to`, e `async` e/ou `label` |
+  | `remove_edge` | `from`, `to` |
+  | `add_group` | `id` (novo), `name`, `role`, `parent` |
+  | `update_group` | `id`, e `name`, `role`, `parent` |
+  | `remove_group` | `id` (o que havia dentro sobe um nível) |
+
+- **O que o servidor confere**, com o mesmo código da linguagem (`web/src/dsl/ops.ts`): operação desconhecida,
+  campo que a operação não tem, valor de tipo errado, id de nó ou grupo que não existe, id novo que já existe,
+  ligação que não existe (ou que existe duas vezes e a operação não diz qual), grupo dentro de si mesmo, mais
+  de 50 operações e quadro que passa do orçamento por causa da edição. Qualquer uma recusa **todas**: nada é
+  aplicado pela metade. A recusa volta à IA **uma vez**, com o que estava errado; na segunda, o diálogo diz
+  que o desenho não mudou (422, `invalid_edit`, até 5 achados). Cada chamada à IA é cobrada.
+- **Prévia.** O que volta é o código novo e a prévia (o que **entra**, o que **muda**, o que **sai**). O desenho
+  não muda até **Aplicar**; **Descartar** volta ao pedido. Se o desenho mudou enquanto a IA respondia, a prévia
+  é descartada e nada é aplicado.
+- **Aplicar** entra pelo painel de código, numa única troca do diagrama: é **um passo** do histórico (um
+  Ctrl+Z desfaz) e chega a quem está junto no desenho como qualquer outra mudança.
+- **O que não é citado fica como está:** mesmo id, rótulo, ícone, legenda, papel, grupo e ligações. Como em todo
+  "Aplicar", o layout é refeito e as posições podem mudar. O código volta na forma canônica, e os comentários
+  dele se perdem. Os ids dos **grupos** (`g1`…) seguem a ordem do código: acrescentar ou remover um grupo
+  renumera os que vêm depois, sem mudar nome, papel nem o que há dentro deles.
+
 ## PlantUML
 
 O mesmo campo aceita PlantUML (`@startuml`) de componentes, classes, casos de uso e implantação, convertido para a

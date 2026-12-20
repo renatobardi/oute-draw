@@ -188,6 +188,97 @@ func (e *Engine) Check(ctx context.Context, source string) (Checked, error) {
 	return res.Checked, nil
 }
 
+// Outline is what the model needs to name things in a diagram: the nodes, the groups (with
+// the key the operations use) and the connections.
+type Outline struct {
+	Nodes []struct {
+		ID    string  `json:"id"`
+		Label string  `json:"label"`
+		Group *string `json:"group"`
+	} `json:"nodes"`
+	Groups []struct {
+		Key    string  `json:"key"`
+		Name   string  `json:"name"`
+		Parent *string `json:"parent"`
+	} `json:"groups"`
+	Edges []struct {
+		From  string `json:"from"`
+		To    string `json:"to"`
+		Async bool   `json:"async"`
+		Label string `json:"label"`
+	} `json:"edges"`
+}
+
+// OutlineOf reads the code without laying it out. Code that does not parse is an *InvalidError.
+func (e *Engine) OutlineOf(ctx context.Context, source string) (Outline, error) {
+	if len(source) > MaxSource {
+		return Outline{}, &InvalidError{[]Problem{{Line: 1, Column: 1, Message: "Código grande demais."}}}
+	}
+	out, err := e.call(ctx, "drawOutline", source)
+	if err != nil {
+		return Outline{}, err
+	}
+	var res struct {
+		Outline
+		OK     bool      `json:"ok"`
+		Errors []Problem `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return Outline{}, fmt.Errorf("diagram language answer: %w", err)
+	}
+	if !res.OK {
+		return Outline{}, &InvalidError{res.Errors}
+	}
+	return res.Outline, nil
+}
+
+// PreviewItem is one thing an edit adds, changes or removes, as the screen shows it.
+type PreviewItem struct {
+	Kind string   `json:"kind"`
+	ID   string   `json:"id"`
+	Text string   `json:"text"`
+	What []string `json:"what,omitempty"`
+}
+
+// Preview is what an edit does: what comes in, what changes and what goes out.
+type Preview struct {
+	Added   []PreviewItem `json:"added"`
+	Changed []PreviewItem `json:"changed"`
+	Removed []PreviewItem `json:"removed"`
+}
+
+// EditError is an edit the language refuses: unknown id, malformed operation, a frame over
+// the budget. Each line says what is wrong; the model is told them in the second try.
+type EditError struct{ Problems []string }
+
+func (e *EditError) Error() string { return "invalid edit: " + strings.Join(e.Problems, "; ") }
+
+// Edit applies the operations the model returned (JSON text) to the code, and returns the new
+// code and the preview. Nothing is applied halfway: the first operation that does not hold
+// refuses all of them, with an *EditError.
+func (e *Engine) Edit(ctx context.Context, source, opsJSON string) (string, Preview, error) {
+	if len(source) > MaxSource || len(opsJSON) > MaxSource {
+		return "", Preview{}, &EditError{[]string{"Código grande demais."}}
+	}
+	out, err := e.call(ctx, "drawEdit", source, opsJSON)
+	if err != nil {
+		return "", Preview{}, err
+	}
+	var res struct {
+		OK      bool     `json:"ok"`
+		Errors  []string `json:"errors"`
+		Code    string   `json:"code"`
+		Preview Preview  `json:"preview"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return "", Preview{}, fmt.Errorf("diagram language answer: %w", err)
+	}
+	if !res.OK {
+		return "", Preview{}, &EditError{res.Errors}
+	}
+	return res.Code, res.Preview, nil
+}
+
 // Code returns the code of the diagram in a drawing, "" when it has none.
 func (e *Engine) Code(ctx context.Context, elements []json.RawMessage) (string, error) {
 	return e.CodeWith(ctx, elements, nil)
