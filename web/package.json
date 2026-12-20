@@ -46,6 +46,7 @@
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.0",
+    "happy-dom": "21.0.4",
     "simple-icons": "16.39.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
