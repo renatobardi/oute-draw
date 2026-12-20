@@ -303,6 +303,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const review = useCallback(() => {
     if (!sceneId) return;
     setReviewing(true);
+    notice("Revisando o desenho…");
     api
       .reviewScene(sceneId)
       .then((r) => {
@@ -857,6 +858,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     { label: "Salvar em arquivo", onSelect: () => saveFile(), disabled: !engine },
     { label: "Buscar no desenho", onSelect: () => openPanel("search") },
     ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => setAiOpen(true), disabled: !engine }] : []),
+    // Fora da barra de ferramentas (#202): com o botão lá, a barra passava da altura a 1280 x 800 e a Biblioteca saía da vista.
+    ...(canEdit && me?.features.ai ? [{ label: reviewing ? "Revisando…" : "Revisar arquitetura e segurança", onSelect: review, disabled: reviewing }] : []),
     { label: "Exportar imagem…", onSelect: () => setExportOpen(true), disabled: !engine },
     { label: "Exportar compatível (.excalidraw)", onSelect: () => saveFile("excalidraw"), disabled: !engine },
     { label: "Exportar para draw.io", onSelect: () => void exportAs("drawio"), disabled: !engine },
@@ -1138,8 +1141,6 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                     onTool={onTool}
                     onLock={() => engine?.setTool(tool, !toolLocked)}
                     onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
-                    onReview={me?.features.ai && canEdit ? review : undefined}
-                    reviewing={reviewing}
                     onLibrary={isMember && canEdit ? () => toggle("library") : undefined}
                     libraryOpen={panel === "library"}
                   />

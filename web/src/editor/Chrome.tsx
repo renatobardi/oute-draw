@@ -9,7 +9,6 @@ import {
   Frame,
   Hand,
   Library,
-  ShieldCheck,
   Sparkles,
   Image as ImageIcon,
   Lock,
@@ -105,8 +104,6 @@ export const Toolbar = ({
   onTool,
   onLock,
   onAi,
-  onReview,
-  reviewing,
   onLibrary,
   libraryOpen,
 }: {
@@ -117,14 +114,11 @@ export const Toolbar = ({
   onLock: () => void;
   /** Texto para diagrama; ausente quando a IA não está ligada para o usuário. */
   onAi?: () => void;
-  /** Revisão de arquitetura e segurança (#27); ausente quando a IA não está ligada ou quem vê não edita. */
-  onReview?: () => void;
-  reviewing?: boolean;
   /** Biblioteca de elementos; ausente quando não há onde guardar. */
   onLibrary?: () => void;
   libraryOpen: boolean;
 }) => (
-  <nav aria-label="Ferramentas" className="flex max-h-[calc(100dvh-8.5rem)] w-14 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none] rounded-4xl border border-border bg-card p-2 shadow-sm">
+  <nav aria-label="Ferramentas" className="flex max-h-[calc(100dvh-8.5rem)] max-md:max-h-[calc(100dvh-11.25rem)] w-14 flex-col items-center gap-[3px] overflow-y-auto [scrollbar-width:none] rounded-4xl border border-border bg-card p-2 shadow-sm">
     <IconButton label={locked ? "Desbloquear ferramenta" : "Manter ferramenta ativa"} pressed={locked} onClick={onLock} title={tip(locked ? "Ferramenta fixa" : "Manter ferramenta ativa")}>
       <Icon icon={locked ? Lock : LockOpen} />
     </IconButton>
@@ -144,15 +138,10 @@ export const Toolbar = ({
         </IconButton>
       );
     })}
-    {(onAi || onReview || onLibrary) && <span role="separator" className="my-1 h-px w-7 bg-border" />}
+    {(onAi || onLibrary) && <span role="separator" className="my-1 h-px w-7 bg-border" />}
     {onAi && (
       <IconButton label="Texto para diagrama (IA)" onClick={onAi} disabled={!canEdit}>
         <Icon icon={Sparkles} />
-      </IconButton>
-    )}
-    {onReview && (
-      <IconButton label="Revisar" title={tip("Revisar arquitetura e segurança")} onClick={onReview} disabled={!canEdit || reviewing}>
-        <Icon icon={ShieldCheck} />
       </IconButton>
     )}
     {onLibrary && (
