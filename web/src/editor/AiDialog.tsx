@@ -4,21 +4,24 @@
 import { LoaderCircle, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { aiNotice, aiReady, diagramFailureText, SETTINGS_URL } from "../ai";
-import { ApiError, api, type AiStatus } from "../api";
+import { aiNotice, aiReady, diagramFailureText, editFailureText, editIsStale, previewLines, previewSummary, SETTINGS_URL } from "../ai";
+import { ApiError, api, type AiStatus, type EditDiagram } from "../api";
+import { codeFromScene } from "../dsl";
 import type { CanvasEngine } from "../engine";
 import { Dialog, Icon, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
 import { IconButton, useEscape } from "./Chrome";
 import { Action } from "./controls";
 
-type Tab = "text" | "mermaid";
+type Tab = "text" | "mermaid" | "edit";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "text", label: "Texto para diagrama" },
   { id: "mermaid", label: "Mermaid" },
+  { id: "edit", label: "Editar o desenho" },
 ];
 
+const REPLACE_EDIT_APPLY = "O painel Código tem uma edição que ainda não foi aplicada. Aplicar a edição da IA a substitui. Continuar?";
 const REPLACE_EDIT = "O painel Código tem uma edição que ainda não foi aplicada. Gerar com a IA a substitui. Continuar?";
 
 /** O mesmo limite de `handleTextToDiagram` no servidor. */
@@ -40,8 +43,9 @@ const API_ERRORS: Record<number, string> = {
 // 0 (sem conexão), 401 e 403 já chegam em português de `api.ts`.
 const requestError = (e: unknown) => {
   if (!(e instanceof ApiError)) return "Não foi possível gerar o diagrama.";
+  if (e.status === 400 && e.problems?.length) return `O código do desenho não pôde ser lido: ${e.problems.slice(0, 3).join(" · ")}`;
   if ([0, 401, 403].includes(e.status)) return e.message;
-  const invalid = diagramFailureText(e.status, e.code, e.problems);
+  const invalid = diagramFailureText(e.status, e.code, e.problems) ?? editFailureText(e.status, e.code, e.problems);
   if (invalid) return invalid;
   return API_ERRORS[e.status] ?? "Não foi possível gerar o diagrama.";
 };
@@ -50,6 +54,7 @@ export const AiDialog = ({
   open,
   engine,
   onCode,
+  onEdit,
   hasUnappliedEdit,
   onClose,
 }: {
@@ -57,6 +62,8 @@ export const AiDialog = ({
   engine: CanvasEngine;
   /** O código do Draw que a IA escreveu: entra pelo painel de código, como o código colado. */
   onCode: (code: string) => void;
+  /** A edição que a pessoa aprovou na prévia: o código novo do desenho, que entra pelo painel de código, num passo do histórico. */
+  onEdit: (code: string) => void;
   /** O painel de código tem edição não aplicada? A IA a substituiria. */
   hasUnappliedEdit: () => boolean;
   onClose: () => void;
@@ -66,6 +73,9 @@ export const AiDialog = ({
   const [mermaid, setMermaid] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [instruction, setInstruction] = useState("");
+  /** A edição proposta e o código do desenho para o qual ela foi pedida. */
+  const [proposal, setProposal] = useState<{ asked: string; edit: EditDiagram } | null>(null);
   const running = useRef<AbortController | null>(null);
   const fieldId = useId();
   // O saldo vem do servidor a cada abertura: outra aba ou outra geração pode tê-lo mudado.
@@ -79,7 +89,9 @@ export const AiDialog = ({
     };
   }, [open]);
   const notice = credit ? aiNotice(credit) : null;
-  const blocked = tab === "text" && !aiReady(credit);
+  const blocked = tab !== "mermaid" && !aiReady(credit);
+  // O código do desenho aberto: a edição só existe para quem tem um diagrama feito por código.
+  const drawing = open ? codeFromScene(engine.elements()) : null;
 
   /** Fechar no meio do pedido desiste dele: nada entra no canvas depois. */
   const close = useCallback(() => {
@@ -87,16 +99,56 @@ export const AiDialog = ({
     running.current = null;
     setBusy(false);
     setError("");
+    setProposal(null);
     onClose();
   }, [onClose]);
   useEscape(open, close);
   // Sair do editor no meio do pedido também desiste dele.
   useEffect(() => () => running.current?.abort(), []);
 
-  const value = tab === "text" ? prompt : mermaid;
-  const ready = tab === "text" ? value.trim().length >= PROMPT_MIN : value.trim().length > 0;
+  const value = tab === "text" ? prompt : tab === "edit" ? instruction : mermaid;
+  const ready = tab === "mermaid" ? value.trim().length > 0 : value.trim().length >= PROMPT_MIN && (tab !== "edit" || drawing !== null);
+
+  /** Pede as operações à IA. O que volta é só uma prévia: o desenho só muda em "Aplicar". */
+  const propose = async () => {
+    if (!ready || running.current || drawing === null) return;
+    const run = new AbortController();
+    running.current = run;
+    setBusy(true);
+    setError("");
+    let message = "";
+    let edit: EditDiagram | undefined;
+    try {
+      edit = await api.editDiagram(drawing, instruction.trim());
+    } catch (e) {
+      message = requestError(e);
+    }
+    if (run.signal.aborted) return;
+    running.current = null;
+    setBusy(false);
+    api.aiStatus().then(setCredit).catch(() => {});
+    if (message) return setError(message);
+    if (edit) setProposal({ asked: drawing, edit });
+  };
+
+  const apply = () => {
+    if (!proposal) return;
+    // Quem colabora, ou a própria pessoa, pode ter mexido no desenho enquanto a IA respondia.
+    if (editIsStale(proposal.asked, codeFromScene(engine.elements()))) {
+      setProposal(null);
+      return setError("O desenho mudou enquanto a IA respondia. Nada foi aplicado: peça de novo.");
+    }
+    if (hasUnappliedEdit() && !confirm(REPLACE_EDIT_APPLY)) return;
+    const code = proposal.edit.dsl;
+    setProposal(null);
+    setInstruction("");
+    setError("");
+    onEdit(code);
+    onClose();
+  };
 
   const submit = async () => {
+    if (tab === "edit") return propose();
     if (!ready || running.current) return;
     // Antes do pedido: dizer não não custa crédito.
     if (tab === "text" && hasUnappliedEdit() && !confirm(REPLACE_EDIT)) return;
@@ -134,13 +186,14 @@ export const AiDialog = ({
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (proposal) return;
     void submit();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
     // Os atalhos do canvas não valem enquanto se digita aqui.
     e.stopPropagation();
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !proposal) {
       e.preventDefault();
       void submit();
     }
@@ -149,6 +202,7 @@ export const AiDialog = ({
   const pick = (next: Tab) => {
     setTab(next);
     setError("");
+    setProposal(null);
   };
 
   return (
@@ -176,36 +230,71 @@ export const AiDialog = ({
           ))}
         </div>
 
-        <Textarea
-          id={fieldId}
-          autoFocus
-          rows={6}
-          readOnly={busy}
-          spellCheck={tab === "text"}
-          maxLength={tab === "text" ? PROMPT_MAX : undefined}
-          className={cn(tab === "mermaid" && "font-mono text-xs")}
-          aria-label={tab === "text" ? "Descrição do diagrama" : "Código Mermaid"}
-          aria-invalid={!!error}
-          aria-describedby={`${fieldId}-hint`}
-          placeholder={
-            tab === "text"
-              ? "Descreva o diagrama. Ex.: fluxo de login com oauth2-proxy, nginx e o app Go"
-              : "flowchart LR\n  navegador --> nginx --> app"
-          }
-          value={value}
-          onChange={(e) => (tab === "text" ? setPrompt : setMermaid)(e.target.value)}
-        />
-        <p id={`${fieldId}-hint`} role="status" className={cn("text-xs", tab === "text" && notice && (notice.kind === "empty" || notice.kind === "off") ? "text-destructive" : "text-muted-foreground")}>
-          {tab === "text" ? (notice?.text ?? "Conferindo o seu crédito de IA…") : "Mermaid é desenhado no navegador, sem IA."}
-          {tab === "text" && credit?.ownKeyAvailable && (
-            <>
-              {" "}
-              <a href={SETTINGS_URL} target="_blank" rel="noopener" className="font-medium text-foreground underline underline-offset-2">
-                Abrir Configurações
-              </a>
-            </>
-          )}
-        </p>
+        {proposal ? (
+          <section aria-label="Prévia da edição" className="flex flex-col gap-2">
+            <p role="status" className="text-sm font-medium">
+              A IA propõe: {previewSummary(proposal.edit.preview)}.
+            </p>
+            <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-xl bg-muted px-3 py-2 text-sm">
+              {previewLines(proposal.edit.preview).map((l) => (
+                <li key={`${l.sign}${l.text}`} className="flex gap-2">
+                  <span aria-hidden className={cn("w-3 shrink-0 font-mono", l.sign === "-" && "text-destructive")}>
+                    {l.sign}
+                  </span>
+                  <span className="sr-only">{l.sign === "+" ? "Entra: " : l.sign === "~" ? "Muda: " : "Sai: "}</span>
+                  <span className={cn("min-w-0 break-words", l.sign === "-" && "line-through")}>{l.text}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              Nada mudou ainda. Aplicar é um passo só: Ctrl+Z volta ao desenho de antes. O que você fez à mão, fora do código, não muda.
+            </p>
+          </section>
+        ) : (
+          <>
+            <Textarea
+              id={fieldId}
+              autoFocus
+              rows={6}
+              readOnly={busy}
+              spellCheck={tab !== "mermaid"}
+              maxLength={tab !== "mermaid" ? PROMPT_MAX : undefined}
+              className={cn(tab === "mermaid" && "font-mono text-xs")}
+              aria-label={tab === "text" ? "Descrição do diagrama" : tab === "edit" ? "O que mudar no desenho" : "Código Mermaid"}
+              aria-invalid={!!error}
+              aria-describedby={`${fieldId}-hint`}
+              placeholder={
+                tab === "text"
+                  ? "Descreva o diagrama. Ex.: fluxo de login com oauth2-proxy, nginx e o app Go"
+                  : tab === "edit"
+                    ? "O que mudar. Ex.: agrupe os serviços, ou adicione um cache entre a API e o banco"
+                    : "flowchart LR\n  navegador --> nginx --> app"
+              }
+              value={value}
+              onChange={(e) => (tab === "text" ? setPrompt : tab === "edit" ? setInstruction : setMermaid)(e.target.value)}
+            />
+            <p
+              id={`${fieldId}-hint`}
+              role="status"
+              className={cn("text-xs", tab !== "mermaid" && notice && (notice.kind === "empty" || notice.kind === "off") ? "text-destructive" : "text-muted-foreground")}
+            >
+              {tab === "mermaid"
+                ? "Mermaid é desenhado no navegador, sem IA."
+                : tab === "edit" && drawing === null
+                  ? "Este desenho não tem diagrama feito por código. Gere um primeiro, ou escreva-o no painel Código."
+                  : (notice?.text ?? "Conferindo o seu crédito de IA…")}
+              {tab === "edit" && drawing !== null && " A IA recebe o código do diagrama; o que foi feito à mão, fora do código, não vai e não muda. Você vê a prévia antes de aplicar."}
+              {tab !== "mermaid" && credit?.ownKeyAvailable && (
+                <>
+                  {" "}
+                  <a href={SETTINGS_URL} target="_blank" rel="noopener" className="font-medium text-foreground underline underline-offset-2">
+                    Abrir Configurações
+                  </a>
+                </>
+              )}
+            </p>
+          </>
+        )}
 
         {error && (
           <div role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -213,19 +302,32 @@ export const AiDialog = ({
           </div>
         )}
         <span role="status" className="sr-only">
-          {busy ? "Gerando o diagrama…" : ""}
+          {busy ? (tab === "edit" ? "Pedindo a edição à IA…" : "Gerando o diagrama…") : ""}
         </span>
 
         <div className="flex justify-end gap-2">
-          <Action size="default" onClick={close}>
-            Cancelar
-          </Action>
-          <Action type="submit" variant="primary" size="default" disabled={!ready || busy || blocked}>
-            <span className="inline-flex items-center gap-1.5">
-              <Icon icon={busy ? LoaderCircle : Sparkles} className={cn(busy && "animate-spin")} />
-              {busy ? "Gerando…" : "Inserir no canvas"}
-            </span>
-          </Action>
+          {proposal ? (
+            <>
+              <Action size="default" onClick={() => setProposal(null)}>
+                Descartar
+              </Action>
+              <Action variant="primary" size="default" onClick={apply}>
+                Aplicar
+              </Action>
+            </>
+          ) : (
+            <>
+              <Action size="default" onClick={close}>
+                Cancelar
+              </Action>
+              <Action type="submit" variant="primary" size="default" disabled={!ready || busy || blocked}>
+                <span className="inline-flex items-center gap-1.5">
+                  <Icon icon={busy ? LoaderCircle : Sparkles} className={cn(busy && "animate-spin")} />
+                  {tab === "edit" ? (busy ? "Pedindo…" : "Pedir a edição") : busy ? "Gerando…" : "Inserir no canvas"}
+                </span>
+              </Action>
+            </>
+          )}
         </div>
       </form>
     </Dialog>

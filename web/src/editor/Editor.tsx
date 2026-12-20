@@ -479,6 +479,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     () => !!engine && hasUnappliedEdit(codeFromScene(engine.elements()) ?? "", codeDraft.current),
     [engine],
   );
+  // A edição aprovada na prévia entra do mesmo jeito: o painel de código a aplica, numa única troca do diagrama (um passo do histórico).
   const insertAiCode = useCallback((code: string) => {
     setPasted(code);
     setCodeRun((n) => n + 1);
@@ -1347,7 +1348,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         </div>
       </Dialog>
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
-      {me?.features.ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onCode={insertAiCode} hasUnappliedEdit={aiWouldReplaceEdit} onClose={() => setAiOpen(false)} />}
+      {me?.features.ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onCode={insertAiCode} onEdit={insertAiCode} hasUnappliedEdit={aiWouldReplaceEdit} onClose={() => setAiOpen(false)} />}
     </div>
   );
 };

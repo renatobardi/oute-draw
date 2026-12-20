@@ -1,3 +1,5 @@
+import type { Preview } from "./dsl/ops.ts";
+
 // Typed access to the Go API. Everything the UI knows about the server is here.
 
 export type Role = "admin" | "editor" | "viewer";
@@ -160,6 +162,13 @@ export interface TextToDiagram {
   frames: number;
 }
 
+/** A edição que a IA propôs: o código novo, as operações e a prévia (o que entra, muda e sai). Nada foi aplicado ainda. */
+export interface EditDiagram {
+  dsl: string;
+  ops: unknown[];
+  preview: Preview;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -309,6 +318,7 @@ export const api = {
 
   aiStatus: () => get<AiStatus>("/api/ai/status"),
   saveAiKey: (key: string) => request<AiStatus>("PUT", "/api/ai/key", { key }),
+  editDiagram: (dsl: string, prompt: string) => request<EditDiagram>("POST", "/api/ai/edit-diagram", { dsl, prompt }),
   deleteAiKey: () => request<AiStatus>("DELETE", "/api/ai/key"),
   textToDiagram: (prompt: string) => request<TextToDiagram>("POST", "/api/ai/text-to-diagram", { prompt }),
 

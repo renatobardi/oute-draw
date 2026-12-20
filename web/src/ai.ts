@@ -1,5 +1,6 @@
 // O que a tela diz da IA: saldo, aviso e mensagens. Sem React, para testar com `node --test`.
 import type { AiStatus } from "./api";
+import type { Preview } from "./dsl/ops.ts";
 
 /** O endereço que leva às Configurações, a partir do editor. */
 export const SETTINGS_URL = "/?view=configuracoes";
@@ -62,4 +63,37 @@ export const diagramFailureText = (status: number, code: string | undefined, pro
   const shown = (problems ?? []).slice(0, SHOWN_PROBLEMS);
   const head = "A IA não conseguiu escrever um diagrama válido, nem na segunda tentativa. Reescreva a descrição ou peça em partes menores.";
   return shown.length ? `${head} O que ela errou: ${shown.join(" · ")}` : head;
+};
+
+/** Por que a IA não entregou a edição, em português. `invalid_edit`: duas respostas seguidas com operação que o Draw não aceita (id que não existe, operação mal formada). */
+export const editFailureText = (status: number, code: string | undefined, problems: readonly string[] | undefined): string | null => {
+  if (status !== 422 || code !== "invalid_edit") return null;
+  const shown = (problems ?? []).slice(0, SHOWN_PROBLEMS);
+  const head = "A IA não conseguiu propor uma edição válida, nem na segunda tentativa. O desenho não mudou. Reescreva o pedido citando o que quer mudar.";
+  return shown.length ? `${head} O que ela errou: ${shown.join(" · ")}` : head;
+};
+
+/** O código do desenho de quem pede mudou desde o pedido (outra pessoa mexeu, ou a pessoa mesma): a prévia não vale mais. */
+export const editIsStale = (askedFor: string, now: string | null) => now !== askedFor;
+
+const KIND = { node: "nó", edge: "ligação", group: "grupo" } as const;
+
+export interface PreviewLine {
+  /** `+` entra, `~` muda, `-` sai. */
+  sign: "+" | "~" | "-";
+  text: string;
+}
+
+/** A prévia como linhas para a tela: o que entra, o que muda (e o que mudou) e o que sai. */
+export const previewLines = (p: Preview): PreviewLine[] => [
+  ...p.added.map((i): PreviewLine => ({ sign: "+", text: `${KIND[i.kind]} ${i.text}` })),
+  ...p.changed.map((i): PreviewLine => ({ sign: "~", text: `${KIND[i.kind]} ${i.text}: ${(i.what ?? []).join("; ")}` })),
+  ...p.removed.map((i): PreviewLine => ({ sign: "-", text: `${KIND[i.kind]} ${i.text}` })),
+];
+
+/** "2 entram, 1 muda, 3 saem": o resumo em cima da prévia. */
+export const previewSummary = (p: Preview): string => {
+  const part = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
+  const parts = [...part(p.added.length, "entra", "entram"), ...part(p.changed.length, "muda", "mudam"), ...part(p.removed.length, "sai", "saem")];
+  return parts.length ? parts.join(", ") : "Nada muda";
 };
