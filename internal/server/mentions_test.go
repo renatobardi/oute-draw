@@ -398,3 +398,64 @@ func TestMailWithPasswordGoesThroughAuth(t *testing.T) {
 		t.Fatalf("sent=%d authenticated=%d", sent, srv.Authenticated())
 	}
 }
+
+func TestMentionWithoutNameIsDroppedAndTrashedDrawingIsNotMailed(t *testing.T) {
+	e := setup(t)
+	ids := e.people(admin, bia, caio)
+	srv := e.withMail()
+	scene := e.newScene("Lixeira")
+
+	// A person with no name cannot be named in the text: "@" alone must not match.
+	e.sql(`UPDATE users SET name = '' WHERE id = $1`, ids[caio])
+	c := e.comment(admin, scene, "oi @ e @bia", ids[caio], ids[bia])
+	if len(c.Mentions) != 1 || c.Mentions[0].ID != ids[bia] {
+		t.Fatalf("mentions = %+v, want only bia", c.Mentions)
+	}
+	if got := e.bell(caio); len(got.Items) != 0 {
+		t.Fatalf("a person with no name was notified: %+v", got)
+	}
+
+	// A drawing sent to the trash: its waiting e-mail is not sent.
+	e.want(e.do("DELETE", "/api/scenes/"+scene, admin, nil), 204)
+	if sent := e.srv.sendMail(context.Background()); sent != 0 || len(srv.Messages()) != 0 {
+		t.Fatalf("mailed a mention of a trashed drawing: sent=%d", sent)
+	}
+	e.want(e.do("POST", "/api/scenes/"+scene+"/restore", admin, nil), 204)
+	if sent := e.srv.sendMail(context.Background()); sent != 1 {
+		t.Fatalf("after restoring, sent=%d, want 1", sent)
+	}
+}
+
+func TestGuestReadsMentionsWithoutEmails(t *testing.T) {
+	e := setup(t)
+	ids := e.people(admin, bia)
+	scene := e.newScene("Leitura pública")
+	e.comment(admin, scene, "oi @bia <img src=x onerror=alert(1)>", ids[bia])
+	var edit, view store.ShareLink
+	e.want(e.do("POST", "/api/scenes/"+scene+"/shares", admin, map[string]string{"mode": "edit"}), 201).json(t, &edit)
+	e.want(e.do("POST", "/api/scenes/"+scene+"/shares", admin, map[string]string{"mode": "view"}), 201).json(t, &view)
+
+	r := e.want(e.do("GET", "/api/public/s/"+edit.Token+"/comments", "", nil, "X-Guest-Name", "Mallory"), 200)
+	var list []map[string]any
+	r.json(t, &list)
+	if len(list) != 1 {
+		t.Fatalf("list = %s", r.body)
+	}
+	ms, _ := list[0]["mentions"].([]any)
+	if len(ms) != 1 {
+		t.Fatalf("mentions = %v", list[0]["mentions"])
+	}
+	m := ms[0].(map[string]any)
+	if len(m) != 2 || m["id"] != ids[bia] || m["name"] != "bia" {
+		t.Fatalf("a mention exposes %v, want only id and name", m)
+	}
+	for _, leak := range []string{bia, "email", "inApp", "readAt", "emailState"} {
+		if strings.Contains(string(r.body), leak) {
+			t.Fatalf("the public list leaks %q: %s", leak, r.body)
+		}
+	}
+	// A view-only link sees no comments at all.
+	if got := e.want(e.do("GET", "/api/public/s/"+view.Token+"/comments", "", nil), 200); strings.TrimSpace(string(got.body)) != "[]" {
+		t.Fatalf("view link comments = %s", got.body)
+	}
+}

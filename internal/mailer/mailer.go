@@ -101,6 +101,12 @@ func Build(from, to, subject, body string, now time.Time) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
+// isLoopback says whether addr is this machine. A variable so a test can pretend it is not.
+var isLoopback = func(addr net.Addr) bool {
+	t, ok := addr.(*net.TCPAddr)
+	return ok && t.IP.IsLoopback()
+}
+
 // Send delivers m. It returns after the server accepted the message or on the first error.
 func Send(ctx context.Context, c Config, m Message) error {
 	if !c.Enabled() {
@@ -133,9 +139,14 @@ func Send(ctx context.Context, c Config, m Message) error {
 		return fmt.Errorf("greeting: %w", err)
 	}
 	defer cl.Close()
-	if ok, _ := cl.Extension("STARTTLS"); ok && port != 465 {
-		if err := cl.StartTLS(&tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}); err != nil {
-			return fmt.Errorf("starttls: %w", err)
+	if port != 465 {
+		if ok, _ := cl.Extension("STARTTLS"); ok {
+			if err := cl.StartTLS(&tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}); err != nil {
+				return fmt.Errorf("starttls: %w", err)
+			}
+		} else if !isLoopback(conn.RemoteAddr()) {
+			// Texto puro só vale na própria máquina: fora dela, a mensagem e a senha iriam sem cifra.
+			return errors.New("server does not offer STARTTLS and is not local: use port 465 or a server with STARTTLS")
 		}
 	}
 	if c.User != "" {

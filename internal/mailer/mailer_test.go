@@ -2,6 +2,7 @@ package mailer
 
 import (
 	"context"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -78,5 +79,22 @@ func TestSendReportsAServerThatRefusesAndOneThatIsDown(t *testing.T) {
 	cfg.Port = 1 // nothing listens there
 	if err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"}); err == nil {
 		t.Fatal("a closed port must be an error")
+	}
+}
+
+func TestSendRefusesPlainTextToAServerThatIsNotLocal(t *testing.T) {
+	srv := mailtest.Start(t) // no STARTTLS
+	srv.User, srv.Password = "draw", "certa"
+	isLoopback = func(net.Addr) bool { return false }
+	t.Cleanup(func() {
+		isLoopback = func(a net.Addr) bool { t, ok := a.(*net.TCPAddr); return ok && t.IP.IsLoopback() }
+	})
+	cfg := Config{Host: srv.Host, Port: srv.Port, From: "draw@exemplo.test", User: "draw", Password: "certa"}
+	err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"})
+	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
+		t.Fatalf("err = %v, want a refusal that names STARTTLS", err)
+	}
+	if len(srv.Messages()) != 0 || srv.Authenticated() != 0 {
+		t.Fatalf("something went in clear text: %d messages, %d logins", len(srv.Messages()), srv.Authenticated())
 	}
 }

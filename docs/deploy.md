@@ -344,8 +344,10 @@ link de convidado não menciona ninguém.
 
 **O e-mail só liga com `DRAW_SMTP_HOST` e `DRAW_SMTP_FROM`.** Sem os dois, a subida registra um aviso no log
 (`e-mail das menções desligado`, com os nomes das variáveis que faltam, nunca os valores) e só vale o sino. Isso
-não é erro: o app sobe e as menções funcionam. O login com usuário e senha só segue em conexão com TLS, ou em
-`localhost`; num servidor sem TLS o envio falha e o aviso no log traz o motivo.
+não é erro: o app sobe e as menções funcionam. O envio **exige TLS fora da própria máquina**: na porta 465 a conexão já é TLS; nas demais, o servidor tem de
+oferecer STARTTLS, e o app o usa. Se o servidor não oferece STARTTLS e não é loopback (`127.0.0.1`, `::1`), o app
+recusa enviar em texto puro (nem a mensagem nem a senha saem) e o log traz `does not offer STARTTLS`. Texto puro
+só vale para um SMTP na mesma máquina. O login com usuário e senha segue a mesma regra.
 
 **Como o envio funciona:** cada menção vira uma linha em `comment_mentions`, que é também a fila. Uma rotina do
 app envia fora do pedido: o comentário é salvo e a resposta volta sem esperar o SMTP. Se o envio falha, tenta de
