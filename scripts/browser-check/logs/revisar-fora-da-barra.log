@@ -1,0 +1,44 @@
+# antes (app da main fc46b7c, porta 8098)
+claro-1280 barra: {"scrollHeight":716,"clientHeight":662,"revisarNaBarra":1,"bibliotecaAVista":false}
+claro-1280 antes: 1 botão Revisar na barra; Biblioteca à vista: false
+claro-390 barra: {"scrollHeight":716,"clientHeight":706,"revisarNaBarra":1,"bibliotecaAVista":false}
+claro-390 antes: 1 botão Revisar na barra; Biblioteca à vista: false
+escuro-1280 barra: {"scrollHeight":716,"clientHeight":662,"revisarNaBarra":1,"bibliotecaAVista":false}
+escuro-1280 antes: 1 botão Revisar na barra; Biblioteca à vista: false
+escuro-390 barra: {"scrollHeight":716,"clientHeight":706,"revisarNaBarra":1,"bibliotecaAVista":false}
+escuro-390 antes: 1 botão Revisar na barra; Biblioteca à vista: false
+todas as conferências ok
+# depois (este head)
+claro-1280 barra: {"scrollHeight":661,"clientHeight":661,"revisarNaBarra":0,"bibliotecaAVista":true}
+ok claro-1280: nenhum botão Revisar na barra
+ok claro-1280: a barra cabe sem rolar (scrollHeight 661, clientHeight 661)
+ok claro-1280: a Biblioteca está à vista sem rolar
+ok claro-1280: o menu tem o item "Revisar arquitetura e segurança"
+ok claro-1280: durante a chamada o item fica "Revisando…" e desabilitado
+ok claro-1280: o aviso "Revisão feita: 2 comentários novos" e 2 comentários no painel (2)
+ok claro-1280: a segunda rodada avisa "2 achados já estão em aberto" e não cria comentário
+claro-390 barra: {"scrollHeight":661,"clientHeight":661,"revisarNaBarra":0,"bibliotecaAVista":true}
+ok claro-390: nenhum botão Revisar na barra
+ok claro-390: a barra cabe sem rolar (scrollHeight 661, clientHeight 661)
+ok claro-390: a Biblioteca está à vista sem rolar
+ok claro-390: o menu tem o item "Revisar arquitetura e segurança"
+ok claro-390: durante a chamada o item fica "Revisando…" e desabilitado
+ok claro-390: o aviso "Revisão feita: 2 comentários novos" e 2 comentários no painel (2)
+ok claro-390: a segunda rodada avisa "2 achados já estão em aberto" e não cria comentário
+escuro-1280 barra: {"scrollHeight":661,"clientHeight":661,"revisarNaBarra":0,"bibliotecaAVista":true}
+ok escuro-1280: nenhum botão Revisar na barra
+ok escuro-1280: a barra cabe sem rolar (scrollHeight 661, clientHeight 661)
+ok escuro-1280: a Biblioteca está à vista sem rolar
+ok escuro-1280: o menu tem o item "Revisar arquitetura e segurança"
+ok escuro-1280: durante a chamada o item fica "Revisando…" e desabilitado
+ok escuro-1280: o aviso "Revisão feita: 2 comentários novos" e 2 comentários no painel (2)
+ok escuro-1280: a segunda rodada avisa "2 achados já estão em aberto" e não cria comentário
+escuro-390 barra: {"scrollHeight":661,"clientHeight":661,"revisarNaBarra":0,"bibliotecaAVista":true}
+ok escuro-390: nenhum botão Revisar na barra
+ok escuro-390: a barra cabe sem rolar (scrollHeight 661, clientHeight 661)
+ok escuro-390: a Biblioteca está à vista sem rolar
+ok escuro-390: o menu tem o item "Revisar arquitetura e segurança"
+ok escuro-390: durante a chamada o item fica "Revisando…" e desabilitado
+ok escuro-390: o aviso "Revisão feita: 2 comentários novos" e 2 comentários no painel (2)
+ok escuro-390: a segunda rodada avisa "2 achados já estão em aberto" e não cria comentário
+todas as conferências ok
