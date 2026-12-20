@@ -1,0 +1,25 @@
+# Conferências no navegador
+
+Dois grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servidor desenha. Os `*.mjs` abaixo
+(issue #174) dirigem o app local no Firefox com o Playwright e guardam capturas em `docs/design/capturas/pr-<n>/`.
+
+| Script | O que confere |
+|---|---|
+| `icones-erro.mjs` | Os três ramos de erro do download da figura de um ícone do time (inserir, painel Código, trocar o estilo). |
+| `biblioteca-pedidos.mjs` | Biblioteca antes e depois do #166, nos dois temas e larguras, pixel a pixel; pedidos de figura da grade visível e da margem do `loading="lazy"`. |
+| `biblioteca-capturas.mjs` | As capturas da Biblioteca do #168 (busca, dica, nós, caber na tela, exportar). |
+| `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
+| `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
+| `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
+
+## Ambiente (fora do repositório)
+
+- `playwright-core` 1.66.1 numa pasta de trabalho (`npm i playwright-core@1.66.1`) e o Firefox dele (`npx playwright-core install firefox`).
+  Aponte `PLAYWRIGHT_CORE` para `.../node_modules/playwright-core`. O Firefox de `/opt/oute/firefox` é o de série e não fala o protocolo do Playwright.
+- O app local: `npm ci && npm run build` em `web/`, `go build ./cmd/oute-draw`, um Postgres local e
+  `DRAW_AUTH_MODE=dev DRAW_DATABASE_URL=… DRAW_LISTEN=127.0.0.1:8099`. Dados de teste só: o repositório é público.
+- `biblioteca-pedidos.mjs` pede um segundo app, em outra porta (`DRAW_ANTES`), construído do commit anterior ao #166 (`04ac464`), no mesmo banco.
+- `medicoes.mjs` seção 4 pede um terceiro app em `DRAW_AUTH_MODE=proxy` (`DRAW_PROXY`, com `DRAW_SECRET` de teste de 32 caracteres).
+- Variáveis: `DRAW_URL`, `DRAW_PR` (número do PR: pasta das capturas), `DRAW_SHOTS` (padrão `docs/design/capturas`).
+
+A 390 px a janela é de 390×844 de verdade (o Playwright não tem o piso de 450 px do Firefox com Marionette).
