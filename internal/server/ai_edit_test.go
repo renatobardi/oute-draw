@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/web"
 )
 
 // The drawing the editor sends: its code, as the Code panel shows it.
@@ -275,4 +277,23 @@ func bigFrame() string {
 		ops = append(ops, fmt.Sprintf(`{"op":"add_node","id":"x%d","group":"g1"}`, i))
 	}
 	return `{"ops":[` + strings.Join(ops, ",") + `]}`
+}
+
+func TestAnEmptyEditAnswerIsABadGatewayAndIsNotAskedAgain(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.reply("   ")
+	e.want(e.edit(openDrawing, "adicione cache"), 502)
+	if n := len(e.fake.calls()); n != 1 {
+		t.Fatalf("%d calls, want 1", n)
+	}
+}
+
+// Edits that take too long to apply are a bad answer for the model to shorten, not a server failure.
+func TestApplyEditTurnsATimeoutIntoABadAnswer(t *testing.T) {
+	e := withAI(t, true, true)
+	e.srv.dsl = dsl.New(web.AgentScript(), 1, time.Nanosecond)
+	_, _, bad, err := e.srv.applyEdit(t.Context(), openDrawing, cacheOps)
+	if err != nil || len(bad) != 1 || !strings.Contains(bad[0], "took too long") {
+		t.Fatalf("bad = %v, err = %v", bad, err)
+	}
 }
