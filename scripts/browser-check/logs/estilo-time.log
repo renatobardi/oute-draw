@@ -1,0 +1,96 @@
+
+== depois claro-1280
+ok    Configurações mostra Estilo do time
+ok    Configurações mostra Presets de IA
+ok    Salvar estilo guarda nome, nome da cor, traço e suave
+ok    Salvar estilo guarda Cor, Acabamento, Tipo, Conector e Texto
+ok    Voltar ao Oute padrão preenche o formulário com o Oute padrão
+ok    e não grava antes de Salvar estilo
+ok    salvar depois de voltar grava o Oute padrão
+ok    o estilo da conferência foi salvo
+ok    Remover o modelo tira o cartão da lista
+ok    Remover a referência tira o cartão da lista
+ok    Salvar presets guarda regras, 1 modelo e 1 referência (os removidos não vão)
+ok    um modelo sem código mostra a recusa do servidor (400)
+ok    o desenho novo usa a cor forte e a paleta do time
+ok    trocar para Oute padrão repinta o quadrado com o suave do Oute
+ok    Oute padrão fica marcado
+ok    voltar para o estilo do time repinta de volta
+ok    o diagrama gerado pela IA sai na cor forte do time
+ok    e com o conector reto do time (dois pontos)
+
+== depois claro-390
+ok    Configurações mostra Estilo do time
+ok    Configurações mostra Presets de IA
+ok    o desenho novo usa a cor forte e a paleta do time
+ok    trocar para Oute padrão repinta o quadrado com o suave do Oute
+ok    Oute padrão fica marcado
+ok    voltar para o estilo do time repinta de volta
+
+== depois escuro-1280
+ok    Configurações mostra Estilo do time
+ok    Configurações mostra Presets de IA
+ok    o desenho novo usa a cor forte e a paleta do time
+ok    trocar para Oute padrão repinta o quadrado com o suave do Oute
+ok    Oute padrão fica marcado
+ok    voltar para o estilo do time repinta de volta
+
+== depois escuro-390
+ok    Configurações mostra Estilo do time
+ok    Configurações mostra Presets de IA
+ok    o desenho novo usa a cor forte e a paleta do time
+ok    trocar para Oute padrão repinta o quadrado com o suave do Oute
+ok    Oute padrão fica marcado
+ok    voltar para o estilo do time repinta de volta
+
+== não admin claro-1280
+ok    não admin não vê o botão "Salvar estilo"
+ok    não admin não vê o botão "Voltar ao Oute padrão"
+ok    não admin não vê o botão "Salvar presets"
+ok    o botão "Adicionar modelo" está desabilitado
+ok    o botão "Adicionar referência" está desabilitado
+ok    o botão "Remover o modelo 1" está desabilitado
+ok    o botão "Remover a referência 1" está desabilitado
+ok    os campos estão desabilitados
+ok    e mostram o estilo salvo pelo admin
+ok    o aviso "Só quem é admin edita" aparece
+ok    PUT /api/team-style de quem não é admin devolve 403
+
+== não admin claro-390
+ok    não admin não vê o botão "Salvar estilo"
+ok    não admin não vê o botão "Voltar ao Oute padrão"
+ok    não admin não vê o botão "Salvar presets"
+ok    o botão "Adicionar modelo" está desabilitado
+ok    o botão "Adicionar referência" está desabilitado
+ok    o botão "Remover o modelo 1" está desabilitado
+ok    o botão "Remover a referência 1" está desabilitado
+ok    os campos estão desabilitados
+ok    e mostram o estilo salvo pelo admin
+ok    o aviso "Só quem é admin edita" aparece
+ok    PUT /api/team-style de quem não é admin devolve 403
+
+== não admin escuro-1280
+ok    não admin não vê o botão "Salvar estilo"
+ok    não admin não vê o botão "Voltar ao Oute padrão"
+ok    não admin não vê o botão "Salvar presets"
+ok    o botão "Adicionar modelo" está desabilitado
+ok    o botão "Adicionar referência" está desabilitado
+ok    o botão "Remover o modelo 1" está desabilitado
+ok    o botão "Remover a referência 1" está desabilitado
+ok    os campos estão desabilitados
+ok    e mostram o estilo salvo pelo admin
+ok    o aviso "Só quem é admin edita" aparece
+ok    PUT /api/team-style de quem não é admin devolve 403
+
+== não admin escuro-390
+ok    não admin não vê o botão "Salvar estilo"
+ok    não admin não vê o botão "Voltar ao Oute padrão"
+ok    não admin não vê o botão "Salvar presets"
+ok    o botão "Adicionar modelo" está desabilitado
+ok    o botão "Adicionar referência" está desabilitado
+ok    o botão "Remover o modelo 1" está desabilitado
+ok    o botão "Remover a referência 1" está desabilitado
+ok    os campos estão desabilitados
+ok    e mostram o estilo salvo pelo admin
+ok    o aviso "Só quem é admin edita" aparece
+ok    PUT /api/team-style de quem não é admin devolve 403

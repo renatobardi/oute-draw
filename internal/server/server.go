@@ -121,6 +121,10 @@ func (s *Server) Handler() http.Handler {
 	u("GET /api/library", "viewer", s.handleGetLibrary)
 	u("PUT /api/library", "viewer", s.handlePutLibrary)
 
+	u("GET /api/team-style", "viewer", s.handleGetTeamStyle)
+	u("PUT /api/team-style", "admin", s.handlePutTeamStyle)
+	u("PUT /api/ai/presets", "admin", s.handlePutAIPresets)
+
 	u("GET /api/icons", "viewer", s.handleListIcons)
 	u("GET /api/icons/{id}/png", "viewer", s.handleIconPNG)
 	u("POST /api/icons", "editor", s.handleAddIcon)

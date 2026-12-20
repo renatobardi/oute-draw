@@ -3,6 +3,7 @@
 
 import { toSceneElement, toModel } from "../engine/draw.ts";
 import { CAPTION, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
+import { ensureTeamStyle, withTeamDefaults } from "./team.ts";
 import type { SceneElement } from "./decompile.ts";
 import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, textWidth, type Box, type Layout } from "./layout.ts";
 import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Role } from "./model.ts";
@@ -180,4 +181,9 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
   return paint(elements, d.style);
 };
 
-export const compileDiagram = async (d: Diagram, source: string): Promise<Compiled> => compileLayout(d, await layoutDiagram(d), source);
+export const compileDiagram = async (d: Diagram, source: string): Promise<Compiled> => {
+  // O desenho novo e o que a IA gera nascem no estilo do time; o que o código escreve vale mais.
+  await ensureTeamStyle();
+  const styled = withTeamDefaults(d);
+  return compileLayout(styled, await layoutDiagram(styled), source);
+};

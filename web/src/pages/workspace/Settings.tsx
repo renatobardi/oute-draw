@@ -3,13 +3,14 @@ import { Bell, KeyRound, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { aiNotice, dollars, keyErrorText } from "../../ai";
-import { ApiError, api, type AiStatus, type NoticePrefs } from "../../api";
+import { ApiError, api, type AiStatus, type Me, type NoticePrefs } from "../../api";
 import { Badge, Button, Card, Icon, Input, Label, Skeleton, Switch } from "../../ui/components";
 import { ConfirmDialog } from "./dialogs";
+import { TeamStyle } from "./TeamStyle";
 
 const CREDIT_START = 3_000_000;
 
-export const Settings = () => {
+export const Settings = ({ me }: { me?: Me | null }) => {
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [key, setKey] = useState("");
@@ -100,6 +101,8 @@ export const Settings = () => {
           {notice.text}
         </p>
       </Card>
+
+      <TeamStyle me={me ?? null} />
 
       <Card className="flex flex-col gap-3 p-5">
         <div className="flex items-center gap-2">

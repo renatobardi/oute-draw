@@ -224,6 +224,11 @@ type Result struct {
 
 // Complete runs one call. Order: the person's own key, then the credit, else ErrNoCredit.
 func (s *Service) Complete(ctx context.Context, userID string, req Request) (Result, error) {
+	// The team presets join the system text before the hold is sized, so they are paid for.
+	req, err := s.withPresets(ctx, req)
+	if err != nil {
+		return Result{}, err
+	}
 	key, hold, holdAmount, own, err := s.pick(ctx, userID, req)
 	if err != nil {
 		return Result{}, err

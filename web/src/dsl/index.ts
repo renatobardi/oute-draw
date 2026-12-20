@@ -15,6 +15,7 @@ export type { Diagram, Direction, ParseResult, Problem } from "./model.ts";
 export { drawParsed, type DrawTarget } from "./drawParsed.ts";
 export { applyOps, parseOps, type Op, type Preview, type PreviewItem } from "./ops.ts";
 export { type ResolvedStyle } from "./restyle.ts";
+export { OUTE_STYLE, ROLES, applyPalette, applyTeamStyle, aspectsOf, setTeamStyleSource, teamStyle, type PaletteColor, type TeamStyle } from "./team.ts";
 export { printDsl } from "./print.ts";
 export { loadBrands, loadClouds, registerTeamIcons, setTeamPng, teamIcon, type TeamIcon } from "./packs.ts";
 
@@ -85,14 +86,15 @@ export const withStyle = (source: string, patch: DiagramStyle, ownLine = false):
 export const withDirection = (source: string, direction: Direction): string => withStyle(source, { direction }, true);
 
 /** O estilo em vigor no diagrama do desenho. `null`: não há diagrama feito por código. */
-export const styleFromScene = (elements: readonly SceneElement[]): ResolvedStyle | null => {
+export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: "oute" }) | null => {
   if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return null;
-  return resolveStyle(readDoc(elements)?.doc.style);
+  const style = readDoc(elements)?.doc.style;
+  return { ...resolveStyle(style), ...(style?.palette === "oute" ? { palette: "oute" as const } : {}) };
 };
 
 /** O que o painel pede: chaves de estilo, ou outro papel para os elementos dados. */
 export interface StyleChange {
-  style?: Partial<ResolvedStyle>;
+  style?: Partial<ResolvedStyle> & { palette?: "oute" };
   role?: { ids: readonly string[]; role: Role };
 }
 
