@@ -1,18 +1,15 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
-
-const ttdSystem = `You turn a description into one Mermaid diagram for a whiteboard.
-Reply with the Mermaid source only: no code fences, no commentary before or after.
-Prefer flowchart, sequenceDiagram or classDiagram, the types the whiteboard converts
-into editable shapes. Keep labels short and in the language of the request.`
 
 // aiError answers for what the AI door can fail with. Messages are in English and fixed:
 // the screen translates them by status, and none of them carries a key.
@@ -40,6 +37,8 @@ func (s *Server) aiError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadGateway, "AI credentials were rejected")
 	case errors.Is(err, ai.ErrUnpricedModel):
 		writeError(w, http.StatusBadGateway, "AI answered with a model that has no price")
+	case errors.Is(err, dsl.ErrBusy):
+		writeError(w, http.StatusServiceUnavailable, "busy reading other diagrams: try again in a few seconds")
 	case errors.Is(err, ai.ErrUnreachable):
 		writeError(w, http.StatusBadGateway, "AI is unreachable")
 	case errors.Is(err, ai.ErrUpstream):
@@ -49,8 +48,14 @@ func (s *Server) aiError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// handleTextToDiagram asks the model for a Mermaid diagram; the editor converts it to
-// shapes. The key and the charge are the AI door's business (internal/ai).
+// invalidDiagramCode is the code of the answer for a model that twice returned code the
+// language does not accept: the screen says so, and what was wrong.
+const invalidDiagramCode = "invalid_diagram"
+
+// handleTextToDiagram asks the model for a diagram in the Draw language. The server reads
+// what comes back with the language's own parser and its budget per frame; code that does
+// not pass goes back to the model once, with what was wrong, and then is an error. The key
+// and the charge are the AI door's business (internal/ai); each call to the model is charged.
 func (s *Server) handleTextToDiagram(w http.ResponseWriter, r *http.Request, u store.User) {
 	if !s.ai.Enabled() {
 		writeError(w, http.StatusNotImplemented, "AI is not configured on this server")
@@ -67,27 +72,64 @@ func (s *Server) handleTextToDiagram(w http.ResponseWriter, r *http.Request, u s
 		writeError(w, http.StatusBadRequest, "prompt must have between 3 and 4000 characters")
 		return
 	}
-	res, err := s.ai.Complete(r.Context(), u.ID, ai.Request{System: ttdSystem, Prompt: prompt, MaxTokens: 16000})
-	if err != nil {
-		s.aiError(w, r, err)
-		return
-	}
-	if res.Refused {
-		writeError(w, http.StatusUnprocessableEntity, "the model declined this request")
-		return
-	}
-	mermaid := strings.TrimSpace(res.Text)
-	// The prompt asks for bare Mermaid; tolerate a fenced reply all the same.
-	if strings.HasPrefix(mermaid, "```") {
-		if _, rest, ok := strings.Cut(mermaid, "\n"); ok {
-			mermaid = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "```"))
+
+	ask := prompt
+	var problems []string
+	for attempt := 0; attempt < 2; attempt++ {
+		res, err := s.ai.Complete(r.Context(), u.ID, ai.Request{System: ttdSystem, Prompt: ask, MaxTokens: 16000})
+		if err != nil {
+			s.aiError(w, r, err)
+			return
 		}
+		if res.Refused {
+			writeError(w, http.StatusUnprocessableEntity, "the model declined this request")
+			return
+		}
+		code := unfence(res.Text)
+		if code == "" {
+			writeError(w, http.StatusBadGateway, "AI returned no diagram")
+			return
+		}
+		kind, checked, bad, err := s.checkAnswer(r.Context(), code)
+		if err != nil {
+			s.aiError(w, r, err)
+			return
+		}
+		if len(bad) == 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"dsl": code, "type": kind, "frames": len(checked.Frames)})
+			return
+		}
+		problems = bad
+		ask = retryPrompt(prompt, code, bad)
 	}
-	if mermaid == "" {
-		writeError(w, http.StatusBadGateway, "AI returned no diagram")
-		return
+	s.log.Info("ai diagram refused twice", "problems", len(problems))
+	if len(problems) > 5 {
+		problems = problems[:5]
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"mermaid": mermaid})
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+		"error":    "the AI did not return a valid diagram",
+		"code":     invalidDiagramCode,
+		"problems": problems,
+	})
+}
+
+// checkAnswer reads one answer of the model: its type, the language's parser and the
+// budget. bad says what is wrong with it, empty when it is good; err is a failure of the
+// server, not of the answer.
+func (s *Server) checkAnswer(ctx context.Context, code string) (kind string, checked dsl.Checked, bad []string, err error) {
+	kind, ok := diagramType(code)
+	if !ok {
+		bad = append(bad, "1:1: the first line must be "+typeHeader+" and one of: "+typeNames())
+	}
+	checked, err = s.dsl.Check(ctx, code)
+	var invalid *dsl.InvalidError
+	switch {
+	case errors.As(err, &invalid):
+		return kind, checked, append(bad, problemLines(invalid.Problems)...), nil
+	case err != nil:
+		return kind, checked, nil, err
+	}
+	return kind, checked, append(bad, checked.OverBudget...), nil
 }
 
 // aiStatusView is what the browser learns about AI. The own key is never in it: only

@@ -51,7 +51,15 @@ type fakeProvider struct {
 	entered  chan struct{}   // when set, a completion call announces itself here...
 	hold     chan struct{}   // ...and waits for this to close
 	n        int
+	replies  []string       // what the next completion calls answer, in order; then okDSL
+	asked    []askedOfModel // what every completion call carried
 }
+
+// askedOfModel is one completion call as the provider saw it.
+type askedOfModel struct{ system, prompt string }
+
+// okDSL is the reply when no other was queued: a small, valid diagram of the "fluxo" type.
+const okDSL = "// tipo: fluxo\nestilo direcao: baixo\na \"A\"\nb \"B\"\na > b"
 
 func newFakeProvider(t *testing.T) *fakeProvider {
 	f := &fakeProvider{use: usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100, cost: dollars(0.0123)}, rejects: map[string]bool{}}
@@ -93,13 +101,20 @@ func (f *fakeProvider) serve(w http.ResponseWriter, r *http.Request) {
 		Usage struct {
 			Include bool `json:"include"`
 		} `json:"usage"`
-		Messages []struct{ Role string } `json:"messages"`
+		Messages []struct{ Role, Content string } `json:"messages"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	if in.Model != "openai/gpt-6-luna" || !in.Usage.Include || len(in.Messages) != 2 {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	reply := okDSL
+	f.mu.Lock()
+	f.asked = append(f.asked, askedOfModel{system: in.Messages[0].Content, prompt: in.Messages[1].Content})
+	if len(f.replies) > 0 {
+		reply, f.replies = f.replies[0], f.replies[1:]
+	}
+	f.mu.Unlock()
 	if entered != nil {
 		entered <- struct{}{}
 		<-hold
@@ -114,10 +129,28 @@ func (f *fakeProvider) serve(w http.ResponseWriter, r *http.Request) {
 		cost = fmt.Sprintf(`,"cost":%v`, *use.cost)
 	}
 	fmt.Fprintf(w, `{"id":"gen-%d","model":%q,
-		"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"flowchart LR\n  a --> b"}}],
+		"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":%s}}],
 		"usage":{"prompt_tokens":%d,"completion_tokens":%d%s,
 		"prompt_tokens_details":{"cached_tokens":%d,"cache_write_tokens":%d}}}`,
-		n, use.model, use.prompt, use.output, cost, use.cached, use.wrote)
+		n, use.model, jsonString(reply), use.prompt, use.output, cost, use.cached, use.wrote)
+}
+
+func jsonString(v string) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// reply queues what the next completion calls answer.
+func (f *fakeProvider) reply(texts ...string) {
+	f.mu.Lock()
+	f.replies = append(f.replies, texts...)
+	f.mu.Unlock()
+}
+
+func (f *fakeProvider) calls() []askedOfModel {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]askedOfModel(nil), f.asked...)
 }
 
 func (f *fakeProvider) set(u usage) {
@@ -251,9 +284,9 @@ func TestNewPersonSeesThreeDollarsAndAGenerationDebitsItsCost(t *testing.T) {
 		t.Fatalf("second look: %d", got)
 	}
 
-	var out map[string]string
+	var out map[string]any
 	e.want(e.generate(person), 200).json(t, &out)
-	if !strings.HasPrefix(out["mermaid"], "flowchart") {
+	if code, _ := out["dsl"].(string); !strings.HasPrefix(code, "// tipo: fluxo") {
 		t.Fatalf("answer = %v", out)
 	}
 	// The answer says the call cost US$ 0.0123: that is what is debited, not the table's 3 325.

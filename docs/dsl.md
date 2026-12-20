@@ -109,6 +109,23 @@ painel **Estilo do diagrama**, que aparece sem nada selecionado; trocar ali atua
 O layout reserva a largura do maior nome (qualquer tipo e tamanho), então trocar o texto não faz um
 nome alcançar o vizinho. Desenho aplicado antes disso ganha o espaço no próximo "Aplicar".
 
+## Escrito pela IA
+
+No editor, **Gerar diagrama** → "Texto para diagrama" faz a IA escrever o código desta página, que entra
+pelo painel de código, como o código colado. O Mermaid colado à mão continua entrando direto, sem IA.
+
+- **Tipo.** A IA escolhe o tipo pelo conteúdo e o diz na primeira linha, `// tipo: <tipo>`: `arquitetura`,
+  `fluxo`, `sequencia`, `estados`, `implantacao`, `arvore` ou `dependencias`. A tabela "se você está
+  mostrando… use…" é a de [`third_party/diagram-design/SKILL.md`](https://github.com/renatobardi/oute-draw/blob/main/third_party/diagram-design/SKILL.md),
+  reduzida ao que a linguagem desenha (nós, grupos e conexões).
+- **Orçamento.** Um **quadro** é um grupo do nível de cima com tudo o que há dentro dele; os nós fora de
+  grupo formam outro quadro. Cada quadro tem até **9 nós e 12 conexões**; a conexão entre dois quadros conta
+  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código.
+- **Conferência.** O servidor lê o que a IA devolveu com o mesmo leitor da linguagem (sem desenhar), confere o
+  tipo e o orçamento, e, se algo falha, pede **uma** nova tentativa com o código recusado e a lista de erros. Se
+  a segunda também falha, o diálogo mostra o erro (422, `invalid_diagram`, com até 5 achados) e nada entra no
+  desenho. Cada chamada à IA é cobrada.
+
 ## PlantUML
 
 O mesmo campo aceita PlantUML (`@startuml`) de componentes, classes, casos de uso e implantação, convertido para a
