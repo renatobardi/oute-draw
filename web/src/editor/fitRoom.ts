@@ -1,0 +1,63 @@
+// "Caber na tela" (#194): o motor encolhe o desenho para a tela inteira do canvas, mas a barra de ferramentas
+// (à esquerda), o dock de zoom (embaixo) e a folha do painel (embaixo, até 55% a 390 px) cobrem parte dela.
+// Aqui sai a folga que o motor deve reservar, em px do canvas.
+
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface Room {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** O que cobre o canvas e de que lado: `left` é uma coluna presa à esquerda; `bottom`, uma faixa presa embaixo. */
+export interface Cover {
+  side: "left" | "bottom";
+  rect: Box;
+}
+
+/** Folga entre o desenho e o que o cobre, e entre o desenho e as bordas do canvas (sem cobertura, é só essa). */
+export const FIT_GAP = 16;
+/** Nenhuma folga passa desta fração da largura ou da altura, para sobrar área útil numa tela minúscula. */
+const MAX_SHARE = 0.6;
+
+export function fitRoom(canvas: Box, covers: readonly Cover[], gap = FIT_GAP): Room {
+  const width = canvas.right - canvas.left;
+  const height = canvas.bottom - canvas.top;
+  let left = gap;
+  let bottom = gap;
+  for (const { side, rect } of covers) {
+    if (rect.right <= rect.left || rect.bottom <= rect.top) continue; // escondido
+    // Fora do canvas não cobre nada: a 1280 px o painel é uma coluna ao lado dele, não uma folha por cima.
+    if (rect.left >= canvas.right || rect.right <= canvas.left || rect.top >= canvas.bottom || rect.bottom <= canvas.top) continue;
+    if (side === "left") left = Math.max(left, rect.right - canvas.left + gap);
+    else bottom = Math.max(bottom, canvas.bottom - rect.top + gap);
+  }
+  return {
+    left: Math.min(Math.max(left, 0), width * MAX_SHARE),
+    top: Math.min(gap, height * MAX_SHARE),
+    right: Math.min(gap, width * MAX_SHARE),
+    bottom: Math.min(Math.max(bottom, 0), height * MAX_SHARE),
+  };
+}
+
+const boxOf = (el: Element): Box => {
+  const r = el.getBoundingClientRect();
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+};
+
+/** Lê do DOM o que cobre `canvas`: os elementos marcados com `data-fit-cover="left"` ou `"bottom"`. */
+export function measureFitRoom(canvas: HTMLElement): Room {
+  const covers: Cover[] = [];
+  document.querySelectorAll<HTMLElement>("[data-fit-cover]").forEach((el) => {
+    const side = el.dataset.fitCover;
+    if (side === "left" || side === "bottom") covers.push({ side, rect: boxOf(el) });
+  });
+  return fitRoom(boxOf(canvas), covers);
+}

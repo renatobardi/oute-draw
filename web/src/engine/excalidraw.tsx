@@ -361,8 +361,8 @@ export const createEngine = (
       });
     },
 
-    zoomToFit() {
-      api.scrollToContent(undefined, { fitToContent: true, animate: true, duration: 300 });
+    zoomToFit(room) {
+      api.scrollToContent(undefined, { fitToContent: true, canvasOffsets: room, animate: true, duration: 300 });
     },
 
     centerOn(sceneX, sceneY) {
