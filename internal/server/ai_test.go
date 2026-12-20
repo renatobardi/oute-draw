@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -55,8 +56,18 @@ type fakeProvider struct {
 	asked    []askedOfModel // what every completion call carried
 }
 
-// askedOfModel is one completion call as the provider saw it.
-type askedOfModel struct{ system, prompt string }
+// askedOfModel is one completion call as the provider saw it: the model it named and, when
+// the user message carried files (#149), what each block was.
+type askedOfModel struct {
+	system, prompt, model string
+	files                 []seenFile
+}
+
+// seenFile is an image or document block of the user message, decoded from its data URL.
+type seenFile struct {
+	block, mime, name string
+	data              []byte
+}
 
 // okDSL is the reply when no other was queued: a small, valid diagram of the "fluxo" type.
 const okDSL = "// tipo: fluxo\nestilo direcao: baixo\na \"A\"\nb \"B\"\na > b"
@@ -101,16 +112,21 @@ func (f *fakeProvider) serve(w http.ResponseWriter, r *http.Request) {
 		Usage struct {
 			Include bool `json:"include"`
 		} `json:"usage"`
-		Messages []struct{ Role, Content string } `json:"messages"`
+		Messages []struct {
+			Role    string
+			Content json.RawMessage
+		} `json:"messages"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
-	if in.Model != "openai/gpt-6-luna" || !in.Usage.Include || len(in.Messages) != 2 {
+	if (in.Model != "openai/gpt-6-luna" && in.Model != visionTestModel) || !in.Usage.Include || len(in.Messages) != 2 {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	system, _ := decodeContent(in.Messages[0].Content)
+	userText, files := decodeContent(in.Messages[1].Content)
 	reply := okDSL
 	f.mu.Lock()
-	f.asked = append(f.asked, askedOfModel{system: in.Messages[0].Content, prompt: in.Messages[1].Content})
+	f.asked = append(f.asked, askedOfModel{system: system, prompt: userText, model: in.Model, files: files})
 	if len(f.replies) > 0 {
 		reply, f.replies = f.replies[0], f.replies[1:]
 	}
@@ -133,6 +149,44 @@ func (f *fakeProvider) serve(w http.ResponseWriter, r *http.Request) {
 		"usage":{"prompt_tokens":%d,"completion_tokens":%d%s,
 		"prompt_tokens_details":{"cached_tokens":%d,"cache_write_tokens":%d}}}`,
 		n, use.model, jsonString(reply), use.prompt, use.output, cost, use.cached, use.wrote)
+}
+
+// visionTestModel is the vision model of the tests that read files: it is not the text model.
+const visionTestModel = "vision/test-model"
+
+// decodeContent reads the content of a message: a string, or the list of parts with the text
+// and one block per file.
+func decodeContent(raw json.RawMessage) (text string, files []seenFile) {
+	if json.Unmarshal(raw, &text) == nil {
+		return text, nil
+	}
+	var parts []struct {
+		Type     string
+		Text     string
+		ImageURL struct{ URL string } `json:"image_url"`
+		File     struct {
+			Filename string
+			FileData string `json:"file_data"`
+		}
+	}
+	if json.Unmarshal(raw, &parts) != nil {
+		return "", nil
+	}
+	for _, p := range parts {
+		url := p.ImageURL.URL
+		if p.Type == "file" {
+			url = p.File.FileData
+		}
+		if p.Type == "text" {
+			text = p.Text
+			continue
+		}
+		head, body, _ := strings.Cut(url, ",")
+		data, _ := base64.StdEncoding.DecodeString(body)
+		mime := strings.TrimSuffix(strings.TrimPrefix(head, "data:"), ";base64")
+		files = append(files, seenFile{block: p.Type, mime: mime, name: p.File.Filename, data: data})
+	}
+	return text, files
 }
 
 func jsonString(v string) string {
@@ -251,6 +305,7 @@ type aiStatus struct {
 	OwnKeyAvailable bool   `json:"ownKeyAvailable"`
 	HasOwnKey       bool   `json:"hasOwnKey"`
 	OwnKeyHint      string `json:"ownKeyHint"`
+	VisionEnabled   bool   `json:"visionEnabled"`
 }
 
 func (e *aiEnv) status(email string) aiStatus {

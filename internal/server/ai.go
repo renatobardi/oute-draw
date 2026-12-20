@@ -19,6 +19,11 @@ func (s *Server) aiError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ai.ErrNotConfigured), errors.Is(err, ai.ErrKeysDisabled):
 		writeError(w, http.StatusNotImplemented, "AI is not configured on this server")
+	case errors.Is(err, ai.ErrNoVisionModel):
+		writeJSON(w, http.StatusNotImplemented, map[string]string{
+			"error": "reading photos and PDFs is not configured on this server",
+			"code":  "vision_not_configured",
+		})
 	case errors.Is(err, ai.ErrNoCredit):
 		writeJSON(w, http.StatusPaymentRequired, map[string]string{
 			"error": "AI credit is used up: add your own API key in Settings",
@@ -85,10 +90,18 @@ func (s *Server) handleTextToDiagram(w http.ResponseWriter, r *http.Request, u s
 		return
 	}
 
+	s.diagramFromModel(w, r, u, ttdSystem, prompt, nil)
+}
+
+// diagramFromModel is the path every way of asking for a diagram shares (text, #147; photo
+// or PDF, #149): ask the model, check the code with the language's parser and budget, send
+// it back once with what was wrong, and answer. Attachments go with every attempt and are
+// held in memory only for the length of this call.
+func (s *Server) diagramFromModel(w http.ResponseWriter, r *http.Request, u store.User, system, prompt string, attachments []ai.Attachment) {
 	ask := prompt
 	var problems []string
 	for attempt := 0; attempt < 2; attempt++ {
-		res, err := s.ai.Complete(r.Context(), u.ID, ai.Request{System: ttdSystem, Prompt: ask, MaxTokens: 16000})
+		res, err := s.ai.Complete(r.Context(), u.ID, ai.Request{System: system, Prompt: ask, MaxTokens: 16000, Attachments: attachments})
 		if err != nil {
 			s.aiError(w, r, err)
 			return
@@ -170,6 +183,8 @@ type aiStatusView struct {
 	OwnKeyAvailable bool   `json:"ownKeyAvailable"`
 	HasOwnKey       bool   `json:"hasOwnKey"`
 	OwnKeyHint      string `json:"ownKeyHint"`
+	// VisionEnabled: DRAW_AI_VISION_MODEL is set, so a photo or a PDF can be read (#149).
+	VisionEnabled bool `json:"visionEnabled"`
 }
 
 func (s *Server) writeAIStatus(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -181,6 +196,7 @@ func (s *Server) writeAIStatus(w http.ResponseWriter, r *http.Request, u store.U
 	writeJSON(w, http.StatusOK, aiStatusView{
 		Enabled: st.Enabled, CreditEnabled: st.CreditEnabled, BalanceMicro: st.BalanceMicro,
 		OwnKeyAvailable: st.OwnKeyAvailable, HasOwnKey: st.HasOwnKey, OwnKeyHint: st.OwnKeyHint,
+		VisionEnabled: st.VisionEnabled,
 	})
 }
 

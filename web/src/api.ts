@@ -27,6 +27,8 @@ export interface AiStatus {
   ownKeyAvailable: boolean;
   hasOwnKey: boolean;
   ownKeyHint: string;
+  /** `DRAW_AI_VISION_MODEL` está preenchida: foto e PDF podem virar diagrama (#149). */
+  visionEnabled: boolean;
 }
 
 /** Presets de IA do workspace: entram no prompt de toda chamada (#24). */
@@ -347,6 +349,13 @@ export const api = {
   reviewScene: (id: string) => request<ReviewResult>("POST", `/api/scenes/${id}/review`),
   deleteAiKey: () => request<AiStatus>("DELETE", "/api/ai/key"),
   textToDiagram: (prompt: string) => request<TextToDiagram>("POST", "/api/ai/text-to-diagram", { prompt }),
+  /** Foto, print ou PDF vira código do Draw. O arquivo vai no corpo e o servidor não o guarda (#149). */
+  imageToDiagram: (file: File, hint: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (hint) form.append("prompt", hint);
+    return request<TextToDiagram>("POST", "/api/ai/image-to-diagram", undefined, { raw: form });
+  },
 
   shareInfo: (token: string) => get<{ mode: "view" | "edit"; hasPassword: boolean }>(`/api/public/s/${token}/info`),
   shareUnlock: (token: string, password: string) =>

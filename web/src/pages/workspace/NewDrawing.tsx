@@ -150,7 +150,7 @@ export const NewDrawingDialog = ({
         <Start
           icon={Sparkles}
           title="Descrever para a IA"
-          hint={ai ? "Abre um quadro em branco; descreva no botão de IA do editor." : "A IA não está configurada neste servidor."}
+          hint={ai ? "Abre um quadro em branco; descreva ou anexe foto, print ou PDF no botão de IA do editor." : "A IA não está configurada neste servidor."}
           disabled={waiting || !ai}
           onClick={onBlank}
         />

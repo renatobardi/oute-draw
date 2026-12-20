@@ -97,3 +97,55 @@ export const previewSummary = (p: Preview): string => {
   const parts = [...part(p.added.length, "entra", "entram"), ...part(p.changed.length, "muda", "mudam"), ...part(p.removed.length, "sai", "saem")];
   return parts.length ? parts.join(", ") : "Nada muda";
 };
+
+/** Os tetos de um anexo. O servidor confere os mesmos pelos bytes do arquivo (#149). */
+const MB = 1024 * 1024;
+export const MAX_IMAGE_BYTES = 5 * MB;
+export const MAX_PDF_BYTES = 10 * MB;
+export const MAX_PDF_PAGES = 10;
+/** O `accept` do seletor de arquivo. */
+export const ATTACH_ACCEPT = "image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf";
+
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|webp)$/i;
+const PDF_EXTENSION = /\.pdf$/i;
+
+/** "4,8 MB", "320 KB": o tamanho do anexo para a tela. */
+export const fileSize = (bytes: number): string => {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+};
+
+/**
+ * O que está errado com o arquivo escolhido, antes de enviar (poupa o envio de um arquivo que o servidor recusaria).
+ * É só o aviso cedo: quem decide é o servidor, pelos bytes. `null`: pode enviar.
+ */
+export const attachmentProblem = (f: { name: string; type: string; size: number }): string | null => {
+  const pdf = f.type === "application/pdf" || (f.type === "" && PDF_EXTENSION.test(f.name));
+  const image = IMAGE_TYPES.includes(f.type) || (f.type === "" && IMAGE_EXTENSIONS.test(f.name));
+  if (!pdf && !image) return "Use uma foto ou print em PNG, JPEG ou WebP, ou um PDF.";
+  if (f.size === 0) return "O arquivo está vazio.";
+  if (pdf && f.size > MAX_PDF_BYTES) return `O PDF é maior que ${MAX_PDF_BYTES / MB} MB (tem ${fileSize(f.size)}).`;
+  if (image && f.size > MAX_IMAGE_BYTES) return `A imagem é maior que ${MAX_IMAGE_BYTES / MB} MB (tem ${fileSize(f.size)}).`;
+  return null;
+};
+
+/** Por que o servidor recusou o anexo ou não o leu, em português. `null`: não é erro de anexo. */
+export const attachmentFailureText = (status: number, code: string | undefined): string | null => {
+  if (status === 501 && code === "vision_not_configured") return "Ler foto e PDF não está configurado neste servidor.";
+  if (status !== 400) return null;
+  switch (code) {
+    case "attachment_type":
+      return "O servidor só lê PNG, JPEG, WebP ou PDF. O tipo é conferido pelo conteúdo do arquivo, não pelo nome.";
+    case "attachment_too_large":
+      return `Arquivo grande demais: imagem até ${MAX_IMAGE_BYTES / MB} MB, PDF até ${MAX_PDF_BYTES / MB} MB.`;
+    case "pdf_too_many_pages":
+      return `O PDF tem mais de ${MAX_PDF_PAGES} páginas. Envie só as páginas do diagrama.`;
+    case "pdf_corrupt":
+      return "Não foi possível ler este PDF. Ele pode estar corrompido ou incompleto.";
+    case "attachment_missing":
+      return "O arquivo não chegou ao servidor. Escolha-o de novo.";
+    default:
+      return null;
+  }
+};

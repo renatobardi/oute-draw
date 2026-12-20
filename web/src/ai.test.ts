@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { aiNotice, aiReady, diagramFailureText, dollars, editFailureText, editIsStale, keyErrorText, previewLines, previewSummary } from "./ai.ts";
+import { aiNotice, aiReady, attachmentFailureText, attachmentProblem, diagramFailureText, dollars, editFailureText, editIsStale, keyErrorText, previewLines, previewSummary } from "./ai.ts";
 import type { AiStatus } from "./api.ts";
 
-const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 3_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "" };
+const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 3_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "", visionEnabled: true };
 
 test("o saldo aparece em dólares, sempre para baixo", () => {
   assert.equal(dollars(3_000_000).replace(/\s/g, " "), "US$ 3,00");
@@ -112,4 +112,29 @@ test("a prévia não vale se o desenho mudou desde o pedido", () => {
   assert.equal(editIsStale("a > b", "a > b"), false);
   assert.equal(editIsStale("a > b", "a > b\nc"), true);
   assert.equal(editIsStale("a > b", null), true);
+});
+
+test("o anexo é conferido antes de enviar: tipo e tamanho, imagem até 5 MB e PDF até 10 MB", () => {
+  const mb = 1024 * 1024;
+  assert.equal(attachmentProblem({ name: "quadro.png", type: "image/png", size: 5 * mb }), null);
+  assert.equal(attachmentProblem({ name: "quadro.webp", type: "image/webp", size: 1 }), null);
+  assert.equal(attachmentProblem({ name: "arq.pdf", type: "application/pdf", size: 10 * mb }), null);
+  // Sem tipo declarado, vale a extensão: o servidor decide pelos bytes de qualquer jeito.
+  assert.equal(attachmentProblem({ name: "FOTO.JPG", type: "", size: 10 }), null);
+  assert.match(attachmentProblem({ name: "quadro.png", type: "image/png", size: 5 * mb + 1 }) ?? "", /A imagem é maior que 5 MB/);
+  assert.match(attachmentProblem({ name: "arq.pdf", type: "application/pdf", size: 11 * mb }) ?? "", /O PDF é maior que 10 MB \(tem 11,0 MB\)/);
+  assert.match(attachmentProblem({ name: "a.gif", type: "image/gif", size: 10 }) ?? "", /PNG, JPEG ou WebP/);
+  assert.match(attachmentProblem({ name: "a.txt", type: "", size: 10 }) ?? "", /PNG, JPEG ou WebP/);
+  assert.match(attachmentProblem({ name: "a.png", type: "image/png", size: 0 }) ?? "", /vazio/);
+});
+
+test("cada recusa do servidor tem texto em português, e o que não é de anexo fica para os outros", () => {
+  for (const code of ["attachment_type", "attachment_too_large", "pdf_too_many_pages", "pdf_corrupt", "attachment_missing"]) {
+    assert.ok(attachmentFailureText(400, code), code);
+  }
+  assert.match(attachmentFailureText(400, "pdf_too_many_pages") ?? "", /10 páginas/);
+  assert.match(attachmentFailureText(501, "vision_not_configured") ?? "", /não está configurado/);
+  assert.equal(attachmentFailureText(400, undefined), null);
+  assert.equal(attachmentFailureText(422, "invalid_diagram"), null);
+  assert.equal(attachmentFailureText(501, undefined), null);
 });

@@ -71,7 +71,7 @@ test("gerar pelo diálogo com o estilo do time salvo entrega ao editor um desenh
   const calls = [];
   globalThis.fetch = async (path, init = {}) => {
     calls.push(`${init.method ?? "GET"} ${path}`);
-    if (path === "/api/ai/status") return json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "" });
+    if (path === "/api/ai/status") return json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true });
     if (path === "/api/team-style") return json({ style: TEAM, presets: { rules: "", examples: [], references: [] }, default: lib.OUTE_STYLE });
     if (path === "/api/ai/text-to-diagram") {
       assert.deepEqual(JSON.parse(init.body), { prompt: "API que grava no banco" });
@@ -127,4 +127,94 @@ test("gerar pelo diálogo com o estilo do time salvo entrega ao editor um desenh
   assert.notEqual(lib.ROLE_COLORS.servico.stroke, lib.OUTE_STYLE.palette.servico.stroke);
 
   await lib.act(async () => reactRoot.unmount());
+});
+
+const status = (extra = {}) => json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true, ...extra });
+
+/** Abre o diálogo e devolve o que a pessoa vê e mexe: o corpo, o seletor de arquivo e o botão de enviar. */
+const openDialog = async (delivered) => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = lib.createRoot(host);
+  const props = { open: true, engine: { elements: () => [] }, onCode: (c) => delivered.push(c), onEdit: () => assert.fail("não é edição"), hasUnappliedEdit: () => false, onClose: () => {} };
+  await lib.act(async () => reactRoot.render(lib.createElement(lib.AiDialog, props)));
+  await lib.act(async () => {});
+  const dialog = document.querySelector("dialog");
+  const attach = async (file) => {
+    const input = dialog.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await lib.act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  };
+  const submit = () => [...dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Inserir no canvas"));
+  return { dialog, attach, submit, unmount: () => lib.act(async () => reactRoot.unmount()) };
+};
+
+test("anexar uma foto envia o arquivo e a dica ao servidor, e o código da resposta vai ao editor", async () => {
+  const sent = [];
+  globalThis.fetch = async (path, init = {}) => {
+    if (path === "/api/ai/status") return status();
+    if (path === "/api/ai/image-to-diagram") {
+      sent.push({ method: init.method, file: init.body.get("file"), hint: init.body.get("prompt"), type: init.headers["Content-Type"] });
+      return json({ dsl: ANSWER, type: "fluxo", frames: 0 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  const delivered = [];
+  const ui = await openDialog(delivered);
+  // Sem arquivo e sem texto, não há o que enviar; o aviso diz o limite e que o arquivo não é guardado.
+  assert.ok(ui.submit().disabled);
+  assert.match(ui.dialog.textContent, /PNG, JPEG ou WebP até 5 MB; PDF até 10 MB e 10 páginas\. O arquivo não é guardado\./);
+
+  await ui.attach(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "quadro.png", { type: "image/png" }));
+  assert.match(ui.dialog.textContent, /quadro\.png/);
+  assert.ok(!ui.submit().disabled, "com o arquivo, a descrição é opcional");
+  assert.ok(ui.dialog.querySelector('textarea[aria-label="Dica sobre o arquivo (opcional)"]'));
+  await lib.act(async () => ui.submit().click());
+  await lib.act(async () => {});
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].method, "POST");
+  assert.equal(sent[0].file.name, "quadro.png");
+  assert.equal(sent[0].hint, null, "sem dica, o campo não vai");
+  // O navegador monta o multipart; o código não fixa o Content-Type (perderia o boundary).
+  assert.equal(sent[0].type, undefined);
+  assert.deepEqual(delivered, [ANSWER]);
+  await ui.unmount();
+});
+
+test("arquivo que o servidor recusaria não é enviado, e a recusa do servidor aparece em português", async () => {
+  let uploads = 0;
+  globalThis.fetch = async (path) => {
+    if (path === "/api/ai/status") return status();
+    if (path === "/api/ai/image-to-diagram") {
+      uploads++;
+      return new Response(JSON.stringify({ error: "the PDF has more than 10 pages", code: "pdf_too_many_pages" }), { status: 400, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  const ui = await openDialog([]);
+  // Tipo errado e arquivo grande: o aviso aparece na hora, sem anexar nem enviar.
+  await ui.attach(new File(["x"], "a.gif", { type: "image/gif" }));
+  assert.match(ui.dialog.querySelector('[role="alert"]')?.textContent ?? "", /PNG, JPEG ou WebP, ou um PDF/);
+  assert.ok(ui.submit().disabled);
+  await ui.attach(new File([new Uint8Array(5 * 1024 * 1024 + 1)], "grande.png", { type: "image/png" }));
+  assert.match(ui.dialog.querySelector('[role="alert"]')?.textContent ?? "", /A imagem é maior que 5 MB/);
+  assert.equal(uploads, 0);
+  // O PDF passa na conferência do navegador; o servidor conta as páginas e recusa.
+  await ui.attach(new File(["%PDF-1.4"], "longo.pdf", { type: "application/pdf" }));
+  await lib.act(async () => ui.submit().click());
+  await lib.act(async () => {});
+  assert.equal(uploads, 1);
+  assert.match(ui.dialog.querySelector('[role="alert"]')?.textContent ?? "", /mais de 10 páginas/);
+  assert.match(ui.dialog.textContent, /longo\.pdf/, "o arquivo continua anexado para tentar de novo");
+  await ui.unmount();
+});
+
+test("sem modelo de visão no servidor, o anexo fica desligado e o texto segue funcionando", async () => {
+  globalThis.fetch = async (path) => (path === "/api/ai/status" ? status({ visionEnabled: false }) : new Response("{}", { status: 404 }));
+  const ui = await openDialog([]);
+  const attach = [...ui.dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Anexar foto, print ou PDF"));
+  assert.ok(attach?.disabled);
+  assert.match(ui.dialog.textContent, /Ler foto e PDF não está configurado neste servidor/);
+  await ui.unmount();
 });
