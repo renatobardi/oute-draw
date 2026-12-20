@@ -55,6 +55,19 @@ test("desenho novo e geração por IA usam o estilo do time por padrão", async 
   assert.equal(ROLE_COLORS.servico.stroke, "#0a5cad");
 });
 
+test("o código de uma resposta da IA, com o estilo do time vindo do servidor, nasce no estilo do time", async () => {
+  // A forma que o servidor devolve em /api/ai/diagram (linha "// tipo:" e papéis): é o que o diálogo entrega ao editor.
+  const answer = '// tipo: fluxo\nservico "API" [papel: servico]\ndb "Banco" [papel: dados]\nservico > db';
+  setTeamStyleSource(async () => TEAM);
+  const out = await scene(answer);
+  assert.deepEqual(styleFromScene(out), { color: "strong", finish: "clean", font: "inter", connector: "straight", text: "m" });
+  assert.equal(tile(out).backgroundColor, ROLE_COLORS.servico.ink);
+  // Se a resposta já traz a linha "estilo", ela vale mais que o time, e o resto continua do time.
+  const own = await scene(`// tipo: fluxo\nestilo cor: contorno\n${answer.split("\n").slice(1).join("\n")}`);
+  assert.equal(styleFromScene(own)!.color, "outline");
+  assert.equal(styleFromScene(own)!.connector, "straight");
+});
+
 test("o que o código escreve vale mais que o padrão do time", async () => {
   applyTeamStyle(TEAM);
   const out = await scene(`estilo cor: contorno, texto: p\n${CODE}`);
