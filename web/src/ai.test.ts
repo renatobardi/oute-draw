@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { aiNotice, aiReady, dollars, keyErrorText } from "./ai.ts";
+import { aiNotice, aiReady, diagramFailureText, dollars, keyErrorText } from "./ai.ts";
 import type { AiStatus } from "./api.ts";
 
 const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 3_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "" };
@@ -58,4 +58,14 @@ test("antes de saber o saldo, o botão não trava", () => {
 
 test("os erros ao salvar a chave ficam em português e não repetem o que foi digitado", () => {
   for (const status of [400, 429, 501, 502, 500]) assert.match(keyErrorText(status), /chave|Claude|servidor/i);
+});
+
+test("DSL inválida duas vezes: erro claro com no máximo três achados; outros 422 não são esse erro", () => {
+  const text = diagramFailureText(422, "invalid_diagram", ["2:1: Nó x.", "2:5: Nó y.", "3:1: z", "4:1: w"]);
+  assert.match(text ?? "", /nem na segunda tentativa/);
+  assert.match(text ?? "", /2:1: Nó x\. · 2:5: Nó y\. · 3:1: z$/);
+  assert.doesNotMatch(text ?? "", /4:1/);
+  assert.match(diagramFailureText(422, "invalid_diagram", undefined) ?? "", /Reescreva a descrição/);
+  assert.equal(diagramFailureText(422, undefined, undefined), null);
+  assert.equal(diagramFailureText(502, "invalid_diagram", []), null);
 });

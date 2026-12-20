@@ -153,12 +153,23 @@ export interface ApiCall {
   status: number;
 }
 
+/** O que a IA devolve: código na linguagem do Draw (docs/dsl.md), o tipo que ela escolheu e quantos quadros. */
+export interface TextToDiagram {
+  dsl: string;
+  type: string;
+  frames: number;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
     /** Por que um link compartilhado morreu; só as rotas do link mandam. */
     public reason?: string,
+    /** A IA devolveu código que a linguagem não aceita: o que há de errado, linha a linha. */
+    public problems?: string[],
+    /** O código de máquina do erro, quando o servidor manda um (`invalid_diagram`). */
+    public code?: string,
   ) {
     super(message);
   }
@@ -194,14 +205,18 @@ export async function request<T>(
   if (!res.ok) {
     let detail = "";
     let reason: string | undefined;
+    let problems: string[] | undefined;
+    let code: string | undefined;
     try {
       const answer = await res.json();
       detail = answer.error ?? "";
       reason = answer.reason;
+      code = typeof answer.code === "string" ? answer.code : undefined;
+      problems = Array.isArray(answer.problems) ? answer.problems.filter((p: unknown) => typeof p === "string") : undefined;
     } catch {
       /* not JSON: the proxy answered, not the app */
     }
-    throw new ApiError(res.status, messages[res.status] ?? (detail || `Erro ${res.status}`), reason);
+    throw new ApiError(res.status, messages[res.status] ?? (detail || `Erro ${res.status}`), reason, problems, code);
   }
   if (res.status === 204) {
     return undefined as T;
@@ -295,7 +310,7 @@ export const api = {
   aiStatus: () => get<AiStatus>("/api/ai/status"),
   saveAiKey: (key: string) => request<AiStatus>("PUT", "/api/ai/key", { key }),
   deleteAiKey: () => request<AiStatus>("DELETE", "/api/ai/key"),
-  textToDiagram: (prompt: string) => request<{ mermaid: string }>("POST", "/api/ai/text-to-diagram", { prompt }),
+  textToDiagram: (prompt: string) => request<TextToDiagram>("POST", "/api/ai/text-to-diagram", { prompt }),
 
   shareInfo: (token: string) => get<{ mode: "view" | "edit"; hasPassword: boolean }>(`/api/public/s/${token}/info`),
   shareUnlock: (token: string, password: string) =>

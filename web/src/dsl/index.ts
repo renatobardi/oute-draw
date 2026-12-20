@@ -165,3 +165,9 @@ export const openDraft = (scene: string, saved?: CodeDraft): CodeDraft => {
   if (!saved || saved.text === saved.base || saved.text === scene) return { base: scene, text: scene, behind: false };
   return { base: scene, text: saved.text, behind: saved.behind || saved.base !== scene };
 };
+
+/** Há no campo do painel texto que não foi aplicado ao desenho? É o que gerar de novo com a IA apagaria. */
+export const hasUnappliedEdit = (scene: string, saved?: CodeDraft): boolean => {
+  const open = openDraft(scene, saved);
+  return open.text !== open.base;
+};

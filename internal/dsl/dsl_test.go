@@ -231,3 +231,27 @@ func TestBrokenScripts(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckReadsWithoutLayingOutAndCountsFrames(t *testing.T) {
+	e := engine(t)
+	got, err := e.Check(context.Background(), code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A group of one node, and the node outside any group; the connection counts in both.
+	want := []Frame{{Name: "Serviços", Nodes: 1, Edges: 1}, {Name: "(fora de grupo)", Nodes: 1, Edges: 1}}
+	if fmt.Sprint(got.Frames) != fmt.Sprint(want) || len(got.OverBudget) != 0 {
+		t.Fatalf("check = %+v, want frames %+v", got, want)
+	}
+
+	var invalid *InvalidError
+	if _, err := e.Check(context.Background(), "a > b"); !errors.As(err, &invalid) || invalid.Problems[0].Line != 1 {
+		t.Fatalf("err = %v, want the problem with its line", err)
+	}
+	if _, err := e.Check(context.Background(), strings.Repeat("a", MaxSource+1)); !errors.As(err, &invalid) {
+		t.Fatalf("a huge source: %v", err)
+	}
+	if _, err := New(nil, 1, time.Second).Check(context.Background(), code); err == nil {
+		t.Fatal("an engine without the bundle answered")
+	}
+}

@@ -49,3 +49,17 @@ export const keyErrorText = (status: number): string => {
       return "Não foi possível salvar a chave.";
   }
 };
+
+/** Quantos achados do servidor a tela mostra. */
+const SHOWN_PROBLEMS = 3;
+
+/**
+ * Por que a IA não entregou o diagrama, em português. `invalid_diagram`: a IA errou a linguagem duas
+ * vezes (depois de uma nova tentativa com o erro); os achados vêm do servidor, linha:coluna e texto.
+ */
+export const diagramFailureText = (status: number, code: string | undefined, problems: readonly string[] | undefined): string | null => {
+  if (status !== 422 || code !== "invalid_diagram") return null;
+  const shown = (problems ?? []).slice(0, SHOWN_PROBLEMS);
+  const head = "A IA não conseguiu escrever um diagrama válido, nem na segunda tentativa. Reescreva a descrição ou peça em partes menores.";
+  return shown.length ? `${head} O que ela errou: ${shown.join(" · ")}` : head;
+};
