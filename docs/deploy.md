@@ -352,7 +352,8 @@ só vale para um SMTP na mesma máquina. O login com usuário e senha segue a me
 **Como o envio funciona:** cada menção vira uma linha em `comment_mentions`, que é também a fila. Uma rotina do
 app envia fora do pedido: o comentário é salvo e a resposta volta sem esperar o SMTP. Se o envio falha, tenta de
 novo depois de 1 min, 5 min, 30 min e 2 h; passadas as cinco tentativas, desiste (o aviso no sino fica). Uma
-menção com mais de 72 h na fila também é descartada. O e-mail leva o nome do desenho e o começo do comentário
+menção com mais de 72 h na fila também é descartada, e a de um desenho na lixeira espera até ele voltar
+(ou até as 72 h). O e-mail leva o nome do desenho e o começo do comentário
 (200 caracteres), nada mais do desenho. Quem estava com o e-mail desligado na hora da menção não recebe depois:
 as preferências valem na hora de cada menção, e a menção feita com o SMTP desligado não é enviada quando ele liga.
 
