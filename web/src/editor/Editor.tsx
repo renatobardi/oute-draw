@@ -28,6 +28,7 @@ import { guardOutside } from "../ui/keys";
 import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
 import { RoomAccess } from "./access";
 import { AiDialog } from "./AiDialog";
+import { StartCard } from "./StartCard";
 import { CallBar } from "./CallBar";
 import { CodePanel } from "./CodePanel";
 import { pickAppState } from "./appState";
@@ -136,6 +137,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [shareOpen, setShareOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  // Canvas sem nenhum elemento: é quando o cartão "Comece seu desenho" aparece (#211).
+  const [blank, setBlank] = useState(false);
+  const [startClosed, setStartClosed] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const closeExport = useCallback(() => setExportOpen(false), []);
@@ -437,6 +441,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   const onChange = useCallback((elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => {
     syncRef.current?.onChange(elements, appState, files);
+    setBlank(elements.every((e) => e.isDeleted));
     for (const listener of sceneListeners.current) listener();
 
     const v = appState;
@@ -1105,6 +1110,16 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           />
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
           {canEdit && !bare && <div aria-hidden="true" className="paper-grid" style={gridStyle(viewport)} />}
+          {canEdit && !bare && me?.features.ai && engine && blank && !startClosed && panel === null && !aiOpen && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 pl-16 max-sm:items-start max-sm:pt-16">
+              <StartCard
+                onCode={insertAiCode}
+                onTemplate={(t) => engine.addElements(t.elements())}
+                onPasteCode={() => setPanel("code")}
+                onClose={() => setStartClosed(true)}
+              />
+            </div>
+          )}
           {ctx && !bare && <ContextMenu at={ctx} items={contextItems} onClose={closeCtx} />}
           {laser && (
             <span ref={laserDot} aria-hidden="true" data-laser className="pointer-events-none absolute left-0 top-0 z-30 -ml-2 -mt-2 size-4 rounded-full bg-[var(--laser)] opacity-0 shadow-[0_0_0_10px_color-mix(in_oklab,var(--laser)_20%,transparent)]" />
