@@ -146,6 +146,14 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			out, err := s.agentComment(ctx, c, in.ID, in.commentInput)
 			return out, in.ID, err
 		})
+	// Like a diff, it needs both: the findings quote the diagram.
+	if c.can(scopeRead) {
+		tool(s, m, c, scopeWrite, "review_scene", "Revisa a arquitetura e a segurança de um desenho com as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) e deixa os achados como comentários presos aos nós. Rodar de novo não repete um achado que segue aberto. Gasta crédito de IA da pessoa dona do token.",
+			func(ctx context.Context, in sceneIn) (reviewResult, string, error) {
+				out, err := s.reviewScene(ctx, c.user.ID, c.author(), in.ID)
+				return out, in.ID, err
+			})
+	}
 	return m
 }
 

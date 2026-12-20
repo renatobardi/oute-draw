@@ -9,6 +9,7 @@ import {
   Frame,
   Hand,
   Library,
+  ShieldCheck,
   Sparkles,
   Image as ImageIcon,
   Lock,
@@ -104,6 +105,8 @@ export const Toolbar = ({
   onTool,
   onLock,
   onAi,
+  onReview,
+  reviewing,
   onLibrary,
   libraryOpen,
 }: {
@@ -114,6 +117,9 @@ export const Toolbar = ({
   onLock: () => void;
   /** Texto para diagrama; ausente quando a IA não está ligada para o usuário. */
   onAi?: () => void;
+  /** Revisão de arquitetura e segurança (#27); ausente quando a IA não está ligada ou quem vê não edita. */
+  onReview?: () => void;
+  reviewing?: boolean;
   /** Biblioteca de elementos; ausente quando não há onde guardar. */
   onLibrary?: () => void;
   libraryOpen: boolean;
@@ -138,10 +144,15 @@ export const Toolbar = ({
         </IconButton>
       );
     })}
-    {(onAi || onLibrary) && <span role="separator" className="my-1 h-px w-7 bg-border" />}
+    {(onAi || onReview || onLibrary) && <span role="separator" className="my-1 h-px w-7 bg-border" />}
     {onAi && (
       <IconButton label="Texto para diagrama (IA)" onClick={onAi} disabled={!canEdit}>
         <Icon icon={Sparkles} />
+      </IconButton>
+    )}
+    {onReview && (
+      <IconButton label="Revisar" title={tip("Revisar arquitetura e segurança")} onClick={onReview} disabled={!canEdit || reviewing}>
+        <Icon icon={ShieldCheck} />
       </IconButton>
     )}
     {onLibrary && (

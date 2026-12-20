@@ -1,0 +1,25 @@
+# Regras da revisão de arquitetura e segurança (#27). Este arquivo é embutido no binário:
+# mudar uma regra é mudar o código e passa por PR. Cada regra tem id, severidade
+# (alta, media ou baixa) e descrição, que é o que o modelo recebe.
+regras:
+  - id: rota-sem-login
+    severidade: alta
+    descricao: >-
+      Um caminho de entrada (rota, página, API, webhook ou porta) que chega a um serviço ou a
+      dados sem passar por um passo de autenticação no desenho: nenhum login, proxy de
+      autenticação, gateway com chave ou nó de segurança entre quem chama e o serviço.
+  - id: dado-sem-backup
+    severidade: media
+    descricao: >-
+      Um nó que guarda dados (banco, disco, bucket, fila durável, volume) sem cópia de
+      segurança no desenho: nenhuma ligação com um nó de backup, snapshot ou réplica.
+  - id: ponto-unico-de-falha
+    severidade: media
+    descricao: >-
+      Um nó do qual vários outros dependem e que existe uma vez só, sem réplica, balanceador
+      ou alternativa no desenho, de modo que a queda dele derruba o resto.
+  - id: segredo-em-texto
+    severidade: alta
+    descricao: >-
+      Um rótulo, uma legenda ou o nome de um nó ou de uma conexão que traz um segredo em texto:
+      senha, token, chave de API, chave privada ou string de conexão com credencial.

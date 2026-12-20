@@ -37,6 +37,7 @@ func (s *Server) agentRoutes() []agentRoute {
 		{"GET", "/api/v1/scenes/{id}/export", scopeRead, s.v1Export},
 		{"GET", "/api/v1/scenes/{id}/comments", scopeRead, s.v1Comments},
 		{"POST", "/api/v1/scenes/{id}/comments", scopeComment, s.v1Comment},
+		{"POST", "/api/v1/scenes/{id}/review", scopeWrite, s.v1Review},
 	}
 }
 
@@ -215,6 +216,21 @@ func (s *Server) v1Comment(w http.ResponseWriter, r *http.Request, c *agentCall)
 	out, err := s.agentComment(r.Context(), c, r.PathValue("id"), body)
 	if err == nil {
 		writeJSON(w, http.StatusCreated, out)
+	}
+	return err
+}
+
+// v1Review runs the architecture and security review (#27). It needs the write scope: it
+// spends the person's AI credit and leaves comments, so a token that only reads or comments
+// is refused. It needs read too: the findings quote the diagram, which a write-only token
+// may not see.
+func (s *Server) v1Review(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	if !c.can(scopeRead) {
+		return refuse(http.StatusForbidden, "the review needs the read scope too: its findings quote the diagram")
+	}
+	out, err := s.reviewScene(r.Context(), c.user.ID, c.author(), r.PathValue("id"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, out)
 	}
 	return err
 }

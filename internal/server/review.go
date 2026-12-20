@@ -1,0 +1,158 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/review"
+	"github.com/renatobardi/oute-draw/internal/store"
+)
+
+// The review of a drawing by the model (#27). It runs by hand: the Revisar button of the
+// editor, the REST route and the MCP tool all end in reviewScene, so they act the same.
+// What the model finds becomes comments on the nodes; a finding that is already an open
+// comment is not written again.
+
+// reviewMaxTokens bounds the answer: a list of short findings.
+const reviewMaxTokens = 3000
+
+// reviewRuns lets one review of a drawing run at a time, so a double click, or a person and
+// an agent together, do not write the same comment twice.
+var reviewRuns sync.Map // scene id -> *sync.Mutex
+
+// reviewResult is what a review did.
+type reviewResult struct {
+	Findings []review.Finding `json:"findings"`
+	// Created are the comments written by this run.
+	Created []store.Comment `json:"created"`
+	// Skipped is how many findings were already an open comment.
+	Skipped int `json:"skipped"`
+}
+
+// reviewScene reviews one drawing as the given person and leaves the comments in their name.
+func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string) (reviewResult, error) {
+	if !s.ai.Enabled() {
+		return reviewResult{}, ai.ErrNotConfigured
+	}
+	rules, err := review.Rules()
+	if err != nil {
+		return reviewResult{}, err
+	}
+	sc, err := s.liveScene(ctx, sceneID)
+	if err != nil {
+		return reviewResult{}, err
+	}
+	code, err := s.sceneCode(ctx, sc)
+	if err != nil {
+		return reviewResult{}, err
+	}
+	if strings.TrimSpace(code) == "" {
+		return reviewResult{}, refuse(http.StatusUnprocessableEntity, "this drawing has no diagram code to review")
+	}
+	outline, err := s.dsl.OutlineOf(ctx, code)
+	if err != nil {
+		return reviewResult{}, err
+	}
+	nodes := make([]review.Node, len(outline.Nodes))
+	for i, n := range outline.Nodes {
+		nodes[i] = review.Node{ID: n.ID, Label: n.Label}
+	}
+
+	mu, _ := reviewRuns.LoadOrStore(sceneID, &sync.Mutex{})
+	lock := mu.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+
+	res, err := s.ai.Complete(ctx, userID, ai.Request{System: review.System(rules), Prompt: review.Prompt(code, nodes), MaxTokens: reviewMaxTokens})
+	if err != nil {
+		return reviewResult{}, err
+	}
+	if res.Refused {
+		return reviewResult{}, refuse(http.StatusUnprocessableEntity, "the model declined to review this drawing")
+	}
+	findings, err := review.Parse(unfence(res.Text), rules, nodes)
+	if err != nil {
+		return reviewResult{}, refuse(http.StatusBadGateway, "the AI did not answer with findings: try again")
+	}
+
+	// Re-read after the (slow) call: what is open now is what must not be repeated.
+	existing, err := s.store.ListComments(ctx, sceneID)
+	if err != nil {
+		return reviewResult{}, err
+	}
+	open := map[string]bool{}
+	for _, c := range existing {
+		if k, ok := review.KeyOf(c.Body); ok && c.ThreadID == nil && c.ResolvedAt == nil {
+			open[k] = true
+		}
+	}
+	out := reviewResult{Findings: findings, Created: []store.Comment{}}
+	if out.Findings == nil {
+		out.Findings = []review.Finding{}
+	}
+	for _, f := range findings {
+		if open[review.Key(f.Rule, f.Node)] {
+			out.Skipped++
+			continue
+		}
+		n := store.NewComment{SceneID: sceneID, AuthorID: &userID, AuthorName: author, Body: review.Body(f)}
+		if f.Node != "" {
+			if el, ok := findNode(sc.Elements, f.Node); ok {
+				n.X, n.Y = el.X+el.Width, el.Y
+			}
+		}
+		c, err := s.store.CreateComment(ctx, n)
+		if err != nil {
+			return out, err
+		}
+		out.Created = append(out.Created, c)
+	}
+	if len(out.Created) > 0 {
+		s.hub.Notify(sceneID, "comments", nil)
+	}
+	return out, nil
+}
+
+// reviewFailure turns what a review can fail with into an answer for the caller. ok is false
+// for an error that is not a refusal worth telling.
+func reviewFailure(err error) (status int, msg string, ok bool) {
+	switch {
+	case errors.Is(err, ai.ErrNotConfigured), errors.Is(err, ai.ErrKeysDisabled):
+		return http.StatusNotImplemented, "AI is not configured on this server", true
+	case errors.Is(err, ai.ErrNoCredit):
+		return http.StatusPaymentRequired, "AI credit is used up: add your own API key in Settings", true
+	case errors.Is(err, ai.ErrRateLimited):
+		return http.StatusTooManyRequests, "AI rate limit reached, try again shortly", true
+	case errors.Is(err, ai.ErrKeyRejected):
+		return http.StatusBadRequest, "the provider rejected this API key", true
+	case errors.Is(err, ai.ErrKeyUnreadable):
+		return http.StatusConflict, "your saved API key cannot be read: save it again in Settings", true
+	case errors.Is(err, ai.ErrHouseKeyRejected):
+		return http.StatusBadGateway, "AI credentials were rejected", true
+	case errors.Is(err, ai.ErrUnpricedModel):
+		return http.StatusBadGateway, "AI answered with a model that has no price", true
+	case errors.Is(err, ai.ErrUnreachable), errors.Is(err, ai.ErrUpstream):
+		return http.StatusBadGateway, "AI request failed", true
+	}
+	return 0, "", false
+}
+
+// handleReview is the Revisar button. The route needs an editor: the call is paid from the
+// person's AI credit and writes comments, so who only reads gets 403.
+func (s *Server) handleReview(w http.ResponseWriter, r *http.Request, u store.User) {
+	out, err := s.reviewScene(r.Context(), u.ID, u.Name, r.PathValue("id"))
+	if err != nil {
+		if status, msg, ok := reviewFailure(err); ok {
+			writeError(w, status, msg)
+			return
+		}
+		e := s.agentErr(err)
+		writeError(w, e.status, e.msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
