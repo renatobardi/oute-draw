@@ -238,3 +238,28 @@ func TestAnEditorCannotChangePresetsThatTheAIReads(t *testing.T) {
 		t.Fatalf("a refused preset reached the model:\n%s", system)
 	}
 }
+
+// A database error while the presets are read is not an unreadable row: the call is refused
+// before it reaches the provider and before any debit, instead of going out without the
+// team rules the person believes are active.
+func TestAPresetsReadErrorRefusesTheCallBeforeTheProviderAndTheDebit(t *testing.T) {
+	e := withAI(t, true, true)
+	e.want(e.do("PUT", "/api/ai/presets", adminEmail, presetsBody()), 200)
+	e.exec(`ALTER TABLE team_style RENAME TO team_style_gone`)
+
+	if r := e.generate(person); r.status != 500 {
+		t.Fatalf("status %d, want 500", r.status)
+	}
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("%d calls reached the provider with the presets unread", n)
+	}
+	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit'`); n != 0 {
+		t.Fatalf("%d debits for a call that never left", n)
+	}
+	if r := e.edit(openDrawing, "adicione um serviço de cache"); r.status != 500 {
+		t.Fatalf("edit: status %d, want 500", r.status)
+	}
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("%d edit calls reached the provider", n)
+	}
+}

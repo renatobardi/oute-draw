@@ -8,6 +8,7 @@ Dois grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servi
 | `icones-erro.mjs` | Os três ramos de erro do download da figura de um ícone do time (inserir, painel Código, trocar o estilo). |
 | `biblioteca-pedidos.mjs` | Biblioteca antes e depois do #166, nos dois temas e larguras, pixel a pixel; pedidos de figura da grade visível e da margem do `loading="lazy"`. |
 | `biblioteca-capturas.mjs` | As capturas da Biblioteca do #168 (busca, dica, nós, caber na tela, exportar). |
+| `caber-na-tela.mjs` | "Caber na tela" a 390 e 1280 px (#194): três nós de cor viva, conferidos por pixel inteiros, fora da barra, do dock de zoom e da folha do painel. `DRAW_FASE=antes` ou `depois` dá o sufixo das capturas. |
 | `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
 | `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |

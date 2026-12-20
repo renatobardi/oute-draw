@@ -105,8 +105,8 @@ falha na publicação até um novo ser gravado no segredo.
 ## Limites
 
 - Este workflow publica o repo onde está: compila `./cmd/repo-diagram` do próprio repo. Para outro
-  repo, copie `cmd/repo-diagram`, `internal/repodiagram` e o workflow, e troque `desenho` e
-  `monitorados`. Não há um serviço central.
+  repo, copie `cmd/repo-diagram`, `internal/repodiagram` e o workflow, e troque a variável
+  `DRAW_SCENE_ID` do repo (o id do desenho da main) e `monitorados`. Não há um serviço central.
 - Cada PR deixa até dois desenhos (`antes` e `depois`), reaproveitados a cada push; a API não
   apaga desenhos, então a limpeza é manual.
 - Um erro do Draw (ex.: código recusado) falha o job com a mensagem do servidor, por exemplo

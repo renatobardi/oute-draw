@@ -60,6 +60,7 @@ import { restyleForEditor, teamIconsOf } from "./teamPngs";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
+import { measureFitRoom } from "./fitRoom";
 import { SceneSync, type SaveState } from "./sync";
 import { ViewTabs, type View } from "./ViewTabs";
 import { Call, type CallState } from "./voice";
@@ -727,6 +728,24 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  // "Caber na tela" (#194): o botão e o atalho Shift+1 usam a mesma conta, que desconta a barra, o dock e a folha do painel.
+  const fitAll = () => engine?.zoomToFit(canvasBox.current ? measureFitRoom(canvasBox.current) : undefined);
+  const fitShortcut = useRef(fitAll);
+  fitShortcut.current = fitAll;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Digit1" || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, select, [contenteditable='true'], dialog[open], [data-modal]")) return;
+      if (presentingRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) fitShortcut.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   // Ctrl/Cmd+Shift+E: a janela de exportar é a do app (o atalho da biblioteca fica preso no canvas).
   // Não abre por cima de outra janela nem durante a apresentação.
   const presentingRef = useRef(false);
@@ -1109,7 +1128,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   <GuestToolbar tool={tool} onTool={onTool} />
                 </div>
               )}
-              <div className={cn("pointer-events-none absolute left-3 z-10 flex items-start gap-3", "top-3", !isMember && "max-md:top-16", call.inCall && "[&_aside]:max-h-[calc(100dvh-12rem)] max-md:[&_aside]:max-h-[calc(100dvh-15rem)]")}>
+              <div data-fit-cover="left" className={cn("pointer-events-none absolute left-3 z-10 flex items-start gap-3", "top-3", !isMember && "max-md:top-16", call.inCall && "[&_aside]:max-h-[calc(100dvh-12rem)] max-md:[&_aside]:max-h-[calc(100dvh-15rem)]")}>
                 {isMember && (
                 <div className="pointer-events-auto">
                   <Toolbar
@@ -1149,12 +1168,12 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 )}
               </div>
 
-              <div className="pointer-events-none absolute bottom-3 left-3 z-10">
+              <div data-fit-cover="bottom" className="pointer-events-none absolute bottom-3 left-3 z-10">
                 <ZoomDock
                   zoom={zoom}
                   canEdit={canEdit}
                   onZoom={(d) => engine?.zoomTo(d > 0 ? zoom * 1.25 : zoom / 1.25)}
-                  onFit={() => engine?.zoomToFit()}
+                  onFit={fitAll}
                   onReset={() => engine?.zoomTo(1)}
                   onCommand={(c) => engine?.command(c)}
                   zoomOnly={!isMember}
@@ -1188,7 +1207,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         </div>
 
         {panel && !bare && (
-          <aside data-panel className="my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg">
+          <aside data-panel data-fit-cover="bottom" className="my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg">
             <div className="flex shrink-0 items-center gap-2 border-b border-border py-2.5 pl-4 pr-3">
               <h2 className="flex-1 text-base font-medium">{PANEL_TITLES[panel]}</h2>
               <IconButton label="Fechar painel" onClick={() => setPanel(null)} className="size-8">
