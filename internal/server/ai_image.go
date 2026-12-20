@@ -58,9 +58,6 @@ func sniff(b []byte) (kind ai.AttachmentKind, mime string, ok bool) {
 var (
 	// pageObject matches a page dictionary: /Type /Page and not /Type /Pages.
 	pageObject = regexp.MustCompile(`/Type\s*/Page(?:[^s]|$)`)
-	// objStream finds the dictionary of a compressed stream of objects, where PDF 1.5 hides pages.
-	objStream  = regexp.MustCompile(`/Type\s*/ObjStm`)
-	streamBody = regexp.MustCompile(`(?s)stream\r?\n(.*?)endstream`)
 )
 
 // maxInflated bounds what the object streams of one PDF may unpack to.
@@ -79,24 +76,29 @@ func pdfPages(b []byte) (int, error) {
 	}
 	pages := len(pageObject.FindAll(b, -1))
 	budget := int64(maxInflated)
-	prevEnd := 0
-	for _, m := range streamBody.FindAllSubmatchIndex(b, -1) {
-		// The whole dictionary, from the "obj" that opens the object to the keyword "stream",
-		// however long it is. The search starts after the previous stream, so the cost stays linear.
-		head := b[prevEnd:m[0]]
-		prevEnd = m[1]
-		if i := bytes.LastIndex(head, []byte("obj")); i >= 0 {
-			head = head[i:]
+	// Every place a stream may start is tried as zlib data, whatever the dictionary says: a
+	// string such as "(obj)" or "(stream)" cannot hide a stream, and /Type /ObjStm is not trusted.
+	// Data that is not zlib at all (an image, text) is skipped; zlib data that does not inflate is corrupt.
+	for from := 0; ; {
+		k := bytes.Index(b[from:], []byte("stream"))
+		if k < 0 {
+			break
 		}
-		if !objStream.Match(head) {
+		start := from + k + len("stream")
+		from = start
+		if bytes.HasPrefix(b[start:], []byte("\r\n")) {
+			start += 2
+		} else if bytes.HasPrefix(b[start:], []byte("\n")) {
+			start++
+		} else {
 			continue
 		}
-		zr, err := zlib.NewReader(bytes.NewReader(b[m[2]:m[3]]))
+		zr, err := zlib.NewReader(bytes.NewReader(b[start:]))
 		if err != nil {
-			return 0, errPDFCorrupt
+			continue
 		}
 		raw, err := io.ReadAll(io.LimitReader(zr, budget+1))
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		if err != nil {
 			return 0, errPDFCorrupt
 		}
 		budget -= int64(len(raw))

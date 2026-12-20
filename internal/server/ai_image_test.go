@@ -103,6 +103,20 @@ func longDictPDF(n int) []byte {
 	return bytes.Replace(makePDF(n, true), []byte("/Type /ObjStm"), []byte("/Type /ObjStm "+pad), 1)
 }
 
+// evasivePDF packs packed pages in an object stream and adds loose loose ones, after a string
+// that holds the keyword "stream" and a line break, to confuse a reader that looks for streams by the keyword.
+func evasivePDF(packed, loose int) []byte {
+	b := makePDF(packed, true)
+	head := []byte("%PDF-1.5\n")
+	trick := []byte("9 0 obj\n<< /Note (stream\n) >>\nendobj\n")
+	var tail bytes.Buffer
+	for i := 0; i < loose; i++ {
+		fmt.Fprintf(&tail, "%d 0 obj\n<< /Type /Page >>\nendobj\n", 100+i)
+	}
+	body := bytes.TrimPrefix(b, head)
+	return append(append(append(append([]byte(nil), head...), trick...), tail.Bytes()...), body...)
+}
+
 // b64Head is the first 200 characters of a file in base64: enough to know it again.
 func b64Head(b []byte) string { return base64.StdEncoding.EncodeToString(b)[:200] }
 
@@ -244,6 +258,13 @@ func TestHostileAttachmentsAreRefusedWith400AndNeverReachTheModel(t *testing.T) 
 		}, codePDFCorrupt},
 		{"PDF with 40 pages and a long dictionary on the object stream", func() resp {
 			return e.sendFile("a.pdf", "application/pdf", longDictPDF(40))
+		}, codePDFTooManyPages},
+		{"PDF with 40 packed pages, 3 loose and a (stream\\n) string before", func() resp {
+			return e.sendFile("a.pdf", "application/pdf", evasivePDF(40, 3))
+		}, codePDFTooManyPages},
+		{"PDF with 40 pages and 'obj' in a string after /Type /ObjStm", func() resp {
+			b := bytes.Replace(makePDF(40, true), []byte("/Type /ObjStm"), []byte("/Type /ObjStm /S (obj endobj)"), 1)
+			return e.sendFile("a.pdf", "application/pdf", b)
 		}, codePDFTooManyPages},
 		{"PDF with a broken object stream", func() resp {
 			bad := bytes.Replace(makePDF(3, true), []byte("stream\nx"), []byte("stream\nNOT-ZLIB-DATA-NOT-ZLIB"), 1)
