@@ -85,7 +85,8 @@ export const Properties = ({
   const rounded = !!first?.roundness;
 
   return (
-    <aside aria-label="Propriedades do elemento" className="flex max-h-[calc(100vh-8.5rem)] w-64 flex-col gap-5 overflow-y-auto rounded-4xl border border-border bg-card p-5 shadow-sm">
+    // Até 760 px vira folha embaixo, como a Biblioteca (#205): "Caber na tela" já reserva a folha (`data-fit-cover="sheet"`).
+    <aside aria-label="Propriedades do elemento" data-fit-cover="sheet" className="flex max-h-[calc(100vh-8.5rem)] w-64 flex-col gap-5 overflow-y-auto rounded-4xl border border-border bg-card p-5 shadow-sm max-[760px]:fixed max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:rounded-t-2xl max-[760px]:shadow-lg">
       <div>
         <h2 className="text-base font-medium">Propriedades</h2>
         <p className="text-xs text-muted-foreground">{selected.length === 1 ? "1 elemento" : `${selected.length} elementos`}</p>
