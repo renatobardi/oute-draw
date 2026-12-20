@@ -55,7 +55,7 @@ import { readMap } from "./livemap";
 import { linkOpener } from "./link";
 import { ensureTeamPngs, loadIconPacks } from "./iconPacks";
 import { afterIcons, startLoad } from "./load";
-import { teamIconsOf } from "./teamPngs";
+import { teamIconsOf, withoutEmptyTeamFiles } from "./teamPngs";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -532,7 +532,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       // Nó de ícone do time sem a figura no arquivo precisa dela antes de repintar.
       void ensureTeamPngs(teamIconsOf(engine.elements())).catch(() => undefined).then(() =>
         afterIcons(icons.current, (delta) => setStyleWaiting((n) => n + delta), () => {
-          const { patches, files } = restyleScene(engine.elements(), change);
+          const { patches, files } = withoutEmptyTeamFiles(restyleScene(engine.elements(), change));
           engine.patchElements(patches, files);
         }),
       );

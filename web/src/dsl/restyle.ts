@@ -6,7 +6,6 @@ import { CAPTION, INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
-import { teamIcon } from "./packs.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Diagram, DiagramStyle, Role } from "./model.ts";
 import { overlapping, segments, spatial, type Segment } from "./route.ts";
@@ -379,8 +378,6 @@ export const restyle = (
     // A figura do time não depende da cor. E o nome pode ter outra figura hoje (o ícone foi excluído e um novo
     // entrou com o mesmo nome): o desenho antigo fica com a que ele tinha.
     if (icon.startsWith("team:") && typeof el.fileId === "string") return;
-    // Sem a figura baixada (o download falhou), um arquivo vazio deixaria o quadrado cinzento e o motor avisaria "empty file" no envio: o nó fica como está.
-    if (icon.startsWith("team:") && teamIcon(icon.slice(5))?.png === undefined) return;
     const file = iconFile(icon, nodeColors(role, style, false).icon);
     if (!file) return;
     files.set(file.id, file);

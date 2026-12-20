@@ -37,3 +37,25 @@ export const teamIconsOf = (elements: readonly { isDeleted?: boolean; fileId?: u
     const icon = el.customData?.icon;
     return !el.isDeleted && typeof icon === "string" && icon.startsWith("team:") && typeof el.fileId !== "string" ? [icon] : [];
   });
+
+const EMPTY_PNG = "data:image/png;base64,";
+
+/**
+ * Tira de uma repintura os arquivos de ícone do time sem figura (o download falhou) e o `fileId` que apontava para
+ * eles: um arquivo vazio deixaria o quadrado cinzento e o motor avisaria "empty file" no envio (#192). O nó fica
+ * como estava. Só o editor chama isto; o servidor dos agentes precisa do arquivo vazio, que ele mesmo preenche.
+ */
+export const withoutEmptyTeamFiles = <F extends { id: string; dataURL: string }>(
+  restyled: { patches: Map<string, Record<string, unknown>>; files: F[] },
+): { patches: Map<string, Record<string, unknown>>; files: F[] } => {
+  const empty = new Set(restyled.files.filter((f) => f.id.startsWith("dsl-icon-team-") && f.dataURL === EMPTY_PNG).map((f) => f.id));
+  if (!empty.size) return restyled;
+  const patches = new Map<string, Record<string, unknown>>();
+  for (const [id, patch] of restyled.patches) {
+    if (typeof patch.fileId === "string" && empty.has(patch.fileId)) {
+      const { fileId: _dropped, ...rest } = patch;
+      if (Object.keys(rest).length) patches.set(id, rest);
+    } else patches.set(id, patch);
+  }
+  return { patches, files: restyled.files.filter((f) => !empty.has(f.id)) };
+};

@@ -3,7 +3,10 @@ import { beforeEach, test } from "node:test";
 
 import { iconFile } from "../dsl/icons.ts";
 import { registerTeamIcons, teamIcon } from "../dsl/packs.ts";
-import { makeTeamPngs, teamIconsOf } from "./teamPngs.ts";
+import { compileDiagram, parseCode, restyleScene } from "../dsl/index.ts";
+import { toSceneElement } from "../engine/draw.ts";
+import type { SceneElement } from "../dsl/decompile.ts";
+import { makeTeamPngs, teamIconsOf, withoutEmptyTeamFiles } from "./teamPngs.ts";
 
 // A lista do servidor: só os nomes, 200 ícones, nenhuma figura (#127).
 const list = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `id-${i}`, slug: `icone-${i}`, name: `Ícone ${i}`, hash: `h${i}` }));
@@ -19,6 +22,7 @@ beforeEach(() => {
   registerTeamIcons([]);
   registerTeamIcons(list(200));
 });
+
 
 test("abrir o editor com 200 ícones do time não baixa nenhuma figura", async () => {
   assert.equal(requests.length, 0);
@@ -108,4 +112,24 @@ test("repintar: só o nó de ícone do time que ainda não tem a figura no arqui
     {},
   ];
   assert.deepEqual(teamIconsOf(els), ["team:icone-1"]);
+});
+
+test("repintar sem a figura baixada: sem arquivo vazio nem fileId; com a figura, o arquivo entra (#192)", async () => {
+  const two = [{ id: "id-1", slug: "time-banco", name: "banco", hash: "h1" }, { id: "id-2", slug: "time-fila", name: "fila", hash: "h2" }];
+  registerTeamIcons(two);
+  const code = "a [icone: time-banco]\nb [icone: time-fila]\n";
+  const { elements } = await compileDiagram(parseCode(code).diagram, code);
+  // O desenho abriu sem a figura no arquivo: sem `fileId` nos nós de ícone.
+  const scene = elements.map((el) => ({ ...toSceneElement(el), fileId: undefined })) as unknown as SceneElement[];
+  const noIcons = restyleScene(scene, { style: { color: "strong" } });
+  // `restyle` continua devolvendo o arquivo vazio: é o que o servidor dos agentes preenche.
+  assert.equal(noIcons.files.filter((f) => f.id.startsWith("dsl-icon-team-")).length, 2);
+  const out = withoutEmptyTeamFiles(noIcons);
+  assert.deepEqual(out.files.filter((f) => f.id.startsWith("dsl-icon-team-")), []);
+  for (const [id, patch] of out.patches) assert.equal(patch.fileId, undefined, id);
+  assert.ok(out.patches.size > 0, "a cor nova ainda repinta o resto");
+  // Com a figura baixada o resultado passa intacto.
+  registerTeamIcons(two.map((i) => ({ ...i, png: "UE5H" })));
+  const ok = withoutEmptyTeamFiles(restyleScene(scene, { style: { color: "strong" } }));
+  assert.equal(ok.files.filter((f) => f.id.startsWith("dsl-icon-team-")).length, 2);
 });
