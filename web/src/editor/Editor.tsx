@@ -35,6 +35,7 @@ import { DiagramStylePanel } from "./DiagramStylePanel";
 import { ExportDialog } from "./ExportDialog";
 import { Collab, type Peer, type ServerEvent } from "./collab";
 import { Action, Screen } from "./controls";
+import { reviewFailureText, reviewSummary } from "./review";
 import { CommentLayer, CommentsPanel, threadsOf, type Viewport } from "./Comments";
 import type { Member } from "./mentions";
 import { ContextMenu, type ContextItem } from "./ContextMenu";
@@ -134,6 +135,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [shareOpen, setShareOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const closeExport = useCallback(() => setExportOpen(false), []);
   const [clearOpen, setClearOpen] = useState(false);
@@ -295,6 +297,21 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       .then(setComments)
       .catch(() => undefined);
   }, [sceneApi]);
+
+  // Revisar (#27): a IA aplica as regras do Draw e os achados voltam como comentários nos nós.
+  const review = useCallback(() => {
+    if (!sceneId) return;
+    setReviewing(true);
+    api
+      .reviewScene(sceneId)
+      .then((r) => {
+        notice(reviewSummary(r));
+        loadComments();
+        if (r.created.length > 0) setPanel("comments");
+      })
+      .catch((e: unknown) => notice(reviewFailureText(e instanceof ApiError ? e.status : 0)))
+      .finally(() => setReviewing(false));
+  }, [sceneId, notice, loadComments]);
 
   // ------------------------------------------------------------ sync + collaboration
 
@@ -1102,6 +1119,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                     onTool={onTool}
                     onLock={() => engine?.setTool(tool, !toolLocked)}
                     onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
+                    onReview={me?.features.ai && canEdit ? review : undefined}
+                    reviewing={reviewing}
                     onLibrary={isMember && canEdit ? () => toggle("library") : undefined}
                     libraryOpen={panel === "library"}
                   />

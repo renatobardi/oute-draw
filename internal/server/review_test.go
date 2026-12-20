@@ -1,0 +1,244 @@
+package server
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/review"
+	"github.com/renatobardi/oute-draw/internal/store"
+)
+
+// The reference drawing of the Draw architecture (#27), versioned with the rules.
+func referenceDrawing(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../review/testdata/arquitetura-draw.dsl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// What the simulated model answers for it: the public link reaches the app with no login,
+// the database has no backup, plus an invented rule and a node that is not there, which are dropped.
+const referenceFindings = `{"findings":[
+  {"rule":"rota-sem-login","node":"app","message":"O visitante com link chega ao app sem passar pelo oauth2-proxy."},
+  {"rule":"dado-sem-backup","node":"db","message":"O banco não tem cópia de segurança no desenho."},
+  {"rule":"regra-inventada","node":"app","message":"Isto não é uma regra."},
+  {"rule":"ponto-unico-de-falha","node":"fantasma","message":"Este nó não existe."}]}`
+
+type reviewOut struct {
+	Findings []review.Finding `json:"findings"`
+	Created  []store.Comment  `json:"created"`
+	Skipped  int              `json:"skipped"`
+}
+
+func (e *aiEnv) review(email, id string) resp {
+	return e.do("POST", "/api/scenes/"+id+"/review", email, nil)
+}
+
+func (e *aiEnv) reviewOK(email, id string) reviewOut {
+	e.t.Helper()
+	var out reviewOut
+	e.want(e.review(email, id), 200).json(e.t, &out)
+	return out
+}
+
+func (e *aiEnv) comments(id string) []store.Comment {
+	e.t.Helper()
+	var list []store.Comment
+	e.want(e.do("GET", "/api/scenes/"+id+"/comments", editor, nil), 200).json(e.t, &list)
+	return list
+}
+
+func (e *aiEnv) referenceScene() string {
+	e.t.Helper()
+	return e.create(e.token(editor, "read", "write"), referenceDrawing(e.t)).ID
+}
+
+func TestTheReviewOfTheReferenceDrawingFindsAndCommentsOnTheNodes(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(referenceFindings)
+
+	out := e.reviewOK(editor, id)
+	if len(out.Findings) != 2 || len(out.Created) != 2 || out.Skipped != 0 {
+		t.Fatalf("findings %d, created %d, skipped %d", len(out.Findings), len(out.Created), out.Skipped)
+	}
+	// The model was given the rules of the file and the diagram.
+	asked := e.fake.calls()
+	if len(asked) != 1 {
+		t.Fatalf("%d calls to the model", len(asked))
+	}
+	rules, _ := review.Rules()
+	for _, r := range rules {
+		if !strings.Contains(asked[0].system, r.ID) {
+			t.Errorf("rule %s not in the instruction", r.ID)
+		}
+	}
+	if !strings.Contains(asked[0].prompt, "visitante > app") || !strings.Contains(asked[0].prompt, `- db: "oute-supabase-db"`) {
+		t.Fatalf("prompt = %.400s", asked[0].prompt)
+	}
+
+	list := e.comments(id)
+	if len(list) != 2 {
+		t.Fatalf("%d comments", len(list))
+	}
+	sc, err := e.srv.store.GetScene(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for node, header := range map[string]string{"app": "Revisão · rota-sem-login · alta · app\n", "db": "Revisão · dado-sem-backup · media · db\n"} {
+		el, ok := findNode(sc.Elements, node)
+		if !ok {
+			t.Fatalf("no node %s", node)
+		}
+		i := slices.IndexFunc(list, func(c store.Comment) bool { return strings.HasPrefix(c.Body, header) })
+		if i < 0 {
+			t.Fatalf("no comment with %q in %+v", header, list)
+		}
+		if c := list[i]; c.X != el.X+el.Width || c.Y != el.Y || c.ThreadID != nil || c.ResolvedAt != nil {
+			t.Errorf("comment of %s at %v,%v want %v,%v", node, c.X, c.Y, el.X+el.Width, el.Y)
+		}
+	}
+}
+
+func TestRunningTheReviewTwiceDoesNotDuplicateWhatIsStillOpen(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(referenceFindings, referenceFindings, referenceFindings)
+	first := e.reviewOK(editor, id)
+
+	// A person answers one finding: replies are not findings and do not count as open ones.
+	e.want(e.do("POST", "/api/scenes/"+id+"/comments", editor, map[string]any{"body": "Revisão · dado-sem-backup · media · db\nfalso", "threadId": first.Created[0].ID}), 201)
+	second := e.reviewOK(editor, id)
+	if len(second.Created) != 0 || second.Skipped != 2 || len(second.Findings) != 2 {
+		t.Fatalf("second run: created %d, skipped %d, findings %d", len(second.Created), second.Skipped, len(second.Findings))
+	}
+	if n := len(e.comments(id)); n != 3 { // two findings and the reply
+		t.Fatalf("%d comments after two runs", n)
+	}
+
+	// Resolved, the finding is no longer open: it comes back, once.
+	e.want(e.do("PATCH", "/api/scenes/"+id+"/comments/"+first.Created[0].ID, editor, map[string]any{"resolved": true}), 204)
+	third := e.reviewOK(editor, id)
+	if len(third.Created) != 1 || third.Skipped != 1 || third.Created[0].Body != first.Created[0].Body {
+		t.Fatalf("third run: created %+v, skipped %d", third.Created, third.Skipped)
+	}
+	if n := len(e.comments(id)); n != 4 {
+		t.Fatalf("%d comments after the third run", n)
+	}
+}
+
+func TestWhoOnlyReadsCannotRunTheReview(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(referenceFindings)
+	e.want(e.do("PATCH", "/api/users/"+e.userID("leitora@oute.pro"), admin, map[string]string{"role": "viewer"}), 204)
+
+	e.want(e.review("leitora@oute.pro", id), 403)
+	// Nor by an agent: a token that reads, one that comments, and one that wrote before its owner lost the role.
+	read, comment := e.token(editor, "read"), e.token(editor, "comment")
+	writer := e.token("outra@oute.pro", "read", "write")
+	e.want(e.do("PATCH", "/api/users/"+writer.Token.UserID, admin, map[string]string{"role": "viewer"}), 204)
+	for _, secret := range []string{read.Secret, comment.Secret, writer.Secret} {
+		e.want(e.agent("POST", "/api/v1/scenes/"+id+"/review", secret, nil), 403)
+	}
+	// An anonymous call is no better.
+	e.want(e.do("POST", "/api/scenes/"+id+"/review", "", nil), 401)
+
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("the model was called %d times for refused requests", n)
+	}
+	if n := len(e.comments(id)); n != 0 {
+		t.Fatalf("%d comments from refused requests", n)
+	}
+	// The same person, an editor again, may.
+	e.want(e.do("PATCH", "/api/users/"+e.userID("leitora@oute.pro"), admin, map[string]string{"role": "editor"}), 204)
+	e.want(e.review("leitora@oute.pro", id), 200)
+}
+
+func TestTheReviewIsATool(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(referenceFindings, referenceFindings)
+
+	// By REST with the write scope, as the agent.
+	tok := e.token(editor, "read", "write")
+	var out reviewOut
+	e.want(e.agent("POST", "/api/v1/scenes/"+id+"/review", tok.Secret, nil), 200).json(t, &out)
+	if len(out.Created) != 2 || !strings.Contains(out.Created[0].AuthorName, "API: agente") {
+		t.Fatalf("created %+v", out.Created)
+	}
+	// By MCP, which only a token with write sees; the second run writes nothing.
+	s, err := e.mcp(tok.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again reviewOut
+	if text, failed := e.call(s, "review_scene", map[string]any{"id": id}, &again); failed {
+		t.Fatalf("review_scene: %s", text)
+	}
+	if len(again.Created) != 0 || again.Skipped != 2 {
+		t.Fatalf("over MCP: created %d, skipped %d", len(again.Created), again.Skipped)
+	}
+	e.want(e.agent("POST", "/api/v1/scenes/"+store.NewID()+"/review", tok.Secret, nil), 404)
+	if n := len(e.comments(id)); n != 2 {
+		t.Fatalf("%d comments", n)
+	}
+}
+
+func TestTheReviewFailsWithoutLeavingComments(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+
+	// An answer that is not findings: told, nothing written.
+	e.fake.reply("não sei", `{"ops":[]}`)
+	e.want(e.review(editor, id), 502)
+	e.want(e.review(editor, id), 502)
+	// Declined by the provider, or the provider down.
+	e.fake.set(usage{model: "openai/gpt-6-luna", prompt: 10, output: 10})
+	e.fake.mu.Lock()
+	e.fake.status = 500
+	e.fake.mu.Unlock()
+	e.want(e.review(editor, id), 502)
+	if n := len(e.comments(id)); n != 0 {
+		t.Fatalf("%d comments left by failures", n)
+	}
+
+	// No diagram code: nothing to review, and the model is not asked.
+	var bare store.Scene
+	e.want(e.do("POST", "/api/scenes", editor, map[string]any{"title": "à mão"}), 201).json(t, &bare)
+	before := len(e.fake.calls())
+	e.want(e.review(editor, bare.ID), 422)
+	e.want(e.review(editor, store.NewID()), 404)
+	if len(e.fake.calls()) != before {
+		t.Fatal("the model was asked about a drawing with no code")
+	}
+}
+
+func TestTheReviewNeedsAIOnTheServer(t *testing.T) {
+	e := withAI(t, false, false)
+	id := e.referenceScene()
+	e.want(e.review(editor, id), 501)
+	tok := e.token(editor, "write")
+	e.want(e.agent("POST", "/api/v1/scenes/"+id+"/review", tok.Secret, nil), 501)
+}
+
+func TestWhatAFailedReviewTellsTheCaller(t *testing.T) {
+	for err, status := range map[error]int{
+		ai.ErrNotConfigured: 501, ai.ErrNoCredit: 402, ai.ErrRateLimited: 429, ai.ErrKeyRejected: 400,
+		ai.ErrKeyUnreadable: 409, ai.ErrHouseKeyRejected: 502, ai.ErrUnpricedModel: 502,
+		ai.ErrUnreachable: 502, ai.ErrUpstream: 502,
+	} {
+		if got, _, ok := reviewFailure(err); !ok || got != status {
+			t.Errorf("%v: %d %v, want %d", err, got, ok, status)
+		}
+	}
+	if _, _, ok := reviewFailure(json.Unmarshal([]byte("x"), new(int))); ok {
+		t.Error("a plain error was told to the caller")
+	}
+}

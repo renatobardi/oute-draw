@@ -641,6 +641,82 @@
           }
         }
       }
+    },
+    "/api/v1/scenes/{id}/review": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Id do desenho."
+        }
+      ],
+      "post": {
+        "operationId": "reviewScene",
+        "summary": "Revisa a arquitetura e a segurança",
+        "description": "Escopo: `write`. Aplica as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) com IA e cria os achados como comentários presos aos nós, com severidade e id da regra. Rodar de novo não repete um achado que segue aberto. Gasta o crédito de IA da pessoa dona do token (ou a chave própria dela).",
+        "responses": {
+          "200": {
+            "description": "Achados e comentários criados",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "402": {
+            "description": "Crédito de IA esgotado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "502": {
+            "description": "A IA não respondeu ou respondeu algo que não é uma lista de achados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A IA não está configurada neste servidor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1055,6 +1131,52 @@
                 }
               }
             }
+          }
+        }
+      },
+      "ReviewFinding": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "Id da regra, de internal/review/regras.yaml."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "alta",
+              "media",
+              "baixa"
+            ]
+          },
+          "node": {
+            "type": "string",
+            "description": "Id do nó no código; vazio quando o achado é do desenho todo."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ReviewResult": {
+        "type": "object",
+        "properties": {
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFinding"
+            }
+          },
+          "created": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Comment"
+            },
+            "description": "Comentários criados nesta rodada."
+          },
+          "skipped": {
+            "type": "integer",
+            "description": "Achados que já eram um comentário em aberto."
           }
         }
       }

@@ -70,6 +70,9 @@ func (s *Server) agentErr(err error) *agentError {
 	case errors.Is(err, dsl.ErrTimeout):
 		return &agentError{status: http.StatusUnprocessableEntity, msg: "the diagram took too long to lay out: make it smaller"}
 	}
+	if status, msg, ok := reviewFailure(err); ok {
+		return &agentError{status: status, msg: msg}
+	}
 	s.log.Error("agent call failed", "err", err)
 	return &agentError{status: http.StatusInternalServerError, msg: "internal error"}
 }
