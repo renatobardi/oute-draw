@@ -1,0 +1,33 @@
+{"tema":"claro","largura":1280,"lado":"antes","imgsNaGrade":200,"imgsVisiveis":36,"imgsComSrcData":200,"pedidosDePNG":0,"idsUnicos":0,"pedidosDaGradeVisivel":0,"pedidosDaMargem":0}
+{"tema":"claro","largura":1280,"lado":"depois","imgsNaGrade":200,"imgsVisiveis":36,"imgsComSrcData":0,"pedidosDePNG":72,"idsUnicos":72,"pedidosDaGradeVisivel":36,"pedidosDaMargem":36}
+  claro 1280: depois de rolar até o fim, 112 ids pedidos no total
+{"tema":"claro","largura":390,"lado":"antes","imgsNaGrade":200,"imgsVisiveis":16,"imgsComSrcData":200,"pedidosDePNG":0,"idsUnicos":0,"pedidosDaGradeVisivel":0,"pedidosDaMargem":0}
+{"tema":"claro","largura":390,"lado":"depois","imgsNaGrade":200,"imgsVisiveis":16,"imgsComSrcData":0,"pedidosDePNG":52,"idsUnicos":52,"pedidosDaGradeVisivel":16,"pedidosDaMargem":36}
+  claro 390: depois de rolar até o fim, 72 ids pedidos no total
+{"tema":"escuro","largura":1280,"lado":"antes","imgsNaGrade":200,"imgsVisiveis":36,"imgsComSrcData":200,"pedidosDePNG":0,"idsUnicos":0,"pedidosDaGradeVisivel":0,"pedidosDaMargem":0}
+{"tema":"escuro","largura":1280,"lado":"depois","imgsNaGrade":200,"imgsVisiveis":36,"imgsComSrcData":0,"pedidosDePNG":72,"idsUnicos":72,"pedidosDaGradeVisivel":36,"pedidosDaMargem":36}
+  escuro 1280: depois de rolar até o fim, 112 ids pedidos no total
+{"tema":"escuro","largura":390,"lado":"antes","imgsNaGrade":200,"imgsVisiveis":16,"imgsComSrcData":200,"pedidosDePNG":0,"idsUnicos":0,"pedidosDaGradeVisivel":0,"pedidosDaMargem":0}
+{"tema":"escuro","largura":390,"lado":"depois","imgsNaGrade":200,"imgsVisiveis":16,"imgsComSrcData":0,"pedidosDePNG":52,"idsUnicos":52,"pedidosDaGradeVisivel":16,"pedidosDaMargem":36}
+  escuro 390: depois de rolar até o fim, 72 ids pedidos no total
+
+comparação antes x depois, pixel a pixel (capturas do viewport):
+  claro 1280px: {"mesmoTamanho":true,"tamanho":[1280,800],"pixelsDiferentes":0,"caixa":null}
+  claro 390px: {"mesmoTamanho":true,"tamanho":[390,844],"pixelsDiferentes":0,"caixa":null}
+  escuro 1280px: {"mesmoTamanho":true,"tamanho":[1280,800],"pixelsDiferentes":0,"caixa":null}
+  escuro 390px: {"mesmoTamanho":true,"tamanho":[390,844],"pixelsDiferentes":0,"caixa":null}
+
+resumo:
+┌─────────┬──────────┬─────────┬──────────┬─────────────┬──────────────┬────────────────┬──────────────┬───────────┬───────────────────────┬─────────────────┐
+│ (index) │ tema     │ largura │ lado     │ imgsNaGrade │ imgsVisiveis │ imgsComSrcData │ pedidosDePNG │ idsUnicos │ pedidosDaGradeVisivel │ pedidosDaMargem │
+├─────────┼──────────┼─────────┼──────────┼─────────────┼──────────────┼────────────────┼──────────────┼───────────┼───────────────────────┼─────────────────┤
+│ 0       │ 'claro'  │ 1280    │ 'antes'  │ 200         │ 36           │ 200            │ 0            │ 0         │ 0                     │ 0               │
+│ 1       │ 'claro'  │ 1280    │ 'depois' │ 200         │ 36           │ 0              │ 72           │ 72        │ 36                    │ 36              │
+│ 2       │ 'claro'  │ 390     │ 'antes'  │ 200         │ 16           │ 200            │ 0            │ 0         │ 0                     │ 0               │
+│ 3       │ 'claro'  │ 390     │ 'depois' │ 200         │ 16           │ 0              │ 52           │ 52        │ 16                    │ 36              │
+│ 4       │ 'escuro' │ 1280    │ 'antes'  │ 200         │ 36           │ 200            │ 0            │ 0         │ 0                     │ 0               │
+│ 5       │ 'escuro' │ 1280    │ 'depois' │ 200         │ 36           │ 0              │ 72           │ 72        │ 36                    │ 36              │
+│ 6       │ 'escuro' │ 390     │ 'antes'  │ 200         │ 16           │ 200            │ 0            │ 0         │ 0                     │ 0               │
+│ 7       │ 'escuro' │ 390     │ 'depois' │ 200         │ 16           │ 0              │ 52           │ 52        │ 16                    │ 36              │
+└─────────┴──────────┴─────────┴──────────┴─────────────┴──────────────┴────────────────┴──────────────┴───────────┴───────────────────────┴─────────────────┘
+saída 0
