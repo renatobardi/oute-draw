@@ -4,6 +4,7 @@
 //   3. trocar o estilo de um nó sem a figura no arquivo: repinta mesmo assim (Editor.tsx, changeStyle)
 // O download falha porque o script aborta `GET /api/icons/*/png`; o resto do app responde normalmente.
 // Precisa do app local com 200 ícones `time-000`..`time-199` (modo dev) e de DRAW_URL. Uso: node icones-erro.mjs
+import { execSync } from "node:child_process";
 import { api, base, launch, log, open, shot, themes, widths } from "./lib.mjs";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
@@ -16,6 +17,11 @@ const expect = (cond, m) => {
   log(cond ? "ok   " : "FALHA", m);
   if (!cond) fail(m);
 };
+
+// O log diz em que commit rodou e se a árvore estava limpa (um commit só de log não muda o código).
+const head = execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim();
+const sujo = execSync("git status --porcelain -- web internal scripts/browser-check/icones-erro.mjs", { encoding: "utf8" }).trim() !== "";
+log(`commit: ${head}${sujo ? " (com alterações não commitadas)" : " (árvore limpa)"}`);
 
 const b = await launch();
 
@@ -114,7 +120,7 @@ for (const theme of themes) {
       const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return !!top && (el.contains(top) || top.contains(el));
     });
-    log(`${aVista ? "ok   " : "ACHADO"} ${tag} inserir: o aviso está à vista (nada o cobre)? ${aVista}`);
+    expect(aVista, `${tag} inserir: o aviso está à vista (nada o cobre)`);
     await shot(page, PR, `05-editor-biblioteca-${theme}-icone-erro-inserir-${width}`);
     // Retentativa: com a rede de volta, o mesmo clique insere o ícone.
     falhando = false;
@@ -154,12 +160,14 @@ for (const theme of themes) {
     falhando = true;
     const abortAntes = pedidos.abortados;
     await page.getByRole("radio", { name: "Contorno" }).click();
-    await page.waitForTimeout(2500);
+    await page.waitForTimeout(4000);
     expect(pedidos.abortados > abortAntes, `${tag} estilo: o download da figura foi tentado e abortado (${pedidos.abortados - abortAntes})`);
     const marcado = await page.getByRole("radio", { name: "Contorno" }).getAttribute("aria-checked");
     expect(marcado === "true", `${tag} estilo: "Contorno" ficou marcado (aria-checked=${marcado}): o desenho foi repintado`);
     const avisoDepois = await avisosDoApp(page);
     expect(!avisoDepois.some((t) => /baixar esse ícone|montar o desenho/.test(t)), `${tag} estilo: o app não mostra aviso de erro de download (repinta mesmo assim)`);
+    // #192: sem a figura baixada o nó não ganha arquivo vazio, então nada tenta enviá-lo ("empty file").
+    expect(!avisoDepois.some((t) => /enviar a imagem|empty file/.test(t)), `${tag} estilo: nenhum aviso "Não foi possível enviar a imagem" (${JSON.stringify(avisoDepois)})`);
     log(`${tag} estilo: avisos na tela antes do clique: ${JSON.stringify(avisoAntes)}; depois: ${JSON.stringify(avisoDepois)}`);
     await shot(page, PR, `05-editor-estilo-${theme}-download-falho-depois-${width}`);
     await ctx.close();

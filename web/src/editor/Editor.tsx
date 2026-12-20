@@ -16,7 +16,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { iconNode } from "../dsl/iconNode";
-import { codeFromScene, hasUnappliedEdit, restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
+import { codeFromScene, hasUnappliedEdit, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
@@ -55,7 +55,7 @@ import { readMap } from "./livemap";
 import { linkOpener } from "./link";
 import { ensureTeamPngs, loadIconPacks } from "./iconPacks";
 import { afterIcons, startLoad } from "./load";
-import { teamIconsOf } from "./teamPngs";
+import { restyleForEditor, teamIconsOf } from "./teamPngs";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -532,7 +532,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       // Nó de ícone do time sem a figura no arquivo precisa dela antes de repintar.
       void ensureTeamPngs(teamIconsOf(engine.elements())).catch(() => undefined).then(() =>
         afterIcons(icons.current, (delta) => setStyleWaiting((n) => n + delta), () => {
-          const { patches, files } = restyleScene(engine.elements(), change);
+          const { patches, files } = restyleForEditor(engine.elements(), change);
           engine.patchElements(patches, files);
         }),
       );
@@ -1153,7 +1153,14 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                 )
               )}
               {toast && !onDocument && (
-                <div className={cn("pointer-events-none absolute left-1/2 z-20 -translate-x-1/2", call.inCall ? "bottom-32" : "bottom-3")}>
+                <div
+                  className={cn(
+                    "pointer-events-none absolute left-1/2 z-20 -translate-x-1/2",
+                    call.inCall ? "bottom-32" : "bottom-3",
+                    // A folha do painel cobre até 55% da altura a 390 px: o aviso sobe acima dela.
+                    panel && !bare && "max-[760px]:bottom-[calc(55%+0.75rem)]",
+                  )}
+                >
                   <Toast message={toast} onClose={() => setToast("")} />
                 </div>
               )}
