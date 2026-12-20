@@ -5,7 +5,7 @@ import { toSceneElement } from "../engine/draw.ts";
 import { compileDiagram } from "./compile.ts";
 import { decompile, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId } from "./icons.ts";
-import { iconNode } from "./iconNode.ts";
+import { freeSlot, iconNode, iconNodeSize, SLOT_GAP } from "./iconNode.ts";
 import { codeFromScene, parseCode, restyleScene } from "./index.ts";
 import { cloud, cloudPack as cloudPackOf, loadBrands, loadClouds } from "./packs.ts";
 import { searchIcons } from "./search.ts";
@@ -195,4 +195,26 @@ test("nuvem: busca na Biblioteca por nome, com o fornecedor no título", () => {
   assert.ok(many.moreClouds > 0);
   const vendors = new Set(Object.keys(cloudPackOf()).map((s) => s.split("-")[0]));
   assert.deepEqual([...vendors].sort(), ["aws", "azure", "gcp"]);
+});
+
+test("nó-ícone novo cai fora do rótulo do vizinho, de nome longo ou curto (#204)", () => {
+  const nomes = ["AWS Lambda", "Azure Function Apps", "Google Cloud BigQuery"];
+  const caixas: { x: number; y: number; width: number; height: number }[] = [];
+  const centros: number[] = [];
+  let cx = 464;
+  for (const nome of nomes) {
+    // O passo de 120 px do Editor: o primeiro cai no centro, os outros dois a 120 px do anterior.
+    cx = freeSlot(caixas, centros.length ? centros.at(-1)! + 120 : cx, 350, nome);
+    const { width, height } = iconNodeSize(nome);
+    caixas.push({ x: cx - width / 2, y: 350 - height / 2, width, height });
+    centros.push(cx);
+  }
+  for (let i = 1; i < caixas.length; i++) {
+    const folga = caixas[i].x - (caixas[i - 1].x + caixas[i - 1].width);
+    assert.ok(folga >= SLOT_GAP - 1e-9, `${nomes[i - 1]} × ${nomes[i]}: folga ${folga}`);
+  }
+  // Nomes curtos seguem a 120 px: nada mudou para quem já cabia.
+  assert.equal(freeSlot([{ x: 442, y: 331, width: 44, height: 44 }], 464 + 120, 353, "AWS"), 584);
+  // Outra faixa (bem abaixo) não empurra o nó.
+  assert.equal(freeSlot([{ x: 400, y: 900, width: 300, height: 20 }], 464, 353, "Azure Function Apps"), 464);
 });

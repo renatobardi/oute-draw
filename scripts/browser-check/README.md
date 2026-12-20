@@ -10,6 +10,7 @@ Dois grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servi
 | `biblioteca-capturas.mjs` | As capturas da Biblioteca do #168 (busca, dica, nós, caber na tela, exportar). |
 | `caber-na-tela.mjs` | "Caber na tela" a 390 e 1280 px (#194): três nós de cor viva, conferidos por pixel inteiros, fora da barra, do dock de zoom e da folha do painel. `DRAW_FASE=antes` ou `depois` dá o sufixo das capturas. |
 | `caber-na-tela-ramos.mjs` | O `Shift 1` nos ramos do #194 que só tinham sido lidos no código (folha fechada, chamada de voz, 391 a 761 px, painel Propriedades com seleção) e as ações do dock de zoom e da Biblioteca (#202). Não use Ctrl + roda: o Firefox toma como zoom da página e o grava para o site. Rode sem outra carga na máquina. |
+| `rotulos-vizinhos.mjs` | AWS Lambda, Azure Function Apps e Google Cloud BigQuery inseridos pela Biblioteca (a 120 px) e "Caber na tela", a 390 e 1280 px nos dois temas (#204): as caixas dos rótulos vizinhos não se cruzam e o vão entre elas não tem tinta, por pixel. `DRAW_FASE=antes` contra um app da `main`. |
 | `revisar-fora-da-barra.mjs` | O botão Revisar no menu principal e a barra de ferramentas que cabe sem rolar a 1280 x 800 (#202), com a IA simulada. `DRAW_FASE=antes` contra um app da `main`. |
 | `barra-sobre-o-dock.mjs` | O fundo da barra de ferramentas acima do topo do dock de zoom a 500x800, 390x844 e 1280x800 (#202). |
 | `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
