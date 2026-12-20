@@ -40,6 +40,8 @@ Um merge no `oute-catalog` não provisiona nada. No `oute-infra-ops` é preciso 
 
 Vale para o PR que muda uma tela da interface (o que o usuário vê ou faz em `web/`).
 
+Mudar o desenho que o usuário vê (por exemplo, o resultado do layout) conta como mudar a tela, mesmo sem trocar componente. A linha "Sem mudança de tela: <motivo>" só vale quando a comparação de antes e depois não mostra diferença.
+
 - **Ações no corpo do PR:** lista as ações da tela de antes e de depois, uma por linha: o que o usuário faz, o que aparece e o resultado. Cada ação é exercitada no navegador contra o head do PR, e o corpo diz o que foi clicado e o que se viu. Ação que não foi exercitada não entra como feita; vai para `## Falta`.
 - **Capturas:** a 1280 px e a 390 px, de antes e de depois, comparadas com a referência em `docs/design/draw-v1/prints/` (o print de mesmo nome, quando existir). Sem referência para a tela, o corpo diz isso. Só com app local e dados de teste: o repositório é público, e captura de dado real não entra.
   - **Sem mudança visual** (a comparação de antes e de depois não mostra diferença em nenhuma tela): o corpo do PR diz o resultado da comparação, com as telas e os temas comparados, e versiona só as capturas de depois.
