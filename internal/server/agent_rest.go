@@ -222,8 +222,12 @@ func (s *Server) v1Comment(w http.ResponseWriter, r *http.Request, c *agentCall)
 
 // v1Review runs the architecture and security review (#27). It needs the write scope: it
 // spends the person's AI credit and leaves comments, so a token that only reads or comments
-// is refused.
+// is refused. It needs read too: the findings quote the diagram, which a write-only token
+// may not see.
 func (s *Server) v1Review(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	if !c.can(scopeRead) {
+		return refuse(http.StatusForbidden, "the review needs the read scope too: its findings quote the diagram")
+	}
 	out, err := s.reviewScene(r.Context(), c.user.ID, c.author(), r.PathValue("id"))
 	if err == nil {
 		writeJSON(w, http.StatusOK, out)

@@ -658,7 +658,7 @@
       "post": {
         "operationId": "reviewScene",
         "summary": "Revisa a arquitetura e a segurança",
-        "description": "Escopo: `write`. Aplica as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) com IA e cria os achados como comentários presos aos nós, com severidade e id da regra. Rodar de novo não repete um achado que segue aberto. Gasta o crédito de IA da pessoa dona do token (ou a chave própria dela).",
+        "description": "Escopos: `write` e `read` (os achados citam o diagrama). Aplica as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) com IA e cria os achados como comentários presos aos nós, com severidade e id da regra. Rodar de novo não repete um achado que segue aberto. Gasta o crédito de IA da pessoa dona do token (ou a chave própria dela).",
         "responses": {
           "200": {
             "description": "Achados e comentários criados",

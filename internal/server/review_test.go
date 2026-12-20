@@ -147,6 +147,8 @@ func TestWhoOnlyReadsCannotRunTheReview(t *testing.T) {
 	for _, secret := range []string{read.Secret, comment.Secret, writer.Secret} {
 		e.want(e.agent("POST", "/api/v1/scenes/"+id+"/review", secret, nil), 403)
 	}
+	// Writing is not enough: the findings quote the diagram, which a write-only token may not read.
+	e.want(e.agent("POST", "/api/v1/scenes/"+id+"/review", e.token(editor, "write").Secret, nil), 403)
 	// An anonymous call is no better.
 	e.want(e.do("POST", "/api/scenes/"+id+"/review", "", nil), 401)
 
@@ -224,7 +226,7 @@ func TestTheReviewNeedsAIOnTheServer(t *testing.T) {
 	e := withAI(t, false, false)
 	id := e.referenceScene()
 	e.want(e.review(editor, id), 501)
-	tok := e.token(editor, "write")
+	tok := e.token(editor, "read", "write")
 	e.want(e.agent("POST", "/api/v1/scenes/"+id+"/review", tok.Secret, nil), 501)
 }
 
