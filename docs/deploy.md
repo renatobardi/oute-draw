@@ -224,7 +224,9 @@ docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -f
 docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -format up      # converte
 ```
 
-- Cada comando imprime `model` (se o banco está no modelo novo) e quantas cenas, versões e elementos leu.
+- Todos os comandos imprimem `model` (se o banco está no modelo novo). Só `check`, `up` e `down` imprimem as
+  contagens de cenas, versões e elementos lidos. O `status` retorna antes de contar
+  (`internal/store/format.go:111@06cd2c1`) e sempre mostra zero nas contagens.
 - A conversão é uma transação só. Se algum elemento não voltaria igual, o comando falha com o id da linha
   e nada é gravado. Nesse caso, pare.
 - Enquanto a conversão roda, quem está salvando espera; o app não precisa parar.
