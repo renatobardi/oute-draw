@@ -1039,6 +1039,22 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "mentions": {
+            "type": "array",
+            "description": "Members the comment mentions with @name (#150).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

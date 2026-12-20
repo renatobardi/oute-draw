@@ -1,10 +1,10 @@
 // Configurações: o crédito de IA e a chave própria da Claude API (#146).
-import { KeyRound, Sparkles } from "lucide-react";
+import { Bell, KeyRound, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { aiNotice, dollars, keyErrorText } from "../../ai";
-import { ApiError, api, type AiStatus } from "../../api";
-import { Badge, Button, Card, Icon, Input, Label, Skeleton } from "../../ui/components";
+import { ApiError, api, type AiStatus, type NoticePrefs } from "../../api";
+import { Badge, Button, Card, Icon, Input, Label, Skeleton, Switch } from "../../ui/components";
 import { ConfirmDialog } from "./dialogs";
 
 const CREDIT_START = 3_000_000;
@@ -17,6 +17,27 @@ export const Settings = () => {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [removing, setRemoving] = useState(false);
+
+  const [prefs, setPrefs] = useState<NoticePrefs | null>(null);
+  const [emailOn, setEmailOn] = useState(true);
+  const [prefsError, setPrefsError] = useState("");
+
+  useEffect(() => {
+    api.noticePrefs().then(setPrefs).catch(() => setPrefsError("Não foi possível carregar as notificações."));
+    api.me().then((m) => setEmailOn(m.features.email)).catch(() => undefined);
+  }, []);
+
+  const savePrefs = async (next: NoticePrefs) => {
+    const before = prefs;
+    setPrefs(next);
+    setPrefsError("");
+    try {
+      setPrefs(await api.saveNoticePrefs(next));
+    } catch {
+      setPrefs(before);
+      setPrefsError("Não foi possível salvar. Tente de novo.");
+    }
+  };
 
   const load = useCallback(() => {
     setLoadFailed(false);
@@ -78,6 +99,34 @@ export const Settings = () => {
         <p role="status" className={notice.kind === "empty" || notice.kind === "off" ? "text-destructive" : "text-muted-foreground"}>
           {notice.text}
         </p>
+      </Card>
+
+      <Card className="flex flex-col gap-3 p-5">
+        <div className="flex items-center gap-2">
+          <Icon icon={Bell} />
+          <h2 className="text-base font-semibold">Notificações de menção</h2>
+        </div>
+        <p className="text-muted-foreground">Quando alguém escreve @ com o seu nome num comentário, você é avisado uma vez por comentário. Editar o comentário não repete o aviso.</p>
+        {prefs ? (
+          <>
+            <div className="flex items-center gap-3">
+              <span className="grow">Aviso no app (o sino)</span>
+              <Switch label="Aviso no app" checked={prefs.inApp} onCheckedChange={(v) => void savePrefs({ ...prefs, inApp: v })} />
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="grow">E-mail</span>
+              <Switch label="E-mail" checked={prefs.email} onCheckedChange={(v) => void savePrefs({ ...prefs, email: v })} />
+            </div>
+            {!emailOn && <p className="text-muted-foreground">O envio de e-mail está desligado neste servidor. Por enquanto vale só o aviso no app.</p>}
+          </>
+        ) : (
+          !prefsError && <Skeleton className="h-16" />
+        )}
+        {prefsError && (
+          <p role="alert" className="text-destructive">
+            {prefsError}
+          </p>
+        )}
       </Card>
 
       {status.ownKeyAvailable && (

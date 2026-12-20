@@ -190,7 +190,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user": u,
 		"features": map[string]bool{
-			"ai": s.ai.Enabled(),
+			"ai":    s.ai.Enabled(),
+			"email": s.cfg.SMTP.Enabled(),
 		},
 	})
 }

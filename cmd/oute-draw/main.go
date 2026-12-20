@@ -106,9 +106,16 @@ func run(log *slog.Logger) error {
 
 	go pruneCalls(ctx, st, log)
 
+	app := server.New(cfg, st, web.Dist(), log)
+	go app.RunMailer(ctx)
+	if m := cfg.SMTP.Missing(); len(m) > 0 {
+		log.Warn("e-mail das menções desligado: faltam variáveis", "faltam", m)
+	} else if !cfg.SMTP.Enabled() {
+		log.Warn("DRAW_SMTP_HOST e DRAW_SMTP_FROM não estão definidas: e-mail das menções desligado, vale só o aviso no app")
+	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           server.New(cfg, st, web.Dist(), log).Handler(),
+		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)

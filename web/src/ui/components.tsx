@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type LabelHTMLAttributes, type MouseEvent, type ReactNode, type SelectHTMLAttributes, type SVGProps, type SyntheticEvent, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useEffect, useId, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type LabelHTMLAttributes, type MouseEvent, type ReactNode, type SelectHTMLAttributes, type SVGProps, type SyntheticEvent, type TextareaHTMLAttributes } from "react";
 import type { LucideIcon, LucideProps } from "lucide-react";
 
 import { isOutside } from "./backdrop";
@@ -8,9 +8,9 @@ import { guardOutside } from "./keys";
 type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "destructive";
 type ButtonSize = "xs" | "sm" | "default";
 
-export function Button({ className, variant = "primary", size = "default", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: ButtonSize }) {
-  return <button className={cn("inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 transition-colors outline-none active:translate-y-px focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50", size === "xs" ? "h-6 px-2.5 text-xs" : size === "sm" ? "h-8 px-3 text-sm" : "h-9 px-3 text-sm", variant === "primary" && "bg-primary text-primary-foreground hover:bg-primary/80", variant === "secondary" && "bg-secondary text-secondary-foreground hover:bg-secondary/80", variant === "outline" && "border border-input bg-input/30 text-foreground hover:bg-input/50", variant === "ghost" && "text-foreground hover:bg-muted", variant === "destructive" && "bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30", className)} {...props} />;
-}
+export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: ButtonSize }>(function Button({ className, variant = "primary", size = "default", ...props }, ref) {
+  return <button ref={ref} className={cn("inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 transition-colors outline-none active:translate-y-px focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50", size === "xs" ? "h-6 px-2.5 text-xs" : size === "sm" ? "h-8 px-3 text-sm" : "h-9 px-3 text-sm", variant === "primary" && "bg-primary text-primary-foreground hover:bg-primary/80", variant === "secondary" && "bg-secondary text-secondary-foreground hover:bg-secondary/80", variant === "outline" && "border border-input bg-input/30 text-foreground hover:bg-input/50", variant === "ghost" && "text-foreground hover:bg-muted", variant === "destructive" && "bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30", className)} {...props} />;
+});
 
 type BadgeVariant = "default" | "secondary" | "outline" | "destructive";
 export function Badge({ className, variant = "default", ...props }: HTMLAttributes<HTMLSpanElement> & { variant?: BadgeVariant }) {
@@ -42,9 +42,9 @@ export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElem
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn("h-9 w-full rounded-control px-3 placeholder:text-muted-foreground border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50", className)} {...props} />;
 }
-export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cn("min-h-24 w-full resize-y rounded-xl px-3 py-2.5 placeholder:text-muted-foreground border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50", className)} {...props} />;
-}
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...props }, ref) {
+  return <textarea ref={ref} className={cn("min-h-24 w-full resize-y rounded-xl px-3 py-2.5 placeholder:text-muted-foreground border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50", className)} {...props} />;
+});
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select className={cn("h-9 w-full rounded-control px-3 border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50", className)} {...props}>{children}</select>;
 }

@@ -14,6 +14,7 @@ import type { MenuEntry } from "./workspace/Menu";
 import type { View } from "./workspace/model";
 import { NewDrawingDialog } from "./workspace/NewDrawing";
 import { SceneGrid, SceneSkeleton, SceneTable } from "./workspace/Scenes";
+import { Bell } from "./workspace/Bell";
 import { Sidebar } from "./workspace/Sidebar";
 import { Settings } from "./workspace/Settings";
 import { Tokens } from "./workspace/Tokens";
@@ -315,8 +316,12 @@ export const Dashboard = () => {
             <span className="truncate text-foreground">{title}</span>
           </nav>
           <div className="grow" />
+          {/* No celular o sino fica na linha do menu e a busca desce; no desktop o sino é o último. */}
+          <div className="md:order-2">
+            <Bell />
+          </div>
           {scenesView && (
-            <div className="relative w-[340px] max-w-full">
+            <div className="relative w-[340px] max-w-full md:order-1">
               <Icon icon={Search} className="pointer-events-none absolute left-3 top-2.5 text-muted-foreground" />
               <Input
                 type="search"

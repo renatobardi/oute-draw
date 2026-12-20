@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/mailer"
 )
 
 type Config struct {
@@ -40,6 +42,12 @@ type Config struct {
 	// the own-key field is off and only the credit applies.
 	AIKeySecret []byte
 
+	// SMTP is the e-mail for mentions (#150). Without DRAW_SMTP_HOST and DRAW_SMTP_FROM
+	// it is off and only the notice inside the app applies.
+	SMTP mailer.Config
+	// PublicURL is the address people open the app at; it makes the link in the e-mail.
+	PublicURL string
+
 	// ICEServers is handed to browsers for voice calls, as WebRTC RTCIceServer JSON.
 	ICEServers json.RawMessage
 }
@@ -67,7 +75,12 @@ func Load() (Config, error) {
 		AIVisionModel:    env("DRAW_AI_VISION_MODEL", ""),
 		AdminEmails:      map[string]bool{},
 		EmailsFile:       env("DRAW_EMAILS_FILE", ""),
-		ICEServers:       json.RawMessage(env("DRAW_ICE_SERVERS", `[{"urls":"stun:stun.l.google.com:19302"}]`)),
+		PublicURL:        strings.TrimRight(env("DRAW_PUBLIC_URL", ""), "/"),
+		SMTP: mailer.Config{
+			Host: env("DRAW_SMTP_HOST", ""), User: env("DRAW_SMTP_USER", ""),
+			Password: os.Getenv("DRAW_SMTP_PASSWORD"), From: env("DRAW_SMTP_FROM", ""),
+		},
+		ICEServers: json.RawMessage(env("DRAW_ICE_SERVERS", `[{"urls":"stun:stun.l.google.com:19302"}]`)),
 	}
 	for _, e := range strings.Split(env("DRAW_ADMIN_EMAILS", ""), ",") {
 		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
@@ -75,6 +88,13 @@ func Load() (Config, error) {
 		}
 	}
 	var errs []error
+	if v := env("DRAW_SMTP_PORT", ""); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 65535 {
+			errs = append(errs, errors.New("DRAW_SMTP_PORT must be a port number between 1 and 65535"))
+		}
+		c.SMTP.Port = n
+	}
 	if !ai.Priced(c.AIModel) {
 		errs = append(errs, fmt.Errorf("DRAW_AI_MODEL %q is not in the price table (internal/ai/price.go)", c.AIModel))
 	}

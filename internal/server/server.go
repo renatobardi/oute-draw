@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/hub"
 	"github.com/renatobardi/oute-draw/internal/lru"
+	"github.com/renatobardi/oute-draw/internal/mailer"
 	"github.com/renatobardi/oute-draw/internal/store"
 	"github.com/renatobardi/oute-draw/internal/svgicon"
 	"github.com/renatobardi/oute-draw/web"
@@ -53,6 +55,10 @@ type Server struct {
 	// painter turns an uploaded SVG icon into a PNG (icons.go).
 	painter *svgicon.Painter
 
+	// send delivers one mention e-mail; mailKick wakes the mailer (mentions.go).
+	send     func(context.Context, mailer.Message) error
+	mailKick chan struct{}
+
 	usersMu sync.Mutex
 	users   map[string]cachedUser
 }
@@ -68,7 +74,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 	if len(cfg.AIKeySecret) == 32 {
 		box, _ = ai.NewBox(cfg.AIKeySecret) // 32 bytes is always a valid AES-256 key
 	}
-	return &Server{
+	s := &Server{
 		cfg: cfg, store: st, hub: hub.New(), web: app, log: log,
 		http:  client,
 		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Box: box, HTTP: client}, st, log),
@@ -80,7 +86,10 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		embedSlot:  make(chan struct{}, embedSlots),
 		embedPics:  lru.New[string](embedCacheBytes),
 		painter:    svgicon.NewPainter(),
+		mailKick:   make(chan struct{}, 1),
 	}
+	s.send = func(ctx context.Context, m mailer.Message) error { return mailer.Send(ctx, s.cfg.SMTP, m) }
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -101,6 +110,10 @@ func (s *Server) Handler() http.Handler {
 	u("GET /api/me", "viewer", s.handleMe)
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
+	u("GET /api/notifications", "viewer", s.handleNotifications)
+	u("POST /api/notifications/read", "viewer", s.handleMarkRead)
+	u("GET /api/notification-prefs", "viewer", s.handleGetPrefs)
+	u("PUT /api/notification-prefs", "viewer", s.handlePutPrefs)
 	u("GET /api/library", "viewer", s.handleGetLibrary)
 	u("PUT /api/library", "viewer", s.handlePutLibrary)
 

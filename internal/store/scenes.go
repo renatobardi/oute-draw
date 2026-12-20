@@ -567,6 +567,8 @@ type Comment struct {
 	Body       string     `json:"body"`
 	ResolvedAt *time.Time `json:"resolvedAt"`
 	CreatedAt  time.Time  `json:"createdAt"`
+	// Mentions are the people the comment points at (#150).
+	Mentions []Mention `json:"mentions"`
 }
 
 const commentCols = `id, thread_id, author_id, author_name, x, y, body, resolved_at, created_at`
@@ -580,10 +582,14 @@ func (s *Store) ListComments(ctx context.Context, sceneID string) ([]Comment, er
 	if err != nil {
 		return nil, notFound(err)
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Comment, error) {
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Comment, error) {
 		var c Comment
 		return c, scanComment(r, &c)
 	})
+	if err != nil {
+		return nil, err
+	}
+	return list, s.mentionsOf(ctx, sceneID, list)
 }
 
 type NewComment struct {
@@ -603,12 +609,14 @@ func (s *Store) CreateComment(ctx context.Context, n NewComment) (Comment, error
 		WHERE $3::uuid IS NULL OR EXISTS (SELECT 1 FROM comments WHERE id = $3::uuid AND scene_id = $2::uuid AND thread_id IS NULL)
 		RETURNING `+commentCols,
 		NewID(), n.SceneID, n.ThreadID, n.AuthorID, n.AuthorName, n.X, n.Y, n.Body), &c)
+	c.Mentions = []Mention{}
 	return c, notFound(err)
 }
 
 func (s *Store) GetComment(ctx context.Context, sceneID, id string) (Comment, error) {
 	var c Comment
 	err := scanComment(s.pool.QueryRow(ctx, `SELECT `+commentCols+` FROM comments WHERE scene_id = $1 AND id = $2`, sceneID, id), &c)
+	c.Mentions = []Mention{}
 	return c, notFound(err)
 }
 
