@@ -5,6 +5,7 @@
 import { generateNKeysBetween } from "fractional-indexing";
 
 import { codeFromScene, compileDiagram, decompile, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
+import { framesOf, overBudget, type Frame } from "../dsl/frames.ts";
 import { toSceneElement } from "../engine/draw.ts";
 
 type Obj = Record<string, unknown>;
@@ -118,4 +119,14 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
     .filter((el) => !ids.has(el.id))
     .map((el) => ({ ...el, isDeleted: true, version: num(el.version) + 1, versionNonce: nonce(), updated }));
   return { ok: true, code: kept, warnings, elements: [...removed, ...placed], files: compiled.files };
+};
+
+export type Checked = { ok: false; errors: Problem[] } | { ok: true; frames: Frame[]; overBudget: string[] };
+
+/** Lê o código sem desenhar: erros com linha e coluna, e o tamanho de cada quadro (a IA, #147). */
+export const checkCode = (source: string): Checked => {
+  const { diagram, errors } = parseCode(source.replace(/\r\n?/g, "\n"));
+  if (errors.length) return { ok: false, errors };
+  const frames = framesOf(diagram);
+  return { ok: true, frames, overBudget: overBudget(frames) };
 };

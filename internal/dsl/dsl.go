@@ -33,6 +33,10 @@ const (
 	maxWait = 5 * time.Second
 
 	maxCallStack = 4_000
+
+	// FrameMaxNodes and FrameMaxEdges are the AI's budget for one frame (web/src/dsl/frames.ts).
+	FrameMaxNodes = 9
+	FrameMaxEdges = 12
 )
 
 var (
@@ -144,6 +148,44 @@ func (e *Engine) ApplyWith(ctx context.Context, source string, elements []json.R
 		return Result{}, &InvalidError{res.Errors}
 	}
 	return res.Result, nil
+}
+
+// Frame is how much one frame of a diagram holds: a top-level group with all that is
+// inside it, or the nodes outside any group.
+type Frame struct {
+	Name  string `json:"name"`
+	Nodes int    `json:"nodes"`
+	Edges int    `json:"edges"`
+}
+
+// Checked is code that parses: its frames, and what is over the AI's budget of them.
+type Checked struct {
+	Frames     []Frame  `json:"frames"`
+	OverBudget []string `json:"overBudget"`
+}
+
+// Check reads the code without laying it out, which makes it cheap: the language's own
+// parser has the last word on what is valid. Code that does not parse is an *InvalidError.
+func (e *Engine) Check(ctx context.Context, source string) (Checked, error) {
+	if len(source) > MaxSource {
+		return Checked{}, &InvalidError{[]Problem{{Line: 1, Column: 1, Message: "Código grande demais."}}}
+	}
+	out, err := e.call(ctx, "drawCheck", source)
+	if err != nil {
+		return Checked{}, err
+	}
+	var res struct {
+		Checked
+		OK     bool      `json:"ok"`
+		Errors []Problem `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return Checked{}, fmt.Errorf("diagram language answer: %w", err)
+	}
+	if !res.OK {
+		return Checked{}, &InvalidError{res.Errors}
+	}
+	return res.Checked, nil
 }
 
 // Code returns the code of the diagram in a drawing, "" when it has none.
