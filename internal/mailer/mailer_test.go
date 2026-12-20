@@ -98,3 +98,57 @@ func TestSendRefusesPlainTextToAServerThatIsNotLocal(t *testing.T) {
 		t.Fatalf("something went in clear text: %d messages, %d logins", len(srv.Messages()), srv.Authenticated())
 	}
 }
+
+// trust makes Send accept the certificate of a test server and treat its port as it asks.
+func trust(t *testing.T, srv *mailtest.Server, implicit bool) {
+	t.Helper()
+	oldRoots, oldImplicit, oldLoop := tlsRoots, implicitTLS, isLoopback
+	tlsRoots = srv.Roots
+	implicitTLS = func(p int) bool { return implicit && p == srv.Port }
+	// Pretend the server is far away: only the encryption may justify sending the password.
+	isLoopback = func(net.Addr) bool { return false }
+	t.Cleanup(func() { tlsRoots, implicitTLS, isLoopback = oldRoots, oldImplicit, oldLoop })
+}
+
+func TestSendUpgradesWithSTARTTLSAgainstARealServer(t *testing.T) {
+	srv := mailtest.StartTLS(t)
+	srv.User, srv.Password = "draw", "certa"
+	trust(t, srv, false)
+	cfg := Config{Host: srv.Host, Port: srv.Port, From: "draw@exemplo.test", User: "draw", Password: "certa"}
+	if err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	got := srv.Messages()
+	if len(got) != 1 || !got[0].TLS || srv.Authenticated() != 1 {
+		t.Fatalf("messages = %+v, logins = %d: want one message sent over TLS", got, srv.Authenticated())
+	}
+}
+
+func TestSendSpeaksTLSFromTheFirstByteOnImplicitTLSPorts(t *testing.T) {
+	srv := mailtest.StartImplicitTLS(t)
+	srv.User, srv.Password = "draw", "certa"
+	trust(t, srv, true)
+	cfg := Config{Host: srv.Host, Port: srv.Port, From: "draw@exemplo.test", User: "draw", Password: "certa"}
+	if err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.Messages(); len(got) != 1 || !got[0].TLS {
+		t.Fatalf("messages = %+v: want one message sent over TLS", got)
+	}
+}
+
+func TestSendRefusesACertificateItDoesNotTrust(t *testing.T) {
+	for name, start := range map[string]func(testing.TB) *mailtest.Server{"STARTTLS": mailtest.StartTLS, "TLS": mailtest.StartImplicitTLS} {
+		srv := start(t)
+		srv.User, srv.Password = "draw", "certa"
+		trust(t, srv, name == "TLS")
+		tlsRoots = nil // the system's authorities do not know this certificate
+		cfg := Config{Host: srv.Host, Port: srv.Port, From: "draw@exemplo.test", User: "draw", Password: "certa"}
+		if err := Send(context.Background(), cfg, Message{To: "bia@exemplo.test", Subject: "s", Body: "b"}); err == nil {
+			t.Errorf("%s: an untrusted certificate was accepted", name)
+		}
+		if len(srv.Messages()) != 0 || srv.Authenticated() != 0 {
+			t.Errorf("%s: password or message went to a server that could not be verified", name)
+		}
+	}
+}

@@ -18,6 +18,11 @@ const maxMentions = 20
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+const mentionTries = 3
+
+// mentionRetryWait is the pause between tries; a variable so a test need not wait.
+var mentionRetryWait = 300 * time.Millisecond
+
 // mentionIDs checks the ids a client sent with a comment: at most maxMentions, each a
 // UUID, no repeats. ok is false when the list is not acceptable.
 func mentionIDs(in []string) (out []string, ok bool) {
@@ -41,15 +46,35 @@ func mentionIDs(in []string) (out []string, ok bool) {
 // recordMentions notifies the people a comment points at, once each. Only members
 // mention: a guest of a share link has no name the members know, and the text of a
 // guest must not reach anyone's inbox or e-mail. A failure here is logged and does not
-// undo the comment, which is already saved.
+// undo the comment, which is already saved. Saving the mentions is tried up to
+// mentionTries times, since a brief database failure right after the comment would
+// otherwise lose them for good (the call is safe to repeat: a person already recorded
+// is left alone). If every try fails, the log says which comment and whom, and the
+// author can save the comment again to record them.
 func (s *Server) recordMentions(ctx context.Context, sceneID string, c store.Comment, a actor, ids []string, body string) []store.Mention {
 	if a.UserID == nil || len(ids) == 0 {
 		return []store.Mention{}
 	}
-	added, err := s.store.AddMentions(ctx, sceneID, c.ID, c.AuthorID, ids, body, s.cfg.SMTP.Enabled())
-	if err != nil {
-		s.log.Error("record mentions", "comment", c.ID, "err", err)
-		return []store.Mention{}
+	add := s.addMentions
+	if add == nil {
+		add = s.store.AddMentions
+	}
+	var added []store.Mention
+	var err error
+	for try := 1; ; try++ {
+		added, err = add(ctx, sceneID, c.ID, c.AuthorID, ids, body, s.cfg.SMTP.Enabled())
+		if err == nil {
+			break
+		}
+		if try >= mentionTries || ctx.Err() != nil {
+			s.log.Error("record mentions", "comment", c.ID, "tries", try, "mentioned", ids, "err", err)
+			return []store.Mention{}
+		}
+		s.log.Warn("record mentions: trying again", "comment", c.ID, "try", try, "err", err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(mentionRetryWait):
+		}
 	}
 	if len(added) > 0 && s.cfg.SMTP.Enabled() {
 		select {
@@ -172,8 +197,10 @@ func (s *Server) sendMail(ctx context.Context) int {
 			sent++
 		}
 		// The outcome is written even when ctx is gone, or the e-mail would go out twice.
-		if err := s.store.FinishMail(context.WithoutCancel(ctx), j, sendErr, mailDelays); err != nil {
+		if kept, err := s.store.FinishMail(context.WithoutCancel(ctx), j, sendErr, mailDelays); err != nil {
 			s.log.Error("finish mail", "comment", j.CommentID, "err", err)
+		} else if !kept {
+			s.log.Warn("finish mail: the claim was taken over, outcome dropped", "comment", j.CommentID)
 		}
 	}
 	return sent

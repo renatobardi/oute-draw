@@ -5,6 +5,7 @@ package mailer
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"mime"
@@ -107,6 +108,18 @@ var isLoopback = func(addr net.Addr) bool {
 	return ok && t.IP.IsLoopback()
 }
 
+// tlsRoots is the set of authorities that vouch for the server; nil means the system's.
+// A variable so a test can trust its own certificate.
+var tlsRoots *x509.CertPool
+
+// implicitTLS says whether a port speaks TLS from the first byte. A variable so a test
+// can use a port that is not 465.
+var implicitTLS = func(port int) bool { return port == 465 }
+
+func tlsConfig(host string) *tls.Config {
+	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: tlsRoots}
+}
+
 // Send delivers m. It returns after the server accepted the message or on the first error.
 func Send(ctx context.Context, c Config, m Message) error {
 	if !c.Enabled() {
@@ -131,17 +144,17 @@ func Send(ctx context.Context, c Config, m Message) error {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(ioTimeout))
-	if port == 465 {
-		conn = tls.Client(conn, &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12})
+	if implicitTLS(port) {
+		conn = tls.Client(conn, tlsConfig(c.Host))
 	}
 	cl, err := smtp.NewClient(conn, c.Host)
 	if err != nil {
 		return fmt.Errorf("greeting: %w", err)
 	}
 	defer cl.Close()
-	if port != 465 {
+	if !implicitTLS(port) {
 		if ok, _ := cl.Extension("STARTTLS"); ok {
-			if err := cl.StartTLS(&tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}); err != nil {
+			if err := cl.StartTLS(tlsConfig(c.Host)); err != nil {
 				return fmt.Errorf("starttls: %w", err)
 			}
 		} else if !isLoopback(conn.RemoteAddr()) {

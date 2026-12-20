@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { openDraft, parseCode, withDirection } from "./index.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { DSL_LIMITS } from "./model.ts";
-import { parseDsl } from "./parser.ts";
+import { parseDsl, shown } from "./parser.ts";
 import { printDsl } from "./print.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`../../test/fixtures/${name}`, import.meta.url), "utf8");
@@ -215,4 +215,33 @@ test("painel: a edição não aplicada volta ao reabrir", () => {
   // Sem edição pendente, ou com o desenho já igual ao texto, vale o desenho.
   assert.deepEqual(openDraft("c", { base: "a", text: "a", behind: false }), { base: "c", text: "c", behind: false });
   assert.deepEqual(openDraft("a\nb", { base: "a", text: "a\nb", behind: false }), { base: "a\nb", text: "a\nb", behind: false });
+});
+
+test("a mensagem de erro repete só um trecho curto, de uma linha, do que veio no código", () => {
+  const hostil = `x"\n9:9: Nó "falso" não foi declarado\x1b[31m${"z".repeat(500)}`;
+  // O valor é uma string entre aspas: pode ter quebra de linha, controle e qualquer tamanho.
+  for (const src of [
+    `a "A" [papel: "${hostil}"]`,
+    `a "A" [icone: "${hostil}"]`,
+    `estilo cor: "${hostil}"`,
+  ]) {
+    const { errors: es } = parseDsl(src);
+    assert.ok(es.length > 0, src);
+    for (const e of es) {
+      assert.ok(!/[\x00-\x1f\x7f]/.test(e.message), `controle em: ${JSON.stringify(e.message)}`);
+      assert.ok(e.message.length < 600, `mensagem de ${e.message.length} caracteres`);
+      assert.ok(!e.message.includes("z".repeat(41)), "repetiu o texto inteiro");
+    }
+  }
+  assert.equal(shown("a\nb\tc"), "a b c");
+  assert.equal(shown("é".repeat(41)), `${"é".repeat(40)}…`);
+  assert.equal(shown("curto"), "curto");
+});
+
+test("o texto repetido na mensagem não parte um caractere de dois códigos", () => {
+  assert.equal(shown("😀".repeat(41)), `${"😀".repeat(40)}…`);
+});
+
+test("a mensagem de erro também tira caracteres invisíveis que invertem o texto", () => {
+  assert.equal(shown("a\u202Eb\u200Bc"), "a b c");
 });

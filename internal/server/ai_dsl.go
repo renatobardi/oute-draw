@@ -122,10 +122,22 @@ func problemLines(problems []dsl.Problem) []string {
 	return out
 }
 
+// cutBytes keeps at most n bytes of s without splitting a character: a cut that lands in
+// the middle of one steps back to where it starts.
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 // retryPrompt asks again with the code that was refused and what was wrong with it.
 func retryPrompt(original, code string, problems []string) string {
 	if len(code) > dsl.MaxSource {
-		code = code[:dsl.MaxSource]
+		code = cutBytes(code, dsl.MaxSource)
 	}
 	var b strings.Builder
 	b.WriteString(original)
