@@ -1131,7 +1131,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   <GuestToolbar tool={tool} onTool={onTool} />
                 </div>
               )}
-              <div data-fit-cover="left" className={cn("pointer-events-none absolute left-3 z-10 flex items-start gap-3", "top-3", !isMember && "max-md:top-16", call.inCall && "[&_aside]:max-h-[calc(100dvh-12rem)] max-md:[&_aside]:max-h-[calc(100dvh-15rem)]")}>
+              <div data-fit-cover="left" className={cn("pointer-events-none absolute left-3 z-10 flex items-start gap-3 max-[760px]:z-[15]", "top-3", !isMember && "max-md:top-16", call.inCall && "[&_aside]:max-h-[calc(100dvh-12rem)] max-md:[&_aside]:max-h-[calc(100dvh-15rem)]")}>
                 {isMember && (
                 <div className="pointer-events-auto">
                   <Toolbar

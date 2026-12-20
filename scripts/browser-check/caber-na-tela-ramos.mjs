@@ -91,7 +91,7 @@ for (const theme of themes) {
     { nome: "chamada", width: 390 },
     { nome: "chamada", width: 1280 },
     { nome: "propriedades", width: 1280 },
-    { nome: "propriedades", width: 390, achado: 205 }, // o painel cobre quase todo o canvas: issue #205
+    { nome: "propriedades", width: 390 }, // a 390 px o painel é folha embaixo (#205)
   ];
   for (const c of casos.filter((x) => !so || so.test(`${x.nome}-${x.width}`))) {
     const tag = `${theme}-${c.nome}-${c.width}`;
@@ -193,6 +193,9 @@ for (const theme of themes) {
       confere(antes === 3 && apagado === 0 && desfeito === 3 && refeito === 0, `B ${tag}: nós à vista: antes ${antes}, depois de apagar ${apagado}, Desfazer ${desfeito}, Refazer ${refeito}`);
       passo = "desfazer de novo";
       await page.getByRole("button", { name: "Desfazer" }).click(); // deixa os 3 nós para a Biblioteca
+      // O Desfazer devolve a seleção; a 390 px o painel Propriedades é folha embaixo (#205) e cobre a barra: tira a seleção.
+      await page.mouse.click(width - 24, 140);
+      await page.waitForTimeout(300);
 
       // Biblioteca: abre a folha com o painel e fecha com o mesmo botão.
       passo = "abrir a Biblioteca";

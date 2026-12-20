@@ -52,11 +52,13 @@ const boxOf = (el: Element): Box => {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
 };
 
-/** Lê do DOM o que cobre `canvas`: os elementos marcados com `data-fit-cover="left"` ou `"bottom"`. */
+/** Lê do DOM o que cobre `canvas`: os elementos marcados com `data-fit-cover="left"`, `"bottom"` ou `"sheet"`. */
 export function measureFitRoom(canvas: HTMLElement): Room {
   const covers: Cover[] = [];
   document.querySelectorAll<HTMLElement>("[data-fit-cover]").forEach((el) => {
-    const side = el.dataset.fitCover;
+    let side = el.dataset.fitCover;
+    // "sheet": folha embaixo até 760 px, coluna à esquerda acima disso (o painel Propriedades, #205).
+    if (side === "sheet") side = matchMedia("(max-width: 760px)").matches ? "bottom" : "left";
     if (side === "left" || side === "bottom") covers.push({ side, rect: boxOf(el) });
   });
   return fitRoom(boxOf(canvas), covers);
