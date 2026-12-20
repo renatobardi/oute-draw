@@ -51,17 +51,13 @@ type Server struct {
 // StartTLS is Start for a server that offers STARTTLS (port 587). Roots trusts its certificate.
 func StartTLS(t testing.TB) *Server {
 	t.Helper()
-	s := Start(t)
-	s.cert, s.Roots = selfSigned(t)
-	return s
+	return start(t, true, false)
 }
 
 // StartImplicitTLS is Start for a server that speaks TLS from the first byte (port 465).
 func StartImplicitTLS(t testing.TB) *Server {
 	t.Helper()
-	s := StartTLS(t)
-	s.implicit = true
-	return s
+	return start(t, true, true)
 }
 
 // selfSigned makes a certificate for 127.0.0.1 and the pool that trusts it.
@@ -93,12 +89,22 @@ func selfSigned(t testing.TB) (*tls.Config, *x509.CertPool) {
 // Start listens on 127.0.0.1 and stops with the test.
 func Start(t testing.TB) *Server {
 	t.Helper()
+	return start(t, false, false)
+}
+
+// start sets the TLS fields before the first connection can be accepted, so the serving
+// goroutines never race with the setup.
+func start(t testing.TB, withTLS, implicit bool) *Server {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := ln.Addr().(*net.TCPAddr)
-	s := &Server{Host: "127.0.0.1", Port: a.Port, ln: ln}
+	s := &Server{Host: "127.0.0.1", Port: a.Port, ln: ln, implicit: implicit}
+	if withTLS {
+		s.cert, s.Roots = selfSigned(t)
+	}
 	go func() {
 		for {
 			c, err := ln.Accept()
