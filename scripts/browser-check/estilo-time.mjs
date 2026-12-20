@@ -2,6 +2,8 @@
 //   1. Configurações: o admin muda a paleta e os padrões e salva; os presets de IA salvam.
 //   2. Desenho novo: nasce no estilo do time (cor forte, conector reto) e com a paleta dele.
 //   3. Painel "Estilo do diagrama": trocar para o "Oute padrão" repinta o desenho, e voltar repinta de volta.
+//   4. Geração por IA: o diálogo "Gerar diagrama" (a resposta do provedor é simulada no navegador; o app precisa de
+//      OPENROUTER_API_KEY de teste). Troca o diagrama inteiro, por isso vem por último.
 // O app local é em modo dev (todos entram como admin); o 403 de quem não é admin está nos testes do servidor.
 // Dados de teste só: o repositório é público. Uso: DRAW_URL=… DRAW_PR=<n> node estilo-time.mjs [antes|depois]
 import { api, base, launch, log, open, shot, themes, widths } from "./lib.mjs";
@@ -69,7 +71,7 @@ for (const theme of themes) {
       }
       await page.getByRole("heading", { name: "Estilo do time" }).scrollIntoViewIfNeeded();
     }
-    await shot(page, PR, `06-configuracoes-${theme}-estilo-do-time-${fase}-${width}`);
+    await shot(page, PR, `configuracoes-${theme}-estilo-do-time-${fase}-${width}`);
 
     // Ação 3: desenho novo nasce no estilo do time.
     const { body } = await api(page, "POST", "/api/scenes", { title: "Teste do estilo do time", elements: [] });
@@ -102,6 +104,21 @@ for (const theme of themes) {
     } else {
       await shot(page, PR, `05-editor-estilo-do-diagrama-${theme}-${fase}-${width}`);
     }
+    // Ação 5: a geração por IA (troca o diagrama inteiro, por isso vem por último) (o diálogo de verdade; só a resposta do provedor é simulada) usa o estilo do time.
+    if (fase === "depois" && width > 500 && theme === "claro") {
+      await page.route("**/api/ai/text-to-diagram", (r) =>
+        r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ dsl: 'c "Fila" [icone: fila, papel: mensageria]\nd "Worker" [icone: servidor, papel: servico]\nc > d', type: "fluxo", frames: 1 }) }),
+      );
+      await page.getByRole("button", { name: "Texto para diagrama (IA)" }).click();
+      await page.getByRole("textbox", { name: "Descrição do diagrama" }).fill("uma fila com um worker");
+      await page.getByRole("button", { name: "Inserir no canvas" }).click();
+      const gerado = await elementos(page, id, (e) => e.customData?.dsl?.k === "node" && e.customData.dsl.id === "c");
+      expect(gerado.length === 1 && gerado[0].strokeColor === gerado[0].backgroundColor, "o diagrama gerado pela IA sai na cor forte do time");
+      const reto = await elementos(page, id, (e) => e.customData?.dsl?.k === "edge" && e.customData.dsl.from === "c");
+      expect(reto.length === 1 && reto[0].points.length === 2, "e com o conector reto do time (dois pontos)");
+    }
+    await page.unroute("**/api/ai/text-to-diagram").catch(() => undefined);
+
     await ctx.close();
   }
 }
