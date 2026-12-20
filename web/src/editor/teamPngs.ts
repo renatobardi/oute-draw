@@ -3,6 +3,8 @@
 // figuras do desenho já vêm nos arquivos da cena. A revalidação por ETag fica com o navegador (#158).
 // Puro: sem DOM nem rede (quem baixa é injetado; `ensureTeamPngs`, em `iconPacks.ts`, usa a API).
 import { setTeamPng, teamIcon } from "../dsl/packs.ts";
+import type { SceneElement } from "../dsl/decompile.ts";
+import { restyleScene, type StyleChange } from "../dsl/index.ts";
 
 /** Quem baixa a figura (PNG em base64) do ícone de id `id`. */
 export type FetchPng = (id: string) => Promise<string>;
@@ -59,3 +61,6 @@ export const withoutEmptyTeamFiles = <F extends { id: string; dataURL: string }>
   }
   return { patches, files: restyled.files.filter((f) => !empty.has(f.id)) };
 };
+
+/** A repintura que o editor aplica: a do `restyleScene`, sem o arquivo vazio de ícone do time sem figura (#192). */
+export const restyleForEditor = (elements: readonly SceneElement[], change: StyleChange) => withoutEmptyTeamFiles(restyleScene(elements, change));

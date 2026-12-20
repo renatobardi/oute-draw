@@ -6,7 +6,7 @@ import { registerTeamIcons, teamIcon } from "../dsl/packs.ts";
 import { compileDiagram, parseCode, restyleScene } from "../dsl/index.ts";
 import { toSceneElement } from "../engine/draw.ts";
 import type { SceneElement } from "../dsl/decompile.ts";
-import { makeTeamPngs, teamIconsOf, withoutEmptyTeamFiles } from "./teamPngs.ts";
+import { makeTeamPngs, teamIconsOf, withoutEmptyTeamFiles, restyleForEditor } from "./teamPngs.ts";
 
 // A lista do servidor: só os nomes, 200 ícones, nenhuma figura (#127).
 const list = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `id-${i}`, slug: `icone-${i}`, name: `Ícone ${i}`, hash: `h${i}` }));
@@ -124,12 +124,13 @@ test("repintar sem a figura baixada: sem arquivo vazio nem fileId; com a figura,
   const noIcons = restyleScene(scene, { style: { color: "strong" } });
   // `restyle` continua devolvendo o arquivo vazio: é o que o servidor dos agentes preenche.
   assert.equal(noIcons.files.filter((f) => f.id.startsWith("dsl-icon-team-")).length, 2);
-  const out = withoutEmptyTeamFiles(noIcons);
+  const out = restyleForEditor(scene, { style: { color: "strong" } });
+  assert.deepEqual(out.files, withoutEmptyTeamFiles(noIcons).files);
   assert.deepEqual(out.files.filter((f) => f.id.startsWith("dsl-icon-team-")), []);
   for (const [id, patch] of out.patches) assert.equal(patch.fileId, undefined, id);
   assert.ok(out.patches.size > 0, "a cor nova ainda repinta o resto");
   // Com a figura baixada o resultado passa intacto.
   registerTeamIcons(two.map((i) => ({ ...i, png: "UE5H" })));
-  const ok = withoutEmptyTeamFiles(restyleScene(scene, { style: { color: "strong" } }));
+  const ok = restyleForEditor(scene, { style: { color: "strong" } });
   assert.equal(ok.files.filter((f) => f.id.startsWith("dsl-icon-team-")).length, 2);
 });

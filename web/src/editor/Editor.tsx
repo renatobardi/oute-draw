@@ -16,7 +16,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { iconNode } from "../dsl/iconNode";
-import { codeFromScene, hasUnappliedEdit, restyleScene, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
+import { codeFromScene, hasUnappliedEdit, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
@@ -55,7 +55,7 @@ import { readMap } from "./livemap";
 import { linkOpener } from "./link";
 import { ensureTeamPngs, loadIconPacks } from "./iconPacks";
 import { afterIcons, startLoad } from "./load";
-import { teamIconsOf, withoutEmptyTeamFiles } from "./teamPngs";
+import { restyleForEditor, teamIconsOf } from "./teamPngs";
 import { Properties } from "./Properties";
 import { ShareDialog } from "./ShareDialog";
 import { PAPER, type Theme } from "./style";
@@ -532,7 +532,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       // Nó de ícone do time sem a figura no arquivo precisa dela antes de repintar.
       void ensureTeamPngs(teamIconsOf(engine.elements())).catch(() => undefined).then(() =>
         afterIcons(icons.current, (delta) => setStyleWaiting((n) => n + delta), () => {
-          const { patches, files } = withoutEmptyTeamFiles(restyleScene(engine.elements(), change));
+          const { patches, files } = restyleForEditor(engine.elements(), change);
           engine.patchElements(patches, files);
         }),
       );
