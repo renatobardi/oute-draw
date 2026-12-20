@@ -138,6 +138,26 @@ func bigImagesPDF(n int) []byte {
 	return out.Bytes()
 }
 
+// streamsThenObjStm is a PDF whose page dictionaries are only in an object stream that comes
+// after n other streams, each unpacking to size bytes of fill (0: an image of zeros, 'a': text).
+func streamsThenObjStm(n, size int, fill byte, pages int) []byte {
+	raw := bytes.Repeat([]byte{fill}, size)
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	zw.Write(raw)
+	zw.Close()
+	var out bytes.Buffer
+	out.WriteString("%PDF-1.5\n")
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&out, "%d 0 obj\n<< /Filter /FlateDecode /Length %d >>\nstream\n", 300+i, z.Len())
+		out.Write(z.Bytes())
+		out.WriteString("\nendstream\nendobj\n")
+	}
+	packed := makePDF(pages, true)
+	out.Write(bytes.TrimPrefix(packed, []byte("%PDF-1.5\n")))
+	return out.Bytes()
+}
+
 // b64Head is the first 200 characters of a file in base64: enough to know it again.
 func b64Head(b []byte) string { return base64.StdEncoding.EncodeToString(b)[:200] }
 
@@ -288,6 +308,15 @@ func TestHostileAttachmentsAreRefusedWith400AndNeverReachTheModel(t *testing.T) 
 			return e.sendFile("a.pdf", "application/pdf", b)
 		}, codePDFTooManyPages},
 		{"PDF of 11 pages of big images", func() resp { return e.sendFile("a.pdf", "application/pdf", bigImagesPDF(11)) }, codePDFTooManyPages},
+		{"1000 bombs of zeros, then an object stream of 40 pages", func() resp {
+			return e.sendFile("a.pdf", "application/pdf", streamsThenObjStm(1000, 4<<20, 0, 40))
+		}, codePDFTooManyPages},
+		{"10 images, then an object stream of 11 pages", func() resp {
+			return e.sendFile("a.pdf", "application/pdf", streamsThenObjStm(10, 1920*1080*3, 0, 11))
+		}, codePDFTooManyPages},
+		{"text bombs that use up the budget before the object stream", func() resp {
+			return e.sendFile("a.pdf", "application/pdf", streamsThenObjStm(20, 4<<20, 'a', 40))
+		}, codePDFCorrupt},
 		{"PDF with a broken object stream", func() resp {
 			bad := bytes.Replace(makePDF(3, true), []byte("stream\nx"), []byte("stream\nNOT-ZLIB-DATA-NOT-ZLIB"), 1)
 			return e.sendFile("a.pdf", "application/pdf", bad)
@@ -342,6 +371,8 @@ func TestTheLimitsAreInclusive(t *testing.T) {
 	e.want(e.sendFile("a.pdf", "application/pdf", makePDF(10, true)), 200)
 	// A real PDF of 10 screenshots unpacks to more than the counting cap and is not refused for it.
 	e.want(e.sendFile("capturas.pdf", "application/pdf", bigImagesPDF(10)), 200)
+	// ...and so is one whose pages are in an object stream that comes after the images.
+	e.want(e.sendFile("capturas2.pdf", "application/pdf", streamsThenObjStm(10, 1920*1080*3, 0, 10)), 200)
 }
 
 func TestAStreamThatOnlyLooksLikeZlibIsSkippedNotRefused(t *testing.T) {

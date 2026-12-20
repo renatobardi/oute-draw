@@ -60,9 +60,21 @@ var (
 	pageObject = regexp.MustCompile(`/Type\s*/Page(?:[^s]|$)`)
 )
 
+// sniffBytes is how much of each stream is unpacked to tell text from binary.
+const sniffBytes = 4096
+
+// isText: only ASCII text and its white space, no NUL and no byte above 0x7f.
+func isText(b []byte) bool {
+	for _, c := range b {
+		if c == 0 || c > 0x7f || (c < 0x20 && c != '\t' && c != '\n' && c != '\r' && c != '\f') {
+			return false
+		}
+	}
+	return true
+}
+
 // maxInflated bounds what all the streams of one PDF are unpacked to while its pages are
-// counted, and maxInflatedStream what one stream is. Past them the counting stops without
-// refusing the file: the caller refuses only when the pages already counted pass the limit.
+// counted (text only: binary streams cost sniffBytes), and maxInflatedStream what one stream is.
 const (
 	maxInflated       = 32 << 20
 	maxInflatedStream = 4 << 20
@@ -102,14 +114,24 @@ func pdfPages(b []byte) (int, error) {
 		if err != nil {
 			continue
 		}
-		// What a stream may unpack to is capped, and so is the whole file: a legitimate PDF of
-		// big images reaches the caps, and then the counting just stops. What was read is counted
-		// even when the data breaks off: a stream that is not really zlib is skipped, not refused.
-		raw, _ := io.ReadAll(io.LimitReader(zr, min(maxInflatedStream, budget)))
+		// The first bytes tell what the stream is. Text (page dictionaries live in text) is read
+		// to the end, up to a cap per stream, and charged to the budget. Anything with a NUL or a
+		// non-ASCII byte (an image, a font, a bomb of zeros) is charged for its first bytes only,
+		// so a PDF of big images does not use up the budget before its object streams. A stream
+		// that is not really zlib is skipped, not refused; what was read before it broke is counted.
+		head := make([]byte, sniffBytes)
+		n, _ := io.ReadFull(zr, head)
+		raw := head[:n]
+		if n == sniffBytes && isText(raw) {
+			rest, _ := io.ReadAll(io.LimitReader(zr, min(maxInflatedStream, budget)-sniffBytes))
+			raw = append(raw, rest...)
+		}
 		budget -= int64(len(raw))
 		pages += len(pageObject.FindAll(raw, -1))
 		if budget <= 0 {
-			break
+			// Text streams that add up to more than the budget: the rest was not looked at, so
+			// the count cannot be trusted. Refused, not let through.
+			return 0, errPDFCorrupt
 		}
 	}
 	if pages == 0 {
