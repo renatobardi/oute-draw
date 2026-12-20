@@ -146,6 +146,40 @@ test("remover um grupo mantém o que havia dentro, no nível de cima", () => {
   assert.deepEqual(preview.removed.map((r) => r.kind), ["group"]);
 });
 
+test("remover o grupo do meio entre três: a prévia cita só ele; ao reler, os de depois são renumerados sem perder nome, papel nem conteúdo", () => {
+  const three = `grupo "A" papel: servico {
+  a1 "A1"
+}
+grupo "B" papel: dados {
+  b1 "B1"
+}
+grupo "C" papel: seguranca {
+  c1 "C1"
+  c2 "C2"
+}
+a1 > b1
+b1 > c1
+`;
+  const before = diagram(three);
+  assert.deepEqual(before.groups.map((g) => [g.key, g.name]), [["g1", "A"], ["g2", "B"], ["g3", "C"]]);
+  const edited = editCode(three, JSON.stringify({ ops: [{ op: "remove_group", id: "g2" }] }));
+  assert.ok(edited.ok);
+  if (!edited.ok) return;
+  // A prévia usa os ids de antes: só o grupo B sai e o nó dele sobe de nível; C não aparece como mudança.
+  assert.deepEqual(edited.preview.removed.map((r) => [r.kind, r.id, r.text]), [["group", "g2", "B"]]);
+  assert.deepEqual(edited.preview.changed.map((c) => `${c.kind} ${c.id}`), ["node b1"]);
+  assert.deepEqual(edited.preview.added, []);
+  // O código novo relido: "C" passou de g3 para g2 (ids posicionais), com o mesmo nome, papel e conteúdo.
+  const after = diagram(edited.code);
+  assert.deepEqual(after.groups.map((g) => [g.key, g.name, g.role]), [["g1", "A", "servico"], ["g2", "C", "seguranca"]]);
+  assert.deepEqual(after.nodes.filter((n) => n.group === "g2").map((n) => n.id).sort(), ["c1", "c2"]);
+  assert.deepEqual(after.nodes.filter((n) => n.group === "g1").map((n) => n.id), ["a1"]);
+  assert.equal(after.nodes.find((n) => n.id === "b1")!.group, null);
+  assert.deepEqual(after.edges.map((e) => `${e.from}>${e.to}`), ["a1>b1", "b1>c1"]);
+  // Quem pede "remova g3" depois dessa troca erra: o id não existe mais (a IA recebe o código novo a cada pedido).
+  assert.match(refused([{ op: "remove_group", id: "g3" }], edited.code)[0], /o grupo "g3" não existe/);
+});
+
 test("alterar a ligação e o grupo; mudar para o valor que já está não aparece como mudança", () => {
   const { diagram: after, preview } = apply([
     { op: "update_edge", from: "api", to: "db", async: true, label: "SQL (pool)" },

@@ -57,7 +57,20 @@ test("antes de saber o saldo, o botão não trava", () => {
 });
 
 test("os erros ao salvar a chave ficam em português e não repetem o que foi digitado", () => {
-  for (const status of [400, 429, 501, 502, 500]) assert.match(keyErrorText(status), /chave|OpenRouter|servidor/i);
+  const typed = "sk-or-v1-abcdef123456";
+  const expected: Record<number, RegExp> = {
+    400: /não foi aceita.*chave inteira do OpenRouter/,
+    429: /OpenRouter pediu para esperar/,
+    501: /não guarda chaves próprias/,
+    502: /Não foi possível conferir a chave agora/,
+    500: /Não foi possível salvar a chave/,
+  };
+  for (const [status, pattern] of Object.entries(expected)) {
+    const text = keyErrorText(Number(status));
+    assert.match(text, pattern, `status ${status}`);
+    assert.ok(!text.includes(typed), `status ${status} repete a chave`);
+  }
+  assert.equal(keyErrorText(418), keyErrorText(500), "status desconhecido cai na mensagem genérica");
 });
 
 test("DSL inválida duas vezes: erro claro com no máximo três achados; outros 422 não são esse erro", () => {
