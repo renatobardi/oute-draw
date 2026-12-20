@@ -58,6 +58,9 @@ func TestThePromptCarriesTheRulesAndTheNodes(t *testing.T) {
 			t.Errorf("system lacks rule %s", r.ID)
 		}
 	}
+	if !strings.Contains(sys, "Never write the value of a secret") {
+		t.Error("the instruction does not forbid repeating a secret")
+	}
 	for _, want := range []string{"web > db", `- web: "Site"`, `- db: "Postgres"`} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q", want)
