@@ -4,7 +4,8 @@
 //   3. Painel "Estilo do diagrama": trocar para o "Oute padrão" repinta o desenho, e voltar repinta de volta.
 //   4. Geração por IA: o diálogo "Gerar diagrama" (a resposta do provedor é simulada no navegador; o app precisa de
 //      OPENROUTER_API_KEY de teste). Troca o diagrama inteiro, por isso vem por último.
-// O app local é em modo dev (todos entram como admin); o 403 de quem não é admin está nos testes do servidor.
+// O app local é em modo dev (todos entram como admin). Quem não é admin é exercitado num segundo app, em modo proxy
+// (DRAW_PROXY, com DRAW_SECRET de teste), com o e-mail de um editor; o 403 também está nos testes do servidor.
 // Dados de teste só: o repositório é público. Uso: DRAW_URL=… DRAW_PR=<n> node estilo-time.mjs [antes|depois]
 import { api, base, launch, log, open, shot, themes, widths } from "./lib.mjs";
 
@@ -110,7 +111,7 @@ for (const theme of themes) {
         await page.getByLabel("Título do modelo 2").fill("Sem código");
         await page.getByRole("button", { name: "Salvar presets" }).click();
         await page.getByText("Não foi salvo:").waitFor();
-        expect(true, "um modelo sem código mostra a recusa do servidor (400)");
+        log("ok    um modelo sem código mostra a recusa do servidor (400)");
         await page.getByRole("button", { name: "Remover o modelo 2" }).click();
       }
       await page.getByRole("heading", { name: "Estilo do time" }).scrollIntoViewIfNeeded();
@@ -183,7 +184,7 @@ if (fase === "depois" && process.env.DRAW_PROXY) {
       for (const name of ["Salvar estilo", "Voltar ao Oute padrão", "Salvar presets"]) expect((await page.getByRole("button", { name }).count()) === 0, `não admin não vê o botão "${name}"`);
       // Os de adicionar e remover ficam na tela, desabilitados com o resto do formulário.
       for (const name of ["Adicionar modelo", "Adicionar referência"]) expect(await page.getByRole("button", { name }).isDisabled(), `o botão "${name}" está desabilitado`);
-      expect(await page.getByRole("button", { name: "Remover o modelo 1" }).isDisabled(), 'o botão "Remover o modelo 1" está desabilitado');
+      for (const name of ["Remover o modelo 1", "Remover a referência 1"]) expect(await page.getByRole("button", { name }).isDisabled(), `o botão "${name}" está desabilitado`);
       expect((await page.getByLabel("Nome do estilo").isDisabled()) && (await page.getByLabel("Regras do time").isDisabled()) && (await page.getByLabel("Acabamento", { exact: true }).isDisabled()), "os campos estão desabilitados");
       expect((await page.getByLabel("Nome do estilo").inputValue()) === "Estilo da casa", "e mostram o estilo salvo pelo admin");
       expect((await page.getByText("Só quem é admin edita").count()) === 1, 'o aviso "Só quem é admin edita" aparece');
