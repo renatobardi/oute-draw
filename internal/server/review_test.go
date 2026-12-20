@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/hub"
 	"github.com/renatobardi/oute-draw/internal/review"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
@@ -352,5 +353,53 @@ func TestAReviewThatFailsMidwayTellsHowFarItGot(t *testing.T) {
 	again := e.reviewOK(editor, id)
 	if len(again.Created) != 1 || again.Skipped != 1 || len(e.comments(id)) != 2 {
 		t.Fatalf("new run: created %d, skipped %d", len(again.Created), again.Skipped)
+	}
+}
+
+// A review that stops midway still tells who is in the drawing that comments appeared; one that
+// wrote nothing says nothing.
+func TestAReviewThatFailsMidwayStillNotifiesTheRoom(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	listener := e.srv.hub.Join(id, hub.Peer{ID: "ouvinte", Name: "Ouvinte"})
+	<-listener.Send // hello
+	broken := func(first string) string {
+		return `{"findings":[{"rule":"rota-sem-login","node":"app","message":` + jsonString(first) + `},
+		  {"rule":"dado-sem-backup","node":"db","message":"segundo\u0000quebra"}]}`
+	}
+	e.fake.reply(broken("primeiro"))
+	e.want(e.review(editor, id), 500)
+	select {
+	case m := <-listener.Send:
+		if !strings.Contains(string(m), `"t":"comments"`) {
+			t.Fatalf("message = %s", m)
+		}
+	default:
+		t.Fatal("the room was not told about the comment written before the failure")
+	}
+
+	// Nothing written (the first comment is the one that breaks): no notice.
+	other := e.referenceScene()
+	l2 := e.srv.hub.Join(other, hub.Peer{ID: "ouvinte2", Name: "Ouvinte"})
+	<-l2.Send
+	e.fake.reply(`{"findings":[{"rule":"rota-sem-login","node":"app","message":"quebra\u0000"}]}`)
+	e.want(e.review(editor, other), 500)
+	select {
+	case m := <-l2.Send:
+		t.Fatalf("notice with nothing written: %s", m)
+	default:
+	}
+}
+
+// A comment with no author (the person was deleted) is never read as a finding of the review.
+func TestACommentWithoutAuthorIsNotAnOpenFinding(t *testing.T) {
+	e := withAI(t, true, false)
+	id := e.referenceScene()
+	e.fake.reply(referenceFindings, referenceFindings)
+	first := e.reviewOK(editor, id)
+	e.exec(`UPDATE comments SET author_id = NULL WHERE id = $1`, first.Created[0].ID)
+	second := e.reviewOK(editor, id)
+	if len(second.Created) != 1 || second.Skipped != 1 {
+		t.Fatalf("created %d, skipped %d", len(second.Created), second.Skipped)
 	}
 }
