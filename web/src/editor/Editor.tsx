@@ -15,7 +15,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
-import { iconNode } from "../dsl/iconNode";
+import { freeSlot, iconNode } from "../dsl/iconNode";
 import { codeFromScene, hasUnappliedEdit, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { pendingCode } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
@@ -829,6 +829,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     // Um atrás do outro vão lado a lado, não empilhados no meio.
     const taken = () => engine.elements().some((e) => !e.isDeleted && e.type === "rectangle" && Math.abs(e.x + e.width / 2 - cx) < 90 && Math.abs(e.y + e.height / 2 - cy) < 60);
     for (let i = 0; i < 8 && taken(); i++) cx += 120;
+    // Nem o rótulo de um vizinho (nome longo) pode ficar por baixo do novo (#204).
+    cx = freeSlot(engine.elements().filter((e) => !e.isDeleted && e.type !== "image"), cx, cy, name, caption);
     const node = iconNode({ icon, name, caption, cx, cy, id: () => crypto.randomUUID() });
     if (!node) return notice("Esse ícone não está mais disponível.");
     engine.addFiles([node.file]);
