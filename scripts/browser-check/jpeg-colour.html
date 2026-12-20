@@ -1,0 +1,23 @@
+<!doctype html><meta charset=utf-8><body><script>
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+const px = (img) => { const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext("2d", { colorSpace: "srgb", willReadFrequently: true }); x.drawImage(img, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
+(async () => {
+  const [a, b] = await Promise.all(["jpeg-orig.jpg", "jpeg-new.jpg"].map(load));
+  const pa = px(a), pb = px(b);
+  let max = 0, over2 = 0, sum = 0; const hist = {};
+  for (let i = 0; i < pa.length; i++) { if (i % 4 === 3) continue; const d = Math.abs(pa[i] - pb[i]); sum += d; if (d > max) max = d; if (d > 2) over2++; hist[d] = (hist[d] || 0) + 1; }
+  const channels = pa.length / 4 * 3;
+  const out = { ua: navigator.userAgent, size: [a.naturalWidth, a.naturalHeight, b.naturalWidth, b.naturalHeight], channels, max, over2, mean: sum / channels, hist };
+  // The capture: both pictures side by side, and the difference times 20.
+  document.body.style.cssText = "margin:0;background:#fff;font:14px sans-serif";
+  const cv = document.createElement("canvas"); cv.width = a.naturalWidth * 3 + 40; cv.height = a.naturalHeight + 30; document.body.append(cv);
+  const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#000";
+  g.drawImage(a, 0, 30); g.drawImage(b, a.naturalWidth + 20, 30);
+  const d = g.createImageData(a.naturalWidth, a.naturalHeight);
+  for (let i = 0; i < pa.length; i += 4) { for (let k = 0; k < 3; k++) d.data[i + k] = Math.min(255, Math.abs(pa[i + k] - pb[i + k]) * 20); d.data[i + 3] = 255; }
+  g.putImageData(d, a.naturalWidth * 2 + 40, 30);
+  g.fillText("arquivo de origem", 0, 20); g.fillText("JPEG do servidor", a.naturalWidth + 20, 20); g.fillText("diferença ×20 (máx " + max + ")", a.naturalWidth * 2 + 40, 20);
+  out.shot = cv.toDataURL("image/png");
+  await fetch("/result", { method: "POST", body: JSON.stringify(out) });
+})().catch((e) => fetch("/result", { method: "POST", body: JSON.stringify({ error: String(e) }) }));
+</script>

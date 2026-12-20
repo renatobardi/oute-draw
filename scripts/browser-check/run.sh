@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Confere no Firefox o que o servidor desenha: a cor de uma imagem com perfil, a rotação
-# EXIF de um JPEG e a largura do texto. Uso: scripts/browser-check/run.sh colour-text|text-svg|turn
+# EXIF de um JPEG e a largura do texto. Uso: scripts/browser-check/run.sh colour-text|text-svg|turn|jpeg-colour
 # Precisa do Firefox (DRAW_FIREFOX, padrão /opt/oute/firefox/firefox), de python3 e do Go.
+# jpeg-colour compara a cor do JPEG que o servidor escreve de novo com a do arquivo de origem.
 # Para colour-text e text-svg, as fontes woff2 do app (web/node_modules, depois de `npm ci` em web/) vão para a pasta de trabalho.
 set -euo pipefail
 
-page="${1:?uso: run.sh colour-text|text-svg|turn}"
+page="${1:?uso: run.sh colour-text|text-svg|turn|jpeg-colour}"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 firefox="${DRAW_FIREFOX:-/opt/oute/firefox/firefox}"
@@ -24,9 +25,11 @@ trap cleanup EXIT
 echo "1/4: gera os arquivos em $work"
 (cd "$repo" && DRAW_BROWSER_FIXTURES="$work" go test ./internal/render -run 'TestWrite' -count=1 >/dev/null)
 modules="$repo/web/node_modules"
-cp "$modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2" "$work/inter.woff2"
-cp "$modules/@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2" "$work/hand.woff2"
-cp "$modules/@excalidraw/excalidraw/dist/prod/fonts/Cascadia/CascadiaCode-Regular.woff2" "$work/mono.woff2"
+if [ "$page" != "turn" ] && [ "$page" != "jpeg-colour" ]; then
+	cp "$modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2" "$work/inter.woff2"
+	cp "$modules/@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2" "$work/hand.woff2"
+	cp "$modules/@excalidraw/excalidraw/dist/prod/fonts/Cascadia/CascadiaCode-Regular.woff2" "$work/mono.woff2"
+fi
 cp "$here/$page.html" "$work/page.html"
 
 echo "2/4: sobe o servidor local"

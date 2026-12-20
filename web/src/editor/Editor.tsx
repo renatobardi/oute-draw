@@ -518,7 +518,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       if (!engine) return;
       // Repintar um ícone de marca precisa do desenho dele.
       // Nó de ícone do time sem a figura no arquivo precisa dela antes de repintar.
-      void ensureTeamPngs(teamIconsOf(engine.elements() as never)).catch(() => undefined).then(() =>
+      void ensureTeamPngs(teamIconsOf(engine.elements())).catch(() => undefined).then(() =>
         afterIcons(icons.current, (delta) => setStyleWaiting((n) => n + delta), () => {
           const { patches, files } = restyleScene(engine.elements(), change);
           engine.patchElements(patches, files);

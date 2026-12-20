@@ -78,6 +78,27 @@ test("figura que falha ao baixar: o erro sobe e o ícone continua sem figura, pa
   assert.equal(teamIcon("icone-5")?.png, "PNG-id-5");
 });
 
+test("dois ícones citados, um falha: o erro sobe, o outro fica com a figura e o que falhou tenta de novo", async () => {
+  let calls = 0;
+  let failed = false;
+  const partial = makeTeamPngs(async (id) => {
+    calls++;
+    if (id === "id-6" && !failed) {
+      failed = true;
+      throw new Error("rede");
+    }
+    return `PNG-${id}`;
+  });
+  await assert.rejects(partial(["team:icone-6", "team:icone-8"]), /rede/);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(teamIcon("icone-8")?.png, "PNG-id-8");
+  assert.equal(teamIcon("icone-6")?.png, undefined);
+  await partial(["team:icone-6", "team:icone-8"]);
+  assert.equal(teamIcon("icone-6")?.png, "PNG-id-6");
+  // O ícone que já tinha a figura não foi pedido de novo: 2 pedidos na primeira vez, 1 na segunda.
+  assert.equal(calls, 3);
+});
+
 test("repintar: só o nó de ícone do time que ainda não tem a figura no arquivo pede a dele", () => {
   const els = [
     { customData: { icon: "team:icone-1" } },
