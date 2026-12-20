@@ -45,6 +45,7 @@ var privateRoutes = []struct{ method, path string }{
 	{"POST", "/api/scenes/s1/shares"},
 	{"DELETE", "/api/scenes/s1/shares/sh1"},
 	{"POST", "/api/ai/text-to-diagram"},
+	{"POST", "/api/ai/image-to-diagram"},
 	{"GET", "/api/ai/status"},
 	{"PUT", "/api/ai/key"},
 	{"DELETE", "/api/ai/key"},

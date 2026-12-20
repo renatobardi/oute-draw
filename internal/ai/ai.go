@@ -35,6 +35,8 @@ var (
 	ErrUpstream         = errors.New("AI request failed")
 	ErrUnreachable      = errors.New("AI is unreachable")
 	ErrHouseKeyRejected = errors.New("the server's AI credentials were rejected")
+	// ErrNoVisionModel: an attachment came but DRAW_AI_VISION_MODEL is empty (#149).
+	ErrNoVisionModel = errors.New("no vision model is configured: DRAW_AI_VISION_MODEL is empty")
 )
 
 // callTimeout bounds a call; a hold outlives it a little, then expires by itself.
@@ -129,10 +131,12 @@ type Status struct {
 	OwnKeyAvailable bool
 	HasOwnKey       bool
 	OwnKeyHint      string
+	// VisionEnabled: a model that reads images is chosen (DRAW_AI_VISION_MODEL).
+	VisionEnabled bool
 }
 
 func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
-	st := Status{Enabled: s.Enabled(), CreditEnabled: s.CreditEnabled(), OwnKeyAvailable: s.OwnKeyEnabled()}
+	st := Status{Enabled: s.Enabled(), CreditEnabled: s.CreditEnabled(), OwnKeyAvailable: s.OwnKeyEnabled(), VisionEnabled: s.cfg.VisionModel != ""}
 	if s.CreditEnabled() {
 		if _, err := s.store.GrantAICredit(ctx, userID, InitialCredit); err != nil {
 			return st, err
@@ -210,6 +214,9 @@ type Request struct {
 	System    string
 	Prompt    string
 	MaxTokens int64
+	// Attachments (a photo, a screenshot, a PDF) go to the vision model with the prompt. They
+	// live in memory for this call only: nothing here writes them anywhere (#149).
+	Attachments []Attachment
 }
 
 type Result struct {
@@ -225,6 +232,13 @@ type Result struct {
 // Complete runs one call. Order: the person's own key, then the credit, else ErrNoCredit.
 func (s *Service) Complete(ctx context.Context, userID string, req Request) (Result, error) {
 	// The team presets join the system text before the hold is sized, so they are paid for.
+	model := s.cfg.Model
+	if len(req.Attachments) > 0 {
+		if s.cfg.VisionModel == "" {
+			return Result{}, ErrNoVisionModel
+		}
+		model = s.cfg.VisionModel
+	}
 	req, err := s.withPresets(ctx, req)
 	if err != nil {
 		return Result{}, err
@@ -238,11 +252,11 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 
 	var resp chatResponse
 	err = s.do(ctx, key, http.MethodPost, "/chat/completions", chatRequest{
-		Model:     s.cfg.Model,
+		Model:     model,
 		MaxTokens: req.MaxTokens,
 		Messages: []chatMessage{
 			{Role: "system", Content: req.System},
-			{Role: "user", Content: req.Prompt},
+			{Role: "user", Content: userContent(req)},
 		},
 		// Asks OpenRouter to put the cost of the call in the answer.
 		Usage: usageOption{Include: true},
@@ -254,7 +268,7 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 
 	res := Result{ResponseID: resp.ID, OwnKey: own, Model: resp.Model}
 	if res.Model == "" {
-		res.Model = s.cfg.Model
+		res.Model = model
 	}
 	if len(resp.Choices) > 0 {
 		c := resp.Choices[0]
@@ -329,7 +343,7 @@ func (s *Service) pick(ctx context.Context, userID string, req Request) (key, ho
 	if _, err := s.store.GrantAICredit(ctx, userID, InitialCredit); err != nil {
 		return "", "", 0, false, err
 	}
-	holdAmount = maxCost(len(req.System)+len(req.Prompt), req.MaxTokens)
+	holdAmount = maxCost(len(req.System)+len(req.Prompt)+len(req.Attachments)*attachmentAllowance, req.MaxTokens)
 	hold, err = s.store.ReserveAICredit(ctx, userID, holdAmount, holdTTL)
 	if err != nil {
 		return "", "", 0, false, err
@@ -346,9 +360,10 @@ func (s *Service) release(hold string) {
 	}
 }
 
+// chatMessage's Content is a string, or the list of parts when the message carries an attachment.
 type chatMessage struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"`
 }
 
 type usageOption struct {

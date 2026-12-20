@@ -13,6 +13,7 @@ Dois grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servi
 | `rotulos-vizinhos.mjs` | AWS Lambda, Azure Function Apps e Google Cloud BigQuery inseridos pela Biblioteca (a 120 px) e "Caber na tela", a 390 e 1280 px nos dois temas (#204): as caixas dos rótulos vizinhos não se cruzam e o vão entre elas não tem tinta, por pixel. `DRAW_FASE=antes` contra um app da `main`. |
 | `revisar-fora-da-barra.mjs` | O botão Revisar no menu principal e a barra de ferramentas que cabe sem rolar a 1280 x 800 (#202), com a IA simulada. `DRAW_FASE=antes` contra um app da `main`. |
 | `barra-sobre-o-dock.mjs` | O fundo da barra de ferramentas acima do topo do dock de zoom a 500x800, 390x844 e 1280x800 (#202). |
+| `anexo-ia.mjs` | Foto, print e PDF no diálogo de IA (#149), a 1280 e a 390 px: dica do cartão "Descrever para a IA", botão de anexo, avisos de tipo e tamanho antes do envio, recusa do servidor, servidor sem modelo de visão e o envio em multipart. A IA é simulada pelo script. `DRAW_FASE=antes` contra um app da `main`. |
 | `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
 | `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |

@@ -1,10 +1,23 @@
 // Diálogo de IA do editor, no DS: a descrição vira código do Draw (docs/dsl.md) pelo servidor e entra pelo painel de
 // código; Mermaid colado entra direto, sem IA.
 // Quem desenha no canvas é o `CanvasEngine`; este componente não conhece a biblioteca de desenho.
-import { LoaderCircle, Sparkles, X } from "lucide-react";
+import { LoaderCircle, Paperclip, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { aiNotice, aiReady, diagramFailureText, editFailureText, editIsStale, previewLines, previewSummary, SETTINGS_URL } from "../ai";
+import {
+  aiNotice,
+  aiReady,
+  ATTACH_ACCEPT,
+  attachmentFailureText,
+  attachmentProblem,
+  diagramFailureText,
+  editFailureText,
+  editIsStale,
+  fileSize,
+  previewLines,
+  previewSummary,
+  SETTINGS_URL,
+} from "../ai";
 import { ApiError, api, type AiStatus, type EditDiagram } from "../api";
 import { codeFromScene } from "../dsl";
 import type { CanvasEngine } from "../engine";
@@ -43,6 +56,8 @@ const API_ERRORS: Record<number, string> = {
 // 0 (sem conexão), 401 e 403 já chegam em português de `api.ts`.
 const requestError = (e: unknown) => {
   if (!(e instanceof ApiError)) return "Não foi possível gerar o diagrama.";
+  const attachment = attachmentFailureText(e.status, e.code);
+  if (attachment) return attachment;
   if (e.status === 400 && e.problems?.length) return `O código do desenho não pôde ser lido: ${e.problems.slice(0, 3).join(" · ")}`;
   if ([0, 401, 403].includes(e.status)) return e.message;
   const invalid = diagramFailureText(e.status, e.code, e.problems) ?? editFailureText(e.status, e.code, e.problems);
@@ -76,6 +91,9 @@ export const AiDialog = ({
   const [instruction, setInstruction] = useState("");
   /** A edição proposta e o código do desenho para o qual ela foi pedida. */
   const [proposal, setProposal] = useState<{ asked: string; edit: EditDiagram } | null>(null);
+  /** Foto, print ou PDF para a IA ler (#149): só na aba de texto. Fica na memória; o servidor não o guarda. */
+  const [file, setFile] = useState<File | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
   const running = useRef<AbortController | null>(null);
   const fieldId = useId();
   // O saldo vem do servidor a cada abertura: outra aba ou outra geração pode tê-lo mudado.
@@ -100,6 +118,7 @@ export const AiDialog = ({
     setBusy(false);
     setError("");
     setProposal(null);
+    setFile(null);
     onClose();
   }, [onClose]);
   useEscape(open, close);
@@ -107,7 +126,21 @@ export const AiDialog = ({
   useEffect(() => () => running.current?.abort(), []);
 
   const value = tab === "text" ? prompt : tab === "edit" ? instruction : mermaid;
-  const ready = tab === "mermaid" ? value.trim().length > 0 : value.trim().length >= PROMPT_MIN && (tab !== "edit" || drawing !== null);
+  // Com um arquivo, a descrição é só uma dica e pode ficar vazia.
+  const attached = tab === "text" && file !== null;
+  const ready = attached || (tab === "mermaid" ? value.trim().length > 0 : value.trim().length >= PROMPT_MIN && (tab !== "edit" || drawing !== null));
+  const visionOn = credit?.visionEnabled === true;
+
+  const chooseFile = (chosen: File | undefined) => {
+    if (!chosen) return;
+    const problem = attachmentProblem(chosen);
+    setError(problem ?? "");
+    setFile(problem ? null : chosen);
+  };
+  const dropFile = () => {
+    setFile(null);
+    if (fileInput.current) fileInput.current.value = "";
+  };
 
   /** Pede as operações à IA. O que volta é só uma prévia: o desenho só muda em "Aplicar". */
   const propose = async () => {
@@ -162,7 +195,7 @@ export const AiDialog = ({
     try {
       if (tab === "text") {
         try {
-          generated = (await api.textToDiagram(prompt.trim())).dsl;
+          generated = (file ? await api.imageToDiagram(file, prompt.trim()) : await api.textToDiagram(prompt.trim())).dsl;
         } catch (e) {
           message = requestError(e);
         }
@@ -178,8 +211,10 @@ export const AiDialog = ({
     setBusy(false);
     if (tab === "text") api.aiStatus().then(setCredit).catch(() => {});
     if (message) return setError(message);
-    if (tab === "text") setPrompt("");
-    else setMermaid("");
+    if (tab === "text") {
+      setPrompt("");
+      dropFile();
+    } else setMermaid("");
     if (generated !== undefined) onCode(generated);
     onClose();
   };
@@ -260,12 +295,14 @@ export const AiDialog = ({
               spellCheck={tab !== "mermaid"}
               maxLength={tab !== "mermaid" ? PROMPT_MAX : undefined}
               className={cn(tab === "mermaid" && "font-mono text-xs")}
-              aria-label={tab === "text" ? "Descrição do diagrama" : tab === "edit" ? "O que mudar no desenho" : "Código Mermaid"}
+              aria-label={tab === "text" ? (file ? "Dica sobre o arquivo (opcional)" : "Descrição do diagrama") : tab === "edit" ? "O que mudar no desenho" : "Código Mermaid"}
               aria-invalid={!!error}
               aria-describedby={`${fieldId}-hint`}
               placeholder={
                 tab === "text"
-                  ? "Descreva o diagrama. Ex.: fluxo de login com oauth2-proxy, nginx e o app Go"
+                  ? file
+                    ? "Opcional: diga o que o arquivo mostra ou o que quer destacar"
+                    : "Descreva o diagrama. Ex.: fluxo de login com oauth2-proxy, nginx e o app Go"
                   : tab === "edit"
                     ? "O que mudar. Ex.: agrupe os serviços, ou adicione um cache entre a API e o banco"
                     : "flowchart LR\n  navegador --> nginx --> app"
@@ -273,6 +310,39 @@ export const AiDialog = ({
               value={value}
               onChange={(e) => (tab === "text" ? setPrompt : tab === "edit" ? setInstruction : setMermaid)(e.target.value)}
             />
+            {tab === "text" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={ATTACH_ACCEPT}
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-label="Arquivo para a IA ler"
+                  onChange={(e) => chooseFile(e.target.files?.[0])}
+                />
+                {file ? (
+                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-4xl bg-muted py-1 pl-3 pr-1 text-sm">
+                    <Icon icon={Paperclip} />
+                    <span className="min-w-0 truncate" title={file.name}>
+                      {file.name}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{fileSize(file.size)}</span>
+                    <IconButton label="Remover o anexo" onClick={dropFile} disabled={busy}>
+                      <Icon icon={X} />
+                    </IconButton>
+                  </span>
+                ) : (
+                  <Action size="default" disabled={busy || !visionOn} onClick={() => fileInput.current?.click()}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Icon icon={Paperclip} />
+                      Anexar foto, print ou PDF
+                    </span>
+                  </Action>
+                )}
+                <span className="text-xs text-muted-foreground">PNG, JPEG ou WebP até 5 MB; PDF até 10 MB e 10 páginas. O arquivo não é guardado.</span>
+              </div>
+            )}
             <p
               id={`${fieldId}-hint`}
               role="status"
@@ -284,6 +354,7 @@ export const AiDialog = ({
                   ? "Este desenho não tem diagrama feito por código. Gere um primeiro, ou escreva-o no painel Código."
                   : (notice?.text ?? "Conferindo o seu crédito de IA…")}
               {tab === "edit" && drawing !== null && " A IA recebe o código do diagrama; o que foi feito à mão, fora do código, não vai e não muda. Você vê a prévia antes de aplicar."}
+              {tab === "text" && credit && !visionOn && " Ler foto e PDF não está configurado neste servidor."}
               {tab !== "mermaid" && credit?.ownKeyAvailable && (
                 <>
                   {" "}

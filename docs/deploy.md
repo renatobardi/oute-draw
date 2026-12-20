@@ -291,7 +291,7 @@ pela tabela de preço; fora da tabela, debita o teto reservado. A ordem é: chav
 |---|---|---|
 | `OPENROUTER_API_KEY` | A chave da casa no OpenRouter. Paga o crédito. | Sem crédito. A chave própria funciona se houver `DRAW_SECRET_KEY`. |
 | `DRAW_AI_MODEL` | Modelo das chamadas. Só vale um da tabela de `internal/ai/price.go`. | `openai/gpt-6-luna` |
-| `DRAW_AI_VISION_MODEL` | Modelo que lê imagens (escolha da #149). Se preenchido, tem de estar na mesma tabela. | Vazio: nenhum modelo de visão. |
+| `DRAW_AI_VISION_MODEL` | Modelo que lê foto, print e PDF (#149). Se preenchido, tem de estar na mesma tabela. | Vazio: o anexo fica desligado no diálogo de IA e `POST /api/ai/image-to-diagram` responde 501. |
 | `DRAW_SECRET_KEY` | Cifra as chaves próprias no banco (AES-256-GCM). 64 caracteres hexadecimais: `openssl rand -hex 32`. | O campo de chave própria some. Só vale o crédito. |
 
 `DRAW_SECRET_KEY` **não é** `DRAW_SECRET`. O segundo assina os tokens de senha de link; o primeiro só cifra
