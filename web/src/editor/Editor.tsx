@@ -29,6 +29,7 @@ import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
 import { RoomAccess } from "./access";
 import { AiDialog } from "./AiDialog";
 import { StartCard } from "./StartCard";
+import { isBlank, showStartCard } from "./startVisibility";
 import { CallBar } from "./CallBar";
 import { CodePanel } from "./CodePanel";
 import { pickAppState } from "./appState";
@@ -441,7 +442,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   const onChange = useCallback((elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => {
     syncRef.current?.onChange(elements, appState, files);
-    setBlank(elements.every((e) => e.isDeleted));
+    setBlank(isBlank(elements));
     for (const listener of sceneListeners.current) listener();
 
     const v = appState;
@@ -1110,7 +1111,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           />
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
           {canEdit && !bare && <div aria-hidden="true" className="paper-grid" style={gridStyle(viewport)} />}
-          {canEdit && !bare && me?.features.ai && engine && blank && !startClosed && panel === null && !aiOpen && (
+          {showStartCard({ canEdit, bare, ai: !!me?.features.ai, engineReady: !!engine, blank, closed: startClosed, panelOpen: panel !== null, aiOpen }) && engine && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 pl-16 max-sm:items-start max-sm:pt-16">
               <StartCard
                 onCode={insertAiCode}

@@ -585,6 +585,29 @@ func TestPdfPagesCapsZlibTries(t *testing.T) {
 	if took := time.Since(start); took > 500*time.Millisecond || err == nil {
 		t.Errorf("dense fake starts: %s, %v; want a refusal under 500ms", took, err)
 	}
+	// A real PDF with 3000 streams and 10 pages is read: the "stream" of "endstream" is not a try (#218).
+	var many bytes.Buffer
+	many.WriteString("%PDF-1.5\n")
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	zw.Write([]byte("BT /F1 12 Tf (hello) Tj ET"))
+	zw.Close()
+	for i := 0; i < 3000; i++ {
+		fmt.Fprintf(&many, "%d 0 obj\n<< /Filter /FlateDecode /Length %d >>\nstream\n", i+100, z.Len())
+		many.Write(z.Bytes())
+		many.WriteString("\nendstream\nendobj\n")
+	}
+	for i := 0; i < 10; i++ {
+		fmt.Fprintf(&many, "%d 0 obj\n<< /Type /Page /Parent 1 0 R >>\nendobj\n", i+10)
+	}
+	many.WriteString("trailer\n<< /Root 1 0 R >>\nstartxref\n0\n%%EOF\n")
+	start = time.Now()
+	if got, err := pdfPages(many.Bytes()); err != nil || got != 10 {
+		t.Errorf("pdf with 3000 streams = %d, %v; want 10", got, err)
+	}
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Errorf("3000 streams took %s, want under 500ms", took)
+	}
 	// A real PDF with a few hundred streams is still read.
 	if got, err := pdfPages(makePDF(300, true)); err != nil || got != 300 {
 		t.Errorf("packed pdf = %d, %v; want 300", got, err)

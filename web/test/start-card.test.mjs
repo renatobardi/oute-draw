@@ -210,3 +210,25 @@ test("modelo, colar código e fechar chamam o editor; o modelo escolhido é o cl
   assert.deepEqual(calls, [`modelo:${second.id}`, "codigo", "fechar"]);
   await ui.unmount();
 });
+
+test("desmontar o cartão com a geração em andamento cancela a geração: a resposta que chega depois não entra no editor", async () => {
+  let release;
+  globalThis.fetch = async (path) => {
+    if (path === "/api/ai/status") return status();
+    if (path === "/api/team-style") return teamStyle();
+    if (path === "/api/ai/text-to-diagram") {
+      await new Promise((resolve) => (release = resolve));
+      return json({ dsl: ANSWER, type: "fluxo", frames: 0 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  const delivered = [];
+  const ui = await openCard({ onCode: (c) => delivered.push(c) });
+  await ui.type("API que grava no banco");
+  await lib.act(async () => ui.generate().click());
+  assert.ok(ui.button("Gerando"), "a geração começou");
+  await ui.unmount();
+  release?.();
+  await lib.act(async () => {});
+  assert.deepEqual(delivered, [], "cancelado ao desmontar: nada é entregue");
+});
