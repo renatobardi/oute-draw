@@ -2,8 +2,10 @@ package server
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/renatobardi/oute-draw/internal/dsl"
 )
@@ -305,5 +307,25 @@ func TestTheUsersTextCannotChangeThePrompt(t *testing.T) {
 	c := e.fake.calls()[0]
 	if c.system != ttdSystem || c.prompt != hostile {
 		t.Fatalf("the user text went somewhere else: %+v", c)
+	}
+}
+
+// The language not being there is the server's failure, not the model's: no second call, no
+// "invalid diagram" for the person to chase.
+func TestWithoutTheLanguageBundleTheAnswerIsNotBlamedOnTheModel(t *testing.T) {
+	e := withAI(t, true, true)
+	e.srv.dsl = dsl.New(nil, 1, time.Second)
+	e.want(e.ask("fluxo"), 500)
+	if n := len(e.fake.calls()); n != 1 {
+		t.Fatalf("%d calls, want 1", n)
+	}
+}
+
+func TestBusyLanguageEngineAnswers503(t *testing.T) {
+	e := withAI(t, true, true)
+	rec := httptest.NewRecorder()
+	e.srv.aiError(rec, httptest.NewRequest("POST", "/api/ai/text-to-diagram", nil), fmt.Errorf("check: %w", dsl.ErrBusy))
+	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "try again") {
+		t.Fatalf("answer = %d %s", rec.Code, rec.Body)
 	}
 }
