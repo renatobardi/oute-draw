@@ -465,6 +465,13 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     setPanel("code");
   }, [engine, sceneId]);
   const dropPasted = useCallback(() => setPasted(undefined), []);
+  // O código da IA entra como o colado: o painel abre e desenha. Com o painel já aberto ele é remontado, para ler o código novo.
+  const [codeRun, setCodeRun] = useState(0);
+  const insertAiCode = useCallback((code: string) => {
+    setPasted(code);
+    setCodeRun((n) => n + 1);
+    setPanel("code");
+  }, []);
 
   const onPointer = useCallback(
     (payload: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => {
@@ -1197,6 +1204,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               )}
               {panel === "code" && engine && iconsReady && (
                 <CodePanel
+                  key={codeRun}
                   engine={engine}
                   canEdit={canEdit}
                   revision={codeKey}
@@ -1326,7 +1334,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         </div>
       </Dialog>
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
-      {me?.features.ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onClose={() => setAiOpen(false)} />}
+      {me?.features.ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onCode={insertAiCode} onClose={() => setAiOpen(false)} />}
     </div>
   );
 };

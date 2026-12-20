@@ -1,9 +1,10 @@
-// Diálogo de IA do editor, no DS: descrição vira Mermaid pelo servidor, ou Mermaid colado direto.
+// Diálogo de IA do editor, no DS: a descrição vira código do Draw (docs/dsl.md) pelo servidor e entra pelo painel de
+// código; Mermaid colado entra direto, sem IA.
 // Quem desenha no canvas é o `CanvasEngine`; este componente não conhece a biblioteca de desenho.
 import { LoaderCircle, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { aiNotice, aiReady, SETTINGS_URL } from "../ai";
+import { aiNotice, aiReady, diagramFailureText, SETTINGS_URL } from "../ai";
 import { ApiError, api, type AiStatus } from "../api";
 import type { CanvasEngine } from "../engine";
 import { Dialog, Icon, Textarea } from "../ui/components";
@@ -31,16 +32,30 @@ const API_ERRORS: Record<number, string> = {
   429: "Limite de uso da IA atingido. Tente de novo em instantes.",
   501: "A IA não está configurada neste servidor.",
   502: "A IA não respondeu. Tente de novo.",
+  503: "O servidor está ocupado com outros diagramas. Tente de novo em instantes.",
 };
 
 // 0 (sem conexão), 401 e 403 já chegam em português de `api.ts`.
 const requestError = (e: unknown) => {
   if (!(e instanceof ApiError)) return "Não foi possível gerar o diagrama.";
   if ([0, 401, 403].includes(e.status)) return e.message;
+  const invalid = diagramFailureText(e.status, e.code, e.problems);
+  if (invalid) return invalid;
   return API_ERRORS[e.status] ?? "Não foi possível gerar o diagrama.";
 };
 
-export const AiDialog = ({ open, engine, onClose }: { open: boolean; engine: CanvasEngine; onClose: () => void }) => {
+export const AiDialog = ({
+  open,
+  engine,
+  onCode,
+  onClose,
+}: {
+  open: boolean;
+  engine: CanvasEngine;
+  /** O código do Draw que a IA escreveu: entra pelo painel de código, como o código colado. */
+  onCode: (code: string) => void;
+  onClose: () => void;
+}) => {
   const [tab, setTab] = useState<Tab>("text");
   const [prompt, setPrompt] = useState("");
   const [mermaid, setMermaid] = useState("");
@@ -83,24 +98,20 @@ export const AiDialog = ({ open, engine, onClose }: { open: boolean; engine: Can
     setBusy(true);
     setError("");
 
-    let source = mermaid;
+    let generated: string | undefined;
     let message = "";
     try {
       if (tab === "text") {
         try {
-          source = (await api.textToDiagram(prompt.trim())).mermaid;
+          generated = (await api.textToDiagram(prompt.trim())).dsl;
         } catch (e) {
           message = requestError(e);
         }
+      } else {
+        await engine.insertMermaid(mermaid, run.signal);
       }
-      if (!message && !run.signal.aborted) await engine.insertMermaid(source, run.signal);
     } catch {
-      message =
-        tab === "text"
-          ? "A IA devolveu um código que não dá para desenhar. Ajuste na aba Mermaid ou tente de novo."
-          : "Não foi possível ler o código Mermaid. Confira a sintaxe.";
-      // O código gerado fica à mão para conserto.
-      if (tab === "text" && !run.signal.aborted) setMermaid(source);
+      message = "Não foi possível ler o código Mermaid. Confira a sintaxe.";
     }
 
     if (run.signal.aborted) return;
@@ -110,6 +121,7 @@ export const AiDialog = ({ open, engine, onClose }: { open: boolean; engine: Can
     if (message) return setError(message);
     if (tab === "text") setPrompt("");
     else setMermaid("");
+    if (generated !== undefined) onCode(generated);
     onClose();
   };
 
