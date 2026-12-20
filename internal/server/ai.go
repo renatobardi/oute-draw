@@ -126,6 +126,9 @@ func (s *Server) checkAnswer(ctx context.Context, code string) (kind string, che
 	switch {
 	case errors.As(err, &invalid):
 		return kind, checked, append(bad, problemLines(invalid.Problems)...), nil
+	case errors.Is(err, dsl.ErrTimeout):
+		// Too heavy to even read: the model is told to make it smaller, like any bad answer.
+		return kind, checked, append(bad, "1:1: the code took too long to read: make the diagram smaller"), nil
 	case err != nil:
 		return kind, checked, nil, err
 	}

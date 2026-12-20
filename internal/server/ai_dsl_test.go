@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/web"
 )
 
 // Simulated answers of the model for the three reference inputs of #147.
@@ -327,5 +328,20 @@ func TestBusyLanguageEngineAnswers503(t *testing.T) {
 	e.srv.aiError(rec, httptest.NewRequest("POST", "/api/ai/text-to-diagram", nil), fmt.Errorf("check: %w", dsl.ErrBusy))
 	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "try again") {
 		t.Fatalf("answer = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A Check that runs out of time is a bad answer, not a server failure: the model is told to
+// make the diagram smaller, once, and then the person gets the clear error.
+func TestCodeTooHeavyToReadIsABadAnswerAskedAgainOnce(t *testing.T) {
+	e := withAI(t, true, true)
+	e.srv.dsl = dsl.New(web.AgentScript(), 1, time.Nanosecond)
+	a := e.answer(e.ask("fluxo"), 422)
+	if a.Reason != invalidDiagramCode || len(a.Problems) == 0 || !strings.Contains(a.Problems[0], "too long to read") {
+		t.Fatalf("answer = %+v", a)
+	}
+	calls := e.fake.calls()
+	if len(calls) != 2 || !strings.Contains(calls[1].prompt, "make the diagram smaller") {
+		t.Fatalf("calls = %+v", calls)
 	}
 }
