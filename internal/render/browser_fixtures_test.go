@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	stdimage "image"
 	stdcolor "image/color"
+	"image/jpeg"
 	"image/png"
 	"math"
 	"os"
@@ -133,6 +134,61 @@ func TestWriteTurnFixtures(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "turn-"+strconv.Itoa(int(turn))+"-"+name+".svg"), []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+}
+
+// TestWriteJPEGColourFixtures writes the file of a photo as a camera leaves it (jpeg-orig.jpg)
+// and the JPEG the public picture carries for it (jpeg-new.jpg, taken out of the SVG), for a
+// browser to draw and compare pixel by pixel. DRAW_BROWSER_PHOTO names a JPEG file to use in
+// place of the generated photo.
+func TestWriteJPEGColourFixtures(t *testing.T) {
+	dir := os.Getenv("DRAW_BROWSER_FIXTURES")
+	if dir == "" {
+		t.Skip("DRAW_BROWSER_FIXTURES is not set")
+	}
+	img := stdimage.NewRGBA(stdimage.Rect(0, 0, 160, 120))
+	seed := uint32(7)
+	for y := range 120 {
+		for x := range 160 {
+			seed = seed*1664525 + 1013904223
+			noise := int(seed>>28) - 8 // grain of a sensor: -8 to 7
+			sky := 255 * float64(y) / 119
+			r := 40 + 0.55*sky + 60*math.Sin(float64(x)/23)
+			g := 90 + 0.45*sky + 40*math.Cos(float64(x+y)/31)
+			b := 200 - 0.6*sky + 30*math.Sin(float64(y)/17)
+			clamp := func(v float64) uint8 { return uint8(math.Max(0, math.Min(255, v+float64(noise)))) }
+			img.Set(x, y, stdcolor.RGBA{clamp(r), clamp(g), clamp(b), 255})
+		}
+	}
+	var orig bytes.Buffer
+	if err := jpeg.Encode(&orig, img, &jpeg.Options{Quality: 92}); err != nil {
+		t.Fatal(err)
+	}
+	if path := os.Getenv("DRAW_BROWSER_PHOTO"); path != "" { // a real photo instead of the generated one
+		file, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		orig.Reset()
+		orig.Write(file)
+	}
+	svg, err := public(t, map[string]File{"f": {"image/jpeg", orig.Bytes()}},
+		`{"id":"i","type":"image","x":0,"y":0,"width":160,"height":120,"fileId":"f"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`href="data:image/jpeg;base64,([^"]*)"`).FindStringSubmatch(svg)
+	if m == nil {
+		t.Fatal("the picture did not stay a JPEG")
+	}
+	recoded, err := base64.StdEncoding.DecodeString(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"jpeg-orig.jpg": orig.Bytes(), "jpeg-new.jpg": recoded} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

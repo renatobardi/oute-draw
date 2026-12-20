@@ -85,7 +85,9 @@ Quem baixa a imagem tem o código dela, então ela leva o que o editor mostra:
   servidor (em PNG a resposta ficava de 5 a 6 vezes maior nas medições da #152). Nenhum byte do arquivo vai junto:
   tabelas, comentário, EXIF, miniatura, blocos de fabricante e o que vem depois do fim da imagem ficam de fora, e
   uma tabela bem formada que a varredura não usa não leva dado. Como é uma segunda compressão com perda, os pixels
-  ficam próximos dos do arquivo, não iguais. Decisão do Bardi na #152 (opção 1 da auditoria do #160). A rotação do
+  ficam próximos dos do arquivo, não iguais: no Firefox 140 a diferença por canal chegou a 6 numa foto gerada,
+  18 numa foto real que já era 4:2:0 e 75 numa foto real 4:4:4 (o codificador do servidor sempre escreve 4:2:0, e a
+  cor perde nitidez nas bordas), acima dos 2 que a #152 pedia; `scripts/browser-check/run.sh jpeg-colour` repete a medição. Decisão do Bardi na #152 (opção 1 da auditoria do #160). A rotação do
   EXIF vai como matriz no SVG. JPEG com perfil de cor que muda as cores (o Display P3 do iPhone, por exemplo),
   que o decodificador recusa (aritmético, sem fim, mais de 8 bits) ou que não sai em cinza, YCbCr ou RGB (CMYK)
   volta ao caminho do PNG, ou não sai.
