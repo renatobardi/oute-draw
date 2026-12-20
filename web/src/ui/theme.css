@@ -84,6 +84,9 @@ body:has(.ui-theme) {
 
 .dark {
   color-scheme: dark;
+  /* O Firefox desenha a barra de rolagem clássica (12 px) clara mesmo com `color-scheme: dark`:
+     é a faixa branca à direita das listas com rolagem (painéis do editor, Biblioteca). Cor explícita. */
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
   --role-external: oklch(0.72 0.012 60);
   --role-external-soft: oklch(0.3 0.008 60);
   --role-external-group: oklch(0.72 0.012 60 / 7%);
