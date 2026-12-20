@@ -60,14 +60,19 @@ var (
 	pageObject = regexp.MustCompile(`/Type\s*/Page(?:[^s]|$)`)
 )
 
-// maxInflated bounds what the object streams of one PDF may unpack to.
-const maxInflated = 32 << 20
+// maxInflated bounds what all the streams of one PDF are unpacked to while its pages are
+// counted, and maxInflatedStream what one stream is. Past them the counting stops without
+// refusing the file: the caller refuses only when the pages already counted pass the limit.
+const (
+	maxInflated       = 32 << 20
+	maxInflatedStream = 4 << 20
+)
 
 var errPDFCorrupt = errors.New("pdf is corrupt")
 
 // pdfPages counts the pages of a PDF without a PDF library: the page dictionaries in the
-// file and in its compressed object streams. A file that does not end like a PDF, that has
-// no page, or whose object streams do not inflate is corrupt. It counts what is written, so
+// file and in its compressed streams. A file that does not end like a PDF, or that has no
+// page, is corrupt. It counts what is written, so
 // a file that was edited in place may count high: it is refused rather than let through.
 func pdfPages(b []byte) (int, error) {
 	tail := b[max(len(b)-1024, 0):]
@@ -97,15 +102,15 @@ func pdfPages(b []byte) (int, error) {
 		if err != nil {
 			continue
 		}
-		raw, err := io.ReadAll(io.LimitReader(zr, budget+1))
-		if err != nil {
-			return 0, errPDFCorrupt
-		}
+		// What a stream may unpack to is capped, and so is the whole file: a legitimate PDF of
+		// big images reaches the caps, and then the counting just stops. What was read is counted
+		// even when the data breaks off: a stream that is not really zlib is skipped, not refused.
+		raw, _ := io.ReadAll(io.LimitReader(zr, min(maxInflatedStream, budget)))
 		budget -= int64(len(raw))
-		if budget < 0 {
-			return 0, errPDFCorrupt
-		}
 		pages += len(pageObject.FindAll(raw, -1))
+		if budget <= 0 {
+			break
+		}
 	}
 	if pages == 0 {
 		return 0, errPDFCorrupt

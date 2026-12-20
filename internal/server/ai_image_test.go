@@ -117,6 +117,27 @@ func evasivePDF(packed, loose int) []byte {
 	return append(append(append(append([]byte(nil), head...), trick...), tail.Bytes()...), body...)
 }
 
+// bigImagesPDF is a PDF of n pages, each with a 1920x1080 RGB image stream (6.2 MB unpacked,
+// small once deflated): what a PDF of screenshots looks like. The streams together unpack to
+// more than the whole-file cap of pdfPages.
+func bigImagesPDF(n int) []byte {
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	zw.Write(make([]byte, 1920*1080*3))
+	zw.Close()
+	b := makePDF(n, false)
+	b = bytes.TrimSuffix(b, []byte("%%EOF\n"))
+	var out bytes.Buffer
+	out.Write(b)
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&out, "%d 0 obj\n<< /Type /XObject /Subtype /Image /Width 1920 /Height 1080 /Filter /FlateDecode /Length %d >>\nstream\n", 300+i, z.Len())
+		out.Write(z.Bytes())
+		out.WriteString("\nendstream\nendobj\n")
+	}
+	out.WriteString("%%EOF\n")
+	return out.Bytes()
+}
+
 // b64Head is the first 200 characters of a file in base64: enough to know it again.
 func b64Head(b []byte) string { return base64.StdEncoding.EncodeToString(b)[:200] }
 
@@ -266,6 +287,7 @@ func TestHostileAttachmentsAreRefusedWith400AndNeverReachTheModel(t *testing.T) 
 			b := bytes.Replace(makePDF(40, true), []byte("/Type /ObjStm"), []byte("/Type /ObjStm /S (obj endobj)"), 1)
 			return e.sendFile("a.pdf", "application/pdf", b)
 		}, codePDFTooManyPages},
+		{"PDF of 11 pages of big images", func() resp { return e.sendFile("a.pdf", "application/pdf", bigImagesPDF(11)) }, codePDFTooManyPages},
 		{"PDF with a broken object stream", func() resp {
 			bad := bytes.Replace(makePDF(3, true), []byte("stream\nx"), []byte("stream\nNOT-ZLIB-DATA-NOT-ZLIB"), 1)
 			return e.sendFile("a.pdf", "application/pdf", bad)
@@ -318,6 +340,16 @@ func TestTheLimitsAreInclusive(t *testing.T) {
 	e.want(e.sendFile("a.png", "image/png", padded(png[:8], maxImageBytes)), 200)
 	e.want(e.sendFile("a.pdf", "application/pdf", makePDF(10, false)), 200)
 	e.want(e.sendFile("a.pdf", "application/pdf", makePDF(10, true)), 200)
+	// A real PDF of 10 screenshots unpacks to more than the counting cap and is not refused for it.
+	e.want(e.sendFile("capturas.pdf", "application/pdf", bigImagesPDF(10)), 200)
+}
+
+func TestAStreamThatOnlyLooksLikeZlibIsSkippedNotRefused(t *testing.T) {
+	// Two bytes of a zlib header, then bytes that do not inflate: an image or a font, not a corrupt PDF.
+	pdf := bytes.Replace(makePDF(3, false), []byte("1 0 obj"), []byte("2 0 obj\n<< /Length 9 >>\nstream\n\x78\x9c garbage \nendstream\nendobj\n1 0 obj"), 1)
+	if got, err := pdfPages(pdf); err != nil || got != 3 {
+		t.Fatalf("pages = %d, %v; want 3", got, err)
+	}
 }
 
 func TestTheAnswerNeverEchoesWhatTheClientSent(t *testing.T) {
