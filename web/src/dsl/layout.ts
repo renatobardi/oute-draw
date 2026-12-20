@@ -123,9 +123,11 @@ export const longSpan = (d: Diagram, back: boolean[]): number => {
 };
 
 /**
- * Acima disto o ELK deixa de ordenar pelo código e faz menos tentativas contra cruzamento de linhas:
- * a ordenação sozinha era 85% do tempo no sorteio de 300 nós e 600 ligações, e o servidor tem 20 s
- * (#114). Por volta daqui o diagrama já chegava perto desse limite; abaixo, nada muda.
+ * Acima disto o ELK deixa de ordenar pelo código e faz o mínimo de tentativas contra cruzamento de
+ * linhas (`thoroughness` 1, o menor valor): a ordenação sozinha era 85% do tempo no sorteio de 300
+ * nós e 600 ligações, e o servidor tem 20 s (#114). Com o 3 de antes, o sorteio com nome nas ligações
+ * levava de 19 a 33 s no `goja` e estourava o limite; com o 1, de 13 a 15 s (#139). Por volta daqui o
+ * diagrama já chegava perto desse limite; abaixo, nada muda.
  *
  * É uma estimativa do custo, não o tempo: um diagrama que cabia nos 20 s também passa daqui e sai
  * desenhado sem a ordem do código (uma cadeia de 80 nós com 30 atalhos da ponta à ponta levava 4 s).
@@ -135,7 +137,7 @@ export const LONG_SPAN = 2_000;
 
 export const ordering = (d: Diagram, back: boolean[]): Record<string, string> =>
   longSpan(d, back) > LONG_SPAN
-    ? { "elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.thoroughness": "3" }
+    ? { "elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.thoroughness": "1" }
     : { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES" };
 
 const labelSize = (label: string) => ({ width: textWidth(label, EDGE_TEXT) + 12, height: 20 });

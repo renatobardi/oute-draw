@@ -144,17 +144,33 @@ test("passando até do passo mais grosso a ligação de volta fica na raia, mesm
 });
 
 // Os nomes das ligações entram na grade e o mesmo sorteio passava do teto, sem desvio (38 e 46
-// ligações por cima de nó alheio, medido na issue #125): com a grade grossa, nenhuma.
+// ligações por cima de nó alheio, medido na issue #125): com a grade grossa, nenhuma. Vale para o
+// sorteio de 150 nós; o de 300 nós mudou na #139 (abaixo).
+// Impressão digital do sorteio de 300 nós (#139): acima do limiar o ELK roda com `thoroughness` 1 e
+// o desenho novo tem tantas linhas de nó e de ponto que a grade passa do teto até no passo mais
+// grosso (`routeGrid` devolve `null`, nada é alocado). As 47 voltas ficam na raia, por cima de nó
+// alheio. Troca aceita pelo Bardi (#139) para o sorteio caber nos 20 s do servidor; subir o teto
+// de memória é outra decisão (#115).
+const FALLBACK = { "300x600": 47 } as Record<string, number>;
 for (const [nodes, edges] of [[150, 300], [300, 600]]) {
-  test(`sorteio de ${nodes} nós e ${edges} ligações com nome nas ligações: a grade cabe no teto e nenhuma ligação passa por cima de nó nem de nome`, async (t) => {
+  const name = FALLBACK[`${nodes}x${edges}`] === undefined
+    ? "a grade cabe no teto e nenhuma ligação passa por cima de nó nem de nome"
+    : "a grade não cabe no teto (desenho de thoroughness 1, #139) e as voltas ficam na raia: 47 por cima de nó";
+  test(`sorteio de ${nodes} nós e ${edges} ligações com nome nas ligações: ${name}`, async (t) => {
     const d = read(scattered(nodes, edges).replace(/^(n\d+ > n\d+)$/gm, "$1 : chama o serviço"));
     assert.ok(d.edges.every((e) => e.label));
     const { bytes, result } = await gridBytes(() => layoutDiagram(d));
     const found = crossing(d, result);
     assert.ok(result.edges.every((e) => e.label), "o teste não viu os nomes");
     t.diagnostic(`grade: ${mib(bytes)}; ligações por cima de nó ou de nome alheio: ${found}`);
-    assert.ok(bytes > 0 && bytes <= MAX_GRID_BYTES);
-    assert.equal(found, 0);
+    const fallback = FALLBACK[`${nodes}x${edges}`];
+    if (fallback === undefined) {
+      assert.ok(bytes > 0 && bytes <= MAX_GRID_BYTES);
+      assert.equal(found, 0);
+    } else {
+      assert.equal(bytes, 0, "a grade deixou de passar do teto: volte a exigir nenhuma ligação por cima de nó");
+      assert.equal(found, fallback);
+    }
   });
 }
 
