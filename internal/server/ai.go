@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/renatobardi/oute-draw/internal/ai"
 	"github.com/renatobardi/oute-draw/internal/dsl"
@@ -48,6 +50,15 @@ func (s *Server) aiError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// maxPromptChars is the longest description of a diagram a person may send.
+const maxPromptChars = 4000
+
+// checkTries and checkWait: the model's answer is already paid for, so a language engine
+// with every slot taken is waited for a little before the person is told to try again.
+const checkTries = 3
+
+var checkWait = 500 * time.Millisecond
+
 // invalidDiagramCode is the code of the answer for a model that twice returned code the
 // language does not accept: the screen says so, and what was wrong.
 const invalidDiagramCode = "invalid_diagram"
@@ -68,7 +79,8 @@ func (s *Server) handleTextToDiagram(w http.ResponseWriter, r *http.Request, u s
 		return
 	}
 	prompt := strings.TrimSpace(body.Prompt)
-	if len(prompt) < 3 || len(prompt) > 4000 {
+	// The limit counts characters, not bytes: an accent or an emoji is one.
+	if n := utf8.RuneCountInString(prompt); n < 3 || n > maxPromptChars {
 		writeError(w, http.StatusBadRequest, "prompt must have between 3 and 4000 characters")
 		return
 	}
@@ -121,7 +133,21 @@ func (s *Server) checkAnswer(ctx context.Context, code string) (kind string, che
 	if !ok {
 		bad = append(bad, "1:1: the first line must be "+typeHeader+" and one of: "+typeNames())
 	}
-	checked, err = s.dsl.Check(ctx, code)
+	check := s.checkDSL
+	if check == nil {
+		check = s.dsl.Check
+	}
+	for try := 1; ; try++ {
+		checked, err = check(ctx, code)
+		if !errors.Is(err, dsl.ErrBusy) || try >= checkTries {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return kind, checked, nil, ctx.Err()
+		case <-time.After(checkWait):
+		}
+	}
 	var invalid *dsl.InvalidError
 	switch {
 	case errors.As(err, &invalid):

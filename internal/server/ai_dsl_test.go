@@ -1,11 +1,14 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/web"
@@ -344,4 +347,90 @@ func TestCodeTooHeavyToReadIsABadAnswerAskedAgainOnce(t *testing.T) {
 	if len(calls) != 2 || !strings.Contains(calls[1].prompt, "make the diagram smaller") {
 		t.Fatalf("calls = %+v", calls)
 	}
+}
+
+// The model already answered and was charged: an engine that is busy for a moment is waited
+// for, and the person is not sent away to ask (and pay) again.
+func TestABusyEngineIsWaitedForAfterTheModelAnswered(t *testing.T) {
+	e := withAI(t, true, true)
+	old := checkWait
+	checkWait = 0
+	t.Cleanup(func() { checkWait = old })
+	tries := 0
+	e.srv.checkDSL = func(ctx context.Context, code string) (dsl.Checked, error) {
+		tries++
+		if tries < checkTries {
+			return dsl.Checked{}, dsl.ErrBusy
+		}
+		return e.srv.dsl.Check(ctx, code)
+	}
+	e.fake.reply(flowReply)
+	a := e.answer(e.ask("fluxo de pedido"), 200)
+	if a.Code != flowReply || tries != checkTries || len(e.fake.calls()) != 1 {
+		t.Fatalf("answer = %+v, tries = %d, model calls = %d", a, tries, len(e.fake.calls()))
+	}
+}
+
+// An engine that stays busy still ends in 503, after the tries, with no second model call.
+func TestAnEngineThatStaysBusyAnswers503WithoutAskingTheModelAgain(t *testing.T) {
+	e := withAI(t, true, true)
+	old := checkWait
+	checkWait = 0
+	t.Cleanup(func() { checkWait = old })
+	tries := 0
+	e.srv.checkDSL = func(context.Context, string) (dsl.Checked, error) {
+		tries++
+		return dsl.Checked{}, fmt.Errorf("check: %w", dsl.ErrBusy)
+	}
+	e.fake.reply(flowReply)
+	e.want(e.ask("fluxo de pedido"), 503)
+	if tries != checkTries || len(e.fake.calls()) != 1 {
+		t.Fatalf("tries = %d, model calls = %d", tries, len(e.fake.calls()))
+	}
+}
+
+func TestACheckThatFailsForAnotherReasonIsNotRepeated(t *testing.T) {
+	e := withAI(t, true, true)
+	tries := 0
+	e.srv.checkDSL = func(context.Context, string) (dsl.Checked, error) {
+		tries++
+		return dsl.Checked{}, errors.New("falha do servidor")
+	}
+	e.fake.reply(flowReply)
+	e.want(e.ask("fluxo de pedido"), 500)
+	if tries != 1 {
+		t.Fatalf("tries = %d, want 1", tries)
+	}
+}
+
+func TestTheRetryPromptNeverCutsACharacterInHalf(t *testing.T) {
+	// "ã" takes two bytes, so a cut at an odd byte lands inside one.
+	code := strings.Repeat("ã", dsl.MaxSource) // twice MaxSource bytes
+	for _, n := range []int{dsl.MaxSource, dsl.MaxSource - 1} {
+		if got := cutBytes(code, n); !utf8.ValidString(got) || len(got) > n || len(got) < n-3 {
+			t.Fatalf("cutBytes(…, %d): valid=%v len=%d", n, utf8.ValidString(got), len(got))
+		}
+	}
+	if got := cutBytes("abc", 10); got != "abc" {
+		t.Fatalf("a short text changed: %q", got)
+	}
+	if got := cutBytes("ã", 1); got != "" {
+		t.Fatalf("cut inside the only character = %q, want empty", got)
+	}
+	p := retryPrompt("faça", code, []string{"1:1: erro"})
+	if !utf8.ValidString(p) {
+		t.Fatal("the retry prompt is not valid UTF-8")
+	}
+}
+
+// The limit is 4000 characters, not bytes: 4000 accented letters are allowed, 4001 are not.
+func TestThePromptLimitCountsCharactersNotBytes(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.reply(flowReply)
+	e.want(e.ask(strings.Repeat("ã", maxPromptChars)), 200)
+	r := e.want(e.ask(strings.Repeat("ã", maxPromptChars+1)), 400)
+	if !strings.Contains(string(r.body), "between 3 and 4000 characters") {
+		t.Fatalf("body = %s", r.body)
+	}
+	e.want(e.ask("ãã"), 400)
 }

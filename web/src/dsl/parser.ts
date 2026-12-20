@@ -7,6 +7,20 @@ import { KEYWORDS, fold, iconFrom, iconList, roleFrom, roleList, styleKeyFrom, s
 const IDENT = /[\p{L}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
 const WORD = /[\p{L}\p{N}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
 
+/** Quantos caracteres de um texto do código uma mensagem de erro repete. */
+const SHOWN_MAX = 40;
+
+/**
+ * O trecho do código que uma mensagem de erro repete: o que veio do modelo ou de quem digita
+ * não leva quebra de linha nem caractere de controle (não forja outra linha "l:c: …" no que
+ * volta ao modelo) e é cortado em SHOWN_MAX caracteres.
+ */
+export const shown = (raw: string | null): string => {
+  const one = (raw ?? "").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
+  const chars = Array.from(one);
+  return chars.length > SHOWN_MAX ? `${chars.slice(0, SHOWN_MAX).join("")}…` : one;
+};
+
 /** Erro de uma instrução: o parser registra e pula para a próxima linha. */
 class Stop extends Error {
   at: number;
@@ -101,7 +115,7 @@ export const parseDsl = (source: string): ParseResult => {
 
   const role = (at: number, raw: string): Role => {
     const found = roleFrom(raw);
-    if (!found) throw new Stop(at, `Papel desconhecido "${raw}". Use: ${roleList(diagram.lang)}.`);
+    if (!found) throw new Stop(at, `Papel desconhecido "${shown(raw)}". Use: ${roleList(diagram.lang)}.`);
     return found;
   };
 
@@ -112,10 +126,10 @@ export const parseDsl = (source: string): ParseResult => {
     const key = read(WORD);
     if (key === null) throw new Stop(at, "Falta o nome do atributo.");
     const k = fold(key);
-    if (!take(":")) throw new Stop(pos, `Falta ":" depois de "${key}".`);
+    if (!take(":")) throw new Stop(pos, `Falta ":" depois de "${shown(key)}".`);
     skipSpace();
     const valueAt = pos;
-    const raw = value(`o valor de "${key}"`);
+    const raw = value(`o valor de "${shown(key)}"`);
     if (k === KEYWORDS.pt.role || k === KEYWORDS.en.role) {
       if (k === KEYWORDS.en.role) english++;
       else portuguese++;
@@ -128,10 +142,10 @@ export const parseDsl = (source: string): ParseResult => {
       if (k === KEYWORDS.en.icon) english++;
       else portuguese++;
       const icon = iconFrom(raw);
-      if (!icon) throw new Stop(valueAt, `Ícone desconhecido "${raw}". Use: ${iconList(diagram.lang)}.`);
+      if (!icon) throw new Stop(valueAt, `Ícone desconhecido "${shown(raw)}". Use: ${iconList(diagram.lang)}.`);
       target.icon = icon;
     } else {
-      throw new Stop(at, `Atributo desconhecido "${key}".`);
+      throw new Stop(at, `Atributo desconhecido "${shown(key)}".`);
     }
   };
 
@@ -142,16 +156,16 @@ export const parseDsl = (source: string): ParseResult => {
     const key = name === null ? undefined : styleKeyFrom(name);
     if (!key) {
       const all = STYLE_KEYS.map((k) => k[diagram.lang]).join(", ");
-      throw new Stop(at, `Chave de estilo desconhecida${name ? ` "${name}"` : ""}. Use: ${all}.`);
+      throw new Stop(at, `Chave de estilo desconhecida${name ? ` "${shown(name)}"` : ""}. Use: ${all}.`);
     }
-    if (!take(":")) throw new Stop(pos, `Falta ":" depois de "${name}".`);
+    if (!take(":")) throw new Stop(pos, `Falta ":" depois de "${shown(name)}".`);
     skipSpace();
     const valueAt = pos;
-    const raw = value(`o valor de "${name}"`);
+    const raw = value(`o valor de "${shown(name)}"`);
     const found = styleValueFrom(key, raw);
     if (!found) {
       const all = key.values.map((v) => v[diagram.lang === "pt" ? 1 : 2]).join(", ");
-      throw new Stop(valueAt, `Valor inválido "${raw}" para "${name}". Use: ${all}.`);
+      throw new Stop(valueAt, `Valor inválido "${shown(raw)}" para "${shown(name)}". Use: ${all}.`);
     }
     styleAt[key.key] = [valueAt, pos];
     (diagram.style as Record<keyof DiagramStyle, string>)[key.key] = found;
@@ -204,7 +218,7 @@ export const parseDsl = (source: string): ParseResult => {
 
   const node = (id: string, at: number) => {
     const first = ids.get(id);
-    if (first !== undefined) throw new Stop(at, `O nó "${id}" já foi declarado na linha ${problem(first, "").line}.`);
+    if (first !== undefined) throw new Stop(at, `O nó "${shown(id)}" já foi declarado na linha ${problem(first, "").line}.`);
     // Declarado mesmo que o resto da linha esteja errado: as conexões com ele não acusam de novo.
     ids.set(id, at);
     let label = id;
@@ -269,7 +283,7 @@ export const parseDsl = (source: string): ParseResult => {
       return;
     }
     const id = read(IDENT);
-    if (id === null) throw new Stop(at, `Caractere inesperado "${String.fromCodePoint(text.codePointAt(at)!)}".`);
+    if (id === null) throw new Stop(at, `Caractere inesperado "${shown(String.fromCodePoint(text.codePointAt(at)!))}".`);
     skipSpace();
     const async = arrow();
     if (async !== null) return edges({ id, at }, async);
@@ -315,7 +329,7 @@ export const parseDsl = (source: string): ParseResult => {
   for (const ref of refs) {
     if (ids.has(ref.id) || missing.has(ref.id)) continue;
     missing.add(ref.id);
-    fail(ref.at, `Nó "${ref.id}" não foi declarado.`);
+    fail(ref.at, `Nó "${shown(ref.id)}" não foi declarado.`);
   }
   errors.sort((a, b) => a.line - b.line || a.column - b.column);
   // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.
