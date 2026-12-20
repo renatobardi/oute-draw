@@ -78,7 +78,7 @@ func isText(b []byte) bool {
 const (
 	maxInflated       = 32 << 20
 	maxInflatedStream = 4 << 20
-	// maxZlibTries bounds how many stream starts are tried as zlib data: each try allocates a
+	// maxZlibTries bounds how many stream starts that the zlib header accepts are tried as zlib data: each try allocates a
 	// decompressor, so a file of fake starts ("stream\n\x78\x01" over and over) would cost
 	// seconds. More starts than this is refused, like text that passes the budget.
 	maxZlibTries = 4096
@@ -115,12 +115,13 @@ func pdfPages(b []byte) (int, error) {
 		} else {
 			continue
 		}
-		if tries++; tries > maxZlibTries {
-			return 0, errPDFCorrupt
-		}
 		zr, err := zlib.NewReader(bytes.NewReader(b[start:]))
 		if err != nil {
+			// Not zlib (the "stream" of "endstream", an image, text): costs no try.
 			continue
+		}
+		if tries++; tries > maxZlibTries {
+			return 0, errPDFCorrupt
 		}
 		// The first bytes tell what the stream is. Text (page dictionaries live in text) is read
 		// to the end, up to a cap per stream, and charged to the budget. Anything with a NUL or a
