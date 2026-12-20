@@ -3,7 +3,7 @@
 import { Palette } from "lucide-react";
 import { useState } from "react";
 
-import type { ResolvedStyle } from "../dsl";
+import { OUTE_STYLE, ROLES, aspectsOf, teamStyle, type ResolvedStyle, type TeamStyle } from "../dsl";
 import { Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 
@@ -15,7 +15,16 @@ const ROWS: { key: keyof ResolvedStyle; label: string; options: [string, string]
   { key: "text", label: "Texto", options: [["s", "P"], ["m", "M"], ["l", "G"]] },
 ];
 
-export const DiagramStylePanel = ({ style, waiting, onChange }: { style: ResolvedStyle; waiting: boolean; onChange: (patch: Partial<ResolvedStyle>) => void }) => {
+type Patch = Partial<ResolvedStyle> & { palette?: "oute" };
+
+const sameAspects = (a: ResolvedStyle, b: ResolvedStyle) => (Object.keys(aspectsOf(b)) as (keyof ResolvedStyle)[]).every((k) => a[k] === b[k]);
+
+/** Os estilos que o desenho pode adotar de uma vez: o do time e, se for outro, o "Oute padrão". */
+const presetsOf = (team: TeamStyle): { id: "team" | "oute"; style: TeamStyle }[] =>
+  team.name === OUTE_STYLE.name ? [{ id: "team", style: team }] : [{ id: "team", style: team }, { id: "oute", style: OUTE_STYLE }];
+
+export const DiagramStylePanel = ({ style, waiting, onChange }: { style: ResolvedStyle & { palette?: "oute" }; waiting: boolean; onChange: (patch: Patch) => void }) => {
+  const presets = presetsOf(teamStyle());
   // Em tela estreita o painel cobriria o desenho: abre pelo botão.
   const [open, setOpen] = useState(false);
   return (
@@ -37,6 +46,35 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
         <div>
           <h2 className="text-sm font-medium">Estilo do diagrama</h2>
           <p className="text-xs text-muted-foreground">Vale para o quadro todo. Clique num elemento para editá-lo.</p>
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-xs font-medium text-muted-foreground">Estilo do time</h3>
+          <div role="radiogroup" aria-label="Estilo do time" className="flex flex-col gap-1">
+            {presets.map(({ id, style: preset }) => {
+              const on = (style.palette === "oute") === (id === "oute") && sameAspects(style, preset);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  // Um só pedido: as cinco chaves e a paleta, para o desenho inteiro mudar junto.
+                  onClick={() => !on && onChange({ ...aspectsOf(preset), palette: id === "oute" ? "oute" : undefined })}
+                  className={cn(
+                    "flex h-9 items-center gap-2 rounded-control border px-2.5 text-left text-sm transition",
+                    on ? "border-foreground/20 bg-background font-medium shadow-sm" : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                >
+                  <span className="flex gap-0.5" aria-hidden="true">
+                    {ROLES.map((r) => (
+                      <span key={r} className="size-2.5 rounded-full" style={{ background: preset.palette[r].stroke }} />
+                    ))}
+                  </span>
+                  <span className="truncate">{preset.name}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
         {waiting && <p role="status" className="text-xs text-muted-foreground">Carregando os ícones…</p>}
         {ROWS.map((row) => (

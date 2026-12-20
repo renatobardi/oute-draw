@@ -1,4 +1,5 @@
 import type { Preview } from "./dsl/ops.ts";
+import type { TeamStyle } from "./dsl/team.ts";
 
 // Typed access to the Go API. Everything the UI knows about the server is here.
 
@@ -26,6 +27,19 @@ export interface AiStatus {
   ownKeyAvailable: boolean;
   hasOwnKey: boolean;
   ownKeyHint: string;
+}
+
+/** Presets de IA do workspace: entram no prompt de toda chamada (#24). */
+export interface AiPresets {
+  rules: string;
+  examples: { title: string; code: string }[];
+  references: { title: string; text: string }[];
+}
+
+export interface TeamStyleView {
+  style: TeamStyle;
+  presets: AiPresets;
+  default: TeamStyle;
 }
 
 export interface Collection {
@@ -315,6 +329,10 @@ export const api = {
   tokenCalls: (all: boolean) => get<ApiCall[]>(`/api/tokens/calls${all ? "?all=1" : ""}`),
   createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", "/api/tokens", t),
   revokeToken: (id: string) => request<void>("DELETE", `/api/tokens/${id}`),
+
+  teamStyle: () => get<TeamStyleView>("/api/team-style"),
+  saveTeamStyle: (style: TeamStyle) => request<TeamStyleView>("PUT", "/api/team-style", style),
+  saveAiPresets: (presets: AiPresets) => request<TeamStyleView>("PUT", "/api/ai/presets", presets),
 
   aiStatus: () => get<AiStatus>("/api/ai/status"),
   saveAiKey: (key: string) => request<AiStatus>("PUT", "/api/ai/key", { key }),

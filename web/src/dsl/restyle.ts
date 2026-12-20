@@ -9,6 +9,7 @@ import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Diagram, DiagramStyle, Role } from "./model.ts";
 import { overlapping, segments, spatial, type Segment } from "./route.ts";
+import { OUTE_STYLE, applyPalette, teamStyle } from "./team.ts";
 
 export type StyleAspect = "color" | "finish" | "font" | "connector" | "text";
 export const ASPECTS: StyleAspect[] = ["color", "finish", "font", "connector", "text"];
@@ -308,6 +309,22 @@ export const lineGeometry = (points: Point[]) => {
 // ---------------------------------------------------------------- aplicação
 
 export const restyle = (
+  all: readonly SceneElement[],
+  wanted: DiagramStyle | undefined,
+  aspects: readonly StyleAspect[] = ASPECTS,
+  /** Sem isto, vale o quadro todo. */
+  only?: ReadonlySet<string>,
+): Restyled => {
+  // A paleta vale só durante o repintar: o desenho que escolheu o "Oute padrão" não muda a dos outros.
+  applyPalette(wanted?.palette === "oute" ? OUTE_STYLE.palette : teamStyle().palette);
+  try {
+    return restyleWith(all, wanted, aspects, only);
+  } finally {
+    applyPalette(teamStyle().palette);
+  }
+};
+
+const restyleWith = (
   all: readonly SceneElement[],
   wanted: DiagramStyle | undefined,
   aspects: readonly StyleAspect[] = ASPECTS,

@@ -413,7 +413,7 @@ export const Dashboard = () => {
           ) : view.kind === "tokens" ? (
             <Tokens me={me} />
           ) : view.kind === "settings" ? (
-            <Settings />
+            <Settings me={me} />
           ) : loadFailed ? (
             <Empty icon={TriangleAlert} title="Não foi possível carregar os desenhos" action={{ label: "Tentar de novo", onClick: () => { setError(""); refresh(); } }} />
           ) : scenes === null ? (
