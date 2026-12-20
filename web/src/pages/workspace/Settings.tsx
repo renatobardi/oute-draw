@@ -155,7 +155,7 @@ export const Settings = () => {
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={200}
-                placeholder="sk-ant-…"
+                placeholder="sk-or-v1-…"
                 className="min-w-0 max-w-sm grow"
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
