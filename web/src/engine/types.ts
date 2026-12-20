@@ -162,7 +162,8 @@ export interface CanvasEngine {
 
   /** Vista: zoom mantém o centro da tela; `centerOn` leva um ponto da cena para o meio. */
   zoomTo(zoom: number): void;
-  zoomToFit(): void;
+  /** Faz o desenho inteiro caber; `room` são os px de cada borda que a interface cobre (barra, dock, painel). */
+  zoomToFit(room?: { left: number; top: number; right: number; bottom: number }): void;
   centerOn(sceneX: number, sceneY: number): void;
   /**
    * Leva um elemento (ex.: um slide) a caber na tela; `animate` suaviza. `room.factor` é a fração da
