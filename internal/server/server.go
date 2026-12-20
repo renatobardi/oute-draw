@@ -149,6 +149,7 @@ func (s *Server) Handler() http.Handler {
 	u("DELETE /api/scenes/{id}/embeds/{eid}", "editor", s.handleDeleteEmbed)
 
 	u("POST /api/ai/text-to-diagram", "editor", s.handleTextToDiagram)
+	u("POST /api/ai/edit-diagram", "editor", s.handleEditDiagram)
 	u("GET /api/ai/status", "editor", s.handleAIStatus)
 	u("PUT /api/ai/key", "editor", s.handleSetAIKey)
 	u("DELETE /api/ai/key", "editor", s.handleDeleteAIKey)

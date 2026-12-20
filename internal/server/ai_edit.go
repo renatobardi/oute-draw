@@ -1,0 +1,218 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/internal/store"
+)
+
+// invalidEditCode is the code of the answer for a model that twice returned operations the
+// language does not accept: the screen says so, and what was wrong.
+const invalidEditCode = "invalid_edit"
+
+// editSystem is the whole prompt of the edit: the operations, how to cite things, what not to touch.
+const editSystem = `You edit one diagram in the Draw diagram language, for a whiteboard. You are given its code, the ids of what it holds, and a request. You do NOT rewrite the code: you reply with the operations that make the change, and nothing else.
+
+Reply with one JSON object and nothing else (no code fences, no commentary): {"ops": [ ... ]}
+
+Operations, in the order they apply. Nodes and groups are cited by id, connections by from and to:
+  {"op":"add_node","id":"cache","label":"Cache","icon":"banco","caption":"text","role":"dados","group":"g1"}
+  {"op":"update_node","id":"api","label":"New label","icon":"servidor","caption":"text","role":"servico","group":"g1"}
+  {"op":"remove_node","id":"api"}
+  {"op":"add_edge","from":"api","to":"cache","async":false,"label":"GET"}
+  {"op":"update_edge","from":"api","to":"db","async":true,"label":"new label"}
+  {"op":"remove_edge","from":"api","to":"db"}
+  {"op":"add_group","id":"dados","name":"Dados","role":"dados","parent":"g1"}
+  {"op":"update_group","id":"g1","name":"New name","role":"servico","parent":null}
+  {"op":"remove_group","id":"g1"}
+
+Rules:
+- Cite only what the request needs. Everything you do not cite stays exactly as it is: do not repeat it, do not rename it, do not move it.
+- Ids are copied exactly as listed below. A node id that does not exist, a group id that does not exist, or a connection that is not in the list refuses the whole answer.
+- A new node id and a new group id are lowercase letters, digits and _, starting with a letter, and not yet used. Every connection joins two nodes that exist (the new ones count, if they come first).
+- In update_node and update_group only the fields you send change. "group": null takes a node out of its group; "icon", "caption" and "role" accept null to clear them. "parent" is the group a group sits in.
+- remove_node also removes the connections of that node. remove_group keeps what was inside it: it moves up one level.
+- Group a set of nodes by add_group, then update_node with its "group" for each one. To add a node to a group, give "group" in add_node.
+- Labels are short and in the language of the diagram. "role" is one of externo, servico, seguranca, dados, mensageria, destaque. "icon" is one of ` + iconNames + `.
+- At most 9 nodes and 12 connections in a frame (a top-level group with everything inside it); do not make a frame bigger than that.
+- At most 50 operations.`
+
+// iconNames are the generic icons the model may name; brand and cloud icons stay out of the prompt.
+const iconNames = "globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo, pasta"
+
+// editPrompt is what the model is asked: the code, the ids it may cite, and the request.
+func editPrompt(code string, o dsl.Outline, request string) string {
+	var b strings.Builder
+	b.WriteString("Diagram code:\n")
+	b.WriteString(code)
+	b.WriteString("\n\nIds you may cite:\nNodes (id: label):\n")
+	for _, n := range o.Nodes {
+		g := ""
+		if n.Group != nil {
+			g = " [in group " + *n.Group + "]"
+		}
+		fmt.Fprintf(&b, "- %s: %q%s\n", n.ID, n.Label, g)
+	}
+	b.WriteString("Groups (id: name):\n")
+	if len(o.Groups) == 0 {
+		b.WriteString("- (none)\n")
+	}
+	for _, g := range o.Groups {
+		p := ""
+		if g.Parent != nil {
+			p = " [in group " + *g.Parent + "]"
+		}
+		fmt.Fprintf(&b, "- %s: %q%s\n", g.Key, g.Name, p)
+	}
+	b.WriteString("Connections (from > to):\n")
+	if len(o.Edges) == 0 {
+		b.WriteString("- (none)\n")
+	}
+	for _, e := range o.Edges {
+		kind := ">"
+		if e.Async {
+			kind = "-->"
+		}
+		label := ""
+		if e.Label != "" {
+			label = fmt.Sprintf(" : %q", e.Label)
+		}
+		fmt.Fprintf(&b, "- %s %s %s%s\n", e.From, kind, e.To, label)
+	}
+	b.WriteString("\nRequest:\n")
+	b.WriteString(request)
+	return b.String()
+}
+
+// editRetryPrompt asks again with the answer that was refused and what was wrong with it.
+func editRetryPrompt(original, answer string, problems []string) string {
+	if len(answer) > dsl.MaxSource {
+		answer = answer[:dsl.MaxSource]
+	}
+	var b strings.Builder
+	b.WriteString(original)
+	b.WriteString("\n\nYour previous answer was refused:\n")
+	b.WriteString(answer)
+	b.WriteString("\n\nWhat is wrong with it:\n")
+	for _, p := range problems {
+		b.WriteString("- " + p + "\n")
+	}
+	b.WriteString("\nAnswer again with the whole corrected JSON object, and nothing else.")
+	return b.String()
+}
+
+// handleEditDiagram asks the model for the operations that make a change in the open diagram.
+// The server applies them to the code with the language's own rules (internal/dsl): an id that
+// does not exist or an operation that is malformed refuses the answer, which goes back to the
+// model once with what was wrong. What comes out is the new code and the preview; nothing is
+// written to the drawing here, the editor applies it when the person says so.
+func (s *Server) handleEditDiagram(w http.ResponseWriter, r *http.Request, u store.User) {
+	if !s.ai.Enabled() {
+		writeError(w, http.StatusNotImplemented, "AI is not configured on this server")
+		return
+	}
+	var body struct {
+		DSL    string `json:"dsl"`
+		Prompt string `json:"prompt"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	request := strings.TrimSpace(body.Prompt)
+	if len(request) < 3 || len(request) > 4000 {
+		writeError(w, http.StatusBadRequest, "prompt must have between 3 and 4000 characters")
+		return
+	}
+	if strings.TrimSpace(body.DSL) == "" || len(body.DSL) > dsl.MaxSource {
+		writeError(w, http.StatusBadRequest, "dsl must be the code of the open diagram")
+		return
+	}
+	outline, err := s.dsl.OutlineOf(r.Context(), body.DSL)
+	var invalid *dsl.InvalidError
+	if errors.As(err, &invalid) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "the code of the diagram does not parse", "problems": problemLines(invalid.Problems)})
+		return
+	}
+	if err != nil {
+		s.aiError(w, r, err)
+		return
+	}
+
+	original := editPrompt(body.DSL, outline, request)
+	ask := original
+	var problems []string
+	for attempt := 0; attempt < 2; attempt++ {
+		res, err := s.ai.Complete(r.Context(), u.ID, ai.Request{System: editSystem, Prompt: ask, MaxTokens: 8000})
+		if err != nil {
+			s.aiError(w, r, err)
+			return
+		}
+		if res.Refused {
+			writeError(w, http.StatusUnprocessableEntity, "the model declined this request")
+			return
+		}
+		answer := unfence(res.Text)
+		if answer == "" {
+			writeError(w, http.StatusBadGateway, "AI returned no operations")
+			return
+		}
+		code, preview, bad, err := s.applyEdit(r.Context(), body.DSL, answer)
+		if err != nil {
+			s.aiError(w, r, err)
+			return
+		}
+		if len(bad) == 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"dsl": code, "ops": rawOps(answer), "preview": preview})
+			return
+		}
+		problems = bad
+		ask = editRetryPrompt(original, answer, bad)
+	}
+	s.log.Info("ai edit refused twice", "problems", len(problems))
+	if len(problems) > 5 {
+		problems = problems[:5]
+	}
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+		"error":    "the AI did not return valid operations",
+		"code":     invalidEditCode,
+		"problems": problems,
+	})
+}
+
+// applyEdit runs one answer of the model through the language. bad says what is wrong with it,
+// empty when it is good; err is a failure of the server, not of the answer.
+func (s *Server) applyEdit(ctx context.Context, code, answer string) (string, dsl.Preview, []string, error) {
+	next, preview, err := s.dsl.Edit(ctx, code, answer)
+	var refused *dsl.EditError
+	switch {
+	case errors.As(err, &refused):
+		return "", dsl.Preview{}, refused.Problems, nil
+	case errors.Is(err, dsl.ErrTimeout):
+		return "", dsl.Preview{}, []string{"the diagram took too long to read: make fewer changes"}, nil
+	case err != nil:
+		return "", dsl.Preview{}, nil, err
+	}
+	return next, preview, nil, nil
+}
+
+// rawOps is the list of operations the model answered, as it was read; the screen can show it.
+func rawOps(answer string) []json.RawMessage {
+	var obj struct {
+		Ops []json.RawMessage `json:"ops"`
+	}
+	if json.Unmarshal([]byte(answer), &obj) == nil && obj.Ops != nil {
+		return obj.Ops
+	}
+	var list []json.RawMessage
+	if json.Unmarshal([]byte(answer), &list) == nil {
+		return list
+	}
+	return []json.RawMessage{}
+}
