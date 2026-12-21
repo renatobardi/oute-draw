@@ -37,6 +37,10 @@ services:
       OAUTH2_PROXY_PROVIDER: google
       OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
       OAUTH2_PROXY_UPSTREAMS: http://draw:8080
+      # Espera pelo app (#149): o padrão do proxy é 30 s, e ler foto ou PDF passou disso em
+      # produção (502 "timeout awaiting response headers" em 30,016 s). O app corta a chamada à
+      # IA em 90 s (internal/ai/ai.go, callTimeout); 120 s deixa a resposta dele chegar.
+      OAUTH2_PROXY_UPSTREAM_TIMEOUT: "120s"
       OAUTH2_PROXY_REDIRECT_URL: ${DRAW_PUBLIC_URL:?defina no .env}/oauth2/callback
       # Quem entra: a lista de emails. O que cada um faz depois: papéis dentro do app.
       OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE: /etc/oauth2-proxy/emails.txt
