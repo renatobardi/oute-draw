@@ -37,6 +37,7 @@ Rota liberada no proxy tem de ser segura com o binário anterior: o proxy pode m
 
 - PR que cria ou muda uma rota sem login, ou uma mensagem ao vivo, traz um teste com entrada hostil.
 - O teste confere o que sai do servidor: a resposta da rota, ou o que é repassado às outras conexões.
+- PR cuja tela interpreta conteúdo que convidado sem login pode escrever (por exemplo, dados do desenho e comentário de convidado) traz um teste com entrada hostil na leitura do cliente. Origem: a [primeira auditoria do PR #123](https://github.com/renatobardi/oute-draw/pull/123#issuecomment-7756820060) achou dois BLOCKING desse tipo.
 
 ## PR que muda um algoritmo sobre entrada do usuário
 
