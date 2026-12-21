@@ -26,6 +26,8 @@ As regras valem para todos os repositórios do parque e estão em `oute-infra-op
 
 Um merge no `oute-catalog` não provisiona nada. No `oute-infra-ops` é preciso aplicar `dns.yml` (inclui o `/etc/hosts` das LXCs), `vhosts.yml`, `backup.yml`, `monitoring.yml` e `draw-deploy.yml`, e depois conferir com `site.yml --check` dando `changed=0`. Em 2026-12-11 o vhost do draw estava fora do `/etc/hosts` e do plano de backup até isso ser feito.
 
+Rota liberada no proxy tem de ser segura com o binário anterior: o proxy pode mudar antes do app, e nesse intervalo o binário que está no ar responde na rota nova. O corpo do PR que libera ou muda a rota diz o que o binário anterior responde nela (status e corpo), e confere que isso não expõe nada sem login. Em 2026-12-13, depois do [PR #65](https://github.com/renatobardi/oute-draw/pull/65), `GET /api/v1/me` respondeu 404 e `GET /mcp` devolveu a página do site até o app novo subir (medida do dispatcher, [issue #69](https://github.com/renatobardi/oute-draw/issues/69)).
+
 ## Design
 
 - A referência visual e de comportamento das telas é `docs/design/draw-v1/` (prints, especificação e fonte do mockup). Issues do épico #8 seguem esse material; em dúvida, vale o `README.md` de lá.
