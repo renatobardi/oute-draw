@@ -38,6 +38,13 @@ Rota liberada no proxy tem de ser segura com o binário anterior: o proxy pode m
 - PR que cria ou muda uma rota sem login, ou uma mensagem ao vivo, traz um teste com entrada hostil.
 - O teste confere o que sai do servidor: a resposta da rota, ou o que é repassado às outras conexões.
 
+## PR que muda um algoritmo sobre entrada do usuário
+
+Vale para o PR que muda um algoritmo que roda sobre entrada do usuário (por exemplo, o layout, a leitura de PDF ou de arquivo importado). Origem: a auditoria do PR #104 mediu 30 laços que o servidor desenhava em 0,27 s na base e que estouravam o limite de 20 s no head.
+
+- **Tempo contra a base:** o corpo do PR compara o tempo do head com o da base, com a mesma entrada hostil: a maior que o limite do servidor aceita e a de pior caso do algoritmo (por exemplo, muitos laços, muitos nós, aninhamento fundo). O corpo traz o comando, a entrada, o tempo da base e o do head. Sem a medição, o corpo diz "não medido".
+- **Teste de teto:** o PR traz um teste que roda o algoritmo com essa entrada e falha se passar de um teto de tempo. O teto vem do limite que o servidor já impõe (por exemplo, o prazo da requisição), com folga para a máquina do CI, e o teste não fica no limite exato.
+
 ## PR que troca uma tela
 
 Vale para o PR que muda uma tela da interface (o que o usuário vê ou faz em `web/`).
