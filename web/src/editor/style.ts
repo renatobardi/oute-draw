@@ -1,6 +1,7 @@
-// Papéis, cores e tamanhos do editor (docs/design/draw-v1, seções 3 a 5). Cores em hex:
-// a biblioteca de desenho guarda e exporta hex, então as conversões de oklch já estão feitas.
-// O que se salva é sempre a cor do papel claro; no tema escuro o canvas a converte ao pintar.
+// Papéis, cores e tamanhos do editor (docs/design/draw-v1, seções 3 a 5). As cores vêm de
+// `dsl/colors.ts`, a única lista em hex. O que se salva é sempre a cor do papel claro; no tema
+// escuro o canvas a converte ao pintar.
+import { INK, PAPER, ROLE_COLORS } from "../dsl/colors.ts";
 import type { EngineElement } from "../engine";
 
 export type Theme = "light" | "dark";
@@ -13,14 +14,15 @@ interface RoleColors {
   soft: string;
 }
 
-export const ROLES: RoleColors[] = [
-  { id: "externo", label: "Externo", stroke: "#69625d", soft: "#f1eeeb" },
-  { id: "servico", label: "Serviço", stroke: "#1f6cb0", soft: "#ddedff" },
-  { id: "seguranca", label: "Segurança", stroke: "#c13c36", soft: "#ffe7e4" },
-  { id: "dados", label: "Dados", stroke: "#267b4c", soft: "#daf3e1" },
-  { id: "mensageria", label: "Mensageria", stroke: "#b17000", soft: "#fdecd1" },
-  { id: "destaque", label: "Destaque", stroke: "#b76c84", soft: "#f4c9d4" },
+const LABELS: [Role, string][] = [
+  ["externo", "Externo"],
+  ["servico", "Serviço"],
+  ["seguranca", "Segurança"],
+  ["dados", "Dados"],
+  ["mensageria", "Mensageria"],
+  ["destaque", "Destaque"],
 ];
+export const ROLES: RoleColors[] = LABELS.map(([id, label]) => ({ id, label, stroke: ROLE_COLORS[id].stroke, soft: ROLE_COLORS[id].soft }));
 
 /** Papel guardado no elemento (customData.role). */
 export const roleOf = (el: EngineElement): Role | null => {
@@ -28,8 +30,7 @@ export const roleOf = (el: EngineElement): Role | null => {
   return ROLES.some((x) => x.id === r) ? (r as Role) : null;
 };
 
-export const INK = "#1c1917";
-export const PAPER = "#fbfaf8";
+export { INK, PAPER };
 
 /** Traço livre: tinta, e as cores fortes dos papéis. */
 export const STROKE_SWATCHES = [

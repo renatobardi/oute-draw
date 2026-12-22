@@ -1,18 +1,20 @@
 // Modelos do "Novo desenho": cenas fixas (o conteúdo real vem nas Fases 1.1 e 1.3).
 // Os elementos são parciais; o motor os completa em `restoreScene` antes de gravar.
 
+import { CONNECTOR, INK, ROLE_COLORS } from "../../dsl/colors.ts";
+
 type Role = "external" | "service" | "security" | "data" | "messaging" | "highlight";
 
-// Traço e preenchimento dos papéis semânticos (claro) em hexadecimal, que é o que o desenho grava.
+// Traço e preenchimento de cada papel: os mesmos do editor e dos diagramas, de `dsl/colors.ts`.
+const pair = (c: { stroke: string; soft: string }): [string, string] => [c.stroke, c.soft];
 const COLORS: Record<Role, [string, string]> = {
-  external: ["#66605c", "#f0edeb"],
-  service: ["#2f6db5", "#e2efff"],
-  security: ["#b7413b", "#ffe8e5"],
-  data: ["#2d7d4f", "#dff5e5"],
-  messaging: ["#a86b12", "#ffedce"],
-  highlight: ["#a96578", "#f4c9d4"],
+  external: pair(ROLE_COLORS.externo),
+  service: pair(ROLE_COLORS.servico),
+  security: pair(ROLE_COLORS.seguranca),
+  data: pair(ROLE_COLORS.dados),
+  messaging: pair(ROLE_COLORS.mensageria),
+  highlight: pair(ROLE_COLORS.destaque),
 };
-const INK = "#1c1917";
 const FONT_SIZE = 16;
 const base = { strokeWidth: 1, roughness: 0, fillStyle: "solid", opacity: 100 };
 
@@ -57,7 +59,7 @@ const line = (x1: number, y1: number, x2: number, y2: number, arrow = true, dash
     [x2 - x1, y2 - y1],
   ],
   endArrowhead: arrow ? "triangle" : null,
-  strokeColor: "#78716c",
+  strokeColor: CONNECTOR,
   ...base,
   strokeStyle: dashed ? "dashed" : "solid",
 });

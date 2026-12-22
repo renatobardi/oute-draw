@@ -2,6 +2,7 @@
 // Uma só composição em SVG alimenta a prévia e os três formatos, então a prévia é o arquivo.
 // Sem DOM e sem o motor de canvas: os testes rodam isto direto no Node.
 
+import { EXPORT_LOOK } from "../dsl/colors.ts";
 import { darkColor } from "../engine/dark.ts";
 
 export type ExportFormat = "png" | "svg" | "pdf";
@@ -12,11 +13,12 @@ export const MARGIN = 48;
 /** Folga quando a margem está desligada: o traço passa metade da espessura para fora do elemento. */
 const STROKE_SLACK = 4;
 
-// Cores de docs/design/draw-v1 (seção 3 e tokens), em hex.
+// Cores de docs/design/draw-v1 (seção 3 e tokens), de `dsl/colors.ts`.
+const { light, dark } = EXPORT_LOOK;
 const LOOK: Record<ExportBackground, { fill: string | null; text: string; line: string }> = {
-  paper: { fill: "#fbfaf8", text: "#79716b", line: "#1c1917" },
-  transparent: { fill: null, text: "#79716b", line: "#1c1917" },
-  dark: { fill: "#131110", text: "#a6a09b", line: "#fafaf9" },
+  paper: { fill: light.paper, text: light.text, line: light.line },
+  transparent: { fill: null, text: light.text, line: light.line },
+  dark: { fill: dark.paper, text: dark.text, line: dark.line },
 };
 
 const FOOTER_HEIGHT = 40;

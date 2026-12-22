@@ -7,6 +7,7 @@ import { EditorContent, ReactNodeViewRenderer, useEditor, useEditorState, type E
 import { Bold, Code, Download, Image as ImageIcon, Italic, Link as LinkIcon, List, ListOrdered, SquareCode, Strikethrough, Table, TextQuote, Trash2, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 
+import { PRESENCE_HEX } from "../dsl/colors.ts";
 import { IconButton, useEscape } from "../editor/Chrome";
 import { renderArea, type AreaSource } from "../editor/renderArea";
 import type { EngineElement } from "../engine";
@@ -21,7 +22,7 @@ import { DOC_FIELD, Figure, baseExtensions, figuresIn, type FigureAttrs } from "
 import type { DocState, DocSync } from "./sync";
 
 /** Cores de presença do DS (--presence-blue e --presence-sakura), em hex: é o que a extensão aceita. */
-const CARET_COLORS = ["#006ba5", "#a83e66"];
+const CARET_COLORS = PRESENCE_HEX;
 
 export interface FigureRequest {
   figure: FigureAttrs;
