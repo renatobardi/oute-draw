@@ -14,14 +14,14 @@ Por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/i
 | Estilo de fábrica | "Padrão do Draw". O valor `oute` gravado no documento dos desenhos não muda |
 | Arquivo do motor de canvas | Aparece só numa lista de formatos, como "Outros quadros (.excalidraw)". Nunca como item de menu próprio, nunca pelo nome do motor |
 
-## Glossário proposto
+## Glossário
 
-Ainda **não decidido** e **não aplicado** nas telas. É a proposta de partida da #238; cada linha vira regra quando o Bardi confirmar.
+Confirmado por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/238#issuecomment-7956469655) e aplicado nas telas.
 
-| Conceito | Usar | Não usar | Onde aparece hoje de outro jeito |
+| Conceito | Usar | Não usar | Como era |
 | --- | --- | --- | --- |
 | O arquivo que a pessoa cria e abre | **desenho** | quadro, diagrama (para o arquivo) | "Quadro vazio.", "Quadro inteiro", "no mesmo quadro" |
-| O fundo onde se desenha | **papel** | tela, canvas, quadro | "Limpar a tela", "Mover a tela", "Caber na tela", aba "Canvas" |
+| O fundo onde se desenha | **papel** | tela, canvas, quadro | "Limpar a tela", "Mover a tela", aba "Canvas", "Inserir no canvas" |
 | O que o código gera | **diagrama** | — | — |
 | A tela do aparelho | **tela** | — | "Compartilhar tela", "tela cheia" ficam |
 | Área do papel que vira página da apresentação | **slide** | frame, quadro | — |
@@ -36,9 +36,32 @@ Ainda **não decidido** e **não aplicado** nas telas. É a proposta de partida 
 
 "Workspace" e "time" ficam os dois, com papéis diferentes: o workspace é o lugar, o time é quem está nele.
 
+### Como ficou
+
+| Antes | Agora |
+| --- | --- |
+| aba "Canvas" | aba "Desenho" (ao lado de "Documento") |
+| "Limpar a tela" | "Limpar o desenho" |
+| "Mover a tela" | "Mover o papel" |
+| "Quadro inteiro" (exportar) | "Desenho inteiro" |
+| "Quadro vazio." (Novo desenho) | "Papel vazio." |
+| "Inserir no canvas" (IA) | "Inserir no desenho" |
+| "Seleção do canvas", "Figura do canvas" (documento) | "Seleção do desenho", "Figura do desenho" |
+| "Apagar a chave?" | "Excluir a chave?" |
+
+### O que fica, e por quê
+
+| Texto | Motivo |
+| --- | --- |
+| "Caber na tela", "tela cheia", "Compartilhar tela", "O desenho como está na tela" | É a tela do aparelho |
+| "outros quadros" ("Outros quadros (.excalidraw)", "arquivos de outros quadros") | É o nome que `draw-v1/README.md` manda dar aos outros programas de quadro branco |
+| "quadro" na linguagem de diagrama (`docs/dsl.md`, seção "Quadros") | É um termo da linguagem: o limite de nós e ligações por grupo. Não é o arquivo nem o slide |
+| "Remover o anexo", "Remover o modelo", "Remover a referência" | Tiram de uma lista, sem apagar nada salvo |
+| Título da home, "Desenhe, discuta e apresente no mesmo quadro." | **Ainda sem decisão.** Trocar por "no mesmo desenho" repete a palavra do começo da frase |
+
 ## Mensagem de erro
 
-Proposta, também **não aplicada**:
+Regra confirmada com o glossário; **ainda não aplicada** nas telas:
 
 1. Duas partes: o que aconteceu e o que fazer. "Não foi possível salvar o comentário. Confira a conexão e tente de novo."
 2. Sem código HTTP na tela. `Erro 500` vira uma frase.

@@ -176,7 +176,7 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
     }, "Não foi possível copiar. O navegador pode ter bloqueado a área de transferência.");
 
   const areas: [string, string][] = [
-    ["board", "Quadro inteiro"],
+    ["board", "Desenho inteiro"],
     ...(source.selected.length ? [["selection", `Seleção (${source.selected.length})`] as [string, string]] : []),
     ...slides.map((f, i) => [`slide:${f.id}`, `Slide: ${slideName(f, i)}`] as [string, string]),
   ];

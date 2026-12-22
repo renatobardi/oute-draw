@@ -149,7 +149,7 @@ export const SlidesPanel = (p: PanelProps) => {
     return (
       <PanelBody>
         <p className="text-muted-foreground">
-          Cada slide é uma área do quadro. Use a ferramenta Slide (tecla <kbd className="rounded border border-border px-1 font-mono text-xs">F</kbd>) para enquadrar o que entra em cada um.
+          Cada slide é uma área do papel. Use a ferramenta Slide (tecla <kbd className="rounded border border-border px-1 font-mono text-xs">F</kbd>) para enquadrar o que entra em cada um.
         </p>
       </PanelBody>
     );

@@ -133,7 +133,7 @@ const DocumentEditor = (p: DocumentPaneProps & { sync: DocSync }) => {
       const figures = await drawFigures();
       await action(figures);
       const gone = figures.filter((f) => !f).length;
-      if (gone) onNotice(gone === 1 ? "Uma figura não existe mais no canvas e saiu sem imagem." : `${gone} figuras não existem mais no canvas e saíram sem imagem.`);
+      if (gone) onNotice(gone === 1 ? "Uma figura não existe mais no desenho e saiu sem imagem." : `${gone} figuras não existem mais no desenho e saíram sem imagem.`);
     } catch {
       onNotice("Não foi possível exportar o documento.");
     } finally {
@@ -312,14 +312,14 @@ const FigureDialog = ({
     </li>
   );
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title="Inserir figura" description="A figura acompanha o canvas: quando o desenho muda, ela muda no documento.">
+    <Dialog open onOpenChange={(o) => !o && onClose()} title="Inserir figura" description="A figura acompanha o desenho: quando ele muda, ela muda no documento.">
       {slides.length || selected.length ? (
         <ul className="-mx-3 max-h-[50vh] overflow-y-auto">
-          {selected.length > 0 && choice("selection", `Seleção do canvas (${selected.length})`, "Seleção", figureFor(selected), "")}
+          {selected.length > 0 && choice("selection", `Seleção do desenho (${selected.length})`, "Seleção", figureFor(selected), "")}
           {slides.map((s) => choice(s.id, s.name, "Slide", { source: "slide", ids: [s.id] }, s.name))}
         </ul>
       ) : (
-        <p className="text-muted-foreground">Crie um slide no canvas (tecla F) ou selecione elementos lá e volte aqui.</p>
+        <p className="text-muted-foreground">Crie um slide no desenho (tecla F) ou selecione elementos lá e volte aqui.</p>
       )}
       <div className="mt-5 flex justify-end">
         <Button size="sm" variant="outline" onClick={onClose}>

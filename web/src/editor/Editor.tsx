@@ -874,7 +874,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     { label: "Exportar imagem…", onSelect: () => setExportOpen(true), disabled: !engine },
     { label: "Outros formatos…", onSelect: () => setFormatsOpen(true), disabled: !engine },
     ...(canEdit ? [{ label: "Destravar tudo", onSelect: () => engine?.unlockAll(), disabled: !engine }] : []),
-    ...(canEdit ? [{ label: "Limpar a tela", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
+    ...(canEdit ? [{ label: "Limpar o desenho", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
     { label: "Atalhos de teclado", onSelect: () => setHelpOpen(true), separatorBefore: true },
     { label: theme === "dark" ? "Tema claro" : "Tema escuro", onSelect: toggleTheme },
   ];
@@ -1405,7 +1405,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       <Dialog
         open={clearOpen}
         onOpenChange={setClearOpen}
-        title="Limpar a tela?"
+        title="Limpar o desenho?"
         description="Todos os elementos saem do desenho. Dá para desfazer com Ctrl+Z."
         footer={
           <>
@@ -1413,7 +1413,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               Cancelar
             </Button>
             <Button size="sm" variant="destructive" onClick={clearScene}>
-              <span className="text-destructive">Limpar a tela</span>
+              <span className="text-destructive">Limpar o desenho</span>
             </Button>
           </>
         }

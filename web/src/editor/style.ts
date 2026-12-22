@@ -96,7 +96,7 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
     group: "Ferramentas",
     items: [
       ["V", "Seleção"],
-      ["H", "Mão (mover a tela)"],
+      ["H", "Mão (mover o papel)"],
       ["R", "Retângulo"],
       ["D", "Losango"],
       ["O", "Elipse"],

@@ -27,7 +27,7 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
       </p>
       <p className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground">
         <strong className="font-medium">O token não tem validade nem senha</strong>, e revogar os links não o revoga: revogue o próprio token.
-        A imagem carrega o que está coberto por outra forma; para esconder um dado, apague o elemento.
+        A imagem carrega o que está coberto por outra forma; para esconder um dado, exclua o elemento.
       </p>
       {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive">{error}</div>}
       {embeds?.map((e) => {

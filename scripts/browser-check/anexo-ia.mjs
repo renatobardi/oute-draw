@@ -51,8 +51,8 @@ for (const width of widths) {
     continue;
   }
   confere((await anexar.count()) === 1 && (await anexar.isEnabled()), `${width}: o diálogo tem o botão "Anexar foto, print ou PDF", ativo`);
-  const enviar = dialogo.getByRole("button", { name: /Inserir no canvas/ });
-  confere(await enviar.isDisabled(), `${width}: sem texto e sem arquivo, "Inserir no canvas" está desligado`);
+  const enviar = dialogo.getByRole("button", { name: /Inserir no desenho/ });
+  confere(await enviar.isDisabled(), `${width}: sem texto e sem arquivo, "Inserir no desenho" está desligado`);
   await shot(page, PR, `05-editor-ia-dialogo-${FASE}-${width}`);
 
   // 3. Arquivo que o servidor recusaria: o aviso vem antes do envio.
@@ -90,7 +90,7 @@ for (const width of widths) {
   confere((await anexar.count()) === 1, `${width}: remover o anexo devolve o botão de anexar`);
   await seletor.setInputFiles(FOTO);
   await dialogo.getByLabel("Dica sobre o arquivo (opcional)").fill("arquitetura do login");
-  confere(await enviar.isEnabled(), `${width}: com a foto anexada, "Inserir no canvas" está ativo`);
+  confere(await enviar.isEnabled(), `${width}: com a foto anexada, "Inserir no desenho" está ativo`);
   await shot(page, PR, `05-editor-ia-anexo-foto-${FASE}-${width}`);
   await enviar.click();
   await dialogo.waitFor({ state: "hidden" });
