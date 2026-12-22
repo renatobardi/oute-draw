@@ -52,6 +52,32 @@ export function SegmentedItem({ selected, icon = false, className, ...props }: B
   );
 }
 
+// Menu: a superfície e o item, iguais no workspace e no editor (decisão de 22/12/2026, #236). Abrir, fechar,
+// posicionar e andar com as setas é de quem usa.
+export const MENU_SURFACE = "rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg";
+export const MenuItem = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { destructive?: boolean; indent?: boolean; hint?: string }>(function MenuItem(
+  { className, destructive, indent, hint, children, ...props },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      role="menuitem"
+      className={cn(
+        "flex min-h-9 w-full shrink-0 items-center gap-2 rounded-xl py-2 pr-3 text-left text-sm outline-none disabled:pointer-events-none disabled:opacity-40",
+        indent ? "pl-9" : "pl-3",
+        destructive ? "text-destructive-ink hover:bg-destructive/10 focus-visible:bg-destructive/10" : "hover:bg-accent focus-visible:bg-accent",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      {hint && <kbd className="ml-auto pl-4 font-sans text-xs text-muted-foreground">{hint}</kbd>}
+    </button>
+  );
+});
+
 type BadgeVariant = "default" | "secondary" | "outline" | "destructive" | "ghost";
 const BADGE_VARIANTS: Record<BadgeVariant, string> = {
   default: "border-transparent bg-primary text-primary-foreground",
