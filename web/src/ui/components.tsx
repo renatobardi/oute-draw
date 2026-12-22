@@ -144,8 +144,9 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
 }
 
 // Receita do Kubo v3 (components/forms/Switch): 32 x 18,4 px, desligado na cor de `--input`.
+// O desenho é o do modelo (32 × 18,4 px); o `after` estende a área de toque para 36 × 26 px (#240).
 export function Switch({ checked, onCheckedChange, label, className, disabled }: { checked: boolean; onCheckedChange: (checked: boolean) => void; label?: string; className?: string; disabled?: boolean }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onCheckedChange(!checked)} className={cn("relative inline-flex h-[18.4px] w-8 shrink-0 items-center rounded-full border border-transparent transition-colors outline-none focus-visible:border-focus-ring focus-visible:ring-3 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50", checked ? "bg-primary" : "bg-input", className)}><span className={cn("pointer-events-none block size-4 rounded-full bg-background shadow-[0_1px_2px_rgb(0_0_0/0.15)] transition-transform", checked ? "translate-x-[14px]" : "translate-x-px")} /></button>;
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onCheckedChange(!checked)} className={cn("relative inline-flex h-[18.4px] w-8 shrink-0 items-center rounded-full border border-transparent transition-colors outline-none after:absolute after:-inset-x-0.5 after:-inset-y-1 after:content-[''] focus-visible:border-focus-ring focus-visible:ring-3 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50", checked ? "bg-primary" : "bg-input", className)}><span className={cn("pointer-events-none block size-4 rounded-full bg-background shadow-[0_1px_2px_rgb(0_0_0/0.15)] transition-transform", checked ? "translate-x-[14px]" : "translate-x-px")} /></button>;
 }
 
 export function Separator({ className, orientation = "horizontal" }: { className?: string; orientation?: "horizontal" | "vertical" }) {
