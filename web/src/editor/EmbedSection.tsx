@@ -10,7 +10,7 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
   const ask = useAsk();
   const [embeds, setEmbeds] = useState<Embed[] | null>(null);
   const [error, setError] = useState("");
-  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado.");
+  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Não foi possível atualizar a incorporação. Tente de novo.");
   const load = useCallback(() => api.embeds(p.sceneId).then(setEmbeds).catch(fail), [p.sceneId]);
   useEffect(() => {
     void load();

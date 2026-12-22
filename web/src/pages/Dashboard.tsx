@@ -76,7 +76,7 @@ export const Dashboard = () => {
   const request = useRef(0);
 
   const canEdit = me ? me.user.role !== "viewer" : false;
-  const fail = useCallback((e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado."), []);
+  const fail = useCallback((e: unknown) => setError(e instanceof ApiError ? e.message : "Não foi possível concluir. Recarregue a página e tente de novo."), []);
   const close = () => setModal(null);
 
   const loadCollections = useCallback(() => api.collections().then(setCollections).catch(fail), [fail]);
@@ -304,7 +304,7 @@ export const Dashboard = () => {
 
       <div className="flex min-w-0 grow flex-col">
         <header className="flex min-h-18 flex-wrap items-center gap-3 border-b border-border/50 px-4 py-3 md:px-6">
-          <Button variant="ghost" size="icon-sm" className="md:!hidden" aria-label="Menu" aria-expanded={navOpen} onClick={() => setNavOpen((o) => !o)}>
+          <Button variant="ghost" size="icon-sm" className="md:!hidden" aria-label="Navegação" title="Navegação" aria-expanded={navOpen} onClick={() => setNavOpen((o) => !o)}>
             <Icon icon={MenuIcon} />
           </Button>
           <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-muted-foreground">

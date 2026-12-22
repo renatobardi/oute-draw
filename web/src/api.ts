@@ -1,3 +1,4 @@
+import { serverMessage } from "./apiMessages.ts";
 import type { Preview } from "./dsl/ops.ts";
 import type { TeamStyle } from "./dsl/team.ts";
 
@@ -202,6 +203,8 @@ export class ApiError extends Error {
     public problems?: string[],
     /** O código de máquina do erro, quando o servidor manda um (`invalid_diagram`). */
     public code?: string,
+    /** A frase do servidor, em inglês, como veio. Para quem decide pela frase; nunca para a tela. */
+    public detail?: string,
   ) {
     super(message);
   }
@@ -248,7 +251,7 @@ export async function request<T>(
     } catch {
       /* not JSON: the proxy answered, not the app */
     }
-    throw new ApiError(res.status, messages[res.status] ?? (detail || `Erro ${res.status}`), reason, problems, code);
+    throw new ApiError(res.status, messages[res.status] ?? serverMessage(res.status, detail), reason, problems, code, detail);
   }
   if (res.status === 204) {
     return undefined as T;
@@ -276,7 +279,7 @@ async function iconPng(id: string): Promise<ArrayBuffer> {
   } catch {
     throw new ApiError(0, "Sem conexão com o servidor.");
   }
-  if (!res.ok) throw new ApiError(res.status, messages[res.status] ?? `Erro ${res.status}`);
+  if (!res.ok) throw new ApiError(res.status, messages[res.status] ?? serverMessage(res.status));
   return res.arrayBuffer();
 }
 

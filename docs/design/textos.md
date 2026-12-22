@@ -61,7 +61,7 @@ Confirmado por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/
 
 ## Mensagem de erro
 
-Regra confirmada com o glossário; **ainda não aplicada** nas telas:
+Regra confirmada com o glossário e aplicada:
 
 1. Duas partes: o que aconteceu e o que fazer. "Não foi possível salvar o comentário. Confira a conexão e tente de novo."
 2. Sem código HTTP na tela. `Erro 500` vira uma frase.
@@ -74,3 +74,9 @@ Regra confirmada com o glossário; **ainda não aplicada** nas telas:
 2. Reticências (`…`, um caractere só) quando o botão abre uma janela que pede mais alguma coisa.
 3. Botão só de ícone tem `aria-label` com a ação, não com o nome do ícone.
 4. Na pergunta de confirmação, o botão repete o verbo do título: "Revogar este link?" → "Revogar".
+
+## De onde vêm as mensagens de erro
+
+O servidor responde os erros em inglês: é o contrato da API, que agentes e scripts também leem. A tela nunca mostra essa frase crua. `web/src/apiMessages.ts` traduz as frases que chegam a quem usa o app; a que não está na tabela vira a frase do status (pedido recusado, conflito, muitos pedidos, servidor fora). O teste `web/src/apiMessages.test.ts` falha se uma frase traduzida deixar de existir no servidor.
+
+Frase nova no servidor que a pessoa pode ver: acrescente a tradução na tabela, no mesmo PR.
