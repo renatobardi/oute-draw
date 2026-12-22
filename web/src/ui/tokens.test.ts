@@ -159,3 +159,9 @@ test("a borda de controle passa de 3:1 sobre as superfícies e sobre o preenchim
   }
   assert.ok(contrast(token(light, "--border"), token(light, "--background")) < 3, "o `--border` do modelo não chega a 3:1");
 });
+
+test("o texto secundário sobre `muted` passa de 4,5:1 nos dois temas", () => {
+  assert.ok(contrast(token(light, "--muted-foreground"), token(light, "--muted")) < 4.5, "o par do modelo não chega a 4,5:1 no claro");
+  assert.ok(contrast(token(light, "--muted-foreground-on-muted"), token(light, "--muted")) >= 4.5, "claro, com o tom do Draw");
+  assert.ok(contrast(token(dark, "--muted-foreground"), token(dark, "--muted")) >= 4.5, "escuro, com o par do modelo");
+});

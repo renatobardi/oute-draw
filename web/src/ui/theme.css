@@ -101,6 +101,15 @@ body:has(.ui-theme) {
   /* Borda de campo e de botão contornado: 3,4:1 ou mais sobre o fundo, o muted e o preenchimento do campo.
      `--input` e `--border` davam 1,26:1; eles continuam valendo para divisórias e superfícies. */
   --control-border: oklch(0.62 0.008 56);
+  /* Texto secundário sobre `muted`: `--muted-foreground` dava 4,41:1 ali; o mínimo é 4,5:1. Este dá 4,86:1. */
+  --muted-foreground-on-muted: oklch(0.53 0.013 58.071);
+}
+
+/* Só no tema claro, e só dentro de uma superfície `bg-muted`: no escuro o par já passa (5,87:1). */
+@layer base {
+  .bg-muted:not(:where(.dark, .dark *)) {
+    --muted-foreground: var(--muted-foreground-on-muted);
+  }
 }
 
 .dark {
