@@ -1005,17 +1005,17 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           {peers.length > 0 && (
             <span className="flex shrink-0 pr-1" title={peers.map((p) => p.name).join(", ")}>
               {peers.slice(0, 4).map((p) => (
-                <span key={p.id} className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-[11px] font-semibold max-md:hidden first:ml-0">
+                <span key={p.id} className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-xs font-semibold max-md:hidden first:ml-0">
                   {p.name.slice(0, 1).toUpperCase()}
                 </span>
               ))}
-              {peers.length > 4 && <span className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-[11px] max-md:hidden">+{peers.length - 4}</span>}
+              {peers.length > 4 && <span className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-xs max-md:hidden">+{peers.length - 4}</span>}
               {/* A 390 px o cabeçalho não comporta uma pilha: um só círculo de 28 px, com a inicial de quem está
                   sozinho ou a contagem, deixa o espaço ao título (#99). */}
               <span
                 role="img"
                 aria-label={peers.length === 1 ? peers[0].name : `${peers.length} pessoas no desenho`}
-                className="flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-[11px] font-semibold md:hidden"
+                className="flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-xs font-semibold md:hidden"
               >
                 {peers.length === 1 ? peers[0].name.slice(0, 1).toUpperCase() : peers.length}
               </span>

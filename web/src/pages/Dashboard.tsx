@@ -282,7 +282,7 @@ export const Dashboard = () => {
 
   return (
     <div
-      className="ui-theme flex min-h-dvh bg-background font-sans text-[14px] text-foreground"
+      className="ui-theme flex min-h-dvh bg-background font-sans text-sm leading-normal text-foreground"
       onKeyDown={(e) => e.key === "Escape" && setNavOpen(false)}
     >
       <Sidebar

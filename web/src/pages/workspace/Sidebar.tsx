@@ -92,7 +92,7 @@ export const Sidebar = ({
               {initials(me.user.name || me.user.email)}
             </span>
             <span className="flex min-w-0 grow flex-col leading-tight" title={`${me.user.name} · ${me.user.email}`}>
-              <span className="truncate text-[13px] font-medium">{me.user.name || me.user.email}</span>
+              <span className="truncate text-sm font-medium">{me.user.name || me.user.email}</span>
               <span className="truncate text-xs text-muted-foreground">{roleLabel[me.user.role]}</span>
             </span>
           </>

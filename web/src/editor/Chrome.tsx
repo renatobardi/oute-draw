@@ -286,7 +286,7 @@ export const HelpDialog = ({ open, onClose }: { open: boolean; onClose: () => vo
     <div className="flex max-h-[70vh] flex-wrap gap-x-8 gap-y-5 overflow-y-auto">
       {SHORTCUTS.map((g) => (
         <section key={g.group} className="w-full sm:w-64">
-          <h3 className="mb-2 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">{g.group}</h3>
+          <h3 className="mb-2 font-mono text-2xs font-medium uppercase tracking-[0.08em] text-muted-foreground">{g.group}</h3>
           <dl className="space-y-1.5 text-sm">
             {g.items.map(([keys, what]) => (
               <div key={keys} className="flex items-center justify-between gap-3">

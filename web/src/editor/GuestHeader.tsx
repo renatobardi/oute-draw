@@ -16,7 +16,7 @@ const initials = (name: string) =>
     .join("")
     .toUpperCase();
 
-const AVATAR = "-ml-1.5 flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-background text-[11px] font-semibold first:ml-0";
+const AVATAR = "-ml-1.5 flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-background text-xs font-semibold first:ml-0";
 const PEER_COLORS = ["bg-[var(--presence-blue)]", "bg-[var(--presence-sakura)]"];
 
 export const GuestHeader = (p: {
@@ -38,7 +38,7 @@ export const GuestHeader = (p: {
     <Sakura className="size-[22px] shrink-0" />
     <div className="flex min-w-0 flex-col leading-tight">
       <strong className="truncate font-semibold tracking-tight">{p.title}</strong>
-      <span role="status" className={cn("truncate text-[11px]", p.failed ? "text-destructive" : "text-muted-foreground")}>
+      <span role="status" className={cn("truncate text-xs", p.failed ? "text-destructive" : "text-muted-foreground")}>
         {p.status || (p.ownerName ? `Compartilhado por ${p.ownerName} · Draw` : "Draw")}
       </span>
     </div>

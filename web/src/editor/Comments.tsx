@@ -395,7 +395,7 @@ export const CommentsPanel = (props: {
       type="button"
       aria-pressed={resolvedTab === resolved}
       onClick={() => setResolvedTab(resolved)}
-      className={cn("h-7 rounded-full px-3 text-[13px]", resolvedTab === resolved ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
+      className={cn("h-7 rounded-full px-3 text-sm", resolvedTab === resolved ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
     >
       {label}
     </button>
@@ -415,7 +415,7 @@ export const CommentsPanel = (props: {
           <article key={t.root.id} className="flex shrink-0 flex-col gap-2.5 rounded-xl p-3 ring-1 ring-foreground/10">
             <button type="button" className="flex w-full flex-col gap-2.5 rounded-lg text-left" title="Ver no desenho" onClick={() => props.onFocus(t.root)}>
               <span className="flex w-full items-center gap-2">
-                <span className="flex size-[22px] items-center justify-center rounded-[11px_11px_11px_2px] bg-primary text-[11px] font-semibold text-primary-foreground">{t.n}</span>
+                <span className="flex size-[22px] items-center justify-center rounded-[11px_11px_11px_2px] bg-primary text-xs font-semibold text-primary-foreground">{t.n}</span>
                 <span className="flex-1" />
                 {t.root.resolvedAt && (
                   <Badge variant="secondary">
@@ -426,14 +426,14 @@ export const CommentsPanel = (props: {
               </span>
               {[t.root, ...t.replies].map((c) => (
                 <span key={c.id} className="flex w-full gap-2">
-                  <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold">
+                  <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-2xs font-semibold">
                     {initials(c.authorName)}
                   </span>
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="text-xs">
                       <strong className="font-semibold">{c.authorName}</strong> <span className="text-muted-foreground">· {timeAgo(c.createdAt)}</span>
                     </span>
-                    <span className="whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]">
+                    <span className="whitespace-pre-wrap text-sm leading-snug [overflow-wrap:anywhere]">
                       <Body text={c.body} mentions={c.mentions} />
                     </span>
                   </span>
