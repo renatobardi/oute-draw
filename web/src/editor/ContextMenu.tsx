@@ -106,7 +106,7 @@ export const ContextMenu = ({ at, items, onClose }: { at: { x: number; y: number
             }}
             className={cn(
               "flex w-full items-center justify-between gap-6 rounded-xl px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40",
-              item.destructive && "text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10",
+              item.destructive && "text-destructive-ink hover:bg-destructive/10 focus-visible:bg-destructive/10",
             )}
           >
             <span>{item.label}</span>

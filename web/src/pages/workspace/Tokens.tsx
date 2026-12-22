@@ -190,7 +190,7 @@ export const Tokens = ({ me }: { me: Me | null }) => {
         </Button>
       </div>
       {error && (
-        <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2 text-destructive">
+        <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2 text-destructive-ink">
           {error}
         </p>
       )}

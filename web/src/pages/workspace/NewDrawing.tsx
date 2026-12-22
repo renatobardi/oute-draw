@@ -11,7 +11,7 @@ import { singleFlight } from "./singleFlight";
 import { TEMPLATES, type Template } from "./templates";
 
 const card =
-  "rounded-2xl text-left ring-1 ring-foreground/10 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50";
+  "rounded-2xl text-left ring-1 ring-foreground/10 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50";
 
 const Start = ({ icon, title, hint, disabled, expanded, onClick }: { icon: LucideIcon; title: string; hint: string; disabled?: boolean; expanded?: boolean; onClick: () => void }) => (
   <button type="button" className={cn(card, "flex flex-col gap-2 p-4", expanded && "bg-muted ring-2 ring-primary")} disabled={disabled} aria-expanded={expanded} onClick={onClick}>
@@ -79,7 +79,7 @@ const PasteCode = ({ busy, onDraw, onSending }: { busy: boolean; onDraw: (code: 
         }}
       />
       {errors.length > 0 && (
-        <ul role="alert" className="max-h-28 overflow-y-auto rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <ul role="alert" className="max-h-28 overflow-y-auto rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive-ink">
           {errors.map((p) => (
             <li key={`${p.line}:${p.column}:${p.message}`}>
               Linha {p.line}, coluna {p.column}: {p.message}

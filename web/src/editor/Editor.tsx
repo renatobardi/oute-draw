@@ -1070,7 +1070,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       {!bare && <ViewTabs view={view} onView={showView} className="mx-3 my-1.5 md:hidden" />}
 
       {call.error && !bare && (
-        <div role="alert" className="flex items-center gap-3 border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div role="alert" className="flex items-center gap-3 border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           <span className="flex-1">{call.error}</span>
           <button type="button" aria-label="Fechar" onClick={() => setCall((c) => ({ ...c, error: "" }))} className="px-1">
             ×
@@ -1413,7 +1413,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               Cancelar
             </Button>
             <Button size="sm" variant="destructive" onClick={clearScene}>
-              <span className="text-destructive">Limpar o desenho</span>
+              <span className="text-destructive-ink">Limpar o desenho</span>
             </Button>
           </>
         }

@@ -263,7 +263,7 @@ export const MainMenu = ({ items }: { items: MenuItem[] }) => {
                 }}
                 className={cn(
                   "flex w-full items-center rounded-xl px-3 py-2 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:opacity-40",
-                  item.destructive && "text-destructive hover:bg-destructive/10",
+                  item.destructive && "text-destructive-ink hover:bg-destructive/10",
                 )}
               >
                 {item.label}

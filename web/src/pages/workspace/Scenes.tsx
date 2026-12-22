@@ -36,7 +36,7 @@ const Actions = ({ scene, menuFor }: { scene: SceneMeta; menuFor: Props["menuFor
   return items.length ? <ActionsMenu label={`Ações de ${scene.title}`} items={items} /> : null;
 };
 
-const link = "rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+const link = "rounded-md outline-none focus-visible:ring-3 focus-visible:ring-focus-ring";
 
 export const SceneGrid = ({ scenes, collections, trash, menuFor }: Props) => (
   <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-4">
@@ -45,7 +45,7 @@ export const SceneGrid = ({ scenes, collections, trash, menuFor }: Props) => (
       return (
         <li key={s.id} className="flex min-w-0 flex-col gap-2.5">
           <Card className="overflow-hidden hover:ring-foreground/30">
-            <SceneLink scene={s} label={`Abrir ${s.title}`} className="flex h-[150px] items-center justify-center outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50">
+            <SceneLink scene={s} label={`Abrir ${s.title}`} className="flex h-[150px] items-center justify-center outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-focus-ring">
               {s.hasThumbnail ? (
                 // A miniatura é gravada no papel claro; no escuro leva o mesmo filtro do canvas.
                 <img src={`/api/scenes/${s.id}/thumbnail?v=${s.version}`} alt="" loading="lazy" className="size-full object-contain dark:[filter:invert(93%)_hue-rotate(180deg)]" />

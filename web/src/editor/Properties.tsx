@@ -210,7 +210,7 @@ export const Properties = ({
             title="Excluir (Delete)"
             disabled={!canEdit}
             onClick={() => onCommand("delete")}
-            className="inline-flex size-9 items-center justify-center rounded-control bg-destructive/10 text-destructive hover:bg-destructive/15 disabled:opacity-40"
+            className="inline-flex size-9 items-center justify-center rounded-control bg-destructive/10 text-destructive-ink hover:bg-destructive/15 disabled:opacity-40"
           >
             <Icon icon={Trash} />
           </button>

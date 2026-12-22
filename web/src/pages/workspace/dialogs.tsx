@@ -43,7 +43,7 @@ export const ExportDialog = ({
         <button
           key={f.id}
           type="button"
-          className="rounded-xl px-3 py-2.5 text-left ring-1 ring-foreground/10 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="rounded-xl px-3 py-2.5 text-left ring-1 ring-foreground/10 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring"
           onClick={() => {
             onClose();
             onPick(f.id);
@@ -99,7 +99,7 @@ export const ImportDialog = ({
           <Icon icon={Upload} size={20} className="text-muted-foreground" />
           <span className="font-medium">Arraste os arquivos aqui</span>
           <span className="text-xs text-muted-foreground">ou</span>
-          <label className="cursor-pointer rounded-control border border-input px-3 py-1.5 text-sm font-medium hover:bg-muted has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+          <label className="cursor-pointer rounded-control border border-input px-3 py-1.5 text-sm font-medium hover:bg-muted has-focus-visible:ring-3 has-focus-visible:ring-focus-ring">
             Escolher arquivos
             <input
               className="sr-only"

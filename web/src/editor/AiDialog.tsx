@@ -258,7 +258,7 @@ export const AiDialog = ({
               disabled={busy}
               onClick={() => pick(t.id)}
               className={cn(
-                "h-8 rounded-4xl px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50",
+                "h-8 rounded-4xl px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-focus-ring disabled:opacity-50",
                 tab === t.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
               )}
             >
@@ -370,7 +370,7 @@ export const AiDialog = ({
         )}
 
         {error && (
-          <div role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {error}
           </div>
         )}

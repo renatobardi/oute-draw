@@ -94,7 +94,7 @@ export const Bell = () => {
               {loaded && items.length === 0 && <li className="px-3 py-6 text-center text-muted-foreground">Nenhuma menção ainda. Quando alguém escrever @ com o seu nome num comentário, aparece aqui.</li>}
               {items.map((n) => (
                 <li key={n.commentId}>
-                  <button type="button" className={cn("flex w-full flex-col gap-0.5 rounded-xl px-3 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50", !n.readAt && "bg-primary/5")} onClick={() => void read(n)}>
+                  <button type="button" className={cn("flex w-full flex-col gap-0.5 rounded-xl px-3 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring", !n.readAt && "bg-primary/5")} onClick={() => void read(n)}>
                     <span className="flex items-center gap-2 text-xs text-muted-foreground">
                       {!n.readAt && <span aria-label="Não lida" className="size-2 shrink-0 rounded-full bg-primary" />}
                       <span className="truncate">
