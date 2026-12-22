@@ -1,5 +1,5 @@
 // Workspace no DS do Kubo. Aqui ficam o estado e as chamadas da API; as telas estão em ./workspace.
-import { ArchiveRestore, ChevronRight, Copy, Download, FilePen, LayoutGrid, List, Menu as MenuIcon, Pencil, Plus, Search, Trash2, TriangleAlert, Type, X, FolderOpen, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ChevronRight, Copy, Download, FilePen, LayoutGrid, List, Menu as MenuIcon, Pencil, Plus, Search, Trash2, TriangleAlert, Type, X, FolderOpen, type LucideIcon, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Collection, type Me, type Role, type SceneMeta, type User } from "../api";
@@ -334,7 +334,7 @@ export const Dashboard = () => {
         <main className="flex flex-col gap-6 p-4 md:p-6">
           <div className="flex flex-wrap items-end gap-3 border-b border-border pb-4">
             {/* `basis-48`: o bloco do título encolhe até 12rem antes de os botões descerem; o subtítulo quebra dentro dele. */}
-            <div className="flex min-w-0 grow basis-48 flex-col gap-1">
+            <div className="flex min-w-0 grow basis-40 flex-col gap-1">
               <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
               <p className="text-muted-foreground">{subtitle}</p>
             </div>
@@ -365,8 +365,10 @@ export const Dashboard = () => {
               </Segmented>
             )}
             {canEdit && sceneTools && (
-              <Button variant="outline" size="sm" disabled={!!busy} onClick={() => setModal({ kind: "import" })}>
-                {busy === "import" ? "Importando…" : "Importar"}
+              <Button variant="outline" size="sm" disabled={!!busy} title="Importar" className="md:max-lg:!w-8 md:max-lg:!px-0" onClick={() => setModal({ kind: "import" })}>
+                {/* Entre 768 e 1024 px a linha do título não comporta o texto: fica o ícone, com o mesmo nome (#236). */}
+                <Icon icon={Upload} className="hidden md:max-lg:block" />
+                <span className="md:max-lg:sr-only">{busy === "import" ? "Importando…" : "Importar"}</span>
               </Button>
             )}
             {/* O único primário do workspace (#235). Fica em todas as telas: a barra lateral não tem mais o botão. */}
