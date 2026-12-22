@@ -8,6 +8,8 @@
 # headers de identidade que um cliente mandar (vhosts_behaviour, oute-infra-ops).
 name: draw
 
+# Diagrama do repo (#25): cada serviço daqui vira um nó do desenho da main em draw.oute.pro,
+# atualizado pelo workflow .github/workflows/diagrama.yml a cada merge que muda este arquivo.
 services:
   draw:
     image: ghcr.io/renatobardi/oute-draw:${DRAW_TAG:-latest}
