@@ -22,7 +22,6 @@ export const Sidebar = ({
   canEdit,
   open,
   onView,
-  onNewScene,
   onNewCollection,
 }: {
   me: Me | null;
@@ -32,7 +31,6 @@ export const Sidebar = ({
   canEdit: boolean;
   open: boolean;
   onView: (v: View) => void;
-  onNewScene: () => void;
   onNewCollection: () => void;
 }) => {
   const [dark, setDark] = useState(() => getPreferredTheme() === "dark");
@@ -44,14 +42,15 @@ export const Sidebar = ({
         type="button"
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex h-9 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-          active ? "bg-primary text-primary-foreground" : "hover:bg-muted",
+          "flex h-9 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-sidebar-ring/50",
+          // Receita do Kubo v3 (components/navigation/Sidebar): o item ativo é `--sidebar-accent`, não um botão primário.
+          active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "hover:bg-sidebar-accent",
         )}
         onClick={() => onView(v)}
       >
         {folder && <Icon icon={Folder} size={14} />}
         <span className="grow truncate">{label}</span>
-        {count !== undefined && <span className={cn("text-xs tabular-nums", !active && "text-muted-foreground")}>{count}</span>}
+        {count !== undefined && <span className="text-xs font-normal tabular-nums text-muted-foreground">{count}</span>}
       </button>
     );
   };
@@ -60,17 +59,11 @@ export const Sidebar = ({
     <aside
       aria-label="Navegação"
       className={cn(
-        "w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-background p-3 md:sticky md:top-0 md:flex md:h-dvh",
+        "w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground md:sticky md:top-0 md:flex md:h-dvh",
         open ? "fixed inset-y-0 left-0 z-10 flex shadow-lg" : "hidden",
       )}
     >
       <Logo className="px-2 pb-3 pt-1" />
-      {canEdit && (
-        <Button className="mb-2 w-full" onClick={onNewScene}>
-          <Icon icon={Plus} />
-          Novo desenho
-        </Button>
-      )}
       {item({ kind: "all" }, "Todos os desenhos", counts.all)}
       {item({ kind: "none" }, "Sem coleção", counts.none)}
       <div className="flex items-center justify-between px-2 pb-1 pt-3">
@@ -91,7 +84,7 @@ export const Sidebar = ({
       {item({ kind: "tokens" }, "Tokens de API")}
       {item({ kind: "settings" }, "Configurações")}
       <div className="min-h-4 grow" />
-      <div className="flex items-center gap-2 border-t border-border px-1 pt-3">
+      <div className="flex items-center gap-2 border-t border-sidebar-border px-1 pt-3">
         {me && (
           <>
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold" aria-hidden="true">
