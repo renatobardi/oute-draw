@@ -246,6 +246,13 @@ func (s *Service) SaveKey(ctx context.Context, userID, provider, key string) err
 		_, err = s.listModels(ctx, p, key)
 	}
 	if err != nil {
+		// The check carries nothing but the key, so a 400 is about the key too: Google's
+		// API answers a bad key with it, where the others answer 401.
+		var apiErr *providerError
+		if errors.As(err, &apiErr) && apiErr.status == http.StatusBadRequest {
+			s.log.Error("ai request", "status", apiErr.status, "own_key", true)
+			return ErrKeyRejected
+		}
 		return s.classify(err, true)
 	}
 	sealed, err := s.cfg.Box.Seal(aad(userID, p.ID), key)

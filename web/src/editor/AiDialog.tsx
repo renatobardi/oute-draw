@@ -47,7 +47,7 @@ export const PROMPT_MAX = 4000;
 // O servidor responde em inglês; a interface fala português.
 const API_ERRORS: Record<number, string> = {
   400: `A descrição precisa ter entre ${PROMPT_MIN} e ${PROMPT_MAX} caracteres.`,
-  402: "O crédito de IA acabou antes deste pedido: nada foi gerado nem cobrado. Salve a sua chave do OpenRouter nas Configurações.",
+  402: "O crédito de IA acabou antes deste pedido: nada foi gerado nem cobrado. Salve uma chave de IA sua nas Configurações.",
   409: "Sua chave salva não abre mais. Salve-a de novo nas Configurações.",
   422: "O modelo recusou este pedido. Reescreva a descrição.",
   429: "Limite de uso da IA atingido. Tente de novo em instantes.",
@@ -63,6 +63,7 @@ export const requestError = (e: unknown) => {
   if (attachment) return attachment;
   if (e.status === 400 && e.problems?.length) return `O código do desenho não pôde ser lido: ${e.problems.slice(0, 3).join(" · ")}`;
   if ([0, 401, 403].includes(e.status)) return e.message;
+  if (e.status === 409 && e.code === "no_model") return "Falta escolher o modelo da sua chave de IA. Escolha um em Configurações.";
   const invalid = diagramFailureText(e.status, e.code, e.problems) ?? editFailureText(e.status, e.code, e.problems);
   if (invalid) return invalid;
   return API_ERRORS[e.status] ?? "Não foi possível gerar o diagrama.";

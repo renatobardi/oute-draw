@@ -25,11 +25,13 @@ type otherSite struct {
 	srv *httptest.Server
 	mu  sync.Mutex
 	// seen is every request: "METHOD path", the credential and the body.
-	seen     []siteCall
-	rejects  map[string]bool
-	models   string // the JSON of the model list
-	failBody func(body string) int
-	refuse   bool
+	seen    []siteCall
+	rejects map[string]bool
+	// rejectWith is the status a refused key gets; 0 means 401.
+	rejectWith int
+	models     string // the JSON of the model list
+	failBody   func(body string) int
+	refuse     bool
 }
 
 type siteCall struct {
@@ -70,7 +72,11 @@ func newOpenAISite(t *testing.T) *otherSite {
 		key, body := o.record(r)
 		w.Header().Set("Content-Type", "application/json")
 		if o.rejects[key] {
-			w.WriteHeader(http.StatusUnauthorized)
+			st := o.rejectWith
+			if st == 0 {
+				st = http.StatusUnauthorized
+			}
+			w.WriteHeader(st)
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
@@ -272,11 +278,16 @@ func TestHostileProviderAndKeyNeverBecomeARequest(t *testing.T) {
 	// A key the provider refuses is not stored.
 	p.openai.rejects[openaiKey] = true
 	p.want(p.save("openai", openaiKey), 400)
+	// One provider answers a bad key with 400 instead of 401: it is told the same way.
+	p.openai.rejectWith = http.StatusBadRequest
+	if r := p.want(p.save("openai", openaiKey), 400); !strings.Contains(string(r.body), "rejected") {
+		t.Fatalf("body = %s", r.body)
+	}
 	if n := p.intq(`SELECT count(*) FROM ai_provider_keys`) + p.intq(`SELECT count(*) FROM ai_user_choice`); n != 0 {
 		t.Fatal("something was stored")
 	}
-	if n := len(p.openai.calls("")) + len(p.anthropic.calls("")) + len(p.fake.listKeys); n != 1 {
-		t.Fatalf("requests made = %d, want only the check of the well-formed key", n)
+	if n := len(p.openai.calls("")) + len(p.anthropic.calls("")) + len(p.fake.listKeys); n != 2 {
+		t.Fatalf("requests made = %d, want only the two checks of the well-formed key", n)
 	}
 	// Asking about a provider with no key stored calls nobody.
 	p.want(p.do("GET", "/api/ai/models?provider=anthropic", person, nil), 404)

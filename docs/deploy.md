@@ -328,6 +328,32 @@ passo 1 deixa a IA só para quem trouxer chave.
 - **Rollback:** tire `OPENROUTER_API_KEY` e `DRAW_SECRET_KEY` do `.env` e recrie o app. A IA fica desligada e as
   tabelas ficam como estão.
 
+### Chave própria em vários provedores
+
+A pessoa guarda uma chave por provedor em Configurações, "Suas chaves de IA", e escolhe qual a IA usa e com que
+modelo. Os provedores são uma lista fechada no código (`internal/ai/providers.go`): OpenRouter, OpenAI,
+Anthropic, Google Gemini, Groq, Mistral e DeepSeek. Ninguém digita endereço; o app só chama os endereços dessa
+lista. A chave da casa e o crédito continuam no OpenRouter.
+
+- **Saída de rede:** além de `openrouter.ai`, o app passa a chamar `api.openai.com`, `api.anthropic.com`,
+  `generativelanguage.googleapis.com`, `api.groq.com`, `api.mistral.ai` e `api.deepseek.com`, por HTTPS, só
+  quando alguém guarda ou usa uma chave daquele provedor.
+- **Conferência da chave:** uma chamada que não gasta nada (`GET /key` no OpenRouter, a lista de modelos nos
+  outros). Chave recusada não é guardada.
+- **Modelo:** a lista vem do próprio provedor, pedida com a chave guardada. O OpenRouter sem modelo escolhido
+  segue `DRAW_AI_MODEL` e `DRAW_AI_VISION_MODEL`, como antes; a Anthropic tem um padrão; nos demais a pessoa
+  escolhe antes da primeira chamada. Com chave própria nada é debitado, então a tabela de preço não se aplica.
+- **Foto e PDF:** vão para o modelo que a pessoa escolheu. Se ele não lê imagem, o provedor recusa e a tela diz
+  para escolher outro.
+- **Migração:** `0011_ai_providers.sql` cria `ai_provider_keys` e `ai_user_choice`, move para lá as chaves de
+  `ai_user_keys` e esvazia a tabela antiga.
+- **Rollback:** o binário anterior lê só `ai_user_keys`, agora vazia: quem tinha chave própria volta a gastar o
+  crédito (ou recebe `402` sem saldo) até o binário novo voltar. As chaves continuam guardadas em
+  `ai_provider_keys`. Uma chave salva pelo binário anterior durante o rollback fica em `ai_user_keys` e não é
+  vista pelo novo: a pessoa salva de novo.
+- **Segredo:** `DRAW_SECRET_KEY` cifra todas as chaves. Cada uma fica presa à pessoa e ao provedor: copiada
+  para outra linha, não abre.
+
 ## 16. Menções em comentários e e-mail por SMTP (#150)
 
 Quem escreve `@` num comentário escolhe uma pessoa do workspace na lista. Cada pessoa mencionada recebe **um aviso
