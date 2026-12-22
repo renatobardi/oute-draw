@@ -1,16 +1,13 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { Blocks, History, Images, Library, Link, Moon, Network, MessageSquare, Phone, Presentation, Sparkles, Sun, Users } from "lucide-react";
+import { useEffect, type CSSProperties } from "react";
+import { Blocks, History, Images, Library, Link, Network, MessageSquare, Phone, Presentation, Sparkles, Users } from "lucide-react";
 
-import editorDarkNarrow from "../assets/home/editor-escuro-estreito.webp";
-import editorDark from "../assets/home/editor-escuro.webp";
 import editorLightNarrow from "../assets/home/editor-claro-estreito.webp";
 import editorLight from "../assets/home/editor-claro.webp";
 import exampleOutline from "../assets/home/exemplo-contorno.webp";
 import exampleStrong from "../assets/home/exemplo-cor-forte.webp";
 import exampleSketch from "../assets/home/exemplo-esboco.webp";
-import { navigate } from "../nav";
 import { Badge, Button, Card, Icon, Logo } from "../ui/components";
-import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
+import { applyTheme } from "../ui/theme";
 import { pageTitle } from "../ui/title";
 
 // Public home (no session). Copy and structure follow docs/design/draw-v1 (mockup/Main.dc.html).
@@ -37,32 +34,35 @@ const examples = [
 ];
 
 /** The hero's capture of the editor. Narrow screens get the capture taken at a phone's width. */
-function HeroCapture({ dark }: { dark: boolean }) {
+function HeroCapture() {
   return (
     <Card className="w-full overflow-hidden shadow-[0_24px_48px_-24px_color-mix(in_oklab,var(--foreground)_18%,transparent)]">
       <picture>
-        <source media="(max-width: 639px)" srcSet={dark ? editorDarkNarrow : editorLightNarrow} width={780} height={1600} />
-        <img src={dark ? editorDark : editorLight} width={2144} height={1340} alt="Editor do Draw com o diagrama da arquitetura de um servidor aberto" className="block h-auto w-full" />
+        <source media="(max-width: 639px)" srcSet={editorLightNarrow} width={780} height={1600} />
+        <img src={editorLight} width={2144} height={1340} alt="Editor do Draw com o diagrama da arquitetura de um servidor aberto" className="block h-auto w-full" />
       </picture>
     </Card>
   );
 }
 
+// "Entrar" vai direto ao Google: a tela /login era um passo a mais. Ela continua existindo para quem chega
+// por um endereço protegido ou tem o e-mail recusado.
+const SIGN_IN = "/oauth2/start?rd=%2F";
+const signIn = () => window.location.assign(SIGN_IN);
+
 export function Home() {
-  const [theme, updateTheme] = useState<Theme>(getPreferredTheme);
-  useEffect(() => setTheme(theme), [theme]);
+  // A home pública é sempre clara, e não tem o botão de tema. O tema escolhido no app fica guardado.
+  useEffect(() => applyTheme("light"), []);
   useEffect(() => {
     document.title = pageTitle();
   }, []);
-  const dark = theme === "dark";
   return (
     <div className="ui-theme min-h-dvh bg-background font-sans text-sm leading-normal text-foreground">
       <header className="border-b border-border/50">
         <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-4 px-6">
           <Logo className="gap-2.5" />
           <div className="flex-1" />
-          <ThemeToggle dark={dark} onToggle={() => updateTheme(dark ? "light" : "dark")} />
-          <Button size="sm" onClick={() => navigate("/login")}>
+          <Button size="sm" onClick={signIn}>
             Entrar
           </Button>
         </div>
@@ -86,7 +86,7 @@ export function Home() {
           <br className="hidden sm:inline" /> com o time ao vivo, no seu servidor.
         </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2.5">
-          <Button className="h-10 px-[18px]" onClick={() => navigate("/login")}>
+          <Button className="h-10 px-[18px]" onClick={signIn}>
             Entrar com Google
           </Button>
           <Button variant="outline" className="h-10 px-[18px]" onClick={() => document.getElementById("recursos")?.scrollIntoView({ behavior: "smooth" })}>
@@ -94,7 +94,7 @@ export function Home() {
           </Button>
         </div>
         <div className="mt-10 w-full">
-          <HeroCapture dark={dark} />
+          <HeroCapture />
         </div>
       </section>
 
@@ -154,9 +154,9 @@ export function Home() {
 
       <footer className="border-t border-border/50">
         <div className="mx-auto flex max-w-[1120px] flex-wrap items-center gap-3 px-6 py-6 text-xs text-muted-foreground">
-          <span>Draw · auto-hospedado</span>
+          <span>Draw by Oute</span>
           <div className="flex-1" />
-          <a href="/login" className="no-underline text-muted-foreground hover:text-foreground">
+          <a href={SIGN_IN} className="no-underline text-muted-foreground hover:text-foreground">
             Entrar
           </a>
         </div>
@@ -173,15 +173,3 @@ function Chip({ label, icon, style }: { label: string; icon: typeof Network; sty
     </span>
   );
 }
-
-// The sun/moon toggle is a square icon button: the size class wins over the Button's
-// horizontal padding (`!`), or the padding squeezes the icon.
-function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
-  return (
-    <Button type="button" variant="ghost" size="icon-sm" aria-label={dark ? "Tema claro" : "Tema escuro"} title={dark ? "Tema claro" : "Tema escuro"} onClick={onToggle}>
-      <Icon icon={dark ? Sun : Moon} />
-    </Button>
-  );
-}
-
-export default Home;

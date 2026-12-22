@@ -51,9 +51,13 @@ services:
       OAUTH2_PROXY_COOKIE_SECURE: "true"
       OAUTH2_PROXY_COOKIE_SAMESITE: lax
       # Ligado, como antes da #10 (decisão do Bardi no PR #31): quem cai direto na tela
-      # do proxy vai ao Google sem o botão intermediário. A entrada normal é a do app
-      # (/login), cujo botão aponta para /oauth2/start?rd=<próxima página>.
+      # do proxy vai ao Google sem o botão intermediário. A home pública manda direto a
+      # /oauth2/start?rd=/; o card de /login fica para quem chega por um endereço protegido.
       OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      # O padrão do proxy é "force", que faz o Google mostrar a tela de confirmação em todo
+      # login. Com "auto" ela só aparece na primeira vez de cada conta (decisão do Bardi de
+      # 22/12/2026). O proxy não renova sessão com refresh token, então nada depende de "force".
+      OAUTH2_PROXY_APPROVAL_PROMPT: auto
       # X-Forwarded-Email para o app. Nas rotas sem login abaixo o proxy remove esses
       # headers do pedido do cliente (skip_auth_strip_headers, ligado por padrão).
       OAUTH2_PROXY_PASS_USER_HEADERS: "true"

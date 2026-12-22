@@ -197,9 +197,12 @@ mostra o card com o aviso de acesso. Os casos ficam no código (`web/src/session
    **Não verificado** neste repositório; se o `--check` mostrar mudança, aplique o `vhosts.yml` antes
    do passo 3. Se não mostrar, não há passo de nginx.
 3. Atualizar o `compose.yaml` no LXC: o timer `oute-draw-deploy` puxa `/opt/app` a cada 5 minutos e
-   troca a imagem só se ficar saudável. **Não verificado:** se o timer também recria o
-   `oauth2-proxy` com o compose novo. Confira depois do passo 4 com `docker compose ps` e
-   `docker compose config | grep SKIP_AUTH_ROUTES` (imprime só as rotas, sem segredos).
+   troca a imagem só se ficar saudável. O timer também recria o `oauth2-proxy` quando o compose
+   muda: em 22/12/2026, depois do merge do #268, que só acrescentou
+   `OAUTH2_PROXY_APPROVAL_PROMPT: auto`, o redirecionamento de `/oauth2/start` passou de
+   `approval_prompt=force` para `auto` sem nenhum comando no LXC, medido de fora. Para conferir
+   uma mudança de rota, use `docker compose ps` e `docker compose config | grep SKIP_AUTH_ROUTES`
+   (imprime só as rotas, sem segredos).
 4. Conferência, sem cookie e numa janela anônima:
    - `curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/login` → `200`.
    - `curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' https://draw.oute.pro/api/me` → `401`.
@@ -250,8 +253,8 @@ O dump tem os desenhos de todos: apague a cópia e o arquivo depois.
 ## 14. API para agentes e MCP (mudança do proxy, #23)
 
 > **O merge pode abrir estas rotas em produção sem outro passo.** O timer `oute-draw-deploy` atualiza
-> `/opt/app` e a imagem a cada 5 minutos (passo 10). **Não verificado:** se ele também recria o `oauth2-proxy`
-> com o compose novo.
+> `/opt/app` e a imagem a cada 5 minutos (passo 10), e recria o `oauth2-proxy` quando o compose muda
+> (verificado em 22/12/2026 com o #268; ver a seção 12, passo 3).
 
 `OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `^/api/v1/` e `^/mcp$`: o proxy deixa passar sem sessão, porque um
 agente não faz login no Google. Quem protege é o app: sem um token de API válido, **toda** rota sob esses dois
