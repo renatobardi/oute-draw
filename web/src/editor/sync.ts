@@ -1,4 +1,4 @@
-import type { SceneApi } from "../api";
+import { ApiError, type SceneApi } from "../api";
 import { exportBlob, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
 import { pickAppState } from "./appState";
 import type { Collab } from "./collab";
@@ -169,7 +169,8 @@ export class SceneSync {
         .then((blob) => this.sceneApi.putFile(fileId, blob))
         .catch((e: Error) => {
           this.knownFiles.delete(fileId);
-          this.onNotice(`Não foi possível enviar a imagem: ${e.message}`);
+          // Só o erro do servidor tem texto em português; o do navegador ("Failed to fetch") não vai para a tela.
+          this.onNotice(e instanceof ApiError ? `Não foi possível enviar a imagem: ${e.message}` : "Não foi possível enviar a imagem.");
         })
         .finally(() => this.uploads.delete(upload));
       this.uploads.add(upload);

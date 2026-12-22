@@ -30,7 +30,7 @@ import type {
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { placeTexts } from "./textStyle";
-import { INK } from "../dsl/colors.ts";
+import { INK, SLIDE_FRAME } from "../dsl/colors.ts";
 import { centerAction, centerKey } from "./center";
 import { plainClipPaths } from "./clip";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
@@ -226,7 +226,7 @@ export const createEngine = (
           width: x2 - x1 + PAD * 2,
           height: y2 - y1 + PAD * 2,
           angle: 0,
-          strokeColor: "#78716c",
+          strokeColor: SLIDE_FRAME,
           backgroundColor: "transparent",
           fillStyle: "solid",
           strokeWidth: 2,

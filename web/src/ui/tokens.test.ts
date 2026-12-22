@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { EXPORT_LOOK, INK, PAPER, PRESENCE_HEX, ROLE_COLORS } from "../dsl/colors.ts";
+import { EXPORT_LOOK, INK, PAPER, PRESENCE_HEX, ROLE_COLORS, SLIDE_FRAME } from "../dsl/colors.ts";
 import type { Role } from "../dsl/model.ts";
 
 /** Diferença máxima por canal (0 a 255): cobre o arredondamento da conversão, não uma cor trocada. */
@@ -164,4 +164,8 @@ test("o texto secundário sobre `muted` passa de 4,5:1 nos dois temas", () => {
   assert.ok(contrast(token(light, "--muted-foreground"), token(light, "--muted")) < 4.5, "o par do modelo não chega a 4,5:1 no claro");
   assert.ok(contrast(token(light, "--muted-foreground-on-muted"), token(light, "--muted")) >= 4.5, "claro, com o tom do Draw");
   assert.ok(contrast(token(dark, "--muted-foreground"), token(dark, "--muted")) >= 4.5, "escuro, com o par do modelo");
+});
+
+test("a moldura do slide usa o --muted-foreground do tema claro", () => {
+  same(SLIDE_FRAME, "--muted-foreground", light);
 });
