@@ -76,7 +76,7 @@ export const Sidebar = ({
       <div className="flex items-center justify-between px-2 pb-1 pt-3">
         <span className="text-xs font-medium text-muted-foreground">Coleções</span>
         {canEdit && (
-          <Button variant="ghost" size="xs" className="!size-6 !px-0" aria-label="Nova coleção" title="Nova coleção" onClick={onNewCollection}>
+          <Button variant="ghost" size="icon-xs" aria-label="Nova coleção" title="Nova coleção" onClick={onNewCollection}>
             <Icon icon={Plus} />
           </Button>
         )}
@@ -105,8 +105,8 @@ export const Sidebar = ({
         )}
         <Button
           variant="ghost"
-          size="sm"
-          className="ml-auto !size-8 !px-0"
+          size="icon-sm"
+          className="ml-auto"
           aria-label="Alternar tema"
           aria-pressed={dark}
           onClick={() => {

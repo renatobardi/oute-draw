@@ -40,9 +40,10 @@ export function ComponentGallery() {
           <CardHeader><CardTitle>Botões e etiquetas</CardTitle><CardDescription>Pílulas com foco visível e estados semânticos.</CardDescription></CardHeader>
           <CardContent className="space-y-5">
             <div className="flex flex-wrap items-center gap-2"><Button><FilePlus2 />Novo desenho</Button><Button variant="secondary"><Sparkles />Ação secundária</Button><Button variant="outline">Contorno</Button><Button variant="ghost">Discreto</Button><Button variant="destructive">Excluir</Button></div>
-            <div className="flex flex-wrap items-center gap-2"><Button size="sm">Pequeno</Button><Button size="xs">Extra pequeno</Button><Button disabled>Desativado</Button></div>
+            <div className="flex flex-wrap items-center gap-2" data-gallery="button-sizes"><Button size="lg">Grande</Button><Button>Padrão</Button><Button size="sm">Pequeno</Button><Button size="xs">Extra pequeno</Button><Button disabled>Desativado</Button><Button variant="link">Link</Button></div>
+            <div className="flex flex-wrap items-center gap-2" data-gallery="button-icons"><Button size="icon-lg" variant="outline" aria-label="Ícone grande"><Bell /></Button><Button size="icon" variant="outline" aria-label="Ícone padrão"><Bell /></Button><Button size="icon-sm" variant="ghost" aria-label="Ícone pequeno"><Bell /></Button><Button size="icon-xs" variant="ghost" aria-label="Ícone extra pequeno"><Bell /></Button></div>
             <Separator />
-            <div className="flex flex-wrap gap-2"><Badge>Ativo</Badge><Badge variant="secondary">Rascunho</Badge><Badge variant="outline">Compartilhado</Badge><Badge variant="destructive">Atenção</Badge></div>
+            <div className="flex flex-wrap gap-2"><Badge>Ativo</Badge><Badge variant="secondary">Rascunho</Badge><Badge variant="outline">Compartilhado</Badge><Badge variant="destructive">Atenção</Badge><Badge variant="ghost">Discreto</Badge></div>
           </CardContent>
         </Card>
 
@@ -66,7 +67,7 @@ export function ComponentGallery() {
           <CardContent className="space-y-5">
             <div className="flex items-center justify-between"><div><p className="font-medium">Notificações</p><p className="text-xs text-muted-foreground">Receba atualizações da coleção.</p></div><Switch checked={switchEnabled} onCheckedChange={setSwitchEnabled} label="Notificações" /></div>
             <Separator />
-            <div className="flex items-center gap-3"><Skeleton className="size-10 rounded-full" /><div className="flex-1 space-y-2"><Skeleton className="h-3 w-2/5" /><Skeleton className="h-3 w-4/5" /></div><Tooltip content="Você está em dia"><span className="inline-flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground"><Icon icon={Bell} /></span></Tooltip></div>
+            <div className="flex items-center gap-3"><Skeleton className="size-10 !rounded-full" /><div className="flex-1 space-y-2"><Skeleton className="h-3 w-2/5" /><Skeleton className="h-3 w-4/5" /></div><Tooltip content="Você está em dia"><span className="inline-flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground"><Icon icon={Bell} /></span></Tooltip></div>
             <div className="flex items-center gap-2 rounded-xl bg-muted/50 p-3 text-sm"><Check className="size-4 text-muted-foreground" />Alterações salvas neste navegador.</div>
           </CardContent>
         </Card>

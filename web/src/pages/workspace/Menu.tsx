@@ -85,8 +85,7 @@ export const ActionsMenu = ({ label, items }: { label: string; items: MenuEntry[
     <div ref={wrap} className="inline-flex" onKeyDown={onKeyDown}>
       <Button
         variant="ghost"
-        size="sm"
-        className="!size-8 !px-0"
+        size="icon-sm"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}

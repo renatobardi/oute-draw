@@ -76,8 +76,11 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 | Dialog, teclado | não trata | `keys.ts` e `backdrop.ts` barram tecla, recorte e colagem que iriam para o canvas | O motor de canvas escuta o teclado no documento inteiro | Extensão do Draw |
 | Dialog, X e rodapé | X no canto e `footer` | não tem | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
 | Select | lista própria em popover | `<select>` nativo | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
-| Button | 4 tamanhos, 4 de ícone, variante `link` | 3 tamanhos, sem os de ícone, sem `link` | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
-| Badge, Card, Textarea, Switch, Skeleton, Tooltip | receitas da `v3` | medidas diferentes | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
+| Button | 4 tamanhos, 4 de ícone, 6 variantes | os mesmos | — | Igual |
+| Badge, Switch, Skeleton, Tooltip | receitas da `v3` | as mesmas medidas | — | Igual |
+| Card, cabeçalho | título, descrição em 12 px e `CardAction` à direita | os mesmos | — | Igual |
+| Card, raiz | coluna com `gap` e `py` de 24 px; o conteúdo só traz o recuo lateral | só a superfície (anel, raio, fundo); cada tela põe o próprio recuo | As 14 telas que usam `Card` passam `p-5`, `p-6` ou `overflow-hidden` direto na raiz | A alinhar ([#236](https://github.com/renatobardi/oute-draw/issues/236)) |
+| Textarea | mínimo de 64 px, recuo de 12 px, sem alça | mínimo de 96 px, alça vertical | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
 
 ## Navegação
 
