@@ -4,7 +4,7 @@ import { ArrowUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { CanvasEngine } from "../engine";
-import { Button, Dialog, Icon, Select, Switch } from "../ui/components";
+import { Button, Dialog, Icon, Segmented, SegmentedItem, Select, Switch } from "../ui/components";
 import { cn } from "../ui/cn";
 import { useEscape } from "./Chrome";
 import {
@@ -61,26 +61,16 @@ const save = (blob: Blob, name: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-const Segmented = <T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) => (
+const Choice = <T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) => (
   <div className="flex flex-col gap-1.5">
     <span className="text-xs font-medium text-muted-foreground">{label}</span>
-    <div role="radiogroup" aria-label={label} className="flex w-fit gap-0.5 rounded-lg bg-muted p-0.5">
+    <Segmented role="radiogroup" aria-label={label} className="w-fit">
       {options.map(([v, text]) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={v === value}
-          onClick={() => onChange(v)}
-          className={cn(
-            "h-8 rounded-control border px-2.5 text-sm transition",
-            v === value ? "border-foreground/20 bg-background font-medium text-foreground shadow-sm" : "border-transparent bg-transparent text-muted-foreground hover:text-foreground",
-          )}
-        >
+        <SegmentedItem key={v} role="radio" selected={v === value} aria-checked={v === value} onClick={() => onChange(v)}>
           {text}
-        </button>
+        </SegmentedItem>
       ))}
-    </div>
+    </Segmented>
   </div>
 );
 
@@ -197,7 +187,7 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
               alt="Prévia da imagem exportada"
               data-background={background}
               className={cn(
-                "max-h-[50vh] max-w-full rounded-md shadow-sm",
+                "max-h-[50vh] max-w-full rounded-lg ring-1 ring-foreground/10",
                 background === "transparent" && "bg-[repeating-conic-gradient(#e7e5e4_0_25%,#ffffff_0_50%)] bg-[length:14px_14px]",
               )}
             />
@@ -206,9 +196,9 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
           )}
         </div>
         <div className="flex flex-[1_1_240px] flex-col gap-3">
-          <Segmented label="Formato" value={format} options={[["png", "PNG"], ["svg", "SVG"], ["pdf", "PDF"]]} onChange={setFormat} />
-          <Segmented label="Escala" value={scale} options={[[1, "1x"], [2, "2x"], [3, "3x"]]} onChange={setScale} />
-          <Segmented label="Fundo" value={background} options={[["paper", "Papel"], ["transparent", "Transparente"], ["dark", "Escuro"]]} onChange={setBackground} />
+          <Choice label="Formato" value={format} options={[["png", "PNG"], ["svg", "SVG"], ["pdf", "PDF"]]} onChange={setFormat} />
+          <Choice label="Escala" value={scale} options={[[1, "1x"], [2, "2x"], [3, "3x"]]} onChange={setScale} />
+          <Choice label="Fundo" value={background} options={[["paper", "Papel"], ["transparent", "Transparente"], ["dark", "Escuro"]]} onChange={setBackground} />
           {areas.length > 1 && (
             <label className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-muted-foreground">Área</span>

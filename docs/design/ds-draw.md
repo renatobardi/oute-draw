@@ -119,6 +119,34 @@ Dois lugares ficam fora da escala, de propósito:
 - **Dentro do diagrama:** nome do nó em 13, 15 ou 17 px, legenda em 11 px e etiquetas em 10 px. São do desenho, não da interface ([`draw-v1/README.md`](draw-v1/README.md), seção 5).
 - **Home pública:** o título principal (44 px, 64 px em tela larga) e os títulos de seção (32 e 40 px). É a escala da página de entrada.
 
+## Sombra
+
+O modelo quase não usa sombra: card e painel se definem pelo anel de 1 px. O Draw segue isso e admite sombra só no que flutua sobre outro conteúdo. Um teste (`web/test/surface-scale.test.mjs`) falha se aparecer sombra fora desta lista.
+
+| Classe | Onde | Exemplos |
+| --- | --- | --- |
+| nenhuma | Card, painel ancorado, tabela, prévia de imagem: anel de 1 px (`ring-1 ring-foreground/10`) ou borda | Cards do workspace, painel de comentários, prévia da exportação |
+| `shadow-sm` | Opção marcada de um seletor, e barra fixa que flutua sobre o desenho | `SegmentedItem`, opções dos painéis, barra de ferramentas, zoom, propriedades |
+| `shadow-md` | Só o marcador de comentário sobre o desenho | Balão numerado |
+| `shadow-lg` | Superfície que abre por cima do conteúdo e fecha depois | Menus, popovers, aviso do canto, barra da chamada, gaveta e painel a 390 px, cartão de início |
+
+Três sombras escritas à mão ficam, cada uma com o motivo: o polegar do `Switch` (receita do modelo), o halo do laser na apresentação (efeito, não elevação) e a sombra longa da prévia na home pública (página de entrada).
+
+## Raio
+
+Os tokens são os do modelo (`web/src/ui/tokens/radius.css`). A regra é por tipo de superfície:
+
+| Raio | Onde |
+| --- | --- |
+| `rounded-control` / `rounded-4xl` (20,8 px) | Botões, campos, seletores, janelas, barras flutuantes do editor, cartão de início |
+| `rounded-card` / `rounded-2xl` (14,4 px) | Cards, painéis, menus, popovers |
+| `rounded-xl` (12 px) | Item dentro de uma superfície: item de menu, linha de lista, área de texto |
+| `rounded-lg` (8 px) | Bloco dentro de uma superfície: aviso, alerta, caixa de informação, prévia, item da barra lateral |
+| `rounded-md` (6 px) | Miniatura e tecla |
+| `rounded-full` | Avatar, ponto, etiqueta |
+
+Raio escrito à mão só no marcador de comentário, que tem forma de balão (três cantos redondos e um reto). O mesmo teste cobre isso.
+
 ## Uso nas telas
 
 Botão cru, tamanho de fonte fora da escala, sombra e raio arbitrários não são desvio do DS: são telas que não usam o DS. Estão na [#236](https://github.com/renatobardi/oute-draw/issues/236). As regras de sombra e de raio por tipo de superfície entram neste documento quando ela for feita.
