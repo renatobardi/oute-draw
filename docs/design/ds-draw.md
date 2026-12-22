@@ -1,6 +1,8 @@
 # O DS do Kubo no Draw
 
-O Draw usa o design system do Kubo. Este documento lista o que o Draw mudou ou acrescentou nele, o motivo e a situação de cada item.
+O Draw usa o design system do Kubo como modelo. O Kubo é outra aplicação, separada: foi a primeira a ter um DS, e os produtos seguintes partem dele. Este documento lista o que o Draw mudou ou acrescentou em relação ao modelo, o motivo e a situação de cada item.
+
+Nada aqui volta para o Kubo. Um desvio do Draw é uma decisão do Draw.
 
 - **Referência do Kubo:** [`renatobardi/kubo`, `docs/design/v3/`](https://github.com/renatobardi/kubo/tree/main/docs/design/v3). A pasta `mvp/` de lá virou histórico em 2026-07-15.
 - **Referência do Draw:** [`draw-v1/`](draw-v1/README.md), aprovada em 12/12/2026.
@@ -100,13 +102,3 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 ## Uso nas telas
 
 Botão cru, tamanho de fonte fora da escala, sombra e raio arbitrários não são desvio do DS: são telas que não usam o DS. Estão na [#236](https://github.com/renatobardi/oute-draw/issues/236). As regras de sombra e de raio por tipo de superfície entram neste documento quando ela for feita.
-
-## O que vale propor de volta ao Kubo
-
-Sai como issue no repositório do Kubo, fora do épico [#231](https://github.com/renatobardi/oute-draw/issues/231):
-
-- **Escopo `.ui-theme` com `:where()`:** serve a qualquer produto que embute CSS de terceiro.
-- **`<dialog>` nativo:** foco preso e Esc sem biblioteca.
-- **`scrollbar-color` no escuro:** o defeito do Firefox aparece no Kubo também.
-- **Remover `--font-jp`:** o Kubo já marcou como resíduo.
-- **Contraste:** o texto do botão destrutivo tingido, o anel de foco a 50% e a marcação do item ativo da barra lateral ficam abaixo do mínimo da WCAG no Kubo também ([medição](https://github.com/renatobardi/oute-draw/issues/240#issuecomment-7957849850)).
