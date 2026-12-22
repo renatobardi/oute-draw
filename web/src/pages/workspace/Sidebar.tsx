@@ -94,6 +94,7 @@ export const Sidebar = ({
           <button
             type="button"
             aria-current={view.kind === "profile" ? "page" : undefined}
+            aria-label={`Perfil de ${me.user.name || me.user.email}`}
             title={`Perfil de ${me.user.name} · ${me.user.email}`}
             className={cn(
               "flex min-w-0 grow items-center gap-2 rounded-lg p-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-focus-ring",
