@@ -137,7 +137,7 @@ export function Home() {
             {features.map((f) => (
               <div key={f.title} className="flex flex-col gap-3 border-b border-r border-border bg-background p-6">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex size-8 items-center justify-center rounded-[10px] bg-muted">
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-muted">
                     <Icon icon={f.icon} />
                   </span>
                   <span className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">{f.tag}</span>

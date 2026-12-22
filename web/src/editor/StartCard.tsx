@@ -112,7 +112,7 @@ export const StartCard = ({
     <section
       aria-labelledby={`${fieldId}-title`}
       onKeyDown={onKeyDown}
-      className="pointer-events-auto relative flex max-h-full w-[min(37.5rem,100%)] flex-col gap-4 overflow-y-auto rounded-3xl bg-card p-6 text-center shadow-lg ring-1 ring-foreground/10 max-sm:p-4"
+      className="pointer-events-auto relative flex max-h-full w-[min(37.5rem,100%)] flex-col gap-4 overflow-y-auto rounded-4xl bg-card p-6 text-center shadow-lg ring-1 ring-foreground/10 max-sm:p-4"
     >
       <IconButton label="Fechar e desenhar direto" onClick={onClose} className="absolute right-3 top-3">
         <Icon icon={X} />

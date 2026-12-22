@@ -331,14 +331,14 @@ const Composer = (props: {
         }}
       />
       {listOpen && (
-        <ul id={listId} role="listbox" aria-label="Pessoas para mencionar" className="flex max-h-40 flex-col overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-md">
+        <ul id={listId} role="listbox" aria-label="Pessoas para mencionar" className="flex max-h-40 flex-col overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg">
           {options.map((m, i) => (
             <li
               key={m.id}
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === hit}
-              className={cn("flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1.5", i === hit && "bg-muted")}
+              className={cn("flex min-w-0 cursor-pointer items-baseline gap-2 rounded-xl px-2 py-1.5", i === hit && "bg-muted")}
               // O botão do mouse tiraria o foco do campo antes do clique chegar.
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => setHit(i)}
