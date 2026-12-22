@@ -11,7 +11,7 @@ import (
 type teamStyleView struct {
 	Style   store.TeamStyle `json:"style"`
 	Presets store.AIPresets `json:"presets"`
-	// Default is "Oute padrão", so the screen can offer going back to it.
+	// Default is "Padrão do Draw", so the screen can offer going back to it.
 	Default store.TeamStyle `json:"default"`
 }
 

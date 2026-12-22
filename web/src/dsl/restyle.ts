@@ -315,7 +315,7 @@ export const restyle = (
   /** Sem isto, vale o quadro todo. */
   only?: ReadonlySet<string>,
 ): Restyled => {
-  // A paleta vale só durante o repintar: o desenho que escolheu o "Oute padrão" não muda a dos outros.
+  // A paleta vale só durante o repintar: o desenho que escolheu o "Padrão do Draw" não muda a dos outros.
   applyPalette(wanted?.palette === "oute" ? OUTE_STYLE.palette : teamStyle().palette);
   try {
     return restyleWith(all, wanted, aspects, only);

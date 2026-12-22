@@ -40,7 +40,7 @@ afterEach(() => {
   applyTeamStyle(OUTE_STYLE);
 });
 
-test("sem estilo do time salvo, o desenho novo sai no Oute padrão", async () => {
+test("sem estilo do time salvo, o desenho novo sai no Padrão do Draw", async () => {
   const out = await scene(CODE);
   assert.equal(styleFromScene(out)!.color, "pastel");
   assert.equal(tile(out).backgroundColor, OUTE_STYLE.palette.servico.soft);
@@ -92,7 +92,7 @@ test("o estilo chega do servidor antes de desenhar; falhar não trava o desenho"
   assert.equal(calls, 2, "o estilo que chegou é lido uma vez só");
 });
 
-test("a troca por desenho: Oute padrão e estilo do time repintam, sem mover nem mexer nos outros desenhos", async () => {
+test("a troca por desenho: Padrão do Draw e estilo do time repintam, sem mover nem mexer nos outros desenhos", async () => {
   applyTeamStyle(TEAM);
   const team = await scene(CODE);
   const before = anchors(team);
@@ -102,7 +102,7 @@ test("a troca por desenho: Oute padrão e estilo do time repintam, sem mover nem
   assert.equal(tile(oute).strokeColor, `${OUTE_STYLE.palette.servico.stroke}40`);
   assert.equal(styleFromScene(oute)!.connector, "elbow");
   assert.deepEqual(anchors(oute), before, "a troca moveu algo");
-  // Repintar um desenho no Oute padrão não muda a paleta que os outros usam.
+  // Repintar um desenho no Padrão do Draw não muda a paleta que os outros usam.
   assert.equal(ROLE_COLORS.servico.stroke, "#0a5cad");
 
   // Um papel trocado nesse desenho continua na paleta dele; voltar ao time repinta de volta.

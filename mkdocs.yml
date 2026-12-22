@@ -13,5 +13,6 @@ nav:
   - Mapa vivo do host: mapa-vivo.md
   - Design v1: design/draw-v1/README.md
   - DS do Kubo no Draw: design/ds-draw.md
+  - Textos da interface: design/textos.md
 plugins:
   - techdocs-core

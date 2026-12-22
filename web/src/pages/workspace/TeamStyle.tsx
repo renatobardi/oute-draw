@@ -83,7 +83,7 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
           <h2 className="text-base font-semibold">Estilo do time</h2>
         </div>
         <p className="text-muted-foreground">
-          A paleta e os padrões que todo desenho novo e toda geração por IA usam. Cada desenho pode trocar para o “Oute padrão” no painel Estilo do diagrama.
+          A paleta e os padrões que todo desenho novo e toda geração por IA usam. Cada desenho pode trocar para o “Padrão do Draw” no painel Estilo do diagrama.
           {!admin && " Só quem é admin edita."}
         </p>
         <fieldset disabled={!admin || busy} className="flex flex-col gap-3">
@@ -128,7 +128,7 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
         {admin && (
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => void saveStyle()}>Salvar estilo</Button>
-            <Button variant="outline" disabled={busy} onClick={() => setStyle(view.default)}>Voltar ao Oute padrão</Button>
+            <Button variant="outline" disabled={busy} onClick={() => setStyle(view.default)}>Voltar ao Padrão do Draw</Button>
           </div>
         )}
         {note("style")}

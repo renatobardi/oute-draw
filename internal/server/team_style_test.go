@@ -45,8 +45,8 @@ func TestTeamStyleStartsAsOuteDefaultAndAdminEditsIt(t *testing.T) {
 	e.roles()
 	var got teamStyleView
 	e.want(e.do("GET", "/api/team-style", viewerEmail, nil), 200).json(t, &got)
-	if got.Style.Name != "Oute padrão" || got.Style.Color != "pastel" || got.Style.Palette["servico"].Stroke != "#1f6cb0" {
-		t.Fatalf("starts as %+v, want Oute padrão", got.Style)
+	if got.Style.Name != "Padrão do Draw" || got.Style.Color != "pastel" || got.Style.Palette["servico"].Stroke != "#1f6cb0" {
+		t.Fatalf("starts as %+v, want Padrão do Draw", got.Style)
 	}
 	if len(got.Presets.Examples) != 0 || got.Presets.Rules != "" {
 		t.Fatalf("presets start as %+v", got.Presets)
@@ -54,13 +54,28 @@ func TestTeamStyleStartsAsOuteDefaultAndAdminEditsIt(t *testing.T) {
 
 	e.want(e.do("PUT", "/api/team-style", adminEmail, teamStyleBody()), 200).json(t, &got)
 	// Colours are kept in lower case; the default stays reachable for going back.
-	if got.Style.Name != "Estilo da casa" || got.Style.Palette["servico"].Stroke != "#0a5cad" || got.Style.Connector != "straight" || got.Default.Name != "Oute padrão" {
+	if got.Style.Name != "Estilo da casa" || got.Style.Palette["servico"].Stroke != "#0a5cad" || got.Style.Connector != "straight" || got.Default.Name != "Padrão do Draw" {
 		t.Fatalf("saved = %+v", got)
 	}
 	var again teamStyleView
 	e.want(e.do("GET", "/api/team-style", viewerEmail, nil), 200).json(t, &again)
 	if again.Style.Palette["servico"].Name != "Azul da casa" || again.Style.Text != "m" {
 		t.Fatalf("read back = %+v", again.Style)
+	}
+}
+
+// Before #238 the default was called "Oute padrão". A team that saved a style without renaming it
+// still has that name in the database: it is read with the new name, and the palette it saved stays.
+func TestAStyleSavedWithTheOldDefaultNameIsReadWithTheNewOne(t *testing.T) {
+	e := setup(t)
+	e.roles()
+	body := teamStyleBody()
+	body["name"] = "Oute padrão"
+	var got teamStyleView
+	e.want(e.do("PUT", "/api/team-style", adminEmail, body), 200)
+	e.want(e.do("GET", "/api/team-style", viewerEmail, nil), 200).json(t, &got)
+	if got.Style.Name != "Padrão do Draw" || got.Style.Palette["servico"].Stroke != "#0a5cad" {
+		t.Fatalf("read back = %+v, want the new name with the saved palette", got.Style)
 	}
 }
 
@@ -75,7 +90,7 @@ func TestOnlyAnAdminChangesTheTeamStyleAndThePresets(t *testing.T) {
 	// Nothing was written by the refused calls.
 	var got teamStyleView
 	e.want(e.do("GET", "/api/team-style", adminEmail, nil), 200).json(t, &got)
-	if got.Style.Name != "Oute padrão" || got.Presets.Rules != "" {
+	if got.Style.Name != "Padrão do Draw" || got.Presets.Rules != "" {
 		t.Fatalf("a refused call changed %+v", got)
 	}
 	var rows int
@@ -111,7 +126,7 @@ func TestTeamStyleRefusesWhatIsNotAStyle(t *testing.T) {
 	}
 	var got teamStyleView
 	e.want(e.do("GET", "/api/team-style", adminEmail, nil), 200).json(t, &got)
-	if got.Style.Name != "Oute padrão" {
+	if got.Style.Name != "Padrão do Draw" {
 		t.Fatalf("a refused style was kept: %+v", got.Style)
 	}
 }
@@ -165,7 +180,7 @@ func TestAnUnreadableRowFallsBackToTheDefault(t *testing.T) {
 	}
 	var got teamStyleView
 	e.want(e.do("GET", "/api/team-style", viewerEmail, nil), 200).json(t, &got)
-	if got.Style.Name != "Oute padrão" || got.Presets.Rules != "" {
+	if got.Style.Name != "Padrão do Draw" || got.Presets.Rules != "" {
 		t.Fatalf("an unreadable row gave %+v", got)
 	}
 }

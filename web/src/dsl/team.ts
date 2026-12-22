@@ -21,9 +21,9 @@ export interface TeamStyle extends ResolvedStyle {
 
 const NAMES: Record<Role, string> = { externo: "Externo", servico: "Serviço", seguranca: "Segurança", dados: "Dados", mensageria: "Mensageria", destaque: "Destaque" };
 
-/** "Oute padrão": o desenho de `docs/design/draw-v1`, igual ao que o servidor devolve sem nada salvo. */
+/** "Padrão do Draw": o desenho de `docs/design/draw-v1`, igual ao que o servidor devolve sem nada salvo. */
 export const OUTE_STYLE: TeamStyle = {
-  name: "Oute padrão",
+  name: "Padrão do Draw",
   palette: Object.fromEntries(ROLES.map((r) => [r, { name: NAMES[r], stroke: ROLE_COLORS[r].stroke, soft: ROLE_COLORS[r].soft }])) as Record<Role, PaletteColor>,
   color: "pastel",
   finish: "clean",
@@ -89,7 +89,7 @@ export const setTeamStyleSource = (fn: (() => Promise<TeamStyle>) | undefined) =
 };
 
 /**
- * Espera o estilo do time chegar, uma vez. Falhar não trava nada: vale o que estava (o "Oute padrão"
+ * Espera o estilo do time chegar, uma vez. Falhar não trava nada: vale o que estava (o "Padrão do Draw"
  * no começo) e a próxima chamada tenta de novo.
  */
 export const ensureTeamStyle = (): Promise<void> => {
@@ -100,7 +100,7 @@ export const ensureTeamStyle = (): Promise<void> => {
   return loading;
 };
 
-/** Os padrões do time que diferem do "Oute padrão": só estes entram num diagrama que não os escreveu. */
+/** Os padrões do time que diferem do "Padrão do Draw": só estes entram num diagrama que não os escreveu. */
 export const teamDefaults = (): Partial<ResolvedStyle> => {
   const out: Partial<Record<keyof ResolvedStyle, string>> = {};
   for (const key of ["color", "finish", "font", "connector", "text"] as const) if (active[key] !== OUTE_STYLE[key]) out[key] = active[key];
