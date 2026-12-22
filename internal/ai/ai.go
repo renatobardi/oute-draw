@@ -94,6 +94,12 @@ func (e *providerError) Error() string { return "provider answered " + http.Stat
 // do sends one request to an OpenAI-compatible provider with the given key and decodes the
 // JSON answer. base is always an address of the provider list, never something a person typed.
 func (s *Service) do(ctx context.Context, base, key, method, path string, in, out any) error {
+	return s.send(ctx, strings.TrimRight(base, "/")+path, map[string]string{"Authorization": "Bearer " + key}, method, in, out)
+}
+
+// send is the one place a request leaves for a provider. headers carry the credential, in
+// the form that provider reads it. A failure keeps the status only (providerError).
+func (s *Service) send(ctx context.Context, url string, headers map[string]string, method string, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -102,11 +108,13 @@ func (s *Service) do(ctx context.Context, base, key, method, path string, in, ou
 		}
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(base, "/")+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	req.Header.Set("Accept", "application/json")
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")

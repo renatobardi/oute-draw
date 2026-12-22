@@ -107,6 +107,11 @@ func newAnthropicSite(t *testing.T) *otherSite {
 	o.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key, _ := o.record(r)
 		w.Header().Set("Content-Type", "application/json")
+		// The key goes in x-api-key, with the version of the API, and in no other header.
+		if r.Header.Get("X-Api-Key") == "" || r.Header.Get("Authorization") != "" || r.Header.Get("Anthropic-Version") != "2023-06-01" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		if o.rejects[key] {
 			w.WriteHeader(http.StatusUnauthorized)
 			fmt.Fprint(w, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`)
@@ -114,9 +119,14 @@ func newAnthropicSite(t *testing.T) *otherSite {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/models":
-			fmt.Fprint(w, `{"data":[{"type":"model","id":"claude-opus-5-6","display_name":"Claude Opus 5.6","created_at":"2026-01-01T00:00:00Z"},
-				{"type":"model","id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5","created_at":"2026-01-01T00:00:00Z"}],
-				"has_more":false,"first_id":"claude-opus-5-6","last_id":"claude-haiku-5-5"}`)
+			// Two pages, and a second one that keeps saying there is more: the list must end.
+			if r.URL.Query().Get("after_id") == "" {
+				fmt.Fprint(w, `{"data":[{"type":"model","id":"claude-opus-5-6","display_name":"Claude Opus 5.6","created_at":"2026-01-01T00:00:00Z"}],
+					"has_more":true,"first_id":"claude-opus-5-6","last_id":"claude-opus-5-6"}`)
+				return
+			}
+			fmt.Fprint(w, `{"data":[{"type":"model","id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5","created_at":"2026-01-01T00:00:00Z"}],
+				"has_more":true,"first_id":"claude-haiku-5-5","last_id":"claude-haiku-5-5"}`)
 		case "POST /v1/messages":
 			stop, text := "end_turn", okDSL
 			if o.refuse {
@@ -353,7 +363,7 @@ func TestSwitchingProvidersSendsEachKeyOnlyToItsOwner(t *testing.T) {
 func TestAnthropicKeySpeaksItsOwnFormat(t *testing.T) {
 	p := withProviders(t, false)
 	p.want(p.save("anthropic", anthropicKey), 200)
-	if c := p.anthropic.calls("GET /v1/models"); len(c) != 1 || c[0].key != anthropicKey {
+	if c := p.anthropic.calls("GET /v1/models"); len(c) != 3 || c[0].key != anthropicKey {
 		t.Fatalf("check = %+v", c)
 	}
 	var list struct {
