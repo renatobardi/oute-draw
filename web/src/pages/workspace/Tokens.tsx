@@ -21,7 +21,7 @@ const DAYS = [
 
 const scopeLabel = (s: Scope) => SCOPES.find((x) => x.id === s)?.label ?? s;
 const date = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
-const message = (e: unknown) => (e instanceof ApiError ? e.message : "Algo deu errado.");
+const message = (e: unknown) => (e instanceof ApiError ? e.message : "Não foi possível atualizar os tokens. Tente de novo.");
 
 const Copyable = ({ label, value }: { label: string; value: string }) => {
   const [state, setState] = useState<"" | "ok" | "fail">("");

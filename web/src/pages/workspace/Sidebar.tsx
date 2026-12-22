@@ -100,8 +100,8 @@ export const Sidebar = ({
           variant="ghost"
           size="icon-sm"
           className="ml-auto"
-          aria-label="Alternar tema"
-          aria-pressed={dark}
+          aria-label={dark ? "Tema claro" : "Tema escuro"}
+          title={dark ? "Tema claro" : "Tema escuro"}
           onClick={() => {
             setTheme(dark ? "light" : "dark");
             setDark(!dark);

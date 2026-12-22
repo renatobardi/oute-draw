@@ -27,7 +27,7 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
   const [copied, setCopied] = useState("");
   const [manual, setManual] = useState("");
   const ask = useAsk();
-  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado.");
+  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Não foi possível atualizar os links. Tente de novo.");
 
   useEscape(true, p.onClose);
 

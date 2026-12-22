@@ -27,7 +27,7 @@ export const HistoryPanel = (p: Props) => {
   const ask = useAsk();
   const [versions, setVersions] = useState<Version[] | null>(null);
   const [preview, setPreview] = useState<Version | null>(null);
-  const fail = (e: unknown) => p.onError(e instanceof ApiError ? e.message : "Algo deu errado.");
+  const fail = (e: unknown) => p.onError(e instanceof ApiError ? e.message : "Não foi possível atualizar o histórico. Tente de novo.");
 
   const load = useCallback(
     () => api.versions(p.sceneId).then(setVersions).catch(fail),
