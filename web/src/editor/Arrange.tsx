@@ -42,19 +42,21 @@ function IconChoice<T extends string>({ label, value, options, onChange, disable
   return (
     <div role="radiogroup" aria-label={label} className="flex gap-1">
       {options.map((o) => (
-        <button
+        <Button
           key={o.id}
           type="button"
+          variant="ghost"
+          size="icon"
           role="radio"
           aria-checked={value === o.id}
           aria-label={o.label}
           title={o.label}
           disabled={disabled}
           onClick={() => onChange(o.id)}
-          className={cn("inline-flex size-9 items-center justify-center rounded-control hover:bg-accent disabled:opacity-40", value === o.id && "bg-accent")}
+          className={cn(value === o.id && "bg-accent")}
         >
           <Icon icon={o.icon} />
-        </button>
+        </Button>
       ))}
     </div>
   );

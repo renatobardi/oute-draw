@@ -1,7 +1,7 @@
 // Peças do painel de propriedades: seção com título e botões de uma escolha só.
 import type { ReactNode } from "react";
 
-import { cn } from "../ui/cn";
+import { OptionChip } from "../ui/components";
 
 export const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="space-y-2">
@@ -29,20 +29,9 @@ export function Choice<T extends string | number>({
       {options.map((o) => {
         const on = o.id === value;
         return (
-          <button
-            key={String(o.id)}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            disabled={disabled}
-            onClick={() => onChange(o.id)}
-            className={cn(
-              "h-8 rounded-control border px-2.5 text-sm transition disabled:pointer-events-none disabled:opacity-40",
-              on ? "border-foreground/20 bg-background font-medium shadow-sm" : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
-          >
+          <OptionChip key={String(o.id)} role="radio" selected={on} aria-checked={on} disabled={disabled} onClick={() => onChange(o.id)}>
             {o.label}
-          </button>
+          </OptionChip>
         );
       })}
     </div>
