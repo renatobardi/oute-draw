@@ -122,7 +122,7 @@ test("gerar pelo diálogo com o estilo do time salvo entrega ao editor um desenh
   assert.equal(tile("dsl-n-servico").backgroundColor, lib.ROLE_COLORS.servico.ink);
   assert.equal(lib.ROLE_COLORS.dados.stroke, "#1c7a43");
   assert.equal(tile("dsl-n-db").backgroundColor, lib.ROLE_COLORS.dados.ink);
-  // O Oute padrão não é o que saiu.
+  // O Padrão do Draw não é o que saiu.
   assert.notEqual(tile("dsl-n-servico").backgroundColor, lib.OUTE_STYLE.palette.servico.soft);
   assert.notEqual(lib.ROLE_COLORS.servico.stroke, lib.OUTE_STYLE.palette.servico.stroke);
 

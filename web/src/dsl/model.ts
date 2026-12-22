@@ -19,7 +19,7 @@ export interface DiagramStyle {
   font?: "inter" | "mono" | "handwritten";
   connector?: "elbow" | "straight" | "arc";
   text?: "s" | "m" | "l";
-  /** Só no documento do desenho, nunca no código: "oute" pinta com a paleta do "Oute padrão" em vez da do time (#24). */
+  /** Só no documento do desenho, nunca no código: "oute" pinta com a paleta do "Padrão do Draw" em vez da do time (#24). */
   palette?: "oute";
 }
 

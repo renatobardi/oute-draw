@@ -19,7 +19,7 @@ type Patch = Partial<ResolvedStyle> & { palette?: "oute" };
 
 const sameAspects = (a: ResolvedStyle, b: ResolvedStyle) => (Object.keys(aspectsOf(b)) as (keyof ResolvedStyle)[]).every((k) => a[k] === b[k]);
 
-/** Os estilos que o desenho pode adotar de uma vez: o do time e, se for outro, o "Oute padrão". */
+/** Os estilos que o desenho pode adotar de uma vez: o do time e, se for outro, o "Padrão do Draw". */
 const presetsOf = (team: TeamStyle): { id: "team" | "oute"; style: TeamStyle }[] =>
   team.name === OUTE_STYLE.name ? [{ id: "team", style: team }] : [{ id: "team", style: team }, { id: "oute", style: OUTE_STYLE }];
 

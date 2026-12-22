@@ -78,10 +78,17 @@ var (
 	}
 )
 
-// DefaultTeamStyle is "Oute padrão": the palette and the defaults of the design (docs/design/draw-v1).
+// DefaultStyleName is what the screens call the default style. The brand on screen is only "Draw" (issue #238).
+const DefaultStyleName = "Padrão do Draw"
+
+// legacyDefaultName is what the default was called before #238. A team that saved a style without
+// renaming it has this name in the database; it is read as DefaultStyleName, and the row is left alone.
+const legacyDefaultName = "Oute padrão"
+
+// DefaultTeamStyle is "Padrão do Draw": the palette and the defaults of the design (docs/design/draw-v1).
 func DefaultTeamStyle() TeamStyle {
 	return TeamStyle{
-		Name: "Oute padrão",
+		Name: DefaultStyleName,
 		Palette: map[string]PaletteColor{
 			"externo":    {Name: "Externo", Stroke: "#69625d", Soft: "#f1eeeb"},
 			"servico":    {Name: "Serviço", Stroke: "#1f6cb0", Soft: "#ddedff"},
@@ -194,7 +201,7 @@ func (p *AIPresets) Validate() error {
 	return nil
 }
 
-// TeamStyle is the saved style, or "Oute padrão" when none was saved.
+// TeamStyle is the saved style, or "Padrão do Draw" when none was saved.
 func (s *Store) TeamStyle(ctx context.Context) (TeamStyle, error) {
 	var raw []byte
 	err := s.pool.QueryRow(ctx, `SELECT style FROM team_style`).Scan(&raw)
@@ -208,6 +215,9 @@ func (s *Store) TeamStyle(ctx context.Context) (TeamStyle, error) {
 	if err := json.Unmarshal(raw, &t); err != nil || t.Validate() != nil {
 		// A row nobody can read must not break every drawing: the default stands in.
 		return DefaultTeamStyle(), nil
+	}
+	if t.Name == legacyDefaultName {
+		t.Name = DefaultStyleName
 	}
 	return t, nil
 }

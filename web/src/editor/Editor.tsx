@@ -53,6 +53,7 @@ import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
 import { PanelBody } from "./panel";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { LinkDialog } from "./LinkDialog";
+import { ExportDialog as FormatDialog, OTHER_FORMATS } from "../pages/workspace/dialogs";
 import { LinkPreview } from "./LinkPreview";
 import { LiveMapPanel } from "./LiveMap";
 import { readMap } from "./livemap";
@@ -163,6 +164,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   // Elemento cujo link está sendo editado.
   const [linkFor, setLinkFor] = useState<string | null>(null);
+  const [formatsOpen, setFormatsOpen] = useState(false);
   // Link tocado, à espera de a pessoa ver o endereço e decidir.
   const [linkPreview, setLinkPreview] = useState<string | null>(null);
   const closeLinkPreview = useCallback(() => setLinkPreview(null), []);
@@ -870,9 +872,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     // Fora da barra de ferramentas (#202): com o botão lá, a barra passava da altura a 1280 x 800 e a Biblioteca saía da vista.
     ...(canEdit && me?.features.ai ? [{ label: reviewing ? "Revisando…" : "Revisar arquitetura e segurança", onSelect: review, disabled: reviewing }] : []),
     { label: "Exportar imagem…", onSelect: () => setExportOpen(true), disabled: !engine },
-    { label: "Exportar compatível (.excalidraw)", onSelect: () => saveFile("excalidraw"), disabled: !engine },
-    { label: "Exportar para draw.io", onSelect: () => void exportAs("drawio"), disabled: !engine },
-    { label: "Exportar para Visio (.vsdx)", onSelect: () => void exportAs("vsdx"), disabled: !engine },
+    { label: "Outros formatos…", onSelect: () => setFormatsOpen(true), disabled: !engine },
     ...(canEdit ? [{ label: "Destravar tudo", onSelect: () => engine?.unlockAll(), disabled: !engine }] : []),
     ...(canEdit ? [{ label: "Limpar a tela", onSelect: () => setClearOpen(true), destructive: true, separatorBefore: true }] : []),
     { label: "Atalhos de teclado", onSelect: () => setHelpOpen(true), separatorBefore: true },
@@ -1418,6 +1418,15 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           </>
         }
       />
+      {formatsOpen && (
+        <FormatDialog
+          title="Exportar para outro formato"
+          name={title}
+          formats={OTHER_FORMATS}
+          onPick={(format) => (format === "excalidraw" ? saveFile("excalidraw") : format === "drawio" || format === "vsdx" ? void exportAs(format) : undefined)}
+          onClose={() => setFormatsOpen(false)}
+        />
+      )}
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       {me?.features.ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onCode={insertAiCode} onEdit={insertAiCode} hasUnappliedEdit={aiWouldReplaceEdit} onClose={() => setAiOpen(false)} />}
     </div>

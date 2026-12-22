@@ -13,17 +13,33 @@ export type ExportFormat = "draw" | "excalidraw" | "drawio" | "vsdx" | "png" | "
 
 const FORMATS: { id: ExportFormat; label: string; hint: string }[] = [
   { id: "draw", label: "Arquivo do Draw (.draw)", hint: "Desenho completo, com as imagens." },
-  { id: "excalidraw", label: "Compatível (.excalidraw)", hint: "Para abrir em outros quadros." },
+  { id: "excalidraw", label: "Outros quadros (.excalidraw)", hint: "Arquivo que outros quadros brancos abrem." },
   { id: "drawio", label: "draw.io (.drawio)", hint: "Formas, textos e setas editáveis no draw.io." },
   { id: "vsdx", label: "Visio (.vsdx)", hint: "Formas e setas para abrir no Visio." },
   { id: "png", label: "Imagem PNG", hint: "Fundo do papel, para colar em documentos." },
   { id: "svg", label: "Imagem SVG", hint: "Vetorial, amplia sem perder nitidez." },
 ];
 
-export const ExportDialog = ({ name, onPick, onClose }: { name: string; onPick: (format: ExportFormat) => void; onClose: () => void }) => (
-  <Modal title="Exportar desenho" description={name} onClose={onClose}>
+/** Os formatos de outros programas: o editor os oferece numa lista só (#238). */
+export const OTHER_FORMATS: ExportFormat[] = ["excalidraw", "drawio", "vsdx"];
+
+export const ExportDialog = ({
+  name,
+  title = "Exportar desenho",
+  formats,
+  onPick,
+  onClose,
+}: {
+  name: string;
+  title?: string;
+  /** Só estes formatos, na ordem da lista completa. Sem isto, todos. */
+  formats?: ExportFormat[];
+  onPick: (format: ExportFormat) => void;
+  onClose: () => void;
+}) => (
+  <Modal title={title} description={name} onClose={onClose}>
     <div className="flex flex-col gap-2">
-      {FORMATS.map((f) => (
+      {FORMATS.filter((f) => !formats || formats.includes(f.id)).map((f) => (
         <button
           key={f.id}
           type="button"

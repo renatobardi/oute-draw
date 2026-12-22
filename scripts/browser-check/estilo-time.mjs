@@ -1,7 +1,7 @@
 // #24 (estilo do time e presets de IA): exercita no Firefox, contra o app local, o que a tela faz.
 //   1. Configurações: o admin muda a paleta e os padrões e salva; os presets de IA salvam.
 //   2. Desenho novo: nasce no estilo do time (cor forte, conector reto) e com a paleta dele.
-//   3. Painel "Estilo do diagrama": trocar para o "Oute padrão" repinta o desenho, e voltar repinta de volta.
+//   3. Painel "Estilo do diagrama": trocar para o "Padrão do Draw" repinta o desenho, e voltar repinta de volta.
 //   4. Geração por IA: o diálogo "Gerar diagrama" (a resposta do provedor é simulada no navegador; o app precisa de
 //      OPENROUTER_API_KEY de teste). Troca o diagrama inteiro, por isso vem por último.
 // O app local é em modo dev (todos entram como admin). Quem não é admin é exercitado num segundo app, em modo proxy
@@ -42,7 +42,7 @@ for (const theme of themes) {
   for (const width of widths) {
     const tag = `${theme}-${width}`;
     log(`\n== ${fase} ${tag}`);
-    // Cada rodada começa do "Oute padrão": nada salvo (a tabela tem uma linha só).
+    // Cada rodada começa do "Padrão do Draw": nada salvo (a tabela tem uma linha só).
     const { ctx, page } = await open(b, { width, theme });
     await page.goto(`${base}/?view=configuracoes`);
     await page.getByRole("heading", { name: "IA", exact: true }).waitFor();
@@ -68,13 +68,13 @@ for (const theme of themes) {
         let st = (await guardado()).style;
         expect(st.name === "Estilo de teste" && st.palette.servico.name === "Azul de teste" && st.palette.servico.stroke === "#0a5cad" && st.palette.servico.soft === "#e0efff", "Salvar estilo guarda nome, nome da cor, traço e suave");
         expect(st.color === "outline" && st.finish === "sketch" && st.font === "mono" && st.connector === "arc" && st.text === "l", "Salvar estilo guarda Cor, Acabamento, Tipo, Conector e Texto");
-        // Ação 2: Voltar ao Oute padrão só preenche o formulário; nada é gravado até salvar.
-        await page.getByRole("button", { name: "Voltar ao Oute padrão" }).click();
-        expect((await page.getByLabel("Nome do estilo").inputValue()) === "Oute padrão" && (await page.getByLabel("Cor", { exact: true }).inputValue()) === "pastel" && (await page.getByLabel("Texto", { exact: true }).inputValue()) === "s", "Voltar ao Oute padrão preenche o formulário com o Oute padrão");
+        // Ação 2: Voltar ao Padrão do Draw só preenche o formulário; nada é gravado até salvar.
+        await page.getByRole("button", { name: "Voltar ao Padrão do Draw" }).click();
+        expect((await page.getByLabel("Nome do estilo").inputValue()) === "Padrão do Draw" && (await page.getByLabel("Cor", { exact: true }).inputValue()) === "pastel" && (await page.getByLabel("Texto", { exact: true }).inputValue()) === "s", "Voltar ao Padrão do Draw preenche o formulário com o Padrão do Draw");
         expect((await guardado()).style.name === "Estilo de teste", "e não grava antes de Salvar estilo");
         await page.getByRole("button", { name: "Salvar estilo" }).click();
         await page.getByText("Estilo do time salvo").waitFor();
-        expect((await guardado()).style.name === "Oute padrão", "salvar depois de voltar grava o Oute padrão");
+        expect((await guardado()).style.name === "Padrão do Draw", "salvar depois de voltar grava o Padrão do Draw");
         // O estilo que o resto da conferência usa.
         await page.getByLabel("Nome do estilo").fill("Estilo da casa");
         await page.getByLabel("Nome da cor do papel Serviço").fill("Azul da casa");
@@ -142,10 +142,10 @@ for (const theme of themes) {
     await page.getByRole("complementary", { name: "Estilo do diagrama" }).waitFor();
     if (fase === "depois") {
       await shot(page, PR, `05-editor-estilo-do-diagrama-${theme}-depois-${width}`);
-      await page.getByRole("radio", { name: "Oute padrão" }).click();
+      await page.getByRole("radio", { name: "Padrão do Draw" }).click();
       const volta = await elementos(page, id, (e) => quadrado(e) && e.backgroundColor?.toLowerCase() === "#ddedff");
-      expect(volta.length === 1, "trocar para Oute padrão repinta o quadrado com o suave do Oute");
-      expect((await page.getByRole("radio", { name: "Oute padrão" }).getAttribute("aria-checked")) === "true", "Oute padrão fica marcado");
+      expect(volta.length === 1, "trocar para Padrão do Draw repinta o quadrado com o suave do Oute");
+      expect((await page.getByRole("radio", { name: "Padrão do Draw" }).getAttribute("aria-checked")) === "true", "Padrão do Draw fica marcado");
       await shot(page, PR, `05-editor-estilo-do-diagrama-${theme}-oute-padrao-${width}`);
       await page.getByRole("radio", { name: "Estilo da casa" }).click();
       const time = await elementos(page, id, (e) => quadrado(e) && e.backgroundColor?.toLowerCase() !== "#ddedff" && e.strokeColor === e.backgroundColor);
@@ -181,7 +181,7 @@ if (fase === "depois" && process.env.DRAW_PROXY) {
       await ctx.setExtraHTTPHeaders({ "X-Forwarded-Email": "editor@oute.test" });
       await page.goto(`${process.env.DRAW_PROXY}/?view=configuracoes`);
       await page.getByRole("heading", { name: "Estilo do time" }).waitFor();
-      for (const name of ["Salvar estilo", "Voltar ao Oute padrão", "Salvar presets"]) expect((await page.getByRole("button", { name }).count()) === 0, `não admin não vê o botão "${name}"`);
+      for (const name of ["Salvar estilo", "Voltar ao Padrão do Draw", "Salvar presets"]) expect((await page.getByRole("button", { name }).count()) === 0, `não admin não vê o botão "${name}"`);
       // Os de adicionar e remover ficam na tela, desabilitados com o resto do formulário.
       for (const name of ["Adicionar modelo", "Adicionar referência"]) expect(await page.getByRole("button", { name }).isDisabled(), `o botão "${name}" está desabilitado`);
       for (const name of ["Remover o modelo 1", "Remover a referência 1"]) expect(await page.getByRole("button", { name }).isDisabled(), `o botão "${name}" está desabilitado`);
