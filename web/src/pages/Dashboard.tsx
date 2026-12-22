@@ -5,8 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, type Collection, type Me, type Role, type SceneMeta, type User } from "../api";
 import { pendingCode } from "../dsl/pending";
 import { navigate } from "../nav";
-import { cn } from "../ui/cn";
-import { Button, Icon, Input } from "../ui/components";
+import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
@@ -352,25 +351,18 @@ export const Dashboard = () => {
               </>
             )}
             {scenesView && (
-              <div role="group" aria-label="Visualização" className="inline-flex rounded-4xl bg-muted p-0.5">
+              <Segmented aria-label="Visualização">
                 {(
                   [
                     ["grid", "Grade", LayoutGrid],
                     ["list", "Lista", List],
                   ] as const
                 ).map(([id, label, icon]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-label={label}
-                    aria-pressed={layout === id}
-                    className={cn("flex size-7 items-center justify-center rounded-4xl outline-none focus-visible:ring-3 focus-visible:ring-focus-ring", layout === id ? "bg-background shadow-sm" : "text-muted-foreground")}
-                    onClick={() => pickLayout(id)}
-                  >
+                  <SegmentedItem key={id} icon selected={layout === id} aria-label={label} aria-pressed={layout === id} onClick={() => pickLayout(id)}>
                     <Icon icon={icon} />
-                  </button>
+                  </SegmentedItem>
                 ))}
-              </div>
+              </Segmented>
             )}
             {canEdit && sceneTools && (
               <Button variant="outline" size="sm" disabled={!!busy} onClick={() => setModal({ kind: "import" })}>

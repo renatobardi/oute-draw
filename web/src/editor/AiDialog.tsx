@@ -21,7 +21,7 @@ import {
 import { ApiError, api, type AiStatus, type EditDiagram } from "../api";
 import { codeFromScene } from "../dsl";
 import type { CanvasEngine } from "../engine";
-import { Dialog, Icon, Textarea } from "../ui/components";
+import { Dialog, Icon, Segmented, SegmentedItem, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
 import { useAsk } from "../ui/dialogs";
 import { IconButton, useEscape } from "./Chrome";
@@ -248,24 +248,13 @@ export const AiDialog = ({
     <Dialog open={open} onOpenChange={(o) => !o && close()} title="Gerar diagrama" className="relative m-auto w-[min(35rem,calc(100%-2rem))]">
       {ask.element}
       <form className="flex flex-col gap-4" onSubmit={onSubmit} onKeyDown={onKeyDown}>
-        <div role="tablist" aria-label="Origem do diagrama" className="flex w-fit gap-0.5 rounded-4xl bg-muted p-0.5">
+        <Segmented role="tablist" aria-label="Origem do diagrama" className="w-fit">
           {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              disabled={busy}
-              onClick={() => pick(t.id)}
-              className={cn(
-                "h-8 rounded-4xl px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-focus-ring disabled:opacity-50",
-                tab === t.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
-              )}
-            >
+            <SegmentedItem key={t.id} role="tab" selected={tab === t.id} aria-selected={tab === t.id} disabled={busy} onClick={() => pick(t.id)}>
               {t.label}
-            </button>
+            </SegmentedItem>
           ))}
-        </div>
+        </Segmented>
 
         {proposal ? (
           <section aria-label="Prévia da edição" className="flex flex-col gap-2">

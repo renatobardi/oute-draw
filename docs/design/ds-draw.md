@@ -49,6 +49,7 @@ Tudo em `web/src/ui/theme.css`, fora dos arquivos de token do Kubo.
 | Texto sobre o tom destrutivo | `--destructive-ink`: o texto do botão tingido e do aviso de erro | Com `--destructive` o texto dava 4,39:1 no claro e 3,15:1 no escuro sobre o próprio tom; o mínimo é 4,5:1 ([decisão de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/240#issuecomment-7958726973)) | Extensão do Draw |
 | Anel de foco | `--focus-ring`: um tom mais escuro que `--ring` no claro; o próprio `--ring` no escuro | `--ring` a 50%, como na receita, ficava abaixo de 2,6:1 no claro; o mínimo é 3:1 (mesma decisão) | Extensão do Draw |
 | Borda de controle | `--control-border`: a borda de campo de texto, área de texto, seletor e botão contornado | `--input` e `--border` davam 1,26:1 no claro e 1,25:1 a 1,48:1 no escuro; o mínimo é 3:1 ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/240#issuecomment-7961375634)). Os dois tokens do modelo continuam nas divisórias e superfícies | Extensão do Draw |
+| Seletor em pílula | `Segmented` e `SegmentedItem`: duas ou mais opções lado a lado, uma marcada (Abertos/Resolvidos, Desenho/Documento, Grade/Lista, abas de "Gerar diagrama") | O padrão se repetia em cinco telas, cada uma com as classes escritas à mão e alturas diferentes. O item cresce quando o rótulo quebra em duas linhas | Extensão do Draw |
 | Barra de rolagem no escuro | `scrollbar-color` explícito em `.dark` | O Firefox desenha a barra clara mesmo com `color-scheme: dark` | Extensão do Draw |
 
 ## Cor fora da stone

@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 
 import type { Comment } from "../api";
 import type { CanvasEngine } from "../engine";
-import { Icon } from "../ui/components";
+import { Icon, Segmented, SegmentedItem } from "../ui/components";
 import { cn } from "../ui/cn";
 import { drillTo, historyOf, type Change, type MapGroup, type MapItem } from "./livemap";
 import { PanelBody, PanelToolbar } from "./panel";
@@ -41,23 +41,18 @@ export const LiveMapPanel = ({ engine, map, comments }: Props) => {
   };
 
   const tabButton = (id: typeof tab, label: string) => (
-    <button
-      type="button"
-      aria-pressed={tab === id}
-      onClick={() => setTab(id)}
-      className={cn("h-7 rounded-full px-3 text-sm", tab === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
-    >
+    <SegmentedItem selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>
       {label}
-    </button>
+    </SegmentedItem>
   );
 
   return (
     <>
       <PanelToolbar>
-        <div role="group" aria-label="Parte do mapa vivo" className="flex gap-0.5 rounded-full bg-muted p-0.5">
+        <Segmented aria-label="Parte do mapa vivo">
           {tabButton("map", "Mapa")}
           {tabButton("history", `Mudanças · ${history.length}`)}
-        </div>
+        </Segmented>
       </PanelToolbar>
       {tab === "map" ? (
         <PanelBody>
