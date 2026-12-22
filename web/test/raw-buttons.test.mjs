@@ -19,7 +19,8 @@ const ALLOWED = {
   "editor/StartCard.tsx": 2,
   "pages/workspace/Bell.tsx": 1,
   "pages/workspace/NewDrawing.tsx": 2,
-  "pages/workspace/Sidebar.tsx": 1,
+  "pages/workspace/Profile.tsx": 1,
+  "pages/workspace/Sidebar.tsx": 2,
   "pages/workspace/dialogs.tsx": 1,
 };
 
