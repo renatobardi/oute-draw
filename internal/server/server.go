@@ -172,6 +172,8 @@ func (s *Server) Handler() http.Handler {
 	u("GET /api/ai/status", "editor", s.handleAIStatus)
 	u("PUT /api/ai/key", "editor", s.handleSetAIKey)
 	u("DELETE /api/ai/key", "editor", s.handleDeleteAIKey)
+	u("GET /api/ai/models", "editor", s.handleAIModels)
+	u("PUT /api/ai/choice", "editor", s.handleSetAIChoice)
 
 	u("GET /api/tokens", "viewer", s.handleListTokens)
 	u("POST /api/tokens", "viewer", s.handleCreateToken)

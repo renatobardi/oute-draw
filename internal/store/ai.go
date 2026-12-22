@@ -137,32 +137,106 @@ func (s *Store) SettleAICredit(ctx context.Context, holdID string, d AIDebit) er
 	return tx.Commit(ctx)
 }
 
-// AIUserKey is the person's own key as stored: sealed, plus its last four characters.
+// AIUserKey is one of the person's own keys as stored: sealed, plus its last four characters.
 type AIUserKey struct {
+	Provider   string
 	Ciphertext []byte
 	Hint       string
 }
 
-// AIKey returns the person's stored key, or ErrNotFound.
-func (s *Store) AIKey(ctx context.Context, userID string) (AIUserKey, error) {
-	var k AIUserKey
-	err := s.pool.QueryRow(ctx, `SELECT ciphertext, hint FROM ai_user_keys WHERE user_id = $1`, userID).Scan(&k.Ciphertext, &k.Hint)
+// AIChoice is which of their keys the person uses, and with which model ("" = the provider's default).
+type AIChoice struct {
+	Provider string
+	Model    string
+}
+
+// AIKeys returns every key the person stored, one per provider.
+func (s *Store) AIKeys(ctx context.Context, userID string) ([]AIUserKey, error) {
+	rows, err := s.pool.Query(ctx, `SELECT provider, ciphertext, hint FROM ai_provider_keys WHERE user_id = $1 ORDER BY provider`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AIUserKey, error) {
+		var k AIUserKey
+		return k, r.Scan(&k.Provider, &k.Ciphertext, &k.Hint)
+	})
+}
+
+// AIKey returns the person's stored key for a provider, or ErrNotFound.
+func (s *Store) AIKey(ctx context.Context, userID, provider string) (AIUserKey, error) {
+	k := AIUserKey{Provider: provider}
+	err := s.pool.QueryRow(ctx, `SELECT ciphertext, hint FROM ai_provider_keys WHERE user_id = $1 AND provider = $2`,
+		userID, provider).Scan(&k.Ciphertext, &k.Hint)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return k, ErrNotFound
 	}
 	return k, err
 }
 
-// SetAIKey stores or replaces the person's sealed key.
+// SetAIKey stores or replaces the person's sealed key for a provider. The first key a
+// person stores becomes the one in use; a later one does not take the place of the first.
 func (s *Store) SetAIKey(ctx context.Context, userID string, k AIUserKey) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO ai_user_keys (user_id, ciphertext, hint) VALUES ($1, $2, $3)
-		ON CONFLICT (user_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, hint = EXCLUDED.hint, updated_at = now()`,
-		userID, k.Ciphertext, k.Hint)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `INSERT INTO ai_provider_keys (user_id, provider, ciphertext, hint) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (user_id, provider) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, hint = EXCLUDED.hint, updated_at = now()`,
+		userID, k.Provider, k.Ciphertext, k.Hint); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO ai_user_choice (user_id, provider) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING`,
+		userID, k.Provider); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
-// DeleteAIKey removes the person's key; there being none is not an error.
-func (s *Store) DeleteAIKey(ctx context.Context, userID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM ai_user_keys WHERE user_id = $1`, userID)
-	return err
+// DeleteAIKey removes the person's key for a provider; there being none is not an error.
+// If it was the one in use, another stored key takes its place, or none.
+func (s *Store) DeleteAIKey(ctx context.Context, userID, provider string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `DELETE FROM ai_provider_keys WHERE user_id = $1 AND provider = $2`, userID, provider); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM ai_user_choice WHERE user_id = $1 AND provider = $2`, userID, provider); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO ai_user_choice (user_id, provider)
+		SELECT user_id, provider FROM ai_provider_keys WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 1
+		ON CONFLICT (user_id) DO NOTHING`, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// AIChoice returns which key the person uses, or ErrNotFound when they have none.
+func (s *Store) AIChoice(ctx context.Context, userID string) (AIChoice, error) {
+	var c AIChoice
+	err := s.pool.QueryRow(ctx, `SELECT provider, model FROM ai_user_choice WHERE user_id = $1`, userID).Scan(&c.Provider, &c.Model)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	return c, err
+}
+
+// SetAIChoice makes one of the person's stored keys the one in use, with a model. It is
+// ErrNotFound when the person has no key for that provider.
+func (s *Store) SetAIChoice(ctx context.Context, userID string, c AIChoice) error {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO ai_user_choice (user_id, provider, model)
+		SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM ai_provider_keys WHERE user_id = $1 AND provider = $2)
+		ON CONFLICT (user_id) DO UPDATE SET provider = EXCLUDED.provider, model = EXCLUDED.model, updated_at = now()`,
+		userID, c.Provider, c.Model)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

@@ -29,6 +29,16 @@ func (s *Server) aiError(w http.ResponseWriter, r *http.Request, err error) {
 			"error": "AI credit is used up: add your own API key in Settings",
 			"code":  "credit_exhausted",
 		})
+	case errors.Is(err, ai.ErrUnknownProvider):
+		writeError(w, http.StatusBadRequest, "unknown AI provider")
+	case errors.Is(err, ai.ErrNoKeyForProvider):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no API key is saved for this provider", "code": "no_key"})
+	case errors.Is(err, ai.ErrUnknownModel):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the provider does not offer this model to your key", "code": "unknown_model"})
+	case errors.Is(err, ai.ErrNoModel):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "choose a model for your API key in Settings", "code": "no_model"})
+	case errors.Is(err, ai.ErrAttachmentRefused):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "the chosen model did not read the attachment", "code": "attachment_refused"})
 	case errors.Is(err, ai.ErrBadKeyShape):
 		writeError(w, http.StatusBadRequest, "that does not look like an API key")
 	case errors.Is(err, ai.ErrKeyRejected):
@@ -174,8 +184,18 @@ func (s *Server) checkAnswer(ctx context.Context, code string) (kind string, che
 	return kind, checked, append(bad, checked.OverBudget...), nil
 }
 
-// aiStatusView is what the browser learns about AI. The own key is never in it: only
-// whether there is one and its last four characters.
+// aiProviderView is one provider in the settings: whether the person has a key for it and
+// the key's last four characters, never the key.
+type aiProviderView struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	KeyExample string `json:"keyExample"`
+	HasKey     bool   `json:"hasKey"`
+	Hint       string `json:"hint"`
+}
+
+// aiStatusView is what the browser learns about AI. No key is ever in it: only whether
+// there is one and its last four characters.
 type aiStatusView struct {
 	Enabled         bool   `json:"enabled"`
 	CreditEnabled   bool   `json:"creditEnabled"`
@@ -184,7 +204,12 @@ type aiStatusView struct {
 	OwnKeyAvailable bool   `json:"ownKeyAvailable"`
 	HasOwnKey       bool   `json:"hasOwnKey"`
 	OwnKeyHint      string `json:"ownKeyHint"`
-	// VisionEnabled: DRAW_AI_VISION_MODEL is set, so a photo or a PDF can be read (#149).
+	// The key in use: which provider, its name and the model ("" = the provider's default).
+	ActiveProvider string           `json:"activeProvider"`
+	ActiveName     string           `json:"activeName"`
+	ActiveModel    string           `json:"activeModel"`
+	Providers      []aiProviderView `json:"providers"`
+	// VisionEnabled: a photo or a PDF can be read (#149).
 	VisionEnabled bool `json:"visionEnabled"`
 }
 
@@ -194,9 +219,14 @@ func (s *Server) writeAIStatus(w http.ResponseWriter, r *http.Request, u store.U
 		s.fail(w, r, err)
 		return
 	}
+	provs := make([]aiProviderView, 0, len(st.Providers))
+	for _, p := range st.Providers {
+		provs = append(provs, aiProviderView{ID: p.ID, Name: p.Name, KeyExample: p.KeyExample, HasKey: p.HasKey, Hint: p.Hint})
+	}
 	writeJSON(w, http.StatusOK, aiStatusView{
 		Enabled: st.Enabled, CreditEnabled: st.CreditEnabled, BalanceMicro: st.BalanceMicro, GrantedMicro: st.GrantedMicro,
 		OwnKeyAvailable: st.OwnKeyAvailable, HasOwnKey: st.HasOwnKey, OwnKeyHint: st.OwnKeyHint,
+		ActiveProvider: st.ActiveProvider, ActiveName: st.ActiveName, ActiveModel: st.ActiveModel, Providers: provs,
 		VisionEnabled: st.VisionEnabled,
 	})
 }
@@ -205,24 +235,62 @@ func (s *Server) handleAIStatus(w http.ResponseWriter, r *http.Request, u store.
 	s.writeAIStatus(w, r, u)
 }
 
+// handleSetAIKey stores the person's key for a provider. Without a provider it is OpenRouter,
+// which is what the screen from before the choice sends.
 func (s *Server) handleSetAIKey(w http.ResponseWriter, r *http.Request, u store.User) {
 	var body struct {
-		Key string `json:"key"`
+		Provider string `json:"provider"`
+		Key      string `json:"key"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if !readJSON(w, r, &body) {
 		return
 	}
-	if err := s.ai.SaveKey(r.Context(), u.ID, strings.TrimSpace(body.Key)); err != nil {
+	if body.Provider == "" {
+		body.Provider = ai.OpenRouter
+	}
+	if err := s.ai.SaveKey(r.Context(), u.ID, body.Provider, strings.TrimSpace(body.Key)); err != nil {
 		s.aiError(w, r, err)
 		return
 	}
 	s.writeAIStatus(w, r, u)
 }
 
+// handleDeleteAIKey removes the key of ?provider=, or the one in use without it.
 func (s *Server) handleDeleteAIKey(w http.ResponseWriter, r *http.Request, u store.User) {
-	if err := s.ai.DeleteKey(r.Context(), u.ID); err != nil {
-		s.fail(w, r, err)
+	if err := s.ai.DeleteKey(r.Context(), u.ID, r.URL.Query().Get("provider")); err != nil {
+		s.aiError(w, r, err)
+		return
+	}
+	s.writeAIStatus(w, r, u)
+}
+
+// handleAIModels lists the models the person's key may call at a provider. The list comes
+// from the provider, asked with the stored key; the key does not leave the server.
+func (s *Server) handleAIModels(w http.ResponseWriter, r *http.Request, u store.User) {
+	models, def, err := s.ai.Models(r.Context(), u.ID, r.URL.Query().Get("provider"))
+	if err != nil {
+		s.aiError(w, r, err)
+		return
+	}
+	if models == nil {
+		models = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": models, "default": def})
+}
+
+// handleSetAIChoice chooses which stored key the AI uses and with which model.
+func (s *Server) handleSetAIChoice(w http.ResponseWriter, r *http.Request, u store.User) {
+	var body struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := s.ai.SetChoice(r.Context(), u.ID, body.Provider, strings.TrimSpace(body.Model)); err != nil {
+		s.aiError(w, r, err)
 		return
 	}
 	s.writeAIStatus(w, r, u)
