@@ -22,10 +22,10 @@ const chip = (bg: string, fg: string) => ({ background: bg, color: fg }) as CSSP
 const features = [
   { icon: Users, tag: "Colaboração", title: "Edição em tempo real", text: "Quem está no mesmo desenho vê as mudanças do servidor na hora, elemento por elemento." },
   { icon: Link, tag: "Compartilhar", title: "Links com senha e validade", text: "Leitura ou edição, senha opcional, validade e revogação. Código de incorporação para a página." },
-  { icon: MessageSquare, tag: "Conversa", title: "Comentários no canvas", text: "Pinos sobre o desenho, conversas com respostas, resolver e reabrir." },
+  { icon: MessageSquare, tag: "Conversa", title: "Comentários no desenho", text: "Pinos sobre o desenho, conversas com respostas, resolver e reabrir." },
   { icon: History, tag: "Histórico", title: "Versões nomeadas", text: "Pontos automáticos e versões nomeadas, com prévia e restauração." },
-  { icon: Presentation, tag: "Apresentar", title: "Slides a partir do quadro", text: "Marque áreas do quadro como slides: ordene, apresente em tela cheia com laser e exporte PDF ou PPTX." },
-  { icon: Phone, tag: "Chamada", title: "Voz no quadro", text: "Chamada entre quem está no desenho, sem abrir outro app." },
+  { icon: Presentation, tag: "Apresentar", title: "Slides a partir do desenho", text: "Marque áreas do papel como slides: ordene, apresente em tela cheia com laser e exporte PDF ou PPTX." },
+  { icon: Phone, tag: "Chamada", title: "Voz no desenho", text: "Chamada entre quem está no desenho, sem abrir outro app." },
   { icon: Sparkles, tag: "IA", title: "Texto para diagrama", text: "Descreva e a IA desenha com a sua chave do OpenRouter." },
   { icon: Library, tag: "Biblioteca", title: "Biblioteca do time", text: "Biblioteca salva no servidor. Importa arquivos de outros quadros, com imagens." },
 ];

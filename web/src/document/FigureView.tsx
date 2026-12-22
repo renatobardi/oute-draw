@@ -15,7 +15,7 @@ type Picture = { state: "loading" | "gone" | "failed" } | { state: "ready"; url:
 
 const MESSAGE = {
   loading: "Desenhando a figura…",
-  gone: "O slide ou a seleção desta figura não existe mais no canvas.",
+  gone: "O slide ou a seleção desta figura não existe mais no desenho.",
   failed: "Não foi possível desenhar esta figura.",
 };
 
@@ -82,7 +82,7 @@ export const FigureView = ({ node, selected, editor, updateAttributes }: NodeVie
   return (
     <NodeViewWrapper as="figure" data-drag-handle className={cn("doc-figure", selected && editor.isEditable && "is-selected")}>
       {picture.state === "ready" ? (
-        <img src={picture.url} width={picture.width} alt={caption || "Figura do canvas"} draggable={false} />
+        <img src={picture.url} width={picture.width} alt={caption || "Figura do desenho"} draggable={false} />
       ) : (
         <p className="doc-figure-empty" role="status">
           {MESSAGE[picture.state]}

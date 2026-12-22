@@ -68,7 +68,7 @@ export const Settings = ({ me }: { me?: Me | null }) => {
     try {
       setStatus(await api.deleteAiKey());
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Não foi possível apagar a chave.");
+      setError(err instanceof ApiError ? err.message : "Não foi possível excluir a chave.");
     }
   };
 
@@ -178,9 +178,9 @@ export const Settings = ({ me }: { me?: Me | null }) => {
 
       {removing && (
         <ConfirmDialog
-          title="Apagar a chave?"
+          title="Excluir a chave?"
           description="A chave some do servidor. As próximas gerações usam o seu crédito, se ainda houver."
-          confirm="Apagar chave"
+          confirm="Excluir chave"
           onConfirm={() => void remove()}
           onClose={() => setRemoving(false)}
         />

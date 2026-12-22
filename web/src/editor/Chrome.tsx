@@ -45,7 +45,7 @@ interface ToolDef {
 
 export const TOOLS: ToolDef[] = [
   { tool: "selection", label: "Seleção", key: "V", icon: MousePointer2 },
-  { tool: "hand", label: "Mover a tela", key: "H", icon: Hand },
+  { tool: "hand", label: "Mover o papel", key: "H", icon: Hand },
   { tool: "rectangle", label: "Retângulo", key: "R", icon: Square },
   { tool: "diamond", label: "Losango", key: "D", icon: Diamond },
   { tool: "ellipse", label: "Elipse", key: "O", icon: Circle },

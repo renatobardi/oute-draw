@@ -3,7 +3,7 @@ import { cn } from "../ui/cn";
 export type View = "canvas" | "document";
 
 const VIEWS: [View, string][] = [
-  ["canvas", "Canvas"],
+  ["canvas", "Desenho"],
   ["document", "Documento"],
 ];
 

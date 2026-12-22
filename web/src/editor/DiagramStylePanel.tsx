@@ -45,7 +45,7 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
       >
         <div>
           <h2 className="text-sm font-medium">Estilo do diagrama</h2>
-          <p className="text-xs text-muted-foreground">Vale para o quadro todo. Clique num elemento para editá-lo.</p>
+          <p className="text-xs text-muted-foreground">Vale para o desenho todo. Clique num elemento para editá-lo.</p>
         </div>
         <div className="space-y-1.5">
           <h3 className="text-xs font-medium text-muted-foreground">Estilo do time</h3>

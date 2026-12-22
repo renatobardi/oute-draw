@@ -101,8 +101,8 @@ test("gerar pelo diálogo com o estilo do time salvo entrega ao editor um desenh
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, "API que grava no banco");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const submit = [...dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Inserir no canvas"));
-  assert.ok(submit && !submit.disabled, "o botão Inserir no canvas está ativo");
+  const submit = [...dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Inserir no desenho"));
+  assert.ok(submit && !submit.disabled, "o botão Inserir no desenho está ativo");
   await lib.act(async () => submit.click());
   await lib.act(async () => {});
 
@@ -145,7 +145,7 @@ const openDialog = async (delivered) => {
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await lib.act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
   };
-  const submit = () => [...dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Inserir no canvas"));
+  const submit = () => [...dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Inserir no desenho"));
   return { dialog, attach, submit, unmount: () => lib.act(async () => reactRoot.unmount()) };
 };
 

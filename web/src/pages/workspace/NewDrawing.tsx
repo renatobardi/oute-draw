@@ -146,11 +146,11 @@ export const NewDrawingDialog = ({
   <Modal title="Novo desenho" description="Comece do zero, peça à IA, cole código ou use um modelo." onClose={onClose} className="w-[min(50rem,calc(100%-2rem))]">
     <div className="flex flex-col gap-4">
       <div className="grid gap-2 sm:grid-cols-3">
-        <Start icon={Square} title="Em branco" hint="Quadro vazio." disabled={waiting} onClick={onBlank} />
+        <Start icon={Square} title="Em branco" hint="Papel vazio." disabled={waiting} onClick={onBlank} />
         <Start
           icon={Sparkles}
           title="Descrever para a IA"
-          hint={ai ? "Abre um quadro em branco; descreva ou anexe foto, print ou PDF no botão de IA do editor." : "A IA não está configurada neste servidor."}
+          hint={ai ? "Abre um desenho em branco; descreva ou anexe foto, print ou PDF no botão de IA do editor." : "A IA não está configurada neste servidor."}
           disabled={waiting || !ai}
           onClick={onBlank}
         />

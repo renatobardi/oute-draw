@@ -160,7 +160,7 @@ for (const theme of themes) {
       );
       await page.getByRole("button", { name: "Texto para diagrama (IA)" }).click();
       await page.getByRole("textbox", { name: "Descrição do diagrama" }).fill("uma fila com um worker");
-      await page.getByRole("button", { name: "Inserir no canvas" }).click();
+      await page.getByRole("button", { name: "Inserir no desenho" }).click();
       const gerado = await elementos(page, id, (e) => e.customData?.dsl?.k === "node" && e.customData.dsl.id === "c");
       expect(gerado.length === 1 && gerado[0].strokeColor === gerado[0].backgroundColor, "o diagrama gerado pela IA sai na cor forte do time");
       const reto = await elementos(page, id, (e) => e.customData?.dsl?.k === "edge" && e.customData.dsl.from === "c");

@@ -396,7 +396,7 @@ export const AiDialog = ({
               <Action type="submit" variant="primary" size="default" disabled={!ready || busy || blocked}>
                 <span className="inline-flex items-center gap-1.5">
                   <Icon icon={busy ? LoaderCircle : Sparkles} className={cn(busy && "animate-spin")} />
-                  {tab === "edit" ? (busy ? "Pedindo…" : "Pedir a edição") : busy ? "Gerando…" : "Inserir no canvas"}
+                  {tab === "edit" ? (busy ? "Pedindo…" : "Pedir a edição") : busy ? "Gerando…" : "Inserir no desenho"}
                 </span>
               </Action>
             </>
