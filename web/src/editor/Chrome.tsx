@@ -190,9 +190,9 @@ export const ZoomDock = ({
     <IconButton label="Afastar" onClick={() => onZoom(-1)}>
       <Icon icon={ZoomOut} />
     </IconButton>
-    <button type="button" onClick={onReset} title="Zoom 100%" className="min-w-14 rounded-xl border-0 bg-transparent px-2 text-sm tabular-nums text-foreground hover:bg-accent">
+    <Button type="button" variant="ghost" size="sm" onClick={onReset} title="Zoom 100%" className="min-w-14 !px-2 !font-normal tabular-nums">
       {Math.round(zoom * 100)}%
-    </button>
+    </Button>
     <IconButton label="Aproximar" onClick={() => onZoom(1)}>
       <Icon icon={ZoomIn} />
     </IconButton>

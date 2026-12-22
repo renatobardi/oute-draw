@@ -1022,6 +1022,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             </span>
           )}
 
+          {/* Entre 768 e 1024 px o cabeçalho não comporta todos: código, histórico e slides ficam só no menu,
+              onde já estão, e o título do desenho continua legível (#236). */}
           <IconButton
             label="Chamada"
             title={call.inCall ? "Sair da chamada" : "Chamada de voz com quem está no desenho"}
@@ -1039,10 +1041,10 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               {openComments > 0 && <span className="ml-1 text-xs">{openComments}</span>}
             </IconButton>
           )}
-          <IconButton label="Código do diagrama" pressed={panel === "code"} onClick={() => toggle("code")} className="max-md:hidden">
+          <IconButton label="Código do diagrama" pressed={panel === "code"} onClick={() => toggle("code")} className="max-lg:hidden">
             <Icon icon={Code} />
           </IconButton>
-          <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-md:hidden">
+          <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-lg:hidden">
             <Icon icon={HistoryIcon} />
           </IconButton>
           {liveMap && (
@@ -1053,7 +1055,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           <IconButton label="Apresentar" onClick={() => startPresenting(0)} className="max-md:hidden">
             <Icon icon={PresentationIcon} />
           </IconButton>
-          <IconButton label="Slides" pressed={panel === "slides"} onClick={() => toggle("slides")} title="Slides" className="max-md:hidden">
+          <IconButton label="Slides" pressed={panel === "slides"} onClick={() => toggle("slides")} title="Slides" className="max-lg:hidden">
             <Icon icon={Frame} />
           </IconButton>
           <Button size="sm" onClick={() => setShareOpen(true)}>
