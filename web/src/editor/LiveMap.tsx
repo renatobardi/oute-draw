@@ -45,7 +45,7 @@ export const LiveMapPanel = ({ engine, map, comments }: Props) => {
       type="button"
       aria-pressed={tab === id}
       onClick={() => setTab(id)}
-      className={cn("h-7 rounded-full px-3 text-[13px]", tab === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
+      className={cn("h-7 rounded-full px-3 text-sm", tab === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
     >
       {label}
     </button>
@@ -64,7 +64,7 @@ export const LiveMapPanel = ({ engine, map, comments }: Props) => {
           {!here && <p className="text-muted-foreground">Este desenho não tem mais o mapa do host.</p>}
           {here && (
             <>
-              <nav aria-label="Caminho no mapa" className="flex flex-wrap items-center gap-0.5 text-[13px]">
+              <nav aria-label="Caminho no mapa" className="flex flex-wrap items-center gap-0.5 text-sm">
                 {path.map((g, i) => (
                   <span key={g.key} className="flex min-w-0 items-center gap-0.5">
                     {i > 0 && <Icon icon={ChevronRight} className="text-muted-foreground" />}
@@ -86,7 +86,7 @@ export const LiveMapPanel = ({ engine, map, comments }: Props) => {
                     <button type="button" className={row} onClick={() => open(g)}>
                       <Icon icon={Server} className="shrink-0 text-muted-foreground" />
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="text-[13px] font-medium [overflow-wrap:anywhere]">{g.name}</span>
+                        <span className="text-sm font-medium [overflow-wrap:anywhere]">{g.name}</span>
                         <span className="text-xs text-muted-foreground">{count(g)}</span>
                       </span>
                       <Icon icon={ChevronRight} className="shrink-0 text-muted-foreground" />
@@ -97,7 +97,7 @@ export const LiveMapPanel = ({ engine, map, comments }: Props) => {
                   <li key={item.elementId || i}>
                     <button type="button" className={row} title="Ver no desenho" onClick={() => show(item)}>
                       <Icon icon={Box} className="shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 text-[13px] [overflow-wrap:anywhere]">{item.label}</span>
+                      <span className="min-w-0 text-sm [overflow-wrap:anywhere]">{item.label}</span>
                     </button>
                   </li>
                 ))}
@@ -111,7 +111,7 @@ export const LiveMapPanel = ({ engine, map, comments }: Props) => {
           {history.map((entry) => (
             <article key={entry.id} className="flex shrink-0 flex-col gap-2.5 rounded-xl p-3 ring-1 ring-foreground/10">
               <header className="flex flex-col gap-0.5">
-                <h3 className="text-[13px] font-semibold">
+                <h3 className="text-sm font-semibold">
                   <time dateTime={entry.at.toISOString()}>{when(entry.at)}</time>
                 </h3>
                 <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -120,7 +120,7 @@ export const LiveMapPanel = ({ engine, map, comments }: Props) => {
               </header>
               <ul className="flex flex-col gap-2">
                 {entry.changes.map((c, i) => (
-                  <li key={i} className="flex flex-col gap-0.5 text-[13px] leading-snug [overflow-wrap:anywhere]">
+                  <li key={i} className="flex flex-col gap-0.5 text-sm leading-snug [overflow-wrap:anywhere]">
                     <span>
                       <span className="text-muted-foreground">{LABELS[c.kind]}</span> <span className="font-medium">{c.target}</span>
                     </span>

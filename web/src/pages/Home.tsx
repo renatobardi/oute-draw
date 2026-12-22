@@ -56,10 +56,10 @@ export function Home() {
   }, []);
   const dark = theme === "dark";
   return (
-    <div className="ui-theme min-h-dvh bg-background font-sans text-[14px] text-foreground">
+    <div className="ui-theme min-h-dvh bg-background font-sans text-sm leading-normal text-foreground">
       <header className="border-b border-border/50">
         <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-4 px-6">
-          <Logo className="gap-2.5 text-[17px]" />
+          <Logo className="gap-2.5" />
           <div className="flex-1" />
           <ThemeToggle dark={dark} onToggle={() => updateTheme(dark ? "light" : "dark")} />
           <Button size="sm" onClick={() => navigate("/login")}>
@@ -78,7 +78,7 @@ export function Home() {
           <br />
           <span>no mesmo lugar.</span>
         </h1>
-        <p className="max-w-[680px] text-[16px] leading-[1.9] text-muted-foreground">
+        <p className="max-w-[680px] text-base leading-[1.9] text-muted-foreground">
           <Chip label="Diagramas" icon={Network} style={chip("var(--role-service-soft)", "var(--role-service)")} />,{" "}
           <Chip label="comentários" icon={MessageSquare} style={chip("var(--role-messaging-soft)", "var(--role-messaging)")} /> ,{" "}
           <Chip label="versões" icon={History} style={chip("var(--role-data-soft)", "var(--role-data)")} /> e{" "}
@@ -115,7 +115,7 @@ export function Home() {
               <img src={e.image} width={840} height={510} loading="lazy" alt={`${e.title}, desenhada no Draw`} className="block h-auto w-full border-b border-border/60" />
               <div className="flex flex-col gap-1.5 p-4">
                 <h3 className="text-sm font-medium">{e.title}</h3>
-                <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{e.meta}</p>
+                <p className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">{e.meta}</p>
               </div>
             </Card>
           ))}
@@ -140,11 +140,11 @@ export function Home() {
                   <span className="flex size-8 items-center justify-center rounded-[10px] bg-muted">
                     <Icon icon={f.icon} />
                   </span>
-                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{f.tag}</span>
+                  <span className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">{f.tag}</span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <h3 className="text-base font-medium tracking-[-0.025em]">{f.title}</h3>
-                  <p className="text-[13px] leading-normal text-muted-foreground">{f.text}</p>
+                  <p className="text-sm leading-normal text-muted-foreground">{f.text}</p>
                 </div>
               </div>
             ))}
@@ -167,7 +167,7 @@ export function Home() {
 
 function Chip({ label, icon, style }: { label: string; icon: typeof Network; style: CSSProperties }) {
   return (
-    <span className="mx-px inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-px pl-[7px] pr-[9px] align-[1px] text-[15px] font-medium" style={style}>
+    <span className="mx-px inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-px pl-[7px] pr-[9px] align-[1px] text-sm font-medium" style={style}>
       <Icon icon={icon} className="size-3.5" />
       {label}
     </span>

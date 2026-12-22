@@ -30,7 +30,7 @@ export const Members = ({ me, users, onRole }: { me: Me | null; users: User[] | 
               <tr key={u.id} className="border-t border-border">
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold" aria-hidden="true">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold" aria-hidden="true">
                       {initials(u.name || u.email)}
                     </span>
                     <span className="flex flex-col leading-tight">

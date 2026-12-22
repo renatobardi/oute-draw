@@ -157,7 +157,7 @@ export const NewDrawingDialog = ({
         <Start icon={Code} title="Colar código" hint="Linguagem do Draw, Mermaid ou PlantUML." disabled={waiting} expanded={pasting} onClick={() => setPasting((v) => !v)} />
       </div>
       {pasting && <PasteCode busy={busy} onDraw={onCode} onSending={setSending} />}
-      <h3 className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Modelos</h3>
+      <h3 className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">Modelos</h3>
       <div className="grid gap-2 sm:grid-cols-3">
         {TEMPLATES.map((t) => (
           <button key={t.id} type="button" className={`${card} overflow-hidden`} disabled={waiting} onClick={() => onTemplate(t)}>

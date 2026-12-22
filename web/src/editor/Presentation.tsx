@@ -185,7 +185,7 @@ export const SlidesPanel = (p: PanelProps) => {
             >
               {thumbs[f.id] ? <img src={thumbs[f.id]} alt="" className="size-full object-contain" /> : <span className="text-xs text-neutral-500">…</span>}
             </button>
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{slideName(f, i)}</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{slideName(f, i)}</span>
             {p.canEdit && (
               <span className="flex">
                 <IconButton label="Mover para cima" className="size-7" disabled={i === 0} onClick={() => move(i, -1)}>

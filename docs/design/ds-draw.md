@@ -100,6 +100,23 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 | Navegação a 390 px | barra de abas embaixo | gaveta lateral | Desvio decidido ([mesma decisão](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7949982839)): as coleções têm tamanho variável e não cabem em abas fixas |
 | Tokens `--chart-*` | gráficos monocromáticos | copiados, sem uso | Fora de escopo: o Draw não tem gráfico. Ficam para o arquivo continuar igual ao do Kubo |
 
+## Tamanhos de fonte
+
+Por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/236#issuecomment-7962626599), a interface usa só a escala abaixo. Não se escreve tamanho à mão (`text-[13px]`).
+
+| Classe | Tamanho | Uso |
+| --- | --- | --- |
+| `text-2xs` | 10 px | Só etiquetas em caixa-alta (mono, 0,08em) e contadores |
+| `text-xs` | 12 px | Texto de apoio, meta, iniciais de avatar |
+| `text-sm` | 14 px | Corpo e rótulos: o tamanho padrão |
+| `text-base` | 16 px | Título de card e de janela |
+| `text-xl` | 20 px | Título de página |
+
+Dois lugares ficam fora da escala, de propósito:
+
+- **Dentro do diagrama:** nome do nó em 13, 15 ou 17 px, legenda em 11 px e etiquetas em 10 px. São do desenho, não da interface ([`draw-v1/README.md`](draw-v1/README.md), seção 5).
+- **Home pública:** o título principal (44 px, 64 px em tela larga) e os títulos de seção (32 e 40 px). É a escala da página de entrada.
+
 ## Uso nas telas
 
 Botão cru, tamanho de fonte fora da escala, sombra e raio arbitrários não são desvio do DS: são telas que não usam o DS. Estão na [#236](https://github.com/renatobardi/oute-draw/issues/236). As regras de sombra e de raio por tipo de superfície entram neste documento quando ela for feita.
