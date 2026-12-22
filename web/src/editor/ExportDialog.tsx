@@ -230,7 +230,7 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
             <Switch checked={footer} onCheckedChange={setFooter} label="Rodapé com título e data" />
           </div>
           {error && (
-            <div role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-destructive">
+            <div role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-destructive-ink">
               {error}
             </div>
           )}

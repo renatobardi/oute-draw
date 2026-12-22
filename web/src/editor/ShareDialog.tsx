@@ -85,7 +85,7 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
           <strong className="font-medium">O link também abre o documento deste desenho.</strong> Quem recebe um link que pode editar também escreve nele, e o documento não
           tem histórico de versões.
         </p>
-        {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive">{error}</div>}
+        {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive-ink">{error}</div>}
 
         {p.canEdit && (
           <section aria-label="Novo link" className="flex flex-col gap-2.5 rounded-2xl bg-muted/50 p-3.5">

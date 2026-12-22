@@ -363,7 +363,7 @@ export const Dashboard = () => {
                     type="button"
                     aria-label={label}
                     aria-pressed={layout === id}
-                    className={cn("flex size-7 items-center justify-center rounded-4xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50", layout === id ? "bg-background shadow-sm" : "text-muted-foreground")}
+                    className={cn("flex size-7 items-center justify-center rounded-4xl outline-none focus-visible:ring-3 focus-visible:ring-focus-ring", layout === id ? "bg-background shadow-sm" : "text-muted-foreground")}
                     onClick={() => pickLayout(id)}
                   >
                     <Icon icon={icon} />
@@ -386,7 +386,7 @@ export const Dashboard = () => {
           </div>
 
           {error && (
-            <div role="alert" className="flex items-center gap-3 rounded-xl bg-destructive/10 px-3.5 py-2 text-destructive">
+            <div role="alert" className="flex items-center gap-3 rounded-xl bg-destructive/10 px-3.5 py-2 text-destructive-ink">
               <span className="grow [overflow-wrap:anywhere]">{error}</span>
               <Button variant="ghost" size="icon-xs" aria-label="Fechar" onClick={() => setError("")}>
                 <Icon icon={X} />

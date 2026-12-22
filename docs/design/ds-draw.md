@@ -1,6 +1,8 @@
 # O DS do Kubo no Draw
 
-O Draw usa o design system do Kubo. Este documento lista o que o Draw mudou ou acrescentou nele, o motivo e a situação de cada item.
+O Draw usa o design system do Kubo como modelo. O Kubo é outra aplicação, separada: foi a primeira a ter um DS, e os produtos seguintes partem dele. Este documento lista o que o Draw mudou ou acrescentou em relação ao modelo, o motivo e a situação de cada item.
+
+Nada aqui volta para o Kubo. Um desvio do Draw é uma decisão do Draw.
 
 - **Referência do Kubo:** [`renatobardi/kubo`, `docs/design/v3/`](https://github.com/renatobardi/kubo/tree/main/docs/design/v3). A pasta `mvp/` de lá virou histórico em 2026-07-15.
 - **Referência do Draw:** [`draw-v1/`](draw-v1/README.md), aprovada em 12/12/2026.
@@ -44,6 +46,8 @@ Tudo em `web/src/ui/theme.css`, fora dos arquivos de token do Kubo.
 | Papel do canvas | `--canvas-background`, `--canvas-dot` | O fundo do desenho não é o `--background` da interface | Extensão do Draw |
 | Presença e laser | `--presence-blue`, `--presence-sakura`, `--laser` | Cursores de outras pessoas e o laser da apresentação | Extensão do Draw |
 | Apelidos de raio | `rounded-card` (= `--radius-2xl`) e `rounded-control` (= `--radius-4xl`) | Nome pelo uso, não pelo tamanho | Extensão do Draw |
+| Texto sobre o tom destrutivo | `--destructive-ink`: o texto do botão tingido e do aviso de erro | Com `--destructive` o texto dava 4,39:1 no claro e 3,15:1 no escuro sobre o próprio tom; o mínimo é 4,5:1 ([decisão de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/240#issuecomment-7958726973)) | Extensão do Draw |
+| Anel de foco | `--focus-ring`: um tom mais escuro que `--ring` no claro; o próprio `--ring` no escuro | `--ring` a 50%, como na receita, ficava abaixo de 2,6:1 no claro; o mínimo é 3:1 (mesma decisão) | Extensão do Draw |
 | Barra de rolagem no escuro | `scrollbar-color` explícito em `.dark` | O Firefox desenha a barra clara mesmo com `color-scheme: dark` | Extensão do Draw |
 
 ## Cor fora da stone
@@ -89,6 +93,7 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 | --- | --- | --- | --- |
 | Tokens `--sidebar-*` | usados pela barra lateral | os mesmos, com utilitário do Tailwind (`bg-sidebar`, `border-sidebar-border`…) | Igual |
 | Item ativo e fundo da barra | `--sidebar-accent` no ativo, `--sidebar` no fundo, `--sidebar-border` na borda | os mesmos | Igual, por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7949982839) |
+| Marcação do item ativo | só o fundo e o peso do texto | os mesmos, mais uma barra de 2 px em `--sidebar-primary` à esquerda | Desvio decidido ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7958787642)): o fundo sozinho tem 1,04:1 de contraste |
 | Botão primário | um por tela, no cabeçalho da página | "Novo desenho" só no cabeçalho, em todas as telas do workspace | Igual (mesma decisão) |
 | Altura do item, ícone em todo item, rodapé da barra, gatilho no cabeçalho | 32 px, ícone de 16 px sempre, linha clicável com avatar quadrado, gatilho e divisor | 36 px, ícone só nas coleções, avatar redondo com tema e "Sair", sem gatilho no desktop | A alinhar ([#235](https://github.com/renatobardi/oute-draw/issues/235)): ainda sem decisão |
 | Navegação a 390 px | barra de abas embaixo | gaveta lateral | Desvio decidido ([mesma decisão](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7949982839)): as coleções têm tamanho variável e não cabem em abas fixas |
@@ -97,12 +102,3 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 ## Uso nas telas
 
 Botão cru, tamanho de fonte fora da escala, sombra e raio arbitrários não são desvio do DS: são telas que não usam o DS. Estão na [#236](https://github.com/renatobardi/oute-draw/issues/236). As regras de sombra e de raio por tipo de superfície entram neste documento quando ela for feita.
-
-## O que vale propor de volta ao Kubo
-
-Sai como issue no repositório do Kubo, fora do épico [#231](https://github.com/renatobardi/oute-draw/issues/231):
-
-- **Escopo `.ui-theme` com `:where()`:** serve a qualquer produto que embute CSS de terceiro.
-- **`<dialog>` nativo:** foco preso e Esc sem biblioteca.
-- **`scrollbar-color` no escuro:** o defeito do Firefox aparece no Kubo também.
-- **Remover `--font-jp`:** o Kubo já marcou como resíduo.

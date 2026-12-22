@@ -48,6 +48,7 @@ Confirmado por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/
 | "Inserir no canvas" (IA) | "Inserir no desenho" |
 | "Seleção do canvas", "Figura do canvas" (documento) | "Seleção do desenho", "Figura do desenho" |
 | "Apagar a chave?" | "Excluir a chave?" |
+| título da home, "…no mesmo quadro." | "…no mesmo lugar." ([decisão de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/238#issuecomment-7959486253)) |
 
 ### O que fica, e por quê
 
@@ -57,7 +58,6 @@ Confirmado por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/
 | "outros quadros" ("Outros quadros (.excalidraw)", "arquivos de outros quadros") | É o nome que `draw-v1/README.md` manda dar aos outros programas de quadro branco |
 | "quadro" na linguagem de diagrama (`docs/dsl.md`, seção "Quadros") | É um termo da linguagem: o limite de nós e ligações por grupo. Não é o arquivo nem o slide |
 | "Remover o anexo", "Remover o modelo", "Remover a referência" | Tiram de uma lista, sem apagar nada salvo |
-| Título da home, "Desenhe, discuta e apresente no mesmo quadro." | **Ainda sem decisão.** Trocar por "no mesmo desenho" repete a palavra do começo da frase |
 
 ## Mensagem de erro
 

@@ -42,15 +42,16 @@ export const Sidebar = ({
         type="button"
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex h-9 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-sidebar-ring/50",
+          "flex h-9 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-focus-ring",
           // Receita do Kubo v3 (components/navigation/Sidebar): o item ativo é `--sidebar-accent`, não um botão primário.
-          active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "hover:bg-sidebar-accent",
+          // A barra de 2 px é desvio decidido do Kubo (#235): o fundo sozinho tem 1,04:1 de contraste com a barra lateral.
+          active ? "relative bg-sidebar-accent font-medium text-sidebar-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary" : "hover:bg-sidebar-accent",
         )}
         onClick={() => onView(v)}
       >
         {folder && <Icon icon={Folder} size={14} />}
         <span className="grow truncate">{label}</span>
-        {count !== undefined && <span className="text-xs font-normal tabular-nums text-muted-foreground">{count}</span>}
+        {count !== undefined && <span className={cn("text-xs font-normal tabular-nums", active ? "text-sidebar-accent-foreground" : "text-muted-foreground")}>{count}</span>}
       </button>
     );
   };
@@ -113,7 +114,7 @@ export const Sidebar = ({
           href="/oauth2/sign_out?rd=%2F"
           aria-label="Sair"
           title="Sair"
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring"
         >
           <Icon icon={LogOut} />
         </a>

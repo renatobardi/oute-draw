@@ -50,6 +50,8 @@ body:has(.ui-theme) {
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-destructive-ink: var(--destructive-ink);
+  --color-focus-ring: var(--focus-ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -88,6 +90,11 @@ body:has(.ui-theme) {
   --presence-blue: oklch(0.5 0.12 245);
   --presence-sakura: oklch(0.52 0.15 0);
   --laser: oklch(0.62 0.2 27);
+  /* Extensões do Draw por contraste (#240). O Kubo não tem estes dois; os tokens dele não mudam.
+     Texto sobre o próprio tom destrutivo (botão tingido, aviso de erro): 6,0:1 sobre o tom a 10%. */
+  --destructive-ink: oklch(0.5 0.21 27.325);
+  /* Anel de foco: 3,3:1 ou mais sobre fundo, muted e sidebar. `--ring` cheio dava 2,6:1. */
+  --focus-ring: oklch(0.62 0.01 56.259);
 }
 
 .dark {
@@ -115,4 +122,8 @@ body:has(.ui-theme) {
   --role-highlight-group: color-mix(in srgb, #f4c9d4 7%, transparent);
   --canvas-background: oklch(0.18 0.005 50);
   --canvas-dot: oklch(0.985 0.001 106.423 / 12%);
+  /* 5,3:1 ou mais sobre o tom destrutivo a 20%; 4,3:1 no hover a 30%. */
+  --destructive-ink: oklch(0.9 0.08 22.216);
+  /* No escuro o `--ring` do Kubo já passa: 3,6:1 sobre card e 4,1:1 sobre o fundo. */
+  --focus-ring: var(--ring);
 }

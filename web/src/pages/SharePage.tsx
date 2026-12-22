@@ -38,7 +38,7 @@ const Heading = ({ title, text }: { title: string; text: string }) => (
 );
 
 const Alert = ({ children }: { children: ReactNode }) => (
-  <div role="alert" className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-destructive">
+  <div role="alert" className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-destructive-ink">
     {children}
   </div>
 );

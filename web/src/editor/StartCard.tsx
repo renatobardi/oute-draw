@@ -20,7 +20,7 @@ const Entry = ({ icon, title, hint, active, onClick }: { icon: LucideIcon; title
     aria-pressed={active}
     onClick={onClick}
     className={cn(
-      "flex min-w-0 flex-col gap-1 rounded-xl p-3 text-left max-sm:p-2 outline-none ring-1 ring-foreground/10 hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+      "flex min-w-0 flex-col gap-1 rounded-xl p-3 text-left max-sm:p-2 outline-none ring-1 ring-foreground/10 hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring",
       active && "ring-2 ring-primary",
     )}
   >
@@ -135,7 +135,7 @@ export const StartCard = ({
               key={t.id}
               type="button"
               onClick={() => onTemplate(t)}
-              className="rounded-xl p-3 text-left outline-none ring-1 ring-foreground/10 hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 max-sm:p-2"
+              className="rounded-xl p-3 text-left outline-none ring-1 ring-foreground/10 hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring max-sm:p-2"
             >
               <span className="block text-sm font-medium">{t.name}</span>
               <span className="block text-xs text-muted-foreground max-sm:hidden">{t.hint}</span>
@@ -205,7 +205,7 @@ export const StartCard = ({
             {credit && !visionOn && " Ler foto e PDF não está configurado neste servidor."}
           </p>
           {error && (
-            <div role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <div role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
               {error}
             </div>
           )}

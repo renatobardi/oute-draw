@@ -155,7 +155,7 @@ export const CodePanel = ({
       <label className="flex items-center gap-2 text-xs text-muted-foreground">
         Direção
         <select
-          className="h-8 min-w-0 flex-1 rounded-4xl border border-input bg-background px-3 text-xs text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+          className="h-8 min-w-0 flex-1 rounded-4xl border border-input bg-background px-3 text-xs text-foreground outline-none focus-visible:ring-3 focus-visible:ring-focus-ring disabled:opacity-50"
           value={direction}
           disabled={!canEdit || busy || !code.text.trim() || parsed.errors.length > 0}
           onKeyDown={(e) => e.stopPropagation()}
@@ -203,7 +203,7 @@ export const CodePanel = ({
       )}
 
       {(errors.length > 0 || failure) && (
-        <div role="alert" className="max-h-32 shrink-0 overflow-y-auto rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div role="alert" className="max-h-32 shrink-0 overflow-y-auto rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive-ink">
           {failure}
           <ul>
             {errors.map((p) => (

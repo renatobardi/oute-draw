@@ -76,7 +76,7 @@ export function Home() {
         <h1 className="max-w-[900px] text-[44px] font-semibold leading-[1.04] tracking-[-0.04em] sm:text-[64px]">
           <span className="text-muted-foreground">Desenhe, discuta e apresente</span>
           <br />
-          <span>no mesmo quadro.</span>
+          <span>no mesmo lugar.</span>
         </h1>
         <p className="max-w-[680px] text-[16px] leading-[1.9] text-muted-foreground">
           <Chip label="Diagramas" icon={Network} style={chip("var(--role-service-soft)", "var(--role-service)")} />,{" "}

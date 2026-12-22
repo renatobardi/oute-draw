@@ -35,7 +35,7 @@ export function Login({ denied = false }: { denied?: boolean }) {
         <h1 className="text-xl font-semibold tracking-[-0.025em]">Entrar</h1>
         <p className="mt-1 text-muted-foreground">Use a sua conta Google autorizada.</p>
         {refused && (
-          <div role="alert" className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-destructive">
+          <div role="alert" className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-destructive-ink">
             Este e-mail não está na lista de acesso. Peça a um admin para incluí-lo.
           </div>
         )}

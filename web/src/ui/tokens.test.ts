@@ -91,3 +91,54 @@ test("uma cor trocada é acusada: a tolerância só cobre arredondamento", () =>
   assert.ok(distance("#1f6cb0", "#2f6db5") > TOLERANCE, "o azul antigo dos modelos tem de ficar fora da tolerância");
   assert.throws(() => same("#2f6db5", "--role-service", light));
 });
+
+// Contraste dos dois tokens que o Draw acrescentou por acessibilidade (#240): a fórmula é a da WCAG 2.1.
+const luminance = (hex: string) => {
+  const [r, g, b] = channels(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+/** `over` a `alpha` por cima de `under`, em hex. */
+const blend = (over: string, under: string, alpha: number) =>
+  `#${channels(over)
+    .map((v, i) => Math.round(v * alpha + channels(under)[i] * (1 - alpha)).toString(16).padStart(2, "0"))
+    .join("")}`;
+const token = (from: Map<string, string>, name: string) => {
+  const value = from.get(name);
+  assert.ok(value, `o token ${name} não foi achado no CSS`);
+  return value;
+};
+
+test("o texto destrutivo passa de 4,5:1 sobre o próprio tom, nos dois temas", () => {
+  // Claro: o botão tingido é o tom a 10% (20% no hover). Escuro: 20% (30% no hover), sobre o fundo e sobre o card.
+  for (const alpha of [0.1, 0.2]) {
+    const tint = blend(token(light, "--destructive"), token(light, "--background"), alpha);
+    assert.ok(contrast(token(light, "--destructive-ink"), tint) >= 4.5, `claro, tom a ${alpha * 100}%`);
+  }
+  for (const surface of ["--background", "--card"]) {
+    for (const alpha of [0.2, 0.3]) {
+      const tint = blend(token(dark, "--destructive"), token(dark, surface), alpha);
+      assert.ok(contrast(token(dark, "--destructive-ink"), tint) >= 4.5, `escuro, tom a ${alpha * 100}% sobre ${surface}`);
+    }
+  }
+  // O que motivou o token: com `--destructive` o mesmo par não passa.
+  assert.ok(contrast(token(light, "--destructive"), blend(token(light, "--destructive"), token(light, "--background"), 0.1)) < 4.5);
+});
+
+test("o anel de foco passa de 3:1 sobre as superfícies do tema claro", () => {
+  for (const surface of ["--background", "--card", "--muted", "--sidebar"]) {
+    assert.ok(contrast(token(light, "--focus-ring"), token(light, surface)) >= 3, surface);
+  }
+  assert.ok(contrast(token(light, "--ring"), token(light, "--background")) < 3, "o `--ring` do Kubo, cheio, não chega a 3:1 no claro");
+});
+
+test("a barra do item ativo passa de 3:1 sobre o fundo do item, nos dois temas", () => {
+  assert.ok(contrast(token(light, "--sidebar-primary"), token(light, "--sidebar-accent")) >= 3);
+  assert.ok(contrast(token(dark, "--sidebar-primary"), token(dark, "--sidebar-accent")) >= 3);
+});

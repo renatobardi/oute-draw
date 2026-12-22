@@ -46,7 +46,7 @@ const Grid = ({ title, hits, onPick, onRemove }: { title: string; hits: IconHit[
             type="button"
             title={`Inserir ${hit.name}`}
             onClick={() => onPick(hit)}
-            className="flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring"
           >
             <Glyph icon={hit.icon} />
             <span className="w-full truncate text-[11px] text-muted-foreground">{hit.name}</span>
@@ -56,7 +56,7 @@ const Grid = ({ title, hits, onPick, onRemove }: { title: string; hits: IconHit[
               type="button"
               aria-label={`Excluir o ícone ${hit.name}`}
               onClick={() => onRemove(hit)}
-              className="absolute top-0 right-0 rounded-full p-1 text-muted-foreground outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="absolute top-0 right-0 rounded-full p-1 text-muted-foreground outline-none hover:bg-destructive/10 hover:text-destructive-ink focus-visible:ring-3 focus-visible:ring-focus-ring"
             >
               <Icon icon={X} size={12} />
             </button>

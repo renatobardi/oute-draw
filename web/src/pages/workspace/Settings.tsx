@@ -74,7 +74,7 @@ export const Settings = ({ me }: { me?: Me | null }) => {
 
   if (loadFailed)
     return (
-      <div role="alert" className="flex items-center gap-3 rounded-xl bg-destructive/10 px-3.5 py-2.5 text-destructive">
+      <div role="alert" className="flex items-center gap-3 rounded-xl bg-destructive/10 px-3.5 py-2.5 text-destructive-ink">
         Não foi possível carregar as configurações.
         <Button variant="outline" size="sm" onClick={load}>
           Tentar de novo

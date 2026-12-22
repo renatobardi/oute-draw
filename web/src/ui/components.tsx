@@ -24,12 +24,12 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   secondary: "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
   outline: "border-border bg-input/30 text-foreground hover:bg-input/50",
   ghost: "border-transparent text-foreground hover:bg-muted",
-  destructive: "border-transparent bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30",
+  destructive: "border-transparent bg-destructive/10 text-destructive-ink hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30",
   link: "border-transparent text-primary underline underline-offset-4",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: ButtonSize }>(function Button({ className, variant = "primary", size = "default", ...props }, ref) {
-  return <button ref={ref} className={cn("inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control border bg-clip-padding font-medium [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50", variant !== "link" && "active:translate-y-px", BUTTON_SIZES[size], BUTTON_VARIANTS[variant], className)} {...props} />;
+  return <button ref={ref} className={cn("inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control border bg-clip-padding font-medium [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50", variant !== "link" && "active:translate-y-px", BUTTON_SIZES[size], BUTTON_VARIANTS[variant], className)} {...props} />;
 });
 
 type BadgeVariant = "default" | "secondary" | "outline" | "destructive" | "ghost";
@@ -37,7 +37,7 @@ const BADGE_VARIANTS: Record<BadgeVariant, string> = {
   default: "border-transparent bg-primary text-primary-foreground",
   secondary: "border-transparent bg-secondary text-secondary-foreground",
   outline: "border-border bg-input/30 text-foreground",
-  destructive: "border-transparent bg-destructive/10 text-destructive dark:bg-destructive/20",
+  destructive: "border-transparent bg-destructive/10 text-destructive-ink dark:bg-destructive/20",
   ghost: "border-transparent text-muted-foreground",
 };
 // Receita do Kubo v3 (components/actions/Badge): 20 px de altura, mesma linguagem de cor do botão.
@@ -72,18 +72,18 @@ export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElem
   return <label className={cn("text-sm font-medium leading-none", className)} {...props} />;
 }
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cn("h-9 w-full rounded-control px-3 placeholder:text-muted-foreground border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50", className)} {...props} />;
+  return <input className={cn("h-9 w-full rounded-control px-3 placeholder:text-muted-foreground border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50", className)} {...props} />;
 }
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...props }, ref) {
-  return <textarea ref={ref} className={cn("min-h-16 w-full resize-y rounded-xl p-3 placeholder:text-muted-foreground border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50", className)} {...props} />;
+  return <textarea ref={ref} className={cn("min-h-16 w-full resize-y rounded-xl p-3 placeholder:text-muted-foreground border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50", className)} {...props} />;
 });
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cn("h-9 w-full rounded-control px-3 border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50", className)} {...props}>{children}</select>;
+  return <select className={cn("h-9 w-full rounded-control px-3 border border-input bg-input/30 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50", className)} {...props}>{children}</select>;
 }
 
 // Receita do Kubo v3 (components/forms/Switch): 32 x 18,4 px, desligado na cor de `--input`.
 export function Switch({ checked, onCheckedChange, label, className, disabled }: { checked: boolean; onCheckedChange: (checked: boolean) => void; label?: string; className?: string; disabled?: boolean }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onCheckedChange(!checked)} className={cn("relative inline-flex h-[18.4px] w-8 shrink-0 items-center rounded-full border border-transparent transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50", checked ? "bg-primary" : "bg-input", className)}><span className={cn("pointer-events-none block size-4 rounded-full bg-background shadow-[0_1px_2px_rgb(0_0_0/0.15)] transition-transform", checked ? "translate-x-[14px]" : "translate-x-px")} /></button>;
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onCheckedChange(!checked)} className={cn("relative inline-flex h-[18.4px] w-8 shrink-0 items-center rounded-full border border-transparent transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50", checked ? "bg-primary" : "bg-input", className)}><span className={cn("pointer-events-none block size-4 rounded-full bg-background shadow-[0_1px_2px_rgb(0_0_0/0.15)] transition-transform", checked ? "translate-x-[14px]" : "translate-x-px")} /></button>;
 }
 
 export function Separator({ className, orientation = "horizontal" }: { className?: string; orientation?: "horizontal" | "vertical" }) {

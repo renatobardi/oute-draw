@@ -37,7 +37,7 @@ export const CallBar = (p: {
         label={p.muted ? "Ativar microfone" : "Silenciar microfone"}
         pressed={p.muted}
         onClick={p.onMute}
-        className={cn("size-8 rounded-full", p.muted && "bg-destructive/10! text-destructive!")}
+        className={cn("size-8 rounded-full", p.muted && "bg-destructive/10! text-destructive-ink!")}
       >
         <Icon icon={p.muted ? MicOff : Mic} />
       </IconButton>
@@ -48,7 +48,7 @@ export const CallBar = (p: {
         type="button"
         aria-label="Sair da chamada"
         onClick={p.onLeave}
-        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-destructive/10 px-3 text-sm font-medium text-destructive hover:bg-destructive/20 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-destructive/10 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/20 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <Icon icon={PhoneOff} />
         Sair
