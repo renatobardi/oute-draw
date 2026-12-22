@@ -334,7 +334,8 @@ export const Dashboard = () => {
 
         <main className="flex flex-col gap-6 p-4 md:p-6">
           <div className="flex flex-wrap items-end gap-3 border-b border-border pb-4">
-            <div className="flex min-w-0 grow flex-col gap-1">
+            {/* `basis-48`: o bloco do título encolhe até 12rem antes de os botões descerem; o subtítulo quebra dentro dele. */}
+            <div className="flex min-w-0 grow basis-48 flex-col gap-1">
               <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
               <p className="text-muted-foreground">{subtitle}</p>
             </div>
