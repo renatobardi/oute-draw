@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 
 import { Check, Plus, RotateCcw, X } from "lucide-react";
 import { ApiError, timeAgo, type Comment, type SceneApi } from "../api";
-import { Badge, Icon, Textarea } from "../ui/components";
+import { Badge, Icon, Segmented, SegmentedItem, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
 import { useAsk } from "../ui/dialogs";
 import { guardCanvas } from "../ui/keys";
@@ -391,23 +391,18 @@ export const CommentsPanel = (props: {
   };
 
   const tab = (resolved: boolean, label: string) => (
-    <button
-      type="button"
-      aria-pressed={resolvedTab === resolved}
-      onClick={() => setResolvedTab(resolved)}
-      className={cn("h-7 rounded-full px-3 text-sm", resolvedTab === resolved ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
-    >
+    <SegmentedItem selected={resolvedTab === resolved} aria-pressed={resolvedTab === resolved} onClick={() => setResolvedTab(resolved)}>
       {label}
-    </button>
+    </SegmentedItem>
   );
 
   return (
     <>
       <PanelToolbar>
-        <div role="group" aria-label="Filtro" className="flex gap-0.5 rounded-full bg-muted p-0.5">
+        <Segmented aria-label="Filtro">
           {tab(false, `Abertos · ${open.length}`)}
           {tab(true, `Resolvidos · ${threads.length - open.length}`)}
-        </div>
+        </Segmented>
       </PanelToolbar>
       <PanelBody>
         {visible.length === 0 && <p className="text-muted-foreground">{resolvedTab ? "Nenhum comentário resolvido." : "Nenhum comentário aberto."}</p>}

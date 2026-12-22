@@ -32,6 +32,26 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
   return <button ref={ref} className={cn("inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control border bg-clip-padding font-medium [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 transition-colors outline-none focus-visible:border-focus-ring focus-visible:ring-3 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50", variant !== "link" && "active:translate-y-px", BUTTON_SIZES[size], BUTTON_VARIANTS[variant], className)} {...props} />;
 });
 
+// Seletor em pílula: duas ou mais opções lado a lado, uma marcada. Quem usa diz o papel (`aria-pressed`,
+// ou `role="tab"` com `aria-selected`); aqui fica só a aparência, igual em todas as telas.
+export function Segmented({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div role="group" className={cn("flex shrink-0 gap-0.5 rounded-control bg-muted p-0.5", className)} {...props} />;
+}
+export function SegmentedItem({ selected, icon = false, className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { selected: boolean; icon?: boolean }) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "inline-flex min-h-7 items-center justify-center rounded-control py-0.5 text-center text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50",
+        icon ? "w-7" : "px-3",
+        selected ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 type BadgeVariant = "default" | "secondary" | "outline" | "destructive" | "ghost";
 const BADGE_VARIANTS: Record<BadgeVariant, string> = {
   default: "border-transparent bg-primary text-primary-foreground",
