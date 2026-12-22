@@ -18,9 +18,14 @@ export const themeColor: Record<Theme, string> = { light: "#ffffff", dark: "#0c0
 /** Avisa a tela de que o tema mudou (`useTheme`). */
 export const THEME_EVENT = "oute-draw-theme";
 
-export function setTheme(theme: Theme): void {
+/** Pinta a página com o tema, sem gravar a escolha: a home pública é sempre clara, e isso não pode apagar o tema que a pessoa escolheu no app. */
+export function applyTheme(theme: Theme): void {
   document.documentElement.classList.toggle("dark", theme === "dark");
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", themeColor[theme]);
+}
+
+export function setTheme(theme: Theme): void {
+  applyTheme(theme);
   try {
     localStorage.setItem(storageKey, theme);
   } catch {

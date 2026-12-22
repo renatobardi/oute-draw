@@ -3,10 +3,12 @@
 Imagens de `web/src/pages/Home.tsx`, tiradas do próprio app, rodando local com a pessoa de teste `Ana`. Nunca use
 dado real: o repositório é público.
 
+A home é sempre clara (#268), então só há a captura clara do editor. As duas escuras saíram do repositório.
+
 | Arquivo | Tela | Janela |
 |---|---|---|
-| `editor-claro.webp`, `editor-escuro.webp` | editor visto por quem edita, sem mais ninguém no desenho | 1280 × 800, escala 2, reduzido a 2144 px de largura |
-| `editor-*-estreito.webp` | o mesmo, com `direcao: baixo` (largura abaixo de 640 px) | 390 × 800, escala 2 |
+| `editor-claro.webp` | editor visto por quem edita, sem mais ninguém no desenho | 1280 × 800, escala 2, reduzido a 2144 px de largura |
+| `editor-claro-estreito.webp` | o mesmo, com `direcao: baixo` (largura abaixo de 640 px) | 390 × 800, escala 2 |
 | `exemplo-*.webp` | recorte do canvas visto por quem só lê, em 1000 × 700, ponto (80, 125), 840 × 510 | reduzido a 840 px de largura |
 
 Enquadramento, depois de "Caber na tela":
