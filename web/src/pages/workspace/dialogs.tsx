@@ -1,120 +1,13 @@
-// Diálogos do workspace. Todos usam o Dialog do DS (<dialog> modal: Esc fecha e o foco fica preso).
+// Diálogos do workspace. As janelas de pergunta (confirmar, dar nome) vêm de `ui/dialogs.tsx`.
 import { Upload } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState } from "react";
 
 import type { Collection } from "../../api";
 import { cn } from "../../ui/cn";
-import { Button, Dialog, Icon, Input, Label, Select } from "../../ui/components";
+import { Button, Icon, Label, Select } from "../../ui/components";
+import { ConfirmDialog, Footer, Modal, NameDialog } from "../../ui/dialogs";
 
-/** Diálogo montado só enquanto está aberto; ao sair, o foco volta para quem o abriu. */
-export const Modal = ({
-  title,
-  description,
-  onClose,
-  className,
-  children,
-}: {
-  title: string;
-  description?: string;
-  onClose: () => void;
-  className?: string;
-  children: ReactNode;
-}) => {
-  const [opener] = useState(() => document.activeElement as HTMLElement | null);
-  useEffect(
-    () => () => {
-      // Depois do fechamento: um diálogo aberto em seguida já tem o foco, e este pedido não o tira.
-      if (opener?.isConnected) opener.focus();
-    },
-    [opener],
-  );
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={title} description={description} className={className}>
-      {children}
-    </Dialog>
-  );
-};
-
-const Footer = ({ onClose, children }: { onClose: () => void; children: ReactNode }) => (
-  <div className="flex justify-end gap-2">
-    <Button type="button" variant="outline" onClick={onClose}>
-      Cancelar
-    </Button>
-    {children}
-  </div>
-);
-
-export const NameDialog = ({
-  title,
-  description,
-  label,
-  initial = "",
-  placeholder,
-  confirm,
-  onSubmit,
-  onClose,
-}: {
-  title: string;
-  description?: string;
-  label: string;
-  initial?: string;
-  placeholder?: string;
-  confirm: string;
-  onSubmit: (value: string) => void;
-  onClose: () => void;
-}) => {
-  const [value, setValue] = useState(initial);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!value.trim()) return;
-    onClose();
-    onSubmit(value);
-  };
-  return (
-    <Modal title={title} description={description} onClose={onClose}>
-      <form className="flex flex-col gap-4" onSubmit={submit}>
-        <Label className="flex flex-col gap-2">
-          {label}
-          <Input autoFocus value={value} placeholder={placeholder} onFocus={(e) => e.target.select()} onChange={(e) => setValue(e.target.value)} />
-        </Label>
-        <Footer onClose={onClose}>
-          <Button type="submit" disabled={!value.trim()}>
-            {confirm}
-          </Button>
-        </Footer>
-      </form>
-    </Modal>
-  );
-};
-
-export const ConfirmDialog = ({
-  title,
-  description,
-  confirm,
-  onConfirm,
-  onClose,
-}: {
-  title: string;
-  description: string;
-  confirm: string;
-  onConfirm: () => void;
-  onClose: () => void;
-}) => (
-  <Modal title={title} description={description} onClose={onClose}>
-    <Footer onClose={onClose}>
-      <Button
-        type="button"
-        variant="destructive"
-        onClick={() => {
-          onClose();
-          onConfirm();
-        }}
-      >
-        {confirm}
-      </Button>
-    </Footer>
-  </Modal>
-);
+export { ConfirmDialog, Modal, NameDialog };
 
 export type ExportFormat = "draw" | "excalidraw" | "drawio" | "vsdx" | "png" | "svg";
 

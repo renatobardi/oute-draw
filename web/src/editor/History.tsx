@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, type Version } from "../api";
 import { exportSvg, restoreScene, type EngineFiles } from "../engine";
 import { Badge, Dialog, Icon } from "../ui/components";
+import { useAsk } from "../ui/dialogs";
 import { IconButton, useEscape } from "./Chrome";
 import { Action } from "./controls";
 import { PanelBody, PanelFooter, PanelToolbar } from "./panel";
@@ -23,6 +24,7 @@ const when = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export const HistoryPanel = (p: Props) => {
+  const ask = useAsk();
   const [versions, setVersions] = useState<Version[] | null>(null);
   const [preview, setPreview] = useState<Version | null>(null);
   const fail = (e: unknown) => p.onError(e instanceof ApiError ? e.message : "Algo deu errado.");
@@ -37,7 +39,7 @@ export const HistoryPanel = (p: Props) => {
   }, [load]);
 
   const saveVersion = async () => {
-    const label = prompt("Nome desta versão", `Versão de ${when(new Date().toISOString())}`);
+    const label = await ask.name({ title: "Nomear versão atual", label: "Nome desta versão", initial: `Versão de ${when(new Date().toISOString())}`, confirm: "Salvar versão" });
     if (!label?.trim()) return;
     try {
       await p.flush();
@@ -49,7 +51,7 @@ export const HistoryPanel = (p: Props) => {
   };
 
   const restore = async (v: Version) => {
-    if (!confirm(`Restaurar "${v.label || when(v.createdAt)}"? O estado atual fica guardado no histórico.`)) return;
+    if (!(await ask.confirm({ title: `Restaurar “${v.label || when(v.createdAt)}”?`, description: "O estado atual fica guardado no histórico.", confirm: "Restaurar", tone: "primary" }))) return;
     try {
       await p.flush();
       await api.restoreVersion(p.sceneId, v.id);
@@ -63,6 +65,7 @@ export const HistoryPanel = (p: Props) => {
 
   return (
     <>
+      {ask.element}
       {p.canEdit && (
         <PanelToolbar>
           <Action onClick={() => void saveVersion()}>
@@ -107,8 +110,8 @@ export const HistoryPanel = (p: Props) => {
                       <IconButton
                         label="Excluir versão"
                         className="size-6"
-                        onClick={() => {
-                          if (confirm("Excluir esta versão do histórico?")) {
+                        onClick={async () => {
+                          if (await ask.confirm({ title: "Excluir esta versão do histórico?", confirm: "Excluir" })) {
                             api.deleteVersion(p.sceneId, v.id).then(load).catch(fail);
                           }
                         }}

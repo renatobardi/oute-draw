@@ -5,6 +5,7 @@ import { Check, Plus, RotateCcw, X } from "lucide-react";
 import { ApiError, timeAgo, type Comment, type SceneApi } from "../api";
 import { Badge, Icon, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
+import { useAsk } from "../ui/dialogs";
 import { guardCanvas } from "../ui/keys";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
@@ -70,6 +71,7 @@ export const threadsOf = (comments: Comment[]) => {
 
 /** Pins over the canvas, the composer for a new comment and the open thread. */
 export const CommentLayer = (p: Props) => {
+  const ask = useAsk();
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null);
   const threads = useMemo(() => threadsOf(p.comments), [p.comments]);
   const vp = p.viewport;
@@ -98,6 +100,7 @@ export const CommentLayer = (p: Props) => {
 
   return (
     <>
+      {ask.element}
       {p.placing && !draft && (
         <div
           className="absolute inset-0 z-30 cursor-crosshair"
@@ -170,11 +173,10 @@ export const CommentLayer = (p: Props) => {
                     <IconButton
                       label="Excluir comentário"
                       className="size-6"
-                      onClick={() => {
-                        if (confirm(c.threadId ? "Excluir esta resposta?" : "Excluir a conversa inteira?")) {
-                          void run(() => p.sceneApi.deleteComment(c.id));
-                          if (!c.threadId) p.setOpenThread(null);
-                        }
+                      onClick={async () => {
+                        if (!(await ask.confirm({ title: c.threadId ? "Excluir esta resposta?" : "Excluir a conversa inteira?", confirm: "Excluir" }))) return;
+                        void run(() => p.sceneApi.deleteComment(c.id));
+                        if (!c.threadId) p.setOpenThread(null);
                       }}
                     >
                       <Icon icon={X} />
