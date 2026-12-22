@@ -198,7 +198,7 @@ func TestAPhotoOfTheWhiteboardBecomesADiagramThroughTheSameValidation(t *testing
 		t.Fatalf("the model got %d files, first: %+v", len(c.files), c.files)
 	}
 	// Charged like any call: the grant minus the cost the provider reported.
-	if got := e.balance(person); got != 3_000_000-12_300 {
+	if got := e.balance(person); got != 1_000_000-12_300 {
 		t.Fatalf("balance = %d", got)
 	}
 }
@@ -359,7 +359,7 @@ func TestHostileAttachmentsAreRefusedWith400AndNeverReachTheModel(t *testing.T) 
 	if n := len(e.fake.calls()); n != 0 {
 		t.Fatalf("%d refused files reached the model", n)
 	}
-	if got := e.balance(person); got != 3_000_000 {
+	if got := e.balance(person); got != 1_000_000 {
 		t.Fatalf("balance = %d: a refused file must cost nothing", got)
 	}
 }
@@ -445,7 +445,7 @@ func TestWithoutAVisionModelTheFileIsNotSentAnywhere(t *testing.T) {
 	if r.status != 501 || r.codeOf(t) != "vision_not_configured" {
 		t.Fatalf("answer = %d %s", r.status, r.body)
 	}
-	if len(e.fake.calls()) != 0 || e.balance(person) != 3_000_000 {
+	if len(e.fake.calls()) != 0 || e.balance(person) != 1_000_000 {
 		t.Fatal("a call was made or charged without a vision model")
 	}
 	// The text keeps working with the text model.

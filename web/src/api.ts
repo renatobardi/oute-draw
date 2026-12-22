@@ -25,6 +25,8 @@ export interface AiStatus {
   creditEnabled: boolean;
   /** Micro-dólares (1 US$ = 1 000 000); pode ficar negativo depois da última chamada. */
   balanceMicro: number;
+  /** O crédito que esta pessoa recebeu uma vez: quem entrou antes da mudança de US$ 3 para US$ 1 mantém o seu. */
+  grantedMicro: number;
   ownKeyAvailable: boolean;
   hasOwnKey: boolean;
   ownKeyHint: string;

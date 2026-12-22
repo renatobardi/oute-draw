@@ -6,7 +6,7 @@ import "errors"
 const (
 	MicroPerDollar = 1_000_000
 	// InitialCredit is what every person gets once, paid by the house key.
-	InitialCredit = 3 * MicroPerDollar
+	InitialCredit = 1 * MicroPerDollar
 )
 
 // ErrUnpricedModel means the answer came from a model the price table does not know.

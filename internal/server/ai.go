@@ -180,6 +180,7 @@ type aiStatusView struct {
 	Enabled         bool   `json:"enabled"`
 	CreditEnabled   bool   `json:"creditEnabled"`
 	BalanceMicro    int64  `json:"balanceMicro"`
+	GrantedMicro    int64  `json:"grantedMicro"`
 	OwnKeyAvailable bool   `json:"ownKeyAvailable"`
 	HasOwnKey       bool   `json:"hasOwnKey"`
 	OwnKeyHint      string `json:"ownKeyHint"`
@@ -194,7 +195,7 @@ func (s *Server) writeAIStatus(w http.ResponseWriter, r *http.Request, u store.U
 		return
 	}
 	writeJSON(w, http.StatusOK, aiStatusView{
-		Enabled: st.Enabled, CreditEnabled: st.CreditEnabled, BalanceMicro: st.BalanceMicro,
+		Enabled: st.Enabled, CreditEnabled: st.CreditEnabled, BalanceMicro: st.BalanceMicro, GrantedMicro: st.GrantedMicro,
 		OwnKeyAvailable: st.OwnKeyAvailable, HasOwnKey: st.HasOwnKey, OwnKeyHint: st.OwnKeyHint,
 		VisionEnabled: st.VisionEnabled,
 	})

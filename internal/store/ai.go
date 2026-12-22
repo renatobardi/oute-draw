@@ -58,6 +58,17 @@ func (s *Store) AICreditBalance(ctx context.Context, userID string) (int64, erro
 	return b, err
 }
 
+// AICreditGranted returns what the person received once, in micro-dollars; 0 before the grant.
+// It is read from the ledger: the amount of the grant changed over time.
+func (s *Store) AICreditGranted(ctx context.Context, userID string) (int64, error) {
+	var a int64
+	err := s.pool.QueryRow(ctx, `SELECT amount_micro FROM ai_credit_entries WHERE user_id = $1 AND kind = 'grant'`, userID).Scan(&a)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return a, err
+}
+
 // ReserveAICredit starts a call: it holds hold micro-dollars, the most the call may
 // cost, and refuses with ErrNoCredit unless the balance minus the holds of the calls
 // already running is above zero. The row lock makes two calls at once count each other.
