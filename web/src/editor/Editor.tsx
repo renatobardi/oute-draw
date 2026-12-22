@@ -1402,16 +1402,22 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           if (file) void openFile(file);
         }}
       />
-      <Dialog open={clearOpen} onOpenChange={setClearOpen} title="Limpar a tela?" description="Todos os elementos saem do desenho. Dá para desfazer com Ctrl+Z.">
-        <div className="flex justify-end gap-2">
-          <Button size="sm" variant="outline" onClick={() => setClearOpen(false)}>
-            Cancelar
-          </Button>
-          <Button size="sm" variant="destructive" onClick={clearScene}>
-            <span className="text-destructive">Limpar a tela</span>
-          </Button>
-        </div>
-      </Dialog>
+      <Dialog
+        open={clearOpen}
+        onOpenChange={setClearOpen}
+        title="Limpar a tela?"
+        description="Todos os elementos saem do desenho. Dá para desfazer com Ctrl+Z."
+        footer={
+          <>
+            <Button size="sm" variant="outline" onClick={() => setClearOpen(false)}>
+              Cancelar
+            </Button>
+            <Button size="sm" variant="destructive" onClick={clearScene}>
+              <span className="text-destructive">Limpar a tela</span>
+            </Button>
+          </>
+        }
+      />
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       {me?.features.ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onCode={insertAiCode} onEdit={insertAiCode} hasUnappliedEdit={aiWouldReplaceEdit} onClose={() => setAiOpen(false)} />}
     </div>
