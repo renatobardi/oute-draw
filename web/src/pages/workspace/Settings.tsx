@@ -8,8 +8,6 @@ import { Badge, Button, Card, Icon, Input, Label, Skeleton, Switch } from "../..
 import { ConfirmDialog } from "./dialogs";
 import { TeamStyle } from "./TeamStyle";
 
-const CREDIT_START = 3_000_000;
-
 export const Settings = ({ me }: { me?: Me | null }) => {
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -94,7 +92,7 @@ export const Settings = ({ me }: { me?: Me | null }) => {
         </div>
         {status.creditEnabled && (
           <p>
-            Crédito: <strong>{dollars(status.balanceMicro)}</strong> <span className="text-muted-foreground">de {dollars(CREDIT_START)} que cada pessoa recebe uma vez.</span>
+            Crédito: <strong>{dollars(status.balanceMicro)}</strong> <span className="text-muted-foreground">de {dollars(status.grantedMicro)} que cada pessoa recebe uma vez.</span>
           </p>
         )}
         <p role="status" className={notice.kind === "empty" || notice.kind === "off" ? "text-destructive" : "text-muted-foreground"}>

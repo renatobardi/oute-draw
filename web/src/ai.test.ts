@@ -4,10 +4,10 @@ import { test } from "node:test";
 import { aiNotice, aiReady, attachmentFailureText, attachmentProblem, diagramFailureText, dollars, editFailureText, editIsStale, keyErrorText, previewLines, previewSummary } from "./ai.ts";
 import type { AiStatus } from "./api.ts";
 
-const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 3_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "", visionEnabled: true };
+const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 1_000_000, grantedMicro: 1_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "", visionEnabled: true };
 
 test("o saldo aparece em dólares, sempre para baixo", () => {
-  assert.equal(dollars(3_000_000).replace(/\s/g, " "), "US$ 3,00");
+  assert.equal(dollars(1_000_000).replace(/\s/g, " "), "US$ 1,00");
   assert.equal(dollars(2_980_875).replace(/\s/g, " "), "US$ 2,98");
   assert.equal(dollars(9_999).replace(/\s/g, " "), "US$ 0,00");
   assert.match(dollars(-9_125), /-/);
@@ -16,7 +16,7 @@ test("o saldo aparece em dólares, sempre para baixo", () => {
 test("pessoa nova vê o crédito e pode gerar", () => {
   const n = aiNotice(base);
   assert.equal(n.kind, "credit");
-  assert.match(n.text, /US\$\s3,00/);
+  assert.match(n.text, /US\$\s1,00/);
   assert.ok(aiReady(base));
 });
 

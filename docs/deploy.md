@@ -281,7 +281,7 @@ resto do app não muda.
 
 ## 15. IA: crédito por pessoa e chave própria (#146, #162)
 
-Cada pessoa recebe **US$ 3,00** de crédito de IA, uma vez, pago pela chave da casa (`OPENROUTER_API_KEY`).
+Cada pessoa recebe **US$ 1,00** de crédito de IA, uma vez, pago pela chave da casa (`OPENROUTER_API_KEY`).
 Gasto o crédito, ela salva **a própria chave do OpenRouter** em Configurações. Toda chamada à IA passa por
 `internal/ai` (API do OpenRouter, `https://openrouter.ai/api/v1`): ele escolhe a chave, lê o custo que o
 OpenRouter devolve na resposta (`usage.cost`) e debita esse custo. Sem custo na resposta, multiplica o `usage`
@@ -304,7 +304,7 @@ repetir o valor.
 1. Gere `DRAW_SECRET_KEY` (`openssl rand -hex 32`), guarde no Vaultwarden e ponha no `/opt/app/.env`.
 2. Ponha `OPENROUTER_API_KEY` (a chave da casa) no mesmo `.env`.
 3. Recrie o app (`docker compose -f deploy/compose.yaml --env-file .env up -d draw`).
-4. Entre como uma pessoa de teste: o diálogo de IA deve mostrar `US$ 3,00`, e Configurações deve ter o campo de chave.
+4. Entre como uma pessoa de teste: o diálogo de IA deve mostrar `US$ 1,00`, e Configurações deve ter o campo de chave.
 
 Ligar só o passo 2 deixa as pessoas gastarem o crédito, sem poder trazer a própria chave depois. Ligar só o
 passo 1 deixa a IA só para quem trouxer chave.

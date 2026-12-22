@@ -125,9 +125,12 @@ func (s *Service) do(ctx context.Context, key, method, path string, in, out any)
 
 // Status is what the settings and the AI dialog show. The key itself is not in it.
 type Status struct {
-	Enabled         bool
-	CreditEnabled   bool
-	BalanceMicro    int64
+	Enabled       bool
+	CreditEnabled bool
+	BalanceMicro  int64
+	// GrantedMicro is what this person received once: people from before the grant
+	// went from 3 dollars to 1 keep what they got.
+	GrantedMicro    int64
 	OwnKeyAvailable bool
 	HasOwnKey       bool
 	OwnKeyHint      string
@@ -146,6 +149,9 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 			return st, err
 		}
 		st.BalanceMicro = b
+		if st.GrantedMicro, err = s.store.AICreditGranted(ctx, userID); err != nil {
+			return st, err
+		}
 	}
 	if s.OwnKeyEnabled() {
 		k, err := s.store.AIKey(ctx, userID)

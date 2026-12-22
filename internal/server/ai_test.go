@@ -302,6 +302,7 @@ type aiStatus struct {
 	Enabled         bool   `json:"enabled"`
 	CreditEnabled   bool   `json:"creditEnabled"`
 	BalanceMicro    int64  `json:"balanceMicro"`
+	GrantedMicro    int64  `json:"grantedMicro"`
 	OwnKeyAvailable bool   `json:"ownKeyAvailable"`
 	HasOwnKey       bool   `json:"hasOwnKey"`
 	OwnKeyHint      string `json:"ownKeyHint"`
@@ -334,15 +335,31 @@ func (e *aiEnv) saveKey(email, key string) resp {
 	return e.do("PUT", "/api/ai/key", email, map[string]string{"key": key})
 }
 
-func TestNewPersonSeesThreeDollarsAndAGenerationDebitsItsCost(t *testing.T) {
+// Quem recebeu US$ 3 antes da mudança fica com o saldo, e o status diz o que ela recebeu:
+// a tela mostra "de US$ 3,00", não o valor de hoje.
+func TestPersonGrantedBeforeTheChangeKeepsTheBalance(t *testing.T) {
+	e := withAI(t, true, true)
+	id := e.userID(person)
+	e.exec(`INSERT INTO ai_credit_entries (id, user_id, kind, amount_micro) VALUES ($1, $2, 'grant', 3000000)`, "00000000-0000-4000-8000-000000000003", id)
+	e.exec(`INSERT INTO ai_credit_balances (user_id, balance_micro) VALUES ($1, 2500000)`, id)
+	got := e.status(person)
+	if got.BalanceMicro != 2_500_000 || got.GrantedMicro != 3_000_000 {
+		t.Fatalf("status = %+v, want balance 2,50 of 3,00 granted", got)
+	}
+	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE user_id = $1 AND kind = 'grant'`, id); n != 1 {
+		t.Fatalf("grants = %d, want 1", n)
+	}
+}
+
+func TestNewPersonSeesOneDollarAndAGenerationDebitsItsCost(t *testing.T) {
 	e := withAI(t, true, true)
 	// The account exists before anyone looks at the credit: the grant is for everyone.
 	id := e.userID(person)
-	if got := e.status(person); got.BalanceMicro != 3_000_000 || !got.Enabled || !got.CreditEnabled {
-		t.Fatalf("status = %+v, want 3,00 dólares", got)
+	if got := e.status(person); got.BalanceMicro != 1_000_000 || got.GrantedMicro != 1_000_000 || !got.Enabled || !got.CreditEnabled {
+		t.Fatalf("status = %+v, want 1,00 dólar", got)
 	}
 	// Looking again does not credit again.
-	if got := e.status(person).BalanceMicro; got != 3_000_000 {
+	if got := e.status(person).BalanceMicro; got != 1_000_000 {
 		t.Fatalf("second look: %d", got)
 	}
 
@@ -352,8 +369,8 @@ func TestNewPersonSeesThreeDollarsAndAGenerationDebitsItsCost(t *testing.T) {
 		t.Fatalf("answer = %v", out)
 	}
 	// The answer says the call cost US$ 0.0123: that is what is debited, not the table's 3 325.
-	if got := e.status(person).BalanceMicro; got != 3_000_000-12_300 {
-		t.Fatalf("balance after one generation = %d, want %d", got, 3_000_000-12_300)
+	if got := e.status(person).BalanceMicro; got != 1_000_000-12_300 {
+		t.Fatalf("balance after one generation = %d, want %d", got, 1_000_000-12_300)
 	}
 	if keys := e.fake.messageKeys(); len(keys) != 1 || keys[0] != houseKey {
 		t.Fatalf("keys used = %v, want the house key", keys)
@@ -381,7 +398,7 @@ func TestPersonWhoAlreadyHadAnAccountGetsTheCreditToo(t *testing.T) {
 	if n := e.intq(`SELECT count(*) FROM ai_credit_entries`) + e.intq(`SELECT count(*) FROM ai_credit_balances`); n != 0 {
 		t.Fatalf("%d AI rows before the first look", n)
 	}
-	if got := e.status(person).BalanceMicro; got != 3_000_000 {
+	if got := e.status(person).BalanceMicro; got != 1_000_000 {
 		t.Fatalf("balance = %d, want 3 000 000", got)
 	}
 	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'grant'`); n != 1 {
@@ -427,7 +444,7 @@ func TestOwnKeyWinsOverCreditEvenWithBalance(t *testing.T) {
 	e := withAI(t, true, true)
 	e.want(e.saveKey(person, ownKey), 200)
 	e.want(e.generate(person), 200)
-	if got := e.status(person).BalanceMicro; got != 3_000_000 {
+	if got := e.status(person).BalanceMicro; got != 1_000_000 {
 		t.Fatalf("balance = %d, an own-key call spent the credit", got)
 	}
 	if keys := e.fake.messageKeys(); keys[0] != ownKey {
@@ -546,7 +563,7 @@ func TestOwnKeyCallNeverTouchesTheLedgerNotEvenWithAnUnpricedModel(t *testing.T)
 	if n := e.intq(`SELECT count(*) FROM ai_credit_entries`); n != entries {
 		t.Fatal("an own-key call wrote to the ledger")
 	}
-	if got := e.balance(person); got != 3_000_000 {
+	if got := e.balance(person); got != 1_000_000 {
 		t.Fatalf("balance = %d", got)
 	}
 	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
@@ -603,8 +620,8 @@ func TestWithoutACostInTheAnswerTheTablePricesTheUsage(t *testing.T) {
 	e.want(e.generate(person), 200)
 	// 1000 in + 500 out + 2000 cache read + 100 cache write on the table's line = 3 325 µUSD
 	// (internal/ai TestCostUsesTheTablePerModelAndRoundsUp).
-	if got := e.balance(person); got != 3_000_000-3_325 {
-		t.Fatalf("balance = %d, want %d", got, 3_000_000-3_325)
+	if got := e.balance(person); got != 1_000_000-3_325 {
+		t.Fatalf("balance = %d, want %d", got, 1_000_000-3_325)
 	}
 	if model, amount, in, out := lastDebit(t, e); model != "openai/gpt-6-luna" || amount != -3_325 || in != 1000 || out != 500 {
 		t.Fatalf("ledger says %s %d %d in %d out", model, amount, in, out)
@@ -635,7 +652,7 @@ func TestProviderFailureReleasesTheHoldAndChargesNothing(t *testing.T) {
 	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
 		t.Fatalf("%d holds left after a failed call", h)
 	}
-	if got := e.balance(person); got != 3_000_000 {
+	if got := e.balance(person); got != 1_000_000 {
 		t.Fatalf("balance = %d after a failed call", got)
 	}
 	e.fake.mu.Lock()
@@ -772,7 +789,7 @@ func TestKeyThatDoesNotOpenIsNotReplacedByTheCredit(t *testing.T) {
 
 func TestWithoutSecretKeyThereIsNoOwnKeyField(t *testing.T) {
 	e := withAI(t, true, false)
-	if st := e.status(person); st.OwnKeyAvailable || !st.CreditEnabled || st.BalanceMicro != 3_000_000 {
+	if st := e.status(person); st.OwnKeyAvailable || !st.CreditEnabled || st.BalanceMicro != 1_000_000 {
 		t.Fatalf("status = %+v", st)
 	}
 	e.want(e.saveKey(person, ownKey), 501)
@@ -817,7 +834,7 @@ func TestWithoutAnyKeyAIIsOff(t *testing.T) {
 func TestCreditIsPerPerson(t *testing.T) {
 	e := withAI(t, true, true)
 	e.want(e.generate(person), 200)
-	if got := e.status("outra@oute.pro").BalanceMicro; got != 3_000_000 {
+	if got := e.status("outra@oute.pro").BalanceMicro; got != 1_000_000 {
 		t.Fatalf("another person's balance = %d", got)
 	}
 }

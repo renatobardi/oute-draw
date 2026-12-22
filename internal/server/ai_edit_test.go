@@ -155,7 +155,7 @@ func TestAnOperationWithAnIdThatDoesNotExistIsRefusedAndAskedAgainOnce(t *testin
 			t.Errorf("the second request does not carry %q:\n%s", want, calls[1].prompt)
 		}
 	}
-	if got := e.balance(person); got != 3_000_000-2*12_300 {
+	if got := e.balance(person); got != 1_000_000-2*12_300 {
 		t.Fatalf("balance = %d: both calls are charged", got)
 	}
 }
@@ -265,7 +265,7 @@ func TestTheEditNeedsAIAndAnEditorAndOnlyChargesTheCall(t *testing.T) {
 	e.want(e.do("POST", "/api/ai/edit-diagram", "", map[string]string{"dsl": openDrawing, "prompt": "adicione cache"}), 401)
 	e.fake.reply(cacheOps)
 	e.editAnswer(e.edit(openDrawing, "adicione cache"), 200)
-	if got := e.balance(person); got != 3_000_000-12_300 {
+	if got := e.balance(person); got != 1_000_000-12_300 {
 		t.Fatalf("balance = %d: one call, one charge", got)
 	}
 }

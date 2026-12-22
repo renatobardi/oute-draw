@@ -82,9 +82,11 @@ export const Sidebar = ({
       <div className="h-3 shrink-0" />
       {item({ kind: "trash" }, "Lixeira", counts.trash)}
       {item({ kind: "members" }, "Membros", counts.members)}
+      <div className="min-h-4 grow" />
+      {/* Os dois itens da conta ficam no pé da barra, junto do bloco da pessoa. */}
       {item({ kind: "tokens" }, "Tokens de API")}
       {item({ kind: "settings" }, "Configurações")}
-      <div className="min-h-4 grow" />
+      <div className="h-2 shrink-0" />
       <div className="flex items-center gap-2 border-t border-sidebar-border px-1 pt-3">
         {me && (
           <>
