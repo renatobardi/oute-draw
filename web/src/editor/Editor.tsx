@@ -26,6 +26,7 @@ import { Button, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
 import { guardOutside } from "../ui/keys";
 import { getPreferredTheme, setTheme as applyTheme } from "../ui/theme";
+import { pageTitle } from "../ui/title";
 import { RoomAccess } from "./access";
 import { AiDialog } from "./AiDialog";
 import { StartCard } from "./StartCard";
@@ -277,7 +278,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   }, [sceneApi, isMember, onRefused]);
 
   useEffect(() => {
-    document.title = title ? `${title} · oute draw` : "oute draw";
+    document.title = pageTitle(title);
   }, [title]);
 
   const initialData = useMemo(() => {

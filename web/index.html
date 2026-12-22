@@ -4,8 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="color-scheme" content="light dark" />
-    <title>oute draw</title>
+    <meta name="theme-color" content="#ffffff" />
+    <title>Draw</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/src/assets/brand/apple-touch-icon.png" />
     <script>
       try {
         const savedTheme = localStorage.getItem("oute-draw-theme");
@@ -13,6 +15,8 @@
           ? savedTheme
           : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.classList.toggle("dark", theme === "dark");
+        // A cor da barra do navegador segue o tema do app, não o do sistema (os valores de --background).
+        if (theme === "dark") document.querySelector('meta[name="theme-color"]').content = "#0c0a09";
       } catch { /* Keep the default light theme when storage is unavailable. */ }
     </script>
   </head>

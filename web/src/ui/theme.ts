@@ -12,8 +12,12 @@ export function getPreferredTheme(): Theme {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+/** `--background` de cada tema, em hex: é o que `<meta name="theme-color">` aceita em todo navegador. */
+export const themeColor: Record<Theme, string> = { light: "#ffffff", dark: "#0c0a09" };
+
 export function setTheme(theme: Theme): void {
   document.documentElement.classList.toggle("dark", theme === "dark");
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", themeColor[theme]);
   try {
     localStorage.setItem(storageKey, theme);
   } catch {
