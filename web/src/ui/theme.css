@@ -52,6 +52,7 @@ body:has(.ui-theme) {
   --color-ring: var(--ring);
   --color-destructive-ink: var(--destructive-ink);
   --color-focus-ring: var(--focus-ring);
+  --color-control-border: var(--control-border);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -95,6 +96,9 @@ body:has(.ui-theme) {
   --destructive-ink: oklch(0.5 0.21 27.325);
   /* Anel de foco: 3,3:1 ou mais sobre fundo, muted e sidebar. `--ring` cheio dava 2,6:1. */
   --focus-ring: oklch(0.62 0.01 56.259);
+  /* Borda de campo e de botão contornado: 3,4:1 ou mais sobre o fundo, o muted e o preenchimento do campo.
+     `--input` e `--border` davam 1,26:1; eles continuam valendo para divisórias e superfícies. */
+  --control-border: oklch(0.62 0.008 56);
 }
 
 .dark {
@@ -122,8 +126,11 @@ body:has(.ui-theme) {
   --role-highlight-group: color-mix(in srgb, #f4c9d4 7%, transparent);
   --canvas-background: oklch(0.18 0.005 50);
   --canvas-dot: oklch(0.985 0.001 106.423 / 12%);
-  /* 5,3:1 ou mais sobre o tom destrutivo a 20%; 4,3:1 no hover a 30%. */
-  --destructive-ink: oklch(0.9 0.08 22.216);
+  /* 4,8:1 ou mais sobre o tom destrutivo a 20% e a 30% (hover), no fundo e no card. O `--destructive` do tema
+     escuro já passava sobre o fundo (5,3:1) e ficava em 4,49:1 sobre card: o tom sobe só o que falta. */
+  --destructive-ink: oklch(0.78 0.15 22.216);
   /* No escuro o `--ring` do Kubo já passa: 3,6:1 sobre card e 4,1:1 sobre o fundo. */
   --focus-ring: var(--ring);
+  /* 3,1:1 ou mais sobre o fundo, o card, o muted e o preenchimento do campo. `--border` dava 1,25:1 e `--input`, 1,48:1. */
+  --control-border: oklch(0.55 0.01 56);
 }
