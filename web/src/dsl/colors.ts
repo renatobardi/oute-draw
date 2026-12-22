@@ -29,6 +29,8 @@ export const EXPORT_LOOK = {
   dark: { paper: "#131110", text: "#a6a09b", line: "#fafaf9" },
 } as const;
 /** `--presence-blue` e `--presence-sakura`, para quem só aceita hex (o cursor do documento). */
+/** Traço da moldura do slide: o `--muted-foreground` do tema claro. */
+export const SLIDE_FRAME = "#78716c";
 export const PRESENCE_HEX = ["#0f68a2", "#a93b65"] as const;
 export const MUTED = "#69625d";
 /** Legenda do nó: mais escura que `MUTED`, para dar AA também sobre fundo de grupo e suave. */

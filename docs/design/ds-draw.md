@@ -121,6 +121,22 @@ Dois lugares ficam fora da escala, de propósito:
 - **Dentro do diagrama:** nome do nó em 13, 15 ou 17 px, legenda em 11 px e etiquetas em 10 px. São do desenho, não da interface ([`draw-v1/README.md`](draw-v1/README.md), seção 5).
 - **Home pública:** o título principal (44 px, 64 px em tela larga) e os títulos de seção (32 e 40 px). É a escala da página de entrada.
 
+## Classes em conflito
+
+`cn` (`web/src/ui/cn.ts`) só junta as classes; não resolve conflito. Se um componente do DS já define uma propriedade (cor do texto, fundo, borda, raio, altura, recuo, peso da fonte) e quem usa passa outra classe da mesma propriedade, vence a que o CSS gerado declarar por último, o que não dá para prever lendo o código.
+
+A regra:
+
+- Para trocar uma propriedade que o componente já define, use a variante ou a propriedade do componente (`variant`, `size`, `selected`, `destructive`).
+- Se não houver, marque a classe como importante (`!text-muted-foreground`). É o único uso admitido de `!`.
+- Classes de propriedades que o componente não define (largura, margem, `flex-1`, `truncate`) passam direto em `className`.
+
+Uma biblioteca de resolução de conflito não foi adotada: os nomes próprios do Draw (`rounded-control`, `text-2xs`, `ring-focus-ring`) teriam de ser ensinados a ela, e um erro nessa configuração apaga classe em silêncio.
+
+## Campo e botão desabilitados
+
+Controle desabilitado fica com 50% de opacidade (40% nas opções dos painéis), e a borda e o texto caem abaixo dos mínimos de contraste. É o esperado: a WCAG dispensa de contraste o componente inativo (critérios 1.4.3 e 1.4.11). Não há token próprio para o estado.
+
 ## Botões fora do `Button`
 
 A regra é usar `Button`, `SegmentedItem`, `OptionChip` e `MenuItem`. Ficam como `<button>` escrito à mão só os casos abaixo, em que o elemento clicável não é um botão do DS. O teste `web/test/raw-buttons.test.mjs` fixa a lista: um `<button>` novo fora dela falha.

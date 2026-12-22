@@ -58,7 +58,7 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
       })}
       {p.canEdit && (
         <div>
-          <Action variant="ghost" onClick={() => void run(api.createEmbed(p.sceneId))}>
+          <Action onClick={() => void run(api.createEmbed(p.sceneId))}>
             Criar token de incorporação
           </Action>
         </div>
