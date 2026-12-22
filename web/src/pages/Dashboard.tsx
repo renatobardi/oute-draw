@@ -298,10 +298,6 @@ export const Dashboard = () => {
         canEdit={canEdit}
         open={navOpen}
         onView={go}
-        onNewScene={() => {
-          setNavOpen(false);
-          setModal({ kind: "new" });
-        }}
         onNewCollection={() => setModal({ kind: "newCollection" })}
       />
       {navOpen && <div className="fixed inset-0 z-[9] bg-black/35 md:hidden" onClick={() => setNavOpen(false)} />}
@@ -376,15 +372,16 @@ export const Dashboard = () => {
               </div>
             )}
             {canEdit && sceneTools && (
-              <>
-                <Button variant="outline" size="sm" disabled={!!busy} onClick={() => setModal({ kind: "import" })}>
-                  {busy === "import" ? "Importando…" : "Importar"}
-                </Button>
-                <Button size="sm" onClick={() => setModal({ kind: "new" })}>
-                  <Icon icon={Plus} />
-                  Novo desenho
-                </Button>
-              </>
+              <Button variant="outline" size="sm" disabled={!!busy} onClick={() => setModal({ kind: "import" })}>
+                {busy === "import" ? "Importando…" : "Importar"}
+              </Button>
+            )}
+            {/* O único primário do workspace (#235). Fica em todas as telas: a barra lateral não tem mais o botão. */}
+            {canEdit && (
+              <Button size="sm" onClick={() => setModal({ kind: "new" })}>
+                <Icon icon={Plus} />
+                Novo desenho
+              </Button>
             )}
           </div>
 

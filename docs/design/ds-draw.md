@@ -86,8 +86,10 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 
 | Item | Kubo v3 | Draw | Situação |
 | --- | --- | --- | --- |
-| Tokens `--sidebar-*` | usados pela barra lateral | copiados, sem utilitário do Tailwind e sem uso | A alinhar ([#235](https://github.com/renatobardi/oute-draw/issues/235)) |
-| Item ativo, fundo da barra, botão primário | receita de `components/navigation/` | segue o print de 12/12/2026 | A alinhar, por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7949982839) ([#235](https://github.com/renatobardi/oute-draw/issues/235)) |
+| Tokens `--sidebar-*` | usados pela barra lateral | os mesmos, com utilitário do Tailwind (`bg-sidebar`, `border-sidebar-border`…) | Igual |
+| Item ativo e fundo da barra | `--sidebar-accent` no ativo, `--sidebar` no fundo, `--sidebar-border` na borda | os mesmos | Igual, por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7949982839) |
+| Botão primário | um por tela, no cabeçalho da página | "Novo desenho" só no cabeçalho, em todas as telas do workspace | Igual (mesma decisão) |
+| Altura do item, ícone em todo item, rodapé da barra, gatilho no cabeçalho | 32 px, ícone de 16 px sempre, linha clicável com avatar quadrado, gatilho e divisor | 36 px, ícone só nas coleções, avatar redondo com tema e "Sair", sem gatilho no desktop | A alinhar ([#235](https://github.com/renatobardi/oute-draw/issues/235)): ainda sem decisão |
 | Navegação a 390 px | barra de abas embaixo | gaveta lateral | Desvio decidido ([mesma decisão](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7949982839)): as coleções têm tamanho variável e não cabem em abas fixas |
 | Tokens `--chart-*` | gráficos monocromáticos | copiados, sem uso | Fora de escopo: o Draw não tem gráfico. Ficam para o arquivo continuar igual ao do Kubo |
 

@@ -91,6 +91,7 @@ Negrito = padrão. Trocar qualquer chave redesenha tudo sem mover nada.
 ### Comportamentos que o print não mostra
 
 - **Home:** sem sessão, `/` é a home e `/login` o card; "Entrar com Google" vai para `/oauth2/start?rd=…`. Com sessão, `/` abre o workspace.
+- **Workspace, diferente dos prints `03-workspace-*`** (decisão de 22/12/2026, issue #235): o item ativo da barra lateral usa `--sidebar-accent`, não o preto do botão primário; a barra usa `--sidebar` e `--sidebar-border`; "Novo desenho" fica só no cabeçalho da página, em todas as telas do workspace, e não na barra lateral. A 390 px a navegação continua sendo a gaveta.
 - **Workspace:** a busca filtra por título e pelo texto dentro do desenho. Menu do desenho: abrir, renomear, duplicar, exportar, mover para coleção, mover para a lixeira. Na lixeira: restaurar e excluir de vez. Membros: só admin troca papel; a própria linha fica bloqueada. "Novo desenho" abre a janela de modelos.
 - **Editor:**
   - Nada selecionado → painel **Estilo do diagrama**; elemento selecionado → painel **Propriedades** (papel, traço, fundo, preenchimento, espessura, estilo do traço, bordas, opacidade, camadas, ações).
