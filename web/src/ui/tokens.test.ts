@@ -142,3 +142,20 @@ test("a barra do item ativo passa de 3:1 sobre o fundo do item, nos dois temas",
   assert.ok(contrast(token(light, "--sidebar-primary"), token(light, "--sidebar-accent")) >= 3);
   assert.ok(contrast(token(dark, "--sidebar-primary"), token(dark, "--sidebar-accent")) >= 3);
 });
+
+test("a borda de controle passa de 3:1 sobre as superfícies e sobre o preenchimento do campo, nos dois temas", () => {
+  for (const [name, from] of [["claro", light], ["escuro", dark]] as const) {
+    const border = token(from, "--control-border");
+    for (const surface of ["--background", "--card", "--muted"]) {
+      assert.ok(contrast(border, token(from, surface)) >= 3, `${name}, sobre ${surface}`);
+    }
+  }
+  // O campo tem o fundo `input` a 30%. No claro `--input` é opaco; no escuro é branco a 15%.
+  const lightFill = blend(token(light, "--input"), token(light, "--background"), 0.3);
+  assert.ok(contrast(token(light, "--control-border"), lightFill) >= 3, "claro, sobre o preenchimento");
+  for (const surface of ["--background", "--card"]) {
+    const darkFill = blend(blend("#ffffff", token(dark, surface), 0.15), token(dark, surface), 0.3);
+    assert.ok(contrast(token(dark, "--control-border"), darkFill) >= 3, `escuro, sobre o preenchimento em ${surface}`);
+  }
+  assert.ok(contrast(token(light, "--border"), token(light, "--background")) < 3, "o `--border` do modelo não chega a 3:1");
+});

@@ -99,7 +99,7 @@ export const ImportDialog = ({
           <Icon icon={Upload} size={20} className="text-muted-foreground" />
           <span className="font-medium">Arraste os arquivos aqui</span>
           <span className="text-xs text-muted-foreground">ou</span>
-          <label className="cursor-pointer rounded-control border border-input px-3 py-1.5 text-sm font-medium hover:bg-muted has-focus-visible:ring-3 has-focus-visible:ring-focus-ring">
+          <label className="cursor-pointer rounded-control border border-control-border px-3 py-1.5 text-sm font-medium hover:bg-muted has-focus-visible:ring-3 has-focus-visible:ring-focus-ring">
             Escolher arquivos
             <input
               className="sr-only"
