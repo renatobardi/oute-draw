@@ -4,7 +4,7 @@ Referência visual e de comportamento para o épico #8 (issues #9 a #27). Aprova
 
 - `prints/` — cada tela e estado do mockup, claro e escuro. **Comece por aqui.**
 - `mockup/` — fonte do mockup (`*.dc.html`). É HTML com estilos inline e um bloco de script de estado: leia para tirar valores exatos (cores, tamanhos, espaçamentos, textos), não para rodar nem copiar a estrutura. O canvas de design onde ele vive é privado; esta pasta é a cópia oficial.
-- `tokens/` — tokens do DS do Kubo (`colors.css`, `typography.css`, `radius.css`), base da Fase 0.1 (#9).
+- `tokens/` — tokens do DS do Kubo (`colors.css`, `typography.css`, `radius.css`), base da Fase 0.1 (#9). O que o Draw mudou e acrescentou no DS está em [`../ds-draw.md`](../ds-draw.md).
 
 Quando o print e este texto divergirem, vale este texto. Quando o print e o `mockup/` divergirem em um valor, vale o `mockup/`.
 
@@ -18,6 +18,8 @@ Quando o print e este texto divergirem, vale este texto. Quando o print e o `moc
 - **Idioma:** textos visíveis em PT-BR; código, rotas e identificadores em inglês.
 
 ## 2. Interface (DS do Kubo)
+
+A referência do Kubo é a pasta `docs/design/v3/` do repositório `renatobardi/kubo` (a `mvp/` de lá virou histórico). Cada diferença entre o Draw e ela, com o motivo e a situação, está em [`../ds-draw.md`](../ds-draw.md).
 
 | Item | Regra |
 | --- | --- |

@@ -1,0 +1,102 @@
+# O DS do Kubo no Draw
+
+O Draw usa o design system do Kubo. Este documento lista o que o Draw mudou ou acrescentou nele, o motivo e a situação de cada item.
+
+- **Referência do Kubo:** [`renatobardi/kubo`, `docs/design/v3/`](https://github.com/renatobardi/kubo/tree/main/docs/design/v3). A pasta `mvp/` de lá virou histórico em 2026-07-15.
+- **Referência do Draw:** [`draw-v1/`](draw-v1/README.md), aprovada em 12/12/2026.
+- **Última comparação:** 22/12/2026, Kubo no commit `2a05a08`.
+
+## Situações
+
+| Situação | Significado |
+| --- | --- |
+| **Extensão do Draw** | O Kubo não tem; o Draw precisa por causa do produto. Não é desvio. |
+| **Desvio decidido** | O Kubo tem de um jeito e o Draw faz de outro, com decisão registrada. |
+| **A alinhar** | O Draw diverge sem motivo registrado. A issue citada alinha ou transforma em desvio decidido. |
+
+## Tokens
+
+Os três arquivos de `web/src/ui/tokens/` (e a cópia sem escopo em `docs/design/draw-v1/tokens/`) vêm de `docs/design/v3/tokens/` do Kubo. As diferenças são duas, as duas em `typography.css`:
+
+| Item | Kubo v3 | Draw | Motivo | Situação |
+| --- | --- | --- | --- | --- |
+| Escopo da tipografia de base | regras em `body`, `h1`–`h4`, `button` e `*` | as mesmas regras, só dentro de `.ui-theme` | O motor de canvas traz o próprio CSS. Regra global no `body` e no `*` mudava as telas dele | Extensão do Draw |
+| `--font-jp` | declarada (resíduo do logo antigo; o Kubo já marcou para remover) | removida | Nenhuma tela usa | Desvio decidido ([#233](https://github.com/renatobardi/oute-draw/issues/233)) |
+
+`colors.css` e `radius.css` são idênticos aos do Kubo.
+
+Para conferir de novo, com o Kubo clonado ao lado:
+
+```bash
+for f in colors radius typography; do diff ../kubo/docs/design/v3/tokens/$f.css web/src/ui/tokens/$f.css; done
+```
+
+A saída esperada é só o bloco de `typography.css` descrito acima.
+
+## Acrescentado pelo Draw
+
+Tudo em `web/src/ui/theme.css`, fora dos arquivos de token do Kubo.
+
+| Item | O que é | Motivo | Situação |
+| --- | --- | --- | --- |
+| Reset mínimo em `.ui-theme` | `box-sizing`, margens e fontes de formulário, com `:where()` em `@layer base` | O preflight do Tailwind não pode entrar: quebraria o CSS do motor de canvas. Com especificidade zero, qualquer utilitário vence | Extensão do Draw |
+| Papéis semânticos | 18 tokens `--role-<papel>`, `--role-<papel>-soft` e `--role-<papel>-group`, claro e escuro | O conteúdo do diagrama tem cor com significado (Externo, Serviço, Segurança, Dados, Mensageria, Destaque). No Kubo a cor de interface é só stone | Extensão do Draw |
+| Papel do canvas | `--canvas-background`, `--canvas-dot` | O fundo do desenho não é o `--background` da interface | Extensão do Draw |
+| Presença e laser | `--presence-blue`, `--presence-sakura`, `--laser` | Cursores de outras pessoas e o laser da apresentação | Extensão do Draw |
+| Apelidos de raio | `rounded-card` (= `--radius-2xl`) e `rounded-control` (= `--radius-4xl`) | Nome pelo uso, não pelo tamanho | Extensão do Draw |
+| Barra de rolagem no escuro | `scrollbar-color` explícito em `.dark` | O Firefox desenha a barra clara mesmo com `color-scheme: dark` | Extensão do Draw |
+
+## Cor fora da stone
+
+No Kubo, o rosa da sakura (`#f4c9d4`) é a única cor fora da paleta stone e vale só para o logo.
+
+No Draw, o rosa também aparece em **conteúdo**: o papel Destaque, a nota do diagrama e os chips da home que mostram os papéis. Ele **não** entra em botão, navegação, estado nem anel de foco; ali vale a regra do Kubo.
+
+Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/233#issuecomment-7949982481).
+
+## Marca
+
+| Item | Kubo v3 | Draw | Situação |
+| --- | --- | --- | --- |
+| Desenho da sakura | 5 pétalas, estames e ponto central | o mesmo desenho (`Sakura` em `web/src/ui/components.tsx`) | Igual |
+| Palavra | "Kubo" | "Draw" | Desvio decidido (`draw-v1`, seção 1) |
+| Frase | "The art of getting things done" | "Pense junto. Mostre pronto." | Desvio decidido (`draw-v1`, seção 1) |
+| Variantes do logo | `full`, `mark` e `glyph` | só a completa; a `mark` existe como favicon | Fora de escopo: nenhuma tela do Draw usa as outras |
+| Favicon | sakura rosa em quadrado quase preto | o mesmo | Igual ([#232](https://github.com/renatobardi/oute-draw/issues/232)) |
+
+## Componentes
+
+`web/src/ui/components.tsx` contra `docs/design/v3/components/` do Kubo.
+
+| Componente | Kubo v3 | Draw | Motivo | Situação |
+| --- | --- | --- | --- | --- |
+| Dialog, elemento | `div` com véu | `<dialog>` nativo aberto com `showModal()` | Foco preso e Esc sem código próprio | Desvio decidido (`draw-v1`, seção 2) |
+| Dialog, véu | preto a 50% | preto a 35% | O desenho atrás continua legível | Desvio decidido (`draw-v1`, seção 2) |
+| Dialog, título | 18 px, peso 600 | 16 px, peso 500 | Mesmo tamanho do título de card | Desvio decidido (`draw-v1`, seção 2) |
+| Dialog, teclado | não trata | `keys.ts` e `backdrop.ts` barram tecla, recorte e colagem que iriam para o canvas | O motor de canvas escuta o teclado no documento inteiro | Extensão do Draw |
+| Dialog, X e rodapé | X no canto e `footer` | não tem | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
+| Select | lista própria em popover | `<select>` nativo | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
+| Button | 4 tamanhos, 4 de ícone, variante `link` | 3 tamanhos, sem os de ícone, sem `link` | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
+| Badge, Card, Textarea, Switch, Skeleton, Tooltip | receitas da `v3` | medidas diferentes | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
+
+## Navegação
+
+| Item | Kubo v3 | Draw | Situação |
+| --- | --- | --- | --- |
+| Tokens `--sidebar-*` | usados pela barra lateral | copiados, sem utilitário do Tailwind e sem uso | A alinhar ([#235](https://github.com/renatobardi/oute-draw/issues/235)) |
+| Item ativo, fundo da barra, botão primário | receita de `components/navigation/` | segue o print de 12/12/2026 | A alinhar, por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7949982839) ([#235](https://github.com/renatobardi/oute-draw/issues/235)) |
+| Navegação a 390 px | barra de abas embaixo | gaveta lateral | Desvio decidido ([mesma decisão](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7949982839)): as coleções têm tamanho variável e não cabem em abas fixas |
+| Tokens `--chart-*` | gráficos monocromáticos | copiados, sem uso | Fora de escopo: o Draw não tem gráfico. Ficam para o arquivo continuar igual ao do Kubo |
+
+## Uso nas telas
+
+Botão cru, tamanho de fonte fora da escala, sombra e raio arbitrários não são desvio do DS: são telas que não usam o DS. Estão na [#236](https://github.com/renatobardi/oute-draw/issues/236). As regras de sombra e de raio por tipo de superfície entram neste documento quando ela for feita.
+
+## O que vale propor de volta ao Kubo
+
+Sai como issue no repositório do Kubo, fora do épico [#231](https://github.com/renatobardi/oute-draw/issues/231):
+
+- **Escopo `.ui-theme` com `:where()`:** serve a qualquer produto que embute CSS de terceiro.
+- **`<dialog>` nativo:** foco preso e Esc sem biblioteca.
+- **`scrollbar-color` no escuro:** o defeito do Firefox aparece no Kubo também.
+- **Remover `--font-jp`:** o Kubo já marcou como resíduo.
