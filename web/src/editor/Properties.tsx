@@ -3,7 +3,7 @@
 // camadas e ações.
 import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, Copy, MessageSquare, Trash } from "lucide-react";
 import { canvasColor, type CanvasEngine, type EngineCommand, type EngineElement, type EngineStyle } from "../engine";
-import { Icon } from "../ui/components";
+import { Button, Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 import { Arrange } from "./Arrange";
 import { Choice, Section } from "./panelParts";
@@ -172,48 +172,26 @@ export const Properties = ({
               ["sendToBack", ChevronsDown, "Enviar para o fundo"],
             ] as const
           ).map(([cmd, ico, label]) => (
-            <button
-              key={cmd}
-              type="button"
-              aria-label={label}
-              title={label}
-              disabled={!canEdit}
-              onClick={() => onCommand(cmd)}
-              className="inline-flex size-9 items-center justify-center rounded-control hover:bg-accent disabled:opacity-40"
-            >
+            <Button key={cmd} type="button" variant="ghost" size="icon" aria-label={label} title={label} disabled={!canEdit} onClick={() => onCommand(cmd)}>
               <Icon icon={ico} />
-            </button>
+            </Button>
           ))}
         </div>
       </Section>
 
       <Section title="Ações">
         <div className="flex gap-1">
-          <button type="button" aria-label="Duplicar" title="Duplicar (Ctrl+D)" disabled={!canEdit} onClick={() => onCommand("duplicate")} className="inline-flex size-9 items-center justify-center rounded-control hover:bg-accent disabled:opacity-40">
+          <Button type="button" variant="ghost" size="icon" aria-label="Duplicar" title="Duplicar (Ctrl+D)" disabled={!canEdit} onClick={() => onCommand("duplicate")}>
             <Icon icon={Copy} />
-          </button>
+          </Button>
           {onComment && (
-            <button
-              type="button"
-              aria-label="Comentar"
-              aria-pressed={commenting}
-              title="Comentar neste ponto"
-              onClick={onComment}
-              className={cn("inline-flex size-9 items-center justify-center rounded-control hover:bg-accent", commenting && "bg-accent")}
-            >
+            <Button type="button" variant="ghost" size="icon" aria-label="Comentar" aria-pressed={commenting} title="Comentar neste ponto" onClick={onComment} className={cn(commenting && "bg-accent")}>
               <Icon icon={MessageSquare} />
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            aria-label="Excluir"
-            title="Excluir (Delete)"
-            disabled={!canEdit}
-            onClick={() => onCommand("delete")}
-            className="inline-flex size-9 items-center justify-center rounded-control bg-destructive/10 text-destructive-ink hover:bg-destructive/15 disabled:opacity-40"
-          >
+          <Button type="button" variant="destructive" size="icon" aria-label="Excluir" title="Excluir (Delete)" disabled={!canEdit} onClick={() => onCommand("delete")}>
             <Icon icon={Trash} />
-          </button>
+          </Button>
         </div>
       </Section>
     </aside>

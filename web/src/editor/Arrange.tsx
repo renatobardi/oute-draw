@@ -26,23 +26,15 @@ import {
 } from "lucide-react";
 
 import { arrangement, type CanvasEngine, type EngineArrowhead, type EngineCommand, type EngineElement, type EngineTextStyle } from "../engine";
-import { Icon } from "../ui/components";
+import { Button, Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 import { Choice, Section } from "./panelParts";
 import { ARROWHEADS, FONT_FAMILIES, FONT_SIZES } from "./style";
 
 const IconAction = ({ label, icon, onClick, disabled, pressed }: { label: string; icon: LucideIcon; onClick: () => void; disabled?: boolean; pressed?: boolean }) => (
-  <button
-    type="button"
-    aria-label={label}
-    title={label}
-    aria-pressed={pressed}
-    disabled={disabled}
-    onClick={onClick}
-    className={cn("inline-flex size-9 items-center justify-center rounded-control hover:bg-accent disabled:pointer-events-none disabled:opacity-40", pressed && "bg-accent")}
-  >
+  <Button type="button" variant="ghost" size="icon" aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick} className={cn(pressed && "bg-accent")}>
     <Icon icon={icon} />
-  </button>
+  </Button>
 );
 
 /** Botões com ícone, uma escolha só. */

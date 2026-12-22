@@ -22,6 +22,7 @@ import {
   Type,
   Undo2,
   Wand2,
+  X,
   ZoomIn,
   ZoomOut,
   Maximize,
@@ -30,7 +31,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { EngineTool } from "../engine";
-import { Dialog, Icon } from "../ui/components";
+import { Button, Dialog, Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 import { useEscape } from "../ui/escape";
 import { guardCanvas } from "../ui/keys";
@@ -299,9 +300,9 @@ export const HelpDialog = ({ open, onClose }: { open: boolean; onClose: () => vo
       ))}
     </div>
     <div className="mt-5 flex justify-end">
-      <button type="button" onClick={onClose} className="inline-flex h-8 items-center rounded-control bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:opacity-80">
+      <Button type="button" size="sm" onClick={onClose}>
         Fechar
-      </button>
+      </Button>
     </div>
   </Dialog>
   );
@@ -317,8 +318,8 @@ export const HelpButton = ({ onClick }: { onClick: () => void }) => (
 export const Toast = ({ message, onClose }: { message: string; onClose: () => void }) => (
   <div role="status" className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-2xl border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg">
     <span className="flex-1">{message}</span>
-    <button type="button" aria-label="Fechar aviso" onClick={onClose} className="-m-1 rounded-md px-1.5 text-muted-foreground hover:bg-accent">
-      ×
-    </button>
+    <Button type="button" variant="ghost" size="icon-xs" aria-label="Fechar aviso" onClick={onClose} className="-m-1 !text-muted-foreground">
+      <Icon icon={X} />
+    </Button>
   </div>
 );
