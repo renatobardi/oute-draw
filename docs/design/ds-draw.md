@@ -120,6 +120,22 @@ Dois lugares ficam fora da escala, de propósito:
 - **Dentro do diagrama:** nome do nó em 13, 15 ou 17 px, legenda em 11 px e etiquetas em 10 px. São do desenho, não da interface ([`draw-v1/README.md`](draw-v1/README.md), seção 5).
 - **Home pública:** o título principal (44 px, 64 px em tela larga) e os títulos de seção (32 e 40 px). É a escala da página de entrada.
 
+## Botões fora do `Button`
+
+A regra é usar `Button`, `SegmentedItem`, `OptionChip` e `MenuItem`. Ficam como `<button>` escrito à mão só os casos abaixo, em que o elemento clicável não é um botão do DS. O teste `web/test/raw-buttons.test.mjs` fixa a lista: um `<button>` novo fora dela falha.
+
+| Padrão | Onde | Por que fica |
+| --- | --- | --- |
+| Botão de ferramenta do editor | `editor/Chrome.tsx` (`IconButton`), `editor/DiagramStylePanel.tsx` | Componente próprio da barra de ferramentas: quadrado, com estado pressionado e dica com atalho |
+| Amostra de cor | `editor/Properties.tsx` | Círculo pintado com a cor, com anel quando marcado |
+| Linha de lista | `editor/Panels.tsx`, `editor/LiveMap.tsx` (três), `editor/Comments.tsx` (conversa), `document/DocumentPane.tsx`, `pages/workspace/Bell.tsx` | Linha inteira clicável, com mais de um texto dentro |
+| Cartão clicável | `pages/workspace/NewDrawing.tsx` (dois), `editor/StartCard.tsx` (dois), `pages/workspace/dialogs.tsx` | Cartão com título, descrição ou miniatura |
+| Item da grade de ícones | `editor/IconLibrary.tsx` (dois: inserir e remover) | Ícone com o nome embaixo; o remover é um ponto no canto |
+| Item da barra lateral | `pages/workspace/Sidebar.tsx` | Item de navegação com barra e contador ([decisão de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7960792735)) |
+| Marcador de comentário | `editor/Comments.tsx` | Balão numerado sobre o desenho |
+| Miniatura de slide | `editor/Presentation.tsx` | Imagem clicável |
+| Link em linha | `editor/CodePanel.tsx` | Texto de erro que leva à linha do código |
+
 ## Sombra
 
 O modelo quase não usa sombra: card e painel se definem pelo anel de 1 px. O Draw segue isso e admite sombra só no que flutua sobre outro conteúdo. Um teste (`web/test/surface-scale.test.mjs`) falha se aparecer sombra fora desta lista.

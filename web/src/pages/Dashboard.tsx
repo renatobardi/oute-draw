@@ -302,7 +302,7 @@ export const Dashboard = () => {
       {navOpen && <div className="fixed inset-0 z-[9] bg-black/35 md:hidden" onClick={() => setNavOpen(false)} />}
 
       <div className="flex min-w-0 grow flex-col">
-        <header className="flex min-h-18 flex-wrap items-center gap-3 border-b border-border/50 px-4 py-3 md:px-6">
+        <header className="flex min-h-18 flex-wrap items-center gap-3 border-b border-border/50 px-4 py-3 md:flex-nowrap md:px-6">
           <Button variant="ghost" size="icon-sm" className="md:!hidden" aria-label="Navegação" title="Navegação" aria-expanded={navOpen} onClick={() => setNavOpen((o) => !o)}>
             <Icon icon={MenuIcon} />
           </Button>
@@ -317,7 +317,7 @@ export const Dashboard = () => {
             <Bell />
           </div>
           {scenesView && (
-            <div className="relative w-[340px] max-w-full md:order-1">
+            <div className="relative w-[340px] max-w-full md:order-1 md:min-w-40 md:shrink-[100]">
               <Icon icon={Search} className="pointer-events-none absolute left-3 top-2.5 text-muted-foreground" />
               <Input
                 type="search"
