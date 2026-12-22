@@ -7,6 +7,7 @@ import { pendingCode } from "../dsl/pending";
 import { navigate } from "../nav";
 import { cn } from "../ui/cn";
 import { Button, Icon, Input } from "../ui/components";
+import { pageTitle } from "../ui/title";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
 import { Members } from "./workspace/Members";
@@ -102,7 +103,7 @@ export const Dashboard = () => {
   }, [view, query, fail]);
 
   useEffect(() => {
-    document.title = "oute draw";
+    document.title = pageTitle();
     api.me().then(setMe).catch(fail);
     loadCollections();
     loadCounts();

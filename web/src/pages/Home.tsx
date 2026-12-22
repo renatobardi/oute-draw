@@ -11,6 +11,7 @@ import exampleSketch from "../assets/home/exemplo-esboco.webp";
 import { navigate } from "../nav";
 import { Badge, Button, Card, Icon, Logo } from "../ui/components";
 import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
+import { pageTitle } from "../ui/title";
 
 // Public home (no session). Copy and structure follow docs/design/draw-v1 (mockup/Main.dc.html).
 // The images are captures of this app running locally with test data; how to redo them is in
@@ -50,6 +51,9 @@ function HeroCapture({ dark }: { dark: boolean }) {
 export function Home() {
   const [theme, updateTheme] = useState<Theme>(getPreferredTheme);
   useEffect(() => setTheme(theme), [theme]);
+  useEffect(() => {
+    document.title = pageTitle();
+  }, []);
   const dark = theme === "dark";
   return (
     <div className="ui-theme min-h-dvh bg-background font-sans text-[14px] text-foreground">

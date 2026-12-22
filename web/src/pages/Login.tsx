@@ -5,6 +5,7 @@ import { useSession, safeNext } from "../session";
 import { navigate } from "../nav";
 import { Button, Card, Icon, Logo } from "../ui/components";
 import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
+import { pageTitle } from "../ui/title";
 
 /** The sign-in card (mockup/Login.dc.html). Signed-in users are sent on to where they were going. */
 export function Login({ denied = false }: { denied?: boolean }) {
@@ -12,6 +13,9 @@ export function Login({ denied = false }: { denied?: boolean }) {
   const next = safeNext(new URLSearchParams(location.search).get("rd"));
   const [theme, updateTheme] = useState<Theme>(getPreferredTheme);
   useEffect(() => setTheme(theme), [theme]);
+  useEffect(() => {
+    document.title = pageTitle("Entrar");
+  }, []);
   useEffect(() => {
     if (session.state === "in") navigate(next);
   }, [session.state, next]);
