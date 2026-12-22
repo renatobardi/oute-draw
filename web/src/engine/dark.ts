@@ -5,21 +5,26 @@
 // O canvas e a imagem exportada usam esta mesma conta. Um filtro CSS não serve: há cores do design
 // que ele não produz a partir de cor nenhuma.
 
-/** Cor salva (papel claro) → cor pintada no escuro, em hex. */
-export const ROLE_DARK: Record<string, string> = {
-  "#69625d": "#aaa39d", // externo, traço: oklch(0.72 0.012 60)
-  "#f1eeeb": "#312d2a", // externo, suave: oklch(0.3 0.008 60)
-  "#1f6cb0": "#73b0ee", // serviço, traço: oklch(0.74 0.11 250)
-  "#ddedff": "#192f46", // serviço, suave: oklch(0.3 0.05 250)
-  "#c13c36": "#f2897e", // segurança, traço: oklch(0.74 0.13 27)
-  "#ffe7e4": "#4a231f", // segurança, suave: oklch(0.31 0.06 27)
-  "#267b4c": "#75be8f", // dados, traço: oklch(0.74 0.1 155)
-  "#daf3e1": "#173523", // dados, suave: oklch(0.3 0.05 155)
-  "#b17000": "#e1ad63", // mensageria, traço: oklch(0.78 0.11 75)
-  "#fdecd1": "#422f13", // mensageria, suave: oklch(0.32 0.05 75)
-  "#b76c84": "#f4c9d4", // destaque, traço: #f4c9d4
-  "#f4c9d4": "#4d2d37", // destaque, suave: oklch(0.34 0.05 0)
+import { ROLE_COLORS } from "../dsl/colors.ts";
+import type { Role } from "../dsl/model.ts";
+
+/** Par escuro de cada papel: traço e suave, os `--role-*` do tema escuro em `ui/theme.css`. */
+const DARK_PAIRS: Record<Role, { stroke: string; soft: string }> = {
+  externo: { stroke: "#aaa39d", soft: "#312d2a" }, // oklch(0.72 0.012 60) e oklch(0.3 0.008 60)
+  servico: { stroke: "#73b0ee", soft: "#192f46" }, // oklch(0.74 0.11 250) e oklch(0.3 0.05 250)
+  seguranca: { stroke: "#f2897e", soft: "#4a231f" }, // oklch(0.74 0.13 27) e oklch(0.31 0.06 27)
+  dados: { stroke: "#75be8f", soft: "#173523" }, // oklch(0.74 0.1 155) e oklch(0.3 0.05 155)
+  mensageria: { stroke: "#e1ad63", soft: "#422f13" }, // oklch(0.78 0.11 75) e oklch(0.32 0.05 75)
+  destaque: { stroke: "#f4c9d4", soft: "#4d2d37" }, // #f4c9d4 e oklch(0.34 0.05 0)
 };
+
+/** Cor salva (papel claro, de `dsl/colors.ts`) → cor pintada no escuro, em hex. */
+export const ROLE_DARK: Record<string, string> = Object.fromEntries(
+  (Object.keys(DARK_PAIRS) as Role[]).flatMap((role) => [
+    [ROLE_COLORS[role].stroke, DARK_PAIRS[role].stroke],
+    [ROLE_COLORS[role].soft, DARK_PAIRS[role].soft],
+  ]),
+);
 
 /**
  * O mesmo para texto que não é de papel. A legenda do nó (`CAPTION` em `dsl/colors.ts`): a conta
