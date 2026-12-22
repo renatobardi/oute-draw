@@ -3,7 +3,7 @@
 // camadas e ações.
 import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, Copy, MessageSquare, Trash } from "lucide-react";
 import { canvasColor, type CanvasEngine, type EngineCommand, type EngineElement, type EngineStyle } from "../engine";
-import { Button, Icon } from "../ui/components";
+import { Button, Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
 import { Arrange } from "./Arrange";
 import { Choice, Section } from "./panelParts";
@@ -95,20 +95,10 @@ export const Properties = ({
       <Section title="Papel">
         <div className="flex flex-wrap gap-1">
           {ROLES.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              disabled={!canEdit}
-              aria-pressed={role === r.id}
-              onClick={() => onRole(ids, r.id as Role)}
-              className={cn(
-                "flex h-8 basis-[calc(50%-0.125rem)] items-center gap-2 rounded-control px-2 text-sm transition disabled:opacity-40",
-                role === r.id ? "border border-foreground/20 bg-background font-medium shadow-sm" : "border border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
-            >
+            <OptionChip key={r.id} selected={role === r.id} disabled={!canEdit} aria-pressed={role === r.id} onClick={() => onRole(ids, r.id as Role)} className="basis-[calc(50%-0.125rem)]">
               <span className="size-2.5 rounded-full" style={{ background: paint(r.stroke) }} />
               {r.label}
-            </button>
+            </OptionChip>
           ))}
         </div>
       </Section>

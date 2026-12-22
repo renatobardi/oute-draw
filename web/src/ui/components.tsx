@@ -52,6 +52,22 @@ export function SegmentedItem({ selected, icon = false, className, ...props }: B
   );
 }
 
+// Opção de um grupo que quebra em várias linhas (estilo, espessura, papel): só a marcada tem fundo e borda.
+// Quem usa diz o papel (`role="radio"` com `aria-checked`, ou `aria-pressed`).
+export function OptionChip({ selected, className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { selected: boolean }) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "inline-flex h-8 items-center gap-2 rounded-control border px-2.5 text-left text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-40",
+        selected ? "border-foreground/20 bg-background font-medium shadow-sm" : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 // Menu: a superfície e o item, iguais no workspace e no editor (decisão de 22/12/2026, #236). Abrir, fechar,
 // posicionar e andar com as setas é de quem usa.
 export const MENU_SURFACE = "rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg";

@@ -4,7 +4,7 @@ import { Palette } from "lucide-react";
 import { useState } from "react";
 
 import { OUTE_STYLE, ROLES, aspectsOf, teamStyle, type ResolvedStyle, type TeamStyle } from "../dsl";
-import { Icon } from "../ui/components";
+import { Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
 
 const ROWS: { key: keyof ResolvedStyle; label: string; options: [string, string][] }[] = [
@@ -53,17 +53,13 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
             {presets.map(({ id, style: preset }) => {
               const on = (style.palette === "oute") === (id === "oute") && sameAspects(style, preset);
               return (
-                <button
+                <OptionChip
                   key={id}
-                  type="button"
                   role="radio"
+                  selected={on}
                   aria-checked={on}
                   // Um só pedido: as cinco chaves e a paleta, para o desenho inteiro mudar junto.
                   onClick={() => !on && onChange({ ...aspectsOf(preset), palette: id === "oute" ? "oute" : undefined })}
-                  className={cn(
-                    "flex h-9 items-center gap-2 rounded-control border px-2.5 text-left text-sm transition",
-                    on ? "border-foreground/20 bg-background font-medium shadow-sm" : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
-                  )}
                 >
                   <span className="flex gap-0.5" aria-hidden="true">
                     {ROLES.map((r) => (
@@ -71,7 +67,7 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
                     ))}
                   </span>
                   <span className="truncate">{preset.name}</span>
-                </button>
+                </OptionChip>
               );
             })}
           </div>
@@ -84,19 +80,9 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
               {row.options.map(([value, label]) => {
                 const on = style[row.key] === value;
                 return (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => !on && onChange({ [row.key]: value })}
-                    className={cn(
-                      "h-8 rounded-control border px-2.5 text-sm transition",
-                      on ? "border-foreground/20 bg-background font-medium shadow-sm" : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
-                    )}
-                  >
+                  <OptionChip key={value} role="radio" selected={on} aria-checked={on} onClick={() => !on && onChange({ [row.key]: value })}>
                     {label}
-                  </button>
+                  </OptionChip>
                 );
               })}
             </div>
