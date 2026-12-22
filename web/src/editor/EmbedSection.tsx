@@ -2,10 +2,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, api, type Embed } from "../api";
+import { useAsk } from "../ui/dialogs";
 import { Action } from "./controls";
 import { embedHtml, embedMarkdown, embedUrl } from "./embed";
 
 export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boolean; copied: string; onCopy: (key: string, text: string) => void }) => {
+  const ask = useAsk();
   const [embeds, setEmbeds] = useState<Embed[] | null>(null);
   const [error, setError] = useState("");
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado.");
@@ -17,6 +19,7 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
 
   return (
     <section className="flex flex-col gap-2 border-t border-border pt-3" aria-label="Incorporar como imagem">
+      {ask.element}
       <h3 className="text-sm font-medium">Incorporar como imagem</h3>
       <p className="text-xs text-muted-foreground">
         Para README, wiki ou site: <strong className="font-medium text-foreground">quem tiver o endereço vê o desenho sem login</strong>, sempre
@@ -43,8 +46,8 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
             {p.canEdit && (
               <Action
                 variant="destructive"
-                onClick={() => {
-                  if (confirm("Revogar este token? A imagem some das páginas que a usam.")) void run(api.deleteEmbed(p.sceneId, e.id));
+                onClick={async () => {
+                  if (await ask.confirm({ title: "Revogar este token?", description: "A imagem some das páginas que a usam.", confirm: "Revogar" })) void run(api.deleteEmbed(p.sceneId, e.id));
                 }}
               >
                 Revogar

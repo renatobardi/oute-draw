@@ -32,6 +32,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { EngineTool } from "../engine";
 import { Dialog, Icon } from "../ui/components";
 import { cn } from "../ui/cn";
+import { useEscape } from "../ui/escape";
 import { guardCanvas } from "../ui/keys";
 import { SHORTCUTS } from "./style";
 
@@ -275,22 +276,7 @@ export const MainMenu = ({ items }: { items: MenuItem[] }) => {
   );
 };
 
-/**
- * Fecha um diálogo com Esc. The canvas library cancels Escape on the document before a native
- * dialog can close, so this listener takes Escape first (capture, on the window).
- */
-export const useEscape = (open: boolean, onClose: () => void) => {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, onClose]);
-};
+export { useEscape };
 
 export const HelpDialog = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
   useEscape(open, onClose);

@@ -23,6 +23,7 @@ import { codeFromScene } from "../dsl";
 import type { CanvasEngine } from "../engine";
 import { Dialog, Icon, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
+import { useAsk } from "../ui/dialogs";
 import { IconButton, useEscape } from "./Chrome";
 import { Action } from "./controls";
 
@@ -34,8 +35,10 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "edit", label: "Editar o desenho" },
 ];
 
-const REPLACE_EDIT_APPLY = "O painel Código tem uma edição que ainda não foi aplicada. Aplicar a edição da IA a substitui. Continuar?";
-const REPLACE_EDIT = "O painel Código tem uma edição que ainda não foi aplicada. Gerar com a IA a substitui. Continuar?";
+const REPLACE_TITLE = "Substituir a edição do painel Código?";
+const REPLACE_EDIT_APPLY = "O painel Código tem uma edição que ainda não foi aplicada. Aplicar a edição da IA a substitui.";
+const REPLACE_EDIT = "O painel Código tem uma edição que ainda não foi aplicada. Gerar com a IA a substitui.";
+const replaceAsk = (description: string) => ({ title: REPLACE_TITLE, description, confirm: "Continuar", tone: "primary" as const });
 
 /** O mesmo limite de `handleTextToDiagram` no servidor. */
 export const PROMPT_MIN = 3;
@@ -88,6 +91,7 @@ export const AiDialog = ({
   const [mermaid, setMermaid] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const ask = useAsk();
   const [instruction, setInstruction] = useState("");
   /** A edição proposta e o código do desenho para o qual ela foi pedida. */
   const [proposal, setProposal] = useState<{ asked: string; edit: EditDiagram } | null>(null);
@@ -164,14 +168,14 @@ export const AiDialog = ({
     if (edit) setProposal({ asked: drawing, edit });
   };
 
-  const apply = () => {
+  const apply = async () => {
     if (!proposal) return;
     // Quem colabora, ou a própria pessoa, pode ter mexido no desenho enquanto a IA respondia.
     if (editIsStale(proposal.asked, codeFromScene(engine.elements()))) {
       setProposal(null);
       return setError("O desenho mudou enquanto a IA respondia. Nada foi aplicado: peça de novo.");
     }
-    if (hasUnappliedEdit() && !confirm(REPLACE_EDIT_APPLY)) return;
+    if (hasUnappliedEdit() && !(await ask.confirm(replaceAsk(REPLACE_EDIT_APPLY)))) return;
     const code = proposal.edit.dsl;
     setProposal(null);
     setInstruction("");
@@ -184,7 +188,7 @@ export const AiDialog = ({
     if (tab === "edit") return propose();
     if (!ready || running.current) return;
     // Antes do pedido: dizer não não custa crédito.
-    if (tab === "text" && hasUnappliedEdit() && !confirm(REPLACE_EDIT)) return;
+    if (tab === "text" && hasUnappliedEdit() && !(await ask.confirm(replaceAsk(REPLACE_EDIT)))) return;
     const run = new AbortController();
     running.current = run;
     setBusy(true);
@@ -242,6 +246,7 @@ export const AiDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()} title="Gerar diagrama" className="relative m-auto w-[min(35rem,calc(100%-2rem))]">
+      {ask.element}
       <form className="flex flex-col gap-4" onSubmit={onSubmit} onKeyDown={onKeyDown}>
         <div role="tablist" aria-label="Origem do diagrama" className="flex w-fit gap-0.5 rounded-4xl bg-muted p-0.5">
           {TABS.map((t) => (

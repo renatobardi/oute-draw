@@ -29,3 +29,12 @@ test("o Dialog barra o que nasce fora e dentro dele", () => {
   assert.match(code, /const keepInside = \(e: SyntheticEvent\) => e\.stopPropagation\(\);/);
   for (const handler of ["onKeyDown", "onCut", "onPaste"]) assert.ok(code.includes(`${handler}={keepInside}`), handler);
 });
+
+test("nenhuma janela nativa do navegador: confirm, prompt e alert passam pelo `useAsk` (#237)", () => {
+  // `ask.confirm(` é o gancho do DS; comentário não conta.
+  const native = /(?<![.\w])(?:window\.)?(?:confirm|prompt|alert)\(/;
+  const offenders = readdirSync(src, { recursive: true })
+    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path))
+    .filter((path) => native.test(read(path).replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "")));
+  assert.deepEqual(offenders, []);
+});

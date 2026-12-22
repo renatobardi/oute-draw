@@ -2,7 +2,8 @@ import { Copy, Check, Link as LinkIcon, Lock } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, api, type ShareLink } from "../api";
-import { Badge, Dialog, Icon, Input, Select } from "../ui/components";
+import { Badge, Dialog, Icon, Input, Label, Select } from "../ui/components";
+import { useAsk } from "../ui/dialogs";
 import { IconButton, useEscape } from "./Chrome";
 import { Action } from "./controls";
 import { EmbedSection } from "./EmbedSection";
@@ -24,6 +25,8 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
   const [days, setDays] = useState(0);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
+  const [manual, setManual] = useState("");
+  const ask = useAsk();
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Algo deu errado.");
 
   useEscape(true, p.onClose);
@@ -54,7 +57,8 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
       setCopied(key);
       setTimeout(() => setCopied(""), 1500);
     } catch {
-      prompt("Copie o texto:", text);
+      // A área de transferência foi recusada: o texto aparece num campo, já selecionado, para copiar à mão.
+      setManual(text);
     }
   };
 
@@ -69,7 +73,14 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
       description="Membros do workspace já têm acesso. Links abrem sem login, só com um token válido."
       className="relative m-auto w-[min(35rem,calc(100%-2rem))] [&_h2]:[overflow-wrap:anywhere]"
     >
+      {ask.element}
       <div className="flex flex-col gap-4">
+        {manual && (
+          <Label className="flex flex-col gap-2 rounded-lg bg-muted px-3 py-2 text-xs">
+            O navegador não deixou copiar. Copie o texto daqui:
+            <Input readOnly autoFocus aria-label="Texto para copiar" value={manual} className="font-mono text-xs" onFocus={(e) => e.target.select()} onBlur={() => setManual("")} />
+          </Label>
+        )}
         <p className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground">
           <strong className="font-medium">O link também abre o documento deste desenho.</strong> Quem recebe um link que pode editar também escreve nele, e o documento não
           tem histórico de versões.
@@ -145,8 +156,8 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
                     <Action
                       variant="destructive"
                       size="xs"
-                      onClick={() => {
-                        if (confirm("Revogar este link? Quem o tiver perde o acesso na hora.")) {
+                      onClick={async () => {
+                        if (await ask.confirm({ title: "Revogar este link?", description: "Quem o tiver perde o acesso na hora.", confirm: "Revogar" })) {
                           api.deleteShare(p.sceneId, l.id).then(load).catch(fail);
                         }
                       }}
