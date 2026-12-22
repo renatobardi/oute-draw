@@ -242,9 +242,6 @@ export const AiDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()} title="Gerar diagrama" className="relative m-auto w-[min(35rem,calc(100%-2rem))]">
-      <IconButton label="Fechar" onClick={close} className="absolute right-4 top-4">
-        <Icon icon={X} />
-      </IconButton>
       <form className="flex flex-col gap-4" onSubmit={onSubmit} onKeyDown={onKeyDown}>
         <div role="tablist" aria-label="Origem do diagrama" className="flex w-fit gap-0.5 rounded-4xl bg-muted p-0.5">
           {TABS.map((t) => (

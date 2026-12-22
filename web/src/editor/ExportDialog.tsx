@@ -1,12 +1,12 @@
 // Janela "Exportar imagem" (issue #19, print 05-editor-exportar). A prévia é o próprio SVG que
 // gera o arquivo; a composição está em `exportImage.ts`.
-import { ArrowUp, X } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { CanvasEngine } from "../engine";
 import { Button, Dialog, Icon, Select, Switch } from "../ui/components";
 import { cn } from "../ui/cn";
-import { IconButton, useEscape } from "./Chrome";
+import { useEscape } from "./Chrome";
 import {
   ExportTooLargeError,
   fileName,
@@ -189,9 +189,6 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
       description="Margem automática e acabamento de apresentação. Sem marca d'água."
       className="max-h-[calc(100dvh-2rem)] w-[min(820px,calc(100%-1rem))]"
     >
-      <IconButton label="Fechar" onClick={onClose} className="absolute right-4 top-4 size-8">
-        <Icon icon={X} />
-      </IconButton>
       <div className="flex flex-wrap gap-5">
         <div className="flex min-h-40 min-w-0 flex-[1_1_440px] items-center justify-center rounded-xl bg-muted p-4 max-sm:basis-full">
           {image ? (

@@ -1,4 +1,4 @@
-import { Copy, Check, Link as LinkIcon, Lock, X } from "lucide-react";
+import { Copy, Check, Link as LinkIcon, Lock } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, api, type ShareLink } from "../api";
@@ -67,11 +67,8 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
       onOpenChange={(o) => !o && p.onClose()}
       title={`Compartilhar “${p.title}”`}
       description="Membros do workspace já têm acesso. Links abrem sem login, só com um token válido."
-      className="relative m-auto w-[min(35rem,calc(100%-2rem))] [&_h2]:pr-10 [&_h2]:[overflow-wrap:anywhere]"
+      className="relative m-auto w-[min(35rem,calc(100%-2rem))] [&_h2]:[overflow-wrap:anywhere]"
     >
-      <IconButton label="Fechar" onClick={p.onClose} className="absolute right-4 top-4">
-        <Icon icon={X} />
-      </IconButton>
       <div className="flex flex-col gap-4">
         <p className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground">
           <strong className="font-medium">O link também abre o documento deste desenho.</strong> Quem recebe um link que pode editar também escreve nele, e o documento não

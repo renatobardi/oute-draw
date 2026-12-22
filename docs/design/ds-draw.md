@@ -74,7 +74,7 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 | Dialog, véu | preto a 50% | preto a 35% | O desenho atrás continua legível | Desvio decidido (`draw-v1`, seção 2) |
 | Dialog, título | 18 px, peso 600 | 16 px, peso 500 | Mesmo tamanho do título de card | Desvio decidido (`draw-v1`, seção 2) |
 | Dialog, teclado | não trata | `keys.ts` e `backdrop.ts` barram tecla, recorte e colagem que iriam para o canvas | O motor de canvas escuta o teclado no documento inteiro | Extensão do Draw |
-| Dialog, X e rodapé | X no canto e `footer` | não tem | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
+| Dialog, X e rodapé | X no canto e `footer` | os mesmos. O X vem depois do conteúdo no DOM, para o foco inicial cair no primeiro controle da janela | — | Igual |
 | Select | lista própria em popover | `<select>` nativo | — | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)) |
 | Button | 4 tamanhos, 4 de ícone, 6 variantes | os mesmos | — | Igual |
 | Badge, Switch, Skeleton, Tooltip | receitas da `v3` | as mesmas medidas | — | Igual |
