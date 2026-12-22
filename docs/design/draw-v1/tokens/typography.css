@@ -5,7 +5,6 @@
 :root {
   --font-sans: 'Inter Variable', 'Inter', sans-serif;
   --font-heading: 'Inter Variable', 'Inter', sans-serif;
-  --font-jp: 'Noto Sans JP', sans-serif;
 
   /* Tailwind scale used by the app */
   --text-2xs: 0.625rem;   /* 10px — token counts, fine meta */
