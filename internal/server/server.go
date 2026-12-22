@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/avatar"
 	"github.com/renatobardi/oute-draw/internal/config"
 	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/hub"
@@ -54,6 +55,8 @@ type Server struct {
 	embedDrawn  atomic.Int64
 	// painter turns an uploaded SVG icon into a PNG (icons.go).
 	painter *svgicon.Painter
+	// avatars fetches a person's picture from Gravatar or GitHub (profile.go).
+	avatars *avatar.Fetcher
 
 	// send delivers one mention e-mail; mailKick wakes the mailer (mentions.go).
 	send     func(context.Context, mailer.Message) error
@@ -90,6 +93,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		embedSlot:  make(chan struct{}, embedSlots),
 		embedPics:  lru.New[string](embedCacheBytes),
 		painter:    svgicon.NewPainter(),
+		avatars:    &avatar.Fetcher{},
 		mailKick:   make(chan struct{}, 1),
 	}
 	s.send = func(ctx context.Context, m mailer.Message) error { return mailer.Send(ctx, s.cfg.SMTP, m) }
@@ -114,6 +118,11 @@ func (s *Server) Handler() http.Handler {
 	u("GET /api/me", "viewer", s.handleMe)
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
+	u("GET /api/users/{id}/avatar", "viewer", s.handleUserAvatar)
+	u("GET /api/profile", "viewer", s.handleGetProfile)
+	u("PUT /api/profile", "viewer", s.handlePutProfile)
+	u("PUT /api/profile/avatar", "viewer", s.handlePutAvatar)
+	u("POST /api/profile/avatar", "viewer", s.handleUploadAvatar)
 	u("GET /api/notifications", "viewer", s.handleNotifications)
 	u("POST /api/notifications/read", "viewer", s.handleMarkRead)
 	u("GET /api/notification-prefs", "viewer", s.handleGetPrefs)

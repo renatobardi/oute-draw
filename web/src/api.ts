@@ -12,7 +12,34 @@ export interface User {
   name: string;
   role: Role;
   lastSeenAt: string;
+  /** Do perfil: o que a pessoa mostra de si às outras. */
+  title: string;
+  team: string;
+  avatarKind: AvatarKind;
+  avatarColor: AvatarColor;
+  avatarVersion: number;
 }
+
+/** De onde vem o avatar. Gravatar, GitHub e imagem enviada têm uma figura guardada no servidor. */
+export type AvatarKind = "initials" | "generated" | "gravatar" | "github" | "upload";
+export type AvatarColor = "" | "azul" | "sakura" | "verde" | "ambar" | "violeta" | "grafite";
+
+/** O perfil da própria pessoa. `name` é o nome mostrado: o apelido, ou o nome do login sem ele. */
+export interface Profile {
+  email: string;
+  name: string;
+  loginName: string;
+  alias: string;
+  title: string;
+  team: string;
+  bio: string;
+  timezone: string;
+  avatarKind: AvatarKind;
+  avatarColor: AvatarColor;
+  avatarGithub: string;
+  avatarVersion: number;
+}
+export type ProfileText = Pick<Profile, "alias" | "title" | "team" | "bio" | "timezone" | "avatarColor">;
 
 export interface Me {
   user: User;
@@ -293,6 +320,11 @@ export const api = {
 
   me: () => get<Me>("/api/me"),
   users: () => get<User[]>("/api/users"),
+  profile: () => get<Profile>("/api/profile"),
+  saveProfile: (p: ProfileText) => request<Profile>("PUT", "/api/profile", p),
+  setAvatar: (kind: Exclude<AvatarKind, "upload">, github = "") => request<Profile>("PUT", "/api/profile/avatar", { kind, github }),
+  /** A figura vai como está; o servidor lê o tipo dos bytes e guarda só o PNG que ele mesmo pinta. */
+  uploadAvatar: (file: Blob) => request<Profile>("POST", "/api/profile/avatar", undefined, { raw: file, headers: { "Content-Type": "application/octet-stream" } }),
   notices: () => get<{ items: Notice[]; unread: number }>("/api/notifications"),
   markNoticesRead: (commentId?: string) => request<void>("POST", "/api/notifications/read", commentId ? { commentId } : {}),
   noticePrefs: () => get<NoticePrefs>("/api/notification-prefs"),

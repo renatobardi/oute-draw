@@ -2,7 +2,8 @@ import { Users } from "lucide-react";
 
 import { timeAgo, type Me, type Role, type User } from "../../api";
 import { Badge, Card, Icon, Select, Skeleton } from "../../ui/components";
-import { initials, roleLabel } from "./model";
+import { Avatar } from "../../ui/Avatar";
+import { roleLabel } from "./model";
 
 /** Só admin troca papel, e nunca o próprio. */
 export const Members = ({ me, users, onRole }: { me: Me | null; users: User[] | null; onRole: (id: string, role: Role) => void }) => {
@@ -30,12 +31,11 @@ export const Members = ({ me, users, onRole }: { me: Me | null; users: User[] | 
               <tr key={u.id} className="border-t border-border">
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold" aria-hidden="true">
-                      {initials(u.name || u.email)}
-                    </span>
+                    <Avatar user={u} className="size-7 text-xs" />
                     <span className="flex flex-col leading-tight">
                       <span>{u.name}</span>
-                      <span className="text-xs text-muted-foreground">{u.email}</span>
+                      <span className="text-xs text-muted-foreground">{[u.title, u.team].filter(Boolean).join(" · ") || u.email}</span>
+                      {(u.title || u.team) && <span className="text-xs text-muted-foreground">{u.email}</span>}
                     </span>
                     {u.id === me?.user.id && <Badge variant="secondary">você</Badge>}
                   </div>

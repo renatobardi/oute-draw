@@ -144,11 +144,12 @@ A regra é usar `Button`, `SegmentedItem`, `OptionChip` e `MenuItem`. Ficam como
 | Padrão | Onde | Por que fica |
 | --- | --- | --- |
 | Botão de ferramenta do editor | `editor/Chrome.tsx` (`IconButton`), `editor/DiagramStylePanel.tsx` | Componente próprio da barra de ferramentas: quadrado, com estado pressionado e dica com atalho |
-| Amostra de cor | `editor/Properties.tsx` | Círculo pintado com a cor, com anel quando marcado |
+| Amostra de cor | `editor/Properties.tsx`, `pages/workspace/Profile.tsx` (cor do avatar) | Círculo pintado com a cor, com anel quando marcado |
 | Linha de lista | `editor/Panels.tsx`, `editor/LiveMap.tsx` (três), `editor/Comments.tsx` (conversa), `document/DocumentPane.tsx`, `pages/workspace/Bell.tsx` | Linha inteira clicável, com mais de um texto dentro |
 | Cartão clicável | `pages/workspace/NewDrawing.tsx` (dois), `editor/StartCard.tsx` (dois), `pages/workspace/dialogs.tsx` | Cartão com título, descrição ou miniatura |
 | Item da grade de ícones | `editor/IconLibrary.tsx` (dois: inserir e remover) | Ícone com o nome embaixo; o remover é um ponto no canto |
 | Item da barra lateral | `pages/workspace/Sidebar.tsx` | Item de navegação com barra e contador ([decisão de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/235#issuecomment-7960792735)) |
+| Bloco da pessoa na barra lateral | `pages/workspace/Sidebar.tsx` | Avatar, nome e cargo numa linha clicável que abre o Perfil |
 | Marcador de comentário | `editor/Comments.tsx` | Balão numerado sobre o desenho |
 | Miniatura de slide | `editor/Presentation.tsx` | Imagem clicável |
 | Link em linha | `editor/CodePanel.tsx` | Texto de erro que leva à linha do código |

@@ -15,6 +15,9 @@ export function getPreferredTheme(): Theme {
 /** `--background` de cada tema, em hex: é o que `<meta name="theme-color">` aceita em todo navegador. */
 export const themeColor: Record<Theme, string> = { light: "#ffffff", dark: "#0c0a09" };
 
+/** Avisa a tela de que o tema mudou (`useTheme`). */
+export const THEME_EVENT = "oute-draw-theme";
+
 /** Pinta a página com o tema, sem gravar a escolha: a home pública é sempre clara, e isso não pode apagar o tema que a pessoa escolheu no app. */
 export function applyTheme(theme: Theme): void {
   document.documentElement.classList.toggle("dark", theme === "dark");
@@ -28,4 +31,5 @@ export function setTheme(theme: Theme): void {
   } catch {
     // The current page still changes theme if persistence is unavailable.
   }
+  window.dispatchEvent(new Event(THEME_EVENT));
 }

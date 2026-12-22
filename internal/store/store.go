@@ -155,30 +155,43 @@ type User struct {
 	Role       string    `json:"role"`
 	CreatedAt  time.Time `json:"createdAt"`
 	LastSeenAt time.Time `json:"lastSeenAt"`
+	// What the profile shows of a person to the others (profile.go).
+	Title         string `json:"title"`
+	Team          string `json:"team"`
+	AvatarKind    string `json:"avatarKind"`
+	AvatarColor   string `json:"avatarColor"`
+	AvatarVersion int64  `json:"avatarVersion"`
+}
+
+const userCols = `id, email, name, role, created_at, last_seen_at, title, team, avatar_kind, avatar_color, avatar_version`
+
+func scanUser(r pgx.Row, u *User) error {
+	return r.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.LastSeenAt, &u.Title, &u.Team, &u.AvatarKind, &u.AvatarColor, &u.AvatarVersion)
 }
 
 // EnsureUser returns the user for email, creating it with role on first sight.
-// forceRole, when set, is applied on every call (configured admins).
+// forceRole, when set, is applied on every call (configured admins). The name the login
+// sends is kept in login_name; it is the shown name only while the person has no alias.
 func (s *Store) EnsureUser(ctx context.Context, email, name, role string, forceRole bool) (User, error) {
 	var u User
-	q := `INSERT INTO users (id, email, name, role) VALUES ($1, $2, $3, $4)
+	q := `INSERT INTO users (id, email, name, login_name, role) VALUES ($1, $2, $3, $3, $4)
 		ON CONFLICT (email) DO UPDATE SET last_seen_at = now(),
-			name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.name END,
+			login_name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.login_name END,
+			name = CASE WHEN users.alias <> '' THEN users.alias WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.name END,
 			role = CASE WHEN $5 THEN EXCLUDED.role ELSE users.role END
-		RETURNING id, email, name, role, created_at, last_seen_at`
-	err := s.pool.QueryRow(ctx, q, NewID(), email, name, role, forceRole).
-		Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.LastSeenAt)
+		RETURNING ` + userCols
+	err := scanUser(s.pool.QueryRow(ctx, q, NewID(), email, name, role, forceRole), &u)
 	return u, err
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, email, name, role, created_at, last_seen_at FROM users ORDER BY email`)
+	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users ORDER BY email`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (User, error) {
 		var u User
-		return u, r.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.LastSeenAt)
+		return u, scanUser(r, &u)
 	})
 }
 

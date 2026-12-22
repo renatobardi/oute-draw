@@ -377,3 +377,21 @@ as preferências valem na hora de cada menção, e a menção feita com o SMTP d
 - **Ver a fila:** `SELECT email_state, count(*) FROM comment_mentions GROUP BY 1;` (`pending`, `sending`, `sent`,
   `failed`, `none`). `none` é menção sem e-mail (SMTP desligado ou pessoa que desligou).
 - **Rollback:** tire as variáveis `DRAW_SMTP_*` do `.env` e recrie o app. O e-mail desliga e o sino continua.
+
+## 17. Perfil e avatar
+
+Cada pessoa tem um Perfil (apelido, cargo, time, sobre, fuso e avatar), aberto pelo bloco dela no pé do menu.
+Não há variável nova nem mudança no proxy: as rotas (`/api/profile`, `/api/profile/avatar` e
+`/api/users/{id}/avatar`) ficam atrás do login, como o resto de `/api/`.
+
+- **Migração:** `0010_profile.sql` acrescenta colunas a `users` e cria `user_avatars`. O apelido passa a ser o
+  nome mostrado (`users.name`); o nome que o login manda fica em `users.login_name`.
+- **Saída de rede:** "Gravatar" e "GitHub" fazem o app buscar a foto em `gravatar.com` e em `github.com`
+  (que redireciona para `avatars.githubusercontent.com`), por HTTPS, uma vez por escolha. A cópia fica no banco e
+  o navegador nunca chama esses sites. Sem saída para eles, as duas opções respondem "não foi possível buscar" e
+  as outras três (iniciais, desenho gerado, imagem enviada) seguem funcionando.
+- **Imagem enviada:** PNG, JPEG ou WebP de até 2 MB e 12 megapixels. O servidor guarda só um PNG de 256 px que
+  ele mesmo pinta; SVG e GIF são recusados.
+- **Rollback:** o binário anterior funciona com o schema migrado e ignora as colunas novas. Enquanto ele roda, a
+  cada login `users.name` volta a ser o nome do login; o apelido fica guardado em `users.alias` e volta a valer
+  quando o binário novo sobe.

@@ -1,11 +1,12 @@
 import { Folder, LogOut, Moon, Plus, Sun } from "lucide-react";
-import { useState } from "react";
 
 import type { Collection, Me } from "../../api";
+import { Avatar } from "../../ui/Avatar";
 import { cn } from "../../ui/cn";
 import { Button, Icon, Logo } from "../../ui/components";
-import { getPreferredTheme, setTheme } from "../../ui/theme";
-import { initials, roleLabel, viewKey, type View } from "./model";
+import { setTheme } from "../../ui/theme";
+import { useTheme } from "../../ui/useTheme";
+import { roleLabel, viewKey, type View } from "./model";
 
 export interface Counts {
   all?: number;
@@ -33,7 +34,8 @@ export const Sidebar = ({
   onView: (v: View) => void;
   onNewCollection: () => void;
 }) => {
-  const [dark, setDark] = useState(() => getPreferredTheme() === "dark");
+  // O tema também se troca no Perfil.
+  const dark = useTheme() === "dark";
 
   const item = (v: View, label: string, count?: number, folder = false) => {
     const active = viewKey(v) === viewKey(view);
@@ -89,15 +91,23 @@ export const Sidebar = ({
       <div className="h-2 shrink-0" />
       <div className="flex items-center gap-2 border-t border-sidebar-border px-1 pt-3">
         {me && (
-          <>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold" aria-hidden="true">
-              {initials(me.user.name || me.user.email)}
-            </span>
-            <span className="flex min-w-0 grow flex-col leading-tight" title={`${me.user.name} · ${me.user.email}`}>
+          <button
+            type="button"
+            aria-current={view.kind === "profile" ? "page" : undefined}
+            aria-label={`Perfil de ${me.user.name || me.user.email}`}
+            title={`Perfil de ${me.user.name} · ${me.user.email}`}
+            className={cn(
+              "flex min-w-0 grow items-center gap-2 rounded-lg p-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-focus-ring",
+              view.kind === "profile" ? "bg-sidebar-accent text-sidebar-accent-foreground" : "hover:bg-sidebar-accent",
+            )}
+            onClick={() => onView({ kind: "profile" })}
+          >
+            <Avatar user={me.user} className="size-8 text-xs" />
+            <span className="flex min-w-0 grow flex-col leading-tight">
               <span className="truncate text-sm font-medium">{me.user.name || me.user.email}</span>
-              <span className="truncate text-xs text-muted-foreground">{roleLabel[me.user.role]}</span>
+              <span className="truncate text-xs text-muted-foreground">{me.user.title || roleLabel[me.user.role]}</span>
             </span>
-          </>
+          </button>
         )}
         <Button
           variant="ghost"
@@ -107,7 +117,6 @@ export const Sidebar = ({
           title={dark ? "Tema claro" : "Tema escuro"}
           onClick={() => {
             setTheme(dark ? "light" : "dark");
-            setDark(!dark);
           }}
         >
           <Icon icon={dark ? Sun : Moon} />
