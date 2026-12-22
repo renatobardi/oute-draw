@@ -81,7 +81,7 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 | Card, cabeçalho | título, descrição em 12 px e `CardAction` à direita | os mesmos | — | Igual |
 | Card, raiz | coluna com `gap` e `py` de 24 px; o conteúdo só traz o recuo lateral | só a superfície (anel, raio, fundo); cada tela põe o próprio recuo | As 14 telas que usam `Card` passam `p-5`, `p-6` ou `overflow-hidden` direto na raiz | A alinhar ([#236](https://github.com/renatobardi/oute-draw/issues/236)) |
 | Textarea, medidas | mínimo de 64 px, recuo de 12 px, raio `--radius-xl` | os mesmos | — | Igual |
-| Textarea, alça de redimensionar | não tem | alça vertical | No Kubo o campo é de conversa; no Draw ele recebe código e descrições longas, e a alça deixa ver mais linhas | A alinhar ([#234](https://github.com/renatobardi/oute-draw/issues/234)): ainda sem decisão |
+| Textarea, alça de redimensionar | não tem | alça vertical | No Kubo o campo é de conversa; no Draw ele recebe código e descrições longas, e a alça deixa ver mais linhas | Desvio decidido ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/234#issuecomment-7958666592)) |
 
 ## Navegação
 
