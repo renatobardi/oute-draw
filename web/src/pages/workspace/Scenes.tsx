@@ -37,7 +37,7 @@ const Actions = ({ scene, menuFor }: { scene: SceneMeta; menuFor: Props["menuFor
 };
 
 // `leading-6`: o título é um alvo de toque e precisa de 24 px de altura (#240).
-const link = "rounded-md leading-6 outline-none focus-visible:ring-3 focus-visible:ring-focus-ring";
+const link = "inline-block rounded-md leading-6 outline-none focus-visible:ring-3 focus-visible:ring-focus-ring";
 
 export const SceneGrid = ({ scenes, collections, trash, menuFor }: Props) => (
   <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-4">

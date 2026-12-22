@@ -96,7 +96,7 @@ const CreateDialog = ({ canEdit, onCreated, onClose }: { canEdit: boolean; onCre
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium">O que ele pode fazer</legend>
           {SCOPES.filter((s) => canEdit || s.id !== "write").map((s) => (
-            <label key={s.id} className="flex items-start gap-2.5">
+            <label key={s.id} className="flex min-h-6 items-start gap-2.5">
               <input
                 type="checkbox"
                 className="mt-1"
@@ -179,7 +179,7 @@ export const Tokens = ({ me }: { me: Me | null }) => {
         <Icon icon={KeyRound} />
         <span className="grow basis-60">Com um token, um agente cria e muda desenhos pela API ou pelo MCP, sem passar pelo login. Revogar vale na hora.</span>
         {isAdmin && (
-          <label className="flex items-center gap-2">
+          <label className="flex min-h-6 items-center gap-2">
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
             Tokens de todos
           </label>
