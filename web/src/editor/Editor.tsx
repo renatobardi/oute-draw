@@ -1072,9 +1072,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       {call.error && !bare && (
         <div role="alert" className="flex items-center gap-3 border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           <span className="flex-1">{call.error}</span>
-          <button type="button" aria-label="Fechar" onClick={() => setCall((c) => ({ ...c, error: "" }))} className="px-1">
-            ×
-          </button>
+          <Button type="button" variant="ghost" size="icon-xs" aria-label="Fechar" onClick={() => setCall((c) => ({ ...c, error: "" }))} className="!text-destructive-ink hover:!bg-destructive/10">
+            <Icon icon={X} />
+          </Button>
         </div>
       )}
 

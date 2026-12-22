@@ -3,7 +3,7 @@
 import { Mic, MicOff, MonitorUp, PhoneOff } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Icon } from "../ui/components";
+import { Button, Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 import { IconButton } from "./Chrome";
 import { callClock, people } from "./labels";
@@ -44,15 +44,10 @@ export const CallBar = (p: {
       <IconButton label={p.sharing ? "Parar de compartilhar tela" : "Compartilhar tela"} pressed={p.sharing} onClick={p.onScreen} className="size-8 rounded-full">
         <Icon icon={MonitorUp} />
       </IconButton>
-      <button
-        type="button"
-        aria-label="Sair da chamada"
-        onClick={p.onLeave}
-        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-destructive/10 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/20 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
+      <Button type="button" variant="destructive" size="sm" aria-label="Sair da chamada" onClick={p.onLeave}>
         <Icon icon={PhoneOff} />
         Sair
-      </button>
+      </Button>
     </div>
   );
 };
