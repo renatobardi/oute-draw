@@ -2,7 +2,7 @@
 // que ele representa, para o desenho poder virar código de novo (`decompile.ts`).
 
 import { toSceneElement, toModel } from "../engine/draw.ts";
-import { CAPTION, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
+import { CAPTION, CONNECTOR, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import { ensureTeamStyle, withTeamDefaults } from "./team.ts";
 import type { SceneElement } from "./decompile.ts";
 import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, textWidth, type Box, type Layout } from "./layout.ts";
@@ -167,7 +167,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const bind = (node: string) => ({ elementId: `dsl-n-${node}`, focus: 0, gap: 1 });
     push(id, "arrow", geometry, { k: "edge", i, from: e.from, to: e.to, ...route }, {
       groups,
-      style: { stroke: `${INK}8c`, fill: "transparent", fillStyle: "solid", strokeWidth: 1.25, strokeStyle: e.async ? "dashed" : "solid", roughness: 0, opacity: 100, roundness: null },
+      style: { stroke: CONNECTOR, fill: "transparent", fillStyle: "solid", strokeWidth: 1.25, strokeStyle: e.async ? "dashed" : "solid", roughness: 0, opacity: 100, roundness: null },
       connection: { from: bind(e.from), to: bind(e.to), startHead: null, endHead: "triangle", elbowed: false },
       path: { points: local },
     });

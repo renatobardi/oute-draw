@@ -30,6 +30,7 @@ import type {
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { placeTexts } from "./textStyle";
+import { INK } from "../dsl/colors.ts";
 import { centerAction, centerKey } from "./center";
 import { plainClipPaths } from "./clip";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
@@ -66,7 +67,7 @@ export const canvasColor = (theme: "light" | "dark", color: string) => (theme ==
 
 // Padrões de quem desenha: tinta do DS, texto em Inter e traço limpo, no lugar dos da biblioteca.
 // A família 6 é a que o build troca por Inter (`engine-assets.mjs`).
-const DEFAULT_STYLE = { currentItemStrokeColor: "#1c1917", currentItemFontFamily: 6, currentItemRoughness: 0 };
+const DEFAULT_STYLE = { currentItemStrokeColor: INK, currentItemFontFamily: 6, currentItemRoughness: 0 };
 
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;

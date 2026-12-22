@@ -1,7 +1,7 @@
 // Estilo do time (#24): a paleta nomeada e os padrões do workspace, sobre o sistema de estilos da #18.
 // Sem imports de runtime além dos módulos do DSL: os testes rodam isto direto no Node.
 
-import { ROLE_COLORS } from "./colors.ts";
+import { PAPER, ROLE_COLORS } from "./colors.ts";
 import type { Diagram, Role } from "./model.ts";
 import type { ResolvedStyle } from "./restyle.ts";
 
@@ -58,7 +58,6 @@ export const inkFor = (stroke: string, soft: string, paper: string): string => {
 };
 
 const HEX = /^#[0-9a-f]{6}$/;
-const PAPER = "#fbfaf8";
 
 /** Pinta o que o compilador e o repintor leem. Cor que não é #rrggbb fica como estava. */
 export const applyPalette = (palette: Partial<Record<Role, PaletteColor>>) => {
