@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { cn } from "../ui/cn";
+import { MENU_SURFACE, MenuItem } from "../ui/components";
 import { focusCanvasRoot } from "../engine";
 import { useEscape } from "./Chrome";
 import { runItem } from "./runItem";
@@ -90,28 +91,23 @@ export const ContextMenu = ({ at, items, onClose }: { at: { x: number; y: number
       onMouseDown={(e) => e.preventDefault()}
       onKeyDown={onKeyDown}
       style={{ left: pos.x, top: pos.y }}
-      className="fixed z-50 max-h-[calc(100dvh-16px)] min-w-60 overflow-y-auto rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+      className={cn("fixed z-50 max-h-[calc(100dvh-16px)] min-w-60 overflow-y-auto", MENU_SURFACE)}
     >
       {items.map((item, i) => (
         <div key={item.label + i}>
           {item.separatorBefore && <div role="separator" className="my-1 h-px bg-border" />}
-          <button
-            type="button"
-            role="menuitem"
+          <MenuItem
             disabled={item.disabled}
+            destructive={item.destructive}
+            hint={item.hint}
             onClick={() => {
               focusCanvasRoot();
               onClose();
               runItem(item);
             }}
-            className={cn(
-              "flex w-full items-center justify-between gap-6 rounded-xl px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40",
-              item.destructive && "text-destructive-ink hover:bg-destructive/10 focus-visible:bg-destructive/10",
-            )}
           >
             <span>{item.label}</span>
-            {item.hint && <kbd className="font-sans text-xs text-muted-foreground">{item.hint}</kbd>}
-          </button>
+          </MenuItem>
         </div>
       ))}
     </div>

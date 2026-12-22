@@ -3,7 +3,7 @@ import { Ellipsis, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "../../ui/cn";
-import { Button, Icon } from "../../ui/components";
+import { Button, Icon, MENU_SURFACE, MenuItem } from "../../ui/components";
 
 export interface MenuEntry {
   label: string;
@@ -100,21 +100,16 @@ export const ActionsMenu = ({ label, items }: { label: string; items: MenuEntry[
           id={id}
           role="menu"
           aria-label={label}
-          className="invisible fixed z-20 flex w-56 flex-col overflow-y-auto rounded-xl bg-popover p-1 text-left text-popover-foreground shadow-lg ring-1 ring-foreground/10"
+          className={cn("invisible fixed z-20 flex w-56 flex-col overflow-y-auto text-left", MENU_SURFACE)}
         >
           {items.map((item, i) => (
             <Fragment key={`${i}-${item.label}`}>
               {item.separated && <div role="separator" className="my-1 h-px shrink-0 bg-border" />}
-              {item.heading && <div className="px-2 pb-0.5 pt-1.5 text-xs text-muted-foreground">{item.heading}</div>}
-              <button
-                type="button"
-                role="menuitem"
+              {item.heading && <div className="px-3 pb-0.5 pt-1.5 text-xs text-muted-foreground">{item.heading}</div>}
+              <MenuItem
                 tabIndex={-1}
-                className={cn(
-                  "flex min-h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted",
-                  item.indent && "pl-8",
-                  item.destructive && "text-destructive",
-                )}
+                indent={item.indent}
+                destructive={item.destructive}
                 onClick={() => {
                   close(true);
                   item.onSelect();
@@ -122,7 +117,7 @@ export const ActionsMenu = ({ label, items }: { label: string; items: MenuEntry[
               >
                 {item.icon && <Icon icon={item.icon} />}
                 <span className="truncate">{item.label}</span>
-              </button>
+              </MenuItem>
             </Fragment>
           ))}
         </div>

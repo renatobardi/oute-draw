@@ -31,7 +31,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { EngineTool } from "../engine";
-import { Button, Dialog, Icon } from "../ui/components";
+import { Button, Dialog, Icon, MENU_SURFACE, MenuItem } from "../ui/components";
 import { cn } from "../ui/cn";
 import { useEscape } from "../ui/escape";
 import { guardCanvas } from "../ui/keys";
@@ -250,25 +250,20 @@ export const MainMenu = ({ items }: { items: MenuItem[] }) => {
         <Icon icon={MenuIcon} />
       </IconButton>
       {open && (
-        <div role="menu" className="absolute right-0 top-11 z-40 min-w-56 rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg">
+        <div role="menu" className={cn("absolute right-0 top-11 z-40 min-w-56", MENU_SURFACE)}>
           {items.map((item, i) => (
             <div key={item.label + i}>
               {item.separatorBefore && <div role="separator" className="my-1 h-px bg-border" />}
-              <button
-                type="button"
-                role="menuitem"
+              <MenuItem
                 disabled={item.disabled}
+                destructive={item.destructive}
                 onClick={() => {
                   setOpen(false);
                   item.onSelect();
                 }}
-                className={cn(
-                  "flex w-full items-center rounded-xl px-3 py-2 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:opacity-40",
-                  item.destructive && "text-destructive-ink hover:bg-destructive/10",
-                )}
               >
                 {item.label}
-              </button>
+              </MenuItem>
             </div>
           ))}
         </div>
