@@ -178,7 +178,7 @@ function Chip({ label, icon, style }: { label: string; icon: typeof Network; sty
 // horizontal padding (`!`), or the padding squeezes the icon.
 function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
   return (
-    <Button type="button" variant="ghost" size="sm" aria-label="Alternar tema" onClick={onToggle} className="!size-8 !px-0">
+    <Button type="button" variant="ghost" size="icon-sm" aria-label="Alternar tema" onClick={onToggle}>
       <Icon icon={dark ? Sun : Moon} />
     </Button>
   );

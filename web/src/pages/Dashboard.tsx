@@ -308,7 +308,7 @@ export const Dashboard = () => {
 
       <div className="flex min-w-0 grow flex-col">
         <header className="flex min-h-18 flex-wrap items-center gap-3 border-b border-border/50 px-4 py-3 md:px-6">
-          <Button variant="ghost" size="sm" className="!size-8 !px-0 md:!hidden" aria-label="Menu" aria-expanded={navOpen} onClick={() => setNavOpen((o) => !o)}>
+          <Button variant="ghost" size="icon-sm" className="md:!hidden" aria-label="Menu" aria-expanded={navOpen} onClick={() => setNavOpen((o) => !o)}>
             <Icon icon={MenuIcon} />
           </Button>
           <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
@@ -391,7 +391,7 @@ export const Dashboard = () => {
           {error && (
             <div role="alert" className="flex items-center gap-3 rounded-xl bg-destructive/10 px-3.5 py-2 text-destructive">
               <span className="grow [overflow-wrap:anywhere]">{error}</span>
-              <Button variant="ghost" size="xs" className="!size-6 !px-0" aria-label="Fechar" onClick={() => setError("")}>
+              <Button variant="ghost" size="icon-xs" aria-label="Fechar" onClick={() => setError("")}>
                 <Icon icon={X} />
               </Button>
             </div>

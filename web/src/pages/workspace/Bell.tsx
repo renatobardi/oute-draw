@@ -67,7 +67,7 @@ export const Bell = () => {
   const label = unread > 0 ? `Menções: ${unread} ${unread === 1 ? "não lida" : "não lidas"}` : "Menções";
   return (
     <div className="relative">
-      <Button ref={button} variant="ghost" size="sm" className="relative !size-8 !px-0" aria-label={label} aria-expanded={open} title="Menções" onClick={() => setOpen((o) => !o)}>
+      <Button ref={button} variant="ghost" size="icon-sm" className="relative" aria-label={label} aria-expanded={open} title="Menções" onClick={() => setOpen((o) => !o)}>
         <Icon icon={BellIcon} />
         {unread > 0 && (
           <span aria-hidden="true" className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground">
