@@ -220,6 +220,15 @@ lista, inclua o e-mail nela antes de mandar o link.
 
 Conferência, sem cookie: `curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/convite` → `200`.
 
+### Containers endurecidos (#297)
+
+O `deploy/compose.yaml` sobe os dois containers sem escrita em disco, sem capacidades do kernel, sem ganho de
+privilégio, com teto de processos e com o log limitado a 100 MB por container. O `.env` continua um só, mas cada
+container recebe vazios os segredos do outro. Segredo novo no `.env` entra também na lista do container que não o usa.
+
+Conferência, no LXC: `docker compose -f deploy/compose.yaml --env-file .env ps` mostra os dois de pé, e
+`docker inspect draw-draw-1 --format '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}'` diz `true [ALL]`.
+
 ## 13. Formato dos elementos no banco (#13)
 
 O app aceita os dois formatos e a API continua falando `.excalidraw`. O que muda é o que fica gravado em
