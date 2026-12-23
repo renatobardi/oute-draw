@@ -32,6 +32,17 @@ test("crédito zerado ou negativo avisa e leva às Configurações quando há on
   }
 });
 
+test("workspace que nunca recebeu crédito não diz que ele acabou", () => {
+  const none = { ...base, balanceMicro: 0, grantedMicro: 0 };
+  for (const s of [none, { ...none, ownKeyAvailable: false }]) {
+    const n = aiNotice(s);
+    assert.equal(n.kind, "empty");
+    assert.match(n.text, /não tem crédito de IA: ele vem uma vez por conta/);
+    assert.equal(/chave/.test(n.text), s.ownKeyAvailable);
+    assert.ok(!aiReady(s));
+  }
+});
+
 test("sem DRAW_SECRET_KEY o aviso não manda salvar chave", () => {
   const n = aiNotice({ ...base, balanceMicro: 0, ownKeyAvailable: false });
   assert.equal(n.kind, "empty");

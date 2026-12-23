@@ -52,7 +52,7 @@ after(async () => {
 });
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const status = (extra = {}) => json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true, ...extra });
+const status = (extra = {}) => json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, grantedMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true, ...extra });
 const teamStyle = () => json({ style: { name: "Estilo da casa" }, presets: { rules: "", examples: [], references: [] }, default: {} });
 
 /** Monta o cartão e devolve o que a pessoa vê e mexe. */

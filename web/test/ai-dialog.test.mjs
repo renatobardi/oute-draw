@@ -73,7 +73,7 @@ test("gerar pelo diálogo com o estilo do time salvo entrega ao editor um desenh
   const calls = [];
   globalThis.fetch = async (path, init = {}) => {
     calls.push(`${init.method ?? "GET"} ${path}`);
-    if (path === "/api/w/time-teste/ai/status") return json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true });
+    if (path === "/api/w/time-teste/ai/status") return json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, grantedMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true });
     if (path === "/api/w/time-teste/team-style") return json({ style: TEAM, presets: { rules: "", examples: [], references: [] }, default: lib.OUTE_STYLE });
     if (path === "/api/w/time-teste/ai/text-to-diagram") {
       assert.deepEqual(JSON.parse(init.body), { prompt: "API que grava no banco" });
@@ -131,7 +131,7 @@ test("gerar pelo diálogo com o estilo do time salvo entrega ao editor um desenh
   await lib.act(async () => reactRoot.unmount());
 });
 
-const status = (extra = {}) => json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true, ...extra });
+const status = (extra = {}) => json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, grantedMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true, ...extra });
 
 /** Abre o diálogo e devolve o que a pessoa vê e mexe: o corpo, o seletor de arquivo e o botão de enviar. */
 const openDialog = async (delivered) => {

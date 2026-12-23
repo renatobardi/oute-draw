@@ -130,7 +130,7 @@ export const Settings = ({ me, onLeft, onAccount }: { me: Me; onLeft: () => void
               {!aiOn && <Badge variant="secondary">Desligada</Badge>}
               {notice.kind === "empty" && <Badge variant="destructive">Sem crédito</Badge>}
             </div>
-            {status.creditEnabled && (
+            {status.creditEnabled && status.grantedMicro > 0 && (
               <p>
                 Crédito: <strong>{dollars(status.balanceMicro)}</strong> <span className="text-muted-foreground">de {dollars(status.grantedMicro)} que o workspace recebeu uma vez, para todos os membros.</span>
               </p>
