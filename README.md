@@ -23,7 +23,7 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 | Biblioteca | Biblioteca pessoal de formas salva no servidor; ícones genéricos, de marcas (Simple Icons), de nuvem (AWS, Azure e Google Cloud oficiais, baixados no build; ver [`NOTICE`](NOTICE)) e do time (SVG enviado, guardado como PNG), com busca por nome |
 | Diagrama como código | [Linguagem própria](docs/dsl.md) (PT/EN) ou Mermaid flowchart, com layout automático e painel de código em sincronia com o desenho |
 | API e MCP para agentes | [REST e servidor MCP](docs/api.md) com token por pessoa, escopos, revogação na hora, limites e registro das chamadas |
-| Texto para diagrama (IA) | Opcional: US$ 1,00 de crédito por workspace (`OPENROUTER_API_KEY`) e depois a chave própria da pessoa, de OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, Mistral ou DeepSeek (`DRAW_SECRET_KEY`); Mermaid para diagrama funciona sempre |
+| Texto para diagrama (IA) | Opcional: US$ 1,00 de crédito, uma vez por conta (`OPENROUTER_API_KEY`), e depois a chave própria da pessoa, de OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, Mistral ou DeepSeek (`DRAW_SECRET_KEY`); Mermaid para diagrama funciona sempre |
 | Membros e papéis | Admin, editor e leitor; quem entra é decidido no login (oauth2-proxy + Google) |
 | Arquivos | Salva no formato nativo [`.draw`](docs/formato-draw.md) (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens. [draw.io e PlantUML](docs/formatos.md) entram; draw.io e Visio (`.vsdx`) saem |
 
@@ -85,7 +85,7 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_SIGNUP` | `closed` | `open` deixa qualquer pessoa que faz login criar um workspace, e o login sozinho não põe ninguém em nenhum |
 | `DRAW_LOGIN_DOMAINS` | — | Lida pelo proxy: quem entra além de `emails.txt` (`*`: qualquer conta Google). O app não sobe com ela e `DRAW_SIGNUP=closed` (`docs/deploy.md`, seção 20) |
 | `DRAW_LISTEN` | `:8080` | Endereço de escuta |
-| `OPENROUTER_API_KEY` | — | A chave da casa no OpenRouter: paga o crédito de IA (US$ 1,00 por workspace) |
+| `OPENROUTER_API_KEY` | — | A chave da casa no OpenRouter: paga o crédito de IA (US$ 1,00, uma vez por conta) |
 | `DRAW_SECRET_KEY` | — | Cifra as chaves próprias do OpenRouter (`openssl rand -hex 32`); sem ela o campo some |
 | `DRAW_AI_MODEL` | `openai/gpt-6-luna` | Modelo usado pela IA; só vale um da tabela de `internal/ai/price.go` |
 | `DRAW_AI_VISION_MODEL` | — | Modelo que lê foto, print e PDF (#149); se preenchido, tem de estar na mesma tabela. Vazio: o anexo fica desligado |

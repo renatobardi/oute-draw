@@ -28,7 +28,9 @@ export const aiNotice = (s: AiStatus): AiNotice => {
     return {
       kind: "empty",
       canAddKey: s.ownKeyAvailable,
-      text: s.ownKeyAvailable
+      text: !s.grantedMicro
+        ? `Este workspace não tem crédito de IA: ele vem uma vez por conta, no primeiro workspace que ela cria.${s.ownKeyAvailable ? " Salve uma chave de IA sua nas Configurações para usar a IA." : ""}`
+        : s.ownKeyAvailable
         ? "O crédito de IA do workspace acabou. Salve uma chave de IA sua nas Configurações para continuar."
         : "O crédito de IA do workspace acabou.",
     };

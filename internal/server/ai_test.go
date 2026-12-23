@@ -933,7 +933,7 @@ func TestMembersAtOnceDoNotSpendTheSameBalanceTwice(t *testing.T) {
 }
 
 // Creating a workspace, spending its credit, deleting it and creating another is not a way
-// to more credit: an account gets the credit of as many workspaces as it may own, ever.
+// to more credit, and neither is owning more than one: an account gets the credit once, ever.
 func TestAnAccountDoesNotFarmCreditByRecreatingWorkspaces(t *testing.T) {
 	e := withAI(t, true, true)
 	e.srv.cfg.Signup, e.srv.cfg.MaxWorkspaces = "open", 2
@@ -953,8 +953,8 @@ func TestAnAccountDoesNotFarmCreditByRecreatingWorkspaces(t *testing.T) {
 		e.exec(`DELETE FROM workspaces WHERE slug = $1`, slug)
 		e.srv.forgetUsers()
 	}
-	if granted != 2_000_000 {
-		t.Fatalf("five workspaces of one account got %d, want the credit of 2", granted)
+	if granted != 1_000_000 {
+		t.Fatalf("five workspaces of one account got %d, want the credit of 1", granted)
 	}
 	// Without credit, the call is refused and nothing reaches the provider.
 	e.srv.spaceLimit = newLimiter(workspacesPerMinute, workspacesBurst)

@@ -129,8 +129,8 @@ var ErrSlugTaken = errors.New("that address is taken")
 // asking for several at once does not go past the limit. The caller validates the slug.
 //
 // accountKey stands for the owner's account (a keyed hash of the e-mail). It outlives the
-// workspace and the account, and at most max workspaces per key come with AI credit: the
-// ones made after that, in the place of deleted ones, get none.
+// workspace and the account: the AI credit is a taste, given once per account, with the
+// first workspace it makes. The others get none, also in the place of a deleted one.
 func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string, accountKey []byte, max int) (Workspace, error) {
 	w := Workspace{ID: NewID(), Slug: slug, Name: name, Status: "active", AIEnabled: true}
 	tx, err := s.pool.Begin(ctx)
@@ -153,7 +153,7 @@ func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string,
 		return w, ErrTooMany
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO ai_grant_accounts (id, account_key)
-		SELECT $1, $2 WHERE (SELECT count(*) FROM ai_grant_accounts WHERE account_key = $2) < $3`, NewID(), accountKey, max)
+		SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM ai_grant_accounts WHERE account_key = $2)`, NewID(), accountKey)
 	if err != nil {
 		return w, err
 	}
