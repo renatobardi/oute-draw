@@ -1,4 +1,5 @@
-// Endereço que a pessoa digita para um elemento. Puro: sem DOM.
+// Endereço que a pessoa digita para um elemento. Puro: sem DOM fora de `openInNewTab`.
+import { validLink } from "../engine/safe.ts";
 
 /** Protocolos que um link do desenho pode ter. Outros (`javascript:`, `data:`, `file:`) são recusados. */
 const ALLOWED = new Set(["http:", "https:", "mailto:"]);
@@ -13,7 +14,8 @@ export const linkFrom = (typed: string): string | null => {
     const url = new URL(scheme ? value : `https://${value}`);
     if (!ALLOWED.has(url.protocol)) return null;
     if (url.protocol !== "mailto:" && !scheme && !url.hostname.includes(".") && url.hostname !== "localhost") return null;
-    return url.href;
+    // O mesmo critério de quem lê o desenho: o que não passa lá não é gravado aqui.
+    return validLink(url.href) ? url.href : null;
   } catch {
     return null;
   }
@@ -23,21 +25,35 @@ export const linkFrom = (typed: string): string | null => {
 export const asksBeforeOpening = (pointerType: string) => pointerType === "touch" || pointerType === "pen";
 
 /**
- * O endereço absoluto que o link de um elemento abre, ou `null` quando o protocolo não é aceito. O link
- * vem do desenho, que outra pessoa pode ter escrito; `page` resolve os links para o próprio app.
+ * O endereço absoluto que o link de um elemento abre, ou `null` quando não é um endereço aceito. O link
+ * vem do desenho, que outra pessoa pode ter escrito: só vale http, https e mailto, e nunca um endereço
+ * relativo, que o navegador resolveria para dentro do próprio app.
  */
-export const openableLink = (link: string, page: string): string | null => {
+export const openableLink = (link: string): string | null => {
+  if (!validLink(link)) return null;
   try {
-    const url = new URL(link, page);
+    const url = new URL(link);
     return ALLOWED.has(url.protocol) ? url.href : null;
   } catch {
     return null;
   }
 };
 
-/** O que o editor faz quando um link vai abrir. `true`: mostrou o endereço, e o motor não abre nada. */
-export const linkOpener = (show: (link: string) => void) => (link: string, pointerType: string) => {
-  if (!asksBeforeOpening(pointerType)) return false;
-  show(link);
-  return true;
+/** Abre o endereço em outra aba, sem dar a ela acesso à aba do app nem dizer de onde veio. */
+export const openInNewTab = (href: string) => {
+  window.open(href, "_blank", "noopener,noreferrer");
+};
+
+/**
+ * O que o editor faz quando um link de elemento é acionado; o motor nunca abre nada sozinho. Com dedo
+ * ou caneta o endereço aparece antes (`show`); com mouse o endereço aceito abre em outra aba (`open`).
+ * O link que não é aceito não abre.
+ */
+export const linkOpener = (show: (link: string) => void, open: (href: string) => void) => (link: string, pointerType: string) => {
+  if (asksBeforeOpening(pointerType)) {
+    show(link);
+    return;
+  }
+  const href = openableLink(link);
+  if (href) open(href);
 };

@@ -1,13 +1,13 @@
 // Endereço de um link antes de abrir, para quem toca no link e não tem como passar o mouse por cima.
 import { Button, Dialog } from "../ui/components";
 import { useEscape } from "./Chrome";
-import { openableLink } from "./link";
+import { openInNewTab, openableLink } from "./link";
 
 export const LinkPreview = ({ link, onClose }: { link: string; onClose: () => void }) => {
   useEscape(true, onClose);
-  const href = openableLink(link, location.href);
+  const href = openableLink(link);
   const open = () => {
-    if (href) window.open(href, "_blank", "noopener,noreferrer");
+    if (href) openInNewTab(href);
     onClose();
   };
 

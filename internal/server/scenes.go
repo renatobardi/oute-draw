@@ -254,6 +254,9 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 		s.fail(w, r, err)
 		return
 	}
+	if res.Rejected > 0 {
+		s.log.Warn("elements left out for their type", "scene", sceneID, "count", res.Rejected, "guest", a.Guest)
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 

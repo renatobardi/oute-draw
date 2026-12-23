@@ -38,6 +38,7 @@ import { darkColor, darkHooks } from "./dark";
 import { migrateLegacyCaptions } from "../dsl/legacyCaption";
 import { toDrawDocument, toSceneElement } from "./draw";
 import { createOpeners } from "./open";
+import { allowedType, hasForeign, safeElements, safeLibrary } from "./safe";
 import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
@@ -101,11 +102,18 @@ const rebindArrows = (ids: readonly string[], capture: unknown) => {
 };
 
 const asElements = (els: readonly unknown[]) => els as unknown as EngineElement[];
+
+/**
+ * O ponto único por onde elementos vindos de fora chegam à biblioteca: só os tipos da lista do app
+ * (`safe.ts`), sem dado extra e sem link fora do aceito. Nada mais neste arquivo chama `restoreElements`.
+ */
+const restore = (raw: readonly unknown[], options?: { refreshDimensions: boolean; repairBindings: boolean }) =>
+  restoreElements(safeElements(raw) as ExcalidrawElement[], null, options);
 const asLib = (els: readonly EngineElement[]) => els as unknown as readonly ExcalidrawElement[];
 
 /** Elementos vindos de fora (servidor, colaborador, modelo): completa os campos que faltam. */
 export const restoreScene = (raw: unknown[]): EngineElement[] =>
-  asElements(migrateLegacyCaptions(restoreElements(raw as ExcalidrawElement[], null)));
+  asElements(migrateLegacyCaptions(restore(raw)));
 
 const selectionOf = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, true as const]));
 
@@ -126,7 +134,7 @@ const loadFonts = async (elements: readonly ExcalidrawElement[]) => {
 };
 
 const { readSceneFile, settleImported } = createOpeners({
-  restore: (raw, options) => restoreElements(raw as ExcalidrawElement[], null, options),
+  restore: (raw, options) => restore(raw, options),
   loadScene: (blob) => loadSceneOrLibraryFromBlob(blob, null, null) as never,
   loadFonts: (elements) => loadFonts(elements as ExcalidrawElement[]),
 });
@@ -215,7 +223,7 @@ export const createEngine = (
     if (!members.length || members.some((el) => el.type === "frame")) return;
     const PAD = 16;
     const [x1, y1, x2, y2] = getCommonBounds(members);
-    const [frame] = restoreElements(
+    const [frame] = restore(
       [
         {
           id: crypto.randomUUID(),
@@ -246,8 +254,7 @@ export const createEngine = (
           updated: Date.now(),
           index: null,
         },
-      ] as unknown as ExcalidrawElement[],
-      null,
+      ],
     );
     const first = scene.findIndex((el) => ids.has(el.id));
     const elements = [
@@ -298,7 +305,7 @@ export const createEngine = (
     const { next, texts } = patched();
     const changed = new Set(texts.map((el) => el.id));
     const measured = new Map(
-      restoreElements(next as ExcalidrawElement[], null, { repairBindings: true, refreshDimensions: true })
+      restore(next, { repairBindings: true, refreshDimensions: true })
         .filter((el) => changed.has(el.id))
         .map((el) => [el.id, el]),
     );
@@ -393,7 +400,7 @@ export const createEngine = (
     paste,
 
     addElements(raw) {
-      const added = restoreElements(raw as ExcalidrawElement[], null);
+      const added = restore(raw);
       api.updateScene({
         elements: [...api.getSceneElementsIncludingDeleted(), ...added] as readonly OrderedExcalidrawElement[],
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
@@ -401,7 +408,7 @@ export const createEngine = (
     },
 
     applyRemote(raw) {
-      const remote = restoreElements(raw as ExcalidrawElement[], null);
+      const remote = restore(raw);
       const merged = reconcileElements(
         api.getSceneElementsIncludingDeleted() as readonly OrderedExcalidrawElement[],
         remote as RemoteExcalidrawElement[],
@@ -431,7 +438,7 @@ export const createEngine = (
     replaceScene(raw, files) {
       const current = api.getSceneElementsIncludingDeleted();
       const known = new Map(current.map((el) => [el.id, el.version]));
-      const incoming = restoreElements(raw as ExcalidrawElement[], null);
+      const incoming = restore(raw);
       const incomingIds = new Set(incoming.map((el) => el.id));
       // The server keeps, for each id, the copy with the higher version (ties: lower nonce).
       // An incoming element must outrank the copy the scene already holds for its id, and
@@ -474,7 +481,7 @@ export const createEngine = (
       const old = new Map(current.map((el) => [el.id, el]));
       const gone = new Set(remove);
       const raw = model.map((el) => toSceneElement(el as Record<string, unknown>)) as unknown as ExcalidrawElement[];
-      const incoming = restoreElements(raw, null);
+      const incoming = restore(raw);
       const ids = new Set(incoming.map((el) => el.id));
 
       // Onde o diagrama anterior começava; sem anterior, o novo vai para o meio da tela.
@@ -635,8 +642,8 @@ export interface EngineCanvasProps {
   onHelp: () => void;
   /** Ctrl/Cmd+K: a janela do link é do app, não da biblioteca. */
   onLink: () => void;
-  /** O link de um elemento vai abrir. `true`: o app assumiu, e o motor não abre nada. */
-  onLinkOpen: (link: string, pointerType: string) => boolean;
+  /** O link de um elemento foi acionado. Quem abre, ou não, é o app: o motor nunca abre nada. */
+  onLinkOpen: (link: string, pointerType: string) => void;
   /** Botão direito sobre o canvas: o menu de contexto é do app, não da biblioteca. */
   onContextMenu: (p: { x: number; y: number }) => void;
 }
@@ -708,7 +715,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     () => ({
       elements: restoreScene(props.initialData.elements) as unknown as ExcalidrawElement[],
       appState: { ...DEFAULT_STYLE, ...props.initialData.appState } as never,
-      libraryItems: props.initialData.libraryItems as never,
+      libraryItems: safeLibrary(props.initialData.libraryItems) as never,
       scrollToContent: true,
     }),
     // The scene is read once; later changes come through the engine.
@@ -782,6 +789,16 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         viewModeEnabled={props.readOnly}
         isCollaborating={props.collaborating}
         aiEnabled={false}
+        // Nada de página de terceiros no canvas: nenhum endereço é aceito para embutir, e o que
+        // chegasse a existir não desenha nada. Os tipos em si já ficam de fora em `safe.ts`.
+        validateEmbeddable={false}
+        renderEmbeddable={() => null}
+        onPaste={(data) => {
+          // Elementos colados vêm da área de transferência, que outra página pode ter escrito.
+          const pasted = data as { elements?: readonly unknown[] };
+          if (pasted.elements) pasted.elements = safeElements(pasted.elements);
+          return true;
+        }}
         langCode="pt-BR"
         autoFocus
         handleKeyboardGlobally
@@ -799,6 +816,17 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           } as never,
         }}
         onChange={(els, state, files) => {
+          // Rede de segurança: um elemento de tipo fora da lista que tenha entrado por um caminho da
+          // biblioteca que não passa por `restore` sai da cena, e não é salvo nem repassado.
+          if (hasForeign(els)) {
+            queueMicrotask(() =>
+              api?.updateScene({
+                elements: api.getSceneElementsIncludingDeleted().filter((el) => allowedType(el.type)),
+                captureUpdate: CaptureUpdateAction.NEVER,
+              }),
+            );
+            els = els.filter((el) => allowedType(el.type)) as typeof els;
+          }
           followLibraryMenu(state.contextMenu);
           followTyping(asElements(els), (state as unknown as { editingTextElement: { containerId?: string | null } | null }).editingTextElement);
           latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
@@ -810,7 +838,9 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           })
         }
         onLinkOpen={(element, event) => {
-          if (element.link && latest.current.onLinkOpen(element.link, pointerType.current)) event.preventDefault();
+          // A biblioteca nunca abre o link: ela abriria um endereço do próprio app na aba do app.
+          event.preventDefault();
+          if (element.link) latest.current.onLinkOpen(element.link, pointerType.current);
         }}
         onLibraryChange={(items) => latest.current.onLibraryChange(items as unknown[])}
       />

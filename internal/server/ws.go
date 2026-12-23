@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/renatobardi/oute-draw/internal/hub"
+	"github.com/renatobardi/oute-draw/internal/scene"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
@@ -80,6 +81,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 		if kind == "" || (editOnly[kind] && !a.CanEdit) {
 			continue
 		}
+		if kind == "update" {
+			if data = screenUpdate(data); data == nil {
+				continue
+			}
+		}
 		s.hub.Relay(sceneID, client, to, data)
 	}
 }
@@ -99,4 +105,32 @@ func envelope(data []byte) (kind, to string) {
 		return "", ""
 	}
 	return kind, to
+}
+
+// screenUpdate applies the rules of a drawing (scene.Safe) to the elements of a live
+// "update" before it is relayed: the other browsers hand those elements to the canvas.
+// An element of a type outside the list is taken out, and customData and links are
+// cleaned. A message with nothing to change goes on as it came; one with nothing left,
+// or without an element list, is not relayed (nil).
+//
+// The cost is one pass over a message the read limit already bounds.
+func screenUpdate(data []byte) []byte {
+	var frame map[string]json.RawMessage
+	if json.Unmarshal(data, &frame) != nil {
+		return nil
+	}
+	var elements []json.RawMessage
+	if json.Unmarshal(frame["elements"], &elements) != nil || len(elements) == 0 {
+		return nil
+	}
+	kept, _, changed := scene.Safe(elements)
+	if len(kept) == 0 {
+		return nil
+	}
+	if !changed {
+		return data
+	}
+	frame["elements"], _ = json.Marshal(kept)
+	out, _ := json.Marshal(frame)
+	return out
 }
