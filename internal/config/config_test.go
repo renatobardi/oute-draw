@@ -290,3 +290,21 @@ func TestTheLoginIsNotOpenedBeforeSignup(t *testing.T) {
 		}
 	}
 }
+
+// A daily limit that does not read as money stops the start: a slip must not pass for "no limit".
+func TestTheDailyAILimit(t *testing.T) {
+	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+	t.Setenv("DRAW_AUTH_MODE", "dev")
+	for v, want := range map[string]int64{"": 0, "5": 5_000_000, "2.50": 2_500_000, " 0.000001 ": 1, "999999": 999_999_000_000} {
+		t.Setenv("DRAW_AI_DAILY_LIMIT_USD", v)
+		if c, err := Load(); err != nil || c.AIDailyLimitMicro != want {
+			t.Errorf("%q = %d, %v; want %d", v, c.AIDailyLimitMicro, err, want)
+		}
+	}
+	for _, bad := range []string{"0", "0.00", "-1", "2,50", "US$ 5", "$5", "5.", ".5", "1e3", "NaN", "Inf", "9999999", "0.0000001", "cinco"} {
+		t.Setenv("DRAW_AI_DAILY_LIMIT_USD", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_AI_DAILY_LIMIT_USD") {
+			t.Errorf("%q: err = %v, want it refused", bad, err)
+		}
+	}
+}

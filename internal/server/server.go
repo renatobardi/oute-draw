@@ -155,7 +155,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 	s := &Server{
 		cfg: cfg, store: st, hub: hub.New(), web: app, log: log,
 		http:  client,
-		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Routing: cfg.AIRouting, Box: box, HTTP: client}, st, log),
+		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Routing: cfg.AIRouting, DailyLimitMicro: cfg.AIDailyLimitMicro, Box: box, HTTP: client}, st, log),
 		users: map[string]cachedUser{}, roles: map[string]cachedRole{}, spaces: map[string]cachedSpace{},
 		accepted: map[string]string{},
 		first:    first,

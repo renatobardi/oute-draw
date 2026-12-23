@@ -73,7 +73,7 @@ type seenFile struct {
 const okDSL = "// tipo: fluxo\nestilo direcao: baixo\na \"A\"\nb \"B\"\na > b"
 
 func newFakeProvider(t *testing.T) *fakeProvider {
-	f := &fakeProvider{use: usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100, cost: dollars(0.0123)}, rejects: map[string]bool{}}
+	f := &fakeProvider{use: usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100, cost: dollars(0.00123)}, rejects: map[string]bool{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -371,9 +371,9 @@ func TestTheWorkspaceStartsWithOneDollarAndAGenerationDebitsItsCost(t *testing.T
 	if code, _ := out["dsl"].(string); !strings.HasPrefix(code, "// tipo: fluxo") {
 		t.Fatalf("answer = %v", out)
 	}
-	// The answer says the call cost US$ 0.0123: that is what is debited, not the table's 3 325.
-	if got := e.status(person).BalanceMicro; got != 1_000_000-12_300 {
-		t.Fatalf("balance after one generation = %d, want %d", got, 1_000_000-12_300)
+	// The answer says the call cost US$ 0.00123: that is what is debited, not the table's 383.
+	if got := e.status(person).BalanceMicro; got != 1_000_000-1_230 {
+		t.Fatalf("balance after one generation = %d, want %d", got, 1_000_000-1_230)
 	}
 	if keys := e.fake.messageKeys(); len(keys) != 1 || keys[0] != houseKey {
 		t.Fatalf("keys used = %v, want the house key", keys)
@@ -385,7 +385,7 @@ func TestTheWorkspaceStartsWithOneDollarAndAGenerationDebitsItsCost(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if amount != -12_300 || resp != "gen-1" || model != "openai/gpt-6-luna" || in != 1000 || out2 != 500 || cr != 2000 || cw != 100 {
+	if amount != -1_230 || resp != "gen-1" || model != "openai/gpt-6-luna" || in != 1000 || out2 != 500 || cr != 2000 || cw != 100 {
 		t.Fatalf("debit = %d %s %s %d %d %d %d", amount, resp, model, in, out2, cr, cw)
 	}
 	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries`); n != 2 {
@@ -459,7 +459,7 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 	e := withAI(t, true, true)
 	e.status(person)
 	// Enough for one call, not for two: the hold of a running call is counted.
-	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 20000`)
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 8000`)
 	e.fake.entered = make(chan struct{}, 8)
 	e.fake.hold = make(chan struct{})
 
@@ -490,8 +490,8 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 	if got := len(e.fake.messageKeys()); got != 1 {
 		t.Fatalf("the provider got %d calls, want 1", got)
 	}
-	if got := e.balance(); got != 20_000-12_300 {
-		t.Fatalf("balance = %d, want %d", got, 20_000-12_300)
+	if got := e.balance(); got != 8_000-1_230 {
+		t.Fatalf("balance = %d, want %d", got, 8_000-1_230)
 	}
 	if h := e.intq(`SELECT count(*) FROM workspace_ai_holds`); h != 0 {
 		t.Fatalf("%d holds left behind", h)
@@ -501,10 +501,10 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 func TestLastCallMayLeaveBalanceNegativeAndNoneStartsAfterIt(t *testing.T) {
 	e := withAI(t, true, true)
 	e.status(person)
-	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 10000`) // less than the 19 125 the call costs
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 1000`) // less than the 1 230 the call costs
 	e.want(e.generate(person), 200)
-	if got := e.balance(); got != 10_000-12_300 {
-		t.Fatalf("balance = %d, want %d", got, 10_000-12_300)
+	if got := e.balance(); got != 1_000-1_230 {
+		t.Fatalf("balance = %d, want %d", got, 1_000-1_230)
 	}
 	e.want(e.generate(person), 402)
 	if got := len(e.fake.messageKeys()); got != 1 {
@@ -529,8 +529,8 @@ func TestModelOutsideThePriceTableIsRefusedAndChargedTheReservedCeiling(t *testi
 			t.Fatalf("call %d answered %d, want 502", calls, r.status)
 		}
 		step := before - e.balance()
-		// The usage alone would cost 500 µUSD by the table; the charge is the reserved ceiling.
-		if step <= 500 {
+		// The usage alone would cost 60 µUSD by the table; the charge is the reserved ceiling.
+		if step <= 60 {
 			t.Fatalf("call %d with an unpriced model charged %d: the house paid for it", calls, step)
 		}
 	}
@@ -621,12 +621,12 @@ func TestWithoutACostInTheAnswerTheTablePricesTheUsage(t *testing.T) {
 	e := withAI(t, true, true)
 	e.fake.set(usage{model: "openai/gpt-6-luna", prompt: 3100, output: 500, cached: 2000, wrote: 100})
 	e.want(e.generate(person), 200)
-	// 1000 in + 500 out + 2000 cache read + 100 cache write on the table's line = 3 325 µUSD
+	// 1000 in + 500 out + 2000 cache read + 100 cache write on the table's line = 383 µUSD
 	// (internal/ai TestCostUsesTheTablePerModelAndRoundsUp).
-	if got := e.balance(); got != 1_000_000-3_325 {
-		t.Fatalf("balance = %d, want %d", got, 1_000_000-3_325)
+	if got := e.balance(); got != 1_000_000-383 {
+		t.Fatalf("balance = %d, want %d", got, 1_000_000-383)
 	}
-	if model, amount, in, out := lastDebit(t, e); model != "openai/gpt-6-luna" || amount != -3_325 || in != 1000 || out != 500 {
+	if model, amount, in, out := lastDebit(t, e); model != "openai/gpt-6-luna" || amount != -383 || in != 1000 || out != 500 {
 		t.Fatalf("ledger says %s %d %d in %d out", model, amount, in, out)
 	}
 }
@@ -641,8 +641,8 @@ func TestACostInTheAnswerWinsEvenForAModelOutsideTheTable(t *testing.T) {
 	// A cost that makes no sense (zero) is not trusted: the table prices it instead.
 	e.fake.set(usage{model: "openai/gpt-6-luna", prompt: 100, output: 100, cost: dollars(0)})
 	e.want(e.generate(person), 200)
-	if _, amount, _, _ := lastDebit(t, e); amount != -500 { // 100*1000 + 100*4000 = 500 000 nano
-		t.Fatalf("a zero cost charged %d, want the table's 500", amount)
+	if _, amount, _, _ := lastDebit(t, e); amount != -60 { // 100*100 + 100*500 = 60 000 nano
+		t.Fatalf("a zero cost charged %d, want the table's 60", amount)
 	}
 }
 
@@ -839,11 +839,11 @@ func TestTheMembersOfAWorkspaceShareItsCredit(t *testing.T) {
 	e := withAI(t, true, true)
 	const other = "outra@oute.pro"
 	e.want(e.generate(person), 200)
-	if got := e.status(other).BalanceMicro; got != 1_000_000-12_300 {
+	if got := e.status(other).BalanceMicro; got != 1_000_000-1_230 {
 		t.Fatalf("a colleague sees %d, want what the first call left", got)
 	}
 	e.want(e.generate(other), 200)
-	if got := e.status(person).BalanceMicro; got != 1_000_000-2*12_300 {
+	if got := e.status(person).BalanceMicro; got != 1_000_000-2*1_230 {
 		t.Fatalf("after both, %d", got)
 	}
 	// The ledger says who asked for each.
@@ -858,10 +858,10 @@ func TestTheMembersOfAWorkspaceShareItsCredit(t *testing.T) {
 		t.Fatalf("the neighbour starts with %d", st.BalanceMicro)
 	}
 	e.want(e.do("POST", "/api/w/vizinho/ai/text-to-diagram", person, map[string]string{"prompt": "fluxo de login"}), 200)
-	if n := e.intq(`SELECT balance_micro FROM workspace_ai_balances WHERE workspace_id = $1`, b); n != 1_000_000-12_300 {
+	if n := e.intq(`SELECT balance_micro FROM workspace_ai_balances WHERE workspace_id = $1`, b); n != 1_000_000-1_230 {
 		t.Fatalf("the neighbour has %d left", n)
 	}
-	if got := e.balance(); got != 1_000_000-2*12_300 {
+	if got := e.balance(); got != 1_000_000-2*1_230 {
 		t.Fatalf("a call of the neighbour changed the first workspace: %d", got)
 	}
 	// Out of credit in one, the other still works.
@@ -896,7 +896,7 @@ func TestMembersAtOnceDoNotSpendTheSameBalanceTwice(t *testing.T) {
 	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'grant'`); n != 1 {
 		t.Fatalf("%d grants for one workspace", n)
 	}
-	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 20000`)
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 8000`)
 	e.fake.entered = make(chan struct{}, 8)
 	e.fake.hold = make(chan struct{})
 	codes := make(chan int, len(people))
@@ -919,7 +919,7 @@ func TestMembersAtOnceDoNotSpendTheSameBalanceTwice(t *testing.T) {
 	if c := <-codes; c != 200 {
 		t.Fatalf("the call that was running answered %d", c)
 	}
-	if got := e.balance(); got != 20_000-12_300 {
+	if got := e.balance(); got != 8_000-1_230 {
 		t.Fatalf("balance = %d", got)
 	}
 }
@@ -994,7 +994,7 @@ func TestLedgerEntriesDoNotChange(t *testing.T) {
 	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'debit' AND user_id IS NULL`); n != 1 {
 		t.Fatalf("%d debits without a name, want 1", n)
 	}
-	if got := e.balance(); got != 1_000_000-12_300 {
+	if got := e.balance(); got != 1_000_000-1_230 {
 		t.Fatalf("balance = %d", got)
 	}
 	// A workspace that goes takes its ledger along.

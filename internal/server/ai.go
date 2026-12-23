@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,6 +30,11 @@ func (s *Server) aiError(w http.ResponseWriter, r *http.Request, err error) {
 			"error": "AI credit is used up: add your own API key in Settings",
 			"code":  "credit_exhausted",
 		})
+	case errors.Is(err, ai.ErrDailyLimit):
+		w.Header().Set("Retry-After", strconv.Itoa(untilTomorrow(time.Now())))
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": aiDailyLimitMessage, "code": "ai_daily_limit"})
+	case errors.Is(err, ai.ErrInputTooLarge):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": aiTooLargeMessage, "code": "ai_input_too_large"})
 	case errors.Is(err, ai.ErrUnknownProvider):
 		writeError(w, http.StatusBadRequest, "unknown AI provider")
 	case errors.Is(err, ai.ErrNoKeyForProvider):
@@ -63,6 +69,18 @@ func (s *Server) aiError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		s.fail(w, r, err)
 	}
+}
+
+const (
+	aiDailyLimitMessage = "the AI of this server reached its spending limit for today: try again tomorrow, or add your own API key in Settings"
+	aiTooLargeMessage   = "this diagram is too large to send to the AI"
+)
+
+// untilTomorrow is how many seconds are left of the day in UTC, which is when the daily
+// limit starts over.
+func untilTomorrow(now time.Time) int {
+	now = now.UTC()
+	return int(now.Truncate(24*time.Hour).Add(24*time.Hour).Sub(now)/time.Second) + 1
 }
 
 // maxPromptChars is the longest description of a diagram a person may send.

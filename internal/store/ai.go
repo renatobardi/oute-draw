@@ -11,6 +11,9 @@ import (
 // ErrNoCredit is returned when a workspace has no balance left to start a call.
 var ErrNoCredit = errors.New("no AI credit")
 
+// ErrDailyLimit is returned when a call could take what the house pays today over its limit.
+var ErrDailyLimit = errors.New("daily AI limit reached")
+
 // AIDebit is one charge to a workspace's credit, as the provider reported it.
 type AIDebit struct {
 	// UserID is who asked; the workspace that pays is the one of the context.
@@ -23,6 +26,9 @@ type AIDebit struct {
 	CacheWriteTokens int64
 	// CostMicro is what the call cost, in micro-dollars, always above zero.
 	CostMicro int64
+	// HouseCostMicro is what the house paid for it, never less than CostMicro: a call that
+	// costs more than its hold is charged the hold.
+	HouseCostMicro int64
 }
 
 // thisWorkspace is the workspace the transaction declared (scope.go). The policy of the
@@ -78,12 +84,24 @@ func (s *Store) AICreditGranted(ctx context.Context) (int64, error) {
 // ReserveAICredit starts a call: it holds hold micro-dollars, the most the call may
 // cost, and refuses with ErrNoCredit unless the balance minus the holds of the calls
 // already running is above zero. The row lock makes two calls at once count each other.
-func (s *Store) ReserveAICredit(ctx context.Context, hold int64, ttl time.Duration) (string, error) {
+//
+// daily, when not zero, is the most the house pays in one day (UTC) for every workspace
+// together: the call is refused with ErrDailyLimit when today's debits, the calls running
+// now and this hold would pass it.
+func (s *Store) ReserveAICredit(ctx context.Context, hold, daily int64, ttl time.Duration) (string, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	if daily > 0 {
+		// One reservation at a time in the whole database, so that two workspaces asking at
+		// once count each other. Always before the row of the balance, which a settlement
+		// holds without ever waiting for this.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('oute-draw: ai daily limit'))`); err != nil {
+			return "", err
+		}
+	}
 	var balance int64
 	err = tx.QueryRow(ctx, `SELECT balance_micro FROM workspace_ai_balances WHERE workspace_id = `+thisWorkspace+` FOR UPDATE`).Scan(&balance)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -102,12 +120,39 @@ func (s *Store) ReserveAICredit(ctx context.Context, hold int64, ttl time.Durati
 	if balance-held <= 0 {
 		return "", ErrNoCredit
 	}
+	if daily > 0 {
+		spent, err := houseToday(ctx, tx)
+		if err != nil {
+			return "", err
+		}
+		if spent+hold > daily {
+			return "", ErrDailyLimit
+		}
+	}
 	id := NewID()
 	if _, err := tx.Exec(ctx, `INSERT INTO workspace_ai_holds (id, amount_micro, expires_at)
 		VALUES ($1, $2, now() + make_interval(secs => $3))`, id, hold, ttl.Seconds()); err != nil {
 		return "", err
 	}
 	return id, tx.Commit(ctx)
+}
+
+// houseToday is what the house key paid since midnight UTC plus what the calls running now
+// may still cost, in every workspace. It opens the other workspaces for this one statement:
+// a debit and the end of its hold are one transaction, so one statement sees one or the other.
+func houseToday(ctx context.Context, tx pgx.Tx) (int64, error) {
+	if _, err := tx.Exec(ctx, crossWorkspaces); err != nil {
+		return 0, err
+	}
+	var n int64
+	if err := tx.QueryRow(ctx, `SELECT
+		(SELECT COALESCE(sum(COALESCE(house_cost_micro, -amount_micro)), 0) FROM workspace_ai_entries
+			WHERE kind = 'debit' AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+		+ (SELECT COALESCE(sum(amount_micro), 0) FROM workspace_ai_holds WHERE expires_at > now())`).Scan(&n); err != nil {
+		return 0, err
+	}
+	_, err := tx.Exec(ctx, `SELECT set_config('app.cross_workspace', '', true)`)
+	return n, err
 }
 
 // ReleaseAICredit drops a hold whose call did not end in a charge.
@@ -127,14 +172,19 @@ func (s *Store) SettleAICredit(ctx context.Context, holdID string, d AIDebit) er
 	if d.CostMicro <= 0 {
 		return errors.New("a debit must cost something")
 	}
+	// Only when it is not what was charged: a missing value means the same.
+	var house *int64
+	if d.HouseCostMicro > d.CostMicro {
+		house = &d.HouseCostMicro
+	}
 	if _, err := tx.Exec(ctx, `UPDATE workspace_ai_balances SET balance_micro = balance_micro - $1 WHERE workspace_id = `+thisWorkspace,
 		d.CostMicro); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workspace_ai_entries
-		(id, user_id, kind, amount_micro, response_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)
-		VALUES ($1, $2, 'debit', $3, $4, $5, $6, $7, $8, $9)`,
-		NewID(), d.UserID, -d.CostMicro, d.ResponseID, d.Model, d.InputTokens, d.OutputTokens, d.CacheReadTokens, d.CacheWriteTokens); err != nil {
+		(id, user_id, kind, amount_micro, response_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, house_cost_micro)
+		VALUES ($1, $2, 'debit', $3, $4, $5, $6, $7, $8, $9, $10)`,
+		NewID(), d.UserID, -d.CostMicro, d.ResponseID, d.Model, d.InputTokens, d.OutputTokens, d.CacheReadTokens, d.CacheWriteTokens, house); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM workspace_ai_holds WHERE id = $1`, holdID); err != nil {

@@ -331,6 +331,8 @@ pela tabela de preço; fora da tabela, debita o teto reservado. A ordem é: chav
 | `DRAW_AI_DATA_POLICY` | Quem pode atender uma chamada que passa pelo OpenRouter: `deny` (só provedores que não coletam o conteúdo) ou `zdr` (só os de retenção zero). Vale para a chave da casa e para a chave própria do OpenRouter; os outros provedores são chamados direto e não recebem isso. | `allow`, o padrão do OpenRouter: qualquer provedor do modelo, inclusive os que guardam o conteúdo e treinam com ele. |
 | `DRAW_AI_PROVIDERS` | Lista fechada de provedores do OpenRouter que podem atender, por slug, separados por vírgula. | Qualquer um que a política acima permita. |
 
+| `DRAW_AI_DAILY_LIMIT_USD` | Teto do que a chave da casa paga por dia (UTC), somando todos os workspaces, em dólares: `5` ou `2.50`. Valor inválido, ou zero, impede a subida. | Sem teto diário: só o crédito de cada workspace. |
+
 Antes de ligar `DRAW_AI_DATA_POLICY`, confira no painel do OpenRouter que `DRAW_AI_MODEL` e `DRAW_AI_VISION_MODEL` têm
 provedor que atende a política: sem um, a chamada à IA falha. O que a conta do OpenRouter define (política de dados,
 provedores permitidos, limite de gasto da chave) vale junto com o que o pedido diz.
@@ -361,10 +363,20 @@ passo 1 deixa a IA só para quem trouxer chave.
 - **Desligar:** quem administra o workspace desliga a IA nele em Configurações; vale também para a chave própria.
 - **Razão:** os lançamentos (`workspace_ai_entries`) não se alteram: o banco recusa `UPDATE` e `DELETE`. Cada débito
   guarda o id da resposta, o modelo que respondeu, os tokens e o custo, em micro-dólares.
-- **Preço:** o custo vem da resposta do OpenRouter. A tabela em `internal/ai/price.go` (muda por commit) só
-  vale quando a resposta não traz custo. Resposta sem custo de modelo fora da tabela é recusada, registrada no
-  log e debita o teto reservado, nunca zero. **Os preços da tabela não foram conferidos contra a página de
-  preços do OpenRouter nesta mudança: confira antes do passo 2.**
+- **Preço:** o custo vem da resposta do OpenRouter. A tabela em `internal/ai/price.go` (muda por commit) dimensiona a
+  reserva e só vale como preço quando a resposta não traz custo. Resposta sem custo de modelo fora da tabela é recusada,
+  registrada no log e debita o teto reservado, nunca zero. Os preços foram lidos em 23/12/2026 na lista do próprio
+  OpenRouter (`https://openrouter.ai/api/v1/models`), inclusive o preço maior a partir de 272.000 tokens de entrada.
+- **Reserva:** antes da chamada, o teto do que ela pode custar: cada byte de texto conta como um token, uma imagem como
+  40.000, e um PDF como tudo o que o modelo aceita de entrada (1.050.000 tokens), porque nada no arquivo limita o texto dele;
+  mais a saída máxima pedida. Texto acima de 270.000 bytes é recusado antes de chamar (413); o maior pedido que o app monta
+  mede 240.000. Reservas: descrição, até US$ 0,03; edição, até US$ 0,04; foto, até US$ 0,03; PDF, US$ 0,28.
+- **Teto diário:** com `DRAW_AI_DAILY_LIMIT_USD`, a chamada só começa se o gasto do dia, as chamadas em andamento e a reserva
+  dela couberem no teto. No teto, a IA responde 503 a quem depende do crédito, sem chamar o provedor nem mexer no saldo, e o
+  log avisa uma vez por dia. Quem tem chave própria continua. Um teto abaixo de US$ 0,28 recusa todo PDF. Uma chamada que
+  custe mais do que reservou debita só a reserva, mas conta inteira no dia (`house_cost_micro`). Fica de fora a chamada
+  que estourou os 90 s sem resposta: o app não sabe quanto custou. O limite de gasto da chave no painel do OpenRouter cobre esse caso.
+- **Quem sai no meio:** a chamada paga pela casa vai até o fim e é cobrada, mesmo que a pessoa feche a página.
 - **Saldo:** uma chamada só começa com saldo acima de zero, descontadas as chamadas em andamento (cada uma
   reserva o teto de custo dela). A última pode deixar o saldo um pouco negativo; depois dela, nenhuma começa.
   Uma reserva de chamada que caiu no meio expira em 3 minutos.
