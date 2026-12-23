@@ -2,19 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Me } from "./api";
 import { askAcceptance } from "./legal";
+import { afterFailure, type Session } from "./sessionState.ts";
 import { LAST_WORKSPACE_KEY, validSlug } from "./workspace.ts";
 
-/**
- * Who is at the door. The proxy answers /api/me with 401 when there is no session
- * (the request asks for JSON) and with 403 when the e-mail is not on the access
- * list. Anything else that fails is treated as "no session", so the public pages
- * still render while the API is down.
- */
-export type Session =
-  | { state: "loading" }
-  | { state: "in"; me: Me }
-  | { state: "out" }
-  | { state: "denied" };
+export type { Session } from "./sessionState.ts";
 
 export function useSession(): Session {
   const [session, setSession] = useState<Session>({ state: "loading" });
@@ -51,7 +42,8 @@ export function useAccount(): [Session, () => Promise<Me | null>] {
           return me;
         },
         (e: unknown) => {
-          if (alive.current) setSession({ state: e instanceof ApiError && e.status === 403 ? "denied" : "out" });
+          const status = e instanceof ApiError ? e.status : 0;
+          if (alive.current) setSession((now) => afterFailure(now, status));
           return null;
         },
       ),
