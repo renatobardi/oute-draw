@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/renatobardi/oute-draw/internal/hub"
+	"github.com/renatobardi/oute-draw/internal/scene"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
@@ -73,6 +74,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 		if kind == "" || (editOnly[kind] && !a.CanEdit) {
 			continue
 		}
+		if kind == "update" {
+			if data = screenUpdate(data); data == nil {
+				continue
+			}
+		}
 		s.hub.Relay(sceneID, client, to, data)
 	}
 }
@@ -92,4 +98,38 @@ func envelope(data []byte) (kind, to string) {
 		return "", ""
 	}
 	return kind, to
+}
+
+// screenUpdate checks the elements of a live "update" before it is relayed. The other
+// browsers apply those elements and save them later, so one with version fields out
+// of range is taken out here; the save applies the same rule again, and the limit on
+// the jump over the stored version, which a relay cannot know without reading the
+// drawing. A message with nothing wrong goes on as it came; one with nothing left, or
+// without an element list, is not relayed (nil).
+//
+// The cost is one pass over a message the read limit already bounds.
+func screenUpdate(data []byte) []byte {
+	var frame map[string]json.RawMessage
+	if json.Unmarshal(data, &frame) != nil {
+		return nil
+	}
+	var elements []json.RawMessage
+	if json.Unmarshal(frame["elements"], &elements) != nil || len(elements) == 0 {
+		return nil
+	}
+	kept := elements[:0]
+	for _, el := range elements {
+		if scene.ValidVersions(el) {
+			kept = append(kept, el)
+		}
+	}
+	if len(kept) == len(elements) {
+		return data
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	frame["elements"], _ = json.Marshal(kept)
+	out, _ := json.Marshal(frame)
+	return out
 }
