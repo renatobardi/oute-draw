@@ -101,3 +101,18 @@ func TestTokenOfRemovedPersonIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// With signup open the list says nothing: the membership does. The token of who is out of
+// the file works, and stops with the membership.
+func TestWithSignupOpenTheListIsNotAsked(t *testing.T) {
+	e := setup(t)
+	tk := e.token(editor, "read")
+	e.srv.cfg.EmailsFile = filepath.Join(t.TempDir(), "emails.txt") // it does not even exist
+	e.want(e.agent("GET", "/api/v1/me", tk.Secret, nil), 500)
+	id := e.me(editor).ID
+	e.want(e.do("GET", "/api/me", admin, nil), 200) // a member while the door was closed
+	e.srv.cfg.Signup = "open"
+	e.want(e.agent("GET", "/api/v1/me", tk.Secret, nil), 200)
+	e.want(e.do("DELETE", "/api/users/"+id, admin, nil), 204)
+	e.want(e.agent("GET", "/api/v1/me", tk.Secret, nil), 401)
+}
