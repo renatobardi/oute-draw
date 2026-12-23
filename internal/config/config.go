@@ -55,9 +55,25 @@ type Config struct {
 	// PublicURL is the address people open the app at; it makes the link in the e-mail.
 	PublicURL string
 
+	// CSP is how the content policy of the web app is sent (DRAW_CSP): CSPReport only reports
+	// what it would block, CSPEnforce blocks, CSPOff sends none. Who may frame a page is
+	// enforced in all three.
+	CSP string
+	// HSTS tells browsers to come back by HTTPS only. The app itself speaks HTTP behind the
+	// proxy, so this follows the public address (https in DRAW_PUBLIC_URL), never a header of
+	// the request; DRAW_HSTS=off leaves it to the proxy in front.
+	HSTS bool
+
 	// ICEServers is handed to browsers for voice calls, as WebRTC RTCIceServer JSON.
 	ICEServers json.RawMessage
 }
+
+// The values of DRAW_CSP.
+const (
+	CSPReport  = "report"
+	CSPEnforce = "enforce"
+	CSPOff     = "off"
+)
 
 func env(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
@@ -89,6 +105,7 @@ func Load() (Config, error) {
 			Host: env("DRAW_SMTP_HOST", ""), User: env("DRAW_SMTP_USER", ""),
 			Password: os.Getenv("DRAW_SMTP_PASSWORD"), From: env("DRAW_SMTP_FROM", ""),
 		},
+		CSP:        strings.ToLower(env("DRAW_CSP", CSPReport)),
 		ICEServers: json.RawMessage(env("DRAW_ICE_SERVERS", `[{"urls":"stun:stun.l.google.com:19302"}]`)),
 	}
 	for _, e := range strings.Split(env("DRAW_ADMIN_EMAILS", ""), ",") {
@@ -146,6 +163,18 @@ func Load() (Config, error) {
 			errs = append(errs, fmt.Errorf("DRAW_SECRET_KEY %w", err))
 		}
 		c.AIKeySecret = k
+	}
+	switch c.CSP {
+	case CSPReport, CSPEnforce, CSPOff:
+	default:
+		errs = append(errs, fmt.Errorf("DRAW_CSP must be report, enforce or off, got %q", c.CSP))
+	}
+	switch v := strings.ToLower(env("DRAW_HSTS", "auto")); v {
+	case "auto":
+		c.HSTS = strings.HasPrefix(strings.ToLower(c.PublicURL), "https://")
+	case "off":
+	default:
+		errs = append(errs, fmt.Errorf("DRAW_HSTS must be auto or off, got %q", v))
 	}
 	var ice []map[string]any
 	if err := json.Unmarshal(c.ICEServers, &ice); err != nil {

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { crc32 } from "node:zlib";
 import { test } from "node:test";
 
-import { OWN_FONTS, engineAssets, rewrite } from "../engine-assets.mjs";
+import { OWN_FONTS, engineAssets, invoker, rewrite } from "../engine-assets.mjs";
 import { DRAW_MIME, brandSvg, renameFamilies, renameInCss, shortcutAction, withPngMetadata } from "../src/engine/brand.ts";
 
 const dist = new URL("../node_modules/@excalidraw/excalidraw/dist/prod/", import.meta.url);
@@ -13,7 +13,7 @@ const library = () =>
     .map((f) => readFileSync(new URL(f, dist), "utf8"));
 
 test("o build tira da biblioteca as fontes manuscritas, o CDN, o roxo e o nome do quadro", () => {
-  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0 };
+  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0, text: 0 };
   let out = "";
   for (const code of library()) {
     const res = rewrite(code);
@@ -36,6 +36,72 @@ test("o build tira da biblioteca as fontes manuscritas, o CDN, o roxo e o nome d
   assert.match(out, /"openEyeDropper",\(\{type:\w+\}\)=>\{if\(globalThis\.__drawDark\?\.dark\(\)\)return;/);
   assert.match(out, /\(globalThis\.__drawDark\?\.dark\(\)\?\(\)=>\{\}:\w+\.onChange\)\(\w+,\w+,\w+\.selectedElements,/);
   assert.match(out, /globalThis\.__drawDark\?\.dark\(\)\?(\w+)\.onCancel\(\):\1\.onSelect\(/);
+  // A cola do wasm das fontes não monta função a partir de texto (a política de conteúdo recusa).
+  assert.equal(total.text, 3);
+  assert.doesNotMatch(out, /new Function\(|\(Function,/);
+});
+
+test("o invocador sem texto faz o mesmo que a função que a biblioteca montava", () => {
+  const calls = [];
+  const type = (name, dtor) => ({ name, toWireType: (destructors, v) => (destructors?.push((x) => calls.push(`pilha ${x}`), `${name}:${v}`), `${name}:${v}`), fromWireType: (v) => `ret(${v})`, destructorFunction: dtor });
+  const fail = (m) => {
+    throw new Error(m);
+  };
+  const run = (destructors) => {
+    while (destructors.length) {
+      const value = destructors.pop();
+      destructors.pop()(value);
+    }
+  };
+  // A mesma montagem da biblioteca, com `new Function`, para comparar (o teste não roda sob a política).
+  const original = (names, values, body) => new Function(...names, body)(...values);
+  const cases = [
+    { method: false, stack: false, returns: true, dtors: [null, null] },
+    { method: true, stack: false, returns: true, dtors: [(v) => calls.push(`dtor ${v}`), null] },
+    { method: true, stack: true, returns: false, dtors: [undefined, null] },
+    { method: false, stack: false, returns: false, dtors: [(v) => calls.push(`dtor ${v}`), (v) => calls.push(`dtor ${v}`)] },
+  ];
+  for (const c of cases) {
+    const klass = type("classe", c.method && !c.stack ? (v) => calls.push(`dtor ${v}`) : null);
+    const args = c.dtors.map((d, i) => type(`t${i}`, d));
+    const names = ["throwBindingError", "invoker", "fn", "runDestructors", "retType", "classParam"];
+    const values = [fail, (fn, ...wired) => (calls.push(`invoker ${fn} ${wired.join(" ")}`), "rv"), "fn#7", run, type("retorno", null), klass];
+    const where = c.stack ? "destructors" : "null";
+    let body = `return function f(arg0, arg1) {\nif (arguments.length !== 2) {\nthrowBindingError('function f called with ' + arguments.length + ' arguments, expected 2 args!');\n}\n`;
+    if (c.stack) body += "var destructors = [];\n";
+    if (c.method) body += `var thisWired = classParam.toWireType(${where}, this);\n`;
+    args.forEach((a, i) => {
+      body += `var arg${i}Wired = argType${i}.toWireType(${where}, arg${i}); // ${a.name}\n`;
+      names.push(`argType${i}`);
+      values.push(a);
+    });
+    body += `${c.returns ? "var rv = " : ""}invoker(fn${c.method ? ", thisWired" : ""}, arg0Wired, arg1Wired);\n`;
+    if (c.stack) body += "runDestructors(destructors);\n";
+    else {
+      if (c.method && klass.destructorFunction) {
+        body += "thisWired_dtor(thisWired); // classe\n";
+        names.push("thisWired_dtor");
+        values.push(klass.destructorFunction);
+      }
+      args.forEach((a, i) => {
+        if (a.destructorFunction === null) return;
+        body += `arg${i}Wired_dtor(arg${i}Wired); // ${a.name}\n`;
+        names.push(`arg${i}Wired_dtor`);
+        values.push(a.destructorFunction);
+      });
+    }
+    if (c.returns) body += "var ret = retType.fromWireType(rv);\nreturn ret;\n";
+    body += "}\n";
+    const outcome = (fn) => {
+      calls.length = 0;
+      const result = fn.call("isto", "x", "y");
+      return { result, calls: [...calls] };
+    };
+    const want = outcome(original(names, values, body));
+    assert.ok(want.calls.some((line) => line.startsWith("invoker fn#7")), "o caso de comparação chamou o invocador");
+    assert.deepEqual(outcome(invoker(names, values, body)), want, JSON.stringify(c));
+    assert.throws(() => invoker(names, values, body)("um só"), /expected 2 args/);
+  }
 });
 
 test("o build para se a biblioteca mudar um trecho trocado ou trouxer uma fonte nova", () => {
@@ -48,7 +114,7 @@ test("o build para se a biblioteca mudar um trecho trocado ou trouxer uma fonte 
   assert.equal(errors.length, 0, "o servidor de desenvolvimento não confere o total");
   plugin.configResolved({ command: "build" });
   plugin.buildEnd.call(context);
-  assert.match(errors[0], /nenhuma troca de fonts, cdn, colors, frame, arrow, scene, element, eyedropper/);
+  assert.match(errors[0], /nenhuma troca de fonts, cdn, colors, frame, arrow, scene, element, eyedropper, text/);
   assert.throws(() => rewrite('"./fonts/Nova/Nova-Regular.woff2"'), /família de fonte desconhecida: Nova/);
 });
 

@@ -1,0 +1,124 @@
+[
+ {
+  "x": 500,
+  "y": 244,
+  "id": "kDStvkko5e9HAWDxkRKPY",
+  "link": null,
+  "seed": 246281670,
+  "type": "rectangle",
+  "angle": 0,
+  "index": "a0",
+  "width": 200,
+  "height": 120,
+  "locked": false,
+  "frameId": null,
+  "opacity": 100,
+  "updated": 1797997118295,
+  "version": 8,
+  "groupIds": [],
+  "fillStyle": "solid",
+  "isDeleted": false,
+  "roughness": 0,
+  "roundness": {
+   "type": 3
+  },
+  "strokeColor": "#1c1917",
+  "strokeStyle": "solid",
+  "strokeWidth": 2,
+  "versionNonce": 98978374,
+  "boundElements": [
+   {
+    "id": "Tp8Dey57DdxmCj897RraC",
+    "type": "arrow"
+   }
+  ],
+  "backgroundColor": "transparent"
+ },
+ {
+  "x": 540,
+  "y": 444,
+  "id": "YafL5NP7ul2VsveyX0hG1",
+  "link": null,
+  "seed": 75437210,
+  "text": "Olá política",
+  "type": "text",
+  "angle": 0,
+  "index": "a1",
+  "width": 106.5234375,
+  "height": 27,
+  "locked": false,
+  "frameId": null,
+  "opacity": 100,
+  "updated": 1797997118096,
+  "version": 14,
+  "fontSize": 20,
+  "groupIds": [],
+  "fillStyle": "solid",
+  "isDeleted": false,
+  "roughness": 0,
+  "roundness": null,
+  "textAlign": "left",
+  "autoResize": true,
+  "fontFamily": 6,
+  "lineHeight": 1.35,
+  "containerId": null,
+  "strokeColor": "#1c1917",
+  "strokeStyle": "solid",
+  "strokeWidth": 2,
+  "originalText": "Olá política",
+  "versionNonce": 1580408602,
+  "boundElements": null,
+  "verticalAlign": "top",
+  "backgroundColor": "transparent"
+ },
+ {
+  "x": 720,
+  "y": 304,
+  "id": "Tp8Dey57DdxmCj897RraC",
+  "link": null,
+  "seed": 1584767130,
+  "type": "arrow",
+  "angle": 0,
+  "index": "a2",
+  "width": 180,
+  "height": 0,
+  "locked": false,
+  "points": [
+   [
+    0,
+    0
+   ],
+   [
+    180,
+    0
+   ]
+  ],
+  "elbowed": false,
+  "frameId": null,
+  "opacity": 100,
+  "updated": 1797997118295,
+  "version": 9,
+  "groupIds": [],
+  "fillStyle": "solid",
+  "isDeleted": false,
+  "roughness": 0,
+  "roundness": {
+   "type": 2
+  },
+  "endBinding": null,
+  "strokeColor": "#1c1917",
+  "strokeStyle": "solid",
+  "strokeWidth": 2,
+  "endArrowhead": "arrow",
+  "startBinding": {
+   "gap": 20,
+   "focus": 0,
+   "elementId": "kDStvkko5e9HAWDxkRKPY"
+  },
+  "versionNonce": 1774426886,
+  "boundElements": null,
+  "startArrowhead": null,
+  "backgroundColor": "transparent",
+  "lastCommittedPoint": null
+ }
+]

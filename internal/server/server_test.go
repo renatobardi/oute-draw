@@ -644,10 +644,16 @@ func TestStaticAndHeaders(t *testing.T) {
 	if res.Header.Get("Content-Security-Policy") != "frame-ancestors 'self'" {
 		t.Fatal("workspace pages must not be frameable by other sites")
 	}
+	// A share page is framed by another site only in its embed form (headers_test.go).
 	res, _ = http.Get(e.url + "/s/token")
 	res.Body.Close()
-	if res.Header.Get("Content-Security-Policy") != "" {
-		t.Fatal("share pages must stay embeddable")
+	if res.Header.Get("Content-Security-Policy") != "frame-ancestors 'self'" {
+		t.Fatal("a share page without embed=1 must not be frameable by other sites")
+	}
+	res, _ = http.Get(e.url + "/s/token?embed=1")
+	res.Body.Close()
+	if res.Header.Get("Content-Security-Policy") != "frame-ancestors *" {
+		t.Fatal("share pages must stay embeddable with embed=1")
 	}
 }
 

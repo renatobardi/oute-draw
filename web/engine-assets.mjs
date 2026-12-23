@@ -52,9 +52,44 @@ const EYEDROPPER_OPEN = /("openEyeDropper",\s*\(\{[^}]*\}\)\s*=>\s*\{)/g;
 const EYEDROPPER_DRAG = /(\w+)\.onChange\((\w+,\s*\w+,\s*\1\.selectedElements,)/g;
 const EYEDROPPER_PICK = /(=>\s*\{\s*)(\w+)\.onSelect\((\w+),\s*(\w+)\)(;?\s*\})/g;
 
+// A cola do wasm que comprime as fontes de um SVG exportado monta três funções a partir de texto
+// (`new Function`), o que a política de conteúdo do app recusa: sem as trocas abaixo o SVG sairia com
+// a fonte inteira em vez do recorte dos glifos usados. As três viram funções comuns, de mesmo efeito:
+// a função com nome, a chamada pela tabela do wasm e o invocador de um método exportado.
+const NAMED_FUNCTION = /new Function\(\s*"body",\s*`return function \$\{(\w+)\}\(\) \{\s*"use strict";\s*return body\.apply\(this, arguments\);\s*\};\s*`\s*\)\((\w+)\)/g;
+const TABLE_CALL = /new Function\(\s*"dynCall",\s*"rawFunction",\s*\w+\s*\)\((\w+),\s*(\w+)\)/g;
+const INVOKER = /(\w+)\.push\((\w+)\),\s*\w+\(Function,\s*\1\)\.apply\(null,\s*(\w+)\)/g;
+
+/**
+ * O invocador sem `new Function`. `names` e `values` são os nomes e os valores que a biblioteca daria
+ * à função montada, e `body` é o texto que ela montaria: dele só se lê quais passos existem.
+ */
+export const invoker = (names, values, body) => {
+  const v = Object.fromEntries(names.map((name, i) => [name, values[i]]));
+  const count = names.filter((name) => /^argType\d+$/.test(name)).length;
+  const method = body.includes("var thisWired = ");
+  const stack = body.includes("var destructors = [];");
+  const returns = body.includes("var rv = ");
+  return function () {
+    if (arguments.length !== count) v.throwBindingError(`function called with ${arguments.length} arguments, expected ${count} args!`);
+    const destructors = stack ? [] : null;
+    const wired = [v.fn];
+    let thisWired;
+    if (method) wired.push((thisWired = v.classParam.toWireType(destructors, this)));
+    for (let i = 0; i < count; i++) wired.push(v[`argType${i}`].toWireType(destructors, arguments[i]));
+    const rv = v.invoker.apply(null, wired);
+    if (stack) v.runDestructors(destructors);
+    else {
+      if (v.thisWired_dtor) v.thisWired_dtor(thisWired);
+      for (let i = 0; i < count; i++) v[`arg${i}Wired_dtor`]?.(wired[wired.length - count + i]);
+    }
+    if (returns) return v.retType.fromWireType(rv);
+  };
+};
+
 /** Devolve o código ajustado e quantas trocas de cada tipo houve. */
 export const rewrite = (code) => {
-  const found = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0 };
+  const found = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0, text: 0 };
   let out = code.replace(FONT_URI, (uri, family) => {
     if (KEPT.includes(family)) return uri;
     if (!HAND.includes(family) && !NORMAL.includes(family)) throw new Error(`família de fonte desconhecida: ${family}`);
@@ -93,6 +128,18 @@ export const rewrite = (code) => {
     found.eyedropper++;
     return `${open}globalThis.__drawDark?.dark()?${props}.onCancel():${props}.onSelect(${color},${event})${close}`;
   });
+  out = out.replace(NAMED_FUNCTION, (_, name, body) => {
+    found.text++;
+    return `({[${name}]:function(){"use strict";return ${body}.apply(this,arguments)}})[${name}]`;
+  });
+  out = out.replace(TABLE_CALL, (_, call, pointer) => {
+    found.text++;
+    return `((...args)=>${call}(${pointer},...args))`;
+  });
+  out = out.replace(INVOKER, (_, names, body, values) => {
+    found.text++;
+    return `(${invoker})(${names},${values},${body})`;
+  });
   for (const [from, to] of COLORS) {
     out = out.replace(from, () => {
       found.colors++;
@@ -110,7 +157,7 @@ const keptFonts = () =>
   );
 
 export const engineAssets = () => {
-  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0 };
+  const total = { fonts: 0, cdn: 0, colors: 0, frame: 0, arrow: 0, scene: 0, element: 0, eyedropper: 0, text: 0 };
   let isBuild = false;
   return {
     name: "oute-draw-engine-assets",
@@ -129,6 +176,7 @@ export const engineAssets = () => {
       if (error || !isBuild) return;
       const missing = Object.keys(total).filter((k) => total[k] === 0);
       if (missing.length) this.error(`a biblioteca de canvas mudou: nenhuma troca de ${missing.join(", ")}`);
+      else if (total.text !== 3) this.error(`a biblioteca de canvas mudou: ${total.text} funções montadas a partir de texto trocadas, eram 3`);
     },
     configureServer(server) {
       const files = { ...OWN_FONTS, ...keptFonts() };
