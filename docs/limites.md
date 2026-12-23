@@ -64,8 +64,23 @@ Quem recebe 429 ao salvar ou ao baixar uma imagem tenta de novo sozinho.
 **Tamanho de um desenho:** nos dois desenhos de referência (`web/test/fixtures/arquitetura.dsl`, 37 elementos, e
 `pedido.dsl`, 25), um elemento ocupa em média 660 e 693 bytes de JSON (maior: 1.265). A 680 bytes, 16 MiB são cerca de
 24.000 elementos num único `content` (19.000 com a miniatura de até 2 MiB junto) e 4 MiB são cerca de 6.000 numa
-única mensagem ao vivo. O editor manda só os elementos que mudaram desde o último envio. Não foi medido com traço à
-mão livre, cujo elemento cresce com o número de pontos.
+única mensagem ao vivo. O editor manda só os elementos que mudaram desde o último envio.
+
+**O que o editor manda, medido no navegador** (23/12/2026, `scripts/browser-check/tamanho-do-envio.mjs`, Chromium e WebKit,
+elementos de cerca de 500 bytes):
+
+| O que a pessoa faz | Maior mensagem ao vivo | Mais que saiu em 1 s | Salvar |
+|---|---|---|---|
+| Arrastar 40 elementos por 10 s | 20 KiB | 0,31 MiB | 20 KiB |
+| Arrastar 500 elementos por 10 s | 253 KiB | 0,74 MiB (antes: 2,96, e a conexão caía) | 253 KiB |
+| Arrastar 3.000 elementos por 10 s | 1,5 MiB | 1,5 MiB (antes: 4,45, e a conexão caía) | 1,5 MiB |
+| Mover 10.000 elementos de uma vez | 3 MiB, em duas partes (antes: 4,7 MiB, e a conexão caía em laço) | 3 MiB | 4,7 MiB |
+| Traço à mão livre de 40 s sem soltar | 39 KiB | 0,51 MiB | 104 KiB, com a miniatura |
+| Inserir imagem | 1 KiB | — | imagem de 3,3 MiB; o canvas recusa a que passa de 4 MiB depois de reduzida a 1.440 px, com aviso |
+
+O editor espaça as mensagens pelo tamanho (`web/src/editor/relay.ts`): no máximo 3 MiB numa mensagem e 768 KiB por segundo na
+média, abaixo dos tetos da conexão. Quem assiste a um arrasto de milhares de elementos vê os passos mais espaçados, e a
+posição final chega inteira. Um elemento sozinho acima de 3 MiB não vai ao vivo; só é salvo.
 
 ## Exportação (rotas com login)
 

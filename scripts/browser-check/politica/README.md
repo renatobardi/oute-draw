@@ -15,6 +15,7 @@ Os scripts exercitam o app local com a política **imposta** e contam, por passo
 | `7-incorporacao-de-fora.cjs` | Um elemento de incorporação gravado no desenho (`LINK=…`): sob a política, nenhum pedido sai para outro site. O script responde ele mesmo os pedidos para fora. |
 | `8-tema.cjs` | O tema sem piscar em `/login` e `/s/…`, nos dois temas, com o arquivo do tema atrasado 900 ms: a classe `dark` entra antes da primeira pintura. |
 | `9-nova-aba-e-redirecionamento.cjs` | `Cross-Origin-Opener-Policy`: link em nova aba, volta ao app por redirecionamento de outra origem (o caminho do login) e o app aberto por outro site. O login Google de verdade não roda aqui. |
+| `10-copiar-e-colar.cjs` | Copiar o desenho como imagem e colar imagem, no Chromium e no WebKit. |
 | `capturas.cjs` | Capturas de antes e de depois das telas principais, nos dois temas e larguras, com a comparação pixel a pixel. |
 
 Rode na ordem: cada script deixa na pasta de trabalho o que o seguinte usa.
@@ -43,7 +44,8 @@ node 1-desenhar.cjs && node 2-exportar.cjs && node 3-editor.cjs && node 4-chamad
   `<input type="file">` e no download comum, que o Playwright alcança.
 - `window.print` é trocado por uma função que anota a folha de impressão (texto e figuras) e avisa o fim.
 - No Chromium, `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream` dão microfone e tela falsos.
-  No Firefox só o microfone é falso, e a tela não é compartilhada. No WebKit a chamada não é exercitada.
+  No Firefox só o microfone é falso, e a tela não é compartilhada. No WebKit a
+  chamada se exercita com `../chamada-tres-navegadores.mjs`, que troca o microfone e a tela por um tom e um canvas.
 - A recusa de moldura aparece no console como erro da política: no `5-link-e-moldura.cjs` ela é o resultado
   esperado e sai na coluna "recusas no console", não como violação.
 

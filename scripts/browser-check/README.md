@@ -1,7 +1,7 @@
 # Conferências no navegador
 
 Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servidor desenha. Os `*.mjs` abaixo
-(issue #174) dirigem o app local no Firefox com o Playwright e guardam capturas em `docs/design/capturas/pr-<n>/`. Os de `politica/` (#292) contam as violações da política de conteúdo.
+(issue #174) dirigem o app local, no Firefox quando a linha não diz outro, com o Playwright e guardam capturas em `docs/design/capturas/pr-<n>/`. Os de `politica/` (#292) contam as violações da política de conteúdo.
 
 | Script | O que confere |
 |---|---|
@@ -18,6 +18,11 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
 | `senha-de-link.mjs` | Senha de link (#289), a 1280 e a 390 px, no Chromium (`PLAYWRIGHT` aponta para o pacote `playwright`): senha curta recusada em "Compartilhar" e, na tela "Desenho protegido", "Senha incorreta" e depois "Muitas tentativas". `DRAW_FASE=antes` contra um app da `main`. |
 | `convidado-e-chamada.mjs` | Chamada só entre membros e convidado marcado (#288), a 1280 e a 390 px, no Chromium com microfone e tela falsos: dois membros e dois convidados (link de leitura e de edição) no mesmo desenho; os convidados mandam anúncio e oferta de mídia pela própria conexão ao vivo, e o script conta as conexões de mídia de cada página. Também a presença, o comentário, o histórico e a barra da chamada entre 768 e 1100 px. `DRAW_FASE=antes` contra um app da `main`. |
+| `chamada-tres-navegadores.mjs` | A chamada entre dois membros de contas diferentes e um convidado de leitura, em três navegadores (#288), sob a política imposta (#292): bytes de áudio e de tela pelo `getStats`. Chromium, WebKit e Firefox (`BROWSER`). |
+| `elementos-fora-da-lista.mjs` | Desenho com elementos fora da lista e links recusados (#287), por cada caminho até o canvas, em edição, somente leitura e na página do link: nenhum quadro embutido, nenhum link recusado abre. Os três navegadores. |
+| `ia-no-editor.mjs` | O diálogo de IA dentro do editor (#281, #295), a 1280 e 390 px, claro e escuro, com um provedor falso: gerar, editar, recusas, como fecha e teclado. Chromium e WebKit. |
+| `tamanho-do-envio.mjs` | O tamanho do que o editor manda (#289), contra os tetos de `docs/limites.md`. Os três navegadores. |
+| `sair-sem-perder.mjs` | Recarregar, sair e fechar logo depois de uma mudança grande: nada se perde. Os três navegadores. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
 | `politica/` | A política de conteúdo imposta (#292), no Chromium, no WebKit e no Firefox: o app inteiro, a chamada, a moldura de outra origem e o tema sem piscar. Tem `README.md` próprio. |
 

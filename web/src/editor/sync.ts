@@ -1,7 +1,8 @@
-import { ApiError, type SceneApi } from "../api";
+import { ApiError, KEEPALIVE_BYTES, type SceneApi } from "../api";
 import { exportBlob, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
 import { pickAppState } from "./appState";
 import type { Collab } from "./collab";
+import { nextUpdate } from "./relay";
 
 export type SaveState = "saved" | "dirty" | "saving" | "error";
 
@@ -73,12 +74,7 @@ export class SceneSync {
     if (!this.canEdit || this.disposed) return;
 
     this.uploadNewFiles();
-    if (!this.relayTimer) {
-      this.relayTimer = setTimeout(() => {
-        this.relayTimer = undefined;
-        this.relay();
-      }, BROADCAST_DELAY);
-    }
+    this.scheduleRelay();
     if (this.isDirty()) {
       if (!this.saving && !this.failed) this.onState("dirty");
       clearTimeout(this.saveTimer);
@@ -93,22 +89,31 @@ export class SceneSync {
     return this.appState !== null && JSON.stringify(pickAppState(this.appState)) !== this.savedAppState;
   }
 
+  private scheduleRelay(wait = BROADCAST_DELAY) {
+    if (this.relayTimer || this.disposed) return;
+    this.relayTimer = setTimeout(() => {
+      this.relayTimer = undefined;
+      this.relay();
+    }, wait);
+  }
+
   private relay() {
     const collab = this.collab();
     if (!collab?.online) return;
     const changed = this.elements.filter((el) => this.sent.get(el.id) !== el.version);
     if (!changed.length) return;
-    collab.send({ t: "update", elements: changed });
-    for (const el of changed) this.sent.set(el.id, el.version);
+    const { batch, skipped, wait } = nextUpdate(changed);
+    if (batch.length) collab.send({ t: "update", elements: batch });
+    for (const el of [...batch, ...skipped]) this.sent.set(el.id, el.version);
+    // What did not fit, and what changes until then, goes after the wait.
+    this.scheduleRelay(wait);
   }
 
   /** Someone joined: they loaded the saved scene, which may lag what is on screen. */
   relayAll() {
-    const collab = this.collab();
-    if (this.canEdit && collab?.online && this.elements.length) {
-      const unsaved = this.elements.filter((el) => this.saved.get(el.id) !== el.version);
-      if (unsaved.length) collab.send({ t: "update", elements: unsaved });
-    }
+    if (!this.canEdit) return;
+    for (const el of this.elements) if (this.saved.get(el.id) !== el.version) this.sent.delete(el.id);
+    this.scheduleRelay();
   }
 
   /** Merges elements that came from a collaborator or from the server. */
@@ -197,10 +202,8 @@ export class SceneSync {
   private async save(opts: { keepalive?: boolean; forceThumbnail?: boolean } = {}): Promise<void> {
     clearTimeout(this.saveTimer);
     if (!this.canEdit) return;
-    if (this.saving) {
-      // The running save will notice the scene is still dirty and go again.
-      return;
-    }
+    // The running save will notice the scene is still dirty and go again; when the page is going away it will not get to.
+    if (this.saving && !opts.keepalive) return;
     if (!this.isDirty() && !opts.forceThumbnail) return;
     this.saving = true;
     if (!this.failed) this.onState("saving");
@@ -245,6 +248,18 @@ export class SceneSync {
   /** Saves now. With keepalive the request survives the page going away. */
   flush(opts: { keepalive?: boolean; forceThumbnail?: boolean } = {}) {
     return this.save(opts);
+  }
+
+  /**
+   * The person is about to leave: true when what is not saved yet is too big for the request that survives the page.
+   * It starts to save, and the browser asks before leaving, which gives it the time.
+   */
+  leaving(): boolean {
+    if (!this.canEdit || !this.isDirty()) return false;
+    const pending = this.elements.filter((el) => this.saved.get(el.id) !== el.version);
+    if (JSON.stringify(pending).length <= KEEPALIVE_BYTES / 2) return false;
+    void this.save();
+    return true;
   }
 
   dispose() {

@@ -220,3 +220,19 @@ test("sem modelo de visão no servidor, o anexo fica desligado e o texto segue f
   assert.match(ui.dialog.textContent, /Ler foto e PDF não está configurado neste servidor/);
   await ui.unmount();
 });
+
+test("a IA desligada, o teto do dia e o pedido grande demais dizem o motivo, não a frase do status", async () => {
+  for (const [code, httpStatus, error, seen] of [
+    [undefined, 403, "the AI is turned off in this workspace", /desligada neste workspace/],
+    ["ai_daily_limit", 503, "the AI of this server reached its spending limit for today: try again tomorrow, or add your own API key in Settings", /amanhã/],
+    ["ai_input_too_large", 413, "this diagram is too large to send to the AI", /grande demais para a IA/],
+  ]) {
+    globalThis.fetch = async (path) => (path === "/api/w/time-teste/ai/status" ? status() : new Response(JSON.stringify({ error, code }), { status: httpStatus, headers: { "Content-Type": "application/json" } }));
+    const ui = await openDialog([]);
+    await ui.attach(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "quadro.png", { type: "image/png" }));
+    await lib.act(async () => ui.submit().click());
+    await lib.act(async () => {});
+    assert.match(ui.dialog.querySelector('[role="alert"]')?.textContent ?? "", seen, code);
+    await ui.unmount();
+  }
+});

@@ -98,3 +98,10 @@ export const formatHint = (spec: KeySpec, mac: boolean): string => {
   if (mac) return [spec.mod ? "⌘" : "", spec.alt ? "⌥" : "", spec.shift ? "⇧" : "", spec.label].join("");
   return [spec.mod ? "Ctrl" : "", spec.alt ? "Alt" : "", spec.shift ? "Shift" : "", spec.label].filter(Boolean).join(" ");
 };
+
+/**
+ * A soltura de uma seta do teclado que não é do canvas: com janela aberta ou o foco num campo. Quando ela chega à biblioteca,
+ * que escuta o documento inteiro, as setas do desenho selecionadas são religadas e mudam atrás da janela. As outras teclas
+ * passam: ela precisa saber que Ctrl ou espaço foi solto.
+ */
+export const arrowReleasedElsewhere = (key: string, inField: boolean, dialogOpen: boolean) => (inField || dialogOpen) && /^Arrow(Up|Down|Left|Right)$/.test(key);

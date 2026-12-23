@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/textproto"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -611,5 +612,62 @@ func TestPdfPagesCapsZlibTries(t *testing.T) {
 	// A real PDF with a few hundred streams is still read.
 	if got, err := pdfPages(makePDF(300, true)); err != nil || got != 300 {
 		t.Errorf("packed pdf = %d, %v; want 300", got, err)
+	}
+}
+
+// The whole request, from the form to the answer, with the largest attachments that are
+// accepted and the PDFs that cost most to count, and a provider that answers at once: what is
+// left is what the server spends. An invalid first answer sends the file twice. The provider has
+// 90 s for each call; the ceiling is half of that, with room for the race detector. The slowest
+// took 0.4 s here, and 7.5 s under the race detector. DRAW_MEASURE=1 runs each one three times.
+func TestTheWholeRequestWithTheLargestAttachments(t *testing.T) {
+	const ceiling = 45 * time.Second
+	rounds := 1
+	if os.Getenv("DRAW_MEASURE") != "" {
+		rounds = 3
+	}
+	e := withVision(t)
+	pad := func(pdf []byte) []byte {
+		body := bytes.TrimSuffix(pdf, []byte("%%EOF\n"))
+		return append(padded(body, maxPDFBytes-6), "%%EOF\n"...)
+	}
+	fake := append([]byte("%PDF-1.4\n"), bytes.Repeat([]byte("stream\n\x78\x01"), (maxPDFBytes-20)/9)...)
+	for _, c := range []struct {
+		name   string
+		data   []byte
+		status int
+		calls  int
+	}{
+		{"a PDF of 1 page", makePDF(1, false), 200, 1},
+		{"the largest image", padded([]byte("\x89PNG\r\n\x1a\n"), maxImageBytes), 200, 1},
+		{"the largest PDF, 10 pages", pad(makePDF(10, false)), 200, 1},
+		{"the largest PDF, text up to the budget", pad(streamsThenObjStm(7, 4<<20, 'a', 10)), 200, 1},
+		{"the same, sent twice", pad(streamsThenObjStm(7, 4<<20, 'a', 10)), 200, 2},
+		{"the largest PDF, only false starts", append(fake, "\n%%EOF\n"...), 400, 0},
+		{"one byte too large", append(pad(makePDF(1, false)), '\n'), 400, 0},
+	} {
+		if c.status == 200 && len(c.data) > maxPDFBytes {
+			t.Fatalf("%s: %d bytes", c.name, len(c.data))
+		}
+		var took []time.Duration
+		for range rounds {
+			e.srv.aiLimit = newLimiter(1000, 1000)
+			if c.calls == 2 {
+				e.fake.reply("not a diagram")
+			}
+			before := len(e.fake.calls())
+			start := time.Now()
+			r := e.sendFile("anexo", "application/octet-stream", c.data)
+			took = append(took, time.Since(start))
+			e.want(r, c.status)
+			if n := len(e.fake.calls()) - before; n != c.calls {
+				t.Fatalf("%s: %d calls to the provider, want %d", c.name, n, c.calls)
+			}
+		}
+		slices.Sort(took)
+		t.Logf("%s (%.1f MiB): median %v, slowest %v", c.name, float64(len(c.data))/(1<<20), took[rounds/2].Round(time.Millisecond), took[rounds-1].Round(time.Millisecond))
+		if took[rounds-1] > ceiling {
+			t.Errorf("%s: %v, over %v", c.name, took[rounds-1], ceiling)
+		}
 	}
 }
