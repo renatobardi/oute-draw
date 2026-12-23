@@ -9,11 +9,15 @@ export const callClock = (ms: number): string => {
   return hours ? `${hours}:${rest}` : rest;
 };
 
+const GUEST_MARK = " (convidado)";
+
 /** O nome de quem está no desenho, como a presença mostra: o convidado de um link sai marcado. */
-export const peerLabel = (peer: { name: string; guest?: boolean }): string => {
-  const mark = " (convidado)";
-  return peer.guest === true && !peer.name.endsWith(mark) ? peer.name + mark : peer.name;
-};
+export const peerLabel = (peer: { name: string; guest?: boolean | null }): string =>
+  peer.guest === true && !peer.name.endsWith(GUEST_MARK) ? peer.name + GUEST_MARK : peer.name;
+
+/** O nome ao lado do selo "convidado": sem a marca que o servidor já pôs nele, para não dizer duas vezes. */
+export const besideBadge = (c: { authorName: string; guest?: boolean | null }): string =>
+  c.guest === true && c.authorName.endsWith(GUEST_MARK) ? c.authorName.slice(0, -GUEST_MARK.length) : c.authorName;
 
 /** O círculo de um convidado na presença: borda tracejada, para não passar por quem tem conta. */
 export const GUEST_AVATAR = "border-dashed !border-muted-foreground";

@@ -258,12 +258,12 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 	if !readJSONMax(w, r, &body, limit) || tooMany(w, body.Elements) {
 		return
 	}
-	// A version has no column that says a guest saved it: the name carries the mark.
+	// The mark also goes in the name, for the binary before the column (migration 0030).
 	author := a.Name
 	if a.Guest {
 		author = guestMarked(a.Name)
 	}
-	save := store.ContentSave{Elements: body.Elements, AppState: sent(body.AppState), AuthorName: author}
+	save := store.ContentSave{Elements: body.Elements, AppState: sent(body.AppState), AuthorName: author, Guest: a.Guest}
 	if body.Thumbnail != "" {
 		thumb, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body.Thumbnail, "data:image/png;base64,"))
 		if err != nil || !validThumbnail(thumb) {
@@ -507,11 +507,7 @@ func (s *Server) handleListComments(w http.ResponseWriter, r *http.Request, scen
 		s.fail(w, r, err)
 		return
 	}
-	out := make([]commentView, len(list))
-	for i, c := range list {
-		out[i] = viewComment(c)
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request, sceneID string, a actor) {
@@ -550,18 +546,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request, sce
 	}
 	c.Mentions = s.recordMentions(r.Context(), sceneID, c, a, mentions, text)
 	s.hub.Notify(sceneID, "comments", nil)
-	writeJSON(w, http.StatusCreated, viewComment(c))
-}
-
-// commentView is a comment as the editor reads it: the server says whether a guest wrote
-// it, which is a comment that belongs to no member. The name alone proves nothing.
-type commentView struct {
-	store.Comment
-	Guest bool `json:"guest"`
-}
-
-func viewComment(c store.Comment) commentView {
-	return commentView{Comment: c, Guest: c.AuthorID == nil}
+	writeJSON(w, http.StatusCreated, c)
 }
 
 // owns reports whether the actor may edit or delete the comment itself. Guests are

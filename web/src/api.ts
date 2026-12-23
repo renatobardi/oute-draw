@@ -220,6 +220,8 @@ export interface Version {
   auto: boolean;
   authorName: string;
   createdAt: string;
+  /** O servidor diz se quem a deixou entrou por um link, sem conta; `null` quando não dá para saber. */
+  guest?: boolean | null;
 }
 
 export interface VersionContent extends Version {
@@ -248,8 +250,8 @@ export interface Comment {
   threadId: string | null;
   authorId: string | null;
   authorName: string;
-  /** O servidor diz que quem escreveu entrou por um link, sem conta. */
-  guest?: boolean;
+  /** O servidor diz se quem escreveu entrou por um link, sem conta; `null` quando não dá para saber. */
+  guest?: boolean | null;
   x: number;
   y: number;
   body: string;

@@ -9,7 +9,8 @@ import { useAsk } from "../ui/dialogs";
 import { guardCanvas } from "../ui/keys";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
-import { peerLabel, popoverTop } from "./labels";
+import { GuestBadge } from "./GuestBadge";
+import { besideBadge, peerLabel, popoverTop } from "./labels";
 import { activeMention, insertMention, mentionedIds, parts, suggest, type Member, type Mentioned, type Pick } from "./mentions";
 import { PanelBody, PanelFooter, PanelToolbar } from "./panel";
 
@@ -55,14 +56,7 @@ const Body = ({ text, mentions }: { text: string; mentions: Mentioned[] }) => (
   </>
 );
 
-/** Quem escreveu sem conta, por um link: o servidor é quem diz, não o nome. */
-const GuestBadge = () => (
-  <Badge variant="outline" className="shrink-0 align-middle">
-    convidado
-  </Badge>
-);
-
-const authorLabel = (c: { authorName: string; guest?: boolean }) => peerLabel({ name: c.authorName, guest: c.guest });
+const authorLabel = (c: { authorName: string; guest?: boolean | null }) => peerLabel({ name: c.authorName, guest: c.guest });
 
 const initials = (name: string) =>
   name
@@ -175,7 +169,7 @@ export const CommentLayer = (p: Props) => {
             {[open.root, ...open.replies].map((c) => (
               <div key={c.id}>
                 <div className="flex items-center gap-1.5">
-                  <strong className="min-w-0 truncate">{c.authorName}</strong>
+                  <strong className="min-w-0 truncate">{besideBadge(c)}</strong>
                   {c.guest === true && <GuestBadge />}
                   <span className="text-xs text-muted-foreground">{timeAgo(c.createdAt)}</span>
                   <span className="flex-1" />
@@ -437,11 +431,11 @@ export const CommentsPanel = (props: {
               {[t.root, ...t.replies].map((c) => (
                 <span key={c.id} className="flex w-full gap-2">
                   <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-2xs font-semibold">
-                    {initials(c.authorName.replace(/\s*\(convidado\)$/, ""))}
+                    {initials(besideBadge(c))}
                   </span>
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="text-xs">
-                      <strong className="font-semibold">{c.authorName}</strong> {c.guest === true && <GuestBadge />} <span className="text-muted-foreground">· {timeAgo(c.createdAt)}</span>
+                      <strong className="font-semibold">{besideBadge(c)}</strong> {c.guest === true && <GuestBadge />} <span className="text-muted-foreground">· {timeAgo(c.createdAt)}</span>
                     </span>
                     <span className="whitespace-pre-wrap text-sm leading-snug [overflow-wrap:anywhere]">
                       <Body text={c.body} mentions={c.mentions} />
