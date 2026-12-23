@@ -4,12 +4,14 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"sort"
 	"time"
 
@@ -69,6 +71,25 @@ func Open(ctx context.Context, url, schema string) (*Store, error) {
 }
 
 func (s *Store) Close() { s.pool.Close() }
+
+// InTheClear tells whether the connection to the database leaves this machine without TLS. Without an
+// sslmode in the URL, the driver tries TLS and goes on without it when the server has none.
+func (s *Store) InTheClear(ctx context.Context) (bool, error) {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Release()
+	return inTheClear(conn.Conn().PgConn().Conn()), nil
+}
+
+func inTheClear(c net.Conn) bool {
+	if _, ok := c.(*tls.Conn); ok {
+		return false
+	}
+	addr, ok := c.RemoteAddr().(*net.TCPAddr)
+	return ok && !addr.IP.IsLoopback()
+}
 
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
