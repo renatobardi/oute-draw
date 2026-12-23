@@ -396,7 +396,7 @@ func TestASuspendedWorkspaceAndOneThatIsGoing(t *testing.T) {
 	e.want(e.do("GET", "/api/public/s/"+embed.Token+"/embed.svg", "", nil), 200)
 
 	status := func(s string) {
-		e.sql(`UPDATE workspaces SET status = $1`, s)
+		e.sql(`UPDATE workspaces SET status = $1, deleting_at = CASE WHEN $1 = 'deleting' THEN now() END`, s)
 		e.srv.forgetUsers()
 	}
 	status("suspended")
