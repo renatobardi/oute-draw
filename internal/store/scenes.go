@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -115,6 +116,9 @@ func (s *Store) CreateScene(ctx context.Context, n NewScene) (string, error) {
 	if len(n.AppState) == 0 {
 		n.AppState = json.RawMessage(`{}`)
 	}
+	if err := errors.Join(scene.CheckNew(n.Elements), scene.CheckAppState(n.AppState)); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidContent, err)
+	}
 	// The slide positions of a `.draw` are read before the elements are made canonical.
 	order, err := json.Marshal(scene.SlideOrder(n.Elements))
 	if err != nil {
@@ -216,7 +220,7 @@ type SaveResult struct {
 	Version int64 `json:"version"`
 	// Changed is false when every incoming element was already known or stale.
 	Changed bool `json:"changed"`
-	// Rejected counts the incoming elements left out for their type.
+	// Rejected counts the incoming elements left out for their type or their version fields.
 	Rejected int `json:"rejected,omitempty"`
 }
 
@@ -224,6 +228,9 @@ type SaveResult struct {
 // so concurrent saves from several editors never overwrite each other.
 func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (SaveResult, error) {
 	var res SaveResult
+	if err := scene.CheckAppState(c.AppState); err != nil {
+		return res, fmt.Errorf("%w: %w", ErrInvalidContent, err)
+	}
 	tx, err := s.beginWrite(ctx)
 	if err != nil {
 		return res, err
@@ -247,10 +254,12 @@ func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (Save
 	if err := json.Unmarshal(rawEls, &stored); err != nil {
 		return res, err
 	}
-	// Only the element of a type outside the list is left out, not the whole save: a
-	// collaborator may hold one without having made it, and must still be able to save.
-	incoming, rejected, _ := scene.Safe(c.Elements)
-	merged, changed := scene.Merge(stored, scene.Canonical(incoming))
+	// Only the element of a type outside the list, or with version fields out of range, is
+	// left out, not the whole save: a collaborator may hold one without having made it, and
+	// must still be able to save.
+	incoming, unsafe, _ := scene.Safe(c.Elements)
+	merged, changed, rejected := scene.MergeChecked(stored, scene.Canonical(incoming))
+	rejected += unsafe
 	res.Changed, res.Rejected = changed, rejected
 	if changed {
 		if err := autoSnapshot(ctx, tx.Tx, id, stored, rawEls, appState, c.AuthorName); err != nil {

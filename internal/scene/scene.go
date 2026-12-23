@@ -59,11 +59,33 @@ func parse(raw json.RawMessage) (meta, bool) {
 // applies between collaborators, so every client and the server converge.
 // Deleted elements stay as tombstones, otherwise a stale client would resurrect them.
 // It reports whether the stored list changed. Each element is kept as it came.
+//
+// Merge is for element lists the server made itself. What a client sent goes
+// through MergeChecked.
 func Merge(stored, incoming []json.RawMessage) ([]json.RawMessage, bool) {
+	out, changed, _ := merge(stored, incoming, false)
+	return out, changed
+}
+
+// MergeChecked is Merge for elements a client sent. An incoming element whose
+// version fields are out of range, or too far above the stored version of the same
+// element, is left out and counted in rejected; the rest of the list is merged.
+//
+// Only the offending element is dropped, not the whole save: a collaborator may
+// hold such an element without having made it (it can arrive in a live message),
+// and refusing everything would stop that person from saving their own work.
+func MergeChecked(stored, incoming []json.RawMessage) (merged []json.RawMessage, changed bool, rejected int) {
+	return merge(stored, incoming, true)
+}
+
+func merge(stored, incoming []json.RawMessage, check bool) ([]json.RawMessage, bool, int) {
 	type entry struct {
 		raw  json.RawMessage
 		meta meta
 		pos  int
+		// base is the version the element had before this merge, zero when new. The
+		// jump is measured from it, so repeating an id in one list does not add up.
+		base int64
 	}
 	byID := make(map[string]*entry, len(stored)+len(incoming))
 	order := make([]*entry, 0, len(stored)+len(incoming))
@@ -75,17 +97,31 @@ func Merge(stored, incoming []json.RawMessage) ([]json.RawMessage, bool) {
 		if _, dup := byID[m.ID]; dup {
 			continue
 		}
-		e := &entry{raw: raw, meta: m, pos: len(order)}
+		e := &entry{raw: raw, meta: m, pos: len(order), base: m.Version}
 		byID[m.ID] = e
 		order = append(order, e)
 	}
-	changed := false
+	changed, rejected := false, 0
 	for _, raw := range incoming {
 		m, ok := parse(raw)
 		if !ok {
+			// A version that does not even fit the parser is refused like any other.
+			if check && !ValidVersions(raw) {
+				rejected++
+			}
 			continue
 		}
 		cur, exists := byID[m.ID]
+		if check {
+			base := int64(0)
+			if exists {
+				base = cur.base
+			}
+			if !admits(raw, base) {
+				rejected++
+				continue
+			}
+		}
 		if !exists {
 			e := &entry{raw: raw, meta: m, pos: len(order)}
 			byID[m.ID] = e
@@ -111,7 +147,7 @@ func Merge(stored, incoming []json.RawMessage) ([]json.RawMessage, bool) {
 	for i, e := range order {
 		out[i] = e.raw
 	}
-	return out, changed
+	return out, changed, rejected
 }
 
 // Text returns the searchable text of a scene: text elements and slide names.

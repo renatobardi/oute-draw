@@ -65,6 +65,8 @@ func (s *Server) agentErr(err error) *agentError {
 		return &agentError{status: http.StatusNotFound, msg: "not found"}
 	case store.QuotaOf(err) != "":
 		return &agentError{status: http.StatusPaymentRequired, msg: "the workspace reached a limit of its plan: " + store.QuotaOf(err)}
+	case errors.Is(err, store.ErrInvalidContent):
+		return &agentError{status: http.StatusBadRequest, msg: err.Error()}
 	case errors.Is(err, store.ErrConflict):
 		return &agentError{status: http.StatusConflict, msg: "the drawing changed meanwhile: read it again"}
 	case errors.Is(err, dsl.ErrBusy):
@@ -226,9 +228,14 @@ func (s *Server) agentRewrite(ctx context.Context, c *agentCall, id string, vers
 		if err != nil {
 			return sceneDetail{}, err
 		}
-		_, err = s.store.SaveContent(ctx, id, store.ContentSave{
+		saved, err := s.store.SaveContent(ctx, id, store.ContentSave{
 			Elements: res.Elements, AuthorName: c.author(), Files: files, IfVersion: &sc.Version,
 		})
+		if err == nil && saved.Rejected > 0 {
+			// The elements here are made by the server from the stored ones, so this
+			// only happens when a stored version is already out of range.
+			s.log.Warn("elements left out for their version", "scene", id, "count", saved.Rejected)
+		}
 		if errors.Is(err, store.ErrConflict) && version == nil && attempt < saveAttempts {
 			continue
 		}

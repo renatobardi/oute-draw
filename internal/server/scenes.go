@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -91,6 +92,7 @@ func (s *Server) handleCreateScene(w http.ResponseWriter, r *http.Request, u sto
 	if !readJSON(w, r, &body) || tooMany(w, body.Elements) {
 		return
 	}
+	body.AppState = sent(body.AppState)
 	id, err := s.store.CreateScene(r.Context(), store.NewScene{
 		Title: cleanTitle(body.Title, "Sem título"), CollectionID: body.CollectionID, OwnerID: u.ID,
 		Elements: body.Elements, AppState: body.AppState,
@@ -240,7 +242,7 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 	if !readJSON(w, r, &body) || tooMany(w, body.Elements) {
 		return
 	}
-	save := store.ContentSave{Elements: body.Elements, AppState: body.AppState, AuthorName: a.Name}
+	save := store.ContentSave{Elements: body.Elements, AppState: sent(body.AppState), AuthorName: a.Name}
 	if body.Thumbnail != "" {
 		png, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body.Thumbnail, "data:image/png;base64,"))
 		if err != nil || len(png) > 2<<20 || !strings.HasPrefix(string(png), "\x89PNG") {
@@ -255,9 +257,18 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 		return
 	}
 	if res.Rejected > 0 {
-		s.log.Warn("elements left out for their type", "scene", sceneID, "count", res.Rejected, "guest", a.Guest)
+		s.log.Warn("elements left out for their type or version", "scene", sceneID, "count", res.Rejected, "guest", a.Guest)
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// sent is the optional JSON value of a request body: an explicit null is the same
+// as leaving the key out.
+func sent(raw json.RawMessage) json.RawMessage {
+	if string(bytes.TrimSpace(raw)) == "null" {
+		return nil
+	}
+	return raw
 }
 
 // tooMany refuses a request with more elements than a drawing may hold.

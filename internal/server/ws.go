@@ -107,11 +107,14 @@ func envelope(data []byte) (kind, to string) {
 	return kind, to
 }
 
-// screenUpdate applies the rules of a drawing (scene.Safe) to the elements of a live
-// "update" before it is relayed: the other browsers hand those elements to the canvas.
+// screenUpdate applies the rules of a drawing to the elements of a live "update" before it
+// is relayed: the other browsers hand those elements to the canvas and save them later.
 // An element of a type outside the list is taken out, and customData and links are
-// cleaned. A message with nothing to change goes on as it came; one with nothing left,
-// or without an element list, is not relayed (nil).
+// cleaned (scene.Safe); one with version fields out of range is taken out too
+// (scene.ValidVersions). The save applies the same rules again, and the limit on the
+// jump over the stored version, which a relay cannot know without reading the drawing.
+// A message with nothing to change goes on as it came; one with nothing left, or without
+// an element list, is not relayed (nil).
 //
 // The cost is one pass over a message the read limit already bounds.
 func screenUpdate(data []byte) []byte {
@@ -123,11 +126,17 @@ func screenUpdate(data []byte) []byte {
 	if json.Unmarshal(frame["elements"], &elements) != nil || len(elements) == 0 {
 		return nil
 	}
-	kept, _, changed := scene.Safe(elements)
+	safe, _, changed := scene.Safe(elements)
+	kept := make([]json.RawMessage, 0, len(safe))
+	for _, el := range safe {
+		if scene.ValidVersions(el) {
+			kept = append(kept, el)
+		}
+	}
 	if len(kept) == 0 {
 		return nil
 	}
-	if !changed {
+	if !changed && len(kept) == len(safe) {
 		return data
 	}
 	frame["elements"], _ = json.Marshal(kept)
