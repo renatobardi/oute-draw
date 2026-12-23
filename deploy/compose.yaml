@@ -115,10 +115,12 @@ services:
       # convite é um POST na API privada, que continua pedindo login.
       # /privacidade, /termos e /.well-known/security.txt (#298) são texto fixo do app, sem dado de ninguém;
       # respondem 404 enquanto a configuração não as liga (docs/privacidade-e-termos.md).
+      # /api/public/csp-report (#292) é para onde o navegador relata o que a política de conteúdo barrou: só POST,
+      # só este endereço; o app limita a taxa e guarda só contagens no log (internal/server/csp_report.go).
       # A API para agentes (/api/v1/ e /mcp, #23) também passa sem login: quem a protege é o
       # app, que recusa com 401 qualquer pedido sem um token de API válido
       # (internal/server/agent_auth.go).
-      OAUTH2_PROXY_SKIP_AUTH_ROUTES: "GET=^/$$,GET=^/login$$,GET=^/convite$$,GET=^/privacidade$$,GET=^/termos$$,GET=^/\\.well-known/security\\.txt$$,GET=^/s/[A-Za-z0-9_-]+$$,^/api/public/s/,GET=^/assets/,GET=^/fonts/,GET=^/favicon\\.svg$$,^/api/v1/,^/mcp$$"
+      OAUTH2_PROXY_SKIP_AUTH_ROUTES: "GET=^/$$,GET=^/login$$,GET=^/convite$$,GET=^/privacidade$$,GET=^/termos$$,GET=^/\\.well-known/security\\.txt$$,GET=^/s/[A-Za-z0-9_-]+$$,^/api/public/s/,POST=^/api/public/csp-report$$,GET=^/assets/,GET=^/fonts/,GET=^/favicon\\.svg$$,^/api/v1/,^/mcp$$"
     volumes:
       - ../emails.txt:/etc/oauth2-proxy/emails.txt:ro
     ports:

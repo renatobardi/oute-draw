@@ -481,7 +481,7 @@ Não há variável nova nem mudança no proxy: as rotas (`/api/profile`, `/api/p
 ## 18. Cabeçalhos de segurança (#292)
 
 O app manda a política de conteúdo, `Permissions-Policy`, `Cross-Origin-Opener-Policy` e HSTS. O que cada um
-faz e por quê está em [Cabeçalhos de segurança](cabecalhos.md). Nada muda no proxy nem no compose: as variáveis
+faz e por quê está em [Cabeçalhos de segurança](cabecalhos.md). As variáveis
 entram pelo `.env` do LXC.
 
 | Variável | Para quê | Sem ela |
@@ -496,12 +496,17 @@ Antes de passar para `enforce`:
    aparecer duas vezes, defina `DRAW_HSTS=off`. Se `Content-Security-Policy` ou `Permissions-Policy` aparecerem
    duas vezes, o vhost também os manda: o navegador aplica as duas políticas juntas, e a do vhost tem de sair
    ou ser igual.
-2. **Use o app no modo `report`** com o console do navegador aberto (editor, exportar, chamada, link). Linha
-   `[Report Only]` no console é o que `enforce` bloquearia.
+2. **Use o app no modo `report`** por alguns dias (editor, exportar, chamada, link) e leia o que os navegadores relataram:
+   `docker compose -f deploy/compose.yaml --env-file .env logs --since 168h draw | grep '"csp violation"'`. Cada linha é o
+   que `enforce` bloquearia, com a contagem; `extension` é extensão do navegador, não o app
+   ([o que o relatório guarda](cabecalhos.md#relatórios-de-violação)). O console também mostra, com `[Report Only]`.
 3. Defina `DRAW_CSP=enforce` no `.env` e rode `./ops/provision_lxc.sh --up`. Para voltar, `DRAW_CSP=report`.
 
 O `X-Frame-Options: DENY` do vhost (seção 8) continua valendo: com ele o "código de incorporação" dos links não
 abre em outro site, mesmo com `?embed=1`.
+
+`OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `POST=^/api/public/csp-report$`: só este endereço e só POST. Com o proxy à frente do
+app, o binário anterior responde ali 404 (`{"error":"not found"}`), sem ler o corpo.
 
 **Rollback:** o binário anterior não manda esses cabeçalhos e volta a servir o script do tema dentro da
 página; nada no banco nem no proxy muda. Com `DRAW_CSP=enforce` no `.env`, o binário anterior ignora a variável.

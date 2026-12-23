@@ -39,6 +39,7 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 | Documento | 16 MiB (como antes) | 413 |
 | Corpos de link acima de 256 KiB lidos ao mesmo tempo | 4; espera de até 5 s | 503 |
 | Resposta | 2 min para o leitor levar | a conexão é cortada |
+| Relatório da política de conteúdo (`POST /api/public/csp-report`) | 8 KiB; 30 por minuto por endereço, rajada de 60; 600 por minuto somando todos | 413 ou 429 |
 | Imagem de incorporação | 120 por minuto por token (como antes) | 429 |
 
 ## Rotas com login que custam caro
