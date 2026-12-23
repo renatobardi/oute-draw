@@ -1,6 +1,7 @@
 # Auditoria e registro de acesso
 
-O app guarda dois registros, por 6 meses cada um (#296). São coisas diferentes, com leitores diferentes.
+O app guarda dois registros, por 6 meses cada um (#296). São coisas diferentes, com leitores diferentes. Há ainda o
+[registro da plataforma](#registro-da-plataforma), do que os admins da plataforma fazem (#283).
 
 | | Auditoria (`audit_events`) | Registro de acesso (`access_log`) |
 |---|---|---|
@@ -18,6 +19,9 @@ migração `0025_audit.sql`.
 comentário, coleção e ícone excluídos; link e incorporação criados e revogados; convite criado, cancelado e aceito;
 papel mudado, pessoa removida, saída; token de API criado e revogado; chave de IA salva e excluída; IA ligada e
 desligada; workspace criado, exportado, exclusão pedida e cancelada; conta excluída.
+
+**O que a plataforma fez com o workspace** também aparece: suspenso, reativado, marcado para exclusão. Nessas linhas quem
+fez é "Plataforma", sem nome, e-mail, IP nem motivo.
 
 A lista é a tabela `auditRules`. Uma rota nova que escreve, ou que exporta, entra nela ou em `notAudited`, com o
 motivo; `TestEveryWriteIsAuditedOrSaysWhyNot` percorre as rotas e falha enquanto isso não for feito.
@@ -76,6 +80,18 @@ existe e procurar o IP. Uma conta já excluída só é encontrada por quem já s
 
 **Pedido para guardar por mais tempo** (art. 15, § 2º): o expurgo não tem exceção por conta. Rode o comando antes de a
 linha completar 6 meses e guarde a saída em sigilo.
+
+## Registro da plataforma
+
+Cada ação de um [admin da plataforma](deploy.md#21-admin-da-plataforma-283) grava uma linha em `platform_events`: o e-mail
+do admin, a ação, o id e o endereço do workspace, quando e o motivo, se foi escrito. A linha entra na mesma transação da
+mudança: sem registro, não há ação.
+
+- **Só cresce, e não tem prazo:** o banco recusa `UPDATE`, `DELETE` e `TRUNCATE`, sem exceção. A linha fica depois de o
+  workspace ser excluído e depois de o admin excluir a própria conta (o e-mail dele continua nela).
+- **Quem lê:** nenhuma tela e nenhuma rota; só quem opera o servidor, com uma consulta como
+  `SELECT created_at, admin_email, action, target_slug, reason FROM platform_events ORDER BY created_at DESC LIMIT 50`.
+- **O motivo é texto livre** (até 300 caracteres): não escreva nele dado de cliente.
 
 ## Prazo
 

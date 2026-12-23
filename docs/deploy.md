@@ -550,6 +550,7 @@ sobe com a segunda sem a primeira, e o proxy espera o app.
   em "Criar workspace". Convide-a em **Membros**, ou peça que entre antes.
 - No Google Cloud, a tela de consentimento do cliente OAuth do draw está como **Externo** e **Em produção**. Em
   "Teste", o Google só deixa entrar as contas cadastradas lá.
+- `DRAW_PLATFORM_ADMINS` está no `.env` com o seu e-mail (seção 21): é por lá que se suspende um workspace abusivo.
 - As páginas de privacidade e termos estão publicadas (#298).
 
 **Uma ação por vez, no LXC, em `/opt/app`:**
@@ -584,3 +585,36 @@ de fora já cadastrada no login: com `closed`, quem passa pelo login entra no pr
 Com o cadastro aberto, o app não consulta mais `emails.txt` para os tokens de API: vale o papel no workspace. A saída
 de uma pessoa (seção 11) passa a ser só **Membros**, "Remover"; os tokens dela param junto. O arquivo continua
 existindo, porque o proxy o lê ao subir; tirá-lo do compose e do `ops/provision_lxc.sh` é um passo posterior.
+
+## 21. Admin da plataforma (#283)
+
+Em `/admin`, quem administra a plataforma lista os workspaces, busca, suspende, reativa e marca para exclusão. **Não vê
+conteúdo:** as rotas só devolvem nome, endereço, dono, número de pessoas, uso, datas e estado.
+
+| Variável | O que faz | Sem ela |
+|---|---|---|
+| `DRAW_PLATFORM_ADMINS` | Os e-mails do login de quem administra, separados por vírgula. Maiúsculas e espaços em volta não contam. Não é segredo, mas fica só no `/opt/app/.env`: o repositório é público. | Ninguém administra, e `/api/admin/…` responde 404 a todos. Um valor que não é e-mail faz o app recusar a subida. |
+
+- **Não é papel de workspace.** Um admin da plataforma que não é membro recebe 404 no conteúdo, como qualquer pessoa. Um
+  dono de workspace fora da lista recebe 404 em `/api/admin/…`, igual a um endereço que não existe.
+- **Ligar ou mudar a lista:** edite o `.env` e recrie o container (`docker compose -f deploy/compose.yaml --env-file .env
+  up -d draw`). O e-mail também precisa poder entrar (`emails.txt`).
+- **Proxy:** `/admin` e `/api/admin/…` pedem login. **Não** os ponha em `OAUTH2_PROXY_SKIP_AUTH_ROUTES`.
+
+| Ação | O que acontece na hora | Como se desfaz |
+|---|---|---|
+| Suspender | Os membros só leem, exportam e saem. Toda outra escrita responde 403. Links e incorporações respondem 404, tokens de API 403, a IA é recusada sem cobrar, e as conexões ao vivo caem. | Reativar. |
+| Marcar para exclusão | O mesmo que o pedido do dono: o workspace some para todos e é excluído de vez em 7 dias. | Um dono o mantém, em Configurações de outro workspace ou em "Criar workspace". Se estava suspenso, volta suspenso. A tela de admin não desfaz. |
+
+O workspace inicial (o primeiro) pode ser suspenso, mas não marcado para exclusão por aqui. Um pedido que já estava em
+andamento quando a suspensão entrou termina; o que começa depois não grava. Os expurgos por idade continuam valendo no
+workspace suspenso.
+
+**Registro:** cada ação grava, na mesma transação, uma linha em `platform_events` e uma na auditoria do workspace
+([Auditoria](auditoria.md#registro-da-plataforma)).
+
+**Rollback:** a migração `0026_platform_admin.sql` só amplia. O binário anterior responde 404 (`{"error":"not found"}`) em
+`/api/admin/…`, abre em `/admin` a página do app, que leva aos desenhos da pessoa, e ignora a variável. Ele **respeita** a
+suspensão já feita, com três diferenças: "sair do workspace" também responde 403, uma mudança de estado feita pelo binário
+novo só chega a ele em até 30 s, e um dono que cancela a exclusão de um workspace suspenso o recebe **ativo**. Confira a
+lista em `/admin` depois de avançar de novo.

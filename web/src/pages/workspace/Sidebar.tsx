@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Folder, LogOut, Moon, Plus, Sun } from "lucide-react";
+import { ChevronsUpDown, Folder, LogOut, Moon, Plus, ShieldCheck, Sun } from "lucide-react";
 
 import type { Collection, Me } from "../../api";
 import { Avatar } from "../../ui/Avatar";
@@ -28,6 +28,7 @@ export const Sidebar = ({
   onNewCollection,
   onWorkspace,
   onNewWorkspace,
+  onPlatform,
 }: {
   me: Me | null;
   view: View;
@@ -40,6 +41,8 @@ export const Sidebar = ({
   /** Trocar de workspace: o slug escolhido no seletor. */
   onWorkspace: (slug: string) => void;
   onNewWorkspace: () => void;
+  /** Abrir a administração da plataforma (só para quem a administra). */
+  onPlatform: () => void;
 }) => {
   // O tema também se troca no Perfil.
   const dark = useTheme() === "dark";
@@ -87,6 +90,7 @@ export const Sidebar = ({
                 onSelect: () => onWorkspace(w.slug),
               })),
               { label: "Criar workspace", icon: Plus, separated: true, onSelect: onNewWorkspace },
+              ...(me.platformAdmin ? [{ label: "Administrar a plataforma", icon: ShieldCheck, onSelect: onPlatform }] : []),
             ]}
           >
             <span className="min-w-0 grow truncate">{me.workspace.name}</span>

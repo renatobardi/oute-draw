@@ -69,8 +69,9 @@ export const WorkspaceRoute = ({ slug, page }: { slug: string; page: Page }) => 
   if (ready !== slug) return <Loading />;
   return (
     <Suspense fallback={<Loading />}>
+      {/* O estado do workspace entra na `key`: suspenso ou reativado, o desenho reabre com o que passou a valer. */}
       {page.kind === "scene" ? (
-        <ScenePage key={`${slug}/${page.id}`} me={scoped} slug={slug} sceneId={page.id} onLost={refresh} />
+        <ScenePage key={`${slug}/${page.id}/${scoped.workspace?.status}`} me={scoped} slug={slug} sceneId={page.id} onLost={refresh} />
       ) : (
         <Dashboard key={slug} me={scoped} view={page} onAccount={refresh} />
       )}

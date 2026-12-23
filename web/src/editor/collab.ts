@@ -31,8 +31,10 @@ export class Collab {
     private live: { openLive: () => WebSocket; liveRefused: () => void },
     private onEvent: (e: ServerEvent) => void,
     private onStatus: (online: boolean) => void,
+    /** `false`: não há ao vivo (o workspace está suspenso, e o servidor recusaria sempre). */
+    connected = true,
   ) {
-    this.connect();
+    if (connected) this.connect();
   }
 
   private connect() {

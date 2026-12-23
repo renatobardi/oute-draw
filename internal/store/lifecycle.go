@@ -28,9 +28,10 @@ func (s *Store) MarkWorkspaceDeleting(ctx context.Context, workspaceID string) e
 }
 
 // KeepWorkspace cancels a deletion that has not happened yet, if userID owns the workspace.
+// One that the platform had suspended comes back suspended.
 func (s *Store) KeepWorkspace(ctx context.Context, slug, userID string) (Workspace, error) {
 	var w Workspace
-	err := s.pool.QueryRow(ctx, `UPDATE workspaces w SET status = 'active', deleting_at = NULL
+	err := s.pool.QueryRow(ctx, `UPDATE workspaces w SET status = CASE WHEN w.suspended_at IS NULL THEN 'active' ELSE 'suspended' END, deleting_at = NULL
 		WHERE w.slug = $1 AND w.status = 'deleting'
 		  AND EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = w.id AND m.user_id = $2 AND m.role = 'owner')
 		RETURNING w.id, w.slug, w.name, w.status, w.ai_enabled`, slug, userID).Scan(&w.ID, &w.Slug, &w.Name, &w.Status, &w.AIEnabled)

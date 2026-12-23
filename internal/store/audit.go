@@ -26,7 +26,7 @@ type AuditEntry struct {
 }
 
 // AuditEvent is one line of the trail as it is read. The names are the ones of now: who
-// deleted their account is GoneName, and a target that is gone has no name.
+// deleted their account is GoneName, a target that is gone has no name, and what the platform did is by PlatformName.
 type AuditEvent struct {
 	ID         string          `json:"id"`
 	At         time.Time       `json:"at"`
@@ -71,14 +71,14 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) ([]Audi
 			WHERE workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
 			  AND (created_at, id) < ($1, $2::uuid)
 			ORDER BY created_at DESC, id DESC LIMIT $3)
-		SELECT p.id, p.created_at, p.action, coalesce(a.name, $4), coalesce(a.email, ''), p.target_kind, coalesce(p.target_id::text, ''),
+		SELECT p.id, p.created_at, p.action, CASE WHEN p.action LIKE 'platform.%' THEN $5 ELSE coalesce(a.name, $4) END, coalesce(a.email, ''), p.target_kind, coalesce(p.target_id::text, ''),
 			coalesce(CASE p.target_kind
 				WHEN 'scene' THEN (SELECT title FROM scenes WHERE id = p.target_id)
 				WHEN 'collection' THEN (SELECT name FROM collections WHERE id = p.target_id)
 				WHEN 'token' THEN (SELECT name FROM api_tokens WHERE id = p.target_id)
 				WHEN 'user' THEN (SELECT name FROM users WHERE id = p.target_id)
 			END, ''), p.detail, coalesce(host(p.ip), '')
-		FROM page p LEFT JOIN users a ON a.id = p.actor_id ORDER BY p.created_at DESC, p.id DESC`, at, id, limit+1, GoneName)
+		FROM page p LEFT JOIN users a ON a.id = p.actor_id ORDER BY p.created_at DESC, p.id DESC`, at, id, limit+1, GoneName, PlatformName)
 	if err != nil {
 		return nil, "", err
 	}

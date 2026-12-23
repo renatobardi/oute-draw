@@ -82,10 +82,10 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 	}
 	// The token names the drawing, and the drawing its workspace: the rest of the request
 	// works inside it. A workspace that is suspended or going shows no picture.
-	if ws, found, err := s.workspace(r.Context(), p.WorkspaceID, false); err != nil {
+	if ws, _, err := s.workspaceNow(r.Context(), p.WorkspaceID, false); err != nil {
 		s.fail(w, r, err)
 		return
-	} else if !found || ws.Status != "active" {
+	} else if refusal(ws, doorPublic, r) != 0 {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
