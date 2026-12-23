@@ -17,6 +17,7 @@ Dois grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servi
 | `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
 | `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
 | `senha-de-link.mjs` | Senha de link (#289), a 1280 e a 390 px, no Chromium (`PLAYWRIGHT` aponta para o pacote `playwright`): senha curta recusada em "Compartilhar" e, na tela "Desenho protegido", "Senha incorreta" e depois "Muitas tentativas". `DRAW_FASE=antes` contra um app da `main`. |
+| `convidado-e-chamada.mjs` | Chamada só entre membros e convidado marcado (#288), a 1280 e a 390 px, no Chromium com microfone e tela falsos: dois membros e dois convidados (link de leitura e de edição) no mesmo desenho; os convidados mandam anúncio e oferta de mídia pela própria conexão ao vivo, e o script conta as conexões de mídia de cada página. Também a presença, o comentário, o histórico e a barra da chamada entre 768 e 1100 px. `DRAW_FASE=antes` contra um app da `main`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
 
 ## Ambiente (fora do repositório)

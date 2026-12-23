@@ -72,6 +72,7 @@ func (s *Server) forgetUsers() {
 	s.usersMu.Lock()
 	clear(s.users)
 	s.usersMu.Unlock()
+	s.forgetNames()
 }
 
 func (s *Server) withUser(minRole string, h func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
@@ -132,7 +133,13 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 		name = dec
 	}
 	edit := link.Mode == "edit"
-	return link.SceneID, actor{Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true, LinkID: link.ID, SharedBy: link.SharedBy}, 0
+	name = cleanTitle(name, "Convidado")
+	// A guest picks the name; one that reads as a member's is marked, so it cannot pass
+	// for that member wherever only the name is shown.
+	if s.isMemberName(r.Context(), name) {
+		name = guestMarked(name)
+	}
+	return link.SceneID, actor{Name: name, CanEdit: edit, CanComment: edit, Guest: true, LinkID: link.ID, SharedBy: link.SharedBy}, 0
 }
 
 // shareProof is bound to the link and to its current password hash, so changing or

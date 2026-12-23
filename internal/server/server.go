@@ -76,6 +76,11 @@ type Server struct {
 
 	usersMu sync.Mutex
 	users   map[string]cachedUser
+
+	// names are the members' names as guest names are compared with them (guests.go).
+	namesMu    sync.Mutex
+	names      map[string]bool
+	namesUntil time.Time
 }
 
 type cachedUser struct {

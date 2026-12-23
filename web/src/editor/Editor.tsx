@@ -68,6 +68,7 @@ import { measureFitRoom } from "./fitRoom";
 import { SceneSync, type SaveState } from "./sync";
 import { ViewTabs, type View } from "./ViewTabs";
 import { Call, type CallState } from "./voice";
+import { GUEST_AVATAR, peerLabel } from "./labels";
 import { pointerSelection } from "./pointer";
 
 // O editor de texto é um pedaço à parte: só baixa quem abre o documento.
@@ -340,14 +341,16 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     sync.seed(engine.elements(), loaded.scene.appState, loaded.scene.fileIds);
     loadComments();
 
-    const voice = new Call(() => collabRef.current, loaded.iceServers ?? [], (s) => {
+    const onCall = (s: CallState) => {
       setCall(s);
       for (const [id, c] of collaborators.current) {
         const p = s.peers.get(id);
         collaborators.current.set(id, { ...c, isInCall: !!p, isMuted: !!p?.muted });
       }
       engine.setCollaborators([...collaborators.current.values()]);
-    });
+    };
+    // Só entra em chamada quem o servidor diz que entra (hoje, quem tem conta).
+    const voice = new Call(() => collabRef.current, loaded.iceServers ?? [], onCall, { enabled: loaded.access.canCall === true });
     callRef.current = voice;
 
     const refreshMeta = () =>
@@ -366,8 +369,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         case "hello": {
           room.hello(e.peers);
           docRef.current?.start();
-          collaborators.current = new Map(e.peers.map((p) => [p.id, { id: p.id, name: p.name }]));
+          collaborators.current = new Map(e.peers.map((p) => [p.id, { id: p.id, name: peerLabel(p) }]));
           setPeers(e.peers);
+          voice.setRoom(e.peers);
           // After a reconnect, whatever happened meanwhile is in the stored scene.
           if (greeted) {
             void refreshMeta();
@@ -378,10 +382,10 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
         }
         case "join":
           room.join(e.peer);
-          collaborators.current.set(e.peer.id, { id: e.peer.id, name: e.peer.name });
+          collaborators.current.set(e.peer.id, { id: e.peer.id, name: peerLabel(e.peer) });
           setPeers((ps) => [...ps.filter((p) => p.id !== e.peer.id), e.peer]);
           sync.relayAll();
-          voice.peerJoined(e.peer.id);
+          voice.peerJoined(e.peer);
           break;
         case "leave":
           room.leave(e.id);
@@ -703,6 +707,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
   const openComments = useMemo(() => threadsOf(comments).filter((t) => !t.root.resolvedAt).length, [comments]);
   const inCallCount = call.peers.size + (call.inCall ? 1 : 0);
+  const canCall = access?.canCall === true;
+  // Com quem há conexão de mídia aberta: quem recebe o microfone e a tela desta pessoa.
+  const linked = [...call.peers.entries()].filter(([, p]) => p.connected).map(([id]) => ({ id, name: peerLabel(peers.find((x) => x.id === id) ?? { name: "Alguém" }) }));
   const screens = [...call.peers.entries()].filter(([, p]) => p.screen);
 
   // ------------------------------------------------------------ files, clear, library
@@ -854,7 +861,9 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate("/") }] : []),
     { label: "Apresentar", onSelect: () => startPresenting(0) },
     // Below md these live only here; the header shows them on wider screens.
-    ...(call.inCall
+    ...(!canCall
+      ? []
+      : call.inCall
       ? [
           { label: call.muted ? "Ligar microfone" : "Desligar microfone", onSelect: () => callRef.current?.toggleMute() },
           { label: call.sharing ? "Parar de compartilhar tela" : "Compartilhar tela", onSelect: () => void callRef.current?.toggleScreen() },
@@ -1004,9 +1013,13 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
           <span className="flex-1" />
 
           {peers.length > 0 && (
-            <span className="flex shrink-0 pr-1" title={peers.map((p) => p.name).join(", ")}>
+            <span className="flex shrink-0 pr-1" title={peers.map(peerLabel).join(", ")}>
               {peers.slice(0, 4).map((p) => (
-                <span key={p.id} className="-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-xs font-semibold max-md:hidden first:ml-0">
+                <span
+                  key={p.id}
+                  data-guest={p.guest === true || undefined}
+                  className={cn("-ml-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-xs font-semibold max-md:hidden first:ml-0", p.guest === true && GUEST_AVATAR)}
+                >
                   {p.name.slice(0, 1).toUpperCase()}
                 </span>
               ))}
@@ -1015,8 +1028,8 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
                   sozinho ou a contagem, deixa o espaço ao título (#99). */}
               <span
                 role="img"
-                aria-label={peers.length === 1 ? peers[0].name : `${peers.length} pessoas no desenho`}
-                className="flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-xs font-semibold md:hidden"
+                aria-label={peers.length === 1 ? peerLabel(peers[0]) : `${peers.length} pessoas no desenho`}
+                className={cn("flex size-7 items-center justify-center rounded-full border-2 border-background bg-secondary text-xs font-semibold md:hidden", peers.length === 1 && peers[0].guest === true && GUEST_AVATAR)}
               >
                 {peers.length === 1 ? peers[0].name.slice(0, 1).toUpperCase() : peers.length}
               </span>
@@ -1025,6 +1038,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
           {/* Entre 768 e 1024 px o cabeçalho não comporta todos: código, histórico e slides ficam só no menu,
               onde já estão, e o título do desenho continua legível (#236). */}
+          {canCall && (
           <IconButton
             label="Chamada"
             title={call.inCall ? "Sair da chamada" : "Chamada de voz com quem está no desenho"}
@@ -1035,6 +1049,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             <Icon icon={Phone} />
             {inCallCount > 0 && <span className="ml-1 text-xs">{inCallCount}</span>}
           </IconButton>
+          )}
 
           {access?.canComment && (
             <IconButton label="Comentários" pressed={panel === "comments"} onClick={() => toggle("comments")} className="w-auto px-2 max-md:hidden">
@@ -1321,6 +1336,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
             <CallBar
               since={call.since}
               count={inCallCount}
+              linked={linked}
               muted={call.muted}
               sharing={call.sharing}
               onMute={() => callRef.current?.toggleMute()}
@@ -1361,7 +1377,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       </div>
 
       {screens.map(([id, p]) => (
-        <ScreenView key={id} stream={p.screen!} name={peers.find((x) => x.id === id)?.name ?? "Tela"} />
+        <ScreenView key={id} stream={p.screen!} name={peerLabel(peers.find((x) => x.id === id) ?? { name: "Tela" })} />
       ))}
 
       {isPresenting && (

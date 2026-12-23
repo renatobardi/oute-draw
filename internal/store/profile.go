@@ -106,3 +106,13 @@ func (s *Store) AvatarPNG(ctx context.Context, userID string) ([]byte, int64, er
 		WHERE a.user_id = $1`, userID).Scan(&png, &v)
 	return png, v, notFound(err)
 }
+
+// MemberNames are all the names a member goes by: the shown name, the name of the login,
+// the alias and the part of the e-mail before the @.
+func (s *Store) MemberNames(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT n FROM users, unnest(ARRAY[name, login_name, alias, split_part(email, '@', 1)]) AS n WHERE n <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}

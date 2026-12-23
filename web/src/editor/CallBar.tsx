@@ -6,11 +6,13 @@ import { useEffect, useState } from "react";
 import { Button, Icon } from "../ui/components";
 import { cn } from "../ui/cn";
 import { IconButton } from "./Chrome";
-import { callClock, people } from "./labels";
+import { callClock, initials, people } from "./labels";
 
 export const CallBar = (p: {
   since: number;
   count: number;
+  /** Com quem há conexão de mídia aberta: quem recebe o microfone e a tela desta pessoa. */
+  linked: { id: string; name: string }[];
   muted: boolean;
   sharing: boolean;
   onMute: () => void;
@@ -31,8 +33,29 @@ export const CallBar = (p: {
       <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[var(--role-data)]" />
       <span className="whitespace-nowrap text-sm tabular-nums">
         <span className="@max-[36rem]:hidden">Em chamada · </span>
-        {people(p.count)} · {callClock(now - p.since)}
+        {/* Na faixa estreita os círculos de quem está conectado tomam o lugar da contagem. */}
+        <span className={cn(p.linked.length > 0 && "@max-[28rem]:hidden")}>{people(p.count)} · </span>
+        {callClock(now - p.since)}
       </span>
+      {p.linked.length > 0 && (
+        <span role="list" aria-label="Recebem o seu áudio" title={`Recebem o seu áudio: ${p.linked.map((l) => l.name).join(", ")}`} className="flex shrink-0 items-center">
+          {p.linked.slice(0, 3).map((l) => (
+            <span
+              key={l.id}
+              role="listitem"
+              aria-label={l.name}
+              className="-ml-1.5 flex size-6 items-center justify-center rounded-full border-2 border-card bg-secondary text-2xs font-semibold first:ml-0"
+            >
+              {initials(l.name).slice(0, 1) || "?"}
+            </span>
+          ))}
+          {p.linked.length > 3 && (
+            <span role="listitem" aria-label={`e mais ${p.linked.length - 3}`} className="-ml-1.5 flex size-6 items-center justify-center rounded-full border-2 border-card bg-muted text-2xs">
+              +{p.linked.length - 3}
+            </span>
+          )}
+        </span>
+      )}
       <IconButton
         label={p.muted ? "Ativar microfone" : "Silenciar microfone"}
         pressed={p.muted}
