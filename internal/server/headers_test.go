@@ -263,7 +263,7 @@ func TestSecurityHeadersOnTheServedRoutes(t *testing.T) {
 	for _, mode := range []string{config.CSPReport, config.CSPEnforce, config.CSPOff} {
 		cfg := e.srv.cfg
 		cfg.CSP = mode
-		srv := httptest.NewServer(New(cfg, e.srv.store, web, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler())
+		srv := httptest.NewServer(New(cfg, e.first(), web, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler())
 		get := func(path string, headers ...string) *http.Response {
 			t.Helper()
 			req, err := http.NewRequest("GET", srv.URL+path, nil)
@@ -374,7 +374,7 @@ func TestSecurityHeadersOnTheServedRoutes(t *testing.T) {
 	// With https in the public address, HSTS goes on every answer.
 	cfg := e.srv.cfg
 	cfg.HSTS = true
-	srv := httptest.NewServer(New(cfg, e.srv.store, web, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler())
+	srv := httptest.NewServer(New(cfg, e.first(), web, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler())
 	defer srv.Close()
 	for _, path := range []string{"/", "/s/" + link.Token + "?embed=1", "/assets/app.js", "/api/me", picture(embed.Token)} {
 		res, err := client.Get(srv.URL + path)
