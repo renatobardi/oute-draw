@@ -17,8 +17,10 @@ const fs = require('fs');
   const pol = await A.page.evaluate(() => !document.featurePolicy ? 'sem document.featurePolicy neste navegador' : ({ mic: document.featurePolicy.allowsFeature('microphone'), tela: document.featurePolicy.allowsFeature('display-capture'), camera: document.featurePolicy.allowsFeature('camera'), geo: document.featurePolicy.allowsFeature('geolocation') }));
   await step(A.page, A.log, 'A: abrir o editor; o que a Permissions-Policy deixa', JSON.stringify(pol));
   await A.page.getByRole('button', { name: 'Chamada' }).click();
+  await A.page.getByRole('button', { name: 'Entrar na chamada' }).click(); // o aviso do endereço IP (#298)
   await A.page.getByRole('button', { name: 'Sair da chamada' }).waitFor({ timeout: 15000 });
   await B.page.getByRole('button', { name: 'Chamada' }).click();
+  await B.page.getByRole('button', { name: 'Entrar na chamada' }).click();
   await B.page.getByRole('button', { name: 'Sair da chamada' }).waitFor({ timeout: 15000 });
   await A.page.waitForTimeout(6000);
   const state = (p) => p.evaluate(async () => Promise.all(window.__pcs.map(async (pc) => { const stats = await pc.getStats(); let bytes = 0; stats.forEach((s) => { if (s.type === 'inbound-rtp') bytes += s.bytesReceived || 0; }); return `${pc.connectionState}/ice ${pc.iceConnectionState}, faixas recebidas: ${pc.getReceivers().map((r) => r.track?.kind + ':' + r.track?.readyState).join(',')}, bytes recebidos: ${bytes}`; })));

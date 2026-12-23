@@ -179,7 +179,7 @@ export const LeavingWorkspaces = ({ list, onKept, plain = false }: { list: Leavi
 };
 
 /** Exportar os próprios dados e excluir a conta. Aparece no Perfil e, para quem não tem workspace, em "Criar workspace". */
-export const MyData = ({ email, plain = false }: { email: string; plain?: boolean }) => {
+export const MyData = ({ email, plain = false, beforeAcceptance = false }: { email: string; plain?: boolean; /** Na tela do aceite, em que as telas do workspace ainda não abrem. */ beforeAcceptance?: boolean }) => {
   const download = useDownload(api.canExportAccount, api.exportAccountUrl, "O arquivo está nos downloads do navegador.", "Não foi possível exportar os seus dados. Tente de novo.");
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -218,15 +218,15 @@ export const MyData = ({ email, plain = false }: { email: string; plain?: boolea
       <Problem>{error}</Problem>
       {blocking && (
         <div role="alert" className="flex flex-col items-start gap-2 rounded-xl bg-destructive/10 px-3.5 py-2.5 text-destructive-ink [overflow-wrap:anywhere]">
-          <span>A conta não foi excluída: você é a única pessoa dona do workspace “{blocking.name}”, que tem outras pessoas. Torne uma delas dona em Membros, ou exclua o workspace em Configurações, e tente de novo.</span>
-          <span className="flex flex-wrap gap-2">
+          <span>A conta não foi excluída: você é a única pessoa dona do workspace “{blocking.name}”, que tem outras pessoas. Torne uma delas dona em Membros, ou exclua o workspace em Configurações, e tente de novo.{beforeAcceptance && " Para abrir essas telas é preciso aceitar os documentos; se não quiser, escreva para o contato que está na Política de privacidade."}</span>
+          {!beforeAcceptance && <span className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => navigate(appPath(blocking.slug, { kind: "members" }))}>
               Abrir Membros
             </Button>
             <Button variant="outline" size="sm" onClick={() => navigate(appPath(blocking.slug, { kind: "settings" }))}>
               Abrir Configurações
             </Button>
-          </span>
+          </span>}
         </div>
       )}
       <Button variant="destructive" size="sm" className="self-start" disabled={busy} onClick={() => setAsking(true)}>

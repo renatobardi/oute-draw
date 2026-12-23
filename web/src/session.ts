@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Me } from "./api";
+import { askAcceptance } from "./legal";
 import { LAST_WORKSPACE_KEY, validSlug } from "./workspace.ts";
 
 /**
@@ -45,6 +46,8 @@ export function useAccount(): [Session, () => Promise<Me | null>] {
       api.me().then(
         (me) => {
           if (alive.current) setSession({ state: "in", me });
+          // Publicados, ou mudados, com o app aberto: a tela do aceite vem por cima.
+          if (me.legal && !me.legal.accepted) askAcceptance();
           return me;
         },
         (e: unknown) => {

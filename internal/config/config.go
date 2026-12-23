@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/legal"
 	"github.com/renatobardi/oute-draw/internal/mailer"
 )
 
@@ -73,6 +74,13 @@ type Config struct {
 	// Retention is after how many days the daily job deletes what nobody asked to keep. Zero,
 	// the default, is never: turning one on deletes what is already there past the limit.
 	Retention Retention
+
+	// Legal are the privacy page and the terms of use (DRAW_LEGAL_*, DRAW_PRIVACY_CONTACT),
+	// which everyone with an account then has to accept. nil, the default, is off: no page, no
+	// link and nothing to accept.
+	Legal *legal.Documents
+	// SecurityContact is the contact in /.well-known/security.txt, as a URI. Empty: no file.
+	SecurityContact string
 
 	// ICEServers is handed to browsers for voice calls, as WebRTC RTCIceServer JSON.
 	ICEServers json.RawMessage
@@ -226,6 +234,24 @@ func Load() (Config, error) {
 	var ice []map[string]any
 	if err := json.Unmarshal(c.ICEServers, &ice); err != nil {
 		errs = append(errs, fmt.Errorf("DRAW_ICE_SERVERS must be a JSON array of ICE servers: %w", err))
+	}
+	// The privacy page states what this deployment does, so it is written from the rest of
+	// the configuration.
+	docs, err := legal.New(legal.Settings{
+		Version: env("DRAW_LEGAL_VERSION", ""), Controller: env("DRAW_LEGAL_CONTROLLER", ""),
+		Privacy: env("DRAW_PRIVACY_CONTACT", ""), Providers: env("DRAW_LEGAL_PROVIDERS", ""), Forum: env("DRAW_LEGAL_FORUM", ""),
+	}, legal.Facts{
+		AICredit: c.OpenRouterAPIKey != "", AIOwnKey: c.AIKeySecret != nil,
+		AIDenyCollection: c.AIRouting.DenyDataCollection, AIZeroRetention: c.AIRouting.ZeroRetention,
+		Mail: c.SMTP.Enabled(), ICEServers: c.ICEServers,
+		TrashDays: c.Retention.TrashDays, AutoVersionDays: c.Retention.AutoVersionDays,
+	})
+	if err != nil {
+		errs = append(errs, err)
+	}
+	c.Legal = docs
+	if c.SecurityContact, err = legal.SecurityContact(env("DRAW_SECURITY_CONTACT", "")); err != nil {
+		errs = append(errs, err)
 	}
 	switch c.DefaultRole {
 	case "editor", "viewer":

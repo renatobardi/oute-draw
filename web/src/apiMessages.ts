@@ -51,6 +51,8 @@ const KNOWN: Record<string, string> = {
   "an export is already running": "Já há uma exportação em andamento. Espere ela terminar para começar outra.",
   "too many exports in a short time": "Muitas exportações em pouco tempo. Espere uns 10 minutos e tente de novo.",
   "busy with other exports": "O servidor está ocupado com outras exportações. Tente de novo em alguns minutos.",
+  "sign in to the app and accept the current terms and privacy policy first": "É preciso aceitar os termos e a política de privacidade antes de continuar.",
+  "the documents have another version now: read it and accept again": "Os documentos mudaram enquanto você lia. Leia a versão nova e aceite de novo.",
   "this workspace is suspended": "Este workspace está suspenso: dá para ver, mas não para alterar.",
   "your role does not allow this": "O seu papel neste workspace não permite isso.",
   "AI is not configured on this server": "A IA não está configurada neste servidor.",

@@ -112,6 +112,8 @@ type Server struct {
 	// roles and spaces are what member() read about memberships and workspaces (auth.go).
 	roles  map[string]cachedRole
 	spaces map[string]cachedSpace
+	// accepted is the version of the terms each person is known to have accepted (legal.go).
+	accepted map[string]string
 
 	// names are the names of each workspace's members, as guest names are compared with them (guests.go).
 	namesMu sync.Mutex
@@ -146,7 +148,8 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		http:  client,
 		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Routing: cfg.AIRouting, Box: box, HTTP: client}, st, log),
 		users: map[string]cachedUser{}, roles: map[string]cachedRole{}, spaces: map[string]cachedSpace{},
-		first: first,
+		accepted: map[string]string{},
+		first:    first,
 
 		dsl:         dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
 		agentLimit:  newLimiter(agentPerMinute, agentBurst),
@@ -218,6 +221,7 @@ func (s *Server) Handler() http.Handler {
 		s.personal = append(s.personal, pattern)
 	}
 	account("GET /api/me", s.handleMe)
+	account("POST /api/legal/accept", s.handleAccept)
 	account("POST /api/workspaces", s.handleCreateWorkspace)
 	account("POST /api/workspaces/{slug}/keep", s.handleKeepWorkspace)
 	account("DELETE /api/account", s.handleDeleteAccount)
@@ -315,9 +319,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
+	s.legalRoutes(mux)
 	mux.HandleFunc("/", s.handleStatic)
 
-	return s.securityHeaders(s.sameOrigin(s.publicGate(mux)))
+	return s.securityHeaders(s.sameOrigin(s.publicGate(s.acceptanceGate(mux))))
 }
 
 // inWorkspace turns a pattern from before workspaces into the one that names the workspace.

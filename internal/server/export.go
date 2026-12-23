@@ -630,11 +630,20 @@ func (s *Server) handleExportAccount(w http.ResponseWriter, r *http.Request, u s
 		return
 	}
 	now := time.Now().UTC()
-	head, err := json.Marshal(map[string]any{
+	accepted, err := s.store.Acceptances(ctx, u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	fields := map[string]any{
 		"format": "oute-draw-account", "version": 1, "exportedAt": now,
 		"account": map[string]any{"id": u.ID, "createdAt": u.CreatedAt, "lastSeenAt": u.LastSeenAt},
 		"profile": profile, "avatar": avatar, "workspaces": spaces, "notifications": prefs, "library": library,
-	})
+	}
+	if len(accepted) > 0 {
+		fields["acceptances"] = accepted
+	}
+	head, err := json.Marshal(fields)
 	if err != nil {
 		s.fail(w, r, err)
 		return

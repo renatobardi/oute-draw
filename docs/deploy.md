@@ -512,3 +512,13 @@ senha, ela deixa de salvar até ser recarregada.
 
 **Logs:** o app não grava o token. O log de acesso do nginx do host e o do oauth2-proxy gravam o endereço de cada
 pedido, e nele o token do link (`/s/<token>` e `/api/public/s/<token>/…`): trate esses arquivos como segredo.
+
+## 20. Privacidade, termos e security.txt (#298)
+
+Nascem desligados: sem `DRAW_LEGAL_*`, `DRAW_PRIVACY_CONTACT` e `DRAW_SECURITY_CONTACT` no `.env`, as rotas respondem 404 e
+nada é pedido a ninguém. **Não ligue antes da revisão jurídica:** a lista do que decidir, como ligar, conferir e desligar,
+e o que o binário anterior responde em cada rota estão em [Privacidade, termos e security.txt](privacidade-e-termos.md).
+
+- Configuração pela metade impede o app de subir.
+- Ligar para, até o aceite do dono, os tokens de API de cada conta.
+- `OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `GET=^/privacidade$`, `GET=^/termos$` e `GET=^/\.well-known/security\.txt$`.

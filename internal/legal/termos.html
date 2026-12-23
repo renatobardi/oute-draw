@@ -1,0 +1,49 @@
+{{/* RASCUNHO técnico: diz o que o código faz. Falta a revisão jurídica (docs/privacidade-e-termos.md). Mudou o texto, mude DRAW_LEGAL_VERSION. */ -}}
+<p>Estes termos valem para o uso do Draw, um editor de diagramas para trabalhar em grupo, oferecido por:</p>
+<p>{{.Controller}}</p>
+
+<h2>Conta e acesso</h2>
+<ul>
+<li>Você entra com uma conta Google. O acesso é seu: não empreste a sessão nem os tokens de API.</li>
+<li>O que um token de API faz conta como feito por você. Revogue o token que não usa mais ou que vazou.</li>
+<li>Cada workspace tem donos, que decidem quem participa e com que papel.</li>
+</ul>
+
+<h2>O conteúdo</h2>
+<ul>
+<li>Os desenhos, documentos e comentários ficam no workspace em que foram criados. Se você sair dele, eles ficam.</li>
+<li>Um dono do workspace pode exportar o conteúdo e pedir a exclusão do workspace. O conteúdo sai de vez depois de 7 dias; até lá, dá para voltar atrás.</li>
+<li>Envie só o que você tem direito de usar e de compartilhar com o workspace.</li>
+</ul>
+
+<h2>Links compartilhados</h2>
+<p>Um link compartilhado abre o desenho para quem o tiver, sem login. Quem cria o link escolhe se ele permite editar, a senha e a validade, e pode revogá-lo.</p>
+{{- if .AI}}
+
+<h2>Inteligência artificial</h2>
+<p>A IA pode errar. Confira o diagrama e a revisão antes de usar. O que é enviado, e a quem, está na <a href="/privacidade">Política de privacidade</a>.</p>
+{{- end}}
+
+<h2>O que não fazer</h2>
+<ul>
+<li>Acessar, alterar ou apagar conteúdo de outras pessoas sem permissão.</li>
+<li>Derrubar o serviço, contornar os limites dele ou usá-lo para atacar outros sistemas.</li>
+<li>Usar o Draw para algo que a lei proíbe.</li>
+</ul>
+
+<h2>Limites e disponibilidade</h2>
+<p>O Draw tem limites de tamanho, de quantidade e de pedidos por minuto, e diz quando um deles é atingido. O serviço pode ficar fora do ar, e estes termos não prometem um tempo mínimo de funcionamento. Um workspace pode ser suspenso; enquanto isso, o conteúdo pode ser lido e não pode ser alterado.</p>
+
+<h2>Como sair</h2>
+<p>Você pode excluir a sua conta quando quiser, no Perfil. O que sai e o que fica está na <a href="/privacidade">Política de privacidade</a>.</p>
+
+<h2>Mudanças nestes termos</h2>
+<p>Cada versão tem uma data, no alto da página. Quando a versão muda, o Draw pede o seu aceite de novo antes de abrir o workspace e recusa os tokens de API da conta até lá.</p>
+{{- with .Forum}}
+
+<h2>Foro</h2>
+<p>{{.}}</p>
+{{- end}}
+
+<h2>Contato</h2>
+<p>{{with .ContactName}}{{.}}, {{end}}<a href="mailto:{{.Contact}}">{{.Contact}}</a>.</p>

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import "./ui/theme.css";
 import { Loading } from "./ui/Loading";
+import { LegalGate } from "./pages/LegalGate";
 
 import { parseRoute } from "./workspace";
 
@@ -20,6 +21,9 @@ const InvitePage = lazy(() => import("./pages/InvitePage"));
 const Entry = lazy(() => import("./pages/Entry"));
 const Login = lazy(() => import("./pages/Login"));
 
+// As telas que pedem login: nelas o aceite dos termos vem antes (LegalGate).
+const SIGNED_IN = new Set(["workspace", "legacy", "newWorkspace", "invite"]);
+
 // O endereço inteiro: `?view=` também escolhe a tela.
 const useLocation = () => {
   const read = () => location.pathname + location.search;
@@ -36,27 +40,29 @@ const App = () => {
   useLocation();
   const route = parseRoute(location.pathname, location.search);
   return (
-    <Suspense fallback={<Loading />}>
-      {route.kind === "components" && ComponentGallery ? (
-        <ComponentGallery />
-      ) : route.kind === "workspace" ? (
-        <WorkspaceRoute slug={route.slug} page={route.page} />
-      ) : route.kind === "legacy" ? (
-        <LegacyRoute page={route.page} />
-      ) : route.kind === "share" ? (
-        <SharePage key={route.token} token={route.token} />
-      ) : route.kind === "login" ? (
-        <Login />
-      ) : route.kind === "newWorkspace" ? (
-        <NewWorkspace />
-      ) : route.kind === "invite" ? (
-        <InvitePage />
-      ) : route.kind === "notFound" ? (
-        <NotFound title="Endereço não encontrado" lead="Este endereço não existe no Draw. Confira o link, ou volte aos seus desenhos." />
-      ) : (
-        <Entry />
-      )}
-    </Suspense>
+    <LegalGate active={SIGNED_IN.has(route.kind)}>
+      <Suspense fallback={<Loading />}>
+        {route.kind === "components" && ComponentGallery ? (
+          <ComponentGallery />
+        ) : route.kind === "workspace" ? (
+          <WorkspaceRoute slug={route.slug} page={route.page} />
+        ) : route.kind === "legacy" ? (
+          <LegacyRoute page={route.page} />
+        ) : route.kind === "share" ? (
+          <SharePage key={route.token} token={route.token} />
+        ) : route.kind === "login" ? (
+          <Login />
+        ) : route.kind === "newWorkspace" ? (
+          <NewWorkspace />
+        ) : route.kind === "invite" ? (
+          <InvitePage />
+        ) : route.kind === "notFound" ? (
+          <NotFound title="Endereço não encontrado" lead="Este endereço não existe no Draw. Confira o link, ou volte aos seus desenhos." />
+        ) : (
+          <Entry />
+        )}
+      </Suspense>
+    </LegalGate>
   );
 };
 
