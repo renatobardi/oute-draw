@@ -265,13 +265,14 @@ func TestWhoCrossesWorkspaces(t *testing.T) {
 		n   int
 		why string
 	}{
-		"store.go":    {1, "Migrate: a migration works on the rows of every workspace"},
-		"format.go":   {1, "Format: the stored format is one for the whole database"},
-		"scenes.go":   {2, "ShareByToken and missingShare: a share token names its drawing, and the drawing its workspace"},
-		"embeds.go":   {1, "PictureByEmbed: the same, for an embed token"},
-		"tokens.go":   {2, "UseToken: an API token names its workspace; PruneCalls: the trail of every workspace ages alike"},
-		"invites.go":  {2, "AcceptInvite: an invitation's token names its workspace; PruneInvites: every workspace's expire alike"},
-		"mentions.go": {5, "ClaimMail and FinishMail: one mailer sends the mentions of every workspace"},
+		"store.go":     {1, "Migrate: a migration works on the rows of every workspace"},
+		"format.go":    {1, "Format: the stored format is one for the whole database"},
+		"scenes.go":    {2, "ShareByToken and missingShare: a share token names its drawing, and the drawing its workspace"},
+		"embeds.go":    {1, "PictureByEmbed: the same, for an embed token"},
+		"tokens.go":    {2, "UseToken: an API token names its workspace; PruneCalls: the trail of every workspace ages alike"},
+		"lifecycle.go": {1, "DeleteAccount: a person's trail is in every workspace they were in"},
+		"invites.go":   {2, "AcceptInvite: an invitation's token names its workspace; PruneInvites: every workspace's expire alike"},
+		"mentions.go":  {5, "ClaimMail and FinishMail: one mailer sends the mentions of every workspace"},
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

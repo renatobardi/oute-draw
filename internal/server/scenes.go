@@ -422,7 +422,7 @@ func (s *Server) handleDeleteShare(w http.ResponseWriter, r *http.Request, _ sto
 		return
 	}
 	// Whoever is in the drawing through this link is out now, not at their next visit.
-	s.hub.Kick(linkKey(r.PathValue("sid")))
+	s.hub.Kick(linkKey(r.PathValue("sid"), store.WorkspaceOf(r.Context())))
 	w.WriteHeader(http.StatusNoContent)
 }
 

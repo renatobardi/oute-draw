@@ -35,6 +35,8 @@ type Workspace struct {
 	Name string `json:"name"`
 	// Status is active, suspended (read-only, nothing public) or deleting (gone for everyone).
 	Status string `json:"status"`
+	// AIEnabled says whether the people of the workspace may use the AI in it.
+	AIEnabled bool `json:"aiEnabled"`
 }
 
 // Workspaces, memberships and users belong to no workspace and are under no policy of the
@@ -43,14 +45,14 @@ type Workspace struct {
 // WorkspaceBySlug finds a workspace by the name in its address.
 func (s *Store) WorkspaceBySlug(ctx context.Context, slug string) (Workspace, error) {
 	var w Workspace
-	err := s.pool.QueryRow(ctx, `SELECT id, slug, name, status FROM workspaces WHERE slug = $1`, slug).Scan(&w.ID, &w.Slug, &w.Name, &w.Status)
+	err := s.pool.QueryRow(ctx, `SELECT id, slug, name, status, ai_enabled FROM workspaces WHERE slug = $1`, slug).Scan(&w.ID, &w.Slug, &w.Name, &w.Status, &w.AIEnabled)
 	return w, notFound(err)
 }
 
 // WorkspaceByID finds a workspace by its id.
 func (s *Store) WorkspaceByID(ctx context.Context, id string) (Workspace, error) {
 	var w Workspace
-	err := s.pool.QueryRow(ctx, `SELECT id, slug, name, status FROM workspaces WHERE id = $1`, id).Scan(&w.ID, &w.Slug, &w.Name, &w.Status)
+	err := s.pool.QueryRow(ctx, `SELECT id, slug, name, status, ai_enabled FROM workspaces WHERE id = $1`, id).Scan(&w.ID, &w.Slug, &w.Name, &w.Status, &w.AIEnabled)
 	return w, notFound(err)
 }
 
@@ -69,7 +71,7 @@ type MemberWorkspace struct {
 
 // WorkspacesOf lists the workspaces a person is in, except those being deleted.
 func (s *Store) WorkspacesOf(ctx context.Context, userID string) ([]MemberWorkspace, error) {
-	rows, err := s.pool.Query(ctx, `SELECT w.id, w.slug, w.name, w.status, m.role FROM memberships m
+	rows, err := s.pool.Query(ctx, `SELECT w.id, w.slug, w.name, w.status, w.ai_enabled, m.role FROM memberships m
 		JOIN workspaces w ON w.id = m.workspace_id
 		WHERE m.user_id = $1 AND w.status <> 'deleting' ORDER BY lower(w.name), w.id`, userID)
 	if err != nil {
@@ -77,7 +79,7 @@ func (s *Store) WorkspacesOf(ctx context.Context, userID string) ([]MemberWorksp
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (MemberWorkspace, error) {
 		var w MemberWorkspace
-		return w, r.Scan(&w.ID, &w.Slug, &w.Name, &w.Status, &w.Role)
+		return w, r.Scan(&w.ID, &w.Slug, &w.Name, &w.Status, &w.AIEnabled, &w.Role)
 	})
 }
 
@@ -125,7 +127,7 @@ var ErrSlugTaken = errors.New("that address is taken")
 // most max workspaces (ErrTooMany); requests of the same account wait for one another, so
 // asking for several at once does not go past the limit. The caller validates the slug.
 func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string, max int) (Workspace, error) {
-	w := Workspace{ID: NewID(), Slug: slug, Name: name, Status: "active"}
+	w := Workspace{ID: NewID(), Slug: slug, Name: name, Status: "active", AIEnabled: true}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return w, err
@@ -165,4 +167,16 @@ func (s *Store) EnsureMember(ctx context.Context, workspaceID, userID, role stri
 			SELECT 1 FROM memberships o WHERE o.workspace_id = $1 AND o.role = 'owner') THEN 'owner' ELSE $3 END
 		ON CONFLICT (workspace_id, user_id) DO NOTHING`, workspaceID, userID, role)
 	return notFound(err)
+}
+
+// SetWorkspaceAI turns the AI on or off for a workspace.
+func (s *Store) SetWorkspaceAI(ctx context.Context, workspaceID string, on bool) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE workspaces SET ai_enabled = $2 WHERE id = $1`, workspaceID, on)
+	if err != nil {
+		return notFound(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

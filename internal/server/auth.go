@@ -45,7 +45,13 @@ var roleRank = map[string]int{"viewer": 1, "editor": 2, "admin": 3, "owner": 4}
 func isAdmin(role string) bool { return roleRank[role] >= roleRank["admin"] }
 
 func memberKey(userID, workspaceID string) string { return "user:" + userID + "@" + workspaceID }
-func linkKey(linkID string) string                { return "link:" + linkID }
+func linkKey(linkID, workspaceID string) string   { return "link:" + linkID + "@" + workspaceID }
+
+// kickWorkspace ends every live connection that came in through the workspace, of members
+// and of guests alike.
+func (s *Server) kickWorkspace(workspaceID string) {
+	s.hub.KickWhere(func(key string) bool { return strings.HasSuffix(key, "@"+workspaceID) })
+}
 
 // currentUser resolves the signed-in user. In proxy mode the identity is the email
 // header oauth2-proxy sets; the deployment must make sure nothing else can reach the
@@ -313,7 +319,7 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 	edit := link.Mode == "edit"
 	return link.SceneID, actor{
 		Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true, SharedBy: link.SharedBy,
-		Workspace: link.WorkspaceID, Key: linkKey(link.ID),
+		Workspace: link.WorkspaceID, Key: linkKey(link.ID, link.WorkspaceID),
 	}, 0
 }
 
@@ -449,9 +455,19 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 	if spaces == nil {
 		spaces = []store.MemberWorkspace{}
 	}
+	going, err := s.store.DeletingWorkspacesOf(r.Context(), u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if going == nil {
+		going = []store.DeletingWorkspace{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":       u,
 		"workspaces": spaces,
+		// The workspaces this person owns that are being deleted, and can still be kept.
+		"deleting": going,
 		"features": map[string]bool{
 			"ai":    s.ai.Enabled(),
 			"email": s.cfg.SMTP.Enabled(),

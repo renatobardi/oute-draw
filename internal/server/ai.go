@@ -87,6 +87,9 @@ func (s *Server) handleTextToDiagram(w http.ResponseWriter, r *http.Request, u s
 		writeError(w, http.StatusNotImplemented, "AI is not configured on this server")
 		return
 	}
+	if !s.aiOpen(w, r, u) {
+		return
+	}
 	var body struct {
 		Prompt string `json:"prompt"`
 	}
@@ -197,13 +200,15 @@ type aiProviderView struct {
 // aiStatusView is what the browser learns about AI. No key is ever in it: only whether
 // there is one and its last four characters.
 type aiStatusView struct {
-	Enabled         bool   `json:"enabled"`
-	CreditEnabled   bool   `json:"creditEnabled"`
-	BalanceMicro    int64  `json:"balanceMicro"`
-	GrantedMicro    int64  `json:"grantedMicro"`
-	OwnKeyAvailable bool   `json:"ownKeyAvailable"`
-	HasOwnKey       bool   `json:"hasOwnKey"`
-	OwnKeyHint      string `json:"ownKeyHint"`
+	// WorkspaceEnabled is false when who administers the workspace turned the AI off in it.
+	WorkspaceEnabled bool   `json:"workspaceEnabled"`
+	Enabled          bool   `json:"enabled"`
+	CreditEnabled    bool   `json:"creditEnabled"`
+	BalanceMicro     int64  `json:"balanceMicro"`
+	GrantedMicro     int64  `json:"grantedMicro"`
+	OwnKeyAvailable  bool   `json:"ownKeyAvailable"`
+	HasOwnKey        bool   `json:"hasOwnKey"`
+	OwnKeyHint       string `json:"ownKeyHint"`
 	// The key in use: which provider, its name and the model ("" = the provider's default).
 	ActiveProvider string           `json:"activeProvider"`
 	ActiveName     string           `json:"activeName"`
@@ -224,7 +229,8 @@ func (s *Server) writeAIStatus(w http.ResponseWriter, r *http.Request, u store.U
 		provs = append(provs, aiProviderView{ID: p.ID, Name: p.Name, KeyExample: p.KeyExample, HasKey: p.HasKey, Hint: p.Hint})
 	}
 	writeJSON(w, http.StatusOK, aiStatusView{
-		Enabled: st.Enabled, CreditEnabled: st.CreditEnabled, BalanceMicro: st.BalanceMicro, GrantedMicro: st.GrantedMicro,
+		WorkspaceEnabled: !s.aiOff(r.Context()),
+		Enabled:          st.Enabled, CreditEnabled: st.CreditEnabled, BalanceMicro: st.BalanceMicro, GrantedMicro: st.GrantedMicro,
 		OwnKeyAvailable: st.OwnKeyAvailable, HasOwnKey: st.HasOwnKey, OwnKeyHint: st.OwnKeyHint,
 		ActiveProvider: st.ActiveProvider, ActiveName: st.ActiveName, ActiveModel: st.ActiveModel, Providers: provs,
 		VisionEnabled: st.VisionEnabled,
@@ -294,4 +300,57 @@ func (s *Server) handleSetAIChoice(w http.ResponseWriter, r *http.Request, u sto
 		return
 	}
 	s.writeAIStatus(w, r, u)
+}
+
+const aiOffMessage = "the AI is turned off in this workspace"
+
+// The pace of AI calls by one person: each may cost money and holds a slot of the provider.
+const (
+	aiPerMinute = 20
+	aiBurst     = 10
+)
+
+// aiOff reports whether the workspace of the request has the AI turned off. A request
+// with no workspace, or whose workspace cannot be read, has it off.
+func (s *Server) aiOff(ctx context.Context) bool {
+	ws, found, err := s.workspace(ctx, store.WorkspaceOf(ctx), false)
+	return err != nil || !found || !ws.AIEnabled
+}
+
+// aiOpen is the door of every call that reaches the model: the workspace has the AI on,
+// and the person is within their pace. It answers for itself when it refuses.
+func (s *Server) aiOpen(w http.ResponseWriter, r *http.Request, u store.User) bool {
+	if s.aiOff(r.Context()) {
+		writeError(w, http.StatusForbidden, aiOffMessage)
+		return false
+	}
+	if !s.aiLimit.allow(u.ID) {
+		w.Header().Set("Retry-After", "10")
+		writeError(w, http.StatusTooManyRequests, "too many AI requests in a short time")
+		return false
+	}
+	return true
+}
+
+// handleSetAIEnabled turns the AI on or off for the workspace.
+func (s *Server) handleSetAIEnabled(w http.ResponseWriter, r *http.Request, u store.User) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Enabled == nil {
+		writeError(w, http.StatusBadRequest, "enabled must be true or false")
+		return
+	}
+	ws := store.WorkspaceOf(r.Context())
+	if err := s.store.SetWorkspaceAI(r.Context(), ws, *body.Enabled); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.forgetUsers()
+	s.log.Info("workspace AI switched", "workspace", ws, "on", *body.Enabled, "by", u.ID)
+	w.WriteHeader(http.StatusNoContent)
 }
