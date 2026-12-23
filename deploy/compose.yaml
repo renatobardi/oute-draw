@@ -10,11 +10,28 @@ name: draw
 
 # Diagrama do repo (#25): cada serviço daqui vira um nó do desenho da main em draw.oute.pro,
 # atualizado pelo workflow .github/workflows/diagrama.yml a cada merge que muda este arquivo.
+# O que vale para os dois containers (#297): nada se escreve no disco do container, nenhuma
+# capacidade do kernel, nenhum ganho de privilégio, um teto de processos e o log com fim.
+x-endurecido: &endurecido
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "5"}
+
 services:
   draw:
+    <<: *endurecido
     image: ghcr.io/renatobardi/oute-draw:${DRAW_TAG:-latest}
+    # O .env é um só; os segredos do proxy chegam aqui vazios.
     env_file: ../.env
+    # Só memória, para o que uma biblioteca queira pôr em arquivo temporário.
+    tmpfs: ["/tmp:size=64m,mode=1777,noexec,nosuid,nodev"]
     environment:
+      OAUTH2_PROXY_CLIENT_SECRET: ""
+      OAUTH2_PROXY_COOKIE_SECRET: ""
       DRAW_AUTH_MODE: proxy
       # Quantos proxies acrescentam ao X-Forwarded-For: o nginx do host e o oauth2-proxy abaixo.
       # É daqui que sai o endereço dos limites por visitante (docs/limites.md). Mudou a cadeia, muda o número.
@@ -35,10 +52,18 @@ services:
       start_period: 20s
 
   oauth2-proxy:
-    image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_TAG:-v7.15.4}
+    <<: *endurecido
+    mem_limit: 192m
+    image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_TAG:-v7.15.4@sha256:b1b2021fe8f4004573e8d690dec6c7bb29cc44364572cf8510a05bf3a0ae2ded}
     # Do .env: OAUTH2_PROXY_CLIENT_ID, OAUTH2_PROXY_CLIENT_SECRET, OAUTH2_PROXY_COOKIE_SECRET.
+    # Os segredos do app chegam aqui vazios.
     env_file: ../.env
     environment:
+      DRAW_DATABASE_URL: ""
+      DRAW_SECRET: ""
+      DRAW_SECRET_KEY: ""
+      DRAW_SMTP_PASSWORD: ""
+      OPENROUTER_API_KEY: ""
       OAUTH2_PROXY_PROVIDER: google
       OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
       OAUTH2_PROXY_UPSTREAMS: http://draw:8080
@@ -62,8 +87,11 @@ services:
       # 22/12/2026). O proxy não renova sessão com refresh token, então nada depende de "force".
       OAUTH2_PROXY_APPROVAL_PROMPT: auto
       # X-Forwarded-Email para o app. Nas rotas sem login abaixo o proxy remove esses
-      # headers do pedido do cliente (skip_auth_strip_headers, ligado por padrão).
+      # headers do pedido do cliente (SKIP_AUTH_STRIP_HEADERS, aqui explícito).
       OAUTH2_PROXY_PASS_USER_HEADERS: "true"
+      OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS: "true"
+      # O padrão do proxy, escrito: sete dias depois do login, entra-se de novo.
+      OAUTH2_PROXY_COOKIE_EXPIRE: "168h"
       # As rotas sem login são as dos links de compartilhamento: a página /s/<token>,
       # a API pública que só responde a um token válido, os arquivos estáticos do
       # app, e a casca pública (/ mostra a home sem sessão; /login mostra o card).

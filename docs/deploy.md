@@ -10,7 +10,21 @@ A ordem abaixo é a que evita subir algo quebrado.
 
 ## 1. Imagem
 
-O merge na `main` publica `ghcr.io/renatobardi/oute-draw:latest` (arm64) e roda um smoke dela.
+O merge na `main` publica `ghcr.io/renatobardi/oute-draw:sha-<commit>` (arm64). Só depois de ela subir,
+responder, passar na varredura de vulnerabilidades e ser assinada é que a tag `latest`, a que a produção
+puxa, passa a apontar para ela. Se um passo falha, a produção fica na imagem de antes.
+
+A assinatura é a proveniência do GitHub: diz de que commit e de que workflow a imagem saiu. Para conferir,
+de qualquer máquina com o `gh`:
+
+```sh
+gh attestation verify oci://ghcr.io/renatobardi/oute-draw:latest --repo renatobardi/oute-draw \
+  --signer-workflow renatobardi/oute-draw/.github/workflows/ci.yml --source-ref refs/heads/main
+```
+
+O timer do host **ainda não** faz essa conferência antes de subir a imagem: é uma mudança no
+`oute-infra-ops` (issue #293).
+
 O repositório é público, mas o **pacote do GHCR costuma nascer privado** (confira): em
 `https://github.com/users/renatobardi/packages/container/oute-draw/settings`, deixe a
 visibilidade **Public**, ou faça `docker login ghcr.io` no LXC com um token de leitura de pacotes.
@@ -219,6 +233,15 @@ anterior responde nele com a casca dela. O convite **não** põe a pessoa em `em
 lista, inclua o e-mail nela antes de mandar o link.
 
 Conferência, sem cookie: `curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/convite` → `200`.
+
+### Containers endurecidos (#297)
+
+O `deploy/compose.yaml` sobe os dois containers sem escrita em disco, sem capacidades do kernel, sem ganho de
+privilégio, com teto de processos e com o log limitado a 100 MB por container. O `.env` continua um só, mas cada
+container recebe vazios os segredos do outro. Segredo novo no `.env` entra também na lista do container que não o usa.
+
+Conferência, no LXC: `docker compose -f deploy/compose.yaml --env-file .env ps` mostra os dois de pé, e
+`docker inspect draw-draw-1 --format '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}'` diz `true [ALL]`.
 
 ## 13. Formato dos elementos no banco (#13)
 

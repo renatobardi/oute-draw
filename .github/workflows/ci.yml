@@ -108,6 +108,9 @@ jobs:
           exit-code: "1"
           format: table
 
+  # #293: a produção puxa a tag `latest` a cada 5 minutos. Ela só anda depois de a imagem subir,
+  # responder, passar na varredura e ser assinada; uma falha em qualquer passo deixa a produção
+  # onde está. Tudo é feito sobre o digest, para o que foi conferido ser o que se publica.
   image:
     name: imagem arm64 no GHCR
     needs: checks
@@ -116,6 +119,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # a identidade do workflow, com que a imagem é assinada
+      attestations: write
+    env:
+      REPO: ghcr.io/renatobardi/oute-draw
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -125,16 +132,43 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build e push da imagem arm64
+      - name: Build e push da imagem arm64, só com a tag do commit
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/arm64
           push: true
-          tags: |
-            ghcr.io/renatobardi/oute-draw:latest
-            ghcr.io/renatobardi/oute-draw:sha-${{ github.sha }}
+          provenance: mode=max
+          sbom: true
+          tags: ${{ env.REPO }}:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Smoke — imagem publicada sobe e responde
-        run: bash scripts/image-smoke.sh "ghcr.io/renatobardi/oute-draw:sha-${{ github.sha }}"
+        run: bash scripts/image-smoke.sh "$REPO@${{ steps.build.outputs.digest }}"
+      - name: Varredura da imagem (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REPO }}@${{ steps.build.outputs.digest }}
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: Assinatura (proveniência, com a identidade deste workflow)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Confere a assinatura e promove a `latest`
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "oci://$REPO@$DIGEST" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" --source-ref refs/heads/main
+          docker buildx imagetools create -t "$REPO:latest" "$REPO@$DIGEST"
+          now="$(docker buildx imagetools inspect "$REPO:latest" --format '{{.Manifest.Digest}}')"
+          test "$now" = "$DIGEST" || { echo "latest é $now, e não $DIGEST" >&2; exit 1; }
