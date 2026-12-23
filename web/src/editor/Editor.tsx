@@ -441,7 +441,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       }
       engine.setCollaborators([...collaborators.current.values()]);
     };
-    const collab = new Collab(sceneApi.wsUrl, onEvent, setOnline);
+    const collab = new Collab(sceneApi, onEvent, setOnline);
     collabRef.current = collab;
 
     const onUnload = () => void sync.flush({ keepalive: true });

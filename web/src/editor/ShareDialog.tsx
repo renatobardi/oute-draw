@@ -16,6 +16,9 @@ const expiryOptions = [
   { label: "Expira em 30 dias", days: 30 },
 ];
 
+/** O servidor não conseguiu ler o endereço guardado (a chave dele mudou): o link vale, mas não há o que copiar. */
+const HIDDEN_LINK = "Este link funciona, mas o endereço não pode mais ser mostrado. Para ter um endereço que dê para copiar, crie outro link.";
+
 export const linkUrl = (l: ShareLink) => `${location.origin}/s/${l.token}`;
 
 /** `viewer`: quem só lê não vê os links nem os tokens (são segredos de quem edita), e a janela diz isso. */
@@ -162,13 +165,19 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
                         {expiryLabel(l.expiresAt, Date.now())}
                       </span>
                     </div>
-                    <code className="truncate font-mono text-xs text-muted-foreground" title={linkUrl(l)}>
-                      {linkUrl(l)}
-                    </code>
+                    {l.token ? (
+                      <code className="truncate font-mono text-xs text-muted-foreground" title={linkUrl(l)}>
+                        {linkUrl(l)}
+                      </code>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">{HIDDEN_LINK}</p>
+                    )}
                   </div>
-                  <IconButton label={copied === l.id ? "Copiado" : "Copiar link"} onClick={() => void copy(l.id, linkUrl(l))}>
-                    <Icon icon={copied === l.id ? Check : Copy} />
-                  </IconButton>
+                  {l.token && (
+                    <IconButton label={copied === l.id ? "Copiado" : "Copiar link"} onClick={() => void copy(l.id, linkUrl(l))}>
+                      <Icon icon={copied === l.id ? Check : Copy} />
+                    </IconButton>
+                  )}
                   {p.canEdit && (
                     <Action
                       variant="destructive"
@@ -183,18 +192,20 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
                     </Action>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Action variant="ghost" size="xs" onClick={() => void copy(`${l.id}p`, `${linkUrl(l)}?present=1`)}>
-                    {copied === `${l.id}p` ? "Copiado" : "Link de apresentação"}
-                  </Action>
-                  <Action
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => void copy(`${l.id}e`, `<iframe src="${linkUrl(l)}?embed=1" width="100%" height="600" style="border:0" allowfullscreen></iframe>`)}
-                  >
-                    {copied === `${l.id}e` ? "Copiado" : "Código de incorporação"}
-                  </Action>
-                </div>
+                {l.token && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <Action variant="ghost" size="xs" onClick={() => void copy(`${l.id}p`, `${linkUrl(l)}?present=1`)}>
+                      {copied === `${l.id}p` ? "Copiado" : "Link de apresentação"}
+                    </Action>
+                    <Action
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => void copy(`${l.id}e`, `<iframe src="${linkUrl(l)}?embed=1" width="100%" height="600" style="border:0" allowfullscreen></iframe>`)}
+                    >
+                      {copied === `${l.id}e` ? "Copiado" : "Código de incorporação"}
+                    </Action>
+                  </div>
+                )}
               </div>
             ))
           )}

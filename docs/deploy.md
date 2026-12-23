@@ -312,7 +312,7 @@ Antes de ligar `DRAW_AI_DATA_POLICY`, confira no painel do OpenRouter que `DRAW_
 provedor que atende a política: sem um, a chamada à IA falha. O que a conta do OpenRouter define (política de dados,
 provedores permitidos, limite de gasto da chave) vale junto com o que o pedido diz.
 
-`DRAW_SECRET_KEY` **não é** `DRAW_SECRET`. O segundo assina os tokens de senha de link; o primeiro só cifra
+`DRAW_SECRET_KEY` **não é** `DRAW_SECRET`. O segundo assina a prova de senha dos links e cifra os tokens de link (seção 19); o primeiro só cifra
 as chaves próprias. Cada um vem do Vaultwarden e entra por `read -rs` + stdin, nunca por uma linha de comando.
 Um valor com tamanho ou caracteres errados faz o app recusar a subida e dizer qual variável está errada, sem
 repetir o valor.
@@ -470,3 +470,45 @@ abre em outro site, mesmo com `?embed=1`.
 
 **Rollback:** o binário anterior não manda esses cabeçalhos e volta a servir o script do tema dentro da
 página; nada no banco nem no proxy muda. Com `DRAW_CSP=enforce` no `.env`, o binário anterior ignora a variável.
+
+## 19. Tokens de link fora do banco em claro (#291)
+
+O banco guarda, de cada link de compartilhamento e de cada token de incorporação, o SHA-256 (é por ele que o app
+procura) e o token cifrado com uma chave derivada do `DRAW_SECRET` (é dele que a janela **Compartilhar** tira o
+endereço para copiar). De um link revogado fica só o hash. Quem tem uma cópia do banco não abre link nenhum.
+
+A migração `0023_link_token_hash.sql` roda na subida e só amplia. **Os tokens que já existiam continuam em claro**
+até o passo abaixo: a imagem anterior procura o link pela coluna `token`, e o timer de deploy pode voltar para ela.
+Enquanto houver token em claro, o app avisa no log ao subir (`link tokens from before #291 are still in the clear`).
+
+Rode depois que a imagem com a #291 estiver no ar sem problema. No LXC, em `/opt/app`:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -links status  # conta, não grava
+docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -links clear   # cifra e apaga o texto claro
+```
+
+- Espere `"clear":0` e `"unreadable":0` na saída do `clear`. `sealed` é o total de links e tokens de imagem.
+- O app não precisa parar, e os links continuam abrindo durante o comando. É uma transação só: se falhar, nada muda.
+  Rodar de novo não faz mal.
+- **O `clear` não alcança os backups de antes.** Quem quiser fechar também esses revoga o link e cria outro.
+
+**Rollback:** com a imagem anterior,
+
+- os links de antes abrem, **se o `clear` ainda não rodou**. Depois dele, rode `-links restore` com a imagem atual
+  **antes** de voltar; ele escreve os tokens de volta em claro. Depois de avançar de novo, rode o `clear`.
+- os links e tokens de imagem criados pela imagem nova respondem 404 e aparecem na janela Compartilhar com o endereço
+  incompleto (`/s/`). Voltam a funcionar com a imagem nova, ou com o `restore` feito antes de voltar. Revogar funciona.
+- um convidado com a página nova aberta fica sem a edição ao vivo ("Reconectando…") até recarregar. O salvamento
+  continua; num link com senha, a página pede a senha de novo.
+
+**Trocar o `DRAW_SECRET`** não derruba os links. Os criados antes da troca aparecem na janela sem o endereço, com um
+aviso, e podem ser revogados. Para não perder os endereços: `-links restore` com o segredo antigo, troque, `-links clear`.
+
+**Senha do link:** a prova de que a senha foi dada vale 12 horas; depois, a página pede a senha por cima do desenho. A
+prova e o nome do convidado saíram do endereço da conexão ao vivo e vão no cabeçalho `Sec-WebSocket-Protocol`. Uma
+página aberta desde antes do deploy continua funcionando por 24 horas, contadas da migração; depois disso, num link com
+senha, ela deixa de salvar até ser recarregada.
+
+**Logs:** o app não grava o token. O log de acesso do nginx do host e o do oauth2-proxy gravam o endereço de cada
+pedido, e nele o token do link (`/s/<token>` e `/api/public/s/<token>/…`): trate esses arquivos como segredo.

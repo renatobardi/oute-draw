@@ -76,7 +76,7 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 |---|---|---|
 | `DRAW_DATABASE_URL` | — | Conexão Postgres (obrigatória) |
 | `DRAW_DB_SCHEMA` | — | `search_path` das conexões; use o schema do tenant |
-| `DRAW_SECRET` | — | Assina a prova de senha dos links; mínimo 32 caracteres |
+| `DRAW_SECRET` | — | Assina a prova de senha dos links e cifra os tokens de link no banco; mínimo 32 caracteres |
 | `DRAW_AUTH_MODE` | `proxy` | `proxy` confia no header do oauth2-proxy; `dev` loga todos como admin (**nunca em rede**) |
 | `DRAW_ADMIN_EMAILS` | — | E-mails que são admin, separados por vírgula |
 | `DRAW_DEFAULT_ROLE` | `editor` | Papel de quem entra pela primeira vez (`editor` ou `viewer`) |

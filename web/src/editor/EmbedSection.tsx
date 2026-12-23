@@ -34,15 +34,23 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
         const url = embedUrl(location.origin, e.token);
         return (
           <div key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
-            <span className="min-w-0 basis-full truncate font-mono text-xs" title={url}>
-              {url}
-            </span>
-            <Action variant="ghost" onClick={() => p.onCopy(`${e.id}m`, embedMarkdown(p.title, url))}>
-              {p.copied === `${e.id}m` ? "Copiado" : "Copiar Markdown"}
-            </Action>
-            <Action variant="ghost" onClick={() => p.onCopy(`${e.id}h`, embedHtml(p.title, url))}>
-              {p.copied === `${e.id}h` ? "Copiado" : "Copiar HTML"}
-            </Action>
+            {e.token ? (
+              <>
+                <span className="min-w-0 basis-full truncate font-mono text-xs" title={url}>
+                  {url}
+                </span>
+                <Action variant="ghost" onClick={() => p.onCopy(`${e.id}m`, embedMarkdown(p.title, url))}>
+                  {p.copied === `${e.id}m` ? "Copiado" : "Copiar Markdown"}
+                </Action>
+                <Action variant="ghost" onClick={() => p.onCopy(`${e.id}h`, embedHtml(p.title, url))}>
+                  {p.copied === `${e.id}h` ? "Copiado" : "Copiar HTML"}
+                </Action>
+              </>
+            ) : (
+              <p className="min-w-0 basis-full text-xs text-muted-foreground">
+                Este token funciona, mas o endereço não pode mais ser mostrado. Para ter um endereço que dê para copiar, crie outro token.
+              </p>
+            )}
             {p.canEdit && (
               <Action
                 variant="destructive"
