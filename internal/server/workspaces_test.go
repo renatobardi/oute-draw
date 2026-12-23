@@ -225,6 +225,10 @@ func TestWorkspaceTableRefusesHostileRows(t *testing.T) {
 var scopedTables = []string{"collections", "scenes", "scene_files", "scene_versions", "scene_doc_updates", "share_links",
 	"revoked_links", "embed_tokens", "comments", "comment_mentions", "team_icons", "team_style", "api_tokens", "api_calls"}
 
+// laterTables belong to a workspace too, and were born after the fourteen: with the column
+// and under the policy from their first day. Each has its own test of who reaches what.
+var laterTables = []string{"invites"}
+
 // schemaUpTo empties the test schema and applies, as production got them, the migrations
 // that come before the named one. It returns a function that applies one more by name.
 func schemaUpTo(t *testing.T, conn *pgx.Conn, before string) (run func(name string)) {

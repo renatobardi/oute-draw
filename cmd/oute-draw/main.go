@@ -162,6 +162,11 @@ func pruneCalls(ctx context.Context, st *store.Store, log *slog.Logger) {
 		} else if n > 0 {
 			log.Info("pruned api calls", "rows", n)
 		}
+		if n, err := st.PruneInvites(ctx); err != nil && ctx.Err() == nil {
+			log.Error("prune invites", "err", err)
+		} else if n > 0 {
+			log.Info("pruned expired invites", "rows", n)
+		}
 		select {
 		case <-ctx.Done():
 			return

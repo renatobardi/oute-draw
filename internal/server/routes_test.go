@@ -37,7 +37,7 @@ func twoTenants(t *testing.T) (e *env, a, b string) {
 func fill(t *testing.T, pattern, slug string, n int) (method, path string) {
 	t.Helper()
 	method, path, _ = strings.Cut(pattern, " ")
-	what := map[string]int{"users": 1, "collections": 2, "scenes": 3, "tokens": 7, "icons": 9}
+	what := map[string]int{"users": 1, "collections": 2, "scenes": 3, "tokens": 7, "icons": 9, "invites": 10}
 	parts := strings.Split(path, "/")
 	for i, p := range parts {
 		switch p {

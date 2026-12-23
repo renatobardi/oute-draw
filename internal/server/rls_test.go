@@ -105,8 +105,8 @@ func TestEveryWorkspaceTableIsUnderRowLevelSecurity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if int(n.RowsAffected()) != len(scopedTables) {
-		t.Errorf("%d tables carry workspace_id and scopedTables lists %d", n.RowsAffected(), len(scopedTables))
+	if int(n.RowsAffected()) != len(scopedTables)+len(laterTables) {
+		t.Errorf("%d tables carry workspace_id; scopedTables and laterTables list %d", n.RowsAffected(), len(scopedTables)+len(laterTables))
 	}
 }
 
