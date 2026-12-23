@@ -23,7 +23,7 @@ const features = [
   { icon: History, tag: "Histórico", title: "Versões nomeadas", text: "Pontos automáticos e versões nomeadas, com prévia e restauração." },
   { icon: Presentation, tag: "Apresentar", title: "Slides a partir do desenho", text: "Marque áreas do papel como slides: ordene, apresente em tela cheia com laser e exporte PDF ou PPTX." },
   { icon: Phone, tag: "Chamada", title: "Voz no desenho", text: "Chamada entre quem está no desenho, sem abrir outro app." },
-  { icon: Sparkles, tag: "IA", title: "Texto para diagrama", text: "Descreva e a IA desenha com a sua chave do OpenRouter." },
+  { icon: Sparkles, tag: "IA", title: "Texto para diagrama", text: "Descreva e a IA desenha, com a sua chave do OpenRouter, OpenAI, Anthropic ou outro provedor." },
   { icon: Library, tag: "Biblioteca", title: "Biblioteca do time", text: "Biblioteca salva no servidor. Importa arquivos de outros quadros, com imagens." },
 ];
 

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { aiNotice, aiReady, attachmentFailureText, attachmentProblem, diagramFailureText, dollars, editFailureText, editIsStale, keyErrorText, previewLines, previewSummary } from "./ai.ts";
 import type { AiStatus } from "./api.ts";
 
-const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 1_000_000, grantedMicro: 1_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "", visionEnabled: true };
+const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 1_000_000, grantedMicro: 1_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "", activeProvider: "", activeName: "", activeModel: "", providers: [], visionEnabled: true };
 
 test("o saldo aparece em dólares, sempre para baixo", () => {
   assert.equal(dollars(1_000_000).replace(/\s/g, " "), "US$ 1,00");
@@ -47,6 +47,14 @@ test("chave própria vale mesmo com o crédito zerado, e só mostra o fim dela",
   assert.ok(aiReady(s));
 });
 
+test("o aviso diz de qual provedor é a chave em uso e o modelo escolhido", () => {
+  const s = { ...base, hasOwnKey: true, ownKeyHint: "e3r4", activeProvider: "anthropic", activeName: "Anthropic", activeModel: "claude-opus-5-6" };
+  assert.match(aiNotice(s).text, /chave de Anthropic \(termina em e3r4, modelo claude-opus-5-6\)/);
+  assert.match(aiNotice({ ...s, activeModel: "" }).text, /chave de Anthropic \(termina em e3r4\)/);
+  assert.doesNotMatch(aiNotice(base).text + aiNotice({ ...base, balanceMicro: 0 }).text, /OpenRouter/);
+  assert.match(attachmentFailureText(422, "attachment_refused") ?? "", /modelo escolhido não leu o anexo/);
+});
+
 test("sem chave da casa não há crédito; a chave própria é o caminho", () => {
   assert.equal(aiNotice({ ...base, creditEnabled: false, balanceMicro: 0 }).kind, "empty");
   assert.equal(aiNotice({ ...base, creditEnabled: false, ownKeyAvailable: false, balanceMicro: 0 }).kind, "off");
@@ -59,14 +67,14 @@ test("antes de saber o saldo, o botão não trava", () => {
 test("os erros ao salvar a chave ficam em português e não repetem o que foi digitado", () => {
   const typed = "sk-or-v1-abcdef123456";
   const expected: Record<number, RegExp> = {
-    400: /não foi aceita.*chave inteira do OpenRouter/,
-    429: /OpenRouter pediu para esperar/,
+    400: /não foi aceita.*chave inteira de Groq/,
+    429: /Groq pediu para esperar/,
     501: /não guarda chaves próprias/,
     502: /Não foi possível conferir a chave agora/,
     500: /Não foi possível salvar a chave/,
   };
   for (const [status, pattern] of Object.entries(expected)) {
-    const text = keyErrorText(Number(status));
+    const text = keyErrorText(Number(status), "Groq");
     assert.match(text, pattern, `status ${status}`);
     assert.ok(!text.includes(typed), `status ${status} repete a chave`);
   }

@@ -580,7 +580,7 @@ func TestSavingTheSameKeyTwiceSealsItDifferently(t *testing.T) {
 	seal := func() []byte {
 		e.want(e.saveKey(person, ownKey), 200)
 		var b []byte
-		if err := e.pg.QueryRow(context.Background(), `SELECT ciphertext FROM ai_user_keys WHERE user_id = $1`, id).Scan(&b); err != nil {
+		if err := e.pg.QueryRow(context.Background(), `SELECT ciphertext FROM ai_provider_keys WHERE user_id = $1`, id).Scan(&b); err != nil {
 			t.Fatal(err)
 		}
 		return b
@@ -691,7 +691,7 @@ func TestOwnKeyNeverComesBackAndIsSealedInTheDatabase(t *testing.T) {
 			t.Fatalf("the refusal echoes the input: %s", r.body)
 		}
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_user_keys`); n != 0 {
+	if n := e.intq(`SELECT count(*) FROM ai_provider_keys`); n != 0 {
 		t.Fatalf("a hostile key was stored")
 	}
 
@@ -736,7 +736,7 @@ func TestOwnKeyNeverComesBackAndIsSealedInTheDatabase(t *testing.T) {
 	// In the row: sealed, and it opens only with the secret key and for this person.
 	var sealed []byte
 	var hint string
-	if err := e.pg.QueryRow(context.Background(), `SELECT ciphertext, hint FROM ai_user_keys WHERE user_id = $1`, id).Scan(&sealed, &hint); err != nil {
+	if err := e.pg.QueryRow(context.Background(), `SELECT ciphertext, hint FROM ai_provider_keys WHERE user_id = $1`, id).Scan(&sealed, &hint); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(sealed, []byte(ownKey)) || bytes.Contains(sealed, []byte("OWNKEYOWNKEY")) || hint != "7a9z" {
@@ -766,7 +766,7 @@ func TestKeyTheProviderRejectsIsNotSaved(t *testing.T) {
 	if strings.Contains(string(r.body), ownKey) {
 		t.Fatal("the refusal echoes the key")
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_user_keys`); n != 0 {
+	if n := e.intq(`SELECT count(*) FROM ai_provider_keys`); n != 0 {
 		t.Fatalf("a rejected key was stored")
 	}
 }
@@ -777,7 +777,8 @@ func TestKeyThatDoesNotOpenIsNotReplacedByTheCredit(t *testing.T) {
 	var wrong [32]byte
 	other, _ := ai.NewBox(wrong[:])
 	sealed, _ := other.Seal(id, ownKey)
-	e.exec(`INSERT INTO ai_user_keys (user_id, ciphertext, hint) VALUES ($1, $2, '7a9z')`, id, sealed)
+	e.exec(`INSERT INTO ai_provider_keys (user_id, provider, ciphertext, hint) VALUES ($1, 'openrouter', $2, '7a9z')`, id, sealed)
+	e.exec(`INSERT INTO ai_user_choice (user_id, provider) VALUES ($1, 'openrouter')`, id)
 	r := e.want(e.generate(person), 409)
 	if !strings.Contains(string(r.body), "key_unreadable") {
 		t.Fatalf("body = %s", r.body)
@@ -793,7 +794,7 @@ func TestWithoutSecretKeyThereIsNoOwnKeyField(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 	e.want(e.saveKey(person, ownKey), 501)
-	if n := e.intq(`SELECT count(*) FROM ai_user_keys`); n != 0 {
+	if n := e.intq(`SELECT count(*) FROM ai_provider_keys`); n != 0 {
 		t.Fatal("a key was stored without a secret key")
 	}
 	e.want(e.generate(person), 200)

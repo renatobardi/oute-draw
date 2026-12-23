@@ -17,18 +17,21 @@ export type AiNotice =
 
 /** Quem paga a próxima geração, na ordem do servidor: chave própria, depois crédito. */
 export const aiNotice = (s: AiStatus): AiNotice => {
-  if (s.hasOwnKey) return { kind: "own", text: `Usa a sua chave do OpenRouter (termina em ${s.ownKeyHint}). O crédito não é gasto.` };
+  if (s.hasOwnKey) {
+    const model = s.activeModel ? `, modelo ${s.activeModel}` : "";
+    return { kind: "own", text: `Usa a sua chave de ${s.activeName || "IA"} (termina em ${s.ownKeyHint}${model}). O crédito não é gasto.` };
+  }
   if (s.creditEnabled && s.balanceMicro > 0) return { kind: "credit", text: `Seu crédito de IA: ${dollars(s.balanceMicro)}.` };
   if (s.creditEnabled) {
     return {
       kind: "empty",
       canAddKey: s.ownKeyAvailable,
       text: s.ownKeyAvailable
-        ? "Seu crédito de IA acabou. Salve a sua chave do OpenRouter nas Configurações para continuar."
+        ? "Seu crédito de IA acabou. Salve uma chave de IA sua nas Configurações para continuar."
         : "Seu crédito de IA acabou.",
     };
   }
-  if (s.ownKeyAvailable) return { kind: "empty", canAddKey: true, text: "Para usar a IA, salve a sua chave do OpenRouter nas Configurações." };
+  if (s.ownKeyAvailable) return { kind: "empty", canAddKey: true, text: "Para usar a IA, salve uma chave de IA sua nas Configurações." };
   return { kind: "off", text: "A IA não está configurada neste servidor." };
 };
 
@@ -36,14 +39,14 @@ export const aiNotice = (s: AiStatus): AiNotice => {
 export const aiReady = (s: AiStatus | null) => s === null || aiNotice(s).kind === "own" || aiNotice(s).kind === "credit";
 
 /** O servidor responde em inglês; a chave salva responde 400 (recusada), 501 (sem DRAW_SECRET_KEY), 429/502 (conferência falhou). */
-export const keyErrorText = (status: number): string => {
+export const keyErrorText = (status: number, provider = "provedor"): string => {
   switch (status) {
     case 400:
-      return "Esta chave não foi aceita. Confira se copiou a chave inteira do OpenRouter.";
+      return `Esta chave não foi aceita. Confira se copiou a chave inteira de ${provider}.`;
     case 501:
       return "Este servidor não guarda chaves próprias.";
     case 429:
-      return "O OpenRouter pediu para esperar. Tente de novo em instantes.";
+      return `${provider} pediu para esperar. Tente de novo em instantes.`;
     case 502:
       return "Não foi possível conferir a chave agora. Tente de novo.";
     default:
@@ -133,6 +136,7 @@ export const attachmentProblem = (f: { name: string; type: string; size: number 
 /** Por que o servidor recusou o anexo ou não o leu, em português. `null`: não é erro de anexo. */
 export const attachmentFailureText = (status: number, code: string | undefined): string | null => {
   if (status === 501 && code === "vision_not_configured") return "Ler foto e PDF não está configurado neste servidor.";
+  if (status === 422 && code === "attachment_refused") return "O modelo escolhido não leu o anexo. Escolha em Configurações um modelo que leia imagens e PDF.";
   if (status !== 400) return null;
   switch (code) {
     case "attachment_type":

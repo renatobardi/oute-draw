@@ -57,8 +57,23 @@ export interface AiStatus {
   ownKeyAvailable: boolean;
   hasOwnKey: boolean;
   ownKeyHint: string;
+  /** A chave em uso: o provedor, o nome dele e o modelo ("" = o padrão do provedor). Vazios sem chave. */
+  activeProvider: string;
+  activeName: string;
+  activeModel: string;
+  /** Todos os provedores aceitos, com a chave da pessoa em cada um, quando há. */
+  providers: AiProvider[];
   /** `DRAW_AI_VISION_MODEL` está preenchida: foto e PDF podem virar diagrama (#149). */
   visionEnabled: boolean;
+}
+
+/** Um provedor de IA nas Configurações. A chave nunca vem: só se existe e os 4 últimos caracteres. */
+export interface AiProvider {
+  id: string;
+  name: string;
+  keyExample: string;
+  hasKey: boolean;
+  hint: string;
 }
 
 /** Presets de IA do workspace: entram no prompt de toda chamada (#24). */
@@ -381,10 +396,13 @@ export const api = {
   saveAiPresets: (presets: AiPresets) => request<TeamStyleView>("PUT", "/api/ai/presets", presets),
 
   aiStatus: () => get<AiStatus>("/api/ai/status"),
-  saveAiKey: (key: string) => request<AiStatus>("PUT", "/api/ai/key", { key }),
+  saveAiKey: (provider: string, key: string) => request<AiStatus>("PUT", "/api/ai/key", { provider, key }),
+  /** Os modelos que a chave guardada pode chamar, pedidos ao provedor pelo servidor. `default` vazio: é preciso escolher. */
+  aiModels: (provider: string) => get<{ models: string[]; default: string }>(`/api/ai/models?provider=${encodeURIComponent(provider)}`),
+  setAiChoice: (provider: string, model: string) => request<AiStatus>("PUT", "/api/ai/choice", { provider, model }),
   editDiagram: (dsl: string, prompt: string) => request<EditDiagram>("POST", "/api/ai/edit-diagram", { dsl, prompt }),
   reviewScene: (id: string) => request<ReviewResult>("POST", `/api/scenes/${id}/review`),
-  deleteAiKey: () => request<AiStatus>("DELETE", "/api/ai/key"),
+  deleteAiKey: (provider: string) => request<AiStatus>("DELETE", `/api/ai/key?provider=${encodeURIComponent(provider)}`),
   textToDiagram: (prompt: string) => request<TextToDiagram>("POST", "/api/ai/text-to-diagram", { prompt }),
   /** Foto, print ou PDF vira código do Draw. O arquivo vai no corpo e o servidor não o guarda (#149). */
   imageToDiagram: (file: File, hint: string) => {
