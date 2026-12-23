@@ -65,13 +65,15 @@ func (w writeTx) encode(elements []json.RawMessage) ([]byte, error) {
 	return json.Marshal(scene.Excalidraw(elements))
 }
 
-// decode reads stored elements, in whichever format, as the API serves them.
+// decode reads stored elements, in whichever format, as the API serves them. It is
+// the one way out of the tables: element types and links stored before the server
+// started to check them are filtered here, so there is nothing to migrate.
 func decode(raw []byte) ([]json.RawMessage, error) {
 	var list []json.RawMessage
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return nil, err
 	}
-	return scene.Excalidraw(list), nil
+	return scene.Served(list), nil
 }
 
 // Format actions.

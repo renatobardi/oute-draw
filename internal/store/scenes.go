@@ -120,6 +120,9 @@ func (s *Store) CreateScene(ctx context.Context, n NewScene) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A file from another tool may bring element types the app does not draw: they
+	// are left out, as in a save, and the rest of the drawing is created.
+	n.Elements, _, _ = scene.Safe(n.Elements)
 	n.Elements = scene.Canonical(n.Elements)
 	tx, err := s.beginWrite(ctx)
 	if err != nil {
@@ -213,6 +216,8 @@ type SaveResult struct {
 	Version int64 `json:"version"`
 	// Changed is false when every incoming element was already known or stale.
 	Changed bool `json:"changed"`
+	// Rejected counts the incoming elements left out for their type.
+	Rejected int `json:"rejected,omitempty"`
 }
 
 // SaveContent merges the incoming elements into the stored scene under a row lock,
@@ -242,8 +247,11 @@ func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (Save
 	if err := json.Unmarshal(rawEls, &stored); err != nil {
 		return res, err
 	}
-	merged, changed := scene.Merge(stored, scene.Canonical(c.Elements))
-	res.Changed = changed
+	// Only the element of a type outside the list is left out, not the whole save: a
+	// collaborator may hold one without having made it, and must still be able to save.
+	incoming, rejected, _ := scene.Safe(c.Elements)
+	merged, changed := scene.Merge(stored, scene.Canonical(incoming))
+	res.Changed, res.Rejected = changed, rejected
 	if changed {
 		if err := autoSnapshot(ctx, tx.Tx, id, stored, rawEls, appState, c.AuthorName); err != nil {
 			return res, err

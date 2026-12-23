@@ -57,7 +57,7 @@ import { ExportDialog as FormatDialog, OTHER_FORMATS } from "../pages/workspace/
 import { LinkPreview } from "./LinkPreview";
 import { LiveMapPanel } from "./LiveMap";
 import { readMap } from "./livemap";
-import { linkOpener } from "./link";
+import { linkOpener, openInNewTab } from "./link";
 import { ensureTeamPngs, loadIconPacks } from "./iconPacks";
 import { afterIcons, startLoad } from "./load";
 import { restyleForEditor, teamIconsOf } from "./teamPngs";
@@ -1109,7 +1109,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
               const ids = Object.keys(engine?.appState().selectedElementIds ?? {});
               if (!bare && ids.length === 1) setLinkFor(ids[0]);
             }}
-            onLinkOpen={linkOpener(setLinkPreview)}
+            onLinkOpen={linkOpener(setLinkPreview, openInNewTab)}
             onContextMenu={(p) => !bare && setCtx(p)}
           />
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
