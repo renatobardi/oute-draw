@@ -128,7 +128,7 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
             </div>
             <label className={field}>
               Senha (opcional)
-              <Input type="text" autoComplete="off" placeholder="Sem senha" value={password} maxLength={72} onChange={(e) => setPassword(e.target.value)} />
+              <Input type="password" autoComplete="new-password" placeholder="Sem senha" value={password} maxLength={72} onChange={(e) => setPassword(e.target.value)} />
             </label>
             <div className="flex justify-end">
               <Action variant="primary" onClick={() => void create()}>

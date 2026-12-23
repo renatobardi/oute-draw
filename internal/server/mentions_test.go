@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -575,5 +576,34 @@ func (e *env) sqlRow(q string, args []any, dest ...any) {
 	}
 	if err := conn.QueryRow(ctx, q, args...).Scan(dest...); err != nil {
 		e.t.Fatal(err)
+	}
+}
+
+// A person who mentions without end fills the bell of the others, and not their inbox.
+func TestMentionEmailsHaveACeilingPerAuthor(t *testing.T) {
+	e := setup(t)
+	ids := e.people(admin, editor, bia)
+	srv := e.withMail()
+	e.srv.mentionMail = newLimiter(1, 3)
+	scene := e.newScene("Enxurrada")
+	for i := range 8 {
+		e.comment(editor, scene, fmt.Sprint("olha @bia ", i), ids[bia])
+	}
+	e.srv.sendMail(context.Background())
+	if n := len(srv.Messages()); n != 3 {
+		t.Fatalf("%d e-mails, want the 3 of the allowance", n)
+	}
+	var bell struct {
+		Unread int `json:"unread"`
+	}
+	e.want(e.do("GET", "/api/notifications", bia, nil), 200).json(t, &bell)
+	if bell.Unread != 8 {
+		t.Errorf("the bell has %d, want all 8", bell.Unread)
+	}
+	// It is per author: somebody else's mention still goes out.
+	e.comment(admin, scene, "e @bia aqui", ids[bia])
+	e.srv.sendMail(context.Background())
+	if n := len(srv.Messages()); n != 4 {
+		t.Errorf("%d e-mails after another author, want 4", n)
 	}
 }
