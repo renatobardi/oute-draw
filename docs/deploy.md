@@ -377,8 +377,8 @@ passo 1 deixa a IA só para quem trouxer chave.
   custe mais do que reservou debita só a reserva, mas conta inteira no dia (`house_cost_micro`). Fica de fora a chamada
   que estourou os 90 s sem resposta: o app não sabe quanto custou. O limite de gasto da chave no painel do OpenRouter cobre esse caso.
 - **Quem sai no meio:** a chamada paga pela casa vai até o fim e é cobrada, mesmo que a pessoa feche a página.
-- **Saldo:** uma chamada só começa com saldo acima de zero, descontadas as chamadas em andamento (cada uma
-  reserva o teto de custo dela). A última pode deixar o saldo um pouco negativo; depois dela, nenhuma começa.
+- **Saldo:** uma chamada só começa se o saldo, descontadas as chamadas em andamento, cobre o teto de custo
+  dela. O saldo nunca fica negativo, e a sobra pode ser menor do que uma chamada pede.
   Uma reserva de chamada que caiu no meio expira em 3 minutos.
 - **Se o débito falhar** depois de a IA responder (banco fora do ar), a pessoa recebe a resposta e o erro vai ao
   log com `ai debit failed`, o id da resposta e o custo. Procure essa linha para lançar à mão.
