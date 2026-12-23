@@ -87,18 +87,51 @@ export const escapeLineStarts = (text: string) =>
 /** A cerca do bloco de código é maior que qualquer sequência de crases dentro dele. */
 const fenceFor = (code: string) => "`".repeat(Math.max(2, ...[...code.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
 
+/** Quantas colunas ou linhas uma célula pode juntar. O documento é escrito também por quem só tem o link. */
+const MAX_SPAN = 100;
+const span = (name: "colspan" | "rowspan") => ({
+  default: 1,
+  // HTML colado traz qualquer número, e "0" existe: vira um que serve, em vez de derrubar a colagem.
+  parseHTML: (el: HTMLElement) => Math.min(MAX_SPAN, Math.max(1, Math.trunc(Number(el.getAttribute(name))) || 1)),
+  validate: (v: unknown) => {
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > MAX_SPAN) throw new RangeError("célula com tamanho inválido");
+  },
+});
+
+/** Só as linguagens que têm nome de linguagem: o texto vira classe na página. */
+const languageOf = (v: unknown): string | null => (typeof v === "string" && /^[\w+#.-]{1,40}$/.test(v) ? v : null);
+
 /** Ajustes ao pacote: o Markdown não cuida desses dois casos, e o link engoliria o que se escreve depois dele. */
 const adjusted = (extension: AnyExtension): AnyExtension => {
-  if (extension.name === "link") return extension.extend({ inclusive: false });
+  if (extension.name === "link") {
+    // Do documento vem só o endereço: destino, relação e classe são os daqui (`HTMLAttributes`), não os de quem escreveu.
+    return extension.extend({
+      inclusive: false,
+      addAttributes() {
+        return { href: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("href") } };
+      },
+    });
+  }
+  if (extension.name === "tableCell" || extension.name === "tableHeader") {
+    return extension.extend({
+      addAttributes(this: { parent?: () => object }) {
+        return { ...this.parent?.(), colspan: span("colspan"), rowspan: span("rowspan") };
+      },
+    });
+  }
   if (extension.name === "paragraph") {
     return extension.extend({ renderMarkdown: (node: JSONContent, h: { renderChildren(c: JSONContent[]): string }) => escapeLineStarts(h.renderChildren(node.content ?? [])) });
   }
   if (extension.name === "codeBlock") {
     return extension.extend({
+      renderHTML({ node, HTMLAttributes }: { node: { attrs: Record<string, unknown> }; HTMLAttributes: Record<string, unknown> }) {
+        const language = languageOf(node.attrs.language);
+        return ["pre", mergeAttributes(HTMLAttributes), ["code", { class: language && `language-${language}` }, 0]];
+      },
       renderMarkdown: (node: JSONContent) => {
         const code = (node.content ?? []).map((c) => c.text ?? "").join("");
         const fence = fenceFor(code);
-        return `${fence}${node.attrs?.language ?? ""}\n${code}\n${fence}`;
+        return `${fence}${languageOf(node.attrs?.language) ?? ""}\n${code}\n${fence}`;
       },
     });
   }
@@ -106,6 +139,12 @@ const adjusted = (extension: AnyExtension): AnyExtension => {
 };
 
 const Kit = StarterKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map(adjusted);
+  },
+});
+
+const Tables = TableKit.extend({
   addExtensions() {
     return (this.parent?.() ?? []).map(adjusted);
   },
@@ -121,7 +160,7 @@ export const baseExtensions = [
     codeBlock: { enableTabIndentation: true, tabSize: 2 },
     link: { openOnClick: "whenNotEditable", defaultProtocol: "https", HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" } },
   }),
-  TableKit.configure({ table: { resizable: false } }),
+  Tables.configure({ table: { resizable: false } }),
 ];
 
 /** As figuras de um documento, na ordem em que aparecem. */

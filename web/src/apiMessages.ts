@@ -49,6 +49,7 @@ const KNOWN: Record<string, string> = {
   "you are the only owner of a workspace that has other people: hand it over, or delete it, first":
     "Você é a única pessoa dona de um workspace que tem outras pessoas. Torne outra pessoa dona dele, ou exclua o workspace, e tente de novo.",
   "an export is already running": "Já há uma exportação em andamento. Espere ela terminar para começar outra.",
+  "too many icons sent in a short time": "Muitos ícones enviados em pouco tempo. Espere um minuto e tente de novo.",
   "too many exports in a short time": "Muitas exportações em pouco tempo. Espere uns 10 minutos e tente de novo.",
   "busy with other exports": "O servidor está ocupado com outras exportações. Tente de novo em alguns minutos.",
   "this workspace is suspended": "Este workspace está suspenso: dá para ver, mas não para alterar.",

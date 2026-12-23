@@ -94,7 +94,7 @@ func (p *Painter) PNG(ctx context.Context, upload []byte) ([]byte, error) {
 		return nil, ErrTooHeavy
 	case errors.As(err, &exit) && exit.ExitCode() == exitMemory:
 		return nil, ErrTooHeavy
-	case errors.As(err, &exit) && bytes.Contains(said.Bytes(), []byte("out of memory")):
+	case errors.As(err, &exit) && refusedMemory(said.Bytes()):
 		return nil, ErrTooHeavy
 	case errors.As(err, &exit):
 		return nil, ErrInvalid
@@ -107,6 +107,13 @@ func (p *Painter) PNG(ctx context.Context, upload []byte) ([]byte, error) {
 		return nil, ErrInvalid
 	}
 	return out.Bytes(), nil
+}
+
+// refusedMemory reports a painter that the kernel limit stopped. The runtime mostly says
+// "out of memory"; now and then it trips on the memory it did not get, and what comes first
+// is its own fatal signal. A crash of the renderer is a panic, which starts another way.
+func refusedMemory(said []byte) bool {
+	return bytes.Contains(said, []byte("out of memory")) || bytes.HasPrefix(said, []byte("SIGSEGV: "))
 }
 
 type limited struct {

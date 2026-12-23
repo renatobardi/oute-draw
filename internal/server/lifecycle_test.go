@@ -302,6 +302,7 @@ func TestDeletingTheAccountOfAnOwner(t *testing.T) {
 	// Somebody alone in a workspace: it starts its way out, and is purged like any other.
 	e.srv.cfg.Signup, e.srv.cfg.MaxWorkspaces = "open", 3
 	e.srv.spaceLimit = newLimiter(6000, 100)
+	e.srv.spaceIPLimit = newLimiter(6000, 100)
 	const dora = "dora@exemplo.test"
 	e.want(e.do("GET", "/api/me", dora, nil), 200)
 	e.want(e.createSpace(dora, "Só da Dora", "so-da-dora"), 201)

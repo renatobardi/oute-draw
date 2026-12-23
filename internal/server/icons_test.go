@@ -396,6 +396,24 @@ func TestTeamIconFilesThatFrozeTheTab(t *testing.T) {
 	}
 }
 
+// Whoever sends SVG after SVG waits; another person does not.
+func TestTeamIconUploadsHaveAPace(t *testing.T) {
+	e := setup(t)
+	now := time.Now()
+	e.srv.iconLimit = newLimiter(iconsPerMinute, 2)
+	e.srv.iconLimit.now = func() time.Time { return now }
+	bad := map[string]string{"name": "x", "svg": "nada"}
+	for range 2 {
+		e.want(e.do("POST", "/api/icons", editor, bad), 400)
+	}
+	if r := e.do("POST", "/api/icons", editor, bad); r.status != http.StatusTooManyRequests || r.header.Get("Retry-After") == "" {
+		t.Fatalf("past the pace = %d (Retry-After %q), want 429", r.status, r.header.Get("Retry-After"))
+	}
+	e.want(e.do("POST", "/api/icons", admin, bad), 400)
+	now = now.Add(time.Minute)
+	e.want(e.do("POST", "/api/icons", editor, bad), 400)
+}
+
 // The agents' door names a team icon and the drawing gets the PNG.
 func TestAgentUsesTeamIcons(t *testing.T) {
 	e := setup(t)

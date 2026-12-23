@@ -387,3 +387,71 @@ test("sem figuras sai um .md; com figuras, um .zip com os SVGs", async () => {
   assert.match(md, /\*Sumiu \(figura indisponível\)\*/);
   assert.match(md, /!\[Figura\]\(figuras\/figura-3\.svg\)/);
 });
+
+// ---------------------------------------------------------------- o que um convidado pode ter escrito
+
+test("documento hostil: atributos de tabela, link e código não saem do esquema", async () => {
+  const { getSchema } = await import("@tiptap/core");
+  const { yXmlFragmentToProseMirrorRootNode } = await import("@tiptap/y-tiptap");
+  const { DOMSerializer } = await import("@tiptap/pm/model");
+  const { Window } = await import("happy-dom");
+  const schema = getSchema([...baseExtensions, Figure]);
+  const doc = new Y.Doc();
+  const root = doc.getXmlFragment("document");
+  const el = (name, attrs = {}, children = []) => {
+    const e = new Y.XmlElement(name);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    e.insert(0, children);
+    return e;
+  };
+  const text = (s, marks = {}) => {
+    const t = new Y.XmlText();
+    t.insert(0, s, marks);
+    return t;
+  };
+  const cell = (attrs, s) => el("tableCell", attrs, [el("paragraph", {}, [text(s)])]);
+  const spans = [1e9, 101, 0, -1, 1.5, "7", null, NaN, { valueOf: 3 }];
+  root.insert(0, [
+    el("table", {}, [el("tableRow", {}, [cell({ colspan: 2, rowspan: 1 }, "fica"), ...spans.flatMap((v) => [cell({ colspan: v }, "sai"), cell({ rowspan: v }, "sai")])])]),
+    el("paragraph", {}, [
+      text("um link", { link: { href: "https://exemplo.test/", target: "_self", rel: "opener", class: "fixed inset-0 z-50", title: "x" } }),
+      text("outro", { link: { href: "javascript:alert(1)", class: "fixed" } }),
+    ]),
+    el("codeBlock", { language: "js fixed inset-0 z-50" }, [text("a()")]),
+    el("codeBlock", { language: "c++" }, [text("b()")]),
+  ]);
+
+  const started = performance.now();
+  const node = yXmlFragmentToProseMirrorRootNode(root, schema);
+  const { document } = new Window();
+  const out = document.createElement("div");
+  out.append(DOMSerializer.fromSchema(schema).serializeFragment(node.content, { document }));
+  const html = out.innerHTML;
+  assert.ok(performance.now() - started < 5000);
+
+  assert.ok(html.includes("fica") && !html.includes("sai"), "só a célula com tamanho possível fica");
+  assert.equal(out.querySelectorAll("td").length, 1);
+  assert.equal(out.querySelector("td").getAttribute("colspan"), "2");
+  const [good, bad] = out.querySelectorAll("a");
+  assert.equal(good.getAttribute("href"), "https://exemplo.test/");
+  assert.equal(bad.getAttribute("href"), "");
+  for (const a of [good, bad]) {
+    assert.equal(a.getAttribute("target"), "_blank");
+    assert.equal(a.getAttribute("rel"), "noopener noreferrer");
+    assert.equal(a.getAttribute("class"), null);
+    assert.equal(a.getAttribute("title"), null);
+  }
+  assert.deepEqual([...out.querySelectorAll("code")].map((c) => c.getAttribute("class")), [null, "language-c++"]);
+});
+
+test("tabela colada com tamanho de célula impossível entra com um que serve", async () => {
+  const { getSchema } = await import("@tiptap/core");
+  const { DOMParser } = await import("@tiptap/pm/model");
+  const { Window } = await import("happy-dom");
+  const { document } = new Window();
+  const page = document.createElement("div");
+  page.innerHTML = '<table><tbody><tr><td colspan="0">a</td><td colspan="9999">b</td><td colspan="3" rowspan="x">c</td><td>d</td></tr></tbody></table>';
+  const cells = [];
+  DOMParser.fromSchema(getSchema([...baseExtensions, Figure])).parse(page).descendants((n) => void (n.type.name === "tableCell" && cells.push([n.textContent, n.attrs.colspan, n.attrs.rowspan])));
+  assert.deepEqual(cells, [["a", 1, 1], ["b", 100, 1], ["c", 3, 1], ["d", 1, 1]]);
+});
