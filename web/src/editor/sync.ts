@@ -213,7 +213,7 @@ export class SceneSync {
         thumbnail = await this.thumbnail();
         this.lastThumbnail = Date.now();
       }
-      await this.sceneApi.save(
+      const { missingFiles } = await this.sceneApi.save(
         {
           elements: batch,
           appState: appStateJSON !== this.savedAppState ? JSON.parse(appStateJSON) : undefined,
@@ -221,6 +221,9 @@ export class SceneSync {
         },
         opts.keepalive,
       );
+      // O servidor apaga a imagem que ninguém usa há dias; se um desfazer a trouxe de volta, ela sobe de novo.
+      const again = missingFiles?.filter((id) => this.knownFiles.delete(id));
+      if (again?.length) this.uploadNewFiles();
       for (const el of batch) this.saved.set(el.id, el.version);
       this.savedAppState = appStateJSON;
       this.saving = false;

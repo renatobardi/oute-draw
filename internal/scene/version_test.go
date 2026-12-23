@@ -3,6 +3,8 @@ package scene
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -198,5 +200,23 @@ func TestValidVersions(t *testing.T) {
 	}
 	if !ValidVersions(json.RawMessage(`{"id":"a","version":9007199254740991,"versionNonce":-9007199254740991}`)) {
 		t.Error("the ends of the range are valid")
+	}
+}
+
+func TestLiveFiles(t *testing.T) {
+	got := LiveFiles(els(t,
+		`{"id":"a","type":"image","fileId":"vivo"}`,
+		`{"id":"b","type":"image","fileId":"apagado","isDeleted":true}`,
+		`{"id":"c","kind":"image","image":{"file":"no-modelo"}}`,
+		`{"id":"d","kind":"image","image":{"file":"apagado-no-modelo"},"deleted":true}`,
+		`{"id":"e","type":"rectangle","fileId":"em-outro-tipo"}`,
+		`{"id":"f","kind":"","ext":{"fileId":"em-ext"}}`,
+		`{"id":"g","type":"image","fileId":null}`,
+		`{"id":"h","type":"image","fileId":["x"]}`,
+		`{"id":"i","type":"image","fileId":"estranho","isDeleted":"true"}`,
+		`["fileId"]`, `"fileId"`, `null`))
+	want := []string{"em-ext", "em-outro-tipo", "estranho", "no-modelo", "vivo"}
+	if ids := slices.Sorted(maps.Keys(got)); !slices.Equal(ids, want) {
+		t.Errorf("LiveFiles = %q, want %q", ids, want)
 	}
 }

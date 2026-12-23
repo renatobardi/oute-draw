@@ -222,6 +222,10 @@ type SaveResult struct {
 	Changed bool `json:"changed"`
 	// Rejected counts the incoming elements left out for their type or their version fields.
 	Rejected int `json:"rejected,omitempty"`
+	// MissingFiles are images the incoming elements use that are not stored: they never
+	// arrived, or the daily job removed them while nothing used them (PruneFiles). Who still
+	// has one sends it again.
+	MissingFiles []string `json:"missingFiles,omitempty"`
 }
 
 // SaveContent merges the incoming elements into the stored scene under a row lock,
@@ -277,6 +281,12 @@ func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (Save
 		WHERE id = $1`, id, mergedJSON, scene.Text(merged), res.Version, nullJSON(c.AppState), c.Thumbnail, changed)
 	if err != nil {
 		return res, err
+	}
+	if res.MissingFiles, err = useFiles(ctx, tx.Tx, id, scene.LiveFiles(incoming)); err != nil {
+		return res, err
+	}
+	if len(c.Files) > 0 {
+		res.MissingFiles = nil // whoever sends the files along sends every one it needs
 	}
 	if err := putFiles(ctx, tx, id, c.Files); err != nil {
 		return res, err
@@ -369,7 +379,9 @@ func (s *Store) Thumbnail(ctx context.Context, id string) ([]byte, error) {
 // ---------------------------------------------------------------- files
 
 func (s *Store) PutFile(ctx context.Context, sceneID, fileID, mime string, data []byte) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, $2, $3, $4)
+	// One already there is kept, and counts as in use again (PruneFiles).
+	_, err := s.db.Exec(ctx, `WITH back AS (UPDATE scene_files SET unused_since = NULL WHERE scene_id = $1 AND file_id = $2 AND unused_since IS NOT NULL)
+		INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (scene_id, file_id) DO NOTHING`, sceneID, fileID, mime, data)
 	return notFound(err)
 }
@@ -479,6 +491,9 @@ func (s *Store) RestoreVersion(ctx context.Context, sceneID, versionID, author s
 	res.Changed = true
 	if _, err := tx.Exec(ctx, `UPDATE scenes SET elements = $2, text_content = $3, version = $4, updated_at = now() WHERE id = $1`,
 		sceneID, restoredJSON, scene.Text(restored), res.Version); err != nil {
+		return res, err
+	}
+	if _, err := useFiles(ctx, tx.Tx, sceneID, scene.LiveFiles(restored)); err != nil {
 		return res, err
 	}
 	return res, tx.Commit(ctx)
