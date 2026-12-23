@@ -20,6 +20,7 @@ var privateRoutes = []struct{ method, path string }{
 	{"GET", "/api/me"},
 	{"GET", "/api/users"},
 	{"PATCH", "/api/users/u1"},
+	{"GET", "/api/audit"},
 	{"GET", "/api/team-style"},
 	{"PUT", "/api/team-style"},
 	{"PUT", "/api/ai/presets"},

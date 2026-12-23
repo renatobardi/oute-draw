@@ -2,14 +2,18 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -33,6 +37,22 @@ func main() {
 	// -format status|check|up|down: the stored element format (docs/deploy.md).
 	if len(os.Args) > 1 && os.Args[1] == "-format" {
 		if err := format(log, os.Args[2:]); err != nil {
+			log.Error("fatal", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
+	// -access-log: what is kept of the accesses of one account (docs/auditoria.md).
+	if len(os.Args) > 1 && os.Args[1] == "-access-log" {
+		if err := accessLog(os.Stdin, os.Stdout); err != nil {
+			log.Error("fatal", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
+	// -links status|clear|restore: the link tokens from before #291 (docs/deploy.md).
+	if len(os.Args) > 1 && os.Args[1] == "-links" {
+		if err := links(log, os.Args[2:]); err != nil {
 			log.Error("fatal", "err", err)
 			os.Exit(1)
 		}
@@ -88,6 +108,69 @@ func format(log *slog.Logger, args []string) error {
 	return nil
 }
 
+// accessLog reads an e-mail address from in and writes, as CSV, the accesses kept of that
+// account. The address comes by stdin so that it stays out of the list of processes and of
+// the history of the shell.
+func accessLog(in io.Reader, out io.Writer) error {
+	line, err := bufio.NewReader(io.LimitReader(in, 1<<10)).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return err
+	}
+	email := strings.TrimSpace(line)
+	if !strings.Contains(email, "@") {
+		return errors.New("usage: oute-draw -access-log, with one e-mail address on the standard input")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	st, err := store.Open(ctx, cfg.DatabaseURL, cfg.DBSchema)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	list, err := st.AccessOf(ctx, server.AccountKey(cfg.Secret, email))
+	if err != nil {
+		return err
+	}
+	w := csv.NewWriter(out)
+	_ = w.Write([]string{"data_hora_utc", "ip"})
+	for _, a := range list {
+		ip := a.IP.String()
+		if a.IP.IsSingleIP() {
+			ip = a.IP.Addr().String()
+		}
+		_ = w.Write([]string{a.At.UTC().Format(time.RFC3339), ip})
+	}
+	w.Flush()
+	return w.Error()
+}
+
+func links(log *slog.Logger, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: oute-draw -links status|clear|restore")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	st, err := store.Open(ctx, cfg.DatabaseURL, cfg.DBSchema)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	rep, err := st.WithSecret(cfg.Secret).LinkTokens(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	log.Info("links "+args[0], "clear", rep.Clear, "sealed", rep.Sealed, "unreadable", rep.Unreadable, "clear_revoked", rep.ClearRevoked)
+	return nil
+}
+
 func run(log *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -111,6 +194,12 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("first workspace: %w", err)
 	}
 	st = st.In(ws)
+
+	if n, err := st.ClearLinkTokens(ctx); err != nil {
+		log.Error("count clear link tokens", "err", err)
+	} else if n > 0 {
+		log.Warn("link tokens from before #291 are still in the clear: run -links clear once this image is settled (docs/deploy.md)", "tokens", n)
+	}
 
 	go prune(ctx, st, retention(cfg.Retention), log)
 
@@ -183,6 +272,11 @@ func prune(ctx context.Context, st *store.Store, keep store.Retention, log *slog
 			log.Error("prune invites", "err", err)
 		} else if n > 0 {
 			log.Info("pruned expired invites", "rows", n)
+		}
+		if events, accesses, err := st.PruneTrails(ctx); err != nil && ctx.Err() == nil {
+			log.Error("prune audit and access log", "err", err)
+		} else if events+accesses > 0 {
+			log.Info("pruned audit and access log", "events", events, "accesses", accesses)
 		}
 		if p, err := st.Purge(ctx, keep); err != nil && ctx.Err() == nil {
 			log.Error("purge by retention", "err", err)

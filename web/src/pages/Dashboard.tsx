@@ -1,5 +1,5 @@
 // Workspace no DS do Kubo. Aqui ficam o estado e as chamadas da API; as telas estão em ./workspace.
-import { ArchiveRestore, Copy, Download, FilePen, LayoutGrid, List, Menu as MenuIcon, Pencil, Plus, Search, Trash2, TriangleAlert, Type, X, FolderOpen, type LucideIcon, Upload } from "lucide-react";
+import { ArchiveRestore, Copy, Download, FilePen, LayoutGrid, List, Lock, Menu as MenuIcon, Pencil, Plus, Search, Trash2, TriangleAlert, Type, X, FolderOpen, type LucideIcon, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Collection, type Me, type Member, type SceneMeta } from "../api";
@@ -7,9 +7,10 @@ import { pendingCode } from "../dsl/pending";
 import { navigate, pagePath, scenePath } from "../nav";
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
-import { NEW_WORKSPACE_PATH, appPath, daysLabel, layoutKey } from "../workspace";
+import { NEW_WORKSPACE_PATH, administers, appPath, daysLabel, layoutKey } from "../workspace";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
+import { Audit } from "./workspace/Audit";
 import { Members } from "./workspace/Members";
 import type { MenuEntry } from "./workspace/Menu";
 import { viewKey, type View } from "./workspace/model";
@@ -100,7 +101,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     api.scenes({ trash: true }).then(setTrashed).catch(fail);
   }, [fail]);
   const loadScenes = useCallback(() => {
-    if (view.kind === "members" || view.kind === "tokens" || view.kind === "settings" || view.kind === "profile") return;
+    if (view.kind === "members" || view.kind === "tokens" || view.kind === "settings" || view.kind === "profile" || view.kind === "audit") return;
     const collection = view.kind === "collection" ? view.id : view.kind === "none" ? "none" : "";
     // A resposta de um filtro antigo que chega atrasada é ignorada.
     const mine = ++request.current;
@@ -278,6 +279,8 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
                 ? "Configurações"
                 : view.kind === "profile"
                   ? "Perfil"
+                : view.kind === "audit"
+                  ? "Auditoria"
                 : (collections.find((c) => c.id === view.id)?.name ?? "Coleção");
 
   const count = scenes?.length;
@@ -290,6 +293,8 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
           ? "O uso do plano, a IA do Draw, o estilo do time e os dados do workspace."
           : view.kind === "profile"
             ? "Como você aparece para as outras pessoas, as suas preferências e os seus dados."
+          : view.kind === "audit"
+            ? "Quem fez o quê neste workspace, nos últimos 6 meses. Só quem administra vê."
           : view.kind === "trash"
           ? me.retention.trashDays
             ? `Desenhos removidos. Cada um é excluído de vez ${daysLabel(me.retention.trashDays)} depois de vir para cá.`
@@ -298,7 +303,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
             ? " "
             : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
 
-  const scenesView = view.kind !== "members" && view.kind !== "tokens" && view.kind !== "settings" && view.kind !== "profile";
+  const scenesView = view.kind !== "members" && view.kind !== "tokens" && view.kind !== "settings" && view.kind !== "profile" && view.kind !== "audit";
   const sceneTools = scenesView && view.kind !== "trash";
 
   return (
@@ -453,6 +458,12 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
                 loadUsers();
               }}
             />
+          ) : view.kind === "audit" ? (
+            administers(me.workspace) ? (
+              <Audit />
+            ) : (
+              <Empty icon={Lock} title="Só quem administra o workspace vê a auditoria" action={{ label: "Ver todos os desenhos", onClick: () => go({ kind: "all" }) }} />
+            )
           ) : loadFailed ? (
             <Empty icon={TriangleAlert} title="Não foi possível carregar os desenhos" action={{ label: "Tentar de novo", onClick: () => { setError(""); refresh(); } }} />
           ) : scenes === null ? (

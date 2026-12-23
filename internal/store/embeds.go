@@ -14,17 +14,25 @@ const MaxEmbeds = 20
 
 // Embed is a token that hands out the picture of one drawing, and nothing else.
 type Embed struct {
-	ID        string    `json:"id"`
+	ID string `json:"id"`
+	// Token is empty when it cannot be shown (linktokens.go).
 	Token     string    `json:"token"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
 func (s *Store) ListEmbeds(ctx context.Context, sceneID string) ([]Embed, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, token, created_at FROM embed_tokens WHERE scene_id = $1 ORDER BY created_at`, sceneID)
+	rows, err := s.db.Query(ctx, `SELECT id, created_at, token, token_sealed, token_hash FROM embed_tokens WHERE scene_id = $1 ORDER BY created_at`, sceneID)
 	if err != nil {
 		return nil, notFound(err)
 	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Embed])
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Embed, error) {
+		var e Embed
+		var clear string
+		var sealed, hash []byte
+		err := r.Scan(&e.ID, &e.CreatedAt, &clear, &sealed, &hash)
+		e.Token = s.box.shown(embedTable, e.ID, clear, sealed, hash)
+		return e, err
+	})
 	if list == nil {
 		list = []Embed{}
 	}
@@ -32,11 +40,15 @@ func (s *Store) ListEmbeds(ctx context.Context, sceneID string) ([]Embed, error)
 }
 
 func (s *Store) CreateEmbed(ctx context.Context, sceneID, userID string) (Embed, error) {
-	var e Embed
-	err := s.db.QueryRow(ctx, `INSERT INTO embed_tokens (id, scene_id, token, created_by)
-		SELECT $1, id, $3, $4 FROM scenes WHERE id = $2 AND deleted_at IS NULL
-			AND (SELECT count(*) FROM embed_tokens WHERE scene_id = $2) < $5
-		RETURNING id, token, created_at`, NewID(), sceneID, NewToken(), userID, MaxEmbeds).Scan(&e.ID, &e.Token, &e.CreatedAt)
+	e := Embed{ID: NewID(), Token: NewToken()}
+	sealed, err := s.box.seal(embedTable, e.ID, e.Token)
+	if err != nil {
+		return Embed{}, err
+	}
+	err = s.db.QueryRow(ctx, `INSERT INTO embed_tokens (id, scene_id, token_hash, token_sealed, created_by)
+		SELECT $1, id, $3, $4, $5 FROM scenes WHERE id = $2 AND deleted_at IS NULL
+			AND (SELECT count(*) FROM embed_tokens WHERE scene_id = $2) < $6
+		RETURNING created_at`, e.ID, sceneID, hashToken(e.Token), sealed, userID, MaxEmbeds).Scan(&e.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Either the drawing is not there or it is full.
 		var there bool
@@ -51,9 +63,10 @@ func (s *Store) CreateEmbed(ctx context.Context, sceneID, userID string) (Embed,
 }
 
 // DeleteEmbed revokes a token: the picture stops being served on the next request.
-func (s *Store) DeleteEmbed(ctx context.Context, sceneID, embedID string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM embed_tokens WHERE scene_id = $1 AND id = $2`, sceneID, embedID)
-	return notFound(err)
+// It reports whether there was one.
+func (s *Store) DeleteEmbed(ctx context.Context, sceneID, embedID string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `DELETE FROM embed_tokens WHERE scene_id = $1 AND id = $2`, sceneID, embedID)
+	return tag.RowsAffected() > 0, notFound(err)
 }
 
 // Picture is what drawing an embed needs.
@@ -76,6 +89,6 @@ func (s *Store) PictureByEmbed(ctx context.Context, token string) (Picture, erro
 	err := s.everyWorkspace().QueryRow(ctx, `SELECT s.id, s.version, s.updated_at, s.app_state,
 			(SELECT count(*) FROM scene_files f WHERE f.scene_id = s.id), s.workspace_id
 		FROM embed_tokens e JOIN scenes s ON s.id = e.scene_id
-		WHERE e.token = $1 AND s.deleted_at IS NULL`, token).Scan(&p.SceneID, &p.Version, &p.Updated, &p.AppState, &p.Files, &p.WorkspaceID)
+		WHERE e.token_hash = $1 AND s.deleted_at IS NULL`, hashToken(token)).Scan(&p.SceneID, &p.Version, &p.Updated, &p.AppState, &p.Files, &p.WorkspaceID)
 	return p, notFound(err)
 }

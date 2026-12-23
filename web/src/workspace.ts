@@ -55,6 +55,7 @@ export type Page =
   | { kind: "members" }
   | { kind: "tokens" }
   | { kind: "settings" }
+  | { kind: "audit" }
   | { kind: "profile" }
   | { kind: "scene"; id: string };
 
@@ -76,6 +77,7 @@ const PAGES: Record<string, Page["kind"]> = {
   membros: "members",
   tokens: "tokens",
   configuracoes: "settings",
+  auditoria: "audit",
   perfil: "profile",
 };
 
@@ -202,6 +204,9 @@ export const legacyCandidates = (list: readonly WorkspaceRef[], last: string | n
 
 /** Papel como as telas de antes dos workspaces conhecem: para elas o dono é um admin. */
 export const legacyRole = (role: MemberRole): "admin" | "editor" | "viewer" => (role === "owner" ? "admin" : role);
+
+/** Quem administra o workspace, também com ele suspenso (quando `user.role` vira o de quem só lê). */
+export const administers = (w: WorkspaceRef | undefined): boolean => w?.role === "owner" || w?.role === "admin";
 
 export const ROLE_LABEL: Record<MemberRole, string> = { owner: "Dono", admin: "Admin", editor: "Editor", viewer: "Leitor" };
 

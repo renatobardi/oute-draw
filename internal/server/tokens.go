@@ -77,6 +77,7 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request, u sto
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).target, noteOf(r).detail = token.ID, map[string]any{"scopes": token.Scopes}
 	// The only time the secret is shown.
 	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "secret": secret})
 }

@@ -350,6 +350,10 @@ func (e *Engine) call(ctx context.Context, name string, args ...any) (out string
 		}
 	}()
 
+	// The interrupt arrives from another goroutine: a time already over is over here too.
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	tasks := host(vm)
 	if _, err := vm.RunProgram(prog); err != nil {
 		return "", fmt.Errorf("diagram language: %w", err)

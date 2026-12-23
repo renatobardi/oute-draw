@@ -37,7 +37,7 @@ func (s *Store) Purge(ctx context.Context, keep Retention) (Purged, error) {
 			WHERE deleted_at <= now() - make_interval(secs => $1) ORDER BY deleted_at LIMIT $2 FOR UPDATE SKIP LOCKED)`},
 		{keep.AutoVersions, &p.Versions, `DELETE FROM scene_versions WHERE id IN (SELECT id FROM scene_versions
 			WHERE auto AND created_at <= now() - make_interval(secs => $1) LIMIT $2 FOR UPDATE SKIP LOCKED)`},
-		{keep.RevokedLinks, &p.Links, `DELETE FROM revoked_links WHERE token IN (SELECT token FROM revoked_links
+		{keep.RevokedLinks, &p.Links, `DELETE FROM revoked_links WHERE token_hash IN (SELECT token_hash FROM revoked_links
 			WHERE revoked_at <= now() - make_interval(secs => $1) LIMIT $2 FOR UPDATE SKIP LOCKED)`},
 	} {
 		if job.keep <= 0 {

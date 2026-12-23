@@ -74,12 +74,18 @@ type Server struct {
 	// addMentions saves the mentions of a comment; nil means the store (a test swaps it to fail).
 	addMentions func(ctx context.Context, sceneID, commentID string, authorID *string, ids []string, body string, email bool) ([]store.Mention, error)
 
+	// oldProofs is until when a password proof of before #291, which has no expiry, is
+	// still taken (auth.go).
+	oldProofs time.Time
+
 	// first is the workspace of everything from before workspaces: what an address that
 	// names no workspace means.
 	first string
 	// routes are the patterns registered with a workspace in the address, for the test
 	// that walks every one of them with somebody from another workspace.
 	routes []string
+	// personal are the patterns of the routes of the person, which name no workspace.
+	personal []string
 
 	// Exports (export.go): how often, how many at once, which are running, and the reader of
 	// the drawings' documents.
@@ -110,6 +116,9 @@ type Server struct {
 	// names are the names of each workspace's members, as guest names are compared with them (guests.go).
 	namesMu sync.Mutex
 	names   map[string]memberNames // by workspace
+
+	// access is what the access log already has of this hour (access.go).
+	access accessSeen
 }
 
 type cachedUser struct {
@@ -125,7 +134,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 	first := ""
 	if st != nil { // a test of the routes that need no database has none
 		first = st.Workspace()
-		st = st.In("")
+		st = st.In("").WithSecret(cfg.Secret)
 	}
 	client := &http.Client{Timeout: 90 * time.Second}
 	var box *ai.Box
@@ -159,6 +168,9 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		docs:        dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
 	}
 	s.setLimits(defaultLimits())
+	if st != nil {
+		s.oldProofs = oldProofsUntil(st, log)
+	}
 	s.send = func(ctx context.Context, m mailer.Message) error { return mailer.Send(ctx, s.cfg.SMTP, m) }
 	return s
 }
@@ -192,35 +204,41 @@ func (s *Server) Handler() http.Handler {
 	// Workspace API: every route needs a signed-in user.
 	// Each route exists twice: with the workspace in the address (/api/w/{workspace}/…),
 	// and as it was before workspaces, which means the first workspace.
-	s.routes = nil
-	u := func(pattern string, role string, h func(http.ResponseWriter, *http.Request, store.User)) {
+	s.routes, s.personal = nil, nil
+	u := func(pattern string, role string, h userHandler) {
+		h = s.audited(pattern, h)
 		mux.HandleFunc(pattern, s.withUser(role, h))
 		named := inWorkspace(pattern)
 		mux.HandleFunc(named, s.withUser(role, h))
 		s.routes = append(s.routes, named)
 	}
 	// What is of the person, not of a workspace.
-	mux.HandleFunc("GET /api/me", s.withAccount(s.handleMe))
-	mux.HandleFunc("POST /api/workspaces", s.withAccount(s.handleCreateWorkspace))
-	mux.HandleFunc("POST /api/workspaces/{slug}/keep", s.withAccount(s.handleKeepWorkspace))
-	mux.HandleFunc("DELETE /api/account", s.withAccount(s.handleDeleteAccount))
-	mux.HandleFunc("GET /api/account/export", s.withAccount(s.handleExportAccount))
-	mux.HandleFunc("POST /api/invites/accept", s.withAccount(s.handleAcceptInvite))
+	account := func(pattern string, h userHandler) {
+		mux.HandleFunc(pattern, s.withAccount(s.audited(pattern, h)))
+		s.personal = append(s.personal, pattern)
+	}
+	account("GET /api/me", s.handleMe)
+	account("POST /api/workspaces", s.handleCreateWorkspace)
+	account("POST /api/workspaces/{slug}/keep", s.handleKeepWorkspace)
+	account("DELETE /api/account", s.handleDeleteAccount)
+	account("GET /api/account/export", s.handleExportAccount)
+	account("POST /api/invites/accept", s.handleAcceptInvite)
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
 	u("DELETE /api/users/{id}", "admin", s.handleRemoveMember)
 	u("POST /api/leave", "viewer", s.handleLeave)
 	u("GET /api/usage", "viewer", s.handleUsage)
+	u("GET /api/audit", "admin", s.handleAudit)
 	u("DELETE /api/workspace", "owner", s.handleDeleteWorkspace)
 	u("GET /api/workspace/export", "owner", s.handleExportWorkspace)
 	u("GET /api/invites", "admin", s.handleListInvites)
 	u("POST /api/invites", "admin", s.handleCreateInvite)
 	u("DELETE /api/invites/{id}", "admin", s.handleDeleteInvite)
 	u("GET /api/users/{id}/avatar", "viewer", s.handleUserAvatar)
-	mux.HandleFunc("GET /api/profile", s.withAccount(s.handleGetProfile))
-	mux.HandleFunc("PUT /api/profile", s.withAccount(s.handlePutProfile))
-	mux.HandleFunc("PUT /api/profile/avatar", s.withAccount(s.handlePutAvatar))
-	mux.HandleFunc("POST /api/profile/avatar", s.withAccount(s.handleUploadAvatar))
+	account("GET /api/profile", s.handleGetProfile)
+	account("PUT /api/profile", s.handlePutProfile)
+	account("PUT /api/profile/avatar", s.handlePutAvatar)
+	account("POST /api/profile/avatar", s.handleUploadAvatar)
 	u("GET /api/notifications", "viewer", s.handleNotifications)
 	u("POST /api/notifications/read", "viewer", s.handleMarkRead)
 	u("GET /api/notification-prefs", "viewer", s.handleGetPrefs)
@@ -314,6 +332,7 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 		if strings.Contains(prefix, "{workspace}") {
 			s.routes = append(s.routes, method+" "+prefix+suffix)
 		}
+		fn = s.auditedScene(method+" /api/scenes/{id}"+suffix, fn)
 		mux.HandleFunc(method+" "+prefix+suffix, func(w http.ResponseWriter, r *http.Request) {
 			sceneID, a, status := acc(r)
 			if status != 0 || (needEdit && !a.CanEdit) {
@@ -405,8 +424,23 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	s.log.Error("request failed", "method", r.Method, "path", logPath(r), "err", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
+}
+
+// logPath is the path of a request as a log may keep it. The token of a link is in the
+// path and opens the drawing, so a route that has one is logged by its pattern.
+func logPath(r *http.Request) string {
+	if strings.Contains(r.Pattern, "{token}") {
+		_, path, _ := strings.Cut(r.Pattern, " ")
+		return path
+	}
+	for _, public := range []string{"/api/public/", "/s/"} {
+		if strings.HasPrefix(r.URL.Path, public) {
+			return public + "…"
+		}
+	}
+	return r.URL.Path
 }
 
 // writeQuota answers a write that the workspace's plan does not have room for. The name

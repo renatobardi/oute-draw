@@ -42,6 +42,8 @@ type Store struct {
 	pool *pgxpool.Pool
 	// db is where every statement goes: the pool, or the pool inside one workspace (scope.go).
 	db db
+	// box seals the tokens of links and embeds (linktokens.go); nil before WithSecret.
+	box *tokenBox
 }
 
 // Open connects to Postgres. When schema is set it becomes the search_path of every
@@ -141,6 +143,13 @@ func NewToken() string {
 	var b [24]byte
 	_, _ = rand.Read(b[:])
 	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+// MigratedAt is when a migration, named by its file, was applied here.
+func (s *Store) MigratedAt(ctx context.Context, name string) (time.Time, error) {
+	var at time.Time
+	err := s.pool.QueryRow(ctx, `SELECT applied_at FROM schema_migrations WHERE name = $1`, "migrations/"+name).Scan(&at)
+	return at, notFound(err)
 }
 
 func notFound(err error) error {
@@ -273,7 +282,8 @@ func (s *Store) RenameCollection(ctx context.Context, id, name string) error {
 }
 
 // DeleteCollection removes the collection; its scenes fall back to "no collection".
-func (s *Store) DeleteCollection(ctx context.Context, id string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM collections WHERE id = $1`, id)
-	return notFound(err)
+// DeleteCollection reports whether there was one.
+func (s *Store) DeleteCollection(ctx context.Context, id string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `DELETE FROM collections WHERE id = $1`, id)
+	return tag.RowsAffected() > 0, notFound(err)
 }

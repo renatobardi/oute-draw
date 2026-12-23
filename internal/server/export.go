@@ -252,6 +252,7 @@ func (s *Server) handleExportWorkspace(w http.ResponseWriter, r *http.Request, u
 	id := store.WorkspaceOf(r.Context())
 	release, ok := s.takeExport(w, r, "workspace:"+id, r.Method == http.MethodHead || r.URL.Query().Get("check") == "1")
 	if !ok {
+		noteOf(r).nothing = true // refused, or only asked whether it could
 		return
 	}
 	defer release()
@@ -260,6 +261,7 @@ func (s *Server) handleExportWorkspace(w http.ResponseWriter, r *http.Request, u
 		s.fail(w, r, errors.Join(err, store.ErrNotFound))
 		return
 	}
+	noteOf(r).begun = true
 	start := time.Now()
 	h := w.Header()
 	h.Set("Content-Type", "application/zip")

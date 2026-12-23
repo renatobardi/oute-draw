@@ -211,7 +211,7 @@ func (s *Store) everyWorkspace() db { return db{pool: s.pool, every: true} }
 // In returns the same store working inside one workspace: every statement it sends
 // declares that workspace first. The pool is shared, and closing either closes both.
 func (s *Store) In(workspaceID string) *Store {
-	return &Store{pool: s.pool, db: db{pool: s.pool, ws: workspaceID}}
+	return &Store{pool: s.pool, db: db{pool: s.pool, ws: workspaceID}, box: s.box}
 }
 
 // Workspace is the workspace this store works in; empty before In.
