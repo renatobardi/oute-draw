@@ -15,7 +15,7 @@ test: ## Go tests; the server suite needs DRAW_TEST_DATABASE_URL
 check: ## everything CI checks
 	test -z "$$(gofmt -l .)"
 	go vet ./...
-	bash -n ops/provision_lxc.sh scripts/image-smoke.sh scripts/govulncheck.sh
+	bash -n ops/provision_lxc.sh ops/firewall_rehearsal.sh scripts/image-smoke.sh scripts/govulncheck.sh
 	cd web && npm run build && npm test
 	$(MAKE) test
 
