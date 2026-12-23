@@ -370,10 +370,24 @@ func (s *Store) Thumbnail(ctx context.Context, id string) ([]byte, error) {
 
 // ---------------------------------------------------------------- files
 
+// PutFile stores an image of a drawing. The drawing is read, and not only referenced: the
+// check of a foreign key does not look at the workspace.
 func (s *Store) PutFile(ctx context.Context, sceneID, fileID, mime string, data []byte) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, $2, $3, $4)
+	tag, err := s.db.Exec(ctx, `INSERT INTO scene_files (scene_id, file_id, mime_type, data)
+		SELECT id, $2::text, $3::text, $4::bytea FROM scenes WHERE id = $1
 		ON CONFLICT (scene_id, file_id) DO NOTHING`, sceneID, fileID, mime, data)
-	return notFound(err)
+	if err != nil || tag.RowsAffected() > 0 {
+		return notFound(err)
+	}
+	// Already there, or no such drawing here.
+	var there bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scenes WHERE id = $1)`, sceneID).Scan(&there); err != nil {
+		return notFound(err)
+	}
+	if !there {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) GetFile(ctx context.Context, sceneID, fileID string) (mime string, data []byte, err error) {
@@ -540,7 +554,7 @@ func (s *Store) CreateShare(ctx context.Context, sceneID, mode, passwordHash str
 		return l, err
 	}
 	err = scanShare(s.db.QueryRow(ctx, `INSERT INTO share_links (id, scene_id, token_hash, token_sealed, mode, password_hash, expires_at, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+shareCols,
+		SELECT $1::uuid, id, $3::bytea, $4::bytea, $5::text, $6::text, $7::timestamptz, $8::uuid FROM scenes WHERE id = $2 RETURNING `+shareCols,
 		id, sceneID, hashToken(token), sealed, mode, passwordHash, expiresAt, userID), &l)
 	l.Token = token
 	return l, notFound(err)
@@ -575,7 +589,7 @@ func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, erro
 	var expired bool
 	err := scanShare(s.everyWorkspace().QueryRow(ctx, `SELECT l.id, l.scene_id, l.mode, l.password_hash, l.expires_at, l.created_at,
 			coalesce(l.expires_at <= now(), false), coalesce(u.name, ''), s.workspace_id
-		FROM share_links l JOIN scenes s ON s.id = l.scene_id LEFT JOIN users u ON u.id = l.created_by
+		FROM share_links l JOIN scenes s ON s.id = l.scene_id AND s.workspace_id = l.workspace_id LEFT JOIN users u ON u.id = l.created_by
 		WHERE l.token_hash = $1 AND s.deleted_at IS NULL`, hashToken(token)), &l, &expired, &l.SharedBy, &l.WorkspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ShareLink{}, s.missingShare(ctx, token)
@@ -657,7 +671,8 @@ func (s *Store) CreateComment(ctx context.Context, n NewComment) (Comment, error
 	// A reply must point at a thread root of the same scene.
 	err := scanComment(s.db.QueryRow(ctx, `INSERT INTO comments (id, scene_id, thread_id, author_id, author_name, x, y, body)
 		SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, $6::float8, $7::float8, $8::text
-		WHERE $3::uuid IS NULL OR EXISTS (SELECT 1 FROM comments WHERE id = $3::uuid AND scene_id = $2::uuid AND thread_id IS NULL)
+		WHERE EXISTS (SELECT 1 FROM scenes WHERE id = $2::uuid)
+		  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM comments WHERE id = $3::uuid AND scene_id = $2::uuid AND thread_id IS NULL))
 		RETURNING `+commentCols,
 		NewID(), n.SceneID, n.ThreadID, n.AuthorID, n.AuthorName, n.X, n.Y, n.Body), &c)
 	c.Mentions = []Mention{}
