@@ -3,12 +3,12 @@
 // ainda precisa entrar, ele espera o login no `sessionStorage` desta aba e sai de lá ao ser lido.
 import { useEffect, useState } from "react";
 
-import { ApiError, api } from "../api";
+import { ApiError, api, type InvitePreview } from "../api";
 import { navigate } from "../nav";
 import { loginPath, rememberWorkspace, useSession } from "../session";
-import { Button } from "../ui/components";
+import { Button, Skeleton } from "../ui/components";
 import { Loading } from "../ui/Loading";
-import { INVITE_PATH, PENDING_INVITE_KEY, appPath, inviteToken, validSlug } from "../workspace";
+import { INVITE_PATH, PENDING_INVITE_KEY, ROLE_LABEL, appPath, inviteToken, validSlug } from "../workspace";
 import { FootLink, SIGN_OUT, Standalone } from "./Standalone";
 
 const takePending = (): string | null => {
@@ -38,12 +38,41 @@ export const InvitePage = () => {
   const [token, setToken] = useState(takeToken);
   // O link aberto com esta página já na aba só muda o "#": o convite novo é lido, e o endereço, limpo.
   useEffect(() => {
-    const on = () => setToken(takeToken());
+    // O aviso pode chegar depois de o endereço já ter sido lido e limpo: aí não há convite novo.
+    const on = () => location.hash && setToken(takeToken());
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState<InvitePreview | null>(null);
+  const [asking, setAsking] = useState(true);
+  // O servidor não conhece este convite para esta pessoa: não há o que aceitar.
+  const [gone, setGone] = useState(false);
+  const signedIn = session.state === "in";
+
+  useEffect(() => {
+    if (!signedIn || !token) return;
+    let alive = true;
+    setAsking(true);
+    setGone(false);
+    setError("");
+    setPreview(null);
+    api
+      .previewInvite(token)
+      .then((p) => alive && setPreview(p))
+      .catch((e: unknown) => {
+        if (!alive) return;
+        if (e instanceof ApiError && e.status === 404) {
+          held = null;
+          setGone(true);
+        } else setError(`Não foi possível ler o convite. ${e instanceof ApiError ? e.message : "Tente de novo."}`);
+      })
+      .finally(() => alive && setAsking(false));
+    return () => {
+      alive = false;
+    };
+  }, [signedIn, token]);
 
   useEffect(() => {
     if (session.state !== "out") return;
@@ -74,14 +103,11 @@ export const InvitePage = () => {
       navigate(appPath(joined.slug));
     } catch (e) {
       setBusy(false);
-      if (e instanceof ApiError && e.status === 404) held = null;
-      setError(
-        e instanceof ApiError && e.status === 404
-          ? `Convite inválido, vencido ou de outro e-mail. Você entrou como ${email}: confira se é o e-mail que recebeu o convite, ou peça um novo.`
-          : e instanceof ApiError
-            ? e.message
-            : "Não foi possível aceitar o convite. Tente de novo.",
-      );
+      if (e instanceof ApiError && e.status === 404) {
+        held = null;
+        return setGone(true);
+      }
+      setError(e instanceof ApiError ? e.message : "Não foi possível aceitar o convite. Tente de novo.");
     }
   };
 
@@ -101,12 +127,35 @@ export const InvitePage = () => {
       </Standalone>
     );
 
+  if (gone)
+    return (
+      <Standalone title="Este convite não abre" lead={`Convite inválido, vencido ou de outro e-mail. Você entrou como ${email}: confira se é o e-mail que recebeu o convite, ou peça um novo.`} footer={footer}>
+        <Button variant="outline" className="self-start" onClick={() => navigate("/")}>
+          Ir para os meus desenhos
+        </Button>
+      </Standalone>
+    );
+
   return (
     <Standalone title="Convite para um workspace" lead="Ao aceitar, você passa a fazer parte do workspace de quem enviou o convite e vê os desenhos dele." footer={footer}>
       {error && (
         <div role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-destructive-ink [overflow-wrap:anywhere]">
           {error}
         </div>
+      )}
+      {asking ? (
+        <Skeleton className="h-20" />
+      ) : (
+        preview && (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
+            <dt>Workspace</dt>
+            <dd className="font-medium">{preview.workspace}</dd>
+            <dt>Quem convidou</dt>
+            <dd>{preview.invitedBy || "Pessoa removida"}</dd>
+            <dt>Seu papel</dt>
+            <dd>{Object.hasOwn(ROLE_LABEL, preview.role) ? ROLE_LABEL[preview.role] : preview.role}</dd>
+          </dl>
+        )
       )}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={() => void accept()}>

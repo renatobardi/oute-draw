@@ -33,6 +33,9 @@ const (
 	// Each user may burst agentBurst calls and then keep agentPerMinute.
 	agentPerMinute = 120
 	agentBurst     = 40
+	// On top of that, the agents of one workspace together: room for five people at full pace.
+	agentSpacePerMinute = 600
+	agentSpaceBurst     = 200
 )
 
 // agentCall is one authenticated request from an agent.
@@ -134,12 +137,14 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			dead = !listed
 		}
 		// A dead token has its own allowance: whoever still holds it cannot use up its
-		// owner's, nor fill the trail.
-		key := user.ID
+		// owner's nor the workspace's, nor fill the trail.
+		allowed := false
 		if dead {
-			key = "dead:" + token.ID
+			allowed = s.agentLimit.allow("dead:" + token.ID)
+		} else {
+			allowed = s.agentAllowed(user.ID, token.WorkspaceID)
 		}
-		if !s.agentLimit.allow(key) {
+		if !allowed {
 			s.log.Warn("agent over the rate limit", "token", token.ID)
 			if dead {
 				deny(w)
@@ -180,6 +185,12 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 		}
 		s.record(r.Context(), call, store.APICall{Method: r.Method, Route: route, SceneID: r.PathValue("id"), Status: rec.status}, start)
 	})
+}
+
+// agentAllowed counts one call against the person's allowance and, if it fits there, the
+// workspace's: what the first refuses takes nothing from the others in the workspace.
+func (s *Server) agentAllowed(userID, workspaceID string) bool {
+	return s.agentLimit.allow(userID) && s.agentSpaceLimit.allow(workspaceID)
 }
 
 // record writes one line of the audit trail. It outlives a client that hung up.

@@ -47,6 +47,9 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 |---|---|---|
 | Criar workspace, por conta | 1 por minuto, rajada de 3 | 429 |
 | Criar workspace, por endereço, somando as contas | 20 por hora, rajada de 20 | 429 |
+| Ver ou aceitar um convite, por conta | 6 por minuto, rajada de 12 | 429 |
+| API de agentes (`/api/v1/`, `/mcp`), por pessoa | 120 por minuto, rajada de 40 | 429 |
+| API de agentes, por workspace, somando as pessoas | 600 por minuto, rajada de 200 | 429 |
 | Enviar ícone SVG, por pessoa | 30 por minuto, rajada de 120 | 429 |
 | Elementos de um ícone, contadas as referências internas | 20.000 | 400, antes de pintar |
 

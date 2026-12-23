@@ -3,7 +3,7 @@
   "info": {
     "title": "oute-draw — API para agentes",
     "version": "1",
-    "description": "Toda rota exige `Authorization: Bearer draw_…`, inclusive esta descrição. Tokens são criados e revogados no workspace, em \"Tokens de API\"; a revogação vale na chamada seguinte. Um token pode o que seus escopos dizem, limitado pelo papel atual da pessoa. Limites: 120 chamadas por minuto por pessoa (rajada de 40) e corpo de 1 MiB. Cada chamada com um token conhecido fica registrada por 90 dias; as recusadas por excesso (429) vão só para o log do servidor."
+    "description": "Toda rota exige `Authorization: Bearer draw_…`, inclusive esta descrição. Tokens são criados e revogados no workspace, em \"Tokens de API\"; a revogação vale na chamada seguinte. O token pertence a esse workspace: só vê e só muda o que é dele, e o id de um desenho de outro workspace responde 404. Com o workspace suspenso, toda chamada responde 403. Se o servidor publica termos de uso, o token responde 403 com `code` igual a `legal_acceptance_required` até a pessoa dona dele aceitar a versão atual no app. Um token pode o que seus escopos dizem, limitado pelo papel atual da pessoa. Limites: 120 chamadas por minuto por pessoa (rajada de 40), 600 por minuto por workspace (rajada de 200) e corpo de 1 MiB. Cada chamada com um token conhecido fica registrada por 90 dias; as recusadas por excesso (429) vão só para o log do servidor."
   },
   "servers": [
     {
@@ -35,6 +35,9 @@
           "401": {
             "$ref": "#/components/responses/E401"
           },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
           "429": {
             "$ref": "#/components/responses/E429"
           }
@@ -59,6 +62,9 @@
           },
           "401": {
             "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
           },
           "429": {
             "$ref": "#/components/responses/E429"
@@ -748,7 +754,7 @@
         }
       },
       "E401": {
-        "description": "Sem token, ou token desconhecido, vencido ou revogado.",
+        "description": "Sem token, ou token desconhecido, vencido ou revogado, ou de quem saiu do workspace.",
         "content": {
           "application/json": {
             "schema": {
@@ -758,7 +764,7 @@
         }
       },
       "E403": {
-        "description": "O token, ou o papel da pessoa, não permite.",
+        "description": "O token, ou o papel da pessoa, não permite; ou o workspace do token está suspenso; ou falta a pessoa dona dele aceitar os termos (`code`: `legal_acceptance_required`).",
         "content": {
           "application/json": {
             "schema": {
@@ -840,6 +846,10 @@
             "items": {
               "$ref": "#/components/schemas/Problem"
             }
+          },
+          "code": {
+            "type": "string",
+            "description": "Só em algumas recusas: `legal_acceptance_required` pede o aceite dos termos no app."
           }
         },
         "required": [
@@ -1141,6 +1151,13 @@
                 }
               }
             }
+          },
+          "guest": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Quem escreveu entrou por um link, sem conta. `null`: comentário antigo de que não se sabe."
           }
         }
       },

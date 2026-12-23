@@ -49,6 +49,7 @@ var auditRules = map[string]auditRule{
 	"DELETE /api/ai/key":                           {action: "ai_key.deleted"},
 	"PUT /api/ai/enabled":                          {action: "ai.switched"},
 	"POST /api/workspaces":                         {action: "workspace.created"},
+	"PATCH /api/workspace":                         {action: "workspace.renamed"},
 	"DELETE /api/workspace":                        {action: "workspace.deletion_asked"},
 	"GET /api/workspace/export":                    {action: "workspace.exported"},
 	"POST /api/workspaces/{slug}/keep":             {action: "workspace.kept"},
@@ -61,6 +62,7 @@ var auditRules = map[string]auditRule{
 var notAudited = map[string]string{
 	"POST /api/notifications/read":          "só da pessoa: os avisos dela",
 	"PUT /api/notification-prefs":           "só da pessoa: as preferências dela",
+	"POST /api/invites/preview":             "só lê: é POST para o token não ir no endereço",
 	"GET /api/account/export":               "só da pessoa: os dados dela, e os workspaces não saem por aqui",
 	"POST /api/legal/accept":                "só da pessoa: o aceite dela tem a própria tabela, legal_acceptances",
 	"PUT /api/library":                      "só da pessoa: a biblioteca dela",

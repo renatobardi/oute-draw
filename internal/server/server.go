@@ -42,6 +42,8 @@ type Server struct {
 	// dsl and agentLimit serve the agents' door (agent_*.go).
 	dsl        *dsl.Engine
 	agentLimit *limiter
+	// agentSpaceLimit paces the agents of one workspace, whoever their tokens belong to.
+	agentSpaceLimit *limiter
 	// spaceLimit paces the creation of workspaces by one account (auth.go).
 	spaceLimit *limiter
 	// spaceIPLimit does the same for one address, whatever the accounts (auth.go).
@@ -49,7 +51,7 @@ type Server struct {
 	// iconLimit paces the SVG files one person sends to be painted (icons.go).
 	iconLimit *limiter
 	// inviteLimit paces the invitations of one workspace; acceptLimit, the attempts of one
-	// account to use an invitation (invites.go).
+	// account to read or use an invitation (invites.go).
 	inviteLimit *limiter
 	// aiLimit paces the calls of one person to the model (ai.go).
 	aiLimit     *limiter
@@ -160,26 +162,27 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		accepted: map[string]string{},
 		first:    first,
 
-		dsl:          dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
-		agentLimit:   newLimiter(agentPerMinute, agentBurst),
-		spaceLimit:   newLimiter(workspacesPerMinute, workspacesBurst),
-		spaceIPLimit: newHourlyLimiter(workspacesPerIPHour, workspacesPerIPBurst),
-		iconLimit:    newLimiter(iconsPerMinute, iconsBurst),
-		inviteLimit:  newLimiter(invitesPerMinute, invitesBurst),
-		aiLimit:      newLimiter(aiPerMinute, aiBurst),
-		acceptLimit:  newLimiter(6, 12),
-		embedLimit:   newLimiter(embedPerMinute, embedBurst),
-		embedSlot:    make(chan struct{}, embedSlots),
-		embedPics:    lru.New[string](embedCacheBytes),
-		embedTooBig:  lru.New[string](embedRefusedBytes),
-		mentionMail:  newLimiter(1, mentionMailBurst),
-		painter:      svgicon.NewPainter(),
-		avatars:      &avatar.Fetcher{},
-		mailKick:     make(chan struct{}, 1),
-		exportLimit:  newHourlyLimiter(exportsPerHour, exportsBurst),
-		exportSlot:   make(chan struct{}, exportSlots),
-		exporting:    newRunning(),
-		docs:         dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
+		dsl:             dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
+		agentLimit:      newLimiter(agentPerMinute, agentBurst),
+		agentSpaceLimit: newLimiter(agentSpacePerMinute, agentSpaceBurst),
+		spaceLimit:      newLimiter(workspacesPerMinute, workspacesBurst),
+		spaceIPLimit:    newHourlyLimiter(workspacesPerIPHour, workspacesPerIPBurst),
+		iconLimit:       newLimiter(iconsPerMinute, iconsBurst),
+		inviteLimit:     newLimiter(invitesPerMinute, invitesBurst),
+		aiLimit:         newLimiter(aiPerMinute, aiBurst),
+		acceptLimit:     newLimiter(6, 12),
+		embedLimit:      newLimiter(embedPerMinute, embedBurst),
+		embedSlot:       make(chan struct{}, embedSlots),
+		embedPics:       lru.New[string](embedCacheBytes),
+		embedTooBig:     lru.New[string](embedRefusedBytes),
+		mentionMail:     newLimiter(1, mentionMailBurst),
+		painter:         svgicon.NewPainter(),
+		avatars:         &avatar.Fetcher{},
+		mailKick:        make(chan struct{}, 1),
+		exportLimit:     newHourlyLimiter(exportsPerHour, exportsBurst),
+		exportSlot:      make(chan struct{}, exportSlots),
+		exporting:       newRunning(),
+		docs:            dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
 	}
 	s.setLimits(defaultLimits())
 	if st != nil {
@@ -246,12 +249,14 @@ func (s *Server) Handler() http.Handler {
 	account("DELETE /api/account", s.handleDeleteAccount)
 	account("GET /api/account/export", s.handleExportAccount)
 	account("POST /api/invites/accept", s.handleAcceptInvite)
+	account("POST /api/invites/preview", s.handlePreviewInvite)
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
 	u("DELETE /api/users/{id}", "admin", s.handleRemoveMember)
 	u("POST /api/leave", "viewer", s.handleLeave)
 	u("GET /api/usage", "viewer", s.handleUsage)
 	u("GET /api/audit", "admin", s.handleAudit)
+	u("PATCH /api/workspace", "owner", s.handleRenameWorkspace)
 	u("DELETE /api/workspace", "owner", s.handleDeleteWorkspace)
 	u("GET /api/workspace/export", "owner", s.handleExportWorkspace)
 	u("GET /api/invites", "admin", s.handleListInvites)

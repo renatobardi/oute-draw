@@ -43,3 +43,11 @@ test("o convidado sai marcado na presença, uma vez só", async () => {
   assert.equal(initials("  "), "");
   assert.equal(initials("😀 x y"), "😀X");
 });
+
+test("ao lado do selo o nome não repete a marca; sem o selo, sai como veio", async () => {
+  const { besideBadge } = await import("./labels.ts");
+  assert.equal(besideBadge({ authorName: "Ana (convidado)", guest: true }), "Ana");
+  assert.equal(besideBadge({ authorName: "Ana", guest: true }), "Ana");
+  // Quem não é convidado, ou não se sabe se é: nada some do nome.
+  for (const guest of [false, null, undefined]) assert.equal(besideBadge({ authorName: "Ana (convidado)", guest }), "Ana (convidado)");
+});

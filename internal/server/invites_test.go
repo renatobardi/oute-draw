@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net/http"
+	"net/mail"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 
@@ -401,5 +406,138 @@ func TestLeavingAndTheLastOwner(t *testing.T) {
 	wg.Wait()
 	if n := countRows(t, conn, "memberships", "WHERE workspace_id = $1 AND role = 'owner'", b); n != 1 {
 		t.Errorf("two owners left at once and %d stayed, want 1", n)
+	}
+}
+
+// Before accepting, the person invited sees the workspace, who invited and the role. Any
+// token that would not be accepted says the same nothing.
+func TestTheInvitationPreview(t *testing.T) {
+	e, _, _ := twoTenants(t)
+	freeInvites(e)
+	const carol, mallory = "carol@exemplo.test", "mallory@exemplo.test"
+	preview := func(who, token string) resp {
+		return e.do("POST", "/api/invites/preview", who, map[string]string{"token": token})
+	}
+	inv := e.invite("/api/w/vizinho/invites", bob, carol, "editor")
+	var p map[string]string
+	e.want(preview(carol, inv.token()), 200).json(t, &p)
+	if len(p) != 3 || p["workspace"] != "Vizinho" || p["role"] != "editor" || p["invitedBy"] != "bob" {
+		t.Errorf("preview: %v", p)
+	}
+	if r := preview("", inv.token()); r.status != 401 {
+		t.Errorf("without signing in = %d", r.status)
+	}
+	// Seeing it is not accepting it, and does not spend it.
+	if n := countRows(t, testConn(t), "memberships", "WHERE user_id = (SELECT id FROM users WHERE email = $1) AND workspace_id = (SELECT id FROM workspaces WHERE slug = 'vizinho')", carol); n != 0 {
+		t.Error("the preview made carol a member")
+	}
+
+	never := preview(mallory, strings.Repeat("a", len(inv.token())))
+	same := func(what string, r resp) {
+		t.Helper()
+		if r.status != http.StatusNotFound || !bytes.Equal(r.body, never.body) {
+			t.Errorf("%s = %d %s, want 404 %s", what, r.status, r.body, never.body)
+		}
+	}
+	same("a token that never was", never)
+	same("another address", preview(mallory, inv.token()))
+	same("who invited", preview(bob, inv.token()))
+	for _, tok := range []string{"", "x", strings.ToUpper(inv.token()), inv.token() + "x", inv.token()[:20], "' OR 1=1 --aaaaaaaa", "\x00" + inv.token(), inv.token() + "\r\n"} {
+		same(fmt.Sprintf("token %.24q", tok), preview(carol, tok))
+	}
+	for _, body := range []string{"", "null", "[]", `{"token":1}`, `{"token":["` + inv.token() + `"]}`, `{"token":"` + strings.Repeat("a", 5000) + `"}`} {
+		if r := e.do("POST", "/api/invites/preview", carol, []byte(body), "Content-Type", "application/json"); r.status < 400 || r.status >= 500 {
+			t.Errorf("body %.30q = %d", body, r.status)
+		}
+	}
+	e.sql(`UPDATE workspaces SET status = 'suspended' WHERE slug = 'vizinho'`)
+	same("a suspended workspace", preview(carol, inv.token()))
+	e.sql(`UPDATE workspaces SET status = 'active' WHERE slug = 'vizinho'`)
+	e.sql(`UPDATE invites SET expires_at = now() - interval '1 second'`)
+	same("expired", preview(carol, inv.token()))
+	e.sql(`UPDATE invites SET expires_at = now() + interval '1 day'`)
+	e.want(e.accept(carol, inv.token()), 200)
+	same("used", preview(carol, inv.token()))
+	cancelled := e.invite("/api/w/vizinho/invites", bob, mallory, "viewer")
+	e.want(e.do("DELETE", "/api/w/vizinho/invites/"+cancelled.Invite.ID, bob, nil), 204)
+	same("cancelled", preview(mallory, cancelled.token()))
+
+	// Looking and accepting come out of the same allowance, per account.
+	e.srv.acceptLimit = newLimiter(6, 2)
+	same("within the pace", preview(mallory, "nao-e-um-token-de-verdade"))
+	same("within the pace", e.accept(mallory, "nao-e-um-token-de-verdade"))
+	if r := preview(mallory, "nao-e-um-token-de-verdade"); r.status != http.StatusTooManyRequests {
+		t.Errorf("past the pace = %d, want 429", r.status)
+	}
+	if r := e.accept(mallory, "nao-e-um-token-de-verdade"); r.status != http.StatusTooManyRequests {
+		t.Errorf("accepting past the pace = %d, want 429", r.status)
+	}
+	same("another account is not held back", preview(bob, "nao-e-um-token-de-verdade"))
+}
+
+// The message as it leaves, read raw on the other side: whatever the names of the person
+// and of the workspace hold, the headers are the ones the mailer writes, each once.
+func TestNamesDoNotAddHeadersToTheInvitationEmail(t *testing.T) {
+	e, _, _ := twoTenants(t)
+	freeInvites(e)
+	smtp := e.withMail()
+	allowed := map[string]bool{"from": true, "to": true, "subject": true, "date": true, "mime-version": true, "content-type": true, "content-transfer-encoding": true, "auto-submitted": true}
+	names := []string{
+		"Ana\r\nBcc: alvo@exemplo.test", "Ana\nBcc: alvo@exemplo.test", "Ana\rBcc: alvo@exemplo.test", "Ana\r\n\r\ncorpo falso", "Ana\r\n.\r\nMAIL FROM:<x@exemplo.test>",
+		`"Banco" <banco@exemplo.test>`, `Ana" <banco@exemplo.test>, "`, "=?utf-8?q?=0D=0ABcc:_alvo@exemplo.test?=", "?= =?utf-8?q?=0D=0ABcc=3A?=",
+		"Ana\u2028Bcc: alvo@exemplo.test", "Ana\u0085Bcc: alvo@exemplo.test", "\u202egro.elpmaxe\u202c", "\u2066Ana\u2069", "Zoë 🧑‍💻 ação", strings.Repeat("😀", 80), "%0d%0aBcc: alvo@exemplo.test",
+	}
+	for i, name := range names {
+		// Straight into the tables: the message must hold even if a name got past the door.
+		e.sql(`UPDATE users SET alias = $1 WHERE email = $2`, name, bob)
+		e.sql(`UPDATE workspaces SET name = $1 WHERE slug = 'vizinho'`, name)
+		e.srv.forgetUsers()
+		e.sql(`DELETE FROM invites`) // the plan has room for a few people
+		to := fmt.Sprintf("carol%d@exemplo.test", i)
+		inv := e.invite("/api/w/vizinho/invites", bob, to, "viewer")
+		msgs := smtp.Messages()
+		if !inv.Emailed || len(msgs) != i+1 {
+			t.Fatalf("%q: emailed %v, %d messages", name, inv.Emailed, len(msgs))
+		}
+		got := msgs[i]
+		if got.To != to || got.From != "draw@oute.pro" {
+			t.Errorf("%q: envelope from %q to %q", name, got.From, got.To)
+		}
+		head, _, _ := strings.Cut(got.Data, "\r\n\r\n")
+		seen := map[string]bool{}
+		for _, line := range strings.Split(head, "\r\n") {
+			if len(line) > 998 {
+				t.Errorf("%q: a header line of %d bytes", name, len(line))
+			}
+			if strings.ContainsAny(line, "\r\n") || strings.ContainsFunc(line, func(r rune) bool { return r > 126 }) {
+				t.Errorf("%q: raw bytes in the header: %q", name, line)
+			}
+			if strings.HasPrefix(line, " ") {
+				continue // the folded rest of the line before
+			}
+			key, _, _ := strings.Cut(strings.ToLower(line), ":")
+			if !allowed[key] || seen[key] {
+				t.Errorf("%q: header %q", name, line)
+			}
+			seen[key] = true
+		}
+		m, err := mail.ReadMessage(strings.NewReader(got.Data))
+		if err != nil {
+			t.Fatalf("%q: %v", name, err)
+		}
+		if to, err := m.Header.AddressList("To"); err != nil || len(to) != 1 || to[0].Name != "" {
+			t.Errorf("%q: To: %v %v", name, to, err)
+		}
+		if from, err := m.Header.AddressList("From"); err != nil || len(from) != 1 || from[0].Address != "draw@oute.pro" {
+			t.Errorf("%q: From: %v %v", name, from, err)
+		}
+		subject, err := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject"))
+		if err != nil || !strings.HasSuffix(subject, "” no Draw") || strings.ContainsFunc(subject, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }) {
+			t.Errorf("%q: subject %q %v", name, subject, err)
+		}
+		body, err := io.ReadAll(quotedprintable.NewReader(m.Body))
+		if err != nil || !strings.Contains(string(body), "/convite#"+inv.token()) {
+			t.Errorf("%q: the body lost the link: %v", name, err)
+		}
 	}
 }
