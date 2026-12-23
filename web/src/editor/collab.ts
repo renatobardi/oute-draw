@@ -5,6 +5,10 @@ export interface Peer {
   id: string;
   name: string;
   canEdit: boolean;
+  /** Entrou por um link de compartilhamento: o nome é o que a pessoa digitou. */
+  guest?: boolean;
+  /** O servidor diz que esta pessoa participa de chamadas. */
+  call?: boolean;
 }
 
 export type ServerEvent =

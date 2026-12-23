@@ -106,6 +106,7 @@ func (s *Server) forgetUsers() {
 	clear(s.roles)
 	clear(s.spaces)
 	s.usersMu.Unlock()
+	s.forgetNames()
 }
 
 // How long a role or a workspace read from the database is believed. A change made
@@ -322,8 +323,14 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 		name = dec
 	}
 	edit := link.Mode == "edit"
+	name = cleanTitle(name, "Convidado")
+	// A guest picks the name; one that reads as a member's is marked, so it cannot pass
+	// for that member wherever only the name is shown.
+	if s.isMemberName(r.Context(), link.WorkspaceID, name) {
+		name = guestMarked(name)
+	}
 	return link.SceneID, actor{
-		Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true, LinkID: link.ID, SharedBy: link.SharedBy,
+		Name: name, CanEdit: edit, CanComment: edit, Guest: true, LinkID: link.ID, SharedBy: link.SharedBy,
 		Workspace: link.WorkspaceID, Key: linkKey(link.ID, link.WorkspaceID),
 	}, 0
 }

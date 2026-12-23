@@ -94,6 +94,10 @@ type Server struct {
 	// roles and spaces are what member() read about memberships and workspaces (auth.go).
 	roles  map[string]cachedRole
 	spaces map[string]cachedSpace
+
+	// names are the names of each workspace's members, as guest names are compared with them (guests.go).
+	namesMu sync.Mutex
+	names   map[string]memberNames // by workspace
 }
 
 type cachedUser struct {

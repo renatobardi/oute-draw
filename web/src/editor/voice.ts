@@ -8,7 +8,28 @@ export interface CallPeer {
   muted: boolean;
   /** Present while that person shares their screen. */
   screen: MediaStream | null;
+  /** A media connection with that person is open: they receive our microphone and screen. */
+  connected: boolean;
 }
+
+/** Someone in the scene, as the server announced them. `call` is the server's word on who takes part in calls. */
+export interface RoomPeer {
+  id: string;
+  call?: boolean;
+}
+
+/** What the call takes from the browser; a test hands in its own. */
+export interface CallDeps {
+  pc: (config: RTCConfiguration) => RTCPeerConnection;
+  audio: () => HTMLAudioElement;
+  media: () => MediaDevices;
+}
+
+const browserDeps: CallDeps = {
+  pc: (config) => new RTCPeerConnection(config),
+  audio: () => new Audio(),
+  media: () => navigator.mediaDevices,
+};
 
 export interface CallState {
   inCall: boolean;
@@ -37,13 +58,28 @@ export class Call {
   private mic: MediaStream | null = null;
   private screen: MediaStream | null = null;
   private links = new Map<string, Link>();
+  /** Who the server says takes part in calls. Nobody else is listened to, or spoken to, about a call. */
+  private callable = new Set<string>();
+  private collab: () => Collab | null;
+  private iceServers: RTCIceServer[];
+  private onChange: (s: CallState) => void;
+  private enabled: boolean;
+  private deps: CallDeps;
   state: CallState = { inCall: false, since: null, muted: false, sharing: false, peers: new Map(), error: "" };
 
+  /** `enabled` is the server's word on whether this person takes part in calls (`access.canCall`). */
   constructor(
-    private collab: () => Collab | null,
-    private iceServers: RTCIceServer[],
-    private onChange: (s: CallState) => void,
-  ) {}
+    collab: () => Collab | null,
+    iceServers: RTCIceServer[],
+    onChange: (s: CallState) => void,
+    opts: { enabled: boolean; deps?: Partial<CallDeps> } = { enabled: true },
+  ) {
+    this.collab = collab;
+    this.iceServers = iceServers;
+    this.onChange = onChange;
+    this.enabled = opts.enabled;
+    this.deps = { ...browserDeps, ...opts.deps };
+  }
 
   private emit(patch: Partial<CallState> = {}) {
     this.state = { ...this.state, ...patch, peers: new Map(this.state.peers) };
@@ -51,13 +87,14 @@ export class Call {
   }
 
   private announce(to?: string) {
+    if (to !== undefined && !this.callable.has(to)) return;
     this.collab()?.send({ t: "call", to, on: this.state.inCall, muted: this.state.muted });
   }
 
   async join() {
-    if (this.state.inCall) return;
+    if (!this.enabled || this.state.inCall) return;
     try {
-      this.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.mic = await this.deps.media().getUserMedia({ audio: true });
     } catch {
       this.emit({ error: "Não foi possível acessar o microfone. Verifique a permissão do navegador." });
       return;
@@ -74,7 +111,7 @@ export class Call {
     this.screen?.getTracks().forEach((t) => t.stop());
     this.mic = this.screen = null;
     // The others are still talking: keep showing who is in the call.
-    for (const [id, peer] of this.state.peers) this.state.peers.set(id, { ...peer, screen: null });
+    for (const [id, peer] of this.state.peers) this.state.peers.set(id, { ...peer, screen: null, connected: false });
     this.emit({ inCall: false, since: null, sharing: false, muted: false });
     this.announce();
   }
@@ -94,7 +131,7 @@ export class Call {
       return;
     }
     try {
-      this.screen = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      this.screen = await this.deps.media().getDisplayMedia({ video: true });
     } catch {
       return; // the picker was dismissed
     }
@@ -116,24 +153,43 @@ export class Call {
     this.emit({ sharing: false });
   }
 
+  /** The server said who is in the scene (on connecting, and again on every reconnect, with new ids). */
+  setRoom(peers: readonly RoomPeer[]) {
+    this.callable = new Set(peers.filter((p) => p.call === true).map((p) => p.id));
+    for (const id of new Set([...this.links.keys(), ...this.state.peers.keys()])) {
+      if (!this.callable.has(id)) this.forget(id);
+    }
+    this.emit();
+    if (this.state.inCall) this.announce();
+  }
+
   /** A person entered the scene: tell them whether we are in the call. */
-  peerJoined(id: string) {
-    if (this.state.inCall) this.announce(id);
+  peerJoined(peer: RoomPeer) {
+    if (peer.call !== true) return;
+    this.callable.add(peer.id);
+    if (this.state.inCall) this.announce(peer.id);
   }
 
   peerLeft(id: string) {
+    this.callable.delete(id);
+    if (this.forget(id)) this.emit();
+  }
+
+  private forget(id: string): boolean {
     this.drop(id);
-    if (this.state.peers.delete(id)) this.emit();
+    return this.state.peers.delete(id);
   }
 
   async handle(from: string, msg: Signal) {
+    // Only the people the server marked take part in a call, and only when we do too.
+    if (!this.enabled || !this.callable.has(from) || typeof msg !== "object" || msg === null) return;
     if (msg.t === "call") {
-      if (!msg.on) {
-        this.peerLeft(from);
+      if (msg.on !== true) {
+        if (this.forget(from)) this.emit();
         return;
       }
       const known = this.state.peers.get(from);
-      this.state.peers.set(from, { muted: !!msg.muted, screen: known?.screen ?? null });
+      this.state.peers.set(from, { muted: msg.muted === true, screen: known?.screen ?? null, connected: this.links.has(from) });
       this.emit();
       // Both sides learn about each other; the lower id opens the connection, so two
       // offers rarely cross. The other side answers when the offer arrives.
@@ -144,7 +200,10 @@ export class Call {
       if (this.state.inCall && !known) this.announce(from);
       return;
     }
-    if (!this.state.inCall) return;
+    if (msg.t !== "rtc") return;
+    // A handshake only counts from someone who said they are in the call. From anyone else
+    // it is ignored: no connection is made, and neither microphone nor screen is attached.
+    if (!this.state.inCall || !this.state.peers.has(from)) return;
     const link = this.links.get(from) ?? this.link(from);
     // A candidate must never overtake the description it belongs to.
     link.queue = link.queue.then(() => this.signal(from, link, msg)).catch((e) => console.warn("call signalling failed", e));
@@ -174,11 +233,12 @@ export class Call {
   }
 
   private link(id: string): Link {
-    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
-    const audio = new Audio();
+    const pc = this.deps.pc({ iceServers: this.iceServers });
+    const audio = this.deps.audio();
     audio.autoplay = true;
     const link: Link = { pc, makingOffer: false, ignoreOffer: false, audio, queue: Promise.resolve() };
     this.links.set(id, link);
+    this.connected(id, true);
 
     pc.onnegotiationneeded = async () => {
       try {
@@ -227,6 +287,15 @@ export class Call {
     link.pc.close();
     link.audio.srcObject = null;
     this.links.delete(id);
+    this.connected(id, false);
+  }
+
+  /** Records, for the bar of the call, whether a media connection with that person is open. */
+  private connected(id: string, connected: boolean) {
+    const p = this.state.peers.get(id);
+    if (!p || p.connected === connected) return;
+    this.state.peers.set(id, { ...p, connected, screen: connected ? p.screen : null });
+    this.emit();
   }
 
   dispose() {

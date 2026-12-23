@@ -11,7 +11,7 @@ import (
 
 func join(t *testing.T, h *Hub, scene, id string) *Client {
 	t.Helper()
-	c, err := h.Join(scene, Peer{ID: id, Name: id, CanEdit: true}, "")
+	c, err := h.Join(scene, Peer{ID: id, Name: id, CanEdit: true, Call: true}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,5 +227,97 @@ func TestManyAtOnce(t *testing.T) {
 	wg.Wait()
 	if len(h.rooms) != 0 {
 		t.Fatalf("%d rooms left behind", len(h.rooms))
+	}
+}
+
+// drainRelays is drain, keeping only what was relayed from another client.
+func drainRelays(c *Client) []string {
+	var out []string
+	for _, m := range drain(c) {
+		if strings.Contains(m, `"t":"relay"`) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func TestCallMessagesStayAmongThoseWhoTakePartInCalls(t *testing.T) {
+	h := New()
+	peer := func(id string, call bool) *Client {
+		c, err := h.Join("s", Peer{ID: id, Name: id, CanEdit: true, Guest: !call, Call: call}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	ana, bia, guest := peer("ana", true), peer("bia", true), peer("guest", false)
+	all := []*Client{ana, bia, guest}
+	quiet := func(what string, cs ...*Client) {
+		t.Helper()
+		for _, c := range cs {
+			if got := drainRelays(c); len(got) != 0 {
+				t.Fatalf("%s: %s got %v", what, c.ID, got)
+			}
+		}
+	}
+	quiet("joining", all...)
+
+	for _, kind := range []string{"call", "rtc"} {
+		msg := json.RawMessage(`{"t":"` + kind + `","on":true,"desc":{"type":"offer","sdp":"x"}}`)
+		// From a guest: to nobody, addressed or not.
+		for _, to := range []string{"", "ana", "bia", "guest"} {
+			if err := h.Relay("s", guest, kind, to, msg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		quiet(kind+" from a guest", all...)
+		// From a member to the room: the other member only.
+		if err := h.Relay("s", ana, kind, "", msg); err != nil {
+			t.Fatal(err)
+		}
+		if got := drainRelays(bia); len(got) != 1 || !strings.Contains(got[0], `"from":"ana"`) {
+			t.Fatalf("%s to the room: bia got %v", kind, got)
+		}
+		quiet(kind+" to the room", ana, guest)
+		// From a member, addressed to the guest: not delivered.
+		if err := h.Relay("s", ana, kind, "guest", msg); err != nil {
+			t.Fatal(err)
+		}
+		quiet(kind+" to a guest", all...)
+		// From a member to a member: delivered to that one.
+		if err := h.Relay("s", ana, kind, "bia", msg); err != nil {
+			t.Fatal(err)
+		}
+		if got := drainRelays(bia); len(got) != 1 {
+			t.Fatalf("%s to bia: got %v", kind, got)
+		}
+		quiet(kind+" to bia", ana, guest)
+	}
+	// What is not about a call still reaches the guest, and the guest's reaches the room.
+	_ = h.Relay("s", ana, "pointer", "", json.RawMessage(`{"t":"pointer"}`))
+	if got := drainRelays(guest); len(got) != 1 {
+		t.Fatalf("pointer: guest got %v", got)
+	}
+	drain(bia)
+	_ = h.Relay("s", guest, "pointer", "", json.RawMessage(`{"t":"pointer"}`))
+	if len(drainRelays(ana)) != 1 || len(drainRelays(bia)) != 1 {
+		t.Fatal("the guest's pointer did not reach the room")
+	}
+	// A message that claims another type in its body is still what the server read it as:
+	// the type is the one given to Relay, and only that one decides.
+	_ = h.Relay("s", guest, "rtc", "ana", json.RawMessage(`{"t":"pointer","T":"rtc","desc":{}}`))
+	quiet("rtc dressed as a pointer", all...)
+}
+
+func TestAGuestIsAnnouncedAsAGuest(t *testing.T) {
+	h := New()
+	member, _ := h.Join("s", Peer{ID: "m", Name: "Ana", CanEdit: true, Call: true}, "")
+	drain(member)
+	guest, _ := h.Join("s", Peer{ID: "g", Name: "Ana", Guest: true}, "")
+	if got := drain(member); len(got) != 1 || got[0] != `{"peer":{"id":"g","name":"Ana","canEdit":false,"guest":true,"call":false},"t":"join"}` {
+		t.Fatalf("join = %v", got)
+	}
+	if got := drain(guest); len(got) != 1 || got[0] != `{"id":"g","peers":[{"id":"m","name":"Ana","canEdit":true,"guest":false,"call":true}],"t":"hello"}` {
+		t.Fatalf("hello = %v", got)
 	}
 }

@@ -15,9 +15,18 @@ import (
 )
 
 // Messages that change the drawing or its document need edit access, and so does the
-// text cursor, which only an editor has; the rest (pointers, call signalling, asking for
-// the document) is open to everyone in the room.
+// text cursor, which only an editor has. The messages of a voice call go only between
+// those who may be in one (mayCall; the hub keeps them apart). The rest (pointers,
+// asking for the document) is open to everyone in the room.
 var editOnly = map[string]bool{"update": true, "doc": true, "doc-cursor": true}
+
+// mayCall is the one place that says who takes part in a voice call: members who signed
+// in. A guest of a share link, reading or editing, neither sends nor receives the
+// signalling of a call, is not handed the media servers and is not shown the call.
+// To let some guests in (say, those of an edit link, once someone in the call accepts
+// them), change this and nothing else on the server: the hub, the scene's answer and
+// the editor all follow what is decided here.
+func mayCall(a actor) bool { return !a.Guest }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string, a actor) {
 	// A guest's connections are counted per address and per link; a member's, per person.
@@ -60,7 +69,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 		conn.SetReadLimit(hub.MaxSignal)
 	}
 
-	client, err := s.hub.Join(sceneID, hub.Peer{ID: store.NewID(), Name: a.Name, CanEdit: a.CanEdit}, a.Key)
+	client, err := s.hub.Join(sceneID, hub.Peer{ID: store.NewID(), Name: a.Name, CanEdit: a.CanEdit, Guest: a.Guest, Call: mayCall(a)}, a.Key)
 	if err != nil {
 		_ = conn.Close(websocket.StatusTryAgainLater, "room is full")
 		return
