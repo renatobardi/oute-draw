@@ -14,7 +14,7 @@ mudanças desde a coleta anterior viram um comentário nele.
 | Containers | `pct exec <vmid> -- docker ps -a --format '{{json .}}'` | só LXC em `running` |
 | Vhosts no host | `server_name` das configs em `sites-enabled` do nginx | leitura de arquivos, sem `nginx -T` |
 
-O formato do catálogo foi conferido em `renatobardi/oute-catalog`, `entities/lxc/draw-prd.yaml` e
+O formato do catálogo foi conferido em `renatobardi/oute-catalog`, o YAML de um LXC e
 `entities/vhost/draw.oute.pro.yaml` (branch padrão, leitura pela API).
 
 ## Uso

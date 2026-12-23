@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# provision_lxc.sh — creates/updates the draw-prd LXC on oute-server and prepares oute-draw to run in it.
+# provision_lxc.sh — creates/updates the LXC oute-draw runs in, on the host, and prepares it.
 #
 #   ./ops/provision_lxc.sh --check   # preconditions only (changes nothing)
 #   ./ops/provision_lxc.sh           # create/update the LXC, Docker, firewall, checkout and .env
@@ -8,18 +8,18 @@
 #   ./ops/provision_lxc.sh --print-firewall  # print the rules; reaches nothing (ops/firewall_rehearsal.sh)
 #
 # Idempotent: re-running keeps the LXC, the checkout and every value already in .env.
-# Run from the Mac that has ssh access to the host (tailnet). Nothing here is applied by Ansible: the
+# Run from the machine that has ssh access to the host. Nothing here is applied by Ansible: the
 # catalog (oute-catalog) says what exists, this script is how the LXC comes to exist (ADR-0012 left
-# LXC creation with each app, as oute-supabase-db does).
+# LXC creation with each app).
 #
 # Secrets: the database password and the Google client id/secret are asked for on the terminal (no echo),
 # sent over ssh on stdin (never in a command line) and written to /opt/app/.env (mode 600) inside the
 # LXC. The cookie and app secrets are generated here. Nothing is printed; the vault stays the source.
 #
 # Isolation: an nft table INSIDE the LXC drops everything to the app's ports except from the host bridge
-# address, where nginx comes from, and from the Uptime Kuma LXC, whose per-LXC port monitor (generated from
+# address, where nginx comes from, and from the monitor's LXC, whose per-LXC port monitor (generated from
 # the catalog) opens a TCP connection to the app's port. Docker on the host and the other LXCs reach LXC addresses, so the app's
-# trust in the X-Forwarded-Email header depends on this (same design as backstage-prd).
+# trust in the X-Forwarded-Email header depends on this.
 #
 # LXC_FIREWALL says how much the firewall covers (docs/deploy.md, section 25):
 #   ports    only the above, the default of a new LXC;
@@ -30,19 +30,31 @@
 
 set -euo pipefail
 
-HOST="${OUTE_HOST:-oute-server}"
-NAME="${LXC_NAME:-draw-prd}"
-IP="${LXC_IP:-10.173.117.45}"
+# Addresses and names of this installation are not in the repository: ops/local.env (see local.env.example).
+LOCAL="$(cd "$(dirname "$0")" && pwd)/local.env"
+if [ -f "${LOCAL}" ]; then
+  while IFS='=' read -r k v || [ -n "${k}" ]; do
+    case "${k}" in ''|*[!A-Z0-9_]*|[0-9]*) continue ;; esac
+    [ -n "${!k:-}" ] || printf -v "${k}" '%s' "${v}"
+  done < "${LOCAL}"
+fi
+need() { # <names>: stops when one is empty
+  local k missing=''
+  for k in "$@"; do [ -n "${!k:-}" ] || missing="${missing} ${k}"; done
+  [ -z "${missing}" ] || { echo "missing:${missing}. Copy ops/local.env.example to ops/local.env and fill it in." >&2; exit 2; }
+}
+need HOST_GW_IP MONITOR_IP DB_HOST
+[ "${1:-}" = --print-firewall ] || need OUTE_HOST LXC_NAME LXC_IP DB_USER DB_SCHEMA
+
+HOST="${OUTE_HOST:-}"
+NAME="${LXC_NAME:-}"
+IP="${LXC_IP:-}"
 LXC_MEM="${LXC_MEM:-512MiB}"
-HOST_GW_IP="${HOST_GW_IP:-10.173.117.1}"      # lxdbr0 address of the host (nginx connects from here)
-MONITOR_IP="${MONITOR_IP:-10.173.117.31}"     # LXC uptime-kuma: its port monitor must reach ${PUBLISH_PORT:-3830}
+# HOST_GW_IP: the host's bridge, from where nginx connects. MONITOR_IP: its port monitor must reach the port below.
 PUBLISH_PORT="${DRAW_PUBLISH_PORT:-3830}"     # oauth2-proxy, published by the compose file
 INNER_PORTS="4180, 8080"                      # the same services on the Docker side (after DNAT)
-DB_HOST="${DB_HOST:-10.173.117.51}"           # oute-supabase-db
-DB_PORT="${DB_PORT:-5433}"
+DB_PORT="${DB_PORT:-5432}"
 EGRESS_TCP="${EGRESS_TCP:-443, 465, 587}"      # strict: HTTPS and SMTP to the internet
-DB_USER="${DB_USER:-app_draw_prd}"
-DB_SCHEMA="${DB_SCHEMA:-draw_prd}"
 PUBLIC_URL="${PUBLIC_URL:-https://draw.oute.pro}"
 LXC_FIREWALL="${LXC_FIREWALL:-}"               # ports|observe|strict; empty keeps what the LXC has
 HOST_GW_IP6="${HOST_GW_IP6:-}"                # DNS of the host over IPv6; found in the LXC when empty
@@ -89,7 +101,7 @@ NFT
 add table inet oute_draw
 delete table inet oute_draw
 table inet oute_draw {
-  # Everything that is not the internet: this network, the other private ones, the tailnet, metadata, multicast.
+  # Everything that is not the internet: this network, the other private ones, VPNs, metadata, multicast.
   set inside4 {
     type ipv4_addr; flags interval
     elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
@@ -166,7 +178,7 @@ if [ "${MODE}" = print ]; then fw_rules; exit 0; fi
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new)
 r() { ssh "${SSH_OPTS[@]}" "${HOST}" "$@"; }
 x() { r "lxc exec ${NAME} -- bash -s"; }
-# Same as r, but with a pseudo-terminal. `lxc init` without one hung on oute-server (idle daemon, no
+# Same as r, but with a pseudo-terminal. `lxc init` without one hung on the host (idle daemon, no
 # events, 13+ minutes) and finished in seconds with one, so that call goes through rt.
 rt() { ssh "${SSH_OPTS[@]}" -tt "${HOST}" "$@"; }
 
@@ -264,7 +276,7 @@ else
   ok "LXC ${NAME} already exists (will be updated)"
 fi
 if [ "${MODE}" = check ]; then
-  r "lxc list -c n4 -f csv | grep -q '^oute-supabase-db,'" && ok "oute-supabase-db is there (database host ${DB_HOST})" || warn "no LXC oute-supabase-db"
+  r "timeout 5 bash -c '</dev/tcp/${DB_HOST}/${DB_PORT}'" </dev/null 2>/dev/null && ok "the database answers on ${DB_HOST}:${DB_PORT}, from the host" || warn "the database does not answer the host on ${DB_HOST}:${DB_PORT}; it may accept only listed LXCs"
   AVAIL="$(r "free -m | awk '/^Mem:/{print \$7}'")"
   ok "available host RAM: ${AVAIL} MiB (the LXC is capped at ${LXC_MEM})"
   echo ">> --check done; nothing changed."; exit 0

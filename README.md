@@ -1,8 +1,7 @@
 # oute-draw
 
-Quadro branco do oute: um workspace de desenhos e diagramas, auto-hospedado no
-`oute-server`. Um binário Go serve a API, a colaboração ao vivo e o app web embutido; o
-estado fica no Postgres compartilhado (`oute-supabase-db`).
+Quadro branco do oute: um workspace de desenhos e diagramas, auto-hospedado. Um binário Go serve a API, a colaboração ao vivo e o app web embutido; o
+estado fica num Postgres.
 
 O editor de canvas é uma biblioteca open source (avisos de licença em
 [`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES)). Workspace, armazenamento, colaboração, links,
@@ -39,7 +38,7 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 ## Arquitetura
 
 ```
-navegador ── nginx (host) ── oauth2-proxy ── oute-draw (Go) ── Postgres (schema draw_prd)
+navegador ── nginx (host) ── oauth2-proxy ── oute-draw (Go) ── Postgres (schema do app)
                               login Google     API + WebSocket + app web embutido
 ```
 
@@ -99,5 +98,10 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 
 ## Deploy
 
-Imagem arm64 no GHCR a cada merge na `main`; o `oute-server` puxa. O passo a passo para
+Imagem arm64 no GHCR a cada merge na `main`; o servidor puxa, e só sobe a que o CI assinou. O passo a passo para
 colocar no ar (LXC, certificado, vhost) está em [`docs/deploy.md`](docs/deploy.md); o script que cria o LXC é `ops/provision_lxc.sh`.
+
+## Licença
+
+[MIT](LICENSE). As bibliotecas, fontes e ícones de terceiros mantêm as licenças deles
+([`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES)); as marcas nos ícones de serviços são dos seus donos.

@@ -12,10 +12,10 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
   quem os chamou. O app lê a entrada de número *n* contando da direita: a que o proxy mais de fora escreveu. O que
   está à esquerda dela veio do visitante e é ignorado. `X-Real-IP` não é lido.
 - `0`: vale o endereço da conexão (modo `dev`).
-- Sem a variável, em modo `proxy`, vale `1`: o app só acredita no proxy imediatamente à frente. No `draw-prd` esse
+- Sem a variável, em modo `proxy`, vale `1`: o app só acredita no proxy imediatamente à frente. Em produção esse
   proxy é o oauth2-proxy, e o que ele escreve é o endereço do nginx do host. **Todos os visitantes contam como um só**
   até a variável ser definida; o app avisa isso no log ao subir.
-- No `draw-prd` o caminho é nginx do host, depois oauth2-proxy, depois app: o valor é `2`, e está no
+- Em produção o caminho é nginx do host, depois oauth2-proxy, depois app: o valor é `2`, e está no
   `deploy/compose.yaml`. Conferido em 23/12/2026: o nginx acrescenta o endereço do visitante
   (`$proxy_add_x_forwarded_for`, papel `vhosts` do `oute-infra-ops`, lido no código) e o oauth2-proxy v7.15.4
   acrescenta o do nginx (medido com o binário, em HTTP e em WebSocket). O que o visitante manda fica à esquerda e

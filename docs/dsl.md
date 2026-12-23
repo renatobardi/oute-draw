@@ -9,9 +9,9 @@ estilo direcao: direita
 
 navegador "Navegador" [icone: globo, papel: externo]
 
-grupo "oute-server · host" papel: externo {
+grupo "servidor · host" papel: externo {
   nginx [icone: servidor]
-  grupo "LXC draw-prd" papel: servico {
+  grupo "LXC do app" papel: servico {
     proxy "oauth2-proxy" [icone: escudo, papel: seguranca]
     app "oute-draw" [icone: cubo]
   }

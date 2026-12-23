@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # One image, one static binary with the web app inside. Both build stages run on the
 # build machine's own architecture and cross-compile, so producing the arm64 image
-# for oute-server needs no emulation.
+# for the server needs no emulation.
 # The base images are pinned by digest: the same commit builds on the same bases, and a new
 # one arrives by PR (Dependabot).
 
