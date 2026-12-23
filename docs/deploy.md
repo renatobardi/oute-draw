@@ -305,6 +305,12 @@ pela tabela de preço; fora da tabela, debita o teto reservado. A ordem é: chav
 | `DRAW_AI_MODEL` | Modelo das chamadas. Só vale um da tabela de `internal/ai/price.go`. | `openai/gpt-6-luna` |
 | `DRAW_AI_VISION_MODEL` | Modelo que lê foto, print e PDF (#149). Se preenchido, tem de estar na mesma tabela. | Vazio: o anexo fica desligado no diálogo de IA e `POST /api/ai/image-to-diagram` responde 501. |
 | `DRAW_SECRET_KEY` | Cifra as chaves próprias no banco (AES-256-GCM). 64 caracteres hexadecimais: `openssl rand -hex 32`. | O campo de chave própria some. Só vale o crédito. |
+| `DRAW_AI_DATA_POLICY` | Quem pode atender uma chamada que passa pelo OpenRouter: `deny` (só provedores que não coletam o conteúdo) ou `zdr` (só os de retenção zero). Vale para a chave da casa e para a chave própria do OpenRouter; os outros provedores são chamados direto e não recebem isso. | `allow`, o padrão do OpenRouter: qualquer provedor do modelo, inclusive os que guardam o conteúdo e treinam com ele. |
+| `DRAW_AI_PROVIDERS` | Lista fechada de provedores do OpenRouter que podem atender, por slug, separados por vírgula. | Qualquer um que a política acima permita. |
+
+Antes de ligar `DRAW_AI_DATA_POLICY`, confira no painel do OpenRouter que `DRAW_AI_MODEL` e `DRAW_AI_VISION_MODEL` têm
+provedor que atende a política: sem um, a chamada à IA falha. O que a conta do OpenRouter define (política de dados,
+provedores permitidos, limite de gasto da chave) vale junto com o que o pedido diz.
 
 `DRAW_SECRET_KEY` **não é** `DRAW_SECRET`. O segundo assina os tokens de senha de link; o primeiro só cifra
 as chaves próprias. Cada um vem do Vaultwarden e entra por `read -rs` + stdin, nunca por uma linha de comando.
