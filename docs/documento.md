@@ -33,6 +33,9 @@ no documento. O arquivo `.draw` também não leva o documento. Duplicar o desenh
 - **PDF:** abre a impressão do navegador (também com Ctrl+P ou ⌘P); escolha "Salvar como PDF". Texto e
   figuras saem em vetor, sempre em claro.
 
+- **Workspace inteiro:** a [exportação do workspace](retencao.md) leva o documento de cada desenho em Markdown, sem as
+  figuras. É o mesmo código, executado no servidor (`web/src/agent/document.ts`).
+
 ## Como é guardado
 
 A tabela `scene_doc_updates` (migração `0004_documents.sql`, aplicada na subida) é um registro que só

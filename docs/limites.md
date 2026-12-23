@@ -54,6 +54,28 @@ Quem recebe 429 ao salvar ou ao baixar uma imagem tenta de novo sozinho.
 única mensagem ao vivo. O editor manda só os elementos que mudaram desde o último envio. Não foi medido com traço à
 mão livre, cujo elemento cresce com o número de pontos.
 
+## Exportação (rotas com login)
+
+`GET /api/w/{workspace}/workspace/export` (só `owner`) e `GET /api/account/export` (a própria pessoa).
+
+| O quê | Limite | Acima dele |
+|---|---|---|
+| Exportações por workspace, e por pessoa | 6 por hora, rajada de 3 | 429 |
+| Ao mesmo tempo, do mesmo workspace ou da mesma pessoa | 1 | 409 |
+| Ao mesmo tempo, no servidor | 2 | 503 |
+| Leitor que não leva nada | 1 min | a conexão é cortada |
+| A exportação inteira | 2 h | a conexão é cortada |
+| Documentos convertidos em Markdown | 1 MiB e 20 s cada um, 2 min no total | o documento vai como está guardado |
+
+`?check=1` responde 204 ou a recusa, sem gastar nada. A resposta cortada chega ao navegador como download que falhou,
+nunca como um arquivo que parece inteiro. O `ReadTimeout` do servidor não vale para a exportação: ele cancelaria a que
+passasse de 5 min. As contagens ficam na memória do processo.
+
+Medido em 23/12/2026 com o maior workspace que as cotas do plano `free` contam (200 desenhos, 500 MB de imagens, um
+desenho de 50.000 elementos e um documento de 16 MB): 567 MB em 5 s na máquina de desenvolvimento, com pico de 133 MB a
+mais de memória (`TestExportCeiling`). As cotas não contam elementos nem documentos: a memória acompanha o maior
+desenho, e o tempo, a soma deles.
+
 ## Senha de link
 
 - Senha nova tem ao menos 8 caracteres. Link criado antes continua abrindo com a senha que tem.
@@ -66,6 +88,8 @@ mão livre, cujo elemento cresce com o número de pontos.
 - No máximo 2 senhas são conferidas ao mesmo tempo; a terceira espera até 2 s e recebe 503.
 - A espera fixa de 400 ms por senha errada saiu: ela segurava uma conexão por pedido.
 - As contagens ficam na memória do processo: reiniciar o app zera.
+- A prova de que a senha foi dada vale 12 horas. Depois, os pedidos recebem 401, a conexão ao vivo aberta com ela é
+  fechada, e a página pede a senha por cima do desenho, sem perder o que está na tela.
 
 ## Conexão ao vivo (WebSocket)
 

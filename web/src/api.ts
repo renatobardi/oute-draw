@@ -1,5 +1,6 @@
 import { knownMessage, serverMessage } from "./apiMessages.ts";
-import { apiPath, currentWorkspace, quotaMessage, readWorkspaces, type MemberRole, type WorkspaceRef } from "./workspace.ts";
+import { liveProtocols } from "./live.ts";
+import { apiPath, currentWorkspace, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
 import type { Preview } from "./dsl/ops.ts";
 import type { AuditPage } from "./pages/workspace/auditText.ts";
 import type { TeamStyle } from "./dsl/team.ts";
@@ -51,6 +52,10 @@ export interface Me {
   features: { ai: boolean; email: boolean };
   /** Os workspaces da pessoa, já conferidos (`readWorkspaces`). */
   workspaces: WorkspaceRef[];
+  /** Os workspaces de que a pessoa é dona e que estão em exclusão: ainda dá para manter. */
+  leaving: LeavingWorkspace[];
+  /** Depois de quantos dias o servidor exclui de vez o que ninguém pediu para guardar; 0 é nunca. */
+  retention: { trashDays: number; autoVersionDays: number };
   /** O workspace aberto, com o papel de verdade ("owner" incluído). Só existe dentro de um (`meIn`). */
   workspace?: WorkspaceRef;
 }
@@ -303,6 +308,8 @@ export class ApiError extends Error {
     public detail?: string,
     /** Resposta 402: o nome do limite do plano que a escrita passaria (`scenes`, `file_bytes`…). */
     public quota?: string,
+    /** O workspace de que o erro fala: o que impede a pessoa de excluir a conta. */
+    public workspace?: { slug: string; name: string },
   ) {
     super(message);
   }
@@ -364,23 +371,27 @@ export async function request<T>(
     let problems: string[] | undefined;
     let code: string | undefined;
     let quota: string | undefined;
+    let about: { slug: string; name: string } | undefined;
     try {
       const answer = await res.json();
       quota = typeof answer.quota === "string" ? answer.quota : undefined;
       detail = answer.error ?? "";
+      if (validSlug(answer.workspace)) about = { slug: answer.workspace, name: typeof answer.name === "string" && answer.name ? answer.name : answer.workspace };
       reason = answer.reason;
       code = typeof answer.code === "string" ? answer.code : undefined;
       problems = Array.isArray(answer.problems) ? answer.problems.filter((p: unknown) => typeof p === "string") : undefined;
     } catch {
       /* not JSON: the proxy answered, not the app */
     }
-    throw new ApiError(res.status, errorMessage(res.status, detail, quota), reason, problems, code, detail, quota);
+    throw new ApiError(res.status, errorMessage(res.status, detail, quota), reason, problems, code, detail, quota, about);
   }
   if (res.status === 204) {
     return undefined as T;
   }
   return (await res.json()) as T;
 }
+
+const send = request;
 
 const get = <T>(path: string) => request<T>("GET", path);
 
@@ -417,8 +428,23 @@ export const api = {
   /** A lista de workspaces sai conferida: o resto do app não relê o formato. */
   me: async (): Promise<Me> => {
     const me = await get<Me>("/api/me");
-    return { ...me, workspaces: readWorkspaces((me as { workspaces?: unknown }).workspaces) };
+    const raw = me as { workspaces?: unknown; deleting?: unknown; retention?: { trashDays?: unknown; autoVersionDays?: unknown } };
+    return {
+      ...me,
+      workspaces: readWorkspaces(raw.workspaces),
+      leaving: readLeaving(raw.deleting),
+      retention: { trashDays: readDays(raw.retention?.trashDays), autoVersionDays: readDays(raw.retention?.autoVersionDays) },
+    };
   },
+  /** Um dono pede; o servidor confere o endereço digitado. Durante o prazo dá para voltar atrás (`keepWorkspace`). */
+  deleteWorkspace: (confirm: string) => request<unknown>("DELETE", w("/api/workspace"), { confirm }),
+  keepWorkspace: (slug: string) => request<WorkspaceRef>("POST", `/api/workspaces/${encodeURIComponent(slug)}/keep`),
+  /** Diz se a exportação pode começar; quem baixa é o navegador, em `exportWorkspaceUrl`, sem passar pela memória da aba. */
+  canExportWorkspace: () => request<void>("GET", w("/api/workspace/export?check=1")),
+  exportWorkspaceUrl: () => w("/api/workspace/export"),
+  canExportAccount: () => request<void>("GET", "/api/account/export?check=1"),
+  exportAccountUrl: () => "/api/account/export",
+  deleteAccount: (confirm: string) => request<void>("DELETE", "/api/account", { confirm }),
   createWorkspace: (name: string, slug: string) => request<WorkspaceRef>("POST", "/api/workspaces", { name, slug }),
   acceptInvite: (token: string) => request<WorkspaceRef>("POST", "/api/invites/accept", { token }),
 
@@ -523,7 +549,10 @@ export const api = {
 export interface Door {
   base: string;
   headers: Record<string, string>;
-  wsQuery: string;
+  /** Convidado: os subprotocolos da conexão ao vivo (`live.ts`). Lidos a cada conexão, para levar a prova em vigor. */
+  live?: () => string[];
+  /** Link com senha: chamado quando o servidor deixa de aceitar a prova (ela vence). */
+  onLocked?: () => void;
   /** Scene id for member-only features (history, sharing); null for guests. */
   memberSceneId: string | null;
 }
@@ -535,21 +564,39 @@ export interface Door {
 export const memberDoor = (sceneId: string, slug: string | null = currentWorkspace()): Door => ({
   base: apiPath(slug, `/api/scenes/${encodeURIComponent(sceneId)}`),
   headers: {},
-  wsQuery: "",
   memberSceneId: sceneId,
 });
 
-export const linkDoor = (token: string, guestName: string, access: string): Door => {
-  const q = new URLSearchParams({ name: guestName });
+/** `renew` troca a prova da senha sem trocar de porta: o editor aberto continua, com o que ainda não foi salvo. */
+export interface LinkDoor extends Door {
+  renew: (access: string) => void;
+}
+
+export const linkDoor = (token: string, guestName: string, access: string, onLocked?: () => void): LinkDoor => {
   const headers: Record<string, string> = { "X-Guest-Name": encodeURIComponent(guestName) };
-  if (access) {
-    q.set("access", access);
-    headers["X-Share-Access"] = access;
-  }
-  return { base: `/api/public/s/${token}`, headers, wsQuery: q.toString(), memberSceneId: null };
+  const renew = (proof: string) => {
+    if (proof) headers["X-Share-Access"] = proof;
+  };
+  renew(access);
+  return {
+    base: `/api/public/s/${token}`,
+    headers,
+    live: () => liveProtocols(guestName, headers["X-Share-Access"] ?? ""),
+    onLocked: access ? onLocked : undefined,
+    memberSceneId: null,
+    renew,
+  };
 };
 
 export const sceneApi = (door: Door) => {
+  const request: typeof send = async (...args) => {
+    try {
+      return await send(...args);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) door.onLocked?.();
+      throw e;
+    }
+  };
   const h = { headers: door.headers };
   const binary = { headers: { ...door.headers, "Content-Type": "application/octet-stream" } };
   const bytes = (u: Uint8Array) => new Blob([u as Uint8Array<ArrayBuffer>]);
@@ -578,9 +625,13 @@ export const sceneApi = (door: Door) => {
     patchComment: (id: string, p: { body?: string; resolved?: boolean; mentions?: string[] }) =>
       request<void>("PATCH", `${door.base}/comments/${id}`, p, h),
     deleteComment: (id: string) => request<void>("DELETE", `${door.base}/comments/${id}`, undefined, h),
-    wsUrl: () => {
+    openLive: () => {
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      return `${proto}//${location.host}${door.base}/ws${door.wsQuery ? `?${door.wsQuery}` : ""}`;
+      return new WebSocket(`${proto}//${location.host}${door.base}/ws`, door.live?.());
+    },
+    /** O navegador não diz por que uma conexão ao vivo foi recusada. Num link com senha, um pedido comum diz se foi a prova. */
+    liveRefused: () => {
+      if (door.onLocked) void request("GET", `${door.base}/comments`, undefined, h).catch(() => {});
     },
   };
 };

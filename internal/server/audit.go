@@ -50,6 +50,7 @@ var auditRules = map[string]auditRule{
 	"PUT /api/ai/enabled":                          {action: "ai.switched"},
 	"POST /api/workspaces":                         {action: "workspace.created"},
 	"DELETE /api/workspace":                        {action: "workspace.deletion_asked"},
+	"GET /api/workspace/export":                    {action: "workspace.exported"},
 	"POST /api/workspaces/{slug}/keep":             {action: "workspace.kept"},
 	"DELETE /api/account":                          {action: "account.deleted", gone: true},
 }
@@ -60,6 +61,7 @@ var auditRules = map[string]auditRule{
 var notAudited = map[string]string{
 	"POST /api/notifications/read":          "só da pessoa: os avisos dela",
 	"PUT /api/notification-prefs":           "só da pessoa: as preferências dela",
+	"GET /api/account/export":               "só da pessoa: os dados dela, e os workspaces não saem por aqui",
 	"PUT /api/library":                      "só da pessoa: a biblioteca dela",
 	"PUT /api/profile":                      "só da pessoa: o perfil dela",
 	"PUT /api/profile/avatar":               "só da pessoa: o avatar dela",
@@ -94,6 +96,8 @@ type auditNote struct {
 	spaces []string
 	// nothing: the request was fine and there was nothing to do.
 	nothing bool
+	// begun: data already left, so the line is written even if the answer is cut halfway.
+	begun bool
 }
 
 type auditNoteKey struct{}
@@ -123,28 +127,39 @@ func (s *Server) audited(pattern string, h userHandler) userHandler {
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		r = r.WithContext(context.WithValue(r.Context(), auditNoteKey{}, note))
-		h(rec, r, u)
-		if rec.status >= 400 || note.nothing {
-			return
-		}
-		e := store.AuditEntry{ActorID: &u.ID, Action: rule.action, TargetKind: rule.kind, TargetID: note.target, Detail: note.detail, IP: s.sourceIP(r)}
-		if rule.purge != "" && r.URL.Query().Get("permanent") == "1" {
-			e.Action = rule.purge
-		}
-		if rule.gone {
-			e.ActorID = nil
-		}
-		spaces := note.spaces
-		if spaces == nil {
-			spaces = []string{store.WorkspaceOf(r.Context())}
-		}
-		// It outlives a client that hung up.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-		defer cancel()
-		for _, ws := range spaces {
-			if err := s.store.RecordAudit(store.WithWorkspace(ctx, ws), e); err != nil {
-				s.log.Error("audit", "action", e.Action, "workspace", ws, "user", u.ID, "target", e.TargetID, "err", err)
+		finished := false
+		defer func() {
+			if finished || note.begun {
+				s.writeAudit(r, rule, note, rec.status, u)
 			}
+		}()
+		h(rec, r, u)
+		finished = true
+	}
+}
+
+// writeAudit writes the line of a request that was answered, if there is something to tell.
+func (s *Server) writeAudit(r *http.Request, rule auditRule, note *auditNote, status int, u store.User) {
+	if status >= 400 || note.nothing {
+		return
+	}
+	e := store.AuditEntry{ActorID: &u.ID, Action: rule.action, TargetKind: rule.kind, TargetID: note.target, Detail: note.detail, IP: s.sourceIP(r)}
+	if rule.purge != "" && r.URL.Query().Get("permanent") == "1" {
+		e.Action = rule.purge
+	}
+	if rule.gone {
+		e.ActorID = nil
+	}
+	spaces := note.spaces
+	if spaces == nil {
+		spaces = []string{store.WorkspaceOf(r.Context())}
+	}
+	// It outlives a client that hung up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	for _, ws := range spaces {
+		if err := s.store.RecordAudit(store.WithWorkspace(ctx, ws), e); err != nil {
+			s.log.Error("audit", "action", e.Action, "workspace", ws, "user", u.ID, "target", e.TargetID, "err", err)
 		}
 	}
 }

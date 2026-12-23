@@ -1,14 +1,18 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -32,6 +36,8 @@ type actor struct {
 	LinkID string
 	// SharedBy is, for a guest, who created the link.
 	SharedBy string
+	// Until is when the access ends by itself: a password proof expires. Zero = it does not.
+	Until time.Time
 	// Workspace is the workspace of the scene: the one the request works in.
 	Workspace string
 	// Key names the access the actor came in with, for the hub to end a live connection
@@ -308,21 +314,21 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 		}
 		return "", actor{}, http.StatusNotFound
 	}
+	live := offered(r)
+	var until time.Time
 	if link.HasPassword {
-		proof := r.Header.Get("X-Share-Access")
-		if proof == "" {
-			proof = r.URL.Query().Get("access")
-		}
-		if !hmac.Equal([]byte(proof), []byte(s.shareProof(link))) {
+		var ok bool
+		if until, ok = s.proofUntil(link, cmp.Or(r.Header.Get("X-Share-Access"), live.access, r.URL.Query().Get("access")), time.Now()); !ok {
 			return "", actor{}, http.StatusUnauthorized
 		}
 	}
-	name := r.Header.Get("X-Guest-Name")
+	name := live.name
 	if name == "" {
-		name = r.URL.Query().Get("name")
-	}
-	if dec, err := url.QueryUnescape(name); err == nil {
-		name = dec
+		// The query is how a page from before #291, still open, says it on the live connection.
+		name = cmp.Or(r.Header.Get("X-Guest-Name"), r.URL.Query().Get("name"))
+		if dec, err := url.QueryUnescape(name); err == nil {
+			name = dec
+		}
 	}
 	s.noteLink(r, link.ID)
 	edit := link.Mode == "edit"
@@ -333,17 +339,91 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 		name = guestMarked(name)
 	}
 	return link.SceneID, actor{
-		Name: name, CanEdit: edit, CanComment: edit, Guest: true, LinkID: link.ID, SharedBy: link.SharedBy,
+		Name: name, CanEdit: edit, CanComment: edit, Guest: true, LinkID: link.ID, SharedBy: link.SharedBy, Until: until,
 		Workspace: link.WorkspaceID, Key: linkKey(link.ID, link.WorkspaceID),
 	}, 0
 }
 
-// shareProof is bound to the link and to its current password hash, so changing or
-// removing the link invalidates every proof handed out before.
-func (s *Server) shareProof(l store.ShareLink) string {
+// proofTTL is how long the proof of a link's password lasts. After it, the page asks for
+// the password again.
+const proofTTL = 12 * time.Hour
+
+// shareProof says that the password of the link was given, until a moment: the moment, a
+// dot and a MAC over it. It is bound to the link and to its current password hash, so
+// changing or removing the link invalidates every proof handed out before.
+func (s *Server) shareProof(l store.ShareLink, until time.Time) string {
+	at := strconv.FormatInt(until.Unix(), 10)
+	m := hmac.New(sha256.New, s.cfg.Secret)
+	m.Write([]byte("oute-draw share proof v2\x00" + l.ID + "\x00" + l.PasswordHash + "\x00" + at))
+	return at + "." + hex.EncodeToString(m.Sum(nil))
+}
+
+// proofUntil checks a proof and says until when it is good.
+func (s *Server) proofUntil(l store.ShareLink, proof string, now time.Time) (time.Time, bool) {
+	at, _, ok := strings.Cut(proof, ".")
+	if !ok {
+		if now.Before(s.oldProofs) && hmac.Equal([]byte(proof), []byte(s.oldShareProof(l))) {
+			return s.oldProofs, true
+		}
+		return time.Time{}, false
+	}
+	secs, err := strconv.ParseInt(at, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	until := time.Unix(secs, 0)
+	if !hmac.Equal([]byte(proof), []byte(s.shareProof(l, until))) || !now.Before(until) {
+		return time.Time{}, false
+	}
+	return until, true
+}
+
+// oldProofGrace is how long after the deploy of #291 the proofs of before, which never
+// expired, are still taken: whoever was editing in an open page goes on saving. Once it
+// has passed in production, this, oldShareProof and Server.oldProofs can go.
+const oldProofGrace = 24 * time.Hour
+
+func (s *Server) oldShareProof(l store.ShareLink) string {
 	m := hmac.New(sha256.New, s.cfg.Secret)
 	m.Write([]byte(l.ID + "\x00" + l.PasswordHash))
 	return hex.EncodeToString(m.Sum(nil))
+}
+
+// oldProofsUntil counts from the migration that came with #291, so a restart does not
+// extend it. Without an answer, no old proof is taken.
+func oldProofsUntil(st *store.Store, log *slog.Logger) time.Time {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	at, err := st.MigratedAt(ctx, "0023_link_token_hash.sql")
+	if err != nil {
+		log.Error("old link proofs refused", "err", err)
+		return time.Time{}
+	}
+	return at.Add(oldProofGrace)
+}
+
+// liveProtocol is the subprotocol of a guest's live connection. A browser cannot add a
+// header to a WebSocket, and an address ends up in access logs; so the page offers, next to
+// this name, two more "subprotocols" that carry what the other requests send in headers:
+// "access.<proof>" and "name.<base64url of the guest's name>". They are read before the
+// connection is accepted, and the answer names only this one.
+const liveProtocol = "oute-draw"
+
+type offer struct{ access, name string }
+
+func offered(r *http.Request) offer {
+	var o offer
+	for _, p := range strings.Split(strings.Join(r.Header.Values("Sec-WebSocket-Protocol"), ","), ",") {
+		p = strings.TrimSpace(p)
+		if v, ok := strings.CutPrefix(p, "access."); ok {
+			o.access = v
+		} else if v, ok := strings.CutPrefix(p, "name."); ok {
+			if b, err := base64.RawURLEncoding.DecodeString(v); err == nil && utf8.Valid(b) {
+				o.name = string(b)
+			}
+		}
+	}
+	return o
 }
 
 // knownLink resolves a link's token and counts the request against the link's
@@ -412,7 +492,7 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	s.unlockIP.clear(ip)
 	s.unlockLink.clear(link.ID)
-	writeJSON(w, http.StatusOK, map[string]string{"access": s.shareProof(link)})
+	writeJSON(w, http.StatusOK, map[string]string{"access": s.shareProof(link, time.Now().Add(proofTTL))})
 }
 
 // failLink is fail for the two routes the share page reads: a dead link also says
@@ -522,18 +602,26 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 		s.fail(w, r, err)
 		return
 	}
-	if going == nil {
-		going = []store.DeletingWorkspace{}
+	// Until when each can still be kept: the server is who knows the grace.
+	type leaving struct {
+		store.DeletingWorkspace
+		KeepUntil time.Time `json:"keepUntil"`
+	}
+	deleting := make([]leaving, len(going))
+	for i, d := range going {
+		deleting[i] = leaving{d, d.DeletingAt.Add(WorkspaceGrace).UTC()}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":       u,
 		"workspaces": spaces,
 		// The workspaces this person owns that are being deleted, and can still be kept.
-		"deleting": going,
+		"deleting": deleting,
 		"features": map[string]bool{
 			"ai":    s.ai.Enabled(),
 			"email": s.cfg.SMTP.Enabled(),
 		},
+		// After how many days what nobody asked to keep is deleted; 0 is never. The screens say it.
+		"retention": map[string]int{"trashDays": s.cfg.Retention.TrashDays, "autoVersionDays": s.cfg.Retention.AutoVersionDays},
 	})
 }
 

@@ -10,6 +10,7 @@ import { Badge, Button, Card, Icon, Input, Label, OptionChip, Segmented, Segment
 import { setTheme } from "../../ui/theme";
 import { useTheme } from "../../ui/useTheme";
 import { ROLE_LABEL } from "../../workspace";
+import { MyData } from "./Data";
 import { roleLabel } from "./model";
 
 const KINDS: { kind: AvatarKind; label: string; hint: string }[] = [
@@ -384,6 +385,8 @@ export const Profile = ({ me, onChanged }: { me: Me | null; onChanged: () => voi
         </div>
         <MentionPrefs emailOn={me.features.email} />
       </Card>
+
+      <MyData email={profile.email} />
     </div>
   );
 };

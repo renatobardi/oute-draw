@@ -403,10 +403,15 @@ func TestLargeLinkBodiesAreReadAFewAtATime(t *testing.T) {
 
 func (e *env) dial(ctx context.Context, path string, headers ...string) (*websocket.Conn, *http.Response, error) {
 	h := http.Header{}
+	var protocols []string
 	for i := 0; i+1 < len(headers); i += 2 {
+		if headers[i] == "Sec-WebSocket-Protocol" {
+			protocols = strings.Split(headers[i+1], ",")
+			continue
+		}
 		h.Set(headers[i], headers[i+1])
 	}
-	c, res, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(e.url, "http")+path, &websocket.DialOptions{HTTPHeader: h})
+	c, res, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(e.url, "http")+path, &websocket.DialOptions{HTTPHeader: h, Subprotocols: protocols})
 	if err == nil {
 		e.t.Cleanup(func() { c.CloseNow() })
 	}
@@ -437,6 +442,10 @@ func TestALiveMessageOverTheCeilingOfItsTypeClosesTheConnection(t *testing.T) {
 	}
 	listener := member()
 	listener.SetReadLimit(-1)
+	// The hello says the listener is in the room; until then what is relayed is not for it.
+	if _, _, err := listener.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
 	heard := make(chan int, 64)
 	go func() {
 		for {

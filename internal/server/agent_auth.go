@@ -232,6 +232,24 @@ func newLimiter(perMinute, burst int) *limiter {
 	return &limiter{perSecond: float64(perMinute) / 60, burst: float64(burst), now: time.Now, buckets: map[string]bucket{}}
 }
 
+// newHourlyLimiter is newLimiter for what happens a few times an hour.
+func newHourlyLimiter(perHour, burst int) *limiter {
+	l := newLimiter(0, burst)
+	l.perSecond = float64(perHour) / 3600
+	return l
+}
+
+// left is what the key could still take now; it counts nothing.
+func (l *limiter) left(key string) float64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.buckets[key]
+	if !ok {
+		return l.burst
+	}
+	return l.refill(b, l.now())
+}
+
 func (l *limiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

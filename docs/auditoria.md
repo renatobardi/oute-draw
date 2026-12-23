@@ -17,13 +17,15 @@ migração `0025_audit.sql`.
 **Ações que deixam linha:** desenho para a lixeira, restaurado e excluído de vez; versão restaurada e excluída;
 comentário, coleção e ícone excluídos; link e incorporação criados e revogados; convite criado, cancelado e aceito;
 papel mudado, pessoa removida, saída; token de API criado e revogado; chave de IA salva e excluída; IA ligada e
-desligada; workspace criado, exclusão pedida e cancelada; conta excluída.
+desligada; workspace criado, exportado, exclusão pedida e cancelada; conta excluída.
 
 A lista é a tabela `auditRules`. Uma rota nova que escreve, ou que exporta, entra nela ou em `notAudited`, com o
 motivo; `TestEveryWriteIsAuditedOrSaysWhyNot` percorre as rotas e falha enquanto isso não for feito.
 
 - **Quando grava:** depois que o pedido deu certo. Se a gravação falhar, o que foi feito fica feito e o log do app
   leva uma linha `audit` com a ação, o workspace e a pessoa. Procure por ela.
+- **Exportação do workspace:** deixa linha mesmo se o download for cortado no meio, porque dados já saíram. Baixar os
+  próprios dados (Perfil) não deixa.
 - **O que não guarda:** nome, e-mail, título ou conteúdo de desenho, token. Os nomes que a tela mostra são lidos na
   hora. Um desenho excluído de vez aparece pelo começo do id, e uma conta excluída como "Pessoa removida". O IP fica.
 - **Convite:** guarda o papel oferecido, não o e-mail convidado.

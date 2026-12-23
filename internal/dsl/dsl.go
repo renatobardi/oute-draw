@@ -313,9 +313,9 @@ func (e *Engine) program() (*goja.Program, error) {
 	return e.prog, e.err
 }
 
-// call runs one global function of the bundle with text arguments and returns its
+// call runs one global function of the bundle with text (or bytes) arguments and returns its
 // text answer, awaiting it when it is a promise.
-func (e *Engine) call(ctx context.Context, name string, args ...string) (out string, err error) {
+func (e *Engine) call(ctx context.Context, name string, args ...any) (out string, err error) {
 	prog, err := e.program()
 	if err != nil {
 		return "", err
@@ -350,6 +350,10 @@ func (e *Engine) call(ctx context.Context, name string, args ...string) (out str
 		}
 	}()
 
+	// The interrupt arrives from another goroutine: a time already over is over here too.
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	tasks := host(vm)
 	if _, err := vm.RunProgram(prog); err != nil {
 		return "", fmt.Errorf("diagram language: %w", err)
@@ -360,6 +364,9 @@ func (e *Engine) call(ctx context.Context, name string, args ...string) (out str
 	}
 	values := make([]goja.Value, len(args))
 	for i, a := range args {
+		if b, ok := a.([]byte); ok {
+			a = vm.NewArrayBuffer(b)
+		}
 		values[i] = vm.ToValue(a)
 	}
 	v, err := fn(goja.Undefined(), values...)

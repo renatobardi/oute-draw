@@ -7,6 +7,7 @@ import { loginPath, rememberWorkspace, useSession } from "../session";
 import { Button, Input, Label } from "../ui/components";
 import { Loading } from "../ui/Loading";
 import { NEW_WORKSPACE_PATH, appPath, slugFromName, slugProblem, validSlug } from "../workspace";
+import { LeavingWorkspaces, MyData } from "./workspace/Data";
 import { FootLink, SIGN_OUT, Standalone } from "./Standalone";
 
 export const NewWorkspace = () => {
@@ -93,6 +94,16 @@ export const NewWorkspace = () => {
           {busy ? "Criando…" : "Criar workspace"}
         </Button>
       </form>
+      <LeavingWorkspaces
+        plain
+        list={session.me.leaving}
+        onKept={(kept) => {
+          rememberWorkspace(kept);
+          navigate(appPath(kept));
+        }}
+      />
+      {/* Quem tem um workspace acha isto no Perfil; quem não tem, só tem esta página. */}
+      {!has && <MyData plain email={session.me.user.email} />}
     </Standalone>
   );
 };

@@ -50,6 +50,14 @@ func main() {
 		}
 		return
 	}
+	// -links status|clear|restore: the link tokens from before #291 (docs/deploy.md).
+	if len(os.Args) > 1 && os.Args[1] == "-links" {
+		if err := links(log, os.Args[2:]); err != nil {
+			log.Error("fatal", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
@@ -140,6 +148,29 @@ func accessLog(in io.Reader, out io.Writer) error {
 	return w.Error()
 }
 
+func links(log *slog.Logger, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: oute-draw -links status|clear|restore")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	st, err := store.Open(ctx, cfg.DatabaseURL, cfg.DBSchema)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	rep, err := st.WithSecret(cfg.Secret).LinkTokens(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	log.Info("links "+args[0], "clear", rep.Clear, "sealed", rep.Sealed, "unreadable", rep.Unreadable, "clear_revoked", rep.ClearRevoked)
+	return nil
+}
+
 func run(log *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -164,7 +195,13 @@ func run(log *slog.Logger) error {
 	}
 	st = st.In(ws)
 
-	go pruneCalls(ctx, st, log)
+	if n, err := st.ClearLinkTokens(ctx); err != nil {
+		log.Error("count clear link tokens", "err", err)
+	} else if n > 0 {
+		log.Warn("link tokens from before #291 are still in the clear: run -links clear once this image is settled (docs/deploy.md)", "tokens", n)
+	}
+
+	go prune(ctx, st, retention(cfg.Retention), log)
 
 	app := server.New(cfg, st, web.Dist(), log)
 	go app.RunMailer(ctx)
@@ -207,7 +244,17 @@ func run(log *slog.Logger) error {
 // auditKeep is how long the trail of API calls is kept.
 const auditKeep = 90 * 24 * time.Hour
 
-func pruneCalls(ctx context.Context, st *store.Store, log *slog.Logger) {
+func retention(r config.Retention) store.Retention {
+	const day = 24 * time.Hour
+	return store.Retention{
+		Trash:        time.Duration(r.TrashDays) * day,
+		AutoVersions: time.Duration(r.AutoVersionDays) * day,
+		RevokedLinks: time.Duration(r.RevokedLinkDays) * day,
+	}
+}
+
+// prune deletes, once a day and at the start, what is past the time it is kept.
+func prune(ctx context.Context, st *store.Store, keep store.Retention, log *slog.Logger) {
 	tick := time.NewTicker(24 * time.Hour)
 	defer tick.Stop()
 	for {
@@ -230,6 +277,11 @@ func pruneCalls(ctx context.Context, st *store.Store, log *slog.Logger) {
 			log.Error("prune audit and access log", "err", err)
 		} else if events+accesses > 0 {
 			log.Info("pruned audit and access log", "events", events, "accesses", accesses)
+		}
+		if p, err := st.Purge(ctx, keep); err != nil && ctx.Err() == nil {
+			log.Error("purge by retention", "err", err)
+		} else if p != (store.Purged{}) {
+			log.Info("purged by retention", "drawings", p.Drawings, "autoVersions", p.Versions, "revokedLinks", p.Links)
 		}
 		select {
 		case <-ctx.Done():

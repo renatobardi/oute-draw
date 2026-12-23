@@ -487,8 +487,9 @@ func (s *Store) RestoreVersion(ctx context.Context, sceneID, versionID, author s
 // ---------------------------------------------------------------- share links
 
 type ShareLink struct {
-	ID          string     `json:"id"`
-	SceneID     string     `json:"sceneId"`
+	ID      string `json:"id"`
+	SceneID string `json:"sceneId"`
+	// Token is empty when it cannot be shown (linktokens.go), and from ShareByToken.
 	Token       string     `json:"token"`
 	Mode        string     `json:"mode"`
 	HasPassword bool       `json:"hasPassword"`
@@ -503,30 +504,40 @@ type ShareLink struct {
 }
 
 func scanShare(r pgx.Row, l *ShareLink, extra ...any) error {
-	dest := append([]any{&l.ID, &l.SceneID, &l.Token, &l.Mode, &l.PasswordHash, &l.ExpiresAt, &l.CreatedAt}, extra...)
+	dest := append([]any{&l.ID, &l.SceneID, &l.Mode, &l.PasswordHash, &l.ExpiresAt, &l.CreatedAt}, extra...)
 	err := r.Scan(dest...)
 	l.HasPassword = l.PasswordHash != ""
 	return err
 }
 
-const shareCols = `id, scene_id, token, mode, password_hash, expires_at, created_at`
+const shareCols = `id, scene_id, mode, password_hash, expires_at, created_at`
 
 func (s *Store) ListShares(ctx context.Context, sceneID string) ([]ShareLink, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+shareCols+` FROM share_links WHERE scene_id = $1 ORDER BY created_at`, sceneID)
+	rows, err := s.db.Query(ctx, `SELECT `+shareCols+`, token, token_sealed, token_hash FROM share_links WHERE scene_id = $1 ORDER BY created_at`, sceneID)
 	if err != nil {
 		return nil, notFound(err)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (ShareLink, error) {
 		var l ShareLink
-		return l, scanShare(r, &l)
+		var clear string
+		var sealed, hash []byte
+		err := scanShare(r, &l, &clear, &sealed, &hash)
+		l.Token = s.box.shown(shareTable, l.ID, clear, sealed, hash)
+		return l, err
 	})
 }
 
 func (s *Store) CreateShare(ctx context.Context, sceneID, mode, passwordHash string, expiresAt *time.Time, userID string) (ShareLink, error) {
 	var l ShareLink
-	err := scanShare(s.db.QueryRow(ctx, `INSERT INTO share_links (id, scene_id, token, mode, password_hash, expires_at, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+shareCols,
-		NewID(), sceneID, NewToken(), mode, passwordHash, expiresAt, userID), &l)
+	id, token := NewID(), NewToken()
+	sealed, err := s.box.seal(shareTable, id, token)
+	if err != nil {
+		return l, err
+	}
+	err = scanShare(s.db.QueryRow(ctx, `INSERT INTO share_links (id, scene_id, token_hash, token_sealed, mode, password_hash, expires_at, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+shareCols,
+		id, sceneID, hashToken(token), sealed, mode, passwordHash, expiresAt, userID), &l)
+	l.Token = token
 	return l, notFound(err)
 }
 
@@ -542,12 +553,12 @@ func (s *Store) SceneOwner(ctx context.Context, id string) (string, error) {
 	return *owner, nil
 }
 
-// DeleteShare revokes a link: the row goes away and the token is remembered, in one
-// statement. It reports whether there was one.
+// DeleteShare revokes a link: the row goes away and the token's hash is remembered, in
+// one statement. It reports whether there was one.
 func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) (bool, error) {
 	tag, err := s.db.Exec(ctx, `WITH gone AS (
-			DELETE FROM share_links WHERE scene_id = $1 AND id = $2 RETURNING token, scene_id)
-		INSERT INTO revoked_links (token, scene_id) SELECT token, scene_id FROM gone`, sceneID, shareID)
+			DELETE FROM share_links WHERE scene_id = $1 AND id = $2 RETURNING token_hash, scene_id)
+		INSERT INTO revoked_links (token_hash, scene_id) SELECT token_hash, scene_id FROM gone`, sceneID, shareID)
 	return tag.RowsAffected() > 0, notFound(err)
 }
 
@@ -557,10 +568,10 @@ func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) (bool,
 func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, error) {
 	var l ShareLink
 	var expired bool
-	err := scanShare(s.everyWorkspace().QueryRow(ctx, `SELECT l.id, l.scene_id, l.token, l.mode, l.password_hash, l.expires_at, l.created_at,
+	err := scanShare(s.everyWorkspace().QueryRow(ctx, `SELECT l.id, l.scene_id, l.mode, l.password_hash, l.expires_at, l.created_at,
 			coalesce(l.expires_at <= now(), false), coalesce(u.name, ''), s.workspace_id
 		FROM share_links l JOIN scenes s ON s.id = l.scene_id LEFT JOIN users u ON u.id = l.created_by
-		WHERE l.token = $1 AND s.deleted_at IS NULL`, token), &l, &expired, &l.SharedBy, &l.WorkspaceID)
+		WHERE l.token_hash = $1 AND s.deleted_at IS NULL`, hashToken(token)), &l, &expired, &l.SharedBy, &l.WorkspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ShareLink{}, s.missingShare(ctx, token)
 	}
@@ -577,7 +588,7 @@ func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, erro
 func (s *Store) missingShare(ctx context.Context, token string) error {
 	var revoked bool
 	err := s.everyWorkspace().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM revoked_links r JOIN scenes s ON s.id = r.scene_id
-		WHERE r.token = $1 AND s.deleted_at IS NULL)`, token).Scan(&revoked)
+		WHERE r.token_hash = $1 AND s.deleted_at IS NULL)`, hashToken(token)).Scan(&revoked)
 	switch {
 	case err != nil:
 		return err

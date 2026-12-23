@@ -48,6 +48,7 @@ const ACTIONS: Record<string, string> = {
   "ai.switched": "Ligou ou desligou a IA",
   "workspace.created": "Criou o workspace",
   "workspace.deletion_asked": "Pediu a exclusão do workspace",
+  "workspace.exported": "Exportou o workspace",
   "workspace.kept": "Cancelou a exclusão do workspace",
   "account.deleted": "Excluiu a conta",
 };
