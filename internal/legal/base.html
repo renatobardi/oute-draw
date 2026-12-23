@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Draw</title>
+<link rel="icon" href="/favicon.svg">
+<style>{{.CSS}}</style>
+</head>
+<body>
+<header>
+<strong>Draw</strong>
+<nav>{{if .Privacy}}<a href="/termos">Termos de uso</a>{{else}}<a href="/privacidade">Política de privacidade</a>{{end}} · <a href="/">Início</a></nav>
+</header>
+<main>
+<h1>{{.Title}}</h1>
+<p class="version">Versão de {{.Date}}</p>
+{{.Body}}
+</main>
+<footer>Draw by Oute · {{.Title}}, versão de {{.Date}}</footer>
+</body>
+</html>

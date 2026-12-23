@@ -210,6 +210,42 @@ func TestTheDevModeStaysOnThisMachine(t *testing.T) {
 	}
 }
 
+// The legal pages are off by default; half of their configuration stops the app from going
+// up, and what they say comes from the rest of the configuration.
+func TestLegalIsOffByDefaultAndNeverHalf(t *testing.T) {
+	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+	t.Setenv("DRAW_AUTH_MODE", "dev")
+	if c, err := Load(); err != nil || c.Legal != nil || c.SecurityContact != "" {
+		t.Fatalf("nothing set: %v, %q, %v", c.Legal, c.SecurityContact, err)
+	}
+	t.Setenv("DRAW_LEGAL_VERSION", "2026-12-23")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_LEGAL_CONTROLLER, DRAW_PRIVACY_CONTACT, DRAW_LEGAL_PROVIDERS") {
+		t.Fatalf("version only: %v", err)
+	}
+	t.Setenv("DRAW_LEGAL_CONTROLLER", "Empresa de Teste")
+	t.Setenv("DRAW_PRIVACY_CONTACT", "privacidade@exemplo.test")
+	t.Setenv("DRAW_LEGAL_PROVIDERS", "hospedagem=Casa, Brasil; backup=Cofre, Brasil")
+	t.Setenv("DRAW_RETENTION_TRASH_DAYS", "45")
+	c, err := Load()
+	if err != nil || c.Legal == nil || c.Legal.Version != "2026-12-23" || !strings.Contains(string(c.Legal.Privacy), "45 dias") {
+		t.Fatalf("all set: %v, %v", c.Legal, err)
+	}
+	// The default call server is the one the code names.
+	if !strings.Contains(string(c.Legal.Privacy), "STUN") {
+		t.Error("the page does not name the default server of the calls")
+	}
+	t.Setenv("DRAW_SMTP_HOST", "smtp.exemplo.test")
+	t.Setenv("DRAW_SMTP_FROM", "draw@exemplo.test")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "email=") {
+		t.Fatalf("e-mail on without saying who sends it: %v", err)
+	}
+	t.Setenv("DRAW_SMTP_HOST", "")
+	t.Setenv("DRAW_SECURITY_CONTACT", "nada")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_SECURITY_CONTACT") {
+		t.Fatalf("a bad security contact: %v", err)
+	}
+}
+
 func TestPlatformAdminsAreEmailsAndNobodyByDefault(t *testing.T) {
 	if c, err := loadWith(t, ""); err != nil || len(c.PlatformAdmins) != 0 {
 		t.Fatalf("unset: %v, %v", c.PlatformAdmins, err)

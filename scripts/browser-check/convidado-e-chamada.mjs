@@ -136,6 +136,7 @@ for (const width of [1280, 390]) {
       await page.getByRole("button", { name: "Menu", exact: true }).click();
       await page.getByRole("menuitem", { name: "Entrar na chamada" }).click();
     }
+    await page.getByRole("dialog").getByRole("button", { name: "Entrar na chamada" }).click(); // o aviso do endereço IP (#298)
     await page.getByRole("group", { name: "Chamada em andamento" }).waitFor();
   };
   await entra(m1.page);

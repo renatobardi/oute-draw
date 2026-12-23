@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from "react";
 
 import { Card, Logo } from "../ui/components";
 import { pageTitle } from "../ui/title";
+import { LegalLinks } from "./LegalLinks";
 
 export const Standalone = ({ title, lead, children, footer }: { title: string; lead?: ReactNode; children?: ReactNode; footer?: ReactNode }) => {
   useEffect(() => {
@@ -18,6 +19,7 @@ export const Standalone = ({ title, lead, children, footer }: { title: string; l
         {children && <div className="mt-4 flex flex-col gap-4">{children}</div>}
       </Card>
       {footer && <div className="flex max-w-md flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs text-muted-foreground">{footer}</div>}
+      <LegalLinks />
     </main>
   );
 };

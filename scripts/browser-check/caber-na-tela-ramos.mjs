@@ -108,6 +108,7 @@ for (const theme of themes) {
           await page.getByRole("button", { name: "Menu" }).click();
           await page.getByRole("menuitem", { name: "Entrar na chamada" }).click();
         });
+        await page.getByRole("dialog").getByRole("button", { name: "Entrar na chamada" }).click(); // o aviso do endereço IP (#298)
         await page.getByRole("button", { name: /Sair da chamada/ }).first().waitFor({ timeout: 8000 });
         await page.waitForTimeout(800);
       }

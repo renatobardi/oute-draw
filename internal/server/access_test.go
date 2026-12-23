@@ -18,6 +18,7 @@ import (
 // here is a new route nobody checked.
 var privateRoutes = []struct{ method, path string }{
 	{"GET", "/api/me"},
+	{"POST", "/api/legal/accept"},
 	{"GET", "/api/users"},
 	{"PATCH", "/api/users/u1"},
 	{"GET", "/api/audit"},

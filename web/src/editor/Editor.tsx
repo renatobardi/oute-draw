@@ -69,6 +69,7 @@ import { measureFitRoom } from "./fitRoom";
 import { SceneSync, type SaveState } from "./sync";
 import { ViewTabs, type View } from "./ViewTabs";
 import { Call, type CallState } from "./voice";
+import { CallNotice, callNoticeSeen } from "./CallNotice";
 import { GUEST_AVATAR, peerLabel } from "./labels";
 import { pointerSelection } from "./pointer";
 
@@ -200,6 +201,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const [theme, setThemeState] = useState<Theme>(getPreferredTheme);
   const [toast, setToast] = useState("");
   const [call, setCall] = useState<CallState>({ inCall: false, since: null, muted: false, sharing: false, peers: new Map(), error: "" });
+  const [callNotice, setCallNotice] = useState(false);
 
   const syncRef = useRef<SceneSync | null>(null);
   const collabRef = useRef<Collab | null>(null);
@@ -726,6 +728,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const openComments = useMemo(() => threadsOf(comments).filter((t) => !t.root.resolvedAt).length, [comments]);
   const inCallCount = call.peers.size + (call.inCall ? 1 : 0);
   const canCall = access?.canCall === true && !suspended;
+  const joinCall = () => (callNoticeSeen() ? void callRef.current?.join() : setCallNotice(true));
   // Com quem há conexão de mídia aberta: quem recebe o microfone e a tela desta pessoa.
   const linked = [...call.peers.entries()].filter(([, p]) => p.connected).map(([id]) => ({ id, name: peerLabel(peers.find((x) => x.id === id) ?? { name: "Alguém" }) }));
   const screens = [...call.peers.entries()].filter(([, p]) => p.screen);
@@ -887,7 +890,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
           { label: call.sharing ? "Parar de compartilhar tela" : "Compartilhar tela", onSelect: () => void callRef.current?.toggleScreen() },
           { label: `Sair da chamada (${inCallCount})`, onSelect: () => callRef.current?.leave(), destructive: true },
         ]
-      : [{ label: "Entrar na chamada", onSelect: () => void callRef.current?.join() }]),
+      : [{ label: "Entrar na chamada", onSelect: joinCall }]),
     ...(access?.canComment ? [{ label: "Comentários", onSelect: () => toggle("comments") }] : []),
     ...(isMember ? [{ label: "Histórico de versões", onSelect: () => toggle("history") }] : []),
     ...(liveMap ? [{ label: "Mapa vivo", onSelect: () => toggle("map") }] : []),
@@ -1059,9 +1062,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
           {canCall && (
           <IconButton
             label="Chamada"
-            title={call.inCall ? "Sair da chamada" : "Chamada de voz com quem está no desenho"}
+            title={call.inCall ? "Sair da chamada" : "Chamada de voz com quem está no desenho. Os participantes podem ver o seu endereço IP"}
             pressed={call.inCall}
-            onClick={() => (call.inCall ? callRef.current?.leave() : void callRef.current?.join())}
+            onClick={() => (call.inCall ? callRef.current?.leave() : joinCall())}
             className={cn("max-md:hidden", inCallCount > 0 && "w-auto px-2")}
           >
             <Icon icon={Phone} />
@@ -1436,6 +1439,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       {linkPreview !== null && <LinkPreview link={linkPreview} onClose={closeLinkPreview} />}
 
       {exportOpen && engine && <ExportDialog engine={engine} title={title.trim() || "Sem título"} slideOrder={slideOrder} onClose={closeExport} />}
+      {callNotice && <CallNotice onJoin={() => void callRef.current?.join()} onClose={() => setCallNotice(false)} />}
       {shareOpen && sceneId && <ShareDialog sceneId={sceneId} title={title.trim() || "Sem título"} canEdit={canEdit} viewer={me?.user.role === "viewer"} onClose={() => setShareOpen(false)} />}
       <input
         ref={fileRef}

@@ -122,6 +122,7 @@ func (s *Server) forgetUsers() {
 	clear(s.users)
 	clear(s.roles)
 	clear(s.spaces)
+	clear(s.accepted)
 	s.forgets++
 	s.usersMu.Unlock()
 	s.forgetNames()
@@ -651,7 +652,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 	for i, d := range going {
 		deleting[i] = leaving{d, d.DeletingAt.Add(WorkspaceGrace).UTC()}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	me := map[string]any{
 		"user":       u,
 		"workspaces": spaces,
 		// The workspaces this person owns that are being deleted, and can still be kept.
@@ -664,7 +665,17 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 		},
 		// After how many days what nobody asked to keep is deleted; 0 is never. The screens say it.
 		"retention": map[string]int{"trashDays": s.cfg.Retention.TrashDays, "autoVersionDays": s.cfg.Retention.AutoVersionDays},
-	})
+	}
+	// Only while there is something to accept (legal.go).
+	if d := s.cfg.Legal; d != nil {
+		accepted, err := s.hasAccepted(r.Context(), u.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		me["legal"] = map[string]any{"version": d.Version, "accepted": accepted}
+	}
+	writeJSON(w, http.StatusOK, me)
 }
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request, _ store.User) {

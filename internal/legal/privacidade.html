@@ -1,0 +1,89 @@
+{{/* RASCUNHO técnico: diz o que o código faz. Falta a revisão jurídica (docs/privacidade-e-termos.md). Mudou o texto, mude DRAW_LEGAL_VERSION. */ -}}
+<p>O Draw é um editor de diagramas para trabalhar em grupo. Esta página diz que dados ele guarda, por quanto tempo, quem os recebe e o que você pode pedir.</p>
+
+<h2>Quem responde pelos dados</h2>
+<p>{{.Controller}}</p>
+<p>Canal para assuntos de privacidade: {{with .ContactName}}{{.}}, {{end}}<a href="mailto:{{.Contact}}">{{.Contact}}</a>.</p>
+
+<h2>O que o Draw guarda</h2>
+<table>
+<thead><tr><th>Dado</th><th>Para quê</th><th>Até quando</th></tr></thead>
+<tbody>
+<tr><th scope="row">Conta: e-mail e nome vindos do login, data do primeiro e do último acesso</th><td data-label="Para quê">identificar você e o seu acesso a cada workspace</td><td data-label="Até quando">você excluir a conta</td></tr>
+<tr><th scope="row">Perfil: apelido, cargo, time, apresentação, fuso horário, avatar, biblioteca pessoal e preferências de aviso</th><td data-label="Para quê">mostrar você a quem trabalha junto e lembrar as suas escolhas</td><td data-label="Até quando">você mudar ou excluir a conta</td></tr>
+<tr><th scope="row">Desenhos, imagens, documentos e versões</th><td data-label="Para quê">o próprio serviço</td><td data-label="Até quando">alguém do workspace excluir de vez, ou o workspace ser excluído.{{if .Facts.TrashDays}} O que está na lixeira sai depois de {{days .Facts.TrashDays}}.{{end}} Das versões automáticas ficam as 100 mais novas de cada desenho{{if .Facts.AutoVersionDays}}, por até {{days .Facts.AutoVersionDays}}{{end}}</td></tr>
+<tr><th scope="row">Comentários e menções, com o nome de quem escreveu</th><td data-label="Para quê">a conversa sobre o desenho</td><td data-label="Até quando">alguém excluir, ou o desenho sair</td></tr>
+<tr><th scope="row">Convites: o e-mail convidado</th><td data-label="Para quê">dar acesso ao workspace</td><td data-label="Até quando">ser aceito, cancelado ou vencer, em 7 dias</td></tr>
+<tr><th scope="row">Tokens de API, sem o segredo, e as chamadas feitas com eles</th><td data-label="Para quê">ligar outros programas ao Draw e mostrar o que fizeram</td><td data-label="Até quando">os tokens, você excluir a conta ou o workspace ser excluído; as chamadas, 90 dias</td></tr>
+{{- if .Facts.AIOwnKey}}
+<tr><th scope="row">Chave de IA que você salvou, cifrada</th><td data-label="Para quê">usar a IA na sua conta do provedor</td><td data-label="Até quando">você excluir a chave ou a conta</td></tr>
+{{- end}}
+{{- if .AI}}
+<tr><th scope="row">Uso da IA: quem pediu, quando, o modelo e o custo. O texto dos pedidos não é guardado</th><td data-label="Para quê">controlar o crédito do workspace</td><td data-label="Até quando">o workspace ser excluído</td></tr>
+{{- end}}
+<tr><th scope="row">Auditoria do workspace: quem fez o quê, quando e de que endereço IP</th><td data-label="Para quê">quem administra o workspace conferir o que aconteceu nele</td><td data-label="Até quando">6 meses, ou o workspace ser excluído</td></tr>
+<tr><th scope="row">Registro de acesso: data, hora e endereço IP, da conta (por um código calculado do e-mail) ou do link usado</th><td data-label="Para quê">atender ordem judicial (Marco Civil da Internet, art. 15)</td><td data-label="Até quando">6 meses</td></tr>
+<tr><th scope="row">Aceite destes documentos: a versão, a data e um código que identifica o texto</th><td data-label="Para quê">saber o que você aceitou e quando</td><td data-label="Até quando">você excluir a conta</td></tr>
+</tbody>
+</table>
+<p>Os registros técnicos dos servidores que ficam na frente do Draw guardam o endereço IP e o endereço de cada página pedida.</p>
+
+<h2>Cookies e armazenamento no navegador</h2>
+<p>O Draw não usa cookie de publicidade nem ferramenta de análise de uso. Ele usa só o que precisa para funcionar:</p>
+<ul>
+<li><strong>Cookie de sessão:</strong> gravado quando você entra, mantém o login. Outro, de curta duração, protege o próprio momento da entrada. Quem abre um link compartilhado, sem login, não recebe esses cookies.</li>
+<li><strong>Armazenamento local,</strong> até você limpar o navegador: o tema claro ou escuro, o último workspace aberto, a escolha entre grade e lista, o nome que você digitou ao abrir um link e o fato de já ter visto o aviso da chamada.</li>
+<li><strong>Armazenamento da aba,</strong> até você fechá-la: a prova de que digitou a senha de um link e o convite que espera o login.</li>
+</ul>
+
+<h2>Quem recebe dados</h2>
+<p>Estas empresas recebem dados para o Draw funcionar, cada uma só no caso indicado:</p>
+<table>
+<thead><tr><th>Empresa</th><th>Para quê</th><th>O que recebe</th><th>Quando</th></tr></thead>
+<tbody>
+{{- range .Parties}}
+<tr><th scope="row">{{.Company}}{{with .Country}} (sede: {{.}}){{end}}</th><td data-label="Para quê">{{.Use}}</td><td data-label="O que recebe">{{.Data}}</td><td data-label="Quando">{{.When}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+
+<h2>O que quem opera o Draw vê</h2>
+<p>Quem administra a plataforma tem uma tela com o nome e o endereço de cada workspace, o nome e o e-mail do dono, quantas pessoas ele tem, quanto ele usa, quando foi criado e a data do último acesso. Ela não mostra desenhos, documentos nem comentários.</p>
+
+<h2>Transferência para outros países</h2>
+<p>Parte das empresas da lista tem sede fora do Brasil. Quando você usa o recurso correspondente, os dados indicados podem ser tratados em outros países. A lista diz a sede de cada uma; onde ela processa os dados é definido por ela.</p>
+{{- if .AI}}
+
+<h2>Inteligência artificial</h2>
+<p>A IA só recebe algo quando alguém pede: gerar, editar ou revisar um diagrama, ou ler uma foto ou um PDF. O Draw não guarda o texto do pedido.</p>
+<p>{{if .Facts.AIZeroRetention}}Nas chamadas que passam pelo OpenRouter, o Draw pede só provedores que não coletam o conteúdo e não o retêm.{{else if .Facts.AIDenyCollection}}Nas chamadas que passam pelo OpenRouter, o Draw pede só provedores que não coletam o conteúdo.{{else}}Nas chamadas que passam pelo OpenRouter, o provedor do modelo pode guardar o conteúdo e usá-lo para treinar, conforme as regras dele.{{end}}{{if .Facts.AIOwnKey}} Com uma chave própria de outro provedor, valem as regras da sua conta nele.{{end}}</p>
+<p>Quem administra o workspace pode desligar a IA para todos, em Configurações.</p>
+{{- end}}
+
+<h2>Chamada de voz</h2>
+<p>A voz e a tela compartilhada vão de um navegador ao outro{{if .Relay}}, diretamente ou por um servidor de retransmissão{{end}}. Por isso, <strong>quem está na mesma chamada pode ver o seu endereço IP.</strong> O Draw não grava a chamada. Só participa quem tem conta no workspace.</p>
+
+<h2>Links sem login</h2>
+<p>Quem tem um link compartilhado, ou o código de incorporação de um desenho, vê o desenho sem ter conta, e pode editá-lo e comentar se o link permitir. O nome que a pessoa digita ao abrir o link aparece para quem está no desenho e fica nos comentários que ela escrever. Senha, validade e revogação ficam com quem criou o link.</p>
+
+<h2>O que você pode fazer</h2>
+<ul>
+<li><strong>Ver e corrigir:</strong> no Perfil.</li>
+<li><strong>Levar os seus dados:</strong> no Perfil, “Exportar meus dados” baixa um arquivo com o perfil, os workspaces, a biblioteca, os aceites e os comentários que você escreveu.</li>
+<li><strong>Excluir a conta:</strong> no Perfil. Não dá para desfazer.</li>
+<li><strong>Outros pedidos sobre os seus dados:</strong> escreva para <a href="mailto:{{.Contact}}">{{.Contact}}</a>.</li>
+</ul>
+
+<h2>O que fica depois de excluir a conta</h2>
+<ul>
+<li>Os desenhos ficam com o workspace. Nos comentários e nas versões, o seu nome vira “Pessoa removida”. Um workspace em que só você estava é excluído depois de 7 dias.</li>
+<li>O que outras pessoas escreveram sobre você nos desenhos e comentários delas.</li>
+<li>A auditoria, sem citar você mas com o endereço IP, e o registro de acesso, até completarem 6 meses.</li>
+{{- if .Facts.AICredit}}
+<li>Se você criou um workspace que recebeu crédito de IA, um código calculado do seu e-mail, sem o nome nem o endereço, para que o crédito não seja dado de novo. Ele não tem prazo para sair.</li>
+{{- end}}
+<li>As cópias de segurança já feitas, até vencerem.</li>
+</ul>
+
+<h2>Mudanças nesta página</h2>
+<p>Cada versão tem uma data, no alto da página. Quando a versão muda, o Draw pede o seu aceite de novo antes de abrir o workspace.</p>

@@ -20,6 +20,7 @@ O que o Draw guarda, por quanto tempo e como sai (#284). Vale para o banco do ap
 | Ícones e estilo do time | `team_icons`, `team_style` | alguém excluir, ou o workspace ser excluído |
 | Crédito e uso de IA | `workspace_ai_*` | o workspace ser excluído. O texto dos pedidos não é guardado |
 | Conta, perfil, avatar, biblioteca pessoal e preferências | `users`, `user_avatars`, `notification_prefs` | a pessoa excluir a conta |
+| Aceite dos termos: versão, data e resumo do texto | `legal_acceptances` | a pessoa excluir a conta ([por quê](privacidade-e-termos.md#o-aceite)) |
 | Chave de IA da pessoa, cifrada | `ai_provider_keys`, `ai_user_choice` | a pessoa excluir a chave ou a conta |
 | Saldo de IA por pessoa, sem uso | `ai_credit_*` | a pessoa excluir a conta; as tabelas saem numa migração futura |
 | Marca de crédito já recebido | `ai_grant_accounts` | **não sai** (abaixo) |
@@ -73,7 +74,7 @@ exportar: exporte antes, ou mantenha, exporte e peça de novo.
 ## Excluir a conta
 
 A pessoa pede no **Perfil** (ou em "Criar workspace", se não tem nenhum), digitando o e-mail. Não há prazo para voltar.
-Saem a conta, o perfil, o avatar, a biblioteca, as chaves, os tokens, as menções e os convites para aquele e-mail. Os
+Saem a conta, o perfil, o avatar, a biblioteca, as chaves, os tokens, as menções, os aceites dos termos e os convites para aquele e-mail. Os
 desenhos ficam com o workspace; nos comentários e nas versões o nome vira "Pessoa removida". Um workspace em que ela
 estava sozinha entra em exclusão. Quem é a única pessoa dona de um workspace com outras pessoas é recusada até passar
 a posse ou excluir o workspace.
@@ -96,8 +97,8 @@ Não vão: histórico de versões, ícones e estilo do time, links, incorporaç�
 desenho com mais de 50.000 elementos, ou grande demais para a importação, vai no arquivo e sai marcado com
 `"importable": false`.
 
-**Pessoa** (no Perfil): um JSON com o perfil, o avatar, os workspaces, as preferências, a biblioteca e os comentários que
-ela escreveu. De um workspace em que ela não está mais, o comentário vai sem o nome do workspace nem o título do desenho.
+**Pessoa** (no Perfil): um JSON com o perfil, o avatar, os workspaces, as preferências, a biblioteca, os aceites dos termos, se houver, e os
+comentários que ela escreveu. De um workspace em que ela não está mais, o comentário vai sem o nome do workspace nem o título do desenho.
 
 Os limites estão em [Limites por pedido e por conexão](limites.md).
 

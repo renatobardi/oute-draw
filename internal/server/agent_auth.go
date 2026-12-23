@@ -159,7 +159,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			deny(rec)
 		} else if suspended {
 			writeError(rec, http.StatusForbidden, suspendedMessage)
-		} else {
+		} else if s.mayProceed(rec, r, user) {
 			r.Body = http.MaxBytesReader(rec, r.Body, maxAgentBody)
 			next.ServeHTTP(rec, r)
 		}

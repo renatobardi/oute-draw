@@ -3,6 +3,7 @@ import { Moon, Sun } from "lucide-react";
 
 import { useSession, safeNext } from "../session";
 import { navigate } from "../nav";
+import { LegalLinks } from "./LegalLinks";
 import { Button, Card, Icon, Logo } from "../ui/components";
 import { getPreferredTheme, setTheme, type Theme } from "../ui/theme";
 import { pageTitle } from "../ui/title";
@@ -50,6 +51,7 @@ export function Login({ denied = false }: { denied?: boolean }) {
       <a href="/" className="text-xs text-muted-foreground underline-offset-2 hover:underline">
         Voltar para o início
       </a>
+      <LegalLinks />
     </main>
   );
 }

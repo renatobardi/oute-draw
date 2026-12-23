@@ -52,6 +52,8 @@ const KNOWN: Record<string, string> = {
   "too many icons sent in a short time": "Muitos ícones enviados em pouco tempo. Espere um minuto e tente de novo.",
   "too many exports in a short time": "Muitas exportações em pouco tempo. Espere uns 10 minutos e tente de novo.",
   "busy with other exports": "O servidor está ocupado com outras exportações. Tente de novo em alguns minutos.",
+  "sign in to the app and accept the current terms and privacy policy first": "É preciso aceitar os termos e a política de privacidade antes de continuar.",
+  "the documents have another version now: read it and accept again": "Os documentos mudaram enquanto você lia. Leia a versão nova e aceite de novo.",
   "this workspace is suspended": "Este workspace está suspenso: dá para ver e exportar, mas não para alterar.",
   "the first workspace is not deleted from here": "O workspace inicial da instalação não é excluído por aqui.",
   "the workspace is no longer in the state this starts from": "O estado deste workspace mudou. Recarregue a lista e confira antes de tentar de novo.",

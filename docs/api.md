@@ -22,6 +22,8 @@ Authorization: Bearer draw_…
 - **Revogar vale na chamada seguinte**, inclusive numa conexão MCP já aberta. Um admin revoga o de qualquer pessoa.
 - **Quem sai de `emails.txt` perde o acesso por token** na chamada seguinte, desde que o container enxergue o
   arquivo novo: se o editor trocou o arquivo em vez de escrever nele, só depois de recriar o container ([deploy](deploy.md)).
+- **Se o servidor publica termos de uso** ([como](privacidade-e-termos.md)), o token responde `403` com
+  `"code":"legal_acceptance_required"` até a pessoa dona dele entrar no app e aceitar a versão atual.
 - O servidor guarda só o hash do token.
 - Cada chamada com um token conhecido fica registrada por 90 dias: quando, token, rota ou ferramenta, desenho e
   resposta. A tela mostra as 100 últimas. O que foi recusado por excesso (429), também dentro de um lote no MCP, ou com token desconhecido não

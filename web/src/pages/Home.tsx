@@ -9,6 +9,7 @@ import exampleSketch from "../assets/home/exemplo-esboco.webp";
 import { Badge, Button, Card, Icon, Logo } from "../ui/components";
 import { applyTheme } from "../ui/theme";
 import { pageTitle } from "../ui/title";
+import { LegalLinks } from "./LegalLinks";
 
 // Public home (no session). Copy and structure follow docs/design/draw-v1 (mockup/Main.dc.html).
 // The images are captures of this app running locally with test data; how to redo them is in
@@ -156,6 +157,7 @@ export function Home() {
         <div className="mx-auto flex max-w-[1120px] flex-wrap items-center gap-3 px-6 py-6 text-xs text-muted-foreground">
           <span>Draw by Oute</span>
           <div className="flex-1" />
+          <LegalLinks />
           <a href={SIGN_IN} className="no-underline text-muted-foreground hover:text-foreground">
             Entrar
           </a>

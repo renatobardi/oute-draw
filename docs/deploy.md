@@ -551,7 +551,7 @@ sobe com a segunda sem a primeira, e o proxy espera o app.
 - No Google Cloud, a tela de consentimento do cliente OAuth do draw está como **Externo** e **Em produção**. Em
   "Teste", o Google só deixa entrar as contas cadastradas lá.
 - `DRAW_PLATFORM_ADMINS` está no `.env` com o seu e-mail (seção 21): é por lá que se suspende um workspace abusivo.
-- As páginas de privacidade e termos estão publicadas (#298).
+- As páginas de privacidade e termos estão publicadas (seção 22).
 
 **Uma ação por vez, no LXC, em `/opt/app`:**
 
@@ -618,3 +618,13 @@ workspace suspenso.
 suspensão já feita, com três diferenças: "sair do workspace" também responde 403, uma mudança de estado feita pelo binário
 novo só chega a ele em até 30 s, e um dono que cancela a exclusão de um workspace suspenso o recebe **ativo**. Confira a
 lista em `/admin` depois de avançar de novo.
+
+## 22. Privacidade, termos e security.txt (#298)
+
+Nascem desligados: sem `DRAW_LEGAL_*`, `DRAW_PRIVACY_CONTACT` e `DRAW_SECURITY_CONTACT` no `.env`, as rotas respondem 404 e
+nada é pedido a ninguém. **Não ligue antes da revisão jurídica:** a lista do que decidir, como ligar, conferir e desligar,
+e o que o binário anterior responde em cada rota estão em [Privacidade, termos e security.txt](privacidade-e-termos.md).
+
+- Configuração pela metade impede o app de subir.
+- Ligar para, até o aceite do dono, os tokens de API de cada conta.
+- `OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `GET=^/privacidade$`, `GET=^/termos$` e `GET=^/\.well-known/security\.txt$`.

@@ -62,6 +62,7 @@ var notAudited = map[string]string{
 	"POST /api/notifications/read":          "só da pessoa: os avisos dela",
 	"PUT /api/notification-prefs":           "só da pessoa: as preferências dela",
 	"GET /api/account/export":               "só da pessoa: os dados dela, e os workspaces não saem por aqui",
+	"POST /api/legal/accept":                "só da pessoa: o aceite dela tem a própria tabela, legal_acceptances",
 	"PUT /api/library":                      "só da pessoa: a biblioteca dela",
 	"PUT /api/profile":                      "só da pessoa: o perfil dela",
 	"PUT /api/profile/avatar":               "só da pessoa: o avatar dela",

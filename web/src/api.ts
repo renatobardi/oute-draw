@@ -1,4 +1,5 @@
 import { knownMessage, serverMessage } from "./apiMessages.ts";
+import { NEEDS_ACCEPTANCE, askAcceptance, readLegal, type Legal } from "./legal.ts";
 import { liveProtocols } from "./live.ts";
 import { apiPath, currentWorkspace, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
 import type { Preview } from "./dsl/ops.ts";
@@ -56,6 +57,8 @@ export interface Me {
   leaving: LeavingWorkspace[];
   /** Depois de quantos dias o servidor exclui de vez o que ninguém pediu para guardar; 0 é nunca. */
   retention: { trashDays: number; autoVersionDays: number };
+  /** O aceite dos termos e da política de privacidade; `null` quando não há o que aceitar. */
+  legal: Legal | null;
   /** Se `/admin` abre para esta pessoa. */
   platformAdmin: boolean;
   /** O workspace aberto, com o papel de verdade ("owner" incluído). Só existe dentro de um (`meIn`). */
@@ -412,6 +415,7 @@ export async function request<T>(
     } catch {
       /* not JSON: the proxy answered, not the app */
     }
+    if (code === NEEDS_ACCEPTANCE) askAcceptance();
     throw new ApiError(res.status, errorMessage(res.status, detail, quota), reason, problems, code, detail, quota, about);
   }
   if (res.status === 204) {
@@ -457,11 +461,12 @@ export const api = {
   /** A lista de workspaces sai conferida: o resto do app não relê o formato. */
   me: async (): Promise<Me> => {
     const me = await get<Me>("/api/me");
-    const raw = me as { platformAdmin?: unknown; workspaces?: unknown; deleting?: unknown; retention?: { trashDays?: unknown; autoVersionDays?: unknown } };
+    const raw = me as { platformAdmin?: unknown; workspaces?: unknown; deleting?: unknown; legal?: unknown; retention?: { trashDays?: unknown; autoVersionDays?: unknown } };
     return {
       ...me,
       workspaces: readWorkspaces(raw.workspaces),
       leaving: readLeaving(raw.deleting),
+      legal: readLegal(raw.legal),
       platformAdmin: raw.platformAdmin === true,
       retention: { trashDays: readDays(raw.retention?.trashDays), autoVersionDays: readDays(raw.retention?.autoVersionDays) },
     };
@@ -479,6 +484,8 @@ export const api = {
   canExportAccount: () => request<void>("GET", "/api/account/export?check=1"),
   exportAccountUrl: () => "/api/account/export",
   deleteAccount: (confirm: string) => request<void>("DELETE", "/api/account", { confirm }),
+  /** Aceita a versão que a pessoa leu; 409 quando já há outra. */
+  acceptLegal: (version: string) => request<void>("POST", "/api/legal/accept", { version }),
   createWorkspace: (name: string, slug: string) => request<WorkspaceRef>("POST", "/api/workspaces", { name, slug }),
   acceptInvite: (token: string) => request<WorkspaceRef>("POST", "/api/invites/accept", { token }),
 

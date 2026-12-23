@@ -174,8 +174,9 @@ const keepInside = (e: SyntheticEvent) => e.stopPropagation();
 /**
  * Janela modal. Fecha pelo X, por Esc e, com `closeOnBackdrop`, por clique fora. `footer` leva as ações, à direita.
  * O X vem depois do conteúdo no DOM: ao abrir, o foco cai no primeiro controle do conteúdo, não nele.
+ * `required`: sem X e sem fechar pelo navegador; quem usa também segura o Esc (`useEscape`).
  */
-export function Dialog({ open, onOpenChange, title, description, children, footer, className, closeOnBackdrop }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children?: ReactNode; footer?: ReactNode; className?: string; closeOnBackdrop?: boolean }) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, className, closeOnBackdrop, required }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children?: ReactNode; footer?: ReactNode; className?: string; closeOnBackdrop?: boolean; required?: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -192,12 +193,12 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
     const dialog = dialogRef.current;
     if (open && dialog) return guardOutside(window, dialog);
   }, [open]);
-  return <dialog ref={dialogRef} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onClose={() => onOpenChange(false)} onKeyDown={keepInside} onCut={keepInside} onPaste={keepInside} onPointerDown={(e) => (pressedOutside.current = onBackdrop(e))} onClick={(e) => closeOnBackdrop && pressedOutside.current && onBackdrop(e) && onOpenChange(false)} className={cn("m-auto w-[min(32rem,calc(100%-2rem))] rounded-4xl border-0 bg-popover p-0 text-popover-foreground ring-1 ring-foreground/10 backdrop:bg-black/35", className)}>
+  return <dialog ref={dialogRef} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onCancel={(e) => required && e.target === e.currentTarget && e.preventDefault()} onClose={() => onOpenChange(false)} onKeyDown={keepInside} onCut={keepInside} onPaste={keepInside} onPointerDown={(e) => (pressedOutside.current = onBackdrop(e))} onClick={(e) => closeOnBackdrop && pressedOutside.current && onBackdrop(e) && onOpenChange(false)} className={cn("m-auto w-[min(32rem,calc(100%-2rem))] rounded-4xl border-0 bg-popover p-0 text-popover-foreground ring-1 ring-foreground/10 backdrop:bg-black/35", className)}>
     <div className="relative">
       <div className="space-y-1 p-6 pr-14"><h2 id={titleId} className="text-base font-medium">{title}</h2>{description && <p id={descriptionId} className="text-sm text-muted-foreground">{description}</p>}</div>
       {children != null && children !== false && <div className="px-6 pb-6">{children}</div>}
       {footer && <div className="flex justify-end gap-2 px-6 pb-6">{footer}</div>}
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="Fechar" title="Fechar" className="absolute right-4 top-4" onClick={() => onOpenChange(false)}><X /></Button>
+      {!required && <Button type="button" variant="ghost" size="icon-sm" aria-label="Fechar" title="Fechar" className="absolute right-4 top-4" onClick={() => onOpenChange(false)}><X /></Button>}
     </div>
   </dialog>;
 }

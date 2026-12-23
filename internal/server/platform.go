@@ -33,6 +33,9 @@ func (s *Server) withPlatformAdmin(h userHandler) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "internal error")
 			return
 		}
+		if !s.mayProceed(w, r, u) {
+			return
+		}
 		h(w, r, u)
 	}
 }

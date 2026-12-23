@@ -13,6 +13,7 @@ nav:
   - Limites por pedido e por conexão: limites.md
   - Auditoria e registro de acesso: auditoria.md
   - Retenção e exclusão de dados: retencao.md
+  - Privacidade, termos e security.txt: privacidade-e-termos.md
   - Diagrama do repo: diagrama-repo.md
   - Mapa vivo do host: mapa-vivo.md
   - Design v1: design/draw-v1/README.md
