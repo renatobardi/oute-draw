@@ -97,6 +97,8 @@ func setup(t *testing.T) *env {
 	app := New(cfg, st, web, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	srv := httptest.NewServer(app.Handler())
 	t.Cleanup(srv.Close)
+	t.Cleanup(app.dsl.Close)
+	t.Cleanup(app.docs.Close)
 	return &env{t: t, url: srv.URL, srv: app}
 }
 

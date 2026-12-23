@@ -133,6 +133,18 @@ func (e *Engine) put(w *worker) {
 	})
 }
 
+// Close ends the processes that wait for a call. The server does not need it, as they leave
+// with it; a test that makes many engines does.
+func (e *Engine) Close() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, w := range e.idle {
+		w.idle.Stop()
+		w.stop()
+	}
+	e.idle = nil
+}
+
 // ask makes one call in a process and reads why it died when it did.
 func (e *Engine) ask(ctx context.Context, name string, args []any) (string, error) {
 	w, err := e.take(ctx)

@@ -37,6 +37,7 @@ func (c ceiling) timeout() time.Duration {
 func layOut(t *testing.T, name, source string, c ceiling, directions []string, minElements int) {
 	t.Helper()
 	e := New(engine(t).script, DefaultSlots, c.timeout())
+	t.Cleanup(e.Close)
 	for _, direction := range directions {
 		t.Run(strings.TrimSpace(name+" "+direction), func(t *testing.T) {
 			res, err := e.Apply(context.Background(), "estilo {\n direcao: "+direction+"\n}\n"+source, nil)

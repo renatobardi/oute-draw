@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/renatobardi/oute-draw/internal/config"
 )
 
 func cspReport(document, blocked, directive, disposition string) []byte {
@@ -51,6 +53,11 @@ func TestCSPReportsAreCountedWithoutAnyAddress(t *testing.T) {
 	send(204, cspReport("%zz", "chrome-extension://abcdef/x.js", "script-src", "report"))
 	send(204, cspReport("https://draw.test/", "https://x\n\"level\":\"ERROR\"/", "img-src", "report"))
 	send(204, cspReport("https://draw.test/", "https://"+strings.Repeat("a", 3000)+".test/", "img-src", "report"))
+	// Without a disposition, the mode is the app's.
+	e.srv.cfg.CSP = config.CSPEnforce
+	send(204, cspReport(page, "inline", "script-src", ""))
+	e.srv.cfg.CSP = config.CSPReport
+	send(204, cspReport(page, "inline", "script-src", ""))
 	// WebKit sends its reports without saying from where; no other route takes that.
 	if r := e.do("POST", cspReportPath, "", cspReport(page, "eval", "script-src", "report"), "Origin", "null"); r.status != 204 {
 		t.Errorf("Origin null = %d", r.status)
@@ -103,6 +110,8 @@ func TestCSPReportsAreCountedWithoutAnyAddress(t *testing.T) {
 		"script-src extension other report":                  1,
 		"img-src other / report":                             2,
 		"script-src eval /s report":                          1,
+		"script-src inline /s enforce":                       1,
+		"script-src inline /s report":                        1,
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("counts = %v\nwant     %v", got, want)

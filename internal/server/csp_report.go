@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/renatobardi/oute-draw/internal/config"
 )
 
 // The reports of what the content policy blocked, or would block (headers.go), which browsers
@@ -71,9 +73,10 @@ func (s *Server) handleCSPReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "not a report")
 		return
 	}
-	mode := "report"
-	if p.Disposition == "enforce" {
-		mode = p.Disposition
+	// WebKit does not say which; then it is the mode the app is in.
+	mode := config.CSPReport
+	if p.Disposition == config.CSPEnforce || p.Disposition == "" && s.cfg.CSP == config.CSPEnforce {
+		mode = config.CSPEnforce
 	}
 	s.csp.count(cspKind{directive, blockedKind(p.Blocked, r.Host), pageKind(p.Document), mode})
 	w.WriteHeader(http.StatusNoContent)

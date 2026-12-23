@@ -19,7 +19,9 @@ func engine(t *testing.T) *Engine {
 	if script == nil {
 		t.Fatal("web/dist-agent/dsl.js is missing: run `make web`")
 	}
-	return New(script, DefaultSlots, DefaultTimeout)
+	e := New(script, DefaultSlots, DefaultTimeout)
+	t.Cleanup(e.Close)
+	return e
 }
 
 const code = `// comentário
