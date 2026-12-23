@@ -260,9 +260,17 @@ func TestTheWorkspaceIsAValueNotSQL(t *testing.T) {
 // 0014). The list is short on purpose and lives here: a new use has to be argued for by
 // adding it, with its reason.
 func TestWhoCrossesWorkspaces(t *testing.T) {
-	allowed := map[string]string{
-		"store.go":  "Migrate: a migration works on the rows of every workspace",
-		"format.go": "Format: the stored format is one for the whole database",
+	// File, how many statements, and why.
+	allowed := map[string]struct {
+		n   int
+		why string
+	}{
+		"store.go":    {1, "Migrate: a migration works on the rows of every workspace"},
+		"format.go":   {1, "Format: the stored format is one for the whole database"},
+		"scenes.go":   {2, "ShareByToken and missingShare: a share token names its drawing, and the drawing its workspace"},
+		"embeds.go":   {1, "PictureByEmbed: the same, for an embed token"},
+		"tokens.go":   {2, "UseToken: an API token names its workspace; PruneCalls: the trail of every workspace ages alike"},
+		"mentions.go": {5, "ClaimMail and FinishMail: one mailer sends the mentions of every workspace"},
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -270,22 +278,23 @@ func TestWhoCrossesWorkspaces(t *testing.T) {
 	}
 	seen := map[string]int{}
 	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") || f == "scope.go" { // scope.go only defines it
+		if strings.HasSuffix(f, "_test.go") || f == "scope.go" { // scope.go only defines the door
 			continue
 		}
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := strings.Count(string(src), "crossWorkspaces") + strings.Count(string(src), "app.cross_workspace"); n > 0 {
+		text := string(src)
+		if n := strings.Count(text, "crossWorkspaces") + strings.Count(text, "app.cross_workspace") + strings.Count(text, "everyWorkspace()"); n > 0 {
 			seen[f] = n
 		}
 	}
 	for f, n := range seen {
-		if allowed[f] == "" {
+		if want, ok := allowed[f]; !ok {
 			t.Errorf("%s opens the rows of every workspace (%d times) and is not on the list", f, n)
-		} else if n != 1 {
-			t.Errorf("%s opens the rows of every workspace %d times, want once (%s)", f, n, allowed[f])
+		} else if n != want.n {
+			t.Errorf("%s opens the rows of every workspace %d times, want %d (%s)", f, n, want.n, want.why)
 		}
 	}
 	for f := range allowed {

@@ -398,7 +398,7 @@ func TestBatchOverTheLimitIsNotRecorded(t *testing.T) {
 	if refused == 0 || refused >= len(batch) {
 		t.Fatalf("%d of %d refused: %.300s", refused, len(batch), r.body)
 	}
-	calls, err := e.srv.store.ListCalls(context.Background(), "", 1000)
+	calls, err := e.first().ListCalls(context.Background(), "", 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -658,14 +658,15 @@ func TestRewriteOverANewerVersion(t *testing.T) {
 	tok := e.token(editor, "read", "write")
 	id := e.create(tok, "a\n").ID
 	c := &agentCall{token: tok.Token, user: store.User{ID: tok.Token.UserID, Name: "ed", Role: "editor"}}
-	ctx, touched := context.Background(), 0
+	// Past the gate, which is what puts the workspace of the token in the context.
+	ctx, touched := store.WithWorkspace(context.Background(), e.srv.first), 0
 	touch := func(times int) codeChange {
 		touched = 0
 		return func(func() (string, error)) (string, error) {
 			if touched < times {
 				touched++
 				el := fmt.Sprintf(`{"id":"h%d-%d","type":"ellipse","version":1,"versionNonce":1}`, times, touched)
-				if _, err := e.srv.store.SaveContent(ctx, id, store.ContentSave{Elements: []json.RawMessage{json.RawMessage(el)}}); err != nil {
+				if _, err := e.first().SaveContent(ctx, id, store.ContentSave{Elements: []json.RawMessage{json.RawMessage(el)}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -678,7 +679,7 @@ func TestRewriteOverANewerVersion(t *testing.T) {
 	if _, err := e.srv.agentRewrite(ctx, c, id, nil, touch(saveAttempts)); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("err = %v, want a conflict after %d attempts", err, saveAttempts)
 	}
-	sc, _ := e.srv.store.GetScene(ctx, id)
+	sc, _ := e.first().GetScene(ctx, id)
 	if _, err := e.srv.agentRewrite(ctx, c, id, &sc.Version, touch(1)); !errors.Is(err, store.ErrConflict) || touched != 1 {
 		t.Fatalf("err = %v after %d, want a conflict at once", err, touched)
 	}
@@ -745,7 +746,7 @@ func TestPruneCalls(t *testing.T) {
 	e.want(e.agent("GET", "/api/v1/me", tok.Secret, nil), 200)
 	e.want(e.agent("GET", "/api/v1/me", tok.Secret, nil), 200)
 	e.sql(`UPDATE api_calls SET at = now() - interval '100 days' WHERE id = (SELECT min(id) FROM api_calls)`)
-	n, err := e.srv.store.PruneCalls(context.Background(), 90*24*time.Hour)
+	n, err := e.first().PruneCalls(context.Background(), 90*24*time.Hour)
 	if err != nil || n != 1 {
 		t.Fatalf("pruned %d, %v", n, err)
 	}

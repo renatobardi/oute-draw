@@ -480,7 +480,7 @@ func TestMentionIsSavedAgainAfterABriefDatabaseFailure(t *testing.T) {
 			if calls <= n {
 				return nil, errors.New("conexão perdida")
 			}
-			return e.srv.store.AddMentions(ctx, sceneID, commentID, authorID, ids, body, email)
+			return e.first().AddMentions(ctx, sceneID, commentID, authorID, ids, body, email)
 		}
 	}
 
@@ -518,7 +518,7 @@ func TestFinishMailDropsTheOutcomeOfAClaimThatWasTakenOver(t *testing.T) {
 	scene := e.newScene("Posse")
 	c := e.comment(admin, scene, "oi @bia", ids[bia])
 	ctx := context.Background()
-	st := e.srv.store
+	st := e.first()
 
 	slow, err := st.ClaimMail(ctx, 10)
 	if err != nil || len(slow) != 1 {

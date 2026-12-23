@@ -102,6 +102,27 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			s.fail(w, r, err)
 			return
 		}
+		// A token works in one workspace, with the role its owner has there now: who left
+		// the workspace holds a dead token, and so does everyone while it is being deleted.
+		suspended := false
+		if token.WorkspaceID != "" {
+			r = r.WithContext(store.WithWorkspace(r.Context(), token.WorkspaceID))
+		}
+		if !dead {
+			ws, found, err := s.workspace(r.Context(), token.WorkspaceID, false)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			role, err := s.roleIn(r.Context(), token.WorkspaceID, user.ID)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			user.Role = role
+			dead = !found || ws.Status == "deleting" || role == ""
+			suspended = found && ws.Status == "suspended"
+		}
 		// Out of emails.txt is as dead as revoked, until the person is back in it.
 		if !dead {
 			listed, err := s.listed(user.Email)
@@ -132,6 +153,8 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), agentCallKey{}, call))
 		if dead {
 			deny(rec)
+		} else if suspended {
+			writeError(rec, http.StatusForbidden, "this workspace is suspended")
 		} else {
 			r.Body = http.MaxBytesReader(rec, r.Body, maxAgentBody)
 			next.ServeHTTP(rec, r)

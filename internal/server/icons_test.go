@@ -216,7 +216,7 @@ func TestTeamIconLibraryFull(t *testing.T) {
 	var me struct{ User struct{ ID string } }
 	e.want(e.do("GET", "/api/me", iconEditor, nil), http.StatusOK).json(t, &me)
 	for i := range 200 {
-		if _, err := e.srv.store.AddTeamIcon(t.Context(), fmt.Sprintf("i%d", i), "i", []byte("x"), me.User.ID); err != nil {
+		if _, err := e.first().AddTeamIcon(t.Context(), fmt.Sprintf("i%d", i), "i", []byte("x"), me.User.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -229,7 +229,7 @@ func TestTeamIconLibraryFullConcurrently(t *testing.T) {
 	var me struct{ User struct{ ID string } }
 	e.want(e.do("GET", "/api/me", iconEditor, nil), http.StatusOK).json(t, &me)
 	for i := range store.MaxTeamIcons - 1 {
-		if _, err := e.srv.store.AddTeamIcon(t.Context(), fmt.Sprintf("i%d", i), "i", []byte("x"), me.User.ID); err != nil {
+		if _, err := e.first().AddTeamIcon(t.Context(), fmt.Sprintf("i%d", i), "i", []byte("x"), me.User.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -244,7 +244,7 @@ func TestTeamIconLibraryFullConcurrently(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				_, errs[i] = e.srv.store.AddTeamIcon(t.Context(), fmt.Sprintf("corrida%d-%d", round, i), "c", []byte("x"), me.User.ID)
+				_, errs[i] = e.first().AddTeamIcon(t.Context(), fmt.Sprintf("corrida%d-%d", round, i), "c", []byte("x"), me.User.ID)
 			}()
 		}
 		close(start)
@@ -258,7 +258,7 @@ func TestTeamIconLibraryFullConcurrently(t *testing.T) {
 				t.Errorf("unexpected error: %v", err)
 			}
 		}
-		icons, err := e.srv.store.TeamIconNames(t.Context())
+		icons, err := e.first().TeamIconNames(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +267,7 @@ func TestTeamIconLibraryFullConcurrently(t *testing.T) {
 		}
 		for _, icon := range icons {
 			if strings.HasPrefix(icon.Slug, "corrida") {
-				if err := e.srv.store.DeleteTeamIcon(t.Context(), icon.ID); err != nil {
+				if err := e.first().DeleteTeamIcon(t.Context(), icon.ID); err != nil {
 					t.Fatal(err)
 				}
 			}

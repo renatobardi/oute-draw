@@ -30,16 +30,56 @@ type db struct {
 	pool *pgxpool.Pool
 	// ws is the workspace every statement declares; empty means none (the store before In).
 	ws string
+	// every opens the rows of every workspace instead (everyWorkspace).
+	every bool
+}
+
+type workspaceKey struct{}
+
+// WithWorkspace returns a context whose statements run inside the workspace: the store
+// reads it on every call. It is how a request says which workspace it is about, once,
+// where the server has checked that the asker belongs to it.
+func WithWorkspace(ctx context.Context, workspaceID string) context.Context {
+	return context.WithValue(ctx, workspaceKey{}, workspaceID)
+}
+
+// WorkspaceOf is the workspace WithWorkspace put in the context; empty when none.
+func WorkspaceOf(ctx context.Context) string {
+	id, _ := ctx.Value(workspaceKey{}).(string)
+	return id
+}
+
+// at is the door as this call sees it: a store put inside a workspace by In stays there;
+// otherwise the workspace is the one of the context. With neither, nothing is declared,
+// and the policy of the database shows no row.
+func (d db) at(ctx context.Context) db {
+	if !d.every && d.ws == "" {
+		d.ws = WorkspaceOf(ctx)
+	}
+	return d
+}
+
+// bare reports whether statements go as they are, declaring nothing.
+func (d db) bare() bool { return d.ws == "" && !d.every }
+
+// head is the statement that goes before each one, with its arguments.
+func (d db) head() (string, []any) {
+	if d.every {
+		return crossWorkspaces, nil
+	}
+	return declare, []any{d.ws}
 }
 
 // Exec runs one statement. Inside a workspace it goes in one batch with the declaration:
 // pgx sends a batch as one implicit transaction, so the two share it and cost one trip.
 func (d db) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if d.ws == "" {
+	d = d.at(ctx)
+	if d.bare() {
 		return d.pool.Exec(ctx, sql, args...)
 	}
 	b := &pgx.Batch{}
-	b.Queue(declare, d.ws)
+	head, args0 := d.head()
+	b.Queue(head, args0...)
 	b.Queue(sql, args...)
 	res := d.pool.SendBatch(ctx, b)
 	if _, err := res.Exec(); err != nil {
@@ -56,11 +96,13 @@ func (d db) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTa
 // Query runs one query. The rows keep the batch (and its connection) until they are
 // closed or read to the end, as rows of the pool keep theirs.
 func (d db) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
-	if d.ws == "" {
+	d = d.at(ctx)
+	if d.bare() {
 		return d.pool.Query(ctx, sql, args...)
 	}
 	b := &pgx.Batch{}
-	b.Queue(declare, d.ws)
+	head, args0 := d.head()
+	b.Queue(head, args0...)
 	b.Queue(sql, args...)
 	res := d.pool.SendBatch(ctx, b)
 	if _, err := res.Exec(); err != nil {
@@ -77,7 +119,8 @@ func (d db) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error
 
 // QueryRow runs a query of one row. Like the pool's, it does nothing until Scan.
 func (d db) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	if d.ws == "" {
+	d = d.at(ctx)
+	if d.bare() {
 		return d.pool.QueryRow(ctx, sql, args...)
 	}
 	return batchRow{d: d, ctx: ctx, sql: sql, args: args}
@@ -85,11 +128,13 @@ func (d db) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 
 // Begin opens a transaction that has already declared the workspace.
 func (d db) Begin(ctx context.Context) (pgx.Tx, error) {
+	d = d.at(ctx)
 	tx, err := d.pool.Begin(ctx)
-	if err != nil || d.ws == "" {
+	if err != nil || d.bare() {
 		return tx, err
 	}
-	if _, err := tx.Exec(ctx, declare, d.ws); err != nil {
+	head, args := d.head()
+	if _, err := tx.Exec(ctx, head, args...); err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, err
 	}
@@ -143,7 +188,8 @@ type batchRow struct {
 
 func (r batchRow) Scan(dest ...any) error {
 	b := &pgx.Batch{}
-	b.Queue(declare, r.d.ws)
+	head, args0 := r.d.head()
+	b.Queue(head, args0...)
 	b.Queue(r.sql, r.args...)
 	res := r.d.pool.SendBatch(r.ctx, b)
 	if _, err := res.Exec(); err != nil {
@@ -156,6 +202,11 @@ func (r batchRow) Scan(dest ...any) error {
 	}
 	return err
 }
+
+// everyWorkspace is the door of the few statements that cross workspaces by definition:
+// finding the workspace a token belongs to, and the jobs that serve all of them. A test
+// keeps the list of who uses it (TestWhoCrossesWorkspaces).
+func (s *Store) everyWorkspace() db { return db{pool: s.pool, every: true} }
 
 // In returns the same store working inside one workspace: every statement it sends
 // declares that workspace first. The pool is shared, and closing either closes both.

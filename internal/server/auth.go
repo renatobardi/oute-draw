@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,9 +27,22 @@ type actor struct {
 	Guest bool
 	// SharedBy is, for a guest, who created the link.
 	SharedBy string
+	// Workspace is the workspace of the scene: the one the request works in.
+	Workspace string
+	// Key names the access the actor came in with, for the hub to end a live connection
+	// when that access is gone (hub.Kick).
+	Key string
 }
 
-var roleRank = map[string]int{"viewer": 1, "editor": 2, "admin": 3}
+// A role belongs to a membership: the same person may be owner of one workspace and viewer
+// of another.
+var roleRank = map[string]int{"viewer": 1, "editor": 2, "admin": 3, "owner": 4}
+
+// isAdmin reports whether the role administers the workspace.
+func isAdmin(role string) bool { return roleRank[role] >= roleRank["admin"] }
+
+func memberKey(userID, workspaceID string) string { return "user:" + userID + "@" + workspaceID }
+func linkKey(linkID string) string                { return "link:" + linkID }
 
 // currentUser resolves the signed-in user. In proxy mode the identity is the email
 // header oauth2-proxy sets; the deployment must make sure nothing else can reach the
@@ -69,40 +83,198 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 func (s *Server) forgetUsers() {
 	s.usersMu.Lock()
 	clear(s.users)
+	clear(s.roles)
+	clear(s.spaces)
 	s.usersMu.Unlock()
+}
+
+// How long a role or a workspace read from the database is believed. A change made
+// through this server forgets them at once (forgetUsers).
+const accessTTL = 30 * time.Second
+
+type cachedRole struct {
+	role    string // "" = not a member
+	expires time.Time
+}
+
+type cachedSpace struct {
+	ws      store.Workspace
+	found   bool
+	expires time.Time
+}
+
+// workspace finds a workspace by its id or, with bySlug, by the name in its address.
+func (s *Server) workspace(ctx context.Context, name string, bySlug bool) (store.Workspace, bool, error) {
+	key := "id:" + name
+	if bySlug {
+		key = "slug:" + name
+	}
+	s.usersMu.Lock()
+	c, ok := s.spaces[key]
+	s.usersMu.Unlock()
+	if ok && time.Now().Before(c.expires) {
+		return c.ws, c.found, nil
+	}
+	var ws store.Workspace
+	var err error
+	if bySlug {
+		// Only what could be a slug reaches the database, and the cache.
+		if !store.ValidSlug(name) {
+			return ws, false, nil
+		}
+		ws, err = s.store.WorkspaceBySlug(ctx, name)
+	} else {
+		ws, err = s.store.WorkspaceByID(ctx, name)
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return ws, false, err
+	}
+	found := err == nil
+	s.usersMu.Lock()
+	s.spaces[key] = cachedSpace{ws: ws, found: found, expires: time.Now().Add(accessTTL)}
+	s.usersMu.Unlock()
+	return ws, found, nil
+}
+
+// roleIn is the role of a person in a workspace; "" when they are not a member.
+func (s *Server) roleIn(ctx context.Context, workspaceID, userID string) (string, error) {
+	key := memberKey(userID, workspaceID)
+	s.usersMu.Lock()
+	c, ok := s.roles[key]
+	s.usersMu.Unlock()
+	if ok && time.Now().Before(c.expires) {
+		return c.role, nil
+	}
+	role, err := s.store.Membership(ctx, workspaceID, userID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	s.usersMu.Lock()
+	s.roles[key] = cachedRole{role: role, expires: time.Now().Add(accessTTL)}
+	s.usersMu.Unlock()
+	return role, nil
+}
+
+func writes(r *http.Request) bool {
+	return r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
+}
+
+// member is the one door of the workspace routes: who is asking, which workspace the
+// request is about, and the role the person has in it. The workspace is the one named in
+// the address (/api/w/{workspace}/…); an address from before workspaces names none and
+// means the first one. The user comes back with that role.
+//
+// Not being a member answers 404, like a workspace that does not exist: nobody learns
+// from here which slugs are taken. A suspended workspace can be read and not written.
+func (s *Server) member(r *http.Request) (store.User, store.Workspace, int) {
+	u, ok := s.currentUser(r)
+	if !ok {
+		return u, store.Workspace{}, http.StatusUnauthorized
+	}
+	name, bySlug := s.first, false
+	if strings.Contains(r.Pattern, "{workspace}") {
+		name, bySlug = r.PathValue("workspace"), true
+	}
+	ws, found, err := s.workspace(r.Context(), name, bySlug)
+	if err != nil {
+		s.log.Error("workspace lookup", "err", err)
+		return u, ws, http.StatusInternalServerError
+	}
+	if !found || ws.Status == "deleting" {
+		return u, ws, http.StatusNotFound
+	}
+	role, err := s.roleIn(r.Context(), ws.ID, u.ID)
+	if err != nil {
+		s.log.Error("membership lookup", "err", err)
+		return u, ws, http.StatusInternalServerError
+	}
+	if role == "" {
+		return u, ws, http.StatusNotFound
+	}
+	u.Role = role
+	if ws.Status != "active" && writes(r) {
+		return u, ws, http.StatusForbidden
+	}
+	return u, ws, 0
 }
 
 func (s *Server) withUser(minRole string, h func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		u, ok := s.currentUser(r)
-		if !ok {
-			writeError(w, http.StatusUnauthorized, "sign in required")
+		u, ws, status := s.member(r)
+		switch status {
+		case 0:
+		case http.StatusUnauthorized:
+			writeError(w, status, "sign in required")
+			return
+		case http.StatusForbidden:
+			writeError(w, status, "this workspace is suspended")
+			return
+		default:
+			writeError(w, status, http.StatusText(status))
 			return
 		}
 		if roleRank[u.Role] < roleRank[minRole] {
 			writeError(w, http.StatusForbidden, "your role does not allow this")
 			return
 		}
+		h(w, r.WithContext(store.WithWorkspace(r.Context(), ws.ID)), u)
+	}
+}
+
+// withAccount is the door of what belongs to the person and to no workspace (who am I, my
+// profile): signing in is enough. The role is the one in the first workspace, as the
+// screens from before workspaces expect, and empty for who is not in it.
+func (s *Server) withAccount(h func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, ok := s.currentUser(r)
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "sign in required")
+			return
+		}
+		role, err := s.roleIn(r.Context(), s.first, u.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		u.Role = role
 		h(w, r, u)
 	}
 }
 
 func (s *Server) memberAccess(r *http.Request) (string, actor, int) {
-	u, ok := s.currentUser(r)
-	if !ok {
-		return "", actor{}, http.StatusUnauthorized
+	u, ws, status := s.member(r)
+	if status != 0 {
+		return "", actor{}, status
 	}
 	return r.PathValue("id"), actor{
 		UserID: &u.ID, Name: u.Name,
-		CanEdit: roleRank[u.Role] >= roleRank["editor"], CanComment: true,
-		Admin: u.Role == "admin",
+		CanEdit: roleRank[u.Role] >= roleRank["editor"] && ws.Status == "active", CanComment: true,
+		Admin:     isAdmin(u.Role),
+		Workspace: ws.ID, Key: memberKey(u.ID, ws.ID),
 	}, 0
+}
+
+// liveLink resolves a share token to its link. A link into a workspace that is suspended
+// or being deleted opens nothing, like a link that never was.
+func (s *Server) liveLink(ctx context.Context, token string) (store.ShareLink, error) {
+	link, err := s.store.ShareByToken(ctx, token)
+	if err != nil {
+		return link, err
+	}
+	ws, found, err := s.workspace(ctx, link.WorkspaceID, false)
+	if err != nil {
+		return store.ShareLink{}, err
+	}
+	if !found || ws.Status != "active" {
+		return store.ShareLink{}, store.ErrNotFound
+	}
+	return link, nil
 }
 
 // linkAccess admits the holder of a live share token. A password-protected link
 // also needs the proof handed out by handleShareUnlock.
 func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
-	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
+	link, err := s.liveLink(r.Context(), r.PathValue("token"))
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			s.log.Error("share lookup", "err", err)
@@ -127,7 +299,10 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 		name = dec
 	}
 	edit := link.Mode == "edit"
-	return link.SceneID, actor{Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true, SharedBy: link.SharedBy}, 0
+	return link.SceneID, actor{
+		Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true, SharedBy: link.SharedBy,
+		Workspace: link.WorkspaceID, Key: linkKey(link.ID),
+	}, 0
 }
 
 // shareProof is bound to the link and to its current password hash, so changing or
@@ -139,7 +314,7 @@ func (s *Server) shareProof(l store.ShareLink) string {
 }
 
 func (s *Server) handleShareInfo(w http.ResponseWriter, r *http.Request) {
-	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
+	link, err := s.liveLink(r.Context(), r.PathValue("token"))
 	if err != nil {
 		s.failLink(w, r, err)
 		return
@@ -154,7 +329,7 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
+	link, err := s.liveLink(r.Context(), r.PathValue("token"))
 	if err != nil {
 		s.failLink(w, r, err)
 		return
@@ -186,9 +361,29 @@ func (s *Server) failLink(w http.ResponseWriter, r *http.Request, err error) {
 
 // ---------------------------------------------------------------- members
 
+// asBefore is the role as the screens from before workspaces know it: they have no
+// "owner", and for them the owner is an admin. The list of workspaces in /api/me, and the
+// routes with the workspace in the address, say the role as it is.
+func asBefore(role string) string {
+	if role == "owner" {
+		return "admin"
+	}
+	return role
+}
+
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) {
+	u.Role = asBefore(u.Role)
+	spaces, err := s.store.WorkspacesOf(r.Context(), u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if spaces == nil {
+		spaces = []store.MemberWorkspace{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user": u,
+		"user":       u,
+		"workspaces": spaces,
 		"features": map[string]bool{
 			"ai":    s.ai.Enabled(),
 			"email": s.cfg.SMTP.Enabled(),
@@ -197,10 +392,15 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 }
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request, _ store.User) {
-	users, err := s.store.ListUsers(r.Context())
+	users, err := s.store.ListMembers(r.Context(), store.WorkspaceOf(r.Context()))
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if !strings.Contains(r.Pattern, "{workspace}") {
+		for i := range users {
+			users[i].Role = asBefore(users[i].Role)
+		}
 	}
 	writeJSON(w, http.StatusOK, users)
 }
@@ -216,15 +416,52 @@ func (s *Server) handleSetUserRole(w http.ResponseWriter, r *http.Request, me st
 		writeError(w, http.StatusBadRequest, "unknown role")
 		return
 	}
-	if r.PathValue("id") == me.ID {
+	id, ws := r.PathValue("id"), store.WorkspaceOf(r.Context())
+	if id == me.ID {
 		writeError(w, http.StatusBadRequest, "you cannot change your own role")
 		return
 	}
-	if err := s.store.SetUserRole(r.Context(), r.PathValue("id"), body.Role); err != nil {
+	// The role is of the membership in this workspace: a person of another workspace is
+	// nobody here.
+	was, err := s.store.Membership(r.Context(), ws, id)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	// Only an owner makes an owner, or changes one.
+	if (body.Role == "owner" || was == "owner") && me.Role != "owner" {
+		writeError(w, http.StatusForbidden, "only an owner changes who owns the workspace")
+		return
+	}
+	if err := s.store.SetMemberRole(r.Context(), ws, id, body.Role); err != nil {
+		if errors.Is(err, store.ErrLastOwner) {
+			writeError(w, http.StatusConflict, "a workspace keeps at least one owner")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	// Until the role stops living in users too (#274, step 3), the first workspace keeps
+	// the two in step; "owner" exists only in the membership, where an owner is an admin.
+	if ws == s.first {
+		role := body.Role
+		if role == "owner" {
+			role = "admin"
+		}
+		if err := s.store.SetUserRole(r.Context(), id, role); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		// The trigger that copies users.role would make the admin an owner again when it
+		// is the only one; the membership says what was asked.
+		if err := s.store.SetMemberRole(r.Context(), ws, id, body.Role); err != nil && !errors.Is(err, store.ErrLastOwner) {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	s.forgetUsers()
+	// A connection open with the old role ends; the browser comes back with the new one.
+	s.hub.Kick(memberKey(id, ws))
 	w.WriteHeader(http.StatusNoContent)
 }
 

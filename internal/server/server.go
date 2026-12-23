@@ -66,8 +66,18 @@ type Server struct {
 	// addMentions saves the mentions of a comment; nil means the store (a test swaps it to fail).
 	addMentions func(ctx context.Context, sceneID, commentID string, authorID *string, ids []string, body string, email bool) ([]store.Mention, error)
 
+	// first is the workspace of everything from before workspaces: what an address that
+	// names no workspace means.
+	first string
+	// routes are the patterns registered with a workspace in the address, for the test
+	// that walks every one of them with somebody from another workspace.
+	routes []string
+
 	usersMu sync.Mutex
 	users   map[string]cachedUser
+	// roles and spaces are what member() read about memberships and workspaces (auth.go).
+	roles  map[string]cachedRole
+	spaces map[string]cachedSpace
 }
 
 type cachedUser struct {
@@ -75,7 +85,16 @@ type cachedUser struct {
 	expires time.Time
 }
 
+// New takes the store inside the first workspace (store.In): that is the workspace an
+// address without one means. The server itself keeps the store outside any workspace, and
+// each request puts its own in the context once the door has let it in. A path that
+// forgets to do so reaches no row.
 func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Server {
+	first := ""
+	if st != nil { // a test of the routes that need no database has none
+		first = st.Workspace()
+		st = st.In("")
+	}
 	client := &http.Client{Timeout: 90 * time.Second}
 	var box *ai.Box
 	if len(cfg.AIKeySecret) == 32 {
@@ -85,7 +104,8 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		cfg: cfg, store: st, hub: hub.New(), web: app, log: log,
 		http:  client,
 		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Box: box, HTTP: client}, st, log),
-		users: map[string]cachedUser{},
+		users: map[string]cachedUser{}, roles: map[string]cachedRole{}, spaces: map[string]cachedSpace{},
+		first: first,
 
 		dsl:        dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
 		agentLimit: newLimiter(agentPerMinute, agentBurst),
@@ -112,17 +132,24 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// Workspace API: every route needs a signed-in user.
+	// Each route exists twice: with the workspace in the address (/api/w/{workspace}/…),
+	// and as it was before workspaces, which means the first workspace.
+	s.routes = nil
 	u := func(pattern string, role string, h func(http.ResponseWriter, *http.Request, store.User)) {
 		mux.HandleFunc(pattern, s.withUser(role, h))
+		named := inWorkspace(pattern)
+		mux.HandleFunc(named, s.withUser(role, h))
+		s.routes = append(s.routes, named)
 	}
-	u("GET /api/me", "viewer", s.handleMe)
+	// What is of the person, not of a workspace.
+	mux.HandleFunc("GET /api/me", s.withAccount(s.handleMe))
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
 	u("GET /api/users/{id}/avatar", "viewer", s.handleUserAvatar)
-	u("GET /api/profile", "viewer", s.handleGetProfile)
-	u("PUT /api/profile", "viewer", s.handlePutProfile)
-	u("PUT /api/profile/avatar", "viewer", s.handlePutAvatar)
-	u("POST /api/profile/avatar", "viewer", s.handleUploadAvatar)
+	mux.HandleFunc("GET /api/profile", s.withAccount(s.handleGetProfile))
+	mux.HandleFunc("PUT /api/profile", s.withAccount(s.handlePutProfile))
+	mux.HandleFunc("PUT /api/profile/avatar", s.withAccount(s.handlePutAvatar))
+	mux.HandleFunc("POST /api/profile/avatar", s.withAccount(s.handleUploadAvatar))
 	u("GET /api/notifications", "viewer", s.handleNotifications)
 	u("POST /api/notifications/read", "viewer", s.handleMarkRead)
 	u("GET /api/notification-prefs", "viewer", s.handleGetPrefs)
@@ -187,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 	// The editing surface exists twice: for members by scene id, and for anyone
 	// holding a share link by its token. Same handlers, different door.
 	s.sceneRoutes(mux, "/api/scenes/{id}", s.memberAccess)
+	s.sceneRoutes(mux, "/api/w/{workspace}/scenes/{id}", s.memberAccess)
 	s.sceneRoutes(mux, "/api/public/s/{token}", s.linkAccess)
 	mux.HandleFunc("GET /api/public/s/{token}/info", s.handleShareInfo)
 	mux.HandleFunc("POST /api/public/s/{token}/unlock", s.handleShareUnlock)
@@ -202,10 +230,18 @@ func (s *Server) Handler() http.Handler {
 	return s.securityHeaders(s.sameOrigin(mux))
 }
 
+// inWorkspace turns a pattern from before workspaces into the one that names the workspace.
+func inWorkspace(pattern string) string {
+	return strings.Replace(pattern, " /api/", " /api/w/{workspace}/", 1)
+}
+
 type access func(r *http.Request) (sceneID string, a actor, status int)
 
 func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 	h := func(method, suffix string, needEdit bool, fn func(http.ResponseWriter, *http.Request, string, actor)) {
+		if strings.Contains(prefix, "{workspace}") {
+			s.routes = append(s.routes, method+" "+prefix+suffix)
+		}
 		mux.HandleFunc(method+" "+prefix+suffix, func(w http.ResponseWriter, r *http.Request) {
 			sceneID, a, status := acc(r)
 			if status != 0 {
@@ -216,7 +252,7 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 				writeError(w, http.StatusForbidden, "read-only access")
 				return
 			}
-			fn(w, r, sceneID, a)
+			fn(w, r.WithContext(store.WithWorkspace(r.Context(), a.Workspace)), sceneID, a)
 		})
 	}
 	h("GET", "", false, s.handleGetScene)

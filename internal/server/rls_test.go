@@ -49,6 +49,11 @@ func twoWorkspaces(t *testing.T) (e *env, a, b string) {
 	}
 	seedEveryScopedTable(t, wsConn(t, a), 1, "editor")
 	seedScopedTables(t, wsConn(t, b), 2, "editor", false)
+	// The person of seed 2 is of the neighbour only. (Until #277, whoever is created is
+	// made a member of the first workspace; here that would blur who is of where.)
+	if _, err := all.Exec(ctx, `UPDATE memberships SET workspace_id = $1 WHERE user_id = $2`, b, seedID(2, 1)); err != nil {
+		t.Fatal(err)
+	}
 	for _, table := range scopedTables {
 		want := 1
 		if table == "team_style" {
@@ -238,9 +243,9 @@ func TestWithoutAWorkspaceNothingIsSeen(t *testing.T) {
 func TestTheStoreOfAWorkspaceFindsOnlyItsOwn(t *testing.T) {
 	e, a, b := twoWorkspaces(t)
 	ctx := context.Background()
-	stores := map[string]*store.Store{a: e.srv.store, b: e.srv.store.In(b)}
-	if e.srv.store.Workspace() != a {
-		t.Fatalf("the app works inside %q, want the first workspace", e.srv.store.Workspace())
+	stores := map[string]*store.Store{a: e.srv.store.In(a), b: e.srv.store.In(b)}
+	if e.srv.first != a {
+		t.Fatalf("the first workspace of the app is %q", e.srv.first)
 	}
 	mine := map[string]int{a: 1, b: 2}
 	check := func(ws string) error {
@@ -268,11 +273,16 @@ func TestTheStoreOfAWorkspaceFindsOnlyItsOwn(t *testing.T) {
 		if l, err := st.ListShares(ctx, seedID(other, 3)); err != nil || len(l) != 0 {
 			return fmt.Errorf("ListShares of the other workspace's scene: %d, %v", len(l), err)
 		}
-		if _, err := st.ShareByToken(ctx, fmt.Sprintf("vivo-%d", other)); !errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("ShareByToken of the other workspace's link: %v, want not found", err)
-		}
-		if _, err := st.ShareByToken(ctx, fmt.Sprintf("vivo-%d", n)); err != nil {
-			return fmt.Errorf("its own link: %w", err)
+		// A share token is found from anywhere, on purpose: it is how a request without a
+		// login learns which workspace it is about. What it tells is that workspace.
+		for _, k := range []int{n, other} {
+			want := a
+			if k == 2 {
+				want = b
+			}
+			if l, err := st.ShareByToken(ctx, fmt.Sprintf("vivo-%d", k)); err != nil || l.WorkspaceID != want || l.SceneID != seedID(k, 3) {
+				return fmt.Errorf("ShareByToken of the link of workspace %d: %+v, %v", k, l, err)
+			}
 		}
 		if cols, err := st.ListCollections(ctx); err != nil || len(cols) != 1 || cols[0].ID != seedID(n, 2) {
 			return fmt.Errorf("ListCollections inside workspace %d: %+v, %v", n, cols, err)

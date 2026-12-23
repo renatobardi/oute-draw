@@ -19,6 +19,13 @@ import (
 var editOnly = map[string]bool{"update": true, "doc": true, "doc-cursor": true}
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string, a actor) {
+	// The room is named by the id in the address, and the hub keeps no drawing: before
+	// anyone joins, the drawing has to exist in the workspace the request works in. An id
+	// of another workspace's drawing is, here, an id of nothing.
+	if _, err := s.store.SceneOwner(r.Context(), sceneID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	// Accept checks that Origin matches Host, so another site cannot open the socket
 	// with the visitor's session.
 	conn, err := websocket.Accept(w, r, nil)
@@ -28,7 +35,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 	defer conn.CloseNow() //nolint:errcheck
 	conn.SetReadLimit(16 << 20)
 
-	client := s.hub.Join(sceneID, hub.Peer{ID: store.NewID(), Name: a.Name, CanEdit: a.CanEdit})
+	client := s.hub.Join(sceneID, hub.Peer{ID: store.NewID(), Name: a.Name, CanEdit: a.CanEdit}, a.Key)
 	defer s.hub.Leave(sceneID, client)
 
 	ctx, cancel := context.WithCancel(r.Context())

@@ -480,6 +480,8 @@ type ShareLink struct {
 	PasswordHash string `json:"-"`
 	// SharedBy is the name of whoever created the link; only ShareByToken fills it.
 	SharedBy string `json:"-"`
+	// WorkspaceID is the workspace of the drawing; only ShareByToken fills it.
+	WorkspaceID string `json:"-"`
 }
 
 func scanShare(r pgx.Row, l *ShareLink, extra ...any) error {
@@ -510,6 +512,18 @@ func (s *Store) CreateShare(ctx context.Context, sceneID, mode, passwordHash str
 	return l, notFound(err)
 }
 
+// SceneOwner is the id of who made the drawing; empty when that person is gone.
+func (s *Store) SceneOwner(ctx context.Context, id string) (string, error) {
+	var owner *string
+	if err := s.db.QueryRow(ctx, `SELECT owner_id FROM scenes WHERE id = $1`, id).Scan(&owner); err != nil {
+		return "", notFound(err)
+	}
+	if owner == nil {
+		return "", nil
+	}
+	return *owner, nil
+}
+
 // DeleteShare revokes a link: the row goes away and the token is remembered, in one
 // statement.
 func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) error {
@@ -525,10 +539,10 @@ func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) error 
 func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, error) {
 	var l ShareLink
 	var expired bool
-	err := scanShare(s.db.QueryRow(ctx, `SELECT l.id, l.scene_id, l.token, l.mode, l.password_hash, l.expires_at, l.created_at,
-			coalesce(l.expires_at <= now(), false), coalesce(u.name, '')
+	err := scanShare(s.everyWorkspace().QueryRow(ctx, `SELECT l.id, l.scene_id, l.token, l.mode, l.password_hash, l.expires_at, l.created_at,
+			coalesce(l.expires_at <= now(), false), coalesce(u.name, ''), s.workspace_id
 		FROM share_links l JOIN scenes s ON s.id = l.scene_id LEFT JOIN users u ON u.id = l.created_by
-		WHERE l.token = $1 AND s.deleted_at IS NULL`, token), &l, &expired, &l.SharedBy)
+		WHERE l.token = $1 AND s.deleted_at IS NULL`, token), &l, &expired, &l.SharedBy, &l.WorkspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ShareLink{}, s.missingShare(ctx, token)
 	}
@@ -544,7 +558,7 @@ func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, erro
 // missingShare says why no link has this token: revoked, or never heard of.
 func (s *Store) missingShare(ctx context.Context, token string) error {
 	var revoked bool
-	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM revoked_links r JOIN scenes s ON s.id = r.scene_id
+	err := s.everyWorkspace().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM revoked_links r JOIN scenes s ON s.id = r.scene_id
 		WHERE r.token = $1 AND s.deleted_at IS NULL)`, token).Scan(&revoked)
 	switch {
 	case err != nil:
