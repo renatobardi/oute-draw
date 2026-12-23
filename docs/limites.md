@@ -139,14 +139,15 @@ que fica num processo filho do próprio binário (`internal/dsl/child.go`), sem 
 
 | O quê | Limite | Acima dele |
 |---|---|---|
-| Memória do processo | 512 MiB | o processo morre e o pedido é recusado (422: "make it smaller") |
+| Memória do processo | 672 MiB (a partir de 480, a limpeza de memória trabalha mais) | o processo morre e o pedido é recusado (422: "make it smaller") |
 | Tempo de uma chamada, com o script já carregado | 20 s | idem |
 | Diagramas ao mesmo tempo | 2 (e 2 documentos); espera de até 5 s | 503 |
 | Chamadas por processo | 200, ou uma de 2 s ou mais, ou 2 min parado | o próximo pedido sobe outro |
 
-O maior diagrama da linguagem (300 nós, 600 conexões com nome) pega 600 MiB sem teto; com 512 cabe em 480, no mesmo tempo, e
-com 448 nem sempre coube. O LXC tem 512 MiB ao todo, então o limite do LXC pode chegar antes: os filhos se oferecem ao kernel
-como os primeiros a sair (`oom_score_adj`), e quem morre é o filho, não o servidor. Ensaiado com o app num container de
+O maior diagrama da linguagem (300 nós, 600 conexões com nome) segura 467 MiB, 596 na conta do kernel, no mesmo tempo que
+sem teto. O teto fica bem acima porque o lixo à espera de limpeza varia com a máquina: com 512 MiB, a do CI recusou esse
+diagrama. O LXC tem 512 MiB ao todo, então o limite dele chega antes num diagrama desse tamanho: os filhos se oferecem ao kernel
+como os primeiros a sair (`oom_score_adj`), e quem morre é o filho, não o servidor. Ensaiado, com o teto anterior, com o app num container de
 512 MiB e dois desses diagramas ao mesmo tempo: um recusado por memória, o outro pelo prazo, e o app seguiu de pé.
 
 Medido em 23/12/2026, máquina de desenvolvimento, por chamada, antes (no processo do servidor) e depois: ler o código
