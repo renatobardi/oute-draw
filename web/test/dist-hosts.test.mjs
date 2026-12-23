@@ -23,7 +23,7 @@ const TEXT = [
   "tailwindcss.com",
   "stuk.github.io",
   "rolldown.rs",
-  "reactjs.org",
+  "react.dev",
   "prosemirror.net",
   "langium.org",
   "en.wikipedia.org",
