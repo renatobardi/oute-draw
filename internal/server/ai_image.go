@@ -163,6 +163,9 @@ func (s *Server) handleImageToDiagram(w http.ResponseWriter, r *http.Request, u 
 		writeError(w, http.StatusNotImplemented, "AI is not configured on this server")
 		return
 	}
+	if !s.aiOpen(w, r, u) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxPDFBytes+formSlack)
 	mr, err := r.MultipartReader()
 	if err != nil {
