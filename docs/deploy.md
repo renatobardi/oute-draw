@@ -748,3 +748,177 @@ estão com valores diferentes, ou outro proxy na frente está mandando um `X-For
 **Binário anterior com o segredo no `.env`:** ignora a variável e a credencial, e o login funciona. Duas diferenças enquanto
 durar: um pedido de agente que leve o token e a sessão do navegador juntos recebe 401, e se o nginx deixasse passar um
 `X-Forwarded-Email` do cliente, a pessoa entraria numa conta nova com os dois endereços no nome, nunca na conta de outra.
+
+## 25. Firewall do LXC, cookie `__Host-`, TLS do banco e teto de memória (#297)
+
+Quatro mudanças independentes, todas desligadas até você ligar. Uma por dia, nesta ordem, com o monitor aberto.
+
+| Variável | Onde | O que faz | Sem ela |
+|---|---|---|---|
+| `LXC_FIREWALL` | na linha do `ops/provision_lxc.sh`, no Mac | `ports`, `observe` ou `strict` | o LXC fica com o firewall que tem |
+| `DRAW_COOKIE_NAME` | `.env` | nome do cookie da sessão | `_oute_draw`, como hoje |
+| `sslmode` em `DRAW_DATABASE_URL` | `.env` | exige TLS até o banco | TLS só se o servidor oferecer, com aviso no log |
+| `DRAW_MEM_LIMIT` | `.env` | teto de memória do container do app | sem teto |
+
+### Firewall
+
+| | `ports` (hoje) | `strict` |
+|---|---|---|
+| Porta do app | só o host e o monitor, em IPv4 | igual, e nada novo entra por IPv6 |
+| Entrada no LXC | tudo | SSH vindo do host, ping do host e do monitor, DHCP e RA; o resto cai |
+| Saída, do LXC e dos containers | tudo | rede interna: só o banco e o DNS do host. Internet: DNS, HTTPS (443) e SMTP (465 e 587); a porta 80 só para o LXC, pelos pacotes do sistema |
+
+- "Rede interna" são as faixas privadas, a da VPN, a de metadados e as de multicast, em IPv4 e IPv6.
+- `observe` barra só o que o `ports` já barra. O que o `strict` barraria passa, mas fica numa lista, por um dia.
+- Rodar o script inteiro, sem `LXC_FIREWALL`, mantém o modo que o LXC tem.
+- Uma conexão aberta antes da mudança continua até fechar. A regra vale para as novas.
+- `--firewall` mexe só no firewall. Antes e depois ele confere, no LXC, DNS, o registro de imagens e o banco, e, do host, o
+  `/ping` do app. Se algo respondia e deixou de responder, ele volta sozinho ao firewall anterior e termina com `[ERROR]`.
+- O endereço IPv6 do DNS do host é descoberto no LXC. O SMTP em outra porta entra com `EGRESS_TCP="443, 465, 587, 2525"`,
+  mas isso não fica guardado: mude o padrão no script, por PR.
+- Ensaio, sem tocar em servidor: `sudo ./ops/firewall_rehearsal.sh`, num Linux com `iproute2`, `nftables` e `python3`. Rodado
+  em 23/12/2026, em IPv4 e IPv6, e à parte com um Docker de verdade, em IPv4. Num LXC, ainda não.
+
+**Ligar, uma ação por vez, no Mac, na raiz deste repositório atualizado na `main`. É mudança em produção:**
+
+1. Deixe pronta, em outra janela do terminal, a volta atrás. Ela não depende da rede do LXC, porque entra pelo host:
+
+   ```sh
+   LXC_FIREWALL=ports ./ops/provision_lxc.sh --firewall
+   ```
+
+   Não rode ainda.
+2. Veja o que será aplicado. Este comando não alcança nada:
+
+   ```sh
+   LXC_FIREWALL=strict ./ops/provision_lxc.sh --print-firewall
+   ```
+
+   Confira os endereços do host, do monitor e do banco e a porta do banco. **Pare** se algum estiver errado.
+3. Observe por um dia inteiro, com uso normal:
+
+   ```sh
+   LXC_FIREWALL=observe ./ops/provision_lxc.sh --firewall
+   ```
+
+   Espere `[ok]   firewall applied and persisted (/etc/nftables.conf); still answering: dns registry database app`.
+   **Pare** se faltar uma das quatro palavras: ela já não respondia antes, e o `strict` não teria como conferi-la.
+4. Durante o dia, use o que sai para fora: entre com uma conta, gere um diagrama com a IA, mencione alguém num comentário
+   (se o e-mail está ligado) e deixe passar um deploy.
+5. Leia a lista do que o `strict` barraria. Cada item é origem, destino, protocolo (`6` ou `tcp`, `17` ou `udp`) e porta:
+
+   ```sh
+   ssh oute-server 'lxc exec draw-prd -- nft list set inet oute_draw cut4'
+   ssh oute-server 'lxc exec draw-prd -- nft list set inet oute_draw cut6'
+   ```
+
+   Vazia, ou só com multicast (destinos `224.` a `239.`, `255.255.255.255` e `ff02::`) e tentativas de vizinhos: siga.
+   **Pare** se houver um destino que o app usa: a regra nova entra em `ops/provision_lxc.sh`, por PR.
+6. Ligue:
+
+   ```sh
+   LXC_FIREWALL=strict ./ops/provision_lxc.sh --firewall
+   ```
+
+   Espere a mesma linha `[ok]` do passo 3. Com `[ERROR] these answered before the change and not after`, o firewall
+   anterior já voltou: **pare** e leia a lista do passo 5.
+7. Recrie os containers, para as conexões de antes não esconderem um corte. O site fica fora por alguns segundos:
+
+   ```sh
+   ssh oute-server 'lxc exec draw-prd -- bash -c "cd /opt/app && docker compose -f deploy/compose.yaml --env-file .env up -d --force-recreate --wait"'
+   ```
+
+   Espere os dois containers como `Healthy` ou `Started`. **Volte atrás** se o `draw` não ficar `Healthy`: ele não alcança o banco.
+8. Repita o passo 4, saindo e entrando de novo com a sua conta. **Volte atrás** se o login ou a IA falhar.
+9. No Uptime Kuma, o monitor de porta do `draw-prd`, o `oute-draw-deploy` e o do `/ping` continuam verdes por 15 minutos.
+   **Volte atrás** se um ficar vermelho.
+10. Reinicie o LXC, fora do horário de uso, para conferir que o firewall volta sozinho:
+
+    ```sh
+    ssh oute-server 'lxc restart draw-prd'
+    ssh oute-server 'lxc exec draw-prd -- grep mode: /etc/nftables.conf'
+    ssh oute-server 'lxc exec draw-prd -- nft list chain inet oute_draw cut'
+    ```
+
+    Espere `# mode: strict` e uma linha `counter packets … drop`, e o site de volta em até dois minutos.
+
+**Volta atrás:** o comando do passo 1. **Se o firewall cortar demais e o script não terminar**, do host, que não passa pela
+rede do LXC:
+
+```sh
+ssh oute-server
+lxc exec draw-prd -- cp /etc/nftables.conf.prev /etc/nftables.conf
+lxc exec draw-prd -- nft -f /etc/nftables.conf
+```
+
+O `.prev` é o firewall de antes da **última** aplicação. Se ele também cortar, `lxc exec draw-prd -- nft delete table inet
+oute_draw` tira tudo, inclusive a proteção da porta do app: rode logo em seguida o comando do passo 1.
+
+**Nunca** use `systemctl restart nftables` nem `nft flush ruleset` no LXC: os dois apagam também as regras do Docker, e o
+site cai até o Docker reiniciar.
+
+### Cookie `__Host-`
+
+Com esse prefixo o navegador só aceita o cookie por HTTPS, deste endereço exato e para o site inteiro. O nome novo **desloga
+todos uma vez**; os desenhos não mudam. O app não lê o cookie: só o proxy.
+
+1. Avise quem usa. No LXC, em `/opt/app`, escreva no `.env`: `DRAW_COOKIE_NAME=__Host-oute_draw`.
+2. Suba (`docker compose -f deploy/compose.yaml --env-file .env up -d`). O site fica fora por alguns segundos.
+3. Recarregue o Draw: aparece a home sem sessão. Entre. Nas ferramentas do navegador, os cookies são `__Host-oute_draw`, ou
+   `__Host-oute_draw_0`, `_1`…, com `Secure` e `Path` `/`. **Volte atrás** se o login ficar em volta sem entrar.
+4. Clique em **Sair** e recarregue: a home sem sessão.
+
+**Volta atrás:** apague a linha do `.env` e suba. Os cookies antigos ainda estão nos navegadores e voltam a valer até
+completarem sete dias, inclusive o de quem clicou em **Sair** depois da troca. Para que não voltem, troque também o
+`OAUTH2_PROXY_COOKIE_SECRET`.
+
+### TLS até o banco
+
+Sem `sslmode` na URL, o app tenta TLS e, se o servidor não tem, segue sem, em silêncio. Agora ele avisa no log ao subir:
+`the connection to the database has no TLS`. Ele não deixa de subir por isso.
+
+A decisão é `sslmode=require`, assim que o servidor tiver TLS: a conexão nunca volta a ser em claro. O `require` não confere
+**quem** é o servidor; isso é o `verify-full`, que pede o certificado da autoridade dentro do container (`sslrootcert`) e fica
+para depois. Ligar o TLS no servidor é trabalho do `oute-supabase-db`.
+
+1. Veja se o aviso aparece, no LXC, em `/opt/app`:
+
+   ```sh
+   docker compose -f deploy/compose.yaml --env-file .env logs draw | grep -c 'database has no TLS'
+   ```
+
+   `0`, com o app já nesta imagem: o TLS já está em uso, siga. `1` ou mais: **pare**, o servidor não tem TLS, e com
+   `require` o app não subiria.
+2. No `.env`, acrescente `?sslmode=require` ao fim de `DRAW_DATABASE_URL` (`&sslmode=require`, se já houver `?`). Edite no
+   LXC, sem colar a URL em outro lugar: ela tem a senha.
+3. Suba e espere o `draw` como `healthy`. **Volte atrás** se o log disser `server refused TLS connection`.
+
+**Volta atrás:** tire o trecho e suba.
+
+### Teto de memória do app
+
+O app não tem teto porque o consumo no LXC não foi medido. O que se sabe: o interpretador de diagramas roda num processo
+filho, dentro do **mesmo container**, que pode chegar a 512 MiB sozinho ([limites](limites.md)). O LXC inteiro tem 512 MiB. Um
+teto abaixo de 512 MiB mais o do servidor recusa diagramas grandes que hoje passariam, e um teto acima do LXC não protege nada.
+
+1. Meça por uma semana, uma vez por dia e logo depois de gerar um diagrama grande, no LXC:
+
+   ```sh
+   docker stats --no-stream
+   C=$(docker inspect -f '{{.Id}}' draw-draw-1)
+   cat /sys/fs/cgroup/system.slice/docker-$C.scope/memory.peak
+   free -m
+   ```
+
+   O caminho do `memory.peak` é o do Docker com systemd; se não existir, `find /sys/fs/cgroup -name "docker-$C*"` acha a pasta.
+   O `memory.peak`, em bytes, é o pico desde que o container subiu, e inclui os filhos. Anote também o uso sem ninguém: é a base.
+2. Escolha: **base + 512 MiB + 25%**, arredondado para cima em 64 MiB. Com base de 100 MiB, `768m`. O LXC precisa do teto,
+   dos 192 MiB do proxy e de uns 150 MiB para o sistema e o Docker: nesse exemplo, `1152MiB`.
+3. **Pare** se o host não tem essa folga: `./ops/provision_lxc.sh --check` mostra a memória disponível.
+4. Suba o LXC primeiro, no host, sem reiniciar: `lxc config set draw-prd limits.memory=1152MiB`. No mesmo dia, mude o padrão de
+   `LXC_MEM` em `ops/provision_lxc.sh`, por PR; sem isso, a próxima execução completa do script volta para 512 MiB.
+5. No `.env`, `DRAW_MEM_LIMIT=768m`, e suba. Confira: `docker inspect -f '{{.HostConfig.Memory}}' draw-draw-1` diz `805306368`.
+6. Gere o maior diagrama do passo 1. **Volte atrás** se ele for recusado por memória, ou se
+   `docker inspect -f '{{.RestartCount}}' draw-draw-1` passar de `0`.
+
+**Volta atrás:** apague a linha `DRAW_MEM_LIMIT` do `.env` e suba. Vazia vale o mesmo que ausente.
