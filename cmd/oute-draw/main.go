@@ -250,6 +250,7 @@ func retention(r config.Retention) store.Retention {
 		Trash:        time.Duration(r.TrashDays) * day,
 		AutoVersions: time.Duration(r.AutoVersionDays) * day,
 		RevokedLinks: time.Duration(r.RevokedLinkDays) * day,
+		UnusedImages: time.Duration(r.UnusedImageDays) * day,
 	}
 }
 
@@ -282,6 +283,14 @@ func prune(ctx context.Context, st *store.Store, keep store.Retention, log *slog
 			log.Error("purge by retention", "err", err)
 		} else if p != (store.Purged{}) {
 			log.Info("purged by retention", "drawings", p.Drawings, "autoVersions", p.Versions, "revokedLinks", p.Links)
+		}
+		// After Purge: a version that just left no longer holds its images.
+		if keep.UnusedImages > 0 {
+			if p, err := st.PruneFiles(ctx, keep.UnusedImages); err != nil && ctx.Err() == nil {
+				log.Error("prune unused images", "err", err)
+			} else if p.Files > 0 {
+				log.Info("pruned unused images", "files", p.Files, "bytes", p.Bytes)
+			}
 		}
 		select {
 		case <-ctx.Done():

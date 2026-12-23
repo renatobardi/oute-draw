@@ -578,7 +578,7 @@ func TestAViewerNeverReceivesTheTokensOfADrawing(t *testing.T) {
 }
 
 // Nothing is hung on a drawing the workspace does not have, by any route that writes to one;
-// and a link that points across, however it got there, opens nothing.
+// and no link can be made to point across.
 func TestADrawingOfAnotherWorkspaceTakesNothing(t *testing.T) {
 	e, a, _ := twoTenants(t)
 	conn := testConn(t)
@@ -605,6 +605,8 @@ func TestADrawingOfAnotherWorkspaceTakesNothing(t *testing.T) {
 	var link store.ShareLink
 	e.want(e.do("POST", mine+"/shares", alice, map[string]string{"mode": "edit"}), 201).json(t, &link)
 	e.want(e.do("GET", "/api/public/s/"+link.Token, "", nil), 200)
-	e.sql(`UPDATE share_links SET scene_id = $1 WHERE id = $2`, seedID(2, 3), link.ID)
-	e.want(e.do("GET", "/api/public/s/"+link.Token, "", nil), 404)
+	// And the database itself refuses a link that points across (migration 0028).
+	if _, err := conn.Exec(context.Background(), `UPDATE share_links SET scene_id = $1 WHERE id = $2`, seedID(2, 3), link.ID); err == nil {
+		t.Error("a link was pointed at the drawing of another workspace")
+	}
 }

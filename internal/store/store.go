@@ -169,9 +169,10 @@ func notFound(err error) error {
 // ---------------------------------------------------------------- users
 
 type User struct {
-	ID         string    `json:"id"`
-	Email      string    `json:"email"`
-	Name       string    `json:"name"`
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+	// Role is the one of a membership: empty until the caller says in which workspace.
 	Role       string    `json:"role"`
 	CreatedAt  time.Time `json:"createdAt"`
 	LastSeenAt time.Time `json:"lastSeenAt"`
@@ -185,49 +186,20 @@ type User struct {
 	New bool `json:"-"`
 }
 
-const userCols = `id, email, name, role, created_at, last_seen_at, title, team, avatar_kind, avatar_color, avatar_version`
-
-func scanUser(r pgx.Row, u *User) error {
-	return r.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.LastSeenAt, &u.Title, &u.Team, &u.AvatarKind, &u.AvatarColor, &u.AvatarVersion)
-}
-
-// EnsureUser returns the user for email, creating it with role on first sight.
-// forceRole, when set, is applied on every call (configured admins). The name the login
+// EnsureUser returns the user for email, creating it on first sight. The name the login
 // sends is kept in login_name; it is the shown name only while the person has no alias.
-func (s *Store) EnsureUser(ctx context.Context, email, name, role string, forceRole bool) (User, error) {
+// The column users.role is no longer read nor written (migration 0028).
+func (s *Store) EnsureUser(ctx context.Context, email, name string) (User, error) {
 	var u User
-	q := `INSERT INTO users (id, email, name, login_name, role) VALUES ($1, $2, $3, $3, $4)
+	// xmax is zero on a row this statement inserted, and not on one it updated.
+	err := s.db.QueryRow(ctx, `INSERT INTO users (id, email, name, login_name) VALUES ($1, $2, $3, $3)
 		ON CONFLICT (email) DO UPDATE SET last_seen_at = now(),
 			login_name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.login_name END,
-			name = CASE WHEN users.alias <> '' THEN users.alias WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.name END,
-			role = CASE WHEN $5 THEN EXCLUDED.role ELSE users.role END
-		RETURNING ` + userCols + `, (xmax = 0)`
-	// xmax is zero on a row this statement inserted, and not on one it updated.
-	err := s.db.QueryRow(ctx, q, NewID(), email, name, role, forceRole).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.LastSeenAt,
+			name = CASE WHEN users.alias <> '' THEN users.alias WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.name END
+		RETURNING id, email, name, created_at, last_seen_at, title, team, avatar_kind, avatar_color, avatar_version, (xmax = 0)`,
+		NewID(), email, name).Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.LastSeenAt,
 		&u.Title, &u.Team, &u.AvatarKind, &u.AvatarColor, &u.AvatarVersion, &u.New)
 	return u, err
-}
-
-func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+userCols+` FROM users ORDER BY email`)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (User, error) {
-		var u User
-		return u, scanUser(r, &u)
-	})
-}
-
-func (s *Store) SetUserRole(ctx context.Context, id, role string) error {
-	tag, err := s.db.Exec(ctx, `UPDATE users SET role = $2 WHERE id = $1`, id, role)
-	if err != nil {
-		return notFound(err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 func (s *Store) Library(ctx context.Context, userID string) (json.RawMessage, error) {

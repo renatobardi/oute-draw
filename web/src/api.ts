@@ -658,7 +658,7 @@ export const sceneApi = (door: Door) => {
   return {
     load: () => request<SceneResponse>("GET", door.base, undefined, h),
     save: (body: { elements: unknown[]; appState?: unknown; thumbnail?: string }, keepalive = false) =>
-      request<{ version: number; changed: boolean }>("PUT", `${door.base}/content`, body, { ...h, keepalive }),
+      request<{ version: number; changed: boolean; missingFiles?: string[] }>("PUT", `${door.base}/content`, body, { ...h, keepalive }),
     getFile: async (fileId: string): Promise<Blob> => {
       const res = await fetch(`${door.base}/files/${fileId}`, { headers: door.headers });
       if (!res.ok) throw new ApiError(res.status, "Imagem indisponível.");
