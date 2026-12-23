@@ -257,8 +257,16 @@ func TestClientIP(t *testing.T) {
 func TestLinkPasswordTriesAreLimitedPerAddressAndPerLink(t *testing.T) {
 	e := setup(t)
 	id := e.newScene("Limites")
-	locked := e.share(id, map[string]any{"mode": "view", "password": "s3nha-do-link"})
-	other := e.share(id, map[string]any{"mode": "view", "password": "outra-senha"})
+	// The links are made with a cheap hash: this test checks many passwords.
+	link := func(password string) store.ShareLink {
+		hash, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+		l, err := e.srv.store.CreateShare(context.Background(), id, "view", string(hash), nil, e.me(admin).ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	locked, other := link("s3nha-do-link"), link("outra-senha")
 	now := time.Now()
 	clock := func() time.Time { return now }
 	e.srv.cfg.TrustedProxies = 1
