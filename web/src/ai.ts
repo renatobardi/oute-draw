@@ -6,7 +6,7 @@ import type { Preview } from "./dsl/ops.ts";
 // O endereço de antes dos workspaces: o app o leva às Configurações do workspace em uso (`parseRoute`).
 export const SETTINGS_URL = "/?view=configuracoes";
 
-/** Micro-dólares como "US$ 2,98", sempre para baixo: nunca mostra mais do que a pessoa tem. */
+/** Micro-dólares como "US$ 2,98", sempre para baixo: nunca mostra mais do que há. */
 export const dollars = (micro: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD" }).format(Math.trunc(micro / 10_000) / 100);
 
@@ -16,25 +16,29 @@ export type AiNotice =
   | { kind: "empty"; text: string; canAddKey: boolean }
   | { kind: "off"; text: string };
 
-/** Quem paga a próxima geração, na ordem do servidor: chave própria, depois crédito. */
+/** Quem paga a próxima geração, na ordem do servidor: chave própria, depois o crédito do workspace. */
 export const aiNotice = (s: AiStatus): AiNotice => {
+  if (s.workspaceEnabled === false) return { kind: "off", text: "A IA está desligada neste workspace. Quem administra pode ligá-la nas Configurações." };
   if (s.hasOwnKey) {
     const model = s.activeModel ? `, modelo ${s.activeModel}` : "";
-    return { kind: "own", text: `Usa a sua chave de ${s.activeName || "IA"} (termina em ${s.ownKeyHint}${model}). O crédito não é gasto.` };
+    return { kind: "own", text: `Usa a sua chave de ${s.activeName || "IA"} (termina em ${s.ownKeyHint}${model}). O crédito do workspace não é gasto.` };
   }
-  if (s.creditEnabled && s.balanceMicro > 0) return { kind: "credit", text: `Seu crédito de IA: ${dollars(s.balanceMicro)}.` };
+  if (s.creditEnabled && s.balanceMicro > 0) return { kind: "credit", text: `Crédito de IA do workspace: ${dollars(s.balanceMicro)}.` };
   if (s.creditEnabled) {
     return {
       kind: "empty",
       canAddKey: s.ownKeyAvailable,
       text: s.ownKeyAvailable
-        ? "Seu crédito de IA acabou. Salve uma chave de IA sua nas Configurações para continuar."
-        : "Seu crédito de IA acabou.",
+        ? "O crédito de IA do workspace acabou. Salve uma chave de IA sua nas Configurações para continuar."
+        : "O crédito de IA do workspace acabou.",
     };
   }
   if (s.ownKeyAvailable) return { kind: "empty", canAddKey: true, text: "Para usar a IA, salve uma chave de IA sua nas Configurações." };
   return { kind: "off", text: "A IA não está configurada neste servidor." };
 };
+
+/** Dito onde se pede algo à IA, antes do envio (LGPD: transferência internacional). */
+export const AI_DATA_NOTICE = "O que você escreve, o código do diagrama e os anexos vão para um provedor de IA fora do Brasil.";
 
 /** Pode pedir uma geração agora? Mermaid colado não passa pela IA. */
 export const aiReady = (s: AiStatus | null) => s === null || aiNotice(s).kind === "own" || aiNotice(s).kind === "credit";

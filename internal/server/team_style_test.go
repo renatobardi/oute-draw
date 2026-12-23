@@ -268,7 +268,7 @@ func TestAPresetsReadErrorRefusesTheCallBeforeTheProviderAndTheDebit(t *testing.
 	if n := len(e.fake.calls()); n != 0 {
 		t.Fatalf("%d calls reached the provider with the presets unread", n)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit'`); n != 0 {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'debit'`); n != 0 {
 		t.Fatalf("%d debits for a call that never left", n)
 	}
 	if r := e.edit(openDrawing, "adicione um serviço de cache"); r.status != 500 {

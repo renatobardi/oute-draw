@@ -291,10 +291,10 @@ Para distinguir quem respondeu: o 401 do app traz `a valid API token is required
 **Rollback:** tire as duas rotas do `compose.yaml` e recrie o `oauth2-proxy`. Os agentes perdem o acesso e o
 resto do app não muda.
 
-## 15. IA: crédito por pessoa e chave própria (#146, #162)
+## 15. IA: crédito por workspace e chave própria (#146, #162, #281)
 
-Cada pessoa recebe **US$ 1,00** de crédito de IA, uma vez, pago pela chave da casa (`OPENROUTER_API_KEY`).
-Gasto o crédito, ela salva **uma chave própria** (OpenRouter ou outro provedor, ver "Chave própria em vários provedores") em Configurações. Toda chamada à IA passa por
+Cada workspace recebe **US$ 1,00** de crédito de IA, uma vez, dividido entre os membros e pago pela chave da casa (`OPENROUTER_API_KEY`).
+Gasto o crédito, cada pessoa salva **uma chave própria** (OpenRouter ou outro provedor, ver "Chave própria em vários provedores") em Configurações. Toda chamada à IA passa por
 `internal/ai` (API do OpenRouter, `https://openrouter.ai/api/v1`): ele escolhe a chave, lê o custo que o
 OpenRouter devolve na resposta (`usage.cost`) e debita esse custo. Sem custo na resposta, multiplica o `usage`
 pela tabela de preço; fora da tabela, debita o teto reservado. A ordem é: chave própria salva, depois crédito com saldo, depois `402`.
@@ -327,10 +327,16 @@ repetir o valor.
 Ligar só o passo 2 deixa as pessoas gastarem o crédito, sem poder trazer a própria chave depois. Ligar só o
 passo 1 deixa a IA só para quem trouxer chave.
 
-- **Migração:** `0007_ai_credit.sql` cria `ai_credit_balances`, `ai_credit_entries`, `ai_credit_holds` e
-  `ai_user_keys` na subida. O crédito é dado na primeira vez que a pessoa abre a IA ou as Configurações (quem já
-  tinha conta também), nunca duas vezes. Uma imagem anterior ignora as tabelas.
-- **Razão:** os lançamentos (`ai_credit_entries`) não se alteram: o banco recusa `UPDATE` e `DELETE`. Cada débito
+- **Migração:** `0022_workspace_ai_credit.sql` cria `workspace_ai_balances`, `workspace_ai_entries` e
+  `workspace_ai_holds`. O crédito é dado na primeira vez que alguém do workspace abre a IA ou as Configurações
+  (workspace que já existia também), nunca duas vezes. Os saldos por pessoa não são somados: as tabelas antigas
+  (`ai_credit_*`) ficam sem uso, e uma imagem anterior volta a usá-las.
+- **Teto por conta:** cada conta recebe o crédito de no máximo `DRAW_MAX_WORKSPACES` workspaces, para sempre.
+  Apagar um workspace, ou a conta, e criar outro não dá crédito novo. Para isso o banco guarda, em
+  `ai_grant_accounts`, um HMAC do e-mail com o `DRAW_SECRET`; o e-mail não sai dele. Trocar o `DRAW_SECRET`
+  recomeça essa contagem.
+- **Desligar:** quem administra o workspace desliga a IA nele em Configurações; vale também para a chave própria.
+- **Razão:** os lançamentos (`workspace_ai_entries`) não se alteram: o banco recusa `UPDATE` e `DELETE`. Cada débito
   guarda o id da resposta, o modelo que respondeu, os tokens e o custo, em micro-dólares.
 - **Preço:** o custo vem da resposta do OpenRouter. A tabela em `internal/ai/price.go` (muda por commit) só
   vale quando a resposta não traz custo. Resposta sem custo de modelo fora da tabela é recusada, registrada no

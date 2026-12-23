@@ -547,3 +547,32 @@ func TestMeListsMyWorkspaces(t *testing.T) {
 		t.Errorf("an admin naming an owner = %d, want 403", r.status)
 	}
 }
+
+// A viewer reads the drawing and never the keys to it: neither the links nor the embed
+// tokens come out of the server for them, by the address with a workspace or without.
+func TestAViewerNeverReceivesTheTokensOfADrawing(t *testing.T) {
+	e := setup(t)
+	id := e.newScene("Segredos")
+	link := e.share(id, map[string]any{"mode": "edit"})
+	var embed store.Embed
+	e.want(e.do("POST", "/api/scenes/"+id+"/embeds", admin, nil), 201).json(t, &embed)
+	const viewer = "leitora@oute.pro"
+	e.me(viewer)
+	e.sql(`UPDATE memberships SET role = 'viewer' WHERE user_id = (SELECT id FROM users WHERE email = $1)`, viewer)
+	e.srv.forgetUsers()
+	e.want(e.do("GET", "/api/scenes/"+id, viewer, nil), 200)
+	for _, p := range []string{"", "/shares", "/embeds", "/versions", "/comments"} {
+		for _, prefix := range []string{"/api/", "/api/w/oute/"} {
+			r := e.do("GET", prefix+"scenes/"+id+p, viewer, nil)
+			if want := map[bool]int{true: 403, false: 200}[p == "/shares" || p == "/embeds"]; r.status != want {
+				t.Errorf("viewer, GET %sscenes/{id}%s = %d, want %d", prefix, p, r.status, want)
+			}
+			if strings.Contains(string(r.body), link.Token) || strings.Contains(string(r.body), embed.Token) {
+				t.Errorf("viewer, GET %sscenes/{id}%s hands out a token", prefix, p)
+			}
+		}
+	}
+	// Who edits still sees them.
+	e.want(e.do("GET", "/api/scenes/"+id+"/shares", editor, nil), 200)
+	e.want(e.do("GET", "/api/scenes/"+id+"/embeds", editor, nil), 200)
+}

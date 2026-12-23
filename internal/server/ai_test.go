@@ -330,33 +330,33 @@ func (e *aiEnv) userID(email string) string {
 	return me.User.ID
 }
 
-func (e *aiEnv) balance(email string) int64 {
-	return e.intq(`SELECT balance_micro FROM ai_credit_balances WHERE user_id = $1`, e.userID(email))
+// balance is what the first workspace, the one of the addresses without a workspace, has left.
+func (e *aiEnv) balance() int64 {
+	return e.intq(`SELECT balance_micro FROM workspace_ai_balances WHERE workspace_id = $1`, e.srv.first)
 }
 
 func (e *aiEnv) saveKey(email, key string) resp {
 	return e.do("PUT", "/api/ai/key", email, map[string]string{"key": key})
 }
 
-// Quem recebeu US$ 3 antes da mudança fica com o saldo, e o status diz o que ela recebeu:
-// a tela mostra "de US$ 3,00", não o valor de hoje.
-func TestPersonGrantedBeforeTheChangeKeepsTheBalance(t *testing.T) {
+// What a person had left of the credit of their own, from before it became the workspace's,
+// is neither used nor added: the workspace starts with its one dollar.
+func TestTheOldPersonalBalanceIsNotCarriedOver(t *testing.T) {
 	e := withAI(t, true, true)
 	id := e.userID(person)
 	e.exec(`INSERT INTO ai_credit_entries (id, user_id, kind, amount_micro) VALUES ($1, $2, 'grant', 3000000)`, "00000000-0000-4000-8000-000000000003", id)
 	e.exec(`INSERT INTO ai_credit_balances (user_id, balance_micro) VALUES ($1, 2500000)`, id)
-	got := e.status(person)
-	if got.BalanceMicro != 2_500_000 || got.GrantedMicro != 3_000_000 {
-		t.Fatalf("status = %+v, want balance 2,50 of 3,00 granted", got)
+	if got := e.status(person); got.BalanceMicro != 1_000_000 || got.GrantedMicro != 1_000_000 {
+		t.Fatalf("status = %+v, want 1,00 of 1,00", got)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE user_id = $1 AND kind = 'grant'`, id); n != 1 {
-		t.Fatalf("grants = %d, want 1", n)
+	e.want(e.generate(person), 200)
+	if n := e.intq(`SELECT balance_micro FROM ai_credit_balances WHERE user_id = $1`, id); n != 2_500_000 {
+		t.Fatalf("the old balance changed: %d", n)
 	}
 }
 
-func TestNewPersonSeesOneDollarAndAGenerationDebitsItsCost(t *testing.T) {
+func TestTheWorkspaceStartsWithOneDollarAndAGenerationDebitsItsCost(t *testing.T) {
 	e := withAI(t, true, true)
-	// The account exists before anyone looks at the credit: the grant is for everyone.
 	id := e.userID(person)
 	if got := e.status(person); got.BalanceMicro != 1_000_000 || got.GrantedMicro != 1_000_000 || !got.Enabled || !got.CreditEnabled {
 		t.Fatalf("status = %+v, want 1,00 dólar", got)
@@ -381,30 +381,30 @@ func TestNewPersonSeesOneDollarAndAGenerationDebitsItsCost(t *testing.T) {
 	var kind, resp, model string
 	var amount, in, out2, cr, cw int64
 	err := e.pg.QueryRow(context.Background(), `SELECT kind, amount_micro, response_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
-		FROM ai_credit_entries WHERE user_id = $1 AND kind = 'debit'`, id).Scan(&kind, &amount, &resp, &model, &in, &out2, &cr, &cw)
+		FROM workspace_ai_entries WHERE user_id = $1 AND kind = 'debit'`, id).Scan(&kind, &amount, &resp, &model, &in, &out2, &cr, &cw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if amount != -12_300 || resp != "gen-1" || model != "openai/gpt-6-luna" || in != 1000 || out2 != 500 || cr != 2000 || cw != 100 {
 		t.Fatalf("debit = %d %s %s %d %d %d %d", amount, resp, model, in, out2, cr, cw)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE user_id = $1`, id); n != 2 {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries`); n != 2 {
 		t.Fatalf("%d entries, want the grant and one debit", n)
 	}
 }
 
-func TestPersonWhoAlreadyHadAnAccountGetsTheCreditToo(t *testing.T) {
+func TestAWorkspaceFromBeforeTheCreditGetsItOnce(t *testing.T) {
 	e := withAI(t, true, true)
-	// An account from before the credit existed: the user row is there, the AI tables
-	// have nothing of it. The first look gives the credit, once.
+	// The workspace is there and the AI tables have nothing of it. The first look gives the
+	// credit, once.
 	e.userID(person)
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries`) + e.intq(`SELECT count(*) FROM ai_credit_balances`); n != 0 {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries`) + e.intq(`SELECT count(*) FROM workspace_ai_balances`); n != 0 {
 		t.Fatalf("%d AI rows before the first look", n)
 	}
 	if got := e.status(person).BalanceMicro; got != 1_000_000 {
-		t.Fatalf("balance = %d, want 3 000 000", got)
+		t.Fatalf("balance = %d, want 1 000 000", got)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'grant'`); n != 1 {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'grant'`); n != 1 {
 		t.Fatalf("%d grants", n)
 	}
 }
@@ -412,7 +412,7 @@ func TestPersonWhoAlreadyHadAnAccountGetsTheCreditToo(t *testing.T) {
 func TestOutOfCreditAnswers402AndOwnKeyGeneratesWithoutDebit(t *testing.T) {
 	e := withAI(t, true, true)
 	e.status(person)
-	e.exec(`UPDATE ai_credit_balances SET balance_micro = 0`)
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 0`)
 
 	r := e.want(e.generate(person), 402)
 	var body map[string]string
@@ -426,15 +426,15 @@ func TestOutOfCreditAnswers402AndOwnKeyGeneratesWithoutDebit(t *testing.T) {
 
 	// Own key: generates, and the credit is not touched, neither the balance nor the ledger.
 	e.want(e.saveKey(person, ownKey), 200)
-	entries := e.intq(`SELECT count(*) FROM ai_credit_entries`)
+	entries := e.intq(`SELECT count(*) FROM workspace_ai_entries`)
 	e.want(e.generate(person), 200)
 	if keys := e.fake.messageKeys(); len(keys) != 1 || keys[0] != ownKey {
 		t.Fatalf("keys used = %v, want the person's own", keys)
 	}
-	if got := e.balance(person); got != 0 {
+	if got := e.balance(); got != 0 {
 		t.Fatalf("balance = %d after an own-key call, want 0", got)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries`); n != entries {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries`); n != entries {
 		t.Fatalf("an own-key call wrote to the ledger")
 	}
 
@@ -459,7 +459,7 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 	e := withAI(t, true, true)
 	e.status(person)
 	// Enough for one call, not for two: the hold of a running call is counted.
-	e.exec(`UPDATE ai_credit_balances SET balance_micro = 20000`)
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 20000`)
 	e.fake.entered = make(chan struct{}, 8)
 	e.fake.hold = make(chan struct{})
 
@@ -490,10 +490,10 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 	if got := len(e.fake.messageKeys()); got != 1 {
 		t.Fatalf("the provider got %d calls, want 1", got)
 	}
-	if got := e.balance(person); got != 20_000-12_300 {
+	if got := e.balance(); got != 20_000-12_300 {
 		t.Fatalf("balance = %d, want %d", got, 20_000-12_300)
 	}
-	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
+	if h := e.intq(`SELECT count(*) FROM workspace_ai_holds`); h != 0 {
 		t.Fatalf("%d holds left behind", h)
 	}
 }
@@ -501,9 +501,9 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 func TestLastCallMayLeaveBalanceNegativeAndNoneStartsAfterIt(t *testing.T) {
 	e := withAI(t, true, true)
 	e.status(person)
-	e.exec(`UPDATE ai_credit_balances SET balance_micro = 10000`) // less than the 19 125 the call costs
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 10000`) // less than the 19 125 the call costs
 	e.want(e.generate(person), 200)
-	if got := e.balance(person); got != 10_000-12_300 {
+	if got := e.balance(); got != 10_000-12_300 {
 		t.Fatalf("balance = %d, want %d", got, 10_000-12_300)
 	}
 	e.want(e.generate(person), 402)
@@ -520,7 +520,7 @@ func TestModelOutsideThePriceTableIsRefusedAndChargedTheReservedCeiling(t *testi
 	calls := 0
 	e.status(person)
 	for ; calls < 200; calls++ {
-		before := e.balance(person)
+		before := e.balance()
 		r := e.generate(person)
 		if r.status == 402 {
 			break
@@ -528,7 +528,7 @@ func TestModelOutsideThePriceTableIsRefusedAndChargedTheReservedCeiling(t *testi
 		if r.status != 502 {
 			t.Fatalf("call %d answered %d, want 502", calls, r.status)
 		}
-		step := before - e.balance(person)
+		step := before - e.balance()
 		// The usage alone would cost 500 µUSD by the table; the charge is the reserved ceiling.
 		if step <= 500 {
 			t.Fatalf("call %d with an unpriced model charged %d: the house paid for it", calls, step)
@@ -540,10 +540,10 @@ func TestModelOutsideThePriceTableIsRefusedAndChargedTheReservedCeiling(t *testi
 	if got := len(e.fake.messageKeys()); got != calls {
 		t.Fatalf("the provider got %d calls, want %d", got, calls)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit' AND model = 'vendor/mystery-9' AND amount_micro < 0`); n != int64(calls) {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'debit' AND model = 'vendor/mystery-9' AND amount_micro < 0`); n != int64(calls) {
 		t.Fatalf("%d debits, want %d", n, calls)
 	}
-	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
+	if h := e.intq(`SELECT count(*) FROM workspace_ai_holds`); h != 0 {
 		t.Fatalf("%d holds left", h)
 	}
 	if !strings.Contains(e.logText(), "vendor/mystery-9") || !strings.Contains(e.logText(), "not priced") {
@@ -555,21 +555,21 @@ func TestOwnKeyCallNeverTouchesTheLedgerNotEvenWithAnUnpricedModel(t *testing.T)
 	e := withAI(t, true, true)
 	e.want(e.saveKey(person, ownKey), 200)
 	e.status(person)
-	entries := e.intq(`SELECT count(*) FROM ai_credit_entries`)
+	entries := e.intq(`SELECT count(*) FROM workspace_ai_entries`)
 	for _, model := range []string{"openai/gpt-6-luna", "vendor/mystery-9"} {
 		e.fake.set(usage{model: model, prompt: 1000, output: 500})
 		e.want(e.generate(person), 200)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit'`); n != 0 {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'debit'`); n != 0 {
 		t.Fatalf("%d debits for calls on the person's own key", n)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries`); n != entries {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries`); n != entries {
 		t.Fatal("an own-key call wrote to the ledger")
 	}
-	if got := e.balance(person); got != 1_000_000 {
+	if got := e.balance(); got != 1_000_000 {
 		t.Fatalf("balance = %d", got)
 	}
-	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
+	if h := e.intq(`SELECT count(*) FROM workspace_ai_holds`); h != 0 {
 		t.Fatalf("%d holds", h)
 	}
 	if strings.Contains(e.logText(), "debit") || strings.Contains(e.logText(), "not priced") {
@@ -596,7 +596,7 @@ func TestSavingTheSameKeyTwiceSealsItDifferently(t *testing.T) {
 
 func lastDebit(t *testing.T, e *aiEnv) (model string, amount, in, out int64) {
 	t.Helper()
-	err := e.pg.QueryRow(context.Background(), `SELECT model, amount_micro, input_tokens, output_tokens FROM ai_credit_entries
+	err := e.pg.QueryRow(context.Background(), `SELECT model, amount_micro, input_tokens, output_tokens FROM workspace_ai_entries
 		WHERE kind = 'debit' ORDER BY created_at DESC LIMIT 1`).Scan(&model, &amount, &in, &out)
 	if err != nil {
 		t.Fatal(err)
@@ -623,7 +623,7 @@ func TestWithoutACostInTheAnswerTheTablePricesTheUsage(t *testing.T) {
 	e.want(e.generate(person), 200)
 	// 1000 in + 500 out + 2000 cache read + 100 cache write on the table's line = 3 325 µUSD
 	// (internal/ai TestCostUsesTheTablePerModelAndRoundsUp).
-	if got := e.balance(person); got != 1_000_000-3_325 {
+	if got := e.balance(); got != 1_000_000-3_325 {
 		t.Fatalf("balance = %d, want %d", got, 1_000_000-3_325)
 	}
 	if model, amount, in, out := lastDebit(t, e); model != "openai/gpt-6-luna" || amount != -3_325 || in != 1000 || out != 500 {
@@ -652,10 +652,10 @@ func TestProviderFailureReleasesTheHoldAndChargesNothing(t *testing.T) {
 	e.fake.status = 500
 	e.fake.mu.Unlock()
 	e.want(e.generate(person), 502)
-	if h := e.intq(`SELECT count(*) FROM ai_credit_holds`); h != 0 {
+	if h := e.intq(`SELECT count(*) FROM workspace_ai_holds`); h != 0 {
 		t.Fatalf("%d holds left after a failed call", h)
 	}
-	if got := e.balance(person); got != 1_000_000 {
+	if got := e.balance(); got != 1_000_000 {
 		t.Fatalf("balance = %d after a failed call", got)
 	}
 	e.fake.mu.Lock()
@@ -674,9 +674,8 @@ func TestProviderFailureReleasesTheHoldAndChargesNothing(t *testing.T) {
 
 func TestAnExpiredHoldDoesNotBlockForever(t *testing.T) {
 	e := withAI(t, true, true)
-	id := e.userID(person)
 	e.status(person)
-	e.exec(`INSERT INTO ai_credit_holds (id, user_id, amount_micro, expires_at) VALUES ($1, $2, 3000000, now() - interval '1 minute')`, "00000000-0000-4000-8000-000000000001", id)
+	e.exec(`INSERT INTO workspace_ai_holds (id, workspace_id, amount_micro, expires_at) VALUES ($1, $2, 3000000, now() - interval '1 minute')`, "00000000-0000-4000-8000-000000000001", e.srv.first)
 	e.want(e.generate(person), 200)
 }
 
@@ -809,7 +808,7 @@ func TestWithoutHouseKeyThereIsNoCreditButOwnKeyWorks(t *testing.T) {
 	if st.CreditEnabled || st.BalanceMicro != 0 || !st.OwnKeyAvailable || !st.Enabled {
 		t.Fatalf("status = %+v", st)
 	}
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries`); n != 0 {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries`); n != 0 {
 		t.Fatal("credit was granted without a house key")
 	}
 	e.want(e.generate(person), 501)
@@ -835,27 +834,175 @@ func TestWithoutAnyKeyAIIsOff(t *testing.T) {
 	}
 }
 
-func TestCreditIsPerPerson(t *testing.T) {
+// The members of a workspace share one balance; another workspace has its own.
+func TestTheMembersOfAWorkspaceShareItsCredit(t *testing.T) {
 	e := withAI(t, true, true)
+	const other = "outra@oute.pro"
 	e.want(e.generate(person), 200)
-	if got := e.status("outra@oute.pro").BalanceMicro; got != 1_000_000 {
-		t.Fatalf("another person's balance = %d", got)
+	if got := e.status(other).BalanceMicro; got != 1_000_000-12_300 {
+		t.Fatalf("a colleague sees %d, want what the first call left", got)
+	}
+	e.want(e.generate(other), 200)
+	if got := e.status(person).BalanceMicro; got != 1_000_000-2*12_300 {
+		t.Fatalf("after both, %d", got)
+	}
+	// The ledger says who asked for each.
+	if n := e.intq(`SELECT count(DISTINCT user_id) FROM workspace_ai_entries WHERE kind = 'debit'`); n != 2 {
+		t.Fatalf("%d people in the ledger, want 2", n)
+	}
+
+	// The same person in a workspace of their own spends that one's credit, and only it.
+	b := e.workspaceOf("vizinho", person)
+	st := e.wsStatus("vizinho", person)
+	if st.BalanceMicro != 1_000_000 {
+		t.Fatalf("the neighbour starts with %d", st.BalanceMicro)
+	}
+	e.want(e.do("POST", "/api/w/vizinho/ai/text-to-diagram", person, map[string]string{"prompt": "fluxo de login"}), 200)
+	if n := e.intq(`SELECT balance_micro FROM workspace_ai_balances WHERE workspace_id = $1`, b); n != 1_000_000-12_300 {
+		t.Fatalf("the neighbour has %d left", n)
+	}
+	if got := e.balance(); got != 1_000_000-2*12_300 {
+		t.Fatalf("a call of the neighbour changed the first workspace: %d", got)
+	}
+	// Out of credit in one, the other still works.
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 0 WHERE workspace_id = $1`, b)
+	e.want(e.do("POST", "/api/w/vizinho/ai/text-to-diagram", person, map[string]string{"prompt": "fluxo de login"}), 402)
+	e.want(e.generate(person), 200)
+}
+
+// workspaceOf makes a second workspace, active and owned by the person, and returns its id.
+func (e *aiEnv) workspaceOf(slug, email string) string {
+	e.t.Helper()
+	id := "00000000-0000-4000-8000-0000000000b2"
+	e.exec(`INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, $2)`, id, slug)
+	e.exec(`INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, id, e.userID(email))
+	e.srv.forgetUsers()
+	return id
+}
+
+func (e *aiEnv) wsStatus(slug, email string) (st aiStatusView) {
+	e.t.Helper()
+	e.want(e.do("GET", "/api/w/"+slug+"/ai/status", email, nil), 200).json(e.t, &st)
+	return st
+}
+
+// Members of one workspace asking at the same time, with balance for one call: one passes.
+func TestMembersAtOnceDoNotSpendTheSameBalanceTwice(t *testing.T) {
+	e := withAI(t, true, true)
+	people := []string{person, "outra@oute.pro", "terceira@oute.pro", "quarta@oute.pro"}
+	for _, p := range people {
+		e.status(p)
+	}
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'grant'`); n != 1 {
+		t.Fatalf("%d grants for one workspace", n)
+	}
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 20000`)
+	e.fake.entered = make(chan struct{}, 8)
+	e.fake.hold = make(chan struct{})
+	codes := make(chan int, len(people))
+	for _, p := range people {
+		go func() { codes <- e.generate(p).status }()
+	}
+	<-e.fake.entered
+	for i := 0; i < len(people)-1; i++ {
+		select {
+		case c := <-codes:
+			if c != 402 {
+				t.Errorf("a colleague's call answered %d while another ran, want 402", c)
+			}
+		case <-time.After(5 * time.Second):
+			close(e.fake.hold)
+			t.Fatal("calls beyond the balance were not refused while another ran")
+		}
+	}
+	close(e.fake.hold)
+	if c := <-codes; c != 200 {
+		t.Fatalf("the call that was running answered %d", c)
+	}
+	if got := e.balance(); got != 20_000-12_300 {
+		t.Fatalf("balance = %d", got)
+	}
+}
+
+// Creating a workspace, spending its credit, deleting it and creating another is not a way
+// to more credit: an account gets the credit of as many workspaces as it may own, ever.
+func TestAnAccountDoesNotFarmCreditByRecreatingWorkspaces(t *testing.T) {
+	e := withAI(t, true, true)
+	e.srv.cfg.Signup, e.srv.cfg.MaxWorkspaces = "open", 2
+	const farmer = "Fazenda@oute.pro"
+	granted := int64(0)
+	for i := 0; i < 5; i++ {
+		e.srv.spaceLimit = newLimiter(workspacesPerMinute, workspacesBurst)
+		slug := fmt.Sprintf("safra-%d", i)
+		// Another way of writing the address is the same account.
+		who := []string{farmer, strings.ToLower(farmer), " " + strings.ToUpper(farmer)}[i%3]
+		e.want(e.do("POST", "/api/workspaces", who, map[string]string{"name": "Safra", "slug": slug}), 201)
+		granted += e.wsStatus(slug, who).BalanceMicro
+		if i == 2 {
+			// Deleting the account and coming back as a new person does not start over.
+			e.exec(`DELETE FROM users WHERE lower(email) = lower($1)`, farmer)
+		}
+		e.exec(`DELETE FROM workspaces WHERE slug = $1`, slug)
+		e.srv.forgetUsers()
+	}
+	if granted != 2_000_000 {
+		t.Fatalf("five workspaces of one account got %d, want the credit of 2", granted)
+	}
+	// Without credit, the call is refused and nothing reaches the provider.
+	e.srv.spaceLimit = newLimiter(workspacesPerMinute, workspacesBurst)
+	e.want(e.do("POST", "/api/workspaces", farmer, map[string]string{"name": "Safra", "slug": "safra-9"}), 201)
+	e.want(e.do("POST", "/api/w/safra-9/ai/text-to-diagram", farmer, map[string]string{"prompt": "fluxo de login"}), 402)
+	if n := len(e.fake.messageKeys()); n != 0 {
+		t.Fatalf("the provider was called %d times", n)
+	}
+	// Somebody else is not affected, and no address is written down.
+	e.want(e.do("POST", "/api/workspaces", "honesta@oute.pro", map[string]string{"name": "Roça", "slug": "roca"}), 201)
+	if got := e.wsStatus("roca", "honesta@oute.pro").BalanceMicro; got != 1_000_000 {
+		t.Fatalf("another account got %d", got)
+	}
+	if n := e.intq(`SELECT count(*) FROM ai_grant_accounts WHERE length(account_key) <> 32 OR encode(account_key, 'escape') ILIKE '%fazenda%'`); n != 0 {
+		t.Fatal("the account key is not a hash")
+	}
+}
+
+// A call that fails gives the hold back at once, in the workspace it was taken from.
+func TestAFailedCallGivesTheHoldBack(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.mu.Lock()
+	e.fake.status = 500
+	e.fake.mu.Unlock()
+	e.want(e.generate(person), 502)
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_holds`); n != 0 {
+		t.Fatalf("%d holds left", n)
 	}
 }
 
 func TestLedgerEntriesDoNotChange(t *testing.T) {
 	e := withAI(t, true, true)
 	e.want(e.generate(person), 200)
-	if _, err := e.pg.Exec(context.Background(), `UPDATE ai_credit_entries SET amount_micro = amount_micro + 1`); err == nil {
-		t.Fatal("an entry was updated")
+	for _, sql := range []string{
+		`UPDATE workspace_ai_entries SET amount_micro = amount_micro + 1`,
+		`UPDATE workspace_ai_entries SET user_id = NULL`,
+		`DELETE FROM workspace_ai_entries`,
+	} {
+		if _, err := e.pg.Exec(context.Background(), sql); err == nil {
+			t.Errorf("the ledger accepted: %s", sql)
+		}
 	}
-	if _, err := e.pg.Exec(context.Background(), `DELETE FROM ai_credit_entries`); err == nil {
-		t.Fatal("an entry was deleted")
-	}
-	// A person who leaves takes their entries with them, and that still works.
+	// A person who leaves is no longer named; what the workspace spent stays on its account.
 	e.exec(`DELETE FROM users WHERE email = $1`, person)
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries`); n != 0 {
-		t.Fatalf("%d entries left of a deleted person", n)
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'debit' AND user_id IS NULL`); n != 1 {
+		t.Fatalf("%d debits without a name, want 1", n)
+	}
+	if got := e.balance(); got != 1_000_000-12_300 {
+		t.Fatalf("balance = %d", got)
+	}
+	// A workspace that goes takes its ledger along.
+	b := e.workspaceOf("vizinho", "outra@oute.pro")
+	e.wsStatus("vizinho", "outra@oute.pro")
+	e.exec(`DELETE FROM workspaces WHERE id = $1`, b)
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE workspace_id = $1`, b); n != 0 {
+		t.Fatalf("%d entries left of a deleted workspace", n)
 	}
 }
 

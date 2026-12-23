@@ -94,10 +94,12 @@ export interface Usage {
 /** O que o navegador sabe da IA. A chave própria nunca vem: só se existe e seus 4 últimos caracteres. */
 export interface AiStatus {
   enabled: boolean;
+  /** `false`: quem administra o workspace desligou a IA nele. */
+  workspaceEnabled?: boolean;
   creditEnabled: boolean;
   /** Micro-dólares (1 US$ = 1 000 000); pode ficar negativo depois da última chamada. */
   balanceMicro: number;
-  /** O crédito que esta pessoa recebeu uma vez: quem entrou antes da mudança de US$ 3 para US$ 1 mantém o seu. */
+  /** O que o workspace recebeu uma vez, para todos os membros; 0 quando não recebeu. */
   grantedMicro: number;
   ownKeyAvailable: boolean;
   hasOwnKey: boolean;
@@ -488,6 +490,7 @@ export const api = {
   saveAiPresets: (presets: AiPresets) => request<TeamStyleView>("PUT", w("/api/ai/presets"), presets),
 
   aiStatus: () => get<AiStatus>(w("/api/ai/status")),
+  setAiEnabled: (enabled: boolean) => request<void>("PUT", w("/api/ai/enabled"), { enabled }),
   saveAiKey: (provider: string, key: string) => request<AiStatus>("PUT", w("/api/ai/key"), { provider, key }),
   /** Os modelos que a chave guardada pode chamar, pedidos ao provedor pelo servidor. `default` vazio: é preciso escolher. */
   aiModels: (provider: string) => get<{ models: string[]; default: string }>(w(`/api/ai/models?provider=${encodeURIComponent(provider)}`)),

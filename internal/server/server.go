@@ -237,10 +237,10 @@ func (s *Server) Handler() http.Handler {
 	u("DELETE /api/scenes/{id}/versions/{vid}", "editor", s.handleDeleteVersion)
 	u("POST /api/scenes/{id}/versions/{vid}/restore", "editor", s.handleRestoreVersion)
 
-	u("GET /api/scenes/{id}/shares", "viewer", s.handleListShares)
+	u("GET /api/scenes/{id}/shares", "editor", s.handleListShares)
 	u("POST /api/scenes/{id}/shares", "editor", s.handleCreateShare)
 	u("DELETE /api/scenes/{id}/shares/{sid}", "editor", s.handleDeleteShare)
-	u("GET /api/scenes/{id}/embeds", "viewer", s.handleListEmbeds)
+	u("GET /api/scenes/{id}/embeds", "editor", s.handleListEmbeds)
 	u("POST /api/scenes/{id}/embeds", "editor", s.handleCreateEmbed)
 	u("DELETE /api/scenes/{id}/embeds/{eid}", "editor", s.handleDeleteEmbed)
 

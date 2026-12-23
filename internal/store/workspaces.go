@@ -126,7 +126,11 @@ var ErrSlugTaken = errors.New("that address is taken")
 // CreateWorkspace makes a workspace and its first member, the owner. One account owns at
 // most max workspaces (ErrTooMany); requests of the same account wait for one another, so
 // asking for several at once does not go past the limit. The caller validates the slug.
-func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string, max int) (Workspace, error) {
+//
+// accountKey stands for the owner's account (a keyed hash of the e-mail). It outlives the
+// workspace and the account, and at most max workspaces per key come with AI credit: the
+// ones made after that, in the place of deleted ones, get none.
+func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string, accountKey []byte, max int) (Workspace, error) {
 	w := Workspace{ID: NewID(), Slug: slug, Name: name, Status: "active", AIEnabled: true}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -134,6 +138,9 @@ func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string,
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('oute-draw-workspaces-of:' || $1))`, ownerID); err != nil {
+		return w, err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('oute-draw-ai-grants-of:' || encode($1, 'hex')))`, accountKey); err != nil {
 		return w, err
 	}
 	var owned int
@@ -144,7 +151,13 @@ func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string,
 	if owned >= max {
 		return w, ErrTooMany
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO workspaces (id, slug, name, created_by) VALUES ($1, $2, $3, $4)`, w.ID, slug, name, ownerID); err != nil {
+	tag, err := tx.Exec(ctx, `INSERT INTO ai_grant_accounts (id, account_key)
+		SELECT $1, $2 WHERE (SELECT count(*) FROM ai_grant_accounts WHERE account_key = $2) < $3`, NewID(), accountKey, max)
+	if err != nil {
+		return w, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO workspaces (id, slug, name, created_by, ai_grant) VALUES ($1, $2, $3, $4, $5)`,
+		w.ID, slug, name, ownerID, tag.RowsAffected() == 1); err != nil {
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" {
 			return w, ErrSlugTaken

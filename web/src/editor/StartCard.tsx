@@ -3,7 +3,7 @@
 import { Code, LayoutTemplate, LoaderCircle, Paperclip, Sparkles, X, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { aiNotice, aiReady, ATTACH_ACCEPT, attachmentProblem, fileSize } from "../ai";
+import { AI_DATA_NOTICE, aiNotice, aiReady, ATTACH_ACCEPT, attachmentProblem, fileSize } from "../ai";
 import { api, type AiStatus } from "../api";
 import { TEMPLATES, type Template } from "../pages/workspace/templates";
 import { cn } from "../ui/cn";
@@ -201,7 +201,7 @@ export const StartCard = ({
             </Action>
           </div>
           <p id={`${fieldId}-hint`} role="status" className={cn("text-xs", notice && (notice.kind === "empty" || notice.kind === "off") ? "text-destructive" : "text-muted-foreground")}>
-            PNG, JPEG ou WebP até 5 MB; PDF até 10 MB e 10 páginas. O arquivo não é guardado. {notice?.text ?? "Conferindo o seu crédito de IA…"}
+            PNG, JPEG ou WebP até 5 MB; PDF até 10 MB e 10 páginas. O arquivo não é guardado. {notice?.text ?? "Conferindo o crédito de IA…"} {AI_DATA_NOTICE}
             {credit && !visionOn && " Ler foto e PDF não está configurado neste servidor."}
           </p>
           {error && (

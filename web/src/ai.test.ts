@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { aiNotice, aiReady, attachmentFailureText, attachmentProblem, diagramFailureText, dollars, editFailureText, editIsStale, keyErrorText, previewLines, previewSummary } from "./ai.ts";
+import { AI_DATA_NOTICE, aiNotice, aiReady, attachmentFailureText, attachmentProblem, diagramFailureText, dollars, editFailureText, editIsStale, keyErrorText, previewLines, previewSummary } from "./ai.ts";
 import type { AiStatus } from "./api.ts";
 
 const base: AiStatus = { enabled: true, creditEnabled: true, balanceMicro: 1_000_000, grantedMicro: 1_000_000, ownKeyAvailable: true, hasOwnKey: false, ownKeyHint: "", activeProvider: "", activeName: "", activeModel: "", providers: [], visionEnabled: true };
@@ -13,7 +13,7 @@ test("o saldo aparece em dólares, sempre para baixo", () => {
   assert.match(dollars(-9_125), /-/);
 });
 
-test("pessoa nova vê o crédito e pode gerar", () => {
+test("workspace novo mostra o crédito e pode gerar", () => {
   const n = aiNotice(base);
   assert.equal(n.kind, "credit");
   assert.match(n.text, /US\$\s1,00/);
@@ -58,6 +58,25 @@ test("o aviso diz de qual provedor é a chave em uso e o modelo escolhido", () =
 test("sem chave da casa não há crédito; a chave própria é o caminho", () => {
   assert.equal(aiNotice({ ...base, creditEnabled: false, balanceMicro: 0 }).kind, "empty");
   assert.equal(aiNotice({ ...base, creditEnabled: false, ownKeyAvailable: false, balanceMicro: 0 }).kind, "off");
+});
+
+test("IA desligada no workspace: avisa e trava, mesmo com crédito ou chave própria", () => {
+  for (const extra of [{}, { hasOwnKey: true, ownKeyHint: "7a9z" }]) {
+    const s = { ...base, ...extra, workspaceEnabled: false };
+    assert.equal(aiNotice(s).kind, "off");
+    assert.match(aiNotice(s).text, /desligada neste workspace/);
+    assert.ok(!aiReady(s));
+  }
+  // Um servidor de antes não manda o campo: vale ligada.
+  assert.ok(aiReady(base));
+});
+
+test("o crédito é dito do workspace, não da pessoa, e o aviso diz para onde o conteúdo vai", () => {
+  for (const s of [base, { ...base, balanceMicro: 0 }, { ...base, hasOwnKey: true }]) {
+    assert.match(aiNotice(s).text, /crédito.* do workspace/i);
+    assert.doesNotMatch(aiNotice(s).text, /[Ss]eu crédito/);
+  }
+  assert.match(AI_DATA_NOTICE, /fora do Brasil/);
 });
 
 test("antes de saber o saldo, o botão não trava", () => {
