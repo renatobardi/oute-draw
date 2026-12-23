@@ -10,6 +10,7 @@ import { migrateLegacyCaptions } from "../dsl/legacyCaption.ts";
 import { resnapshot, type SceneElement } from "../formats/drawio-scene.ts";
 import { readForeign } from "../formats/open.ts";
 import { checkSize, readDrawing } from "./draw.ts";
+import { safeElements } from "./safe.ts";
 import type { EngineElement, EngineFiles } from "./types.ts";
 
 type RestoreOptions = { refreshDimensions: boolean; repairBindings: boolean };
@@ -32,7 +33,8 @@ export const createOpeners = (lib: OpenLib) => {
    * completa o que falta; o retrato que a exportação compara é tirado depois disso, já com a
    * legenda migrada.
    */
-  const settleImported = async (raw: readonly unknown[]): Promise<EngineElement[]> => {
+  const settleImported = async (imported: readonly unknown[]): Promise<EngineElement[]> => {
+    const raw = safeElements(imported);
     await lib.loadFonts(lib.restore(raw));
     const restored = lib.restore(raw, { refreshDimensions: true, repairBindings: true });
     return asElements(resnapshot(migrateLegacyCaptions(restored as SceneElement[])));
@@ -47,7 +49,7 @@ export const createOpeners = (lib: OpenLib) => {
       const out = await applyCode(foreign.source, []);
       if (!out.ok) throw new Error(`Não foi possível abrir o arquivo: linha ${out.errors[0].line}: ${out.errors[0].message}`);
       return {
-        elements: asElements(migrateLegacyCaptions(lib.restore(out.elements) as Record<string, any>[])),
+        elements: asElements(migrateLegacyCaptions(lib.restore(safeElements(out.elements)) as Record<string, any>[])),
         files: Object.fromEntries(out.files.map((f) => [f.id, f])) as unknown as EngineFiles,
         slides: [] as string[],
         notices: out.warnings.map((w) => w.message),
@@ -68,10 +70,12 @@ export const createOpeners = (lib: OpenLib) => {
     const other = await readOtherFile(file);
     if (other) return other;
     const { scene, slides } = readDrawing(await file.text());
+    // O arquivo é de fora: só os tipos de elemento do app chegam à biblioteca, na ida e na volta.
+    scene.elements = safeElements(scene.elements as unknown[]);
     const blob = new Blob([JSON.stringify(scene)], { type: "application/json" });
     const res = await lib.loadScene(blob);
     if (res.type !== "application/vnd.excalidraw+json") throw new Error("Este arquivo não tem um desenho.");
-    return { elements: asElements(migrateLegacyCaptions(res.data.elements as Record<string, any>[])), files: res.data.files as EngineFiles, slides, notices: [] as string[] };
+    return { elements: asElements(migrateLegacyCaptions(safeElements(res.data.elements) as Record<string, any>[])), files: res.data.files as EngineFiles, slides, notices: [] as string[] };
   };
 
   return { readSceneFile, settleImported };
