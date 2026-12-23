@@ -35,7 +35,7 @@
     "lucide": "^1.94.0",
     "lucide-react": "^1.94.0",
     "pptxgenjs": "^4.0.1",
-    "react": "^18.3.1",
+    "react": "^19.3.1",
     "react-dom": "^18.3.1",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"
@@ -43,7 +43,7 @@
   "devDependencies": {
     "@fontsource/patrick-hand": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^18.3.32",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.1",
     "happy-dom": "21.0.4",
