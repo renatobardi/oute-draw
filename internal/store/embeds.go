@@ -88,7 +88,7 @@ func (s *Store) PictureByEmbed(ctx context.Context, token string) (Picture, erro
 	var p Picture
 	err := s.everyWorkspace().QueryRow(ctx, `SELECT s.id, s.version, s.updated_at, s.app_state,
 			(SELECT count(*) FROM scene_files f WHERE f.scene_id = s.id), s.workspace_id
-		FROM embed_tokens e JOIN scenes s ON s.id = e.scene_id
+		FROM embed_tokens e JOIN scenes s ON s.id = e.scene_id AND s.workspace_id = e.workspace_id
 		WHERE e.token_hash = $1 AND s.deleted_at IS NULL`, hashToken(token)).Scan(&p.SceneID, &p.Version, &p.Updated, &p.AppState, &p.Files, &p.WorkspaceID)
 	return p, notFound(err)
 }
