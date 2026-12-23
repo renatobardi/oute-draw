@@ -228,8 +228,8 @@ func (s *Store) SetTeamStyle(ctx context.Context, t TeamStyle, userID string) er
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO team_style (singleton, style, updated_by) VALUES (true, $1, $2)
-		ON CONFLICT (singleton) DO UPDATE SET style = EXCLUDED.style, updated_by = EXCLUDED.updated_by, updated_at = now()`, raw, userID)
+	_, err = s.db.Exec(ctx, `INSERT INTO team_style (style, updated_by) VALUES ($1, $2)
+		ON CONFLICT (workspace_id) DO UPDATE SET style = EXCLUDED.style, updated_by = EXCLUDED.updated_by, updated_at = now()`, raw, userID)
 	return err
 }
 
@@ -257,7 +257,7 @@ func (s *Store) SetAIPresets(ctx context.Context, p AIPresets, userID string) er
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO team_style (singleton, presets, updated_by) VALUES (true, $1, $2)
-		ON CONFLICT (singleton) DO UPDATE SET presets = EXCLUDED.presets, updated_by = EXCLUDED.updated_by, updated_at = now()`, raw, userID)
+	_, err = s.db.Exec(ctx, `INSERT INTO team_style (presets, updated_by) VALUES ($1, $2)
+		ON CONFLICT (workspace_id) DO UPDATE SET presets = EXCLUDED.presets, updated_by = EXCLUDED.updated_by, updated_at = now()`, raw, userID)
 	return err
 }
