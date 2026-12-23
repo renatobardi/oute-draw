@@ -66,6 +66,9 @@ func TestEveryReferenceCarriesTheWorkspace(t *testing.T) {
 		"scene_doc_updates.scene_id → scenes c", "scene_files.scene_id → scenes c", "scene_versions.scene_id → scenes c",
 		"scenes.collection_id → collections n", "share_links.scene_id → scenes c",
 	}
+	// Sorted here: the order of the database depends on its collation.
+	slices.Sort(got)
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("references between tables of customer data:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
