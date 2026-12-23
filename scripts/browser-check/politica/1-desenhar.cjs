@@ -11,7 +11,7 @@ const fs = require('fs');
   await page.getByRole('button', { name: 'Novo desenho' }).first().waitFor();
   await S('abrir o workspace', `botões: ${(await names(page, 'button')).length}`);
   await page.getByRole('button', { name: 'Novo desenho' }).first().click();
-  await page.getByRole('button', { name: /Em branco/ }).click(); await page.waitForFunction(() => location.pathname.startsWith('/scene/'), null, {timeout:8000});
+  await page.getByRole('button', { name: /Em branco/ }).click(); await page.waitForFunction(() => location.pathname.includes('/scene/'), null, {timeout:8000});
   await page.getByRole('button', { name: 'Biblioteca' }).waitFor();
   await page.waitForTimeout(2500);
   const id = page.url().split('/scene/')[1];

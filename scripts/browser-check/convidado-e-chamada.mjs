@@ -258,12 +258,12 @@ for (const width of [1280, 390]) {
   const selos = await m1.page.evaluate(() => [...document.querySelectorAll("strong")].filter((s) => s.parentElement?.textContent?.includes("convidado")).map((s) => s.parentElement.textContent.replace(/\s+/g, " ").trim()));
   log(`painel de comentários: ${JSON.stringify(selos)}`);
   const linhaMembro = await m1.page.evaluate(() => [...document.querySelectorAll("strong")].map((s) => s.parentElement.textContent.replace(/\s+/g, " ").trim()).filter((t) => !t.includes("convidado")).length);
-  confere(selos.length >= 1 && selos.every((t) => t.includes(`${eu} (convidado)`)) && linhaMembro >= 1, "o comentário do convidado tem o selo e o nome marcado; o do membro, não");
+  confere(selos.length >= 1 && selos.every((t) => t.startsWith(`${eu} convidado`)) && linhaMembro >= 1, "o comentário do convidado tem o selo; o do membro, não");
   await shot(m1.page, "05-editor-comentarios", width);
   await abre("Comentários", "Comentários");
   await abre("Histórico", "Histórico de versões");
-  const versao = await m1.page.getByText("Bia Lima (convidado)").first().waitFor({ timeout: 5000 }).then(() => true, () => false);
-  confere(versao, 'o histórico mostra a versão do convidado como "Bia Lima (convidado)"');
+  const versao = await m1.page.getByText(/Bia Lima\s*convidado/).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+  confere(versao, 'o histórico mostra a versão de "Bia Lima" com o selo "convidado"');
   await shot(m1.page, "05-editor-historico", width);
   await m1.page.keyboard.press("Escape");
 
