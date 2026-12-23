@@ -227,13 +227,18 @@ func (s *Server) handleGetScene(w http.ResponseWriter, r *http.Request, sceneID 
 	if a.Guest {
 		sc.OwnerName = a.SharedBy
 	}
+	// The media servers of a call are handed only to who may be in one.
+	ice := json.RawMessage("[]")
+	if mayCall(a) {
+		ice = s.cfg.ICEServers
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"scene": sc,
 		"access": map[string]any{
 			"canEdit": a.CanEdit && sc.DeletedAt == nil, "canComment": a.CanComment,
-			"guest": a.Guest, "name": a.Name,
+			"guest": a.Guest, "name": a.Name, "canCall": mayCall(a),
 		},
-		"iceServers": s.cfg.ICEServers,
+		"iceServers": ice,
 	})
 }
 
@@ -250,7 +255,12 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 	if !readJSONMax(w, r, &body, limit) || tooMany(w, body.Elements) {
 		return
 	}
-	save := store.ContentSave{Elements: body.Elements, AppState: sent(body.AppState), AuthorName: a.Name}
+	// A version has no column that says a guest saved it: the name carries the mark.
+	author := a.Name
+	if a.Guest {
+		author = guestMarked(a.Name)
+	}
+	save := store.ContentSave{Elements: body.Elements, AppState: sent(body.AppState), AuthorName: author}
 	if body.Thumbnail != "" {
 		png, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body.Thumbnail, "data:image/png;base64,"))
 		if err != nil || len(png) > 2<<20 || !strings.HasPrefix(string(png), "\x89PNG") {
@@ -468,7 +478,11 @@ func (s *Server) handleListComments(w http.ResponseWriter, r *http.Request, scen
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	out := make([]commentView, len(list))
+	for i, c := range list {
+		out[i] = viewComment(c)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request, sceneID string, a actor) {
@@ -507,7 +521,18 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request, sce
 	}
 	c.Mentions = s.recordMentions(r.Context(), sceneID, c, a, mentions, text)
 	s.hub.Notify(sceneID, "comments", nil)
-	writeJSON(w, http.StatusCreated, c)
+	writeJSON(w, http.StatusCreated, viewComment(c))
+}
+
+// commentView is a comment as the editor reads it: the server says whether a guest wrote
+// it, which is a comment that belongs to no member. The name alone proves nothing.
+type commentView struct {
+	store.Comment
+	Guest bool `json:"guest"`
+}
+
+func viewComment(c store.Comment) commentView {
+	return commentView{Comment: c, Guest: c.AuthorID == nil}
 }
 
 // owns reports whether the actor may edit or delete the comment itself. Guests are

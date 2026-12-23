@@ -30,3 +30,16 @@ test("a caixa flutuante não passa das bordas da janela", () => {
   assert.equal(popoverTop(-40, 300, 800), 12);
   assert.equal(popoverTop(300, 900, 800), 12);
 });
+
+test("o convidado sai marcado na presença, uma vez só", async () => {
+  const { initials, peerLabel } = await import("./labels.ts");
+  assert.equal(peerLabel({ name: "Ana", guest: true }), "Ana (convidado)");
+  assert.equal(peerLabel({ name: "Ana (convidado)", guest: true }), "Ana (convidado)");
+  assert.equal(peerLabel({ name: "Ana", guest: false }), "Ana");
+  assert.equal(peerLabel({ name: "Ana" }), "Ana");
+  // Só o `true` do servidor marca: um valor qualquer não.
+  assert.equal(peerLabel({ name: "Ana", guest: "false" as never }), "Ana");
+  assert.equal(initials("ana souza (convidado)"), "AS");
+  assert.equal(initials("  "), "");
+  assert.equal(initials("😀 x y"), "😀X");
+});

@@ -61,7 +61,16 @@ type Peer struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	CanEdit bool   `json:"canEdit"`
+	// Guest came in by a share link; the name is whatever the guest typed.
+	Guest bool `json:"guest"`
+	// Call: this connection takes part in voice calls. Whoever opens the connection
+	// decides it; the hub only keeps the signalling of a call among those who do.
+	Call bool `json:"call"`
 }
+
+// callOnly are the messages of a voice call: who is in it, and the handshake that
+// opens the media connection between two of them.
+var callOnly = map[string]bool{"call": true, "rtc": true}
 
 type Client struct {
 	Peer
@@ -207,9 +216,12 @@ func (r *room) drop(c *Client) {
 // fanout must be called with the room's lock held. A client that cannot keep up is
 // dropped: its writer sees the closed channel and ends the connection, and the
 // client reconnects and reloads the scene.
-func (r *room) fanout(except *Client, msg []byte) {
+func (r *room) fanout(except *Client, msg []byte) { r.fanoutIf(except, msg, nil) }
+
+// fanoutIf is fanout to the clients that pass the test.
+func (r *room) fanoutIf(except *Client, msg []byte, to func(*Client) bool) {
 	for c := range r.clients {
-		if c == except {
+		if c == except || (to != nil && !to(c)) {
 			continue
 		}
 		if !c.offer(msg) {
@@ -221,9 +233,16 @@ func (r *room) fanout(except *Client, msg []byte) {
 // Relay forwards a client message of the given type to the room, stamped with its
 // sender. When to is set only that peer gets it (WebRTC signalling). A message over
 // the ceiling of its type is not relayed and answers ErrTooLarge.
+//
+// The messages of a call go only from and to connections that take part in calls: from
+// any other they are dropped, and no other receives them, addressed or not.
 func (h *Hub) Relay(sceneID string, from *Client, kind, to string, raw json.RawMessage) error {
 	if len(raw) > MaxSize(kind) {
 		return ErrTooLarge
+	}
+	call := callOnly[kind]
+	if call && !from.Call {
+		return nil
 	}
 	r := h.room(sceneID)
 	if r == nil {
@@ -233,11 +252,18 @@ func (h *Hub) Relay(sceneID string, from *Client, kind, to string, raw json.RawM
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if to == "" {
-		r.fanout(from, msg)
+		if call {
+			r.fanoutIf(from, msg, func(c *Client) bool { return c.Call })
+		} else {
+			r.fanout(from, msg)
+		}
 		return nil
 	}
 	for c := range r.clients {
 		if c.ID == to {
+			if call && !c.Call {
+				return nil
+			}
 			if !c.offer(msg) {
 				r.drop(c)
 			}

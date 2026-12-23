@@ -9,6 +9,26 @@ export const callClock = (ms: number): string => {
   return hours ? `${hours}:${rest}` : rest;
 };
 
+/** O nome de quem está no desenho, como a presença mostra: o convidado de um link sai marcado. */
+export const peerLabel = (peer: { name: string; guest?: boolean }): string => {
+  const mark = " (convidado)";
+  return peer.guest === true && !peer.name.endsWith(mark) ? peer.name + mark : peer.name;
+};
+
+/** O círculo de um convidado na presença: borda tracejada, para não passar por quem tem conta. */
+export const GUEST_AVATAR = "border-dashed !border-muted-foreground";
+
+/** As iniciais de um nome, para o círculo de quem está presente. */
+export const initials = (name: string): string =>
+  name
+    .replace(/\s*\(convidado\)$/, "")
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => [...w][0])
+    .join("")
+    .toUpperCase();
+
 export const people = (n: number): string => `${n} ${n === 1 ? "pessoa" : "pessoas"}`;
 
 /** A validade de um link de compartilhamento, como a lista mostra. */

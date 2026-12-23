@@ -6,9 +6,11 @@ import { Badge, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
 import { IconButton } from "./Chrome";
 import type { Peer } from "./collab";
+import { GUEST_AVATAR, peerLabel } from "./labels";
 
 const initials = (name: string) =>
   name
+    .replace(/\s*\(convidado\)$/, "")
     .split(" ")
     .filter(Boolean)
     .slice(0, 2)
@@ -54,7 +56,7 @@ export const GuestHeader = (p: {
           {initials(p.guestName)}
         </span>
         {p.peers.slice(0, 4).map((peer, i) => (
-          <span key={peer.id} title={peer.name} className={cn(AVATAR, "text-white", PEER_COLORS[i % PEER_COLORS.length])}>
+          <span key={peer.id} title={peerLabel(peer)} data-guest={peer.guest === true || undefined} className={cn(AVATAR, "text-white", PEER_COLORS[i % PEER_COLORS.length], peer.guest === true && GUEST_AVATAR)}>
             {initials(peer.name)}
           </span>
         ))}
