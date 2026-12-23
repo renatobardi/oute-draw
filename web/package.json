@@ -32,6 +32,7 @@
     "fflate": "^0.8.4",
     "fractional-indexing": "^3.2.0",
     "jspdf": "^4.2.1",
+    "lodash": "^4.17.20",
     "lucide": "^1.91.0",
     "lucide-react": "^1.90.0",
     "pptxgenjs": "^4.0.1",
