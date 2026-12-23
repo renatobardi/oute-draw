@@ -258,3 +258,44 @@ func TestRunChildArguments(t *testing.T) {
 		}
 	}
 }
+
+// chain is a drawing of n levels in which each asks for the one below it k times.
+func chain(n, k int) string {
+	var b strings.Builder
+	b.WriteString(`<defs><path id="l0" d="M0 0h24v24z"/>`)
+	for i := range n {
+		fmt.Fprintf(&b, `<g id="l%d">%s</g>`, i+1, strings.Repeat(fmt.Sprintf(`<use href="#l%d"/>`, i), k))
+	}
+	fmt.Fprintf(&b, `</defs><use href="#l%d"/>`, n)
+	return b.String()
+}
+
+// What the references multiply is counted before anything is painted, and counting it is
+// cheap whatever the file says.
+func TestReferencesHaveACeiling(t *testing.T) {
+	long := `<path id="l0" d="M0 0h24v24z"/>`
+	for i := range 900 {
+		long += fmt.Sprintf(`<g id="l%d"><use href="#l%d"/></g>`, i+1, i)
+	}
+	for name, c := range map[string]struct {
+		svg  string
+		want error
+	}{
+		"um ícone com símbolo":       {`<symbol id="a"><path d="M0 0h24v24z"/></symbol><use href="#a"/>`, nil},
+		"noventa cópias de noventa":  {chain(2, 90), nil},
+		"dobra a cada nível":         {chain(100, 2), ErrTooHeavy},
+		"seis por nível":             {chain(9, 6), ErrTooHeavy},
+		"aponta para si":             {`<g id="a"><use href="#a"/><path d="M0 0h1v1z"/></g>`, ErrTooHeavy},
+		"um aponta para o outro":     {`<g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g>`, ErrTooHeavy},
+		"id repetido, um deles caro": {`<g id="l9"/>` + chain(9, 6), ErrTooHeavy},
+		"cadeia comprida":            {long + strings.Repeat(`<use href="#l900"/>`, 60), ErrTooHeavy},
+	} {
+		start := time.Now()
+		if _, err := Clean([]byte(icon(c.svg))); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, c.want)
+		}
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("%s: %v only to count", name, took)
+		}
+	}
+}
