@@ -26,6 +26,11 @@ type Config struct {
 	DevEmail    string
 	AdminEmails map[string]bool
 	DefaultRole string
+	// Signup says who may create a workspace: "closed" (nobody: the people of the first
+	// workspace are the ones the deployment lets in) or "open" (anybody who signs in).
+	Signup string
+	// MaxWorkspaces is how many workspaces one account may own.
+	MaxWorkspaces int
 	// EmailsFile is the list of who may sign in, the same one the login proxy reads.
 	// A token of someone out of it is refused.
 	EmailsFile string
@@ -69,6 +74,8 @@ func Load() (Config, error) {
 		NameHeader:       env("DRAW_AUTH_NAME_HEADER", "X-Forwarded-Preferred-Username"),
 		DevEmail:         strings.ToLower(env("DRAW_DEV_EMAIL", "dev@localhost")),
 		DefaultRole:      env("DRAW_DEFAULT_ROLE", "editor"),
+		Signup:           env("DRAW_SIGNUP", "closed"),
+		MaxWorkspaces:    3,
 		Secret:           []byte(env("DRAW_SECRET", "")),
 		OpenRouterAPIKey: env("OPENROUTER_API_KEY", ""),
 		AIModel:          env("DRAW_AI_MODEL", "openai/gpt-6-luna"),
@@ -88,6 +95,16 @@ func Load() (Config, error) {
 		}
 	}
 	var errs []error
+	if c.Signup != "closed" && c.Signup != "open" {
+		errs = append(errs, fmt.Errorf("DRAW_SIGNUP must be closed or open, got %q", c.Signup))
+	}
+	if v := env("DRAW_MAX_WORKSPACES", ""); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100 {
+			errs = append(errs, errors.New("DRAW_MAX_WORKSPACES must be a number between 1 and 100"))
+		}
+		c.MaxWorkspaces = n
+	}
 	if v := env("DRAW_SMTP_PORT", ""); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 65535 {

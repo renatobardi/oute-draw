@@ -6,6 +6,7 @@ import (
 	"regexp"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // The shape of a workspace slug, the same one the workspaces table checks: lower-case
@@ -116,3 +117,52 @@ func (s *Store) SetMemberRole(ctx context.Context, workspaceID, userID, role str
 
 // ErrLastOwner is returned when a change would leave a workspace without an owner.
 var ErrLastOwner = errors.New("a workspace keeps at least one owner")
+
+// ErrSlugTaken is returned when another workspace already has the slug.
+var ErrSlugTaken = errors.New("that address is taken")
+
+// CreateWorkspace makes a workspace and its first member, the owner. One account owns at
+// most max workspaces (ErrTooMany); requests of the same account wait for one another, so
+// asking for several at once does not go past the limit. The caller validates the slug.
+func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string, max int) (Workspace, error) {
+	w := Workspace{ID: NewID(), Slug: slug, Name: name, Status: "active"}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return w, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('oute-draw-workspaces-of:' || $1))`, ownerID); err != nil {
+		return w, err
+	}
+	var owned int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
+		WHERE m.user_id = $1 AND m.role = 'owner' AND w.status <> 'deleting'`, ownerID).Scan(&owned); err != nil {
+		return w, notFound(err)
+	}
+	if owned >= max {
+		return w, ErrTooMany
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO workspaces (id, slug, name, created_by) VALUES ($1, $2, $3, $4)`, w.ID, slug, name, ownerID); err != nil {
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "23505" {
+			return w, ErrSlugTaken
+		}
+		return w, notFound(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, w.ID, ownerID); err != nil {
+		return w, notFound(err)
+	}
+	return w, tx.Commit(ctx)
+}
+
+// EnsureMember makes the person a member of the workspace if they are not one yet, and
+// leaves the role of who already is. An admin who arrives at a workspace without an owner
+// becomes its owner. It is how a deployment that chooses its people (signup closed) lets
+// each of them into the first workspace on their first sign-in.
+func (s *Store) EnsureMember(ctx context.Context, workspaceID, userID, role string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO memberships (workspace_id, user_id, role)
+		SELECT $1, $2, CASE WHEN $3 = 'admin' AND NOT EXISTS (
+			SELECT 1 FROM memberships o WHERE o.workspace_id = $1 AND o.role = 'owner') THEN 'owner' ELSE $3 END
+		ON CONFLICT (workspace_id, user_id) DO NOTHING`, workspaceID, userID, role)
+	return notFound(err)
+}

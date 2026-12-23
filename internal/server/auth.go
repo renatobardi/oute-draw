@@ -5,11 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -73,6 +76,15 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 	if err != nil {
 		s.log.Error("ensure user", "err", err)
 		return store.User{}, false
+	}
+	// With signup closed, the deployment chose who gets in, and each of them enters the first
+	// workspace on their first sign-in; only then, so that who was taken out of it stays
+	// out. With signup open, signing in makes nobody a member of anything.
+	if u.New && s.cfg.Signup != "open" && s.first != "" {
+		if err := s.store.EnsureMember(r.Context(), s.first, u.ID, u.Role); err != nil {
+			s.log.Error("ensure member", "err", err)
+			return store.User{}, false
+		}
 	}
 	s.usersMu.Lock()
 	s.users[email] = cachedUser{user: u, expires: time.Now().Add(30 * time.Second)}
@@ -360,6 +372,62 @@ func (s *Server) failLink(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // ---------------------------------------------------------------- members
+
+// The pace at which one account may create workspaces, on top of how many it may own.
+const (
+	workspacesPerMinute = 1
+	workspacesBurst     = 3
+)
+
+// handleCreateWorkspace makes a workspace for whoever asks, who becomes its owner. It
+// exists only where signup is open.
+func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u store.User) {
+	if s.cfg.Signup != "open" {
+		writeError(w, http.StatusForbidden, "creating workspaces is not open on this server")
+		return
+	}
+	if !s.spaceLimit.allow(u.ID) {
+		w.Header().Set("Retry-After", "60")
+		writeError(w, http.StatusTooManyRequests, "too many workspaces created in a short time")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	var body struct {
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	name := strings.Join(strings.Fields(body.Name), " ")
+	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
+		writeError(w, http.StatusBadRequest, "name must have between 1 and 80 characters")
+		return
+	}
+	// The address is taken as sent: nothing is trimmed or folded into something acceptable.
+	slug := body.Slug
+	if !store.ValidSlug(slug) {
+		writeError(w, http.StatusBadRequest, "the address must have 3 to 40 lower-case letters, digits or hyphens, and not be a reserved name")
+		return
+	}
+	ws, err := s.store.CreateWorkspace(r.Context(), slug, name, u.ID, s.cfg.MaxWorkspaces)
+	switch {
+	case errors.Is(err, store.ErrSlugTaken):
+		writeError(w, http.StatusConflict, "that address is taken")
+		return
+	case errors.Is(err, store.ErrTooMany):
+		writeError(w, http.StatusForbidden, "this account already owns as many workspaces as it may")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	// A lookup of this slug from a moment ago may have been remembered as "not there".
+	s.forgetUsers()
+	s.log.Info("workspace created", "workspace", ws.ID, "by", u.ID)
+	writeJSON(w, http.StatusCreated, store.MemberWorkspace{Workspace: ws, Role: "owner"})
+}
 
 // asBefore is the role as the screens from before workspaces know it: they have no
 // "owner", and for them the owner is an admin. The list of workspaces in /api/me, and the

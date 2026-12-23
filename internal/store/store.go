@@ -168,6 +168,8 @@ type User struct {
 	AvatarKind    string `json:"avatarKind"`
 	AvatarColor   string `json:"avatarColor"`
 	AvatarVersion int64  `json:"avatarVersion"`
+	// New is set by EnsureUser when this call is the one that created the person.
+	New bool `json:"-"`
 }
 
 const userCols = `id, email, name, role, created_at, last_seen_at, title, team, avatar_kind, avatar_color, avatar_version`
@@ -186,8 +188,10 @@ func (s *Store) EnsureUser(ctx context.Context, email, name, role string, forceR
 			login_name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.login_name END,
 			name = CASE WHEN users.alias <> '' THEN users.alias WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.name END,
 			role = CASE WHEN $5 THEN EXCLUDED.role ELSE users.role END
-		RETURNING ` + userCols
-	err := scanUser(s.db.QueryRow(ctx, q, NewID(), email, name, role, forceRole), &u)
+		RETURNING ` + userCols + `, (xmax = 0)`
+	// xmax is zero on a row this statement inserted, and not on one it updated.
+	err := s.db.QueryRow(ctx, q, NewID(), email, name, role, forceRole).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.LastSeenAt,
+		&u.Title, &u.Team, &u.AvatarKind, &u.AvatarColor, &u.AvatarVersion, &u.New)
 	return u, err
 }
 
