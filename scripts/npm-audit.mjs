@@ -68,7 +68,7 @@ export const avaliar = (relatorio, triagem) => {
     }
   }
   for (const [chave, usada] of excecoes) {
-    if (!usada) erros.push(`triagem: a exceção ${chave.replace("|", " ")} não casa com nenhum aviso; remova-a`);
+    if (!usada) erros.push(`triagem: a exceção ${chave.replaceAll("|", " ")} não casa com nenhum aviso; remova-a`);
   }
   return { erros, aceitos, abaixo };
 };

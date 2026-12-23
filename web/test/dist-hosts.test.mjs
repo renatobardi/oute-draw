@@ -110,7 +110,7 @@ test("o dist não cita host de fora além da lista aceita", { skip: !built && !p
 
 test("o index.html do dist não traz script nem estilo escritos na página, nem recurso de fora", { skip: !built && !process.env.CI && "web/dist não foi construído (npm run build)" }, () => {
   const html = readFileSync(join(dist, "index.html"), "utf8");
-  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)];
   assert.ok(scripts.length >= 2, "o index.html tem o script do tema e o do app");
   for (const [tag, attrs, body] of scripts) {
     assert.match(attrs, /\bsrc="\/assets\/[^"]+"/, `script sem arquivo de /assets/: ${tag.slice(0, 80)}`);

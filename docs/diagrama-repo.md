@@ -47,7 +47,7 @@ depende do anterior):
    **revisor obrigatório**. Os jobs `publicar-pr` e `publicar-main` esperam essa aprovação
    antes de receber o segredo.
 3. **O token.** Em **Tokens de API** no workspace do Draw, crie um token com `read` e `write`, de
-   uma pessoa com papel de editor, e guarde no Vaultwarden. Salve-o como segredo `DRAW_TOKEN`
+   uma pessoa com papel de editor, e guarde no cofre. Salve-o como segredo `DRAW_TOKEN`
    **do environment `diagrama`** (em *Environments → diagrama → Environment secrets*), não do repo.
 4. **O workflow.** Copie `docs/ci/diagrama.yml` para `.github/workflows/diagrama.yml` pela
    interface web (o token das sessões não tem o escopo `workflow`).

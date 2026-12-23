@@ -2,7 +2,7 @@ site_name: oute-draw
 docs_dir: docs
 nav:
   - Visão geral: index.md
-  - Deploy no oute-server: deploy.md
+  - Deploy: deploy.md
   - Formato .draw: formato-draw.md
   - Outros formatos: formatos.md
   - Documento do desenho: documento.md

@@ -1,4 +1,4 @@
-# Deploy do draw-prd no oute-server, no mesmo desenho do backstage-prd
+# Deploy do oute-draw num LXC, no mesmo desenho do Backstage
 # (oute-infra-ops ADR-0010, ADR-0011). Sem IP, porta, email ou segredo aqui: tudo vem
 # do /opt/app/.env e do /opt/app/emails.txt. Uso, de /opt/app no LXC:
 #   docker compose -f deploy/compose.yaml --env-file .env up -d

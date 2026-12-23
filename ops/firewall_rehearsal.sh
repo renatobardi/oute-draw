@@ -197,7 +197,7 @@ check() { # <what> <command...>
 }
 load() {
   LXC_FIREWALL="$1" HOST_GW_IP=$GW HOST_GW_IP6="$([ "$V6" = 0 ] || echo $GW6)" MONITOR_IP=$MON DB_HOST=$DB DB_PORT=5433 LXC_IP=$LXC \
-    DRAW_PUBLISH_PORT=3830 bash ops/provision_lxc.sh --print-firewall | in_ns lxc nft -f -
+    DB_PORT=5433 DRAW_PUBLISH_PORT=3830 bash ops/provision_lxc.sh --print-firewall | in_ns lxc nft -f -
 }
 
 # A connection to the database opened before any change has to live through all of them.

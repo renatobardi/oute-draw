@@ -100,12 +100,11 @@ func (s *Server) fromProxy(r *http.Request) bool {
 	if v := r.Header.Values(s.cfg.EmailHeader); len(v) != 1 || strings.Contains(v[0], ",") {
 		return false
 	}
-	want, found := sha256.Sum256(s.cfg.ProxySecret), false
+	found := false
 	for _, c := range credentials(r) {
 		one := http.Request{Header: http.Header{"Authorization": {c}}}
 		if _, password, ok := one.BasicAuth(); ok {
-			got := sha256.Sum256([]byte(password))
-			found = subtle.ConstantTimeCompare(got[:], want[:]) == 1 || found
+			found = subtle.ConstantTimeCompare([]byte(password), s.cfg.ProxySecret) == 1 || found
 		}
 	}
 	return found

@@ -49,7 +49,7 @@ navegador, o acesso por token de API (da conta dona do token) e o acesso por lin
 - **A conta** é um HMAC do e-mail com o `DRAW_SECRET`, o mesmo de `ai_grant_accounts`. Não se tira o e-mail dele, e
   ele continua valendo depois que a pessoa exclui a conta.
 - **Trocar o `DRAW_SECRET`** faz as linhas antigas só serem encontradas com o segredo antigo. Guarde o antigo no
-  Vaultwarden por 6 meses depois da troca.
+  cofre por 6 meses depois da troca.
 - **IP:** o endereço do visitante, inteiro, lido como em [Limites](limites.md) (`DRAW_TRUSTED_PROXIES`). O que o
   visitante escreve no `X-Forwarded-For` é ignorado. De uma mesma rede IPv6 (`/64`) entram até 32 endereços por conta,
   ou link, e hora; daí em diante uma linha com a rede inteira vale pelos outros.

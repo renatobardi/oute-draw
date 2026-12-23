@@ -1,8 +1,8 @@
-# Deploy no oute-server
+# Deploy
 
 O oute-draw entra no host do mesmo jeito que o Backstage (oute-infra-ops ADR-0010, ADR-0011,
-ADR-0018): um LXC com Docker Compose, o oauth2-proxy na frente com login Google, estado no
-`oute-supabase-db` e deploy por pull da imagem do GHCR. Este repositório entrega a imagem, o
+ADR-0018): um LXC com Docker Compose, o oauth2-proxy na frente com login Google, estado num
+Postgres compartilhado e deploy por pull da imagem do GHCR. Este repositório entrega a imagem, o
 `deploy/compose.yaml` e o script que cria o LXC; **o que existe** (LXC, vhost, certificado, tenant) é
 declarado no `oute-catalog`, e o `oute-infra-ops` aplica o nginx, o deploy por pull e o monitor.
 
@@ -22,8 +22,13 @@ gh attestation verify oci://ghcr.io/renatobardi/oute-draw:latest --repo renatoba
   --signer-workflow renatobardi/oute-draw/.github/workflows/ci.yml --source-ref refs/heads/main
 ```
 
-O timer do host **ainda não** faz essa conferência antes de subir a imagem: é uma mudança no
-`oute-infra-ops` (issue #293).
+O timer do host faz a mesma conferência antes de subir uma versão nova, desde 23/12/2026 (#293). Sem a assinatura do
+`ci.yml` da `main`, ou se não der para saber, o que está rodando continua, o monitor do deploy fica vermelho com
+`signature not verified`, e a próxima rodada tenta de novo.
+
+**Voltar a uma versão anterior:** reverta o PR na `main`; o CI publica e assina uma imagem nova, e o timer a puxa. Se a versão
+nova não fica saudável, o timer já volta sozinho para a de antes. **Se o serviço de assinaturas estiver fora do ar** e houver
+pressa, a exigência se desliga no `oute-infra-ops`, esvaziando `backstage_deploy_signer` em `playbooks/draw-deploy.yml`.
 
 O repositório é público, mas o **pacote do GHCR costuma nascer privado** (confira): em
 `https://github.com/users/renatobardi/packages/container/oute-draw/settings`, deixe a
@@ -37,58 +42,48 @@ monitor (`monitoring.yml`). Ele **não cria o LXC** nem **emite o certificado**:
 | Etapa | Quem faz |
 |---|---|
 | Registrar LXC, vhost, certificado e tenant no catálogo | PR no `oute-catalog` (feito) |
-| Criar o schema e o papel no banco | `utils/init-projects.sh` no LXC do banco (passo 3) |
-| Liberar o IP do LXC no firewall do banco | `./ops/provision_lxc.sh` do `oute-supabase-db` (passo 4) |
+| Criar o schema e o papel no banco | no LXC do banco (passo 3) |
+| Liberar o IP do LXC no firewall do banco | no repositório do banco (passo 4) |
 | Criar o LXC, Docker, firewall do LXC, checkout e `.env` | `./ops/provision_lxc.sh` **deste** repositório (passo 6) |
 | DNS público e certificado | você, com `certbot` no host (passos 5 e 7) |
 | vhost, deploy por pull, monitor | Ansible (passos 8 e 10) |
 
-## 3. Tenant no `oute-supabase-db`
+## 3. Schema no Postgres
 
-Formato "um schema por app" (ADR-0003): papel `app_draw_prd` dono do schema `draw_prd`, mais o
-`ro_draw_prd` de leitura. No LXC do banco, acrescente `draw:prd` ao `PG_PROJECTS` do `.env` e rode o script
-(só cria o que falta; as senhas saem **uma vez**, guarde no Vaultwarden em
-`oute-supabase-db/draw_prd/app_draw_prd` e `.../ro_draw_prd`):
-
-```sh
-ssh oute-server "lxc exec oute-supabase-db -- sed -i.bak-draw 's/^PG_PROJECTS=\"\(.*\)\"\$/PG_PROJECTS=\"\1 draw:prd\"/' /opt/oute-supabase-db/docker/.env"
-ssh oute-server 'lxc exec oute-supabase-db -- bash -c "cd /opt/oute-supabase-db/docker && ./utils/init-projects.sh"' </dev/null
-```
+Formato "um schema por app" (ADR-0003): um papel dono do schema do app, mais um de leitura. Quem os cria é o script do
+repositório do banco, no LXC dele; ele só cria o que falta e mostra as senhas **uma vez**. Guarde-as no cofre.
 
 O app não cria schema nem extensão: só tabelas dentro do schema que recebe, e aplica as próprias
-migrações ao subir. O backup vem junto no dump do supabase (ADR-0015).
+migrações ao subir. O backup vem junto no dump do banco (ADR-0015).
 
 ## 4. Firewall do banco
 
-O banco só aceita conexões de LXCs listados. No repositório `oute-supabase-db`, o IP do `draw-prd`
-entra em `PG_CLIENT_IPS` de `ops/provision_lxc.sh` (PR), e depois do merge:
-
-```sh
-./ops/provision_lxc.sh
-```
-
-Isso reaplica o firewall e testa o negativo. Sem isso o app **não conecta** (a conexão dá timeout).
+O banco só aceita conexões de LXCs listados. O IP do LXC do app entra na lista por PR no repositório do banco, que reaplica o
+firewall depois do merge. Sem isso o app **não conecta** (a conexão dá timeout).
 
 ## 5. DNS e login Google
 
-- **DNS público:** um registro `A` de `draw.oute.pro` apontando para o IP público do `oute-server`
-  (campo `ips.public` da entidade `oute-server` no catálogo). Precisa estar propagado antes do passo 7.
+- **DNS público:** um registro `A` de `draw.oute.pro` apontando para o IP público do servidor. Precisa estar propagado antes do passo 7.
 - **Login Google:** um cliente OAuth com redirect `https://draw.oute.pro/oauth2/callback`. Client id e
-  secret vão para o Vaultwarden.
+  secret vão para o cofre.
 
 ## 6. Criar o LXC
 
 Do computador com acesso ao host, na raiz deste repositório:
+
+Os endereços e nomes desta instalação não estão no repositório. Copie `ops/local.env.example` para `ops/local.env`, que o
+Git ignora, e preencha; guarde uma cópia no cofre. O script lê dali. Para os comandos deste documento que usam
+`$OUTE_HOST` e `$LXC_NAME`, carregue o arquivo antes no terminal: `set -a; . ops/local.env; set +a`.
 
 ```sh
 ./ops/provision_lxc.sh --check   # só confere, não muda nada
 ./ops/provision_lxc.sh           # cria o LXC e prepara tudo
 ```
 
-O script cria o LXC `draw-prd` (IP fixo, 512 MiB, Docker aninhado), instala Docker e git, aplica um
-firewall **dentro** do LXC (a porta do app só aceita o endereço da bridge do host, de onde o nginx vem, e o LXC do Uptime Kuma, que testa a porta),
+O script cria o LXC (IP fixo, 512 MiB, Docker aninhado), instala Docker e git, aplica um
+firewall **dentro** do LXC (a porta do app só aceita o endereço da bridge do host, de onde o nginx vem, e o monitor, que testa a porta),
 clona o repositório em `/opt/app` e monta o `.env`. Ele **pergunta no terminal** (sem eco) a senha do
-`app_draw_prd`, o client id e o client secret do Google e o seu e-mail Google; envia por stdin, nunca em
+banco, o client id e o client secret do Google e o seu e-mail Google; envia por stdin, nunca em
 linha de comando, e grava com permissão 600. Os segredos do app e do cookie são gerados na hora. Rodar de
 novo mantém tudo o que já estiver preenchido.
 
@@ -133,7 +128,7 @@ Se o pull falhar, o pacote do GHCR está privado (passo 1).
 
 `playbooks/draw-deploy.yml` instala o timer `oute-draw-deploy`, que a cada 5 minutos atualiza `/opt/app`,
 puxa a imagem e só troca se o container ficar saudável (`/oute-draw -healthcheck`); se não ficar, volta
-para o par anterior e avisa o Uptime Kuma. Aplique **depois** do passo 9 (sem o LXC o timer só falha) e
+para o par anterior e avisa o monitor. Aplique **depois** do passo 9 (sem o LXC o timer só falha) e
 rode `monitoring.yml` em seguida, para criar o monitor `oute-draw-deploy`:
 
 ```sh
@@ -142,7 +137,7 @@ ansible-playbook playbooks/draw-deploy.yml -K
 ansible-playbook playbooks/monitoring.yml -K
 ```
 
-Monitores no Uptime Kuma, sem rota nova sem login: `https://draw.oute.pro/ping` (nginx, certificado e
+Monitores, sem rota nova sem login: `https://draw.oute.pro/ping` (nginx, certificado e
 proxy) e `GET /healthz` de dentro do LXC (o app e o banco).
 
 ## 11. Conferência depois de subir
@@ -278,8 +273,8 @@ docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -f
 
 ### Ensaiar numa cópia
 
-Restaure um dump do schema `draw_prd` num Postgres descartável e aponte o binário para ele
-(`DRAW_DATABASE_URL`, `DRAW_DB_SCHEMA=draw_prd`, `DRAW_AUTH_MODE=dev`): `-format check`, `up` e `down`.
+Restaure um dump do schema do app num Postgres descartável e aponte o binário para ele
+(`DRAW_DATABASE_URL`, `DRAW_DB_SCHEMA`, `DRAW_AUTH_MODE=dev`): `-format check`, `up` e `down`.
 O dump tem os desenhos de todos: apague a cópia e o arquivo depois.
 
 ## 14. API para agentes e MCP (mudança do proxy, #23)
@@ -338,13 +333,13 @@ provedor que atende a política: sem um, a chamada à IA falha. O que a conta do
 provedores permitidos, limite de gasto da chave) vale junto com o que o pedido diz.
 
 `DRAW_SECRET_KEY` **não é** `DRAW_SECRET`. O segundo assina a prova de senha dos links e cifra os tokens de link (seção 19); o primeiro só cifra
-as chaves próprias. Cada um vem do Vaultwarden e entra por `read -rs` + stdin, nunca por uma linha de comando.
+as chaves próprias. Cada um vem do cofre e entra por `read -rs` + stdin, nunca por uma linha de comando.
 Um valor com tamanho ou caracteres errados faz o app recusar a subida e dizer qual variável está errada, sem
 repetir o valor.
 
 **Ordem de ligar (#6), depois do merge desta mudança e da imagem nova no ar:**
 
-1. Gere `DRAW_SECRET_KEY` (`openssl rand -hex 32`), guarde no Vaultwarden e ponha no `/opt/app/.env`.
+1. Gere `DRAW_SECRET_KEY` (`openssl rand -hex 32`), guarde no cofre e ponha no `/opt/app/.env`.
 2. Ponha `OPENROUTER_API_KEY` (a chave da casa) no mesmo `.env`.
 3. Recrie o app (`docker compose -f deploy/compose.yaml --env-file .env up -d draw`).
 4. Entre como uma pessoa de teste: o diálogo de IA deve mostrar `US$ 1,00`, e Configurações deve ter o campo de chave.
@@ -426,7 +421,7 @@ link de convidado não menciona ninguém.
 | `DRAW_SMTP_FROM` | Remetente, como `oute-draw <draw@seu-dominio>` ou só o endereço. | E-mail desligado. |
 | `DRAW_SMTP_PORT` | `587` (STARTTLS, quando o servidor oferece) ou `465` (TLS desde o primeiro byte). | `587`. Um valor que não é porta (1 a 65535) faz o app recusar a subida. |
 | `DRAW_SMTP_USER` | Usuário do SMTP. | Sem login. |
-| `DRAW_SMTP_PASSWORD` | Senha do SMTP. Vem do Vaultwarden e entra por `read -rs` + stdin, nunca por uma linha de comando. | Sem login. |
+| `DRAW_SMTP_PASSWORD` | Senha do SMTP. Vem do cofre e entra por `read -rs` + stdin, nunca por uma linha de comando. | Sem login. |
 | `DRAW_PUBLIC_URL` | Já existe no `.env`. Faz o link "Abrir o desenho" do e-mail. | E-mail sem link. |
 
 **O e-mail só liga com `DRAW_SMTP_HOST` e `DRAW_SMTP_FROM`.** Sem os dois, a subida registra um aviso no log
@@ -447,7 +442,7 @@ as preferências valem na hora de cada menção, e a menção feita com o SMTP d
 **Para ligar (Bardi, depois do merge e da imagem nova no ar):**
 
 1. Escolha o provedor SMTP e configure o domínio do remetente (SPF e DKIM) no DNS, ou o e-mail cai na caixa de spam.
-2. Guarde a senha do SMTP no Vaultwarden e ponha as variáveis no `/opt/app/.env` do draw-prd (a senha por `read -rs`).
+2. Guarde a senha do SMTP no cofre e ponha as variáveis no `/opt/app/.env` do LXC (a senha por `read -rs`).
 3. Recrie o app (`docker compose -f deploy/compose.yaml --env-file .env up -d draw`).
 4. Confira no log que o aviso `e-mail das menções desligado` sumiu. Mencione uma pessoa de teste num comentário: o
    sino mostra a menção na hora e o e-mail chega em até 15 s.
@@ -562,7 +557,7 @@ sobe com a segunda sem a primeira, e o proxy espera o app.
 
 **Antes de começar**
 
-- O backup do dia existe (o do `oute-supabase-db`).
+- O backup do dia existe (o do banco).
 - Cada pessoa de `emails.txt` que ainda não entrou no app nenhuma vez **não é membro**: com o cadastro aberto ela cai
   em "Criar workspace". Convide-a em **Membros**, ou peça que entre antes.
 - No Google Cloud, a tela de consentimento do cliente OAuth do draw está como **Externo** e **Em produção**. Em
@@ -713,7 +708,7 @@ login, uma credencial `Authorization: Basic` com o segredo, e o app recusa (401)
 
 **Ligar, uma ação por vez, no LXC, em `/opt/app`, com a imagem que traz esta seção já no ar:**
 
-1. Gere o segredo (`openssl rand -hex 32`, outro valor que os demais) e guarde no Vaultwarden.
+1. Gere o segredo (`openssl rand -hex 32`, outro valor que os demais) e guarde no cofre.
 2. Ponha-o no `.env`, colando o valor quando o cursor parar (ele não aparece):
 
    ```sh
@@ -774,8 +769,8 @@ Quatro mudanças independentes, todas desligadas até você ligar. Uma por dia, 
 - Uma conexão aberta antes da mudança continua até fechar. A regra vale para as novas.
 - `--firewall` mexe só no firewall. Antes e depois ele confere, no LXC, DNS, o registro de imagens e o banco, e, do host, o
   `/ping` do app. Se algo respondia e deixou de responder, ele volta sozinho ao firewall anterior e termina com `[ERROR]`.
-- O endereço IPv6 do DNS do host é descoberto no LXC. O SMTP em outra porta entra com `EGRESS_TCP="443, 465, 587, 2525"`,
-  mas isso não fica guardado: mude o padrão no script, por PR.
+- O endereço IPv6 do DNS do host é descoberto no LXC. O SMTP em outra porta entra com `EGRESS_TCP=443, 465, 587, 2525`
+  em `ops/local.env`.
 - Ensaio, sem tocar em servidor: `sudo ./ops/firewall_rehearsal.sh`, num Linux com `iproute2`, `nftables` e `python3`. Rodado
   em 23/12/2026, em IPv4 e IPv6, e à parte com um Docker de verdade, em IPv4. Num LXC, ainda não.
 
@@ -808,8 +803,8 @@ Quatro mudanças independentes, todas desligadas até você ligar. Uma por dia, 
 5. Leia a lista do que o `strict` barraria. Cada item é origem, destino, protocolo (`6` ou `tcp`, `17` ou `udp`) e porta:
 
    ```sh
-   ssh oute-server 'lxc exec draw-prd -- nft list set inet oute_draw cut4'
-   ssh oute-server 'lxc exec draw-prd -- nft list set inet oute_draw cut6'
+   ssh "$OUTE_HOST" "lxc exec $LXC_NAME -- nft list set inet oute_draw cut4"
+   ssh "$OUTE_HOST" "lxc exec $LXC_NAME -- nft list set inet oute_draw cut6"
    ```
 
    Vazia, ou só com multicast (destinos `224.` a `239.`, `255.255.255.255` e `ff02::`) e tentativas de vizinhos: siga.
@@ -825,19 +820,19 @@ Quatro mudanças independentes, todas desligadas até você ligar. Uma por dia, 
 7. Recrie os containers, para as conexões de antes não esconderem um corte. O site fica fora por alguns segundos:
 
    ```sh
-   ssh oute-server 'lxc exec draw-prd -- bash -c "cd /opt/app && docker compose -f deploy/compose.yaml --env-file .env up -d --force-recreate --wait"'
+   ssh "$OUTE_HOST" "lxc exec $LXC_NAME -- bash -c 'cd /opt/app && docker compose -f deploy/compose.yaml --env-file .env up -d --force-recreate --wait'"
    ```
 
    Espere os dois containers como `Healthy` ou `Started`. **Volte atrás** se o `draw` não ficar `Healthy`: ele não alcança o banco.
 8. Repita o passo 4, saindo e entrando de novo com a sua conta. **Volte atrás** se o login ou a IA falhar.
-9. No Uptime Kuma, o monitor de porta do `draw-prd`, o `oute-draw-deploy` e o do `/ping` continuam verdes por 15 minutos.
+9. No monitor, o teste de porta do LXC, o `oute-draw-deploy` e o do `/ping` continuam verdes por 15 minutos.
    **Volte atrás** se um ficar vermelho.
 10. Reinicie o LXC, fora do horário de uso, para conferir que o firewall volta sozinho:
 
     ```sh
-    ssh oute-server 'lxc restart draw-prd'
-    ssh oute-server 'lxc exec draw-prd -- grep mode: /etc/nftables.conf'
-    ssh oute-server 'lxc exec draw-prd -- nft list chain inet oute_draw cut'
+    ssh "$OUTE_HOST" "lxc restart $LXC_NAME"
+    ssh "$OUTE_HOST" "lxc exec $LXC_NAME -- grep mode: /etc/nftables.conf"
+    ssh "$OUTE_HOST" "lxc exec $LXC_NAME -- nft list chain inet oute_draw cut"
     ```
 
     Espere `# mode: strict` e uma linha `counter packets … drop`, e o site de volta em até dois minutos.
@@ -846,13 +841,11 @@ Quatro mudanças independentes, todas desligadas até você ligar. Uma por dia, 
 rede do LXC:
 
 ```sh
-ssh oute-server
-lxc exec draw-prd -- cp /etc/nftables.conf.prev /etc/nftables.conf
-lxc exec draw-prd -- nft -f /etc/nftables.conf
+ssh "$OUTE_HOST" "lxc exec $LXC_NAME -- cp /etc/nftables.conf.prev /etc/nftables.conf"
+ssh "$OUTE_HOST" "lxc exec $LXC_NAME -- nft -f /etc/nftables.conf"
 ```
 
-O `.prev` é o firewall de antes da **última** aplicação. Se ele também cortar, `lxc exec draw-prd -- nft delete table inet
-oute_draw` tira tudo, inclusive a proteção da porta do app: rode logo em seguida o comando do passo 1.
+O `.prev` é o firewall de antes da **última** aplicação. Se ele também cortar, `nft delete table inet oute_draw` no LXC tira tudo, inclusive a proteção da porta do app: rode logo em seguida o comando do passo 1.
 
 **Nunca** use `systemctl restart nftables` nem `nft flush ruleset` no LXC: os dois apagam também as regras do Docker, e o
 site cai até o Docker reiniciar.
@@ -879,7 +872,7 @@ Sem `sslmode` na URL, o app tenta TLS e, se o servidor não tem, segue sem, em s
 
 A decisão é `sslmode=require`, assim que o servidor tiver TLS: a conexão nunca volta a ser em claro. O `require` não confere
 **quem** é o servidor; isso é o `verify-full`, que pede o certificado da autoridade dentro do container (`sslrootcert`) e fica
-para depois. Ligar o TLS no servidor é trabalho do `oute-supabase-db`.
+para depois. Ligar o TLS no servidor é trabalho do repositório do banco.
 
 1. Veja se o aviso aparece, no LXC, em `/opt/app`:
 
@@ -915,8 +908,8 @@ teto abaixo de 672 MiB mais o do servidor recusa diagramas grandes que hoje pass
 2. Escolha: **base + 672 MiB + 10%**, arredondado para cima em 64 MiB. Com base de 100 MiB, `896m`. O LXC precisa do teto,
    dos 192 MiB do proxy e de uns 150 MiB para o sistema e o Docker: nesse exemplo, `1280MiB`.
 3. **Pare** se o host não tem essa folga: `./ops/provision_lxc.sh --check` mostra a memória disponível.
-4. Suba o LXC primeiro, no host, sem reiniciar: `lxc config set draw-prd limits.memory=1280MiB`. No mesmo dia, mude o padrão de
-   `LXC_MEM` em `ops/provision_lxc.sh`, por PR; sem isso, a próxima execução completa do script volta para 512 MiB.
+4. Suba o LXC primeiro, no host, sem reiniciar: `lxc config set $LXC_NAME limits.memory=1280MiB`. No mesmo dia, ponha
+   `LXC_MEM=1280MiB` em `ops/local.env`; sem isso, a próxima execução completa do script volta para 512 MiB.
 5. No `.env`, `DRAW_MEM_LIMIT=896m`, e suba. Confira: `docker inspect -f '{{.HostConfig.Memory}}' draw-draw-1` diz `939524096`.
 6. Gere o maior diagrama do passo 1. **Volte atrás** se ele for recusado por memória, ou se
    `docker inspect -f '{{.RestartCount}}' draw-draw-1` passar de `0`.

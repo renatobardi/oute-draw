@@ -1,6 +1,6 @@
 # AGENTS.md
 
-O oute-draw é um app colaborativo de diagramas, um backend Go com o editor `@excalidraw/excalidraw` (MIT) embutido. Roda no LXC `draw-prd` do `oute-server`, atrás do oauth2-proxy com login Google, e guarda o estado no `oute-supabase-db`.
+O oute-draw é um app colaborativo de diagramas, um backend Go com o editor `@excalidraw/excalidraw` (MIT) embutido. Roda num LXC, atrás do oauth2-proxy com login Google, e guarda o estado num Postgres compartilhado com outros apps.
 
 ## Antes de mexer
 
@@ -12,14 +12,15 @@ O oute-draw é um app colaborativo de diagramas, um backend Go com o editor `@ex
 As regras valem para todos os repositórios do parque e estão em `oute-infra-ops/docs/agents/operations.md`. As que mais pesam aqui:
 
 - **Uma ação numerada por vez.** O dono roda os comandos no Mac dele; o agente não alcança o host. Diga qual saída esperar e o que significa "pare".
-- **Segredos** (`DRAW_SECRET`, senha do banco, `OPENROUTER_API_KEY`) vêm do Vaultwarden e entram por `read -rs` + stdin. Nunca no chat, numa linha de comando ou num arquivo do repo. Um segredo que vazou é rotacionado.
+- **Segredos** (`DRAW_SECRET`, senha do banco, `OPENROUTER_API_KEY`) vêm do cofre e entram por `read -rs` + stdin. Nunca no chat, numa linha de comando ou num arquivo do repo. Um segredo que vazou é rotacionado.
 - **Rodar o `ops/provision_lxc.sh` de novo é uma mudança em produção:** avise antes. Ele só toca o host por `lxc info/list/config/start`; todo o resto roda dentro do LXC.
+- **O repositório é público e não diz onde a instalação mora:** IP, nome de máquina e caminho no cofre não entram em documento, script, teste nem corpo de PR. Os valores ficam em `ops/local.env`, que o Git ignora (`ops/local.env.example`).
 - **Edição manual no LXC vai para este repo no mesmo dia.** O firewall do LXC (`/etc/nftables.conf`, tabela `inet oute_draw`) é gerado pelo `ops/provision_lxc.sh`: mude o script, não o arquivo.
 
 ## Firewall do LXC
 
 - O hook `forward` vê a porta **depois** do DNAT do Docker. Regra para um container cita a porta do container, não a publicada.
-- Só o host (IP da bridge) e o Uptime Kuma alcançam as portas do app. O Kuma precisa do accept para o monitor de porta por LXC, gerado do catálogo; sem ele o monitor fica vermelho. Nunca abra para o Kuma uma porta sem login.
+- Só o host (IP da bridge) e o monitor alcançam as portas do app. O monitor precisa do accept para o monitor de porta por LXC, gerado do catálogo; sem ele o monitor fica vermelho. Nunca abra para ele uma porta sem login.
 - `LXC_FIREWALL` diz o alcance: `ports` (o padrão), `observe` ou `strict` (entrada, saída e IPv6). Mudou uma regra, rode `sudo ./ops/firewall_rehearsal.sh`; o roteiro está em `docs/deploy.md`, seção 25.
 - Containers Docker do host também saem com o IP da bridge, mas a tabela `inet oute_isolation` do host os derruba antes. É ela que torna seguro liberar o host.
 
