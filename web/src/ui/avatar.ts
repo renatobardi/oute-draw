@@ -1,5 +1,6 @@
 // O avatar sem React: as cores das iniciais e o desenho gerado, para testar com `node --test`.
 import type { AvatarColor, AvatarKind } from "../api";
+import { apiPath, currentWorkspace } from "../workspace.ts";
 
 /** Cores do avatar. Todas dão 4,5:1 ou mais com o texto branco das iniciais, nos dois temas. */
 export const AVATAR_COLORS: { key: Exclude<AvatarColor, "">; label: string; css: string }[] = [
@@ -17,7 +18,14 @@ export const avatarColorCss = (key: AvatarColor): string | undefined => AVATAR_C
 export const hasPicture = (kind: AvatarKind) => kind === "gravatar" || kind === "github" || kind === "upload";
 
 /** O endereço da figura. A versão vai junto: figura nova, endereço novo, e o navegador guarda a antiga para sempre. */
-export const avatarUrl = (id: string, version: number) => `/api/users/${encodeURIComponent(id)}/avatar?v=${version}`;
+/** A figura é servida dentro do workspace aberto; sem workspace não há endereço, e o avatar cai nas iniciais. */
+export const avatarUrl = (id: string, version: number) => {
+  try {
+    return apiPath(currentWorkspace(), `/api/users/${encodeURIComponent(id)}/avatar?v=${version}`);
+  } catch {
+    return "";
+  }
+};
 
 // FNV-1a de 32 bits: o desenho depende só do texto, igual em todo navegador.
 const hash = (text: string) => {

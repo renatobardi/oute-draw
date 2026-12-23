@@ -10,12 +10,8 @@ const uploadEmbeddedFiles = async (sceneId: string, files: Record<string, { data
   for (const [fileId, f] of Object.entries(files ?? {})) {
     if (!f?.dataURL) continue;
     const blob = await (await fetch(f.dataURL)).blob();
-    const res = await fetch(`/api/scenes/${sceneId}/files/${fileId}`, {
-      method: "PUT",
-      headers: { "Content-Type": blob.type },
-      body: blob,
-    });
-    if (!res.ok) throw new Error("upload failed");
+    // Pela porta do desenho: a recusa do servidor (por exemplo, a cota de imagens) chega com a frase dela.
+    await sceneApi(memberDoor(sceneId)).putFile(fileId, blob);
   }
 };
 

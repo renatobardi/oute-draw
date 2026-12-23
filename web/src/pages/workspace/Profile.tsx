@@ -9,6 +9,7 @@ import { cn } from "../../ui/cn";
 import { Badge, Button, Card, Icon, Input, Label, OptionChip, Segmented, SegmentedItem, Select, Skeleton, Switch, Textarea } from "../../ui/components";
 import { setTheme } from "../../ui/theme";
 import { useTheme } from "../../ui/useTheme";
+import { ROLE_LABEL } from "../../workspace";
 import { roleLabel } from "./model";
 
 const KINDS: { kind: AvatarKind; label: string; hint: string }[] = [
@@ -208,7 +209,7 @@ export const Profile = ({ me, onChanged }: { me: Me | null; onChanged: () => voi
         <div className="flex min-w-0 grow basis-52 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-lg font-semibold">{preview.name}</span>
-            <Badge variant="secondary">{roleLabel[me.user.role]}</Badge>
+            <Badge variant="secondary">{me.workspace ? ROLE_LABEL[me.workspace.role] : roleLabel[me.user.role]}</Badge>
           </div>
           {(form.title.trim() || form.team.trim()) && <span className="truncate">{[form.title.trim(), form.team.trim()].filter(Boolean).join(" · ")}</span>}
           <span className="truncate text-muted-foreground">{profile.email}</span>

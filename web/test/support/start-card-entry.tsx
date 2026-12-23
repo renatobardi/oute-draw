@@ -4,5 +4,6 @@ import { createRoot } from "react-dom/client";
 
 import { StartCard } from "../../src/editor/StartCard.tsx";
 import { TEMPLATES } from "../../src/pages/workspace/templates.ts";
+import { setWorkspace } from "../../src/workspace.ts";
 
-export { StartCard, TEMPLATES, act, createElement, createRoot };
+export { setWorkspace, StartCard, TEMPLATES, act, createElement, createRoot };

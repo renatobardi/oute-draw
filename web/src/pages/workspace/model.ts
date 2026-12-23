@@ -1,6 +1,8 @@
 import type { Role } from "../../api";
+import type { Page } from "../../workspace";
 
-export type View = { kind: "all" } | { kind: "none" } | { kind: "collection"; id: string } | { kind: "trash" } | { kind: "members" } | { kind: "tokens" } | { kind: "settings" } | { kind: "profile" };
+/** As telas do workspace, fora o editor. Cada uma tem endereço (`appPath`). */
+export type View = Exclude<Page, { kind: "scene" }>;
 
 export const viewKey = (v: View) => (v.kind === "collection" ? v.id : v.kind);
 

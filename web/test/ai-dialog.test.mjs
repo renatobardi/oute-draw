@@ -52,6 +52,8 @@ before(async () => {
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   lib = await import(pathToFileURL(join(out, "entry.js")).href);
+  // As rotas da IA e do estilo do time são de um workspace: o teste abre um, como a tela faz.
+  lib.setWorkspace("time-teste");
 });
 
 after(async () => {
@@ -71,9 +73,9 @@ test("gerar pelo diálogo com o estilo do time salvo entrega ao editor um desenh
   const calls = [];
   globalThis.fetch = async (path, init = {}) => {
     calls.push(`${init.method ?? "GET"} ${path}`);
-    if (path === "/api/ai/status") return json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true });
-    if (path === "/api/team-style") return json({ style: TEAM, presets: { rules: "", examples: [], references: [] }, default: lib.OUTE_STYLE });
-    if (path === "/api/ai/text-to-diagram") {
+    if (path === "/api/w/time-teste/ai/status") return json({ enabled: true, creditEnabled: true, balanceMicro: 5_000_000, ownKeyAvailable: false, hasOwnKey: false, ownKeyHint: "", visionEnabled: true });
+    if (path === "/api/w/time-teste/team-style") return json({ style: TEAM, presets: { rules: "", examples: [], references: [] }, default: lib.OUTE_STYLE });
+    if (path === "/api/w/time-teste/ai/text-to-diagram") {
       assert.deepEqual(JSON.parse(init.body), { prompt: "API que grava no banco" });
       return json({ dsl: ANSWER, type: "fluxo", frames: 0 });
     }
@@ -109,7 +111,7 @@ test("gerar pelo diálogo com o estilo do time salvo entrega ao editor um desenh
   // O diálogo entregou ao editor o código da resposta e fechou.
   assert.deepEqual(delivered, [ANSWER]);
   assert.equal(closed.length, 1);
-  assert.ok(calls.includes("POST /api/ai/text-to-diagram"), calls.join(", "));
+  assert.ok(calls.includes("POST /api/w/time-teste/ai/text-to-diagram"), calls.join(", "));
 
   // O editor compila o que recebeu (o painel de código): o desenho sai no estilo do time.
   await lib.ensureTeamStyle();
@@ -152,8 +154,8 @@ const openDialog = async (delivered) => {
 test("anexar uma foto envia o arquivo e a dica ao servidor, e o código da resposta vai ao editor", async () => {
   const sent = [];
   globalThis.fetch = async (path, init = {}) => {
-    if (path === "/api/ai/status") return status();
-    if (path === "/api/ai/image-to-diagram") {
+    if (path === "/api/w/time-teste/ai/status") return status();
+    if (path === "/api/w/time-teste/ai/image-to-diagram") {
       sent.push({ method: init.method, file: init.body.get("file"), hint: init.body.get("prompt"), type: init.headers["Content-Type"] });
       return json({ dsl: ANSWER, type: "fluxo", frames: 0 });
     }
@@ -185,8 +187,8 @@ test("anexar uma foto envia o arquivo e a dica ao servidor, e o código da respo
 test("arquivo que o servidor recusaria não é enviado, e a recusa do servidor aparece em português", async () => {
   let uploads = 0;
   globalThis.fetch = async (path) => {
-    if (path === "/api/ai/status") return status();
-    if (path === "/api/ai/image-to-diagram") {
+    if (path === "/api/w/time-teste/ai/status") return status();
+    if (path === "/api/w/time-teste/ai/image-to-diagram") {
       uploads++;
       return new Response(JSON.stringify({ error: "the PDF has more than 10 pages", code: "pdf_too_many_pages" }), { status: 400, headers: { "Content-Type": "application/json" } });
     }
@@ -211,7 +213,7 @@ test("arquivo que o servidor recusaria não é enviado, e a recusa do servidor a
 });
 
 test("sem modelo de visão no servidor, o anexo fica desligado e o texto segue funcionando", async () => {
-  globalThis.fetch = async (path) => (path === "/api/ai/status" ? status({ visionEnabled: false }) : new Response("{}", { status: 404 }));
+  globalThis.fetch = async (path) => (path === "/api/w/time-teste/ai/status" ? status({ visionEnabled: false }) : new Response("{}", { status: 404 }));
   const ui = await openDialog([]);
   const attach = [...ui.dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Anexar foto, print ou PDF"));
   assert.ok(attach?.disabled);

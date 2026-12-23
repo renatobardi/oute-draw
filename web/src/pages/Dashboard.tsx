@@ -1,21 +1,23 @@
 // Workspace no DS do Kubo. Aqui ficam o estado e as chamadas da API; as telas estão em ./workspace.
-import { ArchiveRestore, ChevronRight, Copy, Download, FilePen, LayoutGrid, List, Menu as MenuIcon, Pencil, Plus, Search, Trash2, TriangleAlert, Type, X, FolderOpen, type LucideIcon, Upload } from "lucide-react";
+import { ArchiveRestore, Copy, Download, FilePen, LayoutGrid, List, Menu as MenuIcon, Pencil, Plus, Search, Trash2, TriangleAlert, Type, X, FolderOpen, type LucideIcon, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, api, type Collection, type Me, type Role, type SceneMeta, type User } from "../api";
+import { ApiError, api, type Collection, type Me, type Member, type SceneMeta } from "../api";
 import { pendingCode } from "../dsl/pending";
-import { navigate } from "../nav";
+import { navigate, pagePath, scenePath } from "../nav";
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
+import { NEW_WORKSPACE_PATH, appPath, layoutKey } from "../workspace";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
 import { Members } from "./workspace/Members";
 import type { MenuEntry } from "./workspace/Menu";
-import type { View } from "./workspace/model";
+import { viewKey, type View } from "./workspace/model";
 import { NewDrawingDialog } from "./workspace/NewDrawing";
 import { SceneGrid, SceneSkeleton, SceneTable } from "./workspace/Scenes";
 import { Bell } from "./workspace/Bell";
 import { Sidebar } from "./workspace/Sidebar";
+import { Trail } from "./workspace/Trail";
 import { Profile } from "./workspace/Profile";
 import { Settings } from "./workspace/Settings";
 import { Tokens } from "./workspace/Tokens";
@@ -33,11 +35,11 @@ type Modal =
   | { kind: "emptyTrash" };
 
 type Layout = "grid" | "list";
-const LAYOUT_KEY = "oute-draw:layout";
 
-const savedLayout = (): Layout => {
+// Grade ou lista é escolha de cada workspace: a de um não muda a do outro.
+const savedLayout = (slug: string): Layout => {
   try {
-    return localStorage.getItem(LAYOUT_KEY) === "list" ? "list" : "grid";
+    return localStorage.getItem(layoutKey(slug)) === "list" ? "list" : "grid";
   } catch {
     return "grid";
   }
@@ -58,28 +60,36 @@ const Empty = ({ icon, title, text, action }: { icon: LucideIcon; title: string;
   </div>
 );
 
-export const Dashboard = () => {
-  const [me, setMe] = useState<Me | null>(null);
+/**
+ * As telas de um workspace. `me` já vem com o workspace aberto e o papel da pessoa nele; `view` vem do
+ * endereço. Quem monta dá uma `key` por workspace: ao trocar, nada do anterior fica na tela.
+ */
+export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccount: () => void }) => {
+  const slug = me.workspace?.slug ?? "";
+  const suspended = !!me.workspace && me.workspace.status !== "active";
   const [collections, setCollections] = useState<Collection[]>([]);
   const [scenes, setScenes] = useState<SceneMeta[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [everything, setEverything] = useState<SceneMeta[] | null>(null);
   const [trashed, setTrashed] = useState<SceneMeta[] | null>(null);
-  const [users, setUsers] = useState<User[] | null>(null);
-  const [view, setView] = useState<View>(() => {
-    const v = new URLSearchParams(location.search).get("view");
-    return v === "configuracoes" ? { kind: "settings" } : v === "perfil" ? { kind: "profile" } : { kind: "all" };
-  });
+  const [users, setUsers] = useState<Member[] | null>(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [modal, setModal] = useState<Modal | null>(null);
-  const [layout, setLayout] = useState<Layout>(savedLayout);
+  const [layout, setLayout] = useState<Layout>(() => savedLayout(slug));
   const [navOpen, setNavOpen] = useState(false);
   const [busy, setBusy] = useState<"create" | "import" | "trash" | null>(null);
   const request = useRef(0);
 
-  const canEdit = me ? me.user.role !== "viewer" : false;
-  const fail = useCallback((e: unknown) => setError(e instanceof ApiError ? e.message : "Não foi possível concluir. Recarregue a página e tente de novo."), []);
+  const canEdit = me.user.role !== "viewer";
+  const fail = useCallback(
+    (e: unknown) => {
+      setError(e instanceof ApiError ? e.message : "Não foi possível concluir. Recarregue a página e tente de novo.");
+      // "Não encontrado" também é a resposta para quem deixou de ser membro: a associação é conferida de novo.
+      if (e instanceof ApiError && e.status === 404) onAccount();
+    },
+    [onAccount],
+  );
   const close = () => setModal(null);
 
   const loadCollections = useCallback(() => api.collections().then(setCollections).catch(fail), [fail]);
@@ -106,12 +116,11 @@ export const Dashboard = () => {
   }, [view, query, fail]);
 
   useEffect(() => {
-    document.title = pageTitle();
-    api.me().then(setMe).catch(fail);
+    document.title = pageTitle(me.workspace?.name);
     loadCollections();
     loadCounts();
     loadUsers();
-  }, [fail, loadCollections, loadCounts, loadUsers]);
+  }, [me.workspace?.name, loadCollections, loadCounts, loadUsers]);
 
   // Typing in the search box must not fire a request per keystroke.
   useEffect(() => {
@@ -125,12 +134,19 @@ export const Dashboard = () => {
     loadCounts();
   };
 
+  // A tela é o endereço: trocar de tela é navegar, e o botão de voltar do navegador desfaz.
   const go = (next: View) => {
-    setView(next);
-    setScenes(null);
     setNavOpen(false);
-    if (next.kind === "members") loadUsers();
+    navigate(pagePath(next));
   };
+  const at = viewKey(view);
+  const shown = useRef(at);
+  useEffect(() => {
+    if (shown.current === at) return;
+    shown.current = at;
+    setScenes(null);
+    if (at === "members") loadUsers();
+  }, [at, loadUsers]);
 
   const act = async (fn: () => Promise<unknown>) => {
     try {
@@ -153,7 +169,7 @@ export const Dashboard = () => {
       });
       // O editor do desenho novo abre o painel de código e desenha.
       if (code !== undefined) pendingCode.set(id, code);
-      navigate(`/scene/${id}`);
+      navigate(scenePath(id));
     } catch (e) {
       close();
       fail(e);
@@ -208,14 +224,10 @@ export const Dashboard = () => {
     exportScene(scene.id, scene.title, format).catch((e) => setError(e instanceof ApiError ? e.message : "Não foi possível exportar o desenho."));
   };
 
-  const setRole = (id: string, role: Role) => {
-    api.setRole(id, role).then(loadUsers).catch(fail);
-  };
-
   const pickLayout = (next: Layout) => {
     setLayout(next);
     try {
-      localStorage.setItem(LAYOUT_KEY, next);
+      localStorage.setItem(layoutKey(slug), next);
     } catch {
       // Sem armazenamento a escolha vale só nesta página.
     }
@@ -229,7 +241,7 @@ export const Dashboard = () => {
         { label: "Excluir de vez", icon: Trash2, destructive: true, onSelect: () => setModal({ kind: "purge", scene: s }) },
       ];
     }
-    const open: MenuEntry = { label: "Abrir", icon: FilePen, onSelect: () => navigate(`/scene/${s.id}`) };
+    const open: MenuEntry = { label: "Abrir", icon: FilePen, onSelect: () => navigate(scenePath(s.id)) };
     const download: MenuEntry = { label: "Exportar…", icon: Download, onSelect: () => setModal({ kind: "export", scene: s }) };
     if (!canEdit) return [open, download];
     const targets = [
@@ -271,11 +283,11 @@ export const Dashboard = () => {
   const count = scenes?.length;
   const subtitle =
     view.kind === "members"
-      ? "Pessoas com acesso ao workspace e o papel de cada uma."
+      ? "Pessoas com acesso ao workspace, o papel de cada uma e os convites à espera."
       : view.kind === "tokens"
         ? "Chaves com que agentes usam o Draw em seu nome."
         : view.kind === "settings"
-          ? "A IA do Draw e o estilo do time."
+          ? "O uso do plano, a IA do Draw e o estilo do time."
           : view.kind === "profile"
             ? "Como você aparece para as outras pessoas e as suas preferências."
           : view.kind === "trash"
@@ -306,6 +318,11 @@ export const Dashboard = () => {
         open={navOpen}
         onView={go}
         onNewCollection={() => setModal({ kind: "newCollection" })}
+        onWorkspace={(to) => {
+          setNavOpen(false);
+          if (to !== slug) navigate(appPath(to));
+        }}
+        onNewWorkspace={() => navigate(NEW_WORKSPACE_PATH)}
       />
       {navOpen && <div className="fixed inset-0 z-[9] bg-black/35 md:hidden" onClick={() => setNavOpen(false)} />}
 
@@ -314,11 +331,7 @@ export const Dashboard = () => {
           <Button variant="ghost" size="icon-sm" className="md:!hidden" aria-label="Navegação" title="Navegação" aria-expanded={navOpen} onClick={() => setNavOpen((o) => !o)}>
             <Icon icon={MenuIcon} />
           </Button>
-          <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-            <span>Desenhos</span>
-            <Icon icon={ChevronRight} size={14} />
-            <span className="truncate text-foreground">{title}</span>
-          </nav>
+          <Trail workspace={me.workspace?.name} title={title} />
           <div className="grow" />
           {/* No celular o sino fica na linha do menu e a busca desce; no desktop o sino é o último. */}
           <div className="md:order-2">
@@ -388,6 +401,13 @@ export const Dashboard = () => {
             )}
           </div>
 
+          {suspended && (
+            <div role="status" className="flex items-center gap-2.5 rounded-xl bg-muted px-3.5 py-2.5 text-muted-foreground">
+              <Icon icon={TriangleAlert} />
+              <span>Este workspace está suspenso: dá para ver e exportar, mas não para alterar.</span>
+            </div>
+          )}
+
           {error && (
             <div role="alert" className="flex items-center gap-3 rounded-xl bg-destructive/10 px-3.5 py-2 text-destructive-ink">
               <span className="grow [overflow-wrap:anywhere]">{error}</span>
@@ -410,16 +430,24 @@ export const Dashboard = () => {
           )}
 
           {view.kind === "members" ? (
-            <Members me={me} users={users} onRole={setRole} />
+            <Members
+              me={me}
+              users={users}
+              onChanged={() => {
+                loadUsers();
+                onAccount();
+              }}
+              onLeft={() => navigate("/")}
+            />
           ) : view.kind === "tokens" ? (
             <Tokens me={me} />
           ) : view.kind === "settings" ? (
-            <Settings me={me} />
+            <Settings me={me} onLeft={() => navigate("/")} />
           ) : view.kind === "profile" ? (
             <Profile
               me={me}
               onChanged={() => {
-                api.me().then(setMe).catch(fail);
+                onAccount();
                 loadUsers();
               }}
             />
@@ -449,7 +477,7 @@ export const Dashboard = () => {
       </div>
 
       {modal?.kind === "new" && (
-        <NewDrawingDialog ai={!!me?.features.ai} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t) => void createScene(t)} onCode={(code) => void createScene(undefined, code)} onClose={close} />
+        <NewDrawingDialog ai={me.features.ai} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t) => void createScene(t)} onCode={(code) => void createScene(undefined, code)} onClose={close} />
       )}
       {modal?.kind === "import" && (
         <ImportDialog

@@ -1,6 +1,6 @@
 // Menu de ações (botão + lista), com teclado: setas, Home/End, Esc devolve o foco ao botão.
-import { Ellipsis, type LucideIcon } from "lucide-react";
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Check, Ellipsis, type LucideIcon } from "lucide-react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "../../ui/cn";
 import { Button, Icon, MENU_SURFACE, MenuItem } from "../../ui/components";
@@ -14,14 +14,21 @@ export interface MenuEntry {
   heading?: string;
   indent?: boolean;
   separated?: boolean;
+  /** O item que está em uso (o workspace aberto): leva o visto. */
+  current?: boolean;
 }
 
-export const ActionsMenu = ({ label, items }: { label: string; items: MenuEntry[] }) => {
+/**
+ * Sem `children`, o botão é o de três pontos e a lista abre alinhada à direita dele. Com `children`
+ * (o seletor de workspace), o botão ocupa a largura toda, mostra o conteúdo e a lista tem a largura dele.
+ */
+export const ActionsMenu = ({ label, items, children }: { label: string; items: MenuEntry[]; children?: ReactNode }) => {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
 
+  const wide = children !== undefined;
   const trigger = () => wrap.current?.querySelector("button");
   const entries = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
   const close = (refocus: boolean) => {
@@ -40,10 +47,11 @@ export const ActionsMenu = ({ label, items }: { label: string; items: MenuEntry[
     const up = height > below && above > below;
     el.style.maxHeight = `${Math.max(up ? above : below, 120) - 4}px`;
     el.style.top = up ? `${Math.max(8, at.top - el.offsetHeight - 4)}px` : `${at.bottom + 4}px`;
-    el.style.left = `${Math.max(8, at.right - el.offsetWidth)}px`;
+    if (wide) el.style.width = `${Math.max(at.width, 224)}px`;
+    el.style.left = `${Math.max(8, Math.min(wide ? at.left : at.right - el.offsetWidth, window.innerWidth - el.offsetWidth - 8))}px`;
     el.style.visibility = "visible";
     entries()[0]?.focus({ preventScroll: true });
-  }, [open]);
+  }, [open, wide]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,17 +90,18 @@ export const ActionsMenu = ({ label, items }: { label: string; items: MenuEntry[
   };
 
   return (
-    <div ref={wrap} className="inline-flex" onKeyDown={onKeyDown}>
+    <div ref={wrap} className={wide ? "flex min-w-0" : "inline-flex"} onKeyDown={onKeyDown}>
       <Button
-        variant="ghost"
-        size="icon-sm"
+        variant={wide ? "outline" : "ghost"}
+        size={wide ? "default" : "icon-sm"}
+        className={wide ? "w-full min-w-0 !shrink !justify-start gap-2 !rounded-lg px-2.5 text-left" : undefined}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((o) => !o)}
       >
-        <Icon icon={Ellipsis} />
+        {children ?? <Icon icon={Ellipsis} />}
       </Button>
       {open && (
         <div
@@ -110,13 +119,15 @@ export const ActionsMenu = ({ label, items }: { label: string; items: MenuEntry[
                 tabIndex={-1}
                 indent={item.indent}
                 destructive={item.destructive}
+                aria-current={item.current ? "true" : undefined}
                 onClick={() => {
                   close(true);
                   item.onSelect();
                 }}
               >
                 {item.icon && <Icon icon={item.icon} />}
-                <span className="truncate">{item.label}</span>
+                <span className="grow truncate">{item.label}</span>
+                {item.current && <Icon icon={Check} className="shrink-0 text-muted-foreground" />}
               </MenuItem>
             </Fragment>
           ))}

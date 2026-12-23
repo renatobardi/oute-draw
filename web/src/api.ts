@@ -1,10 +1,13 @@
-import { serverMessage } from "./apiMessages.ts";
+import { knownMessage, serverMessage } from "./apiMessages.ts";
+import { apiPath, currentWorkspace, quotaMessage, readWorkspaces, type MemberRole, type WorkspaceRef } from "./workspace.ts";
 import type { Preview } from "./dsl/ops.ts";
 import type { TeamStyle } from "./dsl/team.ts";
 
 // Typed access to the Go API. Everything the UI knows about the server is here.
 
+/** O papel como as telas de antes dos workspaces conhecem: nelas o dono aparece como admin. */
 export type Role = "admin" | "editor" | "viewer";
+export type { MemberRole, WorkspaceRef };
 
 export interface User {
   id: string;
@@ -42,8 +45,50 @@ export interface Profile {
 export type ProfileText = Pick<Profile, "alias" | "title" | "team" | "bio" | "timezone" | "avatarColor">;
 
 export interface Me {
+  /** Dentro de um workspace (`meIn`), `role` é o papel da pessoa nele, como as telas antigas o conhecem. */
   user: User;
   features: { ai: boolean; email: boolean };
+  /** Os workspaces da pessoa, já conferidos (`readWorkspaces`). */
+  workspaces: WorkspaceRef[];
+  /** O workspace aberto, com o papel de verdade ("owner" incluído). Só existe dentro de um (`meIn`). */
+  workspace?: WorkspaceRef;
+}
+
+/** Uma pessoa do workspace, com o papel de verdade. */
+export type Member = Omit<User, "role"> & { role: MemberRole };
+
+/** Convite à espera. O token não vem aqui: só o link, e só na resposta de quem cria. */
+export interface Invite {
+  id: string;
+  email: string;
+  role: Role;
+  /** O nome de quem convidou (não o id). */
+  invitedBy: string;
+  createdAt: string;
+  expiresAt: string;
+}
+export interface NewInvite {
+  invite: Invite;
+  link: string;
+  emailed: boolean;
+}
+
+/** O que o workspace guarda e o que o plano deixa guardar. Limite `null`: sem limite. */
+export interface Usage {
+  plan: string;
+  members: number;
+  invites: number;
+  scenes: number;
+  collections: number;
+  fileBytes: number;
+  maxMembers: number | null;
+  maxScenes: number | null;
+  maxCollections: number | null;
+  maxFileBytes: number | null;
+  maxSceneFileBytes: number | null;
+  maxNamedVersions: number | null;
+  maxLinks: number | null;
+  maxEmbeds: number | null;
 }
 
 /** O que o navegador sabe da IA. A chave própria nunca vem: só se existe e seus 4 últimos caracteres. */
@@ -249,10 +294,34 @@ export class ApiError extends Error {
     public code?: string,
     /** A frase do servidor, em inglês, como veio. Para quem decide pela frase; nunca para a tela. */
     public detail?: string,
+    /** Resposta 402: o nome do limite do plano que a escrita passaria (`scenes`, `file_bytes`…). */
+    public quota?: string,
   ) {
     super(message);
   }
 }
+
+const NO_WORKSPACE = "Nenhum workspace aberto. Volte ao início e escolha um.";
+
+/**
+ * Todo endereço da API que é de um workspace passa por aqui: `/api/scenes` vira `/api/w/<slug>/scenes`,
+ * com o workspace aberto nesta aba. Sem workspace devolve "", que `request` recusa sem ir à rede.
+ */
+const w = (path: string): string => {
+  try {
+    return apiPath(currentWorkspace(), path);
+  } catch {
+    return "";
+  }
+};
+/** O mesmo, para o que não passa por `request`: o `src` de uma imagem (miniatura, avatar, ícone do time). */
+export const workspaceUrl = w;
+
+/** O que a tela diz de uma resposta de erro: a frase conhecida do servidor, a da cota, ou a do status. */
+const errorMessage = (status: number, detail: string, quota?: string): string => {
+  if (status === 402) return quotaMessage(quota);
+  return knownMessage(detail) ?? messages[status] ?? serverMessage(status);
+};
 
 const messages: Record<number, string> = {
   401: "Sessão expirada. Recarregue a página para entrar de novo.",
@@ -275,6 +344,7 @@ export async function request<T>(
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
+  if (!path) throw new ApiError(0, NO_WORKSPACE);
   let res: Response;
   try {
     res = await fetch(path, { method, headers, body: payload, keepalive: init.keepalive });
@@ -286,8 +356,10 @@ export async function request<T>(
     let reason: string | undefined;
     let problems: string[] | undefined;
     let code: string | undefined;
+    let quota: string | undefined;
     try {
       const answer = await res.json();
+      quota = typeof answer.quota === "string" ? answer.quota : undefined;
       detail = answer.error ?? "";
       reason = answer.reason;
       code = typeof answer.code === "string" ? answer.code : undefined;
@@ -295,7 +367,7 @@ export async function request<T>(
     } catch {
       /* not JSON: the proxy answered, not the app */
     }
-    throw new ApiError(res.status, messages[res.status] ?? serverMessage(res.status, detail), reason, problems, code, detail);
+    throw new ApiError(res.status, errorMessage(res.status, detail, quota), reason, problems, code, detail, quota);
   }
   if (res.status === 204) {
     return undefined as T;
@@ -317,9 +389,11 @@ export interface TeamIcon {
 
 /** A figura de um ícone do time. O navegador revalida pelo ETag (o hash dela): figura que ele já tem custa um 304. */
 async function iconPng(id: string): Promise<ArrayBuffer> {
+  const url = w(`/api/icons/${encodeURIComponent(id)}/png`);
+  if (!url) throw new ApiError(0, NO_WORKSPACE);
   let res: Response;
   try {
-    res = await fetch(`/api/icons/${encodeURIComponent(id)}/png`);
+    res = await fetch(url);
   } catch {
     throw new ApiError(0, "Sem conexão com o servidor.");
   }
@@ -328,88 +402,102 @@ async function iconPng(id: string): Promise<ArrayBuffer> {
 }
 
 export const api = {
-  icons: () => get<Omit<TeamIcon, "png">[]>("/api/icons"),
+  icons: () => get<Omit<TeamIcon, "png">[]>(w("/api/icons")),
   iconPng,
-  addIcon: (name: string, svg: string) => request<TeamIcon>("POST", "/api/icons", { name, svg }),
-  deleteIcon: (id: string) => request<void>("DELETE", `/api/icons/${id}`),
+  addIcon: (name: string, svg: string) => request<TeamIcon>("POST", w("/api/icons"), { name, svg }),
+  deleteIcon: (id: string) => request<void>("DELETE", w(`/api/icons/${id}`)),
 
-  me: () => get<Me>("/api/me"),
-  users: () => get<User[]>("/api/users"),
+  /** A lista de workspaces sai conferida: o resto do app não relê o formato. */
+  me: async (): Promise<Me> => {
+    const me = await get<Me>("/api/me");
+    return { ...me, workspaces: readWorkspaces((me as { workspaces?: unknown }).workspaces) };
+  },
+  createWorkspace: (name: string, slug: string) => request<WorkspaceRef>("POST", "/api/workspaces", { name, slug }),
+  acceptInvite: (token: string) => request<WorkspaceRef>("POST", "/api/invites/accept", { token }),
+
+  /** As pessoas do workspace, com o papel de verdade. */
+  users: () => get<Member[]>(w("/api/users")),
+  removeMember: (id: string) => request<void>("DELETE", w(`/api/users/${id}`)),
+  leave: () => request<void>("POST", w("/api/leave")),
+  usage: () => get<Usage>(w("/api/usage")),
+  invites: () => get<Invite[]>(w("/api/invites")),
+  createInvite: (email: string, role: Role) => request<NewInvite>("POST", w("/api/invites"), { email, role }),
+  deleteInvite: (id: string) => request<void>("DELETE", w(`/api/invites/${id}`)),
   profile: () => get<Profile>("/api/profile"),
   saveProfile: (p: ProfileText) => request<Profile>("PUT", "/api/profile", p),
   setAvatar: (kind: Exclude<AvatarKind, "upload">, github = "") => request<Profile>("PUT", "/api/profile/avatar", { kind, github }),
   /** A figura vai como está; o servidor lê o tipo dos bytes e guarda só o PNG que ele mesmo pinta. */
   uploadAvatar: (file: Blob) => request<Profile>("POST", "/api/profile/avatar", undefined, { raw: file, headers: { "Content-Type": "application/octet-stream" } }),
-  notices: () => get<{ items: Notice[]; unread: number }>("/api/notifications"),
-  markNoticesRead: (commentId?: string) => request<void>("POST", "/api/notifications/read", commentId ? { commentId } : {}),
-  noticePrefs: () => get<NoticePrefs>("/api/notification-prefs"),
-  saveNoticePrefs: (p: NoticePrefs) => request<NoticePrefs>("PUT", "/api/notification-prefs", p),
-  setRole: (id: string, role: Role) => request<void>("PATCH", `/api/users/${id}`, { role }),
+  notices: () => get<{ items: Notice[]; unread: number }>(w("/api/notifications")),
+  markNoticesRead: (commentId?: string) => request<void>("POST", w("/api/notifications/read"), commentId ? { commentId } : {}),
+  noticePrefs: () => get<NoticePrefs>(w("/api/notification-prefs")),
+  saveNoticePrefs: (p: NoticePrefs) => request<NoticePrefs>("PUT", w("/api/notification-prefs"), p),
+  setRole: (id: string, role: MemberRole) => request<void>("PATCH", w(`/api/users/${id}`), { role }),
 
-  library: () => get<unknown[]>("/api/library"),
-  saveLibrary: (items: unknown) => request<void>("PUT", "/api/library", items),
+  library: () => get<unknown[]>(w("/api/library")),
+  saveLibrary: (items: unknown) => request<void>("PUT", w("/api/library"), items),
 
-  collections: () => get<Collection[]>("/api/collections"),
-  createCollection: (name: string) => request<Collection>("POST", "/api/collections", { name }),
-  renameCollection: (id: string, name: string) => request<void>("PATCH", `/api/collections/${id}`, { name }),
-  deleteCollection: (id: string) => request<void>("DELETE", `/api/collections/${id}`),
+  collections: () => get<Collection[]>(w("/api/collections")),
+  createCollection: (name: string) => request<Collection>("POST", w("/api/collections"), { name }),
+  renameCollection: (id: string, name: string) => request<void>("PATCH", w(`/api/collections/${id}`), { name }),
+  deleteCollection: (id: string) => request<void>("DELETE", w(`/api/collections/${id}`)),
 
   scenes: (f: { collection?: string; q?: string; trash?: boolean }) => {
     const p = new URLSearchParams();
     if (f.collection) p.set("collection", f.collection);
     if (f.q) p.set("q", f.q);
     if (f.trash) p.set("trash", "1");
-    return get<SceneMeta[]>(`/api/scenes?${p}`);
+    return get<SceneMeta[]>(w(`/api/scenes?${p}`));
   },
   createScene: (s: { title: string; collectionId?: string | null; elements?: unknown[]; appState?: unknown }) =>
-    request<{ id: string }>("POST", "/api/scenes", s),
+    request<{ id: string }>("POST", w("/api/scenes"), s),
   patchScene: (id: string, patch: { title?: string; collectionId?: string | null; slideOrder?: string[] }) =>
-    request<void>("PATCH", `/api/scenes/${id}`, patch),
-  trashScene: (id: string) => request<void>("DELETE", `/api/scenes/${id}`),
-  purgeScene: (id: string) => request<void>("DELETE", `/api/scenes/${id}?permanent=1`),
-  restoreScene: (id: string) => request<void>("POST", `/api/scenes/${id}/restore`),
+    request<void>("PATCH", w(`/api/scenes/${id}`), patch),
+  trashScene: (id: string) => request<void>("DELETE", w(`/api/scenes/${id}`)),
+  purgeScene: (id: string) => request<void>("DELETE", w(`/api/scenes/${id}?permanent=1`)),
+  restoreScene: (id: string) => request<void>("POST", w(`/api/scenes/${id}/restore`)),
   duplicateScene: (id: string, title: string) =>
-    request<{ id: string }>("POST", `/api/scenes/${id}/duplicate`, { title }),
+    request<{ id: string }>("POST", w(`/api/scenes/${id}/duplicate`), { title }),
 
-  versions: (id: string) => get<Version[]>(`/api/scenes/${id}/versions`),
-  version: (id: string, vid: string) => get<VersionContent>(`/api/scenes/${id}/versions/${vid}`),
-  createVersion: (id: string, label: string) => request<Version>("POST", `/api/scenes/${id}/versions`, { label }),
-  deleteVersion: (id: string, vid: string) => request<void>("DELETE", `/api/scenes/${id}/versions/${vid}`),
-  restoreVersion: (id: string, vid: string) => request<void>("POST", `/api/scenes/${id}/versions/${vid}/restore`),
+  versions: (id: string) => get<Version[]>(w(`/api/scenes/${id}/versions`)),
+  version: (id: string, vid: string) => get<VersionContent>(w(`/api/scenes/${id}/versions/${vid}`)),
+  createVersion: (id: string, label: string) => request<Version>("POST", w(`/api/scenes/${id}/versions`), { label }),
+  deleteVersion: (id: string, vid: string) => request<void>("DELETE", w(`/api/scenes/${id}/versions/${vid}`)),
+  restoreVersion: (id: string, vid: string) => request<void>("POST", w(`/api/scenes/${id}/versions/${vid}/restore`)),
 
-  shares: (id: string) => get<ShareLink[]>(`/api/scenes/${id}/shares`),
+  shares: (id: string) => get<ShareLink[]>(w(`/api/scenes/${id}/shares`)),
   createShare: (id: string, s: { mode: "view" | "edit"; password?: string; expiresAt?: string | null }) =>
-    request<ShareLink>("POST", `/api/scenes/${id}/shares`, s),
-  deleteShare: (id: string, sid: string) => request<void>("DELETE", `/api/scenes/${id}/shares/${sid}`),
+    request<ShareLink>("POST", w(`/api/scenes/${id}/shares`), s),
+  deleteShare: (id: string, sid: string) => request<void>("DELETE", w(`/api/scenes/${id}/shares/${sid}`)),
 
-  embeds: (id: string) => get<Embed[]>(`/api/scenes/${id}/embeds`),
-  createEmbed: (id: string) => request<Embed>("POST", `/api/scenes/${id}/embeds`),
-  deleteEmbed: (id: string, eid: string) => request<void>("DELETE", `/api/scenes/${id}/embeds/${eid}`),
+  embeds: (id: string) => get<Embed[]>(w(`/api/scenes/${id}/embeds`)),
+  createEmbed: (id: string) => request<Embed>("POST", w(`/api/scenes/${id}/embeds`)),
+  deleteEmbed: (id: string, eid: string) => request<void>("DELETE", w(`/api/scenes/${id}/embeds/${eid}`)),
 
-  tokens: (all: boolean) => get<ApiToken[]>(`/api/tokens${all ? "?all=1" : ""}`),
-  tokenCalls: (all: boolean) => get<ApiCall[]>(`/api/tokens/calls${all ? "?all=1" : ""}`),
-  createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", "/api/tokens", t),
-  revokeToken: (id: string) => request<void>("DELETE", `/api/tokens/${id}`),
+  tokens: (all: boolean) => get<ApiToken[]>(w(`/api/tokens${all ? "?all=1" : ""}`)),
+  tokenCalls: (all: boolean) => get<ApiCall[]>(w(`/api/tokens/calls${all ? "?all=1" : ""}`)),
+  createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", w("/api/tokens"), t),
+  revokeToken: (id: string) => request<void>("DELETE", w(`/api/tokens/${id}`)),
 
-  teamStyle: () => get<TeamStyleView>("/api/team-style"),
-  saveTeamStyle: (style: TeamStyle) => request<TeamStyleView>("PUT", "/api/team-style", style),
-  saveAiPresets: (presets: AiPresets) => request<TeamStyleView>("PUT", "/api/ai/presets", presets),
+  teamStyle: () => get<TeamStyleView>(w("/api/team-style")),
+  saveTeamStyle: (style: TeamStyle) => request<TeamStyleView>("PUT", w("/api/team-style"), style),
+  saveAiPresets: (presets: AiPresets) => request<TeamStyleView>("PUT", w("/api/ai/presets"), presets),
 
-  aiStatus: () => get<AiStatus>("/api/ai/status"),
-  saveAiKey: (provider: string, key: string) => request<AiStatus>("PUT", "/api/ai/key", { provider, key }),
+  aiStatus: () => get<AiStatus>(w("/api/ai/status")),
+  saveAiKey: (provider: string, key: string) => request<AiStatus>("PUT", w("/api/ai/key"), { provider, key }),
   /** Os modelos que a chave guardada pode chamar, pedidos ao provedor pelo servidor. `default` vazio: é preciso escolher. */
-  aiModels: (provider: string) => get<{ models: string[]; default: string }>(`/api/ai/models?provider=${encodeURIComponent(provider)}`),
-  setAiChoice: (provider: string, model: string) => request<AiStatus>("PUT", "/api/ai/choice", { provider, model }),
-  editDiagram: (dsl: string, prompt: string) => request<EditDiagram>("POST", "/api/ai/edit-diagram", { dsl, prompt }),
-  reviewScene: (id: string) => request<ReviewResult>("POST", `/api/scenes/${id}/review`),
-  deleteAiKey: (provider: string) => request<AiStatus>("DELETE", `/api/ai/key?provider=${encodeURIComponent(provider)}`),
-  textToDiagram: (prompt: string) => request<TextToDiagram>("POST", "/api/ai/text-to-diagram", { prompt }),
+  aiModels: (provider: string) => get<{ models: string[]; default: string }>(w(`/api/ai/models?provider=${encodeURIComponent(provider)}`)),
+  setAiChoice: (provider: string, model: string) => request<AiStatus>("PUT", w("/api/ai/choice"), { provider, model }),
+  editDiagram: (dsl: string, prompt: string) => request<EditDiagram>("POST", w("/api/ai/edit-diagram"), { dsl, prompt }),
+  reviewScene: (id: string) => request<ReviewResult>("POST", w(`/api/scenes/${id}/review`)),
+  deleteAiKey: (provider: string) => request<AiStatus>("DELETE", w(`/api/ai/key?provider=${encodeURIComponent(provider)}`)),
+  textToDiagram: (prompt: string) => request<TextToDiagram>("POST", w("/api/ai/text-to-diagram"), { prompt }),
   /** Foto, print ou PDF vira código do Draw. O arquivo vai no corpo e o servidor não o guarda (#149). */
   imageToDiagram: (file: File, hint: string) => {
     const form = new FormData();
     form.append("file", file);
     if (hint) form.append("prompt", hint);
-    return request<TextToDiagram>("POST", "/api/ai/image-to-diagram", undefined, { raw: form });
+    return request<TextToDiagram>("POST", w("/api/ai/image-to-diagram"), undefined, { raw: form });
   },
 
   shareInfo: (token: string) => get<{ mode: "view" | "edit"; hasPassword: boolean }>(`/api/public/s/${token}/info`),
@@ -430,8 +518,12 @@ export interface Door {
   memberSceneId: string | null;
 }
 
-export const memberDoor = (sceneId: string): Door => ({
-  base: `/api/scenes/${sceneId}`,
+/**
+ * A porta de um membro guarda o workspace em que o desenho foi aberto: o que ainda sair por ela depois
+ * de a aba trocar de workspace (o último salvamento, o fim da conexão ao vivo) vai para o lugar certo.
+ */
+export const memberDoor = (sceneId: string, slug: string | null = currentWorkspace()): Door => ({
+  base: apiPath(slug, `/api/scenes/${encodeURIComponent(sceneId)}`),
   headers: {},
   wsQuery: "",
   memberSceneId: sceneId,

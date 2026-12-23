@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { setWorkspace } from "../workspace.ts";
 import { AVATAR_COLORS, GRID, avatarColorCss, avatarUrl, generated, hasPicture } from "./avatar.ts";
 
 test("desenho gerado: o mesmo identificador dá sempre o mesmo desenho, espelhado", () => {
@@ -26,6 +27,11 @@ test("cores: a chave desconhecida não vira estilo; o endereço da figura escapa
   assert.equal(avatarColorCss(""), undefined);
   // @ts-expect-error entrada hostil: uma chave que o servidor nunca manda
   assert.equal(avatarColorCss("url(javascript:alert(1))"), undefined);
-  assert.equal(avatarUrl("a/../b?x", 3), "/api/users/a%2F..%2Fb%3Fx/avatar?v=3");
+  // A figura é servida dentro do workspace aberto; sem workspace não há endereço (o avatar cai nas iniciais).
+  setWorkspace(null);
+  assert.equal(avatarUrl("a/../b?x", 3), "");
+  setWorkspace("time-teste");
+  assert.equal(avatarUrl("a/../b?x", 3), "/api/w/time-teste/users/a%2F..%2Fb%3Fx/avatar?v=3");
+  setWorkspace(null);
   assert.deepEqual(["initials", "generated", "gravatar", "github", "upload"].map((k) => hasPicture(k as never)), [false, false, true, true, true]);
 });

@@ -1,8 +1,8 @@
 // Grade e lista de desenhos. As ações de cada um vêm prontas do Dashboard (`menuFor`).
 import type { MouseEvent, ReactNode } from "react";
 
-import { timeAgo, type Collection, type SceneMeta } from "../../api";
-import { navigate } from "../../nav";
+import { timeAgo, workspaceUrl, type Collection, type SceneMeta } from "../../api";
+import { navigate, scenePath } from "../../nav";
 import { Badge, Card, Skeleton } from "../../ui/components";
 import { ActionsMenu, type MenuEntry } from "./Menu";
 
@@ -15,13 +15,13 @@ interface Props {
 
 const SceneLink = ({ scene, className, label, children }: { scene: SceneMeta; className: string; label?: string; children: ReactNode }) => (
   <a
-    href={`/scene/${scene.id}`}
+    href={scenePath(scene.id)}
     className={`text-inherit no-underline ${className}`}
     aria-label={label}
     onClick={(e: MouseEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
-      navigate(`/scene/${scene.id}`);
+      navigate(scenePath(scene.id));
     }}
   >
     {children}
@@ -49,7 +49,7 @@ export const SceneGrid = ({ scenes, collections, trash, menuFor }: Props) => (
             <SceneLink scene={s} label={`Abrir ${s.title}`} className="flex h-[150px] items-center justify-center outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-focus-ring">
               {s.hasThumbnail ? (
                 // A miniatura é gravada no papel claro; no escuro leva o mesmo filtro do canvas.
-                <img src={`/api/scenes/${s.id}/thumbnail?v=${s.version}`} alt="" loading="lazy" className="size-full object-contain dark:[filter:invert(93%)_hue-rotate(180deg)]" />
+                <img src={workspaceUrl(`/api/scenes/${s.id}/thumbnail?v=${s.version}`)} alt="" loading="lazy" className="size-full object-contain dark:[filter:invert(93%)_hue-rotate(180deg)]" />
               ) : (
                 <span className="text-xs text-muted-foreground">Sem prévia</span>
               )}

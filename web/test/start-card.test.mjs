@@ -36,6 +36,8 @@ before(async () => {
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   lib = await import(pathToFileURL(join(out, "entry.js")).href);
+  // As rotas da IA e do estilo do time são de um workspace: o teste abre um, como a tela faz.
+  lib.setWorkspace("time-teste");
 });
 
 after(async () => {
@@ -83,7 +85,7 @@ const openCard = async (handlers = {}) => {
 };
 
 test("o cartão mostra o título, as três entradas, o campo, o anexo com os limites e o estilo do time", async () => {
-  globalThis.fetch = async (path) => (path === "/api/ai/status" ? status() : path === "/api/team-style" ? teamStyle() : new Response("{}", { status: 404 }));
+  globalThis.fetch = async (path) => (path === "/api/w/time-teste/ai/status" ? status() : path === "/api/w/time-teste/team-style" ? teamStyle() : new Response("{}", { status: 404 }));
   const ui = await openCard();
   assert.equal(ui.host.querySelector("h2")?.textContent, "Comece seu desenho");
   for (const t of ["Usar um modelo", "Descrever para a IA", "Colar código", "Anexar imagem ou PDF", "Gerar diagrama"]) assert.ok(ui.button(t), t);
@@ -97,9 +99,9 @@ test("o cartão mostra o título, as três entradas, o campo, o anexo com os lim
 test("descrever e gerar envia o texto à rota de texto e entrega o código da resposta ao editor", async () => {
   const sent = [];
   globalThis.fetch = async (path, init = {}) => {
-    if (path === "/api/ai/status") return status();
-    if (path === "/api/team-style") return teamStyle();
-    if (path === "/api/ai/text-to-diagram") {
+    if (path === "/api/w/time-teste/ai/status") return status();
+    if (path === "/api/w/time-teste/team-style") return teamStyle();
+    if (path === "/api/w/time-teste/ai/text-to-diagram") {
       sent.push(JSON.parse(init.body));
       return json({ dsl: ANSWER, type: "fluxo", frames: 0 });
     }
@@ -119,9 +121,9 @@ test("descrever e gerar envia o texto à rota de texto e entrega o código da re
 test("anexar uma foto e gerar envia o arquivo e a dica à rota da #149 e entrega o código ao editor", async () => {
   const sent = [];
   globalThis.fetch = async (path, init = {}) => {
-    if (path === "/api/ai/status") return status();
-    if (path === "/api/team-style") return teamStyle();
-    if (path === "/api/ai/image-to-diagram") {
+    if (path === "/api/w/time-teste/ai/status") return status();
+    if (path === "/api/w/time-teste/team-style") return teamStyle();
+    if (path === "/api/w/time-teste/ai/image-to-diagram") {
       sent.push({ method: init.method, file: init.body.get("file"), hint: init.body.get("prompt"), type: init.headers["Content-Type"] });
       return json({ dsl: ANSWER, type: "fluxo", frames: 0 });
     }
@@ -149,9 +151,9 @@ test("anexar uma foto e gerar envia o arquivo e a dica à rota da #149 e entrega
 test("arquivo que o servidor recusaria não é enviado, e a recusa do servidor aparece em português sem entregar nada", async () => {
   let uploads = 0;
   globalThis.fetch = async (path) => {
-    if (path === "/api/ai/status") return status();
-    if (path === "/api/team-style") return teamStyle();
-    if (path === "/api/ai/image-to-diagram") {
+    if (path === "/api/w/time-teste/ai/status") return status();
+    if (path === "/api/w/time-teste/team-style") return teamStyle();
+    if (path === "/api/w/time-teste/ai/image-to-diagram") {
       uploads++;
       return json({ error: "the PDF has more than 10 pages", code: "pdf_too_many_pages" }, 400);
     }
@@ -181,14 +183,14 @@ test("arquivo que o servidor recusaria não é enviado, e a recusa do servidor a
 });
 
 test("sem crédito, o botão fica desligado e o aviso diz por quê; sem modelo de visão, só o anexo desliga", async () => {
-  globalThis.fetch = async (path) => (path === "/api/ai/status" ? status({ balanceMicro: 0, creditEnabled: true }) : path === "/api/team-style" ? teamStyle() : new Response("{}", { status: 404 }));
+  globalThis.fetch = async (path) => (path === "/api/w/time-teste/ai/status" ? status({ balanceMicro: 0, creditEnabled: true }) : path === "/api/w/time-teste/team-style" ? teamStyle() : new Response("{}", { status: 404 }));
   let ui = await openCard();
   await ui.type("API que grava no banco");
   assert.ok(ui.generate().disabled);
   assert.match(ui.host.textContent, /Seu crédito de IA acabou/);
   await ui.unmount();
 
-  globalThis.fetch = async (path) => (path === "/api/ai/status" ? status({ visionEnabled: false }) : path === "/api/team-style" ? teamStyle() : new Response("{}", { status: 404 }));
+  globalThis.fetch = async (path) => (path === "/api/w/time-teste/ai/status" ? status({ visionEnabled: false }) : path === "/api/w/time-teste/team-style" ? teamStyle() : new Response("{}", { status: 404 }));
   ui = await openCard();
   await ui.type("API que grava no banco");
   assert.ok(ui.button("Anexar imagem ou PDF").disabled);
@@ -198,7 +200,7 @@ test("sem crédito, o botão fica desligado e o aviso diz por quê; sem modelo d
 });
 
 test("modelo, colar código e fechar chamam o editor; o modelo escolhido é o clicado", async () => {
-  globalThis.fetch = async (path) => (path === "/api/ai/status" ? status() : path === "/api/team-style" ? teamStyle() : new Response("{}", { status: 404 }));
+  globalThis.fetch = async (path) => (path === "/api/w/time-teste/ai/status" ? status() : path === "/api/w/time-teste/team-style" ? teamStyle() : new Response("{}", { status: 404 }));
   const calls = [];
   const ui = await openCard({ onTemplate: (t) => calls.push(`modelo:${t.id}`), onPasteCode: () => calls.push("codigo"), onClose: () => calls.push("fechar") });
   await lib.act(async () => ui.button("Usar um modelo").click());
@@ -214,9 +216,9 @@ test("modelo, colar código e fechar chamam o editor; o modelo escolhido é o cl
 test("desmontar o cartão com a geração em andamento cancela a geração: a resposta que chega depois não entra no editor", async () => {
   let release;
   globalThis.fetch = async (path) => {
-    if (path === "/api/ai/status") return status();
-    if (path === "/api/team-style") return teamStyle();
-    if (path === "/api/ai/text-to-diagram") {
+    if (path === "/api/w/time-teste/ai/status") return status();
+    if (path === "/api/w/time-teste/team-style") return teamStyle();
+    if (path === "/api/w/time-teste/ai/text-to-diagram") {
       await new Promise((resolve) => (release = resolve));
       return json({ dsl: ANSWER, type: "fluxo", frames: 0 });
     }
