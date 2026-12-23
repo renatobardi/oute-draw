@@ -14,9 +14,10 @@ cd "$(dirname "$0")/.."
 P=fwr$$
 TMP="$(mktemp -d)"
 cleanup() {
-  # shellcheck disable=SC2046
-  kill $(jobs -p) 2>/dev/null || true
-  for n in host monitor neighbour db lxc app net; do ip netns del "$P-$n" 2>/dev/null || true; done
+  for n in host monitor neighbour db lxc app net; do
+    ip netns pids "$P-$n" 2>/dev/null | xargs -r kill 2>/dev/null || true
+    ip netns del "$P-$n" 2>/dev/null || true
+  done
   rm -rf "$TMP"
 }
 trap cleanup EXIT
