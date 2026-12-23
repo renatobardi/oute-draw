@@ -535,3 +535,52 @@ senha, ela deixa de salvar até ser recarregada.
 
 **Logs:** o app não grava o token. O log de acesso do nginx do host e o do oauth2-proxy gravam o endereço de cada
 pedido, e nele o token do link (`/s/<token>` e `/api/public/s/<token>/…`): trate esses arquivos como segredo.
+
+## 20. Abrir o cadastro (#277, #285)
+
+Hoje só entra quem está em `emails.txt`. Abrir são duas variáveis no `.env`, nesta ordem: primeiro o **app** passa a
+negar quem não é membro (`DRAW_SIGNUP=open`), depois o **login** passa a aceitar qualquer conta Google
+(`DRAW_LOGIN_DOMAINS=*`). Na ordem trocada, qualquer conta viraria membro do primeiro workspace; por isso o app não
+sobe com a segunda sem a primeira, e o proxy espera o app.
+
+**Antes de começar**
+
+- O backup do dia existe (o do `oute-supabase-db`).
+- Cada pessoa de `emails.txt` que ainda não entrou no app nenhuma vez **não é membro**: com o cadastro aberto ela cai
+  em "Criar workspace". Convide-a em **Membros**, ou peça que entre antes.
+- No Google Cloud, a tela de consentimento do cliente OAuth do draw está como **Externo** e **Em produção**. Em
+  "Teste", o Google só deixa entrar as contas cadastradas lá.
+- As páginas de privacidade e termos estão publicadas (#298).
+
+**Uma ação por vez, no LXC, em `/opt/app`:**
+
+1. Anote os números de hoje, na tela, como dono: **Todos os desenhos**, **Lixeira** e **Membros**.
+2. No `.env`, escreva `DRAW_SIGNUP=open` e suba:
+
+   ```sh
+   docker compose -f deploy/compose.yaml --env-file .env up -d
+   ```
+
+   Espere os dois containers como `running`, e o `draw` como `healthy`, em `docker compose -f deploy/compose.yaml --env-file .env ps`.
+   Entre com a sua conta: os mesmos desenhos, o mesmo papel. **Pare** se faltar algo.
+3. No `.env`, escreva `DRAW_LOGIN_DOMAINS=*` e suba com o mesmo comando. O proxy é recriado e o site fica fora por
+   alguns segundos. **Pare** se o `draw` não ficar `healthy`: a mensagem está em
+   `docker compose -f deploy/compose.yaml --env-file .env logs --tail 20 draw`.
+4. Confira de fora, sem cookie:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' https://draw.oute.pro/api/me
+   ```
+
+   Espere `401`.
+5. Entre com uma conta Google que não está em `emails.txt`, numa janela anônima. Ela cai em "Criar workspace" e não
+   vê nenhum desenho seu. **Pare** se vir: vá direto para a volta atrás.
+6. Confira os números do passo 1 de novo: os três têm de ser iguais. A conta do passo 5 não é membro do seu workspace.
+
+**Volta atrás:** tire `DRAW_LOGIN_DOMAINS` do `.env` e suba. A lista volta a valer para quem fizer login; confira com
+a conta do passo 5, que deve receber 403. `DRAW_SIGNUP` pode continuar `open`. **Não** volte para `closed` com gente
+de fora já cadastrada no login: com `closed`, quem passa pelo login entra no primeiro workspace.
+
+Com o cadastro aberto, o app não consulta mais `emails.txt` para os tokens de API: vale o papel no workspace. A saída
+de uma pessoa (seção 11) passa a ser só **Membros**, "Remover"; os tokens dela param junto. O arquivo continua
+existindo, porque o proxy o lê ao subir; tirá-lo do compose e do `ops/provision_lxc.sh` é um passo posterior.
