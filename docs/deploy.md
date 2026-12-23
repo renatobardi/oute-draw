@@ -211,6 +211,15 @@ mostra o card com o aviso de acesso. Os casos ficam no código (`web/src/session
 5. Rollback: volte o `compose.yaml` ao commit anterior no `/opt/app` e rode o `docker compose up -d`
    no LXC. Sem mudança de dado; o banco não é tocado.
 
+### Página do convite (#279)
+
+`GET=^/convite$` também passa sem login. É a mesma casca do app, sem dado: o token do convite vem depois do `#`
+e nunca chega ao servidor. Só esse endereço exato e só `GET`; aceitar o convite continua pedindo sessão. Uma imagem
+anterior responde nele com a casca dela. O convite **não** põe a pessoa em `emails.txt`: enquanto o proxy usar a
+lista, inclua o e-mail nela antes de mandar o link.
+
+Conferência, sem cookie: `curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/convite` → `200`.
+
 ## 13. Formato dos elementos no banco (#13)
 
 O app aceita os dois formatos e a API continua falando `.excalidraw`. O que muda é o que fica gravado em

@@ -67,10 +67,13 @@ services:
       # /api/me NÃO entra aqui: sem sessão o proxy responde 401 (o pedido é JSON), e
       # o SPA usa isso para decidir entre home e workspace. Nada do workspace ($$ é o
       # $ literal da regex: o compose interpola $).
+      # /convite é só a página (#279): o token vem depois do "#", que o navegador não manda ao
+      # servidor. Sem a rota livre, o proxy iria direto ao Google e o token se perderia. Aceitar o
+      # convite é um POST na API privada, que continua pedindo login.
       # A API para agentes (/api/v1/ e /mcp, #23) também passa sem login: quem a protege é o
       # app, que recusa com 401 qualquer pedido sem um token de API válido
       # (internal/server/agent_auth.go).
-      OAUTH2_PROXY_SKIP_AUTH_ROUTES: "GET=^/$$,GET=^/login$$,GET=^/s/[A-Za-z0-9_-]+$$,^/api/public/s/,GET=^/assets/,GET=^/fonts/,GET=^/favicon\\.svg$$,^/api/v1/,^/mcp$$"
+      OAUTH2_PROXY_SKIP_AUTH_ROUTES: "GET=^/$$,GET=^/login$$,GET=^/convite$$,GET=^/s/[A-Za-z0-9_-]+$$,^/api/public/s/,GET=^/assets/,GET=^/fonts/,GET=^/favicon\\.svg$$,^/api/v1/,^/mcp$$"
     volumes:
       - ../emails.txt:/etc/oauth2-proxy/emails.txt:ro
     ports:
