@@ -191,7 +191,7 @@ func tool[In, Out any](s *Server, m *mcp.Server, c *agentCall, scope, name, desc
 				}
 				s.record(ctx, c, store.APICall{Method: http.MethodPost, Route: "/mcp", Tool: name, SceneID: sceneID, Status: status}, start)
 			}()
-			if !first && !s.agentLimit.allow(c.user.ID) {
+			if !first && !s.agentAllowed(c.user.ID, c.token.WorkspaceID) {
 				status = http.StatusTooManyRequests
 				c.warnLimited(s.log)
 				return nil, out, refuse(status, "rate limit exceeded")
