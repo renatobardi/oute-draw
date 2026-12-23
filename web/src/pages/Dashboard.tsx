@@ -7,7 +7,7 @@ import { pendingCode } from "../dsl/pending";
 import { navigate, pagePath, scenePath } from "../nav";
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
-import { NEW_WORKSPACE_PATH, appPath, layoutKey } from "../workspace";
+import { NEW_WORKSPACE_PATH, appPath, daysLabel, layoutKey } from "../workspace";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
 import { Members } from "./workspace/Members";
@@ -287,11 +287,13 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
       : view.kind === "tokens"
         ? "Chaves com que agentes usam o Draw em seu nome."
         : view.kind === "settings"
-          ? "O uso do plano, a IA do Draw e o estilo do time."
+          ? "O uso do plano, a IA do Draw, o estilo do time e os dados do workspace."
           : view.kind === "profile"
-            ? "Como você aparece para as outras pessoas e as suas preferências."
+            ? "Como você aparece para as outras pessoas, as suas preferências e os seus dados."
           : view.kind === "trash"
-          ? "Desenhos removidos. Ficam aqui até você excluir de vez."
+          ? me.retention.trashDays
+            ? `Desenhos removidos. Cada um é excluído de vez ${daysLabel(me.retention.trashDays)} depois de vir para cá.`
+            : "Desenhos removidos. Ficam aqui até você excluir de vez."
           : count === undefined
             ? " "
             : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
@@ -442,7 +444,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
           ) : view.kind === "tokens" ? (
             <Tokens me={me} />
           ) : view.kind === "settings" ? (
-            <Settings me={me} onLeft={() => navigate("/")} />
+            <Settings me={me} onLeft={() => navigate("/")} onAccount={onAccount} />
           ) : view.kind === "profile" ? (
             <Profile
               me={me}

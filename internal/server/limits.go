@@ -47,6 +47,8 @@ type limits struct {
 	// How many link passwords are checked at the same time.
 	unlockSlots int
 	unlockWait  time.Duration
+	// An export: how long its reader may take nothing, and how long it may last (export.go).
+	exportStall, exportTime time.Duration
 }
 
 func defaultLimits() limits {
@@ -60,6 +62,7 @@ func defaultLimits() limits {
 		wsPerSecond: 200, wsBurst: 400,
 		wsBytesPerSecond: 1 << 20, wsBytesBurst: 8 << 20,
 		unlockSlots: 2, unlockWait: 2 * time.Second,
+		exportStall: exportStall, exportTime: exportTime,
 	}
 }
 

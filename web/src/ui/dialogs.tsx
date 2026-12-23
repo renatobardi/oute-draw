@@ -130,6 +130,60 @@ export const ConfirmDialog = ({
   />
 );
 
+/**
+ * Confirmação de algo grave: o botão só acende quando a pessoa digita `expected`, sem tirar nem pôr. Colar
+ * vale. O foco abre no campo, e Enter com o texto certo confirma.
+ */
+export const TypedConfirmDialog = ({
+  title,
+  description,
+  label,
+  expected,
+  confirm,
+  onConfirm,
+  onClose,
+  children,
+}: {
+  title: string;
+  description?: string;
+  /** O que se pede: "Digite o endereço do workspace". O texto esperado aparece logo depois. */
+  label: string;
+  expected: string;
+  confirm: string;
+  onConfirm: (typed: string) => void;
+  onClose: () => void;
+  children?: ReactNode;
+}) => {
+  const [typed, setTyped] = useState("");
+  const right = typed === expected;
+  return (
+    <Modal title={title} description={description} onClose={onClose}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!right) return;
+          onClose();
+          onConfirm(typed);
+        }}
+      >
+        {children}
+        <Label className="flex flex-col gap-2">
+          <span className="leading-normal">
+            {label}: <strong className="font-mono font-medium [overflow-wrap:anywhere]">{expected}</strong>
+          </span>
+          <Input autoFocus autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </Label>
+        <Footer onClose={onClose}>
+          <Button type="submit" variant="destructive" disabled={!right}>
+            {confirm}
+          </Button>
+        </Footer>
+      </form>
+    </Modal>
+  );
+};
+
 type ConfirmAsk = { title: string; description?: string; confirm: string; tone?: "destructive" | "primary" };
 type NameAsk = { title: string; description?: string; label: string; initial?: string; placeholder?: string; confirm: string };
 type Pending = { kind: "confirm"; ask: ConfirmAsk; answer: (yes: boolean) => void } | { kind: "name"; ask: NameAsk; answer: (name: string | null) => void };

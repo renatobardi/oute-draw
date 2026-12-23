@@ -17,7 +17,17 @@ var agent embed.FS
 
 // AgentScript is the diagram language as one script; nil when it was not built.
 func AgentScript() []byte {
-	b, err := agent.ReadFile("dist-agent/dsl.js")
+	return script("dsl.js")
+}
+
+// DocumentScript reads a drawing's document into Markdown (web/vite.document.config.ts); nil
+// when it was not built.
+func DocumentScript() []byte {
+	return script("document.js")
+}
+
+func script(name string) []byte {
+	b, err := agent.ReadFile("dist-agent/" + name)
 	if err != nil {
 		return nil
 	}

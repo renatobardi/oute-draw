@@ -44,6 +44,13 @@ const KNOWN: Record<string, string> = {
   "a workspace keeps at least one owner": "O workspace precisa de ao menos um dono. Torne outra pessoa dona antes.",
   "a workspace keeps at least one owner: hand it over first": "O workspace precisa de ao menos um dono. Torne outra pessoa dona antes de sair.",
   "to go yourself, leave the workspace": "Para sair, use “Sair do workspace”.",
+  "confirm must be the address of the workspace": "O endereço digitado não é o deste workspace.",
+  "confirm must be your e-mail address": "O e-mail digitado não é o da sua conta.",
+  "you are the only owner of a workspace that has other people: hand it over, or delete it, first":
+    "Você é a única pessoa dona de um workspace que tem outras pessoas. Torne outra pessoa dona dele, ou exclua o workspace, e tente de novo.",
+  "an export is already running": "Já há uma exportação em andamento. Espere ela terminar para começar outra.",
+  "too many exports in a short time": "Muitas exportações em pouco tempo. Espere uns 10 minutos e tente de novo.",
+  "busy with other exports": "O servidor está ocupado com outras exportações. Tente de novo em alguns minutos.",
   "this workspace is suspended": "Este workspace está suspenso: dá para ver, mas não para alterar.",
   "your role does not allow this": "O seu papel neste workspace não permite isso.",
   "AI is not configured on this server": "A IA não está configurada neste servidor.",

@@ -5,6 +5,7 @@ import { ApiError, api, type Version } from "../api";
 import { exportSvg, restoreScene, type EngineFiles } from "../engine";
 import { Badge, Dialog, Icon } from "../ui/components";
 import { useAsk } from "../ui/dialogs";
+import { daysLabel } from "../workspace";
 import { IconButton, useEscape } from "./Chrome";
 import { Action } from "./controls";
 import { PanelBody, PanelFooter, PanelToolbar } from "./panel";
@@ -18,6 +19,8 @@ interface Props {
   /** Saves pending edits first, so "save version" captures what is on screen. */
   flush: () => Promise<void>;
   onError: (message: string) => void;
+  /** Depois de quantos dias o servidor exclui um ponto automático; 0 é nunca. */
+  autoDays?: number;
 }
 
 const when = (iso: string) =>
@@ -128,7 +131,7 @@ export const HistoryPanel = (p: Props) => {
       </PanelBody>
       <PanelFooter>
         <p className="text-xs text-muted-foreground">
-          Um ponto automático é guardado no início de cada período de edição.
+          Um ponto automático é guardado no início de cada período de edição{p.autoDays ? ` e sai depois de ${daysLabel(p.autoDays)}; o que tem nome fica` : ""}.
           {p.canEdit && " Restaurar cria um ponto novo no histórico, então também dá para desfazer."}
         </p>
       </PanelFooter>
