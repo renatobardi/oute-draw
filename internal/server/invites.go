@@ -99,10 +99,11 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request, me s
 	sent := false
 	if s.cfg.SMTP.Enabled() && s.cfg.PublicURL != "" {
 		ws, _, _ := s.workspace(r.Context(), wsID, false)
+		who := excerpt(me.Name, 60)
 		msg := mailer.Message{
 			To:      email,
-			Subject: me.Name + " convidou você para o workspace “" + ws.Name + "” no Draw",
-			Body: me.Name + " convidou você para o workspace “" + ws.Name + "” no Draw.\n\n" +
+			Subject: who + " convidou você para o workspace “" + ws.Name + "” no Draw",
+			Body: who + " convidou você para o workspace “" + ws.Name + "” no Draw.\n\n" +
 				"Para entrar, abra o endereço abaixo e faça login com este e-mail (" + email + "):\n\n" + link + "\n\n" +
 				"O convite vale por 7 dias e só funciona uma vez. Se você não esperava este convite, ignore este e-mail.\n",
 		}
@@ -128,23 +129,11 @@ func (s *Server) handleDeleteInvite(w http.ResponseWriter, r *http.Request, _ st
 // account whose e-mail was invited; for any other, as for a token that does not exist, it
 // is a plain 404, so a token says nothing to who it was not meant for.
 func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request, u store.User) {
-	if !s.acceptLimit.allow(u.ID) {
-		w.Header().Set("Retry-After", "60")
-		writeError(w, http.StatusTooManyRequests, "too many attempts")
+	token, ok := s.triedInvite(w, r, u)
+	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-	var body struct {
-		Token string `json:"token"`
-	}
-	if !readJSON(w, r, &body) {
-		return
-	}
-	if len(body.Token) < 16 || len(body.Token) > 128 {
-		writeError(w, http.StatusNotFound, "not found")
-		return
-	}
-	ws, role, err := s.store.AcceptInvite(r.Context(), body.Token, u.ID, u.Email)
+	ws, role, err := s.store.AcceptInvite(r.Context(), token, u.ID, u.Email)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -153,6 +142,44 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request, u st
 	noteOf(r).spaces, noteOf(r).detail = []string{ws.ID}, map[string]any{"role": role}
 	s.log.Info("invite accepted", "workspace", ws.ID, "user", u.ID)
 	writeJSON(w, http.StatusOK, store.MemberWorkspace{Workspace: ws, Role: role})
+}
+
+// handlePreviewInvite says what an invitation is for before it is accepted: the workspace,
+// who invited and the role. It tells no more than accepting would, and to the same person:
+// every token that would not be accepted gets the same 404. It counts as an attempt.
+func (s *Server) handlePreviewInvite(w http.ResponseWriter, r *http.Request, u store.User) {
+	token, ok := s.triedInvite(w, r, u)
+	if !ok {
+		return
+	}
+	p, err := s.store.PreviewInvite(r.Context(), token, u.Email)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+// triedInvite reads the token of an invitation out of the body, within the attempts of the
+// account. When it answers false the request was already answered.
+func (s *Server) triedInvite(w http.ResponseWriter, r *http.Request, u store.User) (string, bool) {
+	if !s.acceptLimit.allow(u.ID) {
+		w.Header().Set("Retry-After", "60")
+		writeError(w, http.StatusTooManyRequests, "too many attempts")
+		return "", false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	var body struct {
+		Token string `json:"token"`
+	}
+	if !readJSON(w, r, &body) {
+		return "", false
+	}
+	if len(body.Token) < 16 || len(body.Token) > 128 {
+		writeError(w, http.StatusNotFound, "not found")
+		return "", false
+	}
+	return body.Token, true
 }
 
 // handleRemoveMember takes a person out of the workspace. An owner is removed by an owner

@@ -588,9 +588,8 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	name := strings.Join(strings.Fields(body.Name), " ")
-	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
-		writeError(w, http.StatusBadRequest, "name must have between 1 and 80 characters")
+	name, ok := workspaceName(w, body.Name)
+	if !ok {
 		return
 	}
 	// The address is taken as sent: nothing is trimmed or folded into something acceptable.
@@ -616,6 +615,40 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u
 	noteOf(r).spaces = []string{ws.ID}
 	s.log.Info("workspace created", "workspace", ws.ID, "by", u.ID)
 	writeJSON(w, http.StatusCreated, store.MemberWorkspace{Workspace: ws, Role: "owner"})
+}
+
+// workspaceName is the name of a workspace as it is kept. When it does not serve, the
+// request is answered here.
+func workspaceName(w http.ResponseWriter, raw string) (string, bool) {
+	name := strings.Join(strings.Fields(raw), " ")
+	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
+		writeError(w, http.StatusBadRequest, "name must have between 1 and 80 characters")
+		return "", false
+	}
+	return name, true
+}
+
+// handleRenameWorkspace changes the name of the workspace; its address stays. Its owner asks.
+func (s *Server) handleRenameWorkspace(w http.ResponseWriter, r *http.Request, u store.User) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	var body struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	name, ok := workspaceName(w, body.Name)
+	if !ok {
+		return
+	}
+	ws := store.WorkspaceOf(r.Context())
+	if err := s.store.RenameWorkspace(r.Context(), ws, name); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.forgetUsers()
+	s.log.Info("workspace renamed", "workspace", ws, "by", u.ID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // asBefore is the role as the screens from before workspaces know it: they have no

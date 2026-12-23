@@ -51,7 +51,7 @@ type Server struct {
 	// iconLimit paces the SVG files one person sends to be painted (icons.go).
 	iconLimit *limiter
 	// inviteLimit paces the invitations of one workspace; acceptLimit, the attempts of one
-	// account to use an invitation (invites.go).
+	// account to read or use an invitation (invites.go).
 	inviteLimit *limiter
 	// aiLimit paces the calls of one person to the model (ai.go).
 	aiLimit     *limiter
@@ -249,12 +249,14 @@ func (s *Server) Handler() http.Handler {
 	account("DELETE /api/account", s.handleDeleteAccount)
 	account("GET /api/account/export", s.handleExportAccount)
 	account("POST /api/invites/accept", s.handleAcceptInvite)
+	account("POST /api/invites/preview", s.handlePreviewInvite)
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
 	u("DELETE /api/users/{id}", "admin", s.handleRemoveMember)
 	u("POST /api/leave", "viewer", s.handleLeave)
 	u("GET /api/usage", "viewer", s.handleUsage)
 	u("GET /api/audit", "admin", s.handleAudit)
+	u("PATCH /api/workspace", "owner", s.handleRenameWorkspace)
 	u("DELETE /api/workspace", "owner", s.handleDeleteWorkspace)
 	u("GET /api/workspace/export", "owner", s.handleExportWorkspace)
 	u("GET /api/invites", "admin", s.handleListInvites)

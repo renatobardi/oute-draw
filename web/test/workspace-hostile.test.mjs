@@ -32,7 +32,7 @@ before(async () => {
   const bundled = spawnSync(process.execPath, [join(root, "test/support/bundle.mjs"), root, "test/support/workspace-entry.tsx", out], { encoding: "utf8" });
   assert.equal(bundled.status, 0, bundled.stderr);
   win = new Window({ url: "http://draw.test/w/time-teste/membros" });
-  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLDialogElement", "Node", "Event", "KeyboardEvent", "MouseEvent", "MutationObserver", "getComputedStyle", "localStorage"]) {
+  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLDialogElement", "Node", "Event", "KeyboardEvent", "MouseEvent", "MutationObserver", "getComputedStyle", "localStorage", "location", "history", "sessionStorage"]) {
     Object.defineProperty(globalThis, name, { value: win[name], configurable: true, writable: true });
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -297,4 +297,51 @@ test("administração da plataforma: nome, endereço, dono e plano hostis saem c
   assert.ok(view.host.textContent.includes("Endereço não encontrado"));
   assert.deepEqual(asked.map((a) => a[1]), ["/api/me"]);
   await view.unmount();
+});
+
+test("convite: nome do workspace, de quem convidou e papel hostis saem como texto; o token só vai no corpo", async () => {
+  const token = "t".repeat(32);
+  const asked = [];
+  let preview = { workspace: HTML, invitedBy: LONG, role: HTML };
+  globalThis.fetch = async (path, init) => {
+    asked.push([path, init?.body ?? ""]);
+    if (path === "/api/me") return json({ user: person("eu", "Eu", "viewer"), features: {}, workspaces: [] });
+    if (path === "/api/invites/preview") return preview ? json(preview) : json({ error: "not found" }, 404);
+    return json({}, 500);
+  };
+  win.location.hash = `#${token}`;
+  let view = await mount(lib.createElement(lib.InvitePage));
+  await lib.act(async () => {});
+  assert.deepEqual([...view.host.querySelectorAll("dd")].map((d) => d.textContent), [HTML, LONG, HTML]);
+  assertInert(view.host);
+  assert.equal(win.location.hash, "");
+  assert.deepEqual(asked.filter(([p]) => p !== "/api/me"), [["/api/invites/preview", JSON.stringify({ token })]]);
+  assert.ok(asked.every(([p]) => !p.includes(token)));
+  await view.unmount();
+
+  // Um convite que não é desta pessoa: não há o que aceitar, e o token não fica guardado.
+  preview = null;
+  win.location.hash = `#${token}`;
+  view = await mount(lib.createElement(lib.InvitePage));
+  await lib.act(async () => {});
+  assert.match(view.host.textContent, /Convite inválido, vencido ou de outro e-mail/);
+  assert.deepEqual([...view.host.querySelectorAll("button")].map((b) => b.textContent), ["Ir para os meus desenhos"]);
+  await view.unmount();
+  view = await mount(lib.createElement(lib.InvitePage));
+  await lib.act(async () => {});
+  assert.match(view.host.textContent, /Convite não encontrado/);
+  await view.unmount();
+});
+
+test("configurações: só um dono, com o workspace ativo, vê o nome para mudar; nome hostil sai como texto", async () => {
+  globalThis.fetch = async () => json({ error: "x" }, 500);
+  for (const [role, status, want] of [["owner", "active", 1], ["admin", "active", 0], ["editor", "active", 0], ["owner", "suspended", 0]]) {
+    const me = { ...meWith([{ id: "1", slug: "time-teste", name: HTML, status, role }], "time-teste", person("eu", "Eu", "viewer")), leaving: [] };
+    const view = await mount(lib.createElement(lib.Settings, { me, onLeft: () => {}, onAccount: () => {} }));
+    const inputs = view.host.querySelectorAll('input[aria-describedby="rename-help"]');
+    assert.equal(inputs.length, want, `${role}, ${status}`);
+    if (want) assert.equal(inputs[0].value, HTML);
+    assertInert(view.host);
+    await view.unmount();
+  }
 });
