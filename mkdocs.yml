@@ -11,6 +11,7 @@ nav:
   - Esperas no caminho da requisição: esperas-na-requisicao.md
   - Cabeçalhos de segurança: cabecalhos.md
   - Limites por pedido e por conexão: limites.md
+  - Auditoria e registro de acesso: auditoria.md
   - Diagrama do repo: diagrama-repo.md
   - Mapa vivo do host: mapa-vivo.md
   - Design v1: design/draw-v1/README.md

@@ -99,11 +99,32 @@ func NewHTTPServer(addr string, h http.Handler) *http.Server {
 //
 // IPv6 counts by /64: one subscriber has that many addresses.
 func (s *Server) clientIP(r *http.Request) string {
+	addr, host := s.peer(r)
+	if !addr.IsValid() {
+		return host
+	}
+	if addr.Is6() {
+		p, _ := addr.Prefix(64)
+		return p.String()
+	}
+	return addr.String()
+}
+
+// sourceIP is the same address whole, for what is kept of who did what (audit.go,
+// access.go): there an IPv6 is not cut at the /64. Not valid when there is none.
+func (s *Server) sourceIP(r *http.Request) netip.Addr {
+	addr, _ := s.peer(r)
+	return addr
+}
+
+// peer reads the address clientIP describes; host is what the connection says, for when it
+// is not an address.
+func (s *Server) peer(r *http.Request) (addr netip.Addr, host string) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	addr, _ := netip.ParseAddr(host)
+	addr, _ = netip.ParseAddr(host)
 	if n := s.cfg.TrustedProxies; n > 0 {
 		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 		if len(hops) >= n {
@@ -112,15 +133,7 @@ func (s *Server) clientIP(r *http.Request) string {
 			}
 		}
 	}
-	if !addr.IsValid() {
-		return host
-	}
-	addr = addr.Unmap()
-	if addr.Is6() {
-		p, _ := addr.Prefix(64)
-		return p.String()
-	}
-	return addr.String()
+	return addr.Unmap().WithZone(""), host
 }
 
 func parseHop(s string) (netip.Addr, bool) {

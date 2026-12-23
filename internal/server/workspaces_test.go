@@ -23,6 +23,7 @@ var globalTables = map[string]bool{
 	"memberships":       true,
 	"plans":             true, // what each plan allows; the same for everybody
 	"ai_grant_accounts": true, // a keyed hash of an account, kept to bound its credits (0022)
+	"access_log":        true, // accesses by account, not by workspace (0025)
 	"workspace_usage":   true, // one row per workspace, kept by the database itself (0019)
 }
 
@@ -233,7 +234,7 @@ var scopedTables = []string{"collections", "scenes", "scene_files", "scene_versi
 
 // laterTables belong to a workspace too, and were born after the fourteen: with the column
 // and under the policy from their first day. Each has its own test of who reaches what.
-var laterTables = []string{"invites", "workspace_ai_balances", "workspace_ai_entries", "workspace_ai_holds"}
+var laterTables = []string{"invites", "workspace_ai_balances", "workspace_ai_entries", "workspace_ai_holds", "audit_events"}
 
 // schemaUpTo empties the test schema and applies, as production got them, the migrations
 // that come before the named one. It returns a function that applies one more by name.

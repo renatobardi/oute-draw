@@ -1,6 +1,7 @@
 import { knownMessage, serverMessage } from "./apiMessages.ts";
 import { apiPath, currentWorkspace, quotaMessage, readWorkspaces, type MemberRole, type WorkspaceRef } from "./workspace.ts";
 import type { Preview } from "./dsl/ops.ts";
+import type { AuditPage } from "./pages/workspace/auditText.ts";
 import type { TeamStyle } from "./dsl/team.ts";
 
 // Typed access to the Go API. Everything the UI knows about the server is here.
@@ -481,6 +482,8 @@ export const api = {
   deleteEmbed: (id: string, eid: string) => request<void>("DELETE", w(`/api/scenes/${id}/embeds/${eid}`)),
 
   tokens: (all: boolean) => get<ApiToken[]>(w(`/api/tokens${all ? "?all=1" : ""}`)),
+  /** Uma página da auditoria; `before` é o `next` da página anterior. */
+  audit: (before: string) => get<AuditPage>(w(`/api/audit${before ? `?before=${encodeURIComponent(before)}` : ""}`)),
   tokenCalls: (all: boolean) => get<ApiCall[]>(w(`/api/tokens/calls${all ? "?all=1" : ""}`)),
   createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", w("/api/tokens"), t),
   revokeToken: (id: string) => request<void>("DELETE", w(`/api/tokens/${id}`)),

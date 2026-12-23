@@ -59,6 +59,7 @@ test("endereços do app: cada tela do workspace tem o seu, e a leitura devolve a
     [{ kind: "tokens" }, "/w/time-a/tokens"],
     [{ kind: "settings" }, "/w/time-a/configuracoes"],
     [{ kind: "profile" }, "/w/time-a/perfil"],
+    [{ kind: "audit" }, "/w/time-a/auditoria"],
     [{ kind: "collection", id }, `/w/time-a/colecao/${id}`],
     [{ kind: "scene", id }, `/w/time-a/scene/${id}`],
   ] as const;

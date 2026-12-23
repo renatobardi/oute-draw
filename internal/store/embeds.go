@@ -51,9 +51,10 @@ func (s *Store) CreateEmbed(ctx context.Context, sceneID, userID string) (Embed,
 }
 
 // DeleteEmbed revokes a token: the picture stops being served on the next request.
-func (s *Store) DeleteEmbed(ctx context.Context, sceneID, embedID string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM embed_tokens WHERE scene_id = $1 AND id = $2`, sceneID, embedID)
-	return notFound(err)
+// It reports whether there was one.
+func (s *Store) DeleteEmbed(ctx context.Context, sceneID, embedID string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `DELETE FROM embed_tokens WHERE scene_id = $1 AND id = $2`, sceneID, embedID)
+	return tag.RowsAffected() > 0, notFound(err)
 }
 
 // Picture is what drawing an embed needs.

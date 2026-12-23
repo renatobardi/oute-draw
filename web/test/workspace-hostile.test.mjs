@@ -199,3 +199,59 @@ test("membros: quem só lê não vê convite, troca de papel nem remoção, e a 
   assertInert(view.host);
   await view.unmount();
 });
+
+test("auditoria: nome, e-mail, alvo, detalhe e ação hostis saem como texto; 'Carregar mais' continua, e o erro tenta de novo", async () => {
+  const line = (id, extra) => ({ id, at: new Date().toISOString(), action: "scene.trashed", actor: "Ana", actorEmail: "ana@exemplo.test", targetKind: "scene", targetId: "3f2a1b9c-0000-4000-8000-000000000000", target: "Fluxo", detail: {}, ip: "192.0.2.1", ...extra });
+  const first = [
+    line("1", { actor: HTML, actorEmail: HTML, target: HTML }),
+    line("2", { actor: LONG, target: LONG }),
+    line("3", { action: HTML, targetKind: HTML, target: "", ip: HTML }),
+    line("4", { action: "member.role_changed", detail: { from: HTML, to: HTML } }),
+    line("5", { action: "token.created", detail: { scopes: [HTML, { x: 1 }] } }),
+  ];
+  const asked = [];
+  let broken = false;
+  globalThis.fetch = async (path) => {
+    asked.push(String(path));
+    if (broken) return json({ error: HTML }, 500);
+    return path.includes("before=") ? json({ events: [line("6", { target: "da segunda página" })], next: "" }) : json({ events: first, next: "1_a&b" });
+  };
+  const view = await mount(lib.createElement(lib.Audit));
+  const rows = () => [...view.host.querySelectorAll("tbody tr")];
+  assert.equal(rows().length, 5);
+  const cells = rows()[0].querySelectorAll("td");
+  assert.equal(cells[0].textContent, HTML + HTML);
+  assert.equal(cells[2].textContent, HTML);
+  assert.equal(cells[2].getAttribute("title"), HTML);
+  assert.match(rows()[1].querySelector("td span").className, /\btruncate\b/);
+  assert.ok(rows()[2].textContent.includes(HTML));
+  assert.ok(rows()[3].textContent.includes(`de ${HTML} para ${HTML}`));
+  assertInert(view.host);
+
+  const button = (name) => [...view.host.querySelectorAll("button")].find((b) => b.textContent === name);
+  broken = true;
+  await lib.act(async () => button("Carregar mais").click());
+  assert.equal(rows().length, 5, "o que já estava na tela fica");
+  assert.ok(view.host.querySelector('[role="alert"]'));
+  assertInert(view.host);
+  broken = false;
+  await lib.act(async () => button("Tentar de novo").click());
+  assert.equal(rows().length, 6);
+  assert.equal(button("Carregar mais"), undefined);
+  assert.equal(view.host.querySelector('[role="alert"]'), null);
+  assert.deepEqual(asked, ["/api/w/time-teste/audit", "/api/w/time-teste/audit?before=1_a%26b", "/api/w/time-teste/audit?before=1_a%26b"]);
+  await view.unmount();
+});
+
+test("auditoria: vazia diz o que aparece ali; só quem administra tem o item na barra", async () => {
+  globalThis.fetch = async () => json({ events: [], next: "" });
+  const view = await mount(lib.createElement(lib.Audit));
+  assert.ok(view.host.textContent.includes("Nada registrado ainda"));
+  await view.unmount();
+  for (const [role, sees, status] of [["owner", true, "active"], ["admin", true, "active"], ["admin", true, "suspended"], ["editor", false, "active"], ["viewer", false, "active"]]) {
+    const me = meWith([{ id: "1", slug: "time-teste", name: "Time", status, role }], "time-teste", person("eu", "Eu", "viewer"));
+    const bar = await mount(lib.createElement(lib.Sidebar, { me, view: { kind: "all" }, collections: [], counts: {}, canEdit: false, open: true, onView: () => {}, onNewCollection: () => {}, onWorkspace: () => {}, onNewWorkspace: () => {} }));
+    assert.equal(bar.host.textContent.includes("Auditoria"), sees, role);
+    await bar.unmount();
+  }
+});

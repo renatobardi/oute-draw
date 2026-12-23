@@ -56,6 +56,7 @@ func (s *Server) handleKeepWorkspace(w http.ResponseWriter, r *http.Request, u s
 		return
 	}
 	s.forgetUsers()
+	noteOf(r).spaces = []string{ws.ID}
 	s.log.Info("workspace kept", "workspace", ws.ID, "by", u.ID)
 	writeJSON(w, http.StatusOK, store.MemberWorkspace{Workspace: ws, Role: "owner"})
 }
@@ -91,6 +92,7 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request, u s
 	for _, ws := range spaces {
 		s.hub.Kick(memberKey(u.ID, ws))
 	}
+	noteOf(r).spaces = append([]string{}, spaces...)
 	// The id, not the address: the trail must not keep what was just deleted.
 	s.log.Info("account deleted", "user", u.ID)
 	w.WriteHeader(http.StatusNoContent)

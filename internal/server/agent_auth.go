@@ -148,6 +148,9 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
 			return
 		}
+		if !dead {
+			s.noteAccount(r, user.Email)
+		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		call := &agentCall{token: token, user: user}
 		r = r.WithContext(context.WithValue(r.Context(), agentCallKey{}, call))

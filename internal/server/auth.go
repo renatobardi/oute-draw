@@ -74,6 +74,7 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 	c, ok := s.users[email]
 	s.usersMu.Unlock()
 	if ok && time.Now().Before(c.expires) {
+		s.noteAccount(r, email)
 		return c.user, true
 	}
 	role, force := s.cfg.DefaultRole, false
@@ -97,6 +98,7 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 	s.usersMu.Lock()
 	s.users[email] = cachedUser{user: u, expires: time.Now().Add(30 * time.Second)}
 	s.usersMu.Unlock()
+	s.noteAccount(r, email)
 	return u, true
 }
 
@@ -322,6 +324,7 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 	if dec, err := url.QueryUnescape(name); err == nil {
 		name = dec
 	}
+	s.noteLink(r, link.ID)
 	edit := link.Mode == "edit"
 	name = cleanTitle(name, "Convidado")
 	// A guest picks the name; one that reads as a member's is marked, so it cannot pass
@@ -440,13 +443,8 @@ const (
 	workspacesBurst     = 3
 )
 
-// accountKey stands for an account where its e-mail must not be kept: a keyed hash, the same
-// for the same address, from which the address does not come back.
-func (s *Server) accountKey(email string) []byte {
-	m := hmac.New(sha256.New, s.cfg.Secret)
-	m.Write([]byte("oute-draw account\x00" + strings.ToLower(strings.TrimSpace(email))))
-	return m.Sum(nil)
-}
+// accountKey is AccountKey with the secret of this server.
+func (s *Server) accountKey(email string) []byte { return AccountKey(s.cfg.Secret, email) }
 
 // handleCreateWorkspace makes a workspace for whoever asks, who becomes its owner. It
 // exists only where signup is open.
@@ -494,6 +492,7 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u
 	}
 	// A lookup of this slug from a moment ago may have been remembered as "not there".
 	s.forgetUsers()
+	noteOf(r).spaces = []string{ws.ID}
 	s.log.Info("workspace created", "workspace", ws.ID, "by", u.ID)
 	writeJSON(w, http.StatusCreated, store.MemberWorkspace{Workspace: ws, Role: "owner"})
 }
@@ -607,6 +606,7 @@ func (s *Server) handleSetUserRole(w http.ResponseWriter, r *http.Request, me st
 		}
 	}
 	s.forgetUsers()
+	noteOf(r).detail = map[string]any{"from": was, "to": body.Role}
 	// A connection open with the old role ends; the browser comes back with the new one.
 	s.hub.Kick(memberKey(id, ws))
 	w.WriteHeader(http.StatusNoContent)
