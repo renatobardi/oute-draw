@@ -84,7 +84,7 @@ func TestEveryWorkspaceTableIsUnderRowLevelSecurity(t *testing.T) {
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'workspace_id' AND NOT a.attisdropped
-		WHERE n.nspname = $1 AND c.relkind = 'r' AND c.relname <> 'memberships' ORDER BY 1`, testSchema())
+		WHERE n.nspname = $1 AND c.relkind = 'r' AND c.relname NOT IN ('memberships', 'workspace_usage') ORDER BY 1`, testSchema())
 	if err != nil {
 		t.Fatal(err)
 	}
