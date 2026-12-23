@@ -9,7 +9,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"runtime"
+	"runtime/metrics"
 	"syscall"
 	"time"
 )
@@ -59,10 +59,12 @@ func limitData(ceiling, slack uint64) {
 	_ = syscall.Setrlimit(syscall.RLIMIT_DATA, &syscall.Rlimit{Cur: limit, Max: limit})
 }
 
+// checkMemory reads what the runtime holds. runtime.ReadMemStats says the same, but it stops
+// the program every time, which made the longest diagrams 10% slower.
 func checkMemory(ceiling uint64) {
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	if m.Sys-m.HeapReleased > ceiling {
+	m := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
+	metrics.Read(m)
+	if m[0].Value.Uint64()-m[1].Value.Uint64() > ceiling {
 		os.Exit(exitMemory)
 	}
 }

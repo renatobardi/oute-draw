@@ -23,11 +23,10 @@ func TestMain(m *testing.M) {
 	}
 	if len(os.Args) > 1 && os.Args[1] == serverArg {
 		// A server that starts a call that never ends, says which process runs it, and dies.
-		w, err := New(nil, 1, time.Second).start()
+		w, err := New(eating(`for (;;);`), 1, time.Second).load(context.Background())
 		if err != nil {
 			os.Exit(1)
 		}
-		_ = send(w.in, eating(`for (;;);`))
 		_ = send(w.in, []byte("drawCode"))
 		time.Sleep(300 * time.Millisecond)
 		fmt.Print(w.cmd.Process.Pid)
@@ -95,11 +94,11 @@ func TestMemoryCeilingHolds(t *testing.T) {
 	}
 	for name, body := range hungry {
 		e := New(eating(body), 1, 15*time.Second)
-		w, err := e.start()
+		w, err := e.load(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = w.exchange(e.script, "drawCode", nil)
+		_, _ = w.call("drawCode", nil)
 		w.stop()
 		peak := uint64(w.cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss) << 10
 		t.Logf("%s: peak %d MB", name, peak>>20)
@@ -128,6 +127,14 @@ func TestProcessIsReusedAndReplaced(t *testing.T) {
 	e.idle[0].uses = maxUses - 1
 	if _, err := e.Code(context.Background(), nil); err != nil || len(e.idle) != 0 {
 		t.Fatalf("err %v, %d processes kept after the last use", err, len(e.idle))
+	}
+	// A long call is the last of its process.
+	if _, err := e.Code(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	w := e.take()
+	if e.put(w, heavyCall); len(e.idle) != 0 {
+		t.Fatal("the process of a long call was kept")
 	}
 	// One that dies while it waits is not noticed by who calls next.
 	if _, err := e.Code(context.Background(), nil); err != nil {

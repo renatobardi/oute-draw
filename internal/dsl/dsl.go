@@ -325,14 +325,12 @@ func (e *Engine) call(ctx context.Context, name string, args ...any) (string, er
 	}
 	defer func() { <-e.slots }()
 
-	run, cancel := context.WithTimeout(ctx, e.timeout)
-	defer cancel()
-	out, err := e.ask(run, name, args)
-	if run.Err() != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", ErrTimeout
+	out, err := e.run(ctx, name, args)
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case err != nil && !errors.Is(err, ErrTimeout):
+		return "", fmt.Errorf("diagram language: %w", err)
 	}
 	return out, err
 }

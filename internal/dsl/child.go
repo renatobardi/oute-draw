@@ -22,20 +22,28 @@ import (
 // The interpreter runs in a process of its own, the binary running itself. Loading the
 // script takes about half a second and the shortest calls take a few milliseconds, so a
 // process serves many calls, each in a fresh interpreter. It is thrown away when a call goes
-// past the deadline or the memory, after maxUses calls, and after idleTime without one.
+// past the deadline or the memory, after a long call, after maxUses calls, and after idleTime without one.
 
 const (
 	// ChildArg is the first argument with which the binary runs itself as the interpreter.
 	ChildArg = "-run-dsl"
 
-	// memoryCeiling fits the largest diagram of the language: 300 nodes and 600 connections
-	// took between 288 and 320 MB.
-	memoryCeiling = 384 << 20
+	// memoryCeiling fits the largest diagram of the language, 300 nodes and 600 connections
+	// with a name on each: left alone it takes 600 MB, and under 512 it takes the same time
+	// with 480; under 448 it did not always fit.
+	memoryCeiling = 512 << 20
 	// dataSlack is what the kernel counts and the runtime does not hold: the heap grows by
 	// blocks of 64 MB, and what it gave back stays mapped. That diagram left 62 MB of it.
 	dataSlack = 96 << 20
 	maxUses   = 200
-	idleTime  = 2 * time.Minute
+	// heavyCall is the length from which a call is the last of its process: it left hundreds
+	// of MB behind, which the next one would have to fit beside, and loading again is little
+	// next to it.
+	heavyCall = 2 * time.Second
+	// loadTime is how long a new process has to load the script. It is apart from the
+	// deadline of the call, which is all for the diagram.
+	loadTime = 30 * time.Second
+	idleTime = 2 * time.Minute
 	// restTime is how long a process waits for the next call before it gives memory back.
 	restTime = time.Second
 
@@ -91,8 +99,30 @@ func (w *worker) stop() {
 	<-w.gone
 }
 
-// take returns a process that is waiting for a call, or a new one.
-func (e *Engine) take(ctx context.Context) (*worker, error) {
+// load starts a process and gives it the script.
+func (e *Engine) load(ctx context.Context) (*worker, error) {
+	w, err := e.start()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, loadTime)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { _ = w.cmd.Process.Kill() })
+	answer, err := w.ask(e.script)
+	if !stop() {
+		err = ctx.Err()
+	} else if err == nil && string(answer[0]) != "ok" {
+		err = errors.New(string(answer[1]))
+	}
+	if err != nil {
+		w.stop()
+		return nil, err
+	}
+	return w, nil
+}
+
+// take returns a process that is waiting for a call, or nil.
+func (e *Engine) take() *worker {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for len(e.idle) > 0 {
@@ -102,18 +132,15 @@ func (e *Engine) take(ctx context.Context) (*worker, error) {
 		select {
 		case <-w.gone: // it died while it waited
 		default:
-			return w, nil
+			return w
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return e.start()
+	return nil
 }
 
-// put keeps the process for the next call.
-func (e *Engine) put(w *worker) {
-	if w.uses >= maxUses {
+// put keeps the process for the next call, after one that took that long.
+func (e *Engine) put(w *worker, took time.Duration) {
+	if w.uses >= maxUses || took >= heavyCall {
 		w.stop()
 		return
 	}
@@ -145,53 +172,59 @@ func (e *Engine) Close() {
 	e.idle = nil
 }
 
-// ask makes one call in a process and reads why it died when it did.
-func (e *Engine) ask(ctx context.Context, name string, args []any) (string, error) {
-	w, err := e.take(ctx)
-	if err != nil {
-		return "", fmt.Errorf("diagram language: %w", err)
+// run makes one call in a process and reads why it died when it did. The deadline of the
+// call starts when the process is ready.
+func (e *Engine) run(ctx context.Context, name string, args []any) (string, error) {
+	w := e.take()
+	if w == nil {
+		var err error
+		if w, err = e.load(ctx); err != nil {
+			return "", err
+		}
 	}
+	ctx, cancel := context.WithTimeout(ctx, e.timeout)
+	defer cancel()
 	// The end of the process ends the reads and writes below.
 	stop := context.AfterFunc(ctx, func() { _ = w.cmd.Process.Kill() })
-	answer, err := w.exchange(e.script, name, args)
+	start := time.Now()
+	answer, err := w.call(name, args)
 	if !stop() || err != nil {
 		w.stop()
-		if ctx.Err() != nil {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return "", ErrTimeout
+		case ctx.Err() != nil:
 			return "", ctx.Err()
-		}
-		if child.OutOfMemory(w.err, w.said.Bytes()) {
+		case child.OutOfMemory(w.err, w.said.Bytes()):
 			return "", ErrTooHeavy
 		}
-		return "", fmt.Errorf("diagram language: %w (%v)", err, w.err)
+		return "", fmt.Errorf("%w (%v)", err, w.err)
 	}
-	e.put(w)
+	e.put(w, time.Since(start))
 	if string(answer[0]) != "ok" {
-		return "", fmt.Errorf("diagram language: %s", answer[1])
+		return "", errors.New(string(answer[1]))
 	}
 	return string(answer[1]), nil
 }
 
-// exchange sends one call, after the script when it is the first, and reads the answer.
-func (w *worker) exchange(script []byte, name string, args []any) ([][]byte, error) {
-	if w.uses == 0 {
-		if err := send(w.in, script); err != nil {
-			return nil, err
-		}
-	}
+func (w *worker) call(name string, args []any) ([][]byte, error) {
 	w.uses++
 	parts := [][]byte{[]byte(name)}
 	for _, a := range args {
-		kind, data := "s", []byte(nil)
 		switch v := a.(type) {
 		case string:
-			data = []byte(v)
+			parts = append(parts, []byte("s"), []byte(v))
 		case []byte:
-			kind, data = "b", v
+			parts = append(parts, []byte("b"), v)
 		default:
 			return nil, fmt.Errorf("argument of type %T", a)
 		}
-		parts = append(parts, []byte(kind), data)
 	}
+	return w.ask(parts...)
+}
+
+// ask sends one message and reads the answer: "ok" or "error", and a text.
+func (w *worker) ask(parts ...[]byte) ([][]byte, error) {
 	if err := send(w.in, parts...); err != nil {
 		return nil, err
 	}
@@ -249,29 +282,36 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 	}
 	child.Limit(ceiling, dataSlack)
 	// The collector works harder before the ceiling is reached, instead of after.
-	debug.SetMemoryLimit(int64(ceiling - ceiling/8))
+	debug.SetMemoryLimit(int64(ceiling - ceiling/16))
 	r := bufio.NewReader(in)
 	prog, err := load(r)
+	if err != nil {
+		_ = answer(out, "", err)
+		return 1
+	}
+	if answer(out, "", nil) != nil {
+		return 1
+	}
 	rest := time.AfterFunc(restTime, debug.FreeOSMemory)
 	for {
-		call, rerr := receive(r, math.MaxInt)
-		if rerr != nil {
+		call, err := receive(r, math.MaxInt)
+		if err != nil {
 			return 0 // the server closed the pipe, or is gone
 		}
 		rest.Stop()
-		text, cerr := "", err
-		if cerr == nil {
-			text, cerr = run(prog, string(call[0]), arguments(call[1:]))
-		}
-		status := "ok"
-		if cerr != nil {
-			status, text = "error", cerr.Error()
-		}
-		if send(out, []byte(status), []byte(text)) != nil {
+		text, err := run(prog, string(call[0]), arguments(call[1:]))
+		if answer(out, text, err) != nil {
 			return 1
 		}
 		rest.Reset(restTime)
 	}
+}
+
+func answer(out io.Writer, text string, err error) error {
+	if err != nil {
+		return send(out, []byte("error"), []byte(err.Error()))
+	}
+	return send(out, []byte("ok"), []byte(text))
 }
 
 func load(r io.Reader) (*goja.Program, error) {

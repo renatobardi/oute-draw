@@ -136,17 +136,18 @@ que fica num processo filho do próprio binário (`internal/dsl/child.go`), sem 
 
 | O quê | Limite | Acima dele |
 |---|---|---|
-| Memória do processo | 384 MiB | o processo morre e o pedido é recusado (422: "make it smaller") |
-| Tempo de uma chamada | 20 s | idem |
+| Memória do processo | 512 MiB | o processo morre e o pedido é recusado (422: "make it smaller") |
+| Tempo de uma chamada, com o script já carregado | 20 s | idem |
 | Diagramas ao mesmo tempo | 2 (e 2 documentos); espera de até 5 s | 503 |
-| Chamadas por processo | 200, ou 2 min parado | o próximo pedido sobe outro |
+| Chamadas por processo | 200, ou uma de 2 s ou mais, ou 2 min parado | o próximo pedido sobe outro |
 
-O maior diagrama da linguagem (300 nós e 600 conexões) precisa de 288 a 320 MiB: um teto menor o recusaria. No limite, dois
-desses ao mesmo tempo passam do que o LXC tem; os filhos se oferecem ao kernel como os primeiros a sair
-(`oom_score_adj`), antes do servidor.
+O maior diagrama da linguagem (300 nós, 600 conexões com nome) pega 600 MiB sem teto; com 512 cabe em 480, no mesmo tempo, e
+com 448 nem sempre coube. O LXC tem 512 MiB ao todo, então o limite do LXC pode chegar antes: os filhos se oferecem ao kernel
+como os primeiros a sair (`oom_score_adj`), e quem morre é o filho, não o servidor. Ensaiado com o app num container de
+512 MiB e dois desses diagramas ao mesmo tempo: um recusado por memória, o outro pelo prazo, e o app seguiu de pé.
 
 Medido em 23/12/2026, máquina de desenvolvimento, por chamada, antes (no processo do servidor) e depois: ler o código
 3 a 7 ms e 3 a 6 ms; desenhar um diagrama de três formas 256 a 370 ms e 311 a 369 ms; código do desenho 4 a 17 ms e
 5 a 9 ms. Subir o filho e carregar o script custa cerca de 0,45 a 0,6 s, na primeira chamada depois de 2 min parado; antes,
-esse custo (0,5 s) vinha uma vez na vida do servidor. O filho parado ocupa cerca de 85 MB, que antes ficavam no servidor
+esse custo (0,5 s) vinha uma vez na vida do servidor. O diagrama de 300 nós e 600 conexões leva 16 a 17 s, como antes. O filho parado ocupa cerca de 85 MB, que antes ficavam no servidor
 em parte (47 MB) e para sempre.
