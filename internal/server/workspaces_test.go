@@ -238,6 +238,15 @@ var scopedTables = []string{"collections", "scenes", "scene_files", "scene_versi
 // and under the policy from their first day. Each has its own test of who reaches what.
 var laterTables = []string{"invites", "workspace_ai_balances", "workspace_ai_entries", "workspace_ai_holds", "audit_events"}
 
+// applyMigration runs one migration file, whole or not at all.
+func applyMigration(conn *pgx.Conn, name string) error {
+	sql, err := os.ReadFile(filepath.Join("../store/migrations", name))
+	if err == nil {
+		_, err = conn.Exec(context.Background(), string(sql))
+	}
+	return err
+}
+
 // schemaUpTo empties the test schema and applies, as production got them, the migrations
 // that come before the named one. It returns a function that applies one more by name.
 func schemaUpTo(t *testing.T, conn *pgx.Conn, before string) (run func(name string)) {
@@ -263,11 +272,7 @@ func schemaUpTo(t *testing.T, conn *pgx.Conn, before string) (run func(name stri
 	sort.Strings(files)
 	run = func(name string) {
 		t.Helper()
-		sql, err := os.ReadFile(filepath.Join("../store/migrations", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := conn.Exec(ctx, string(sql)); err != nil {
+		if err := applyMigration(conn, name); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -513,8 +518,8 @@ func TestFirstWorkspaceOnAnEmptyDatabase(t *testing.T) {
 	}
 }
 
-// Through the app itself: whatever a request writes belongs to a workspace. With the
-// columns still nullable (until step 3), this is what says the binary leaves none empty.
+// Through the app itself: whatever a request writes belongs to a workspace, and so passes
+// the NOT NULL of step 3.
 func TestWhatTheAppWritesHasAWorkspace(t *testing.T) {
 	e := setup(t)
 	id := e.newScene("Desenho", `{"id":"a","type":"rectangle","version":1,"versionNonce":1}`)

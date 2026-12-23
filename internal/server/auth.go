@@ -92,11 +92,7 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 		s.noteAccount(r, email)
 		return c.user, true
 	}
-	role, force := s.cfg.DefaultRole, false
-	if s.cfg.AdminEmails[email] || s.cfg.AuthMode == "dev" {
-		role, force = "admin", true
-	}
-	u, err := s.store.EnsureUser(r.Context(), email, name, role, force)
+	u, err := s.store.EnsureUser(r.Context(), email, name)
 	if err != nil {
 		s.log.Error("ensure user", "err", err)
 		return store.User{}, false
@@ -104,8 +100,19 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 	// With signup closed, the deployment chose who gets in, and each of them enters the first
 	// workspace on their first sign-in; only then, so that who was taken out of it stays
 	// out. With signup open, signing in makes nobody a member of anything.
-	if u.New && s.cfg.Signup != "open" && s.first != "" {
-		if err := s.store.EnsureMember(r.Context(), s.first, u.ID, u.Role); err != nil {
+	// The admins it configured are admins there on every sign-in.
+	admin := s.cfg.AdminEmails[email] || s.cfg.AuthMode == "dev"
+	if s.first != "" {
+		role := s.cfg.DefaultRole
+		if admin {
+			role = "admin"
+		}
+		if u.New && s.cfg.Signup != "open" {
+			err = s.store.EnsureMember(r.Context(), s.first, u.ID, role)
+		} else if admin {
+			err = s.store.EnsureAdmin(r.Context(), s.first, u.ID)
+		}
+		if err != nil {
 			s.log.Error("ensure member", "err", err)
 			return store.User{}, false
 		}
@@ -727,24 +734,6 @@ func (s *Server) handleSetUserRole(w http.ResponseWriter, r *http.Request, me st
 		}
 		s.fail(w, r, err)
 		return
-	}
-	// Until the role stops living in users too (#274, step 3), the first workspace keeps
-	// the two in step; "owner" exists only in the membership, where an owner is an admin.
-	if ws == s.first {
-		role := body.Role
-		if role == "owner" {
-			role = "admin"
-		}
-		if err := s.store.SetUserRole(r.Context(), id, role); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		// The trigger that copies users.role would make the admin an owner again when it
-		// is the only one; the membership says what was asked.
-		if err := s.store.SetMemberRole(r.Context(), ws, id, body.Role); err != nil && !errors.Is(err, store.ErrLastOwner) {
-			s.fail(w, r, err)
-			return
-		}
 	}
 	s.forgetUsers()
 	noteOf(r).detail = map[string]any{"from": was, "to": body.Role}

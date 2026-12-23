@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -300,10 +301,50 @@ func TestThePersonCreatedIsNotAMemberByTheDatabase(t *testing.T) {
 	if n := countRows(t, conn, "memberships", "WHERE user_id = (SELECT id FROM users WHERE email = 'direto@exemplo.test')"); n != 0 {
 		t.Errorf("a person written straight into the table has %d memberships, want none", n)
 	}
-	// The copy of a change of role stays, for who is a member (#274, step 3).
+	// Nor does it copy users.role, which nobody reads any more (#274, step 3).
 	e.want(e.do("GET", "/api/me", "membro@oute.pro", nil), 200)
-	e.sql(`UPDATE users SET role = 'viewer' WHERE email = 'membro@oute.pro'`)
-	if n := countRows(t, conn, "memberships", "WHERE role = 'viewer' AND user_id = (SELECT id FROM users WHERE email = 'membro@oute.pro')"); n != 1 {
-		t.Error("a change of users.role was not copied to the membership")
+	e.sql(`UPDATE users SET role = 'admin' WHERE email = 'membro@oute.pro'`)
+	if n := countRows(t, conn, "memberships", "WHERE role = 'editor' AND user_id = (SELECT id FROM users WHERE email = 'membro@oute.pro')"); n != 1 {
+		t.Error("a change of users.role changed the membership")
 	}
+	e.srv.forgetUsers()
+	e.want(e.do("PATCH", "/api/users/"+store.NewID(), "membro@oute.pro", map[string]string{"role": "viewer"}), 403)
+}
+
+// The admins the deployment configures are admins of the first workspace on every sign-in,
+// whatever role the membership had, and only while they are in it.
+func TestAConfiguredAdminIsAdminOnEverySignIn(t *testing.T) {
+	e := setup(t)
+	conn := testConn(t)
+	role := func(email string) (r string) {
+		t.Helper()
+		if err := conn.QueryRow(context.Background(), `SELECT coalesce(max(m.role), '') FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = $1`, email).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	const late = "tarde@oute.pro"
+	e.want(e.do("GET", "/api/me", admin, nil), 200)
+	e.want(e.do("GET", "/api/me", late, nil), 200)
+	if role(admin) != "owner" || role(late) != "editor" {
+		t.Fatalf("at first: %q and %q, want owner and editor", role(admin), role(late))
+	}
+	e.srv.cfg.AdminEmails[late] = true
+	signIn := func(want string) {
+		t.Helper()
+		e.srv.forgetUsers()
+		e.want(e.do("GET", "/api/me", late, nil), 200)
+		if got := role(late); got != want {
+			t.Errorf("after signing in: %q, want %q", got, want)
+		}
+	}
+	signIn("admin")
+	e.sql(`UPDATE memberships SET role = 'viewer' WHERE user_id = (SELECT id FROM users WHERE email = $1)`, late)
+	signIn("admin")
+	e.sql(`UPDATE memberships SET role = 'owner' WHERE user_id = (SELECT id FROM users WHERE email = $1)`, late)
+	signIn("owner") // an owner is not brought down to admin
+	e.sql(`UPDATE memberships SET role = 'editor'`)
+	signIn("owner") // nobody owned it
+	e.sql(`DELETE FROM memberships WHERE user_id = (SELECT id FROM users WHERE email = $1)`, late)
+	signIn("") // taken out, stays out
 }

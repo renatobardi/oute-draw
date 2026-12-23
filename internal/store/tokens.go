@@ -115,7 +115,8 @@ func (s *Store) RevokeToken(ctx context.Context, id, userID string) error {
 	return nil
 }
 
-// UseToken resolves a secret to its token and user. It always asks the database: a
+// UseToken resolves a secret to its token and user, whose role the caller finds in the
+// workspace of the token. It always asks the database: a
 // revocation, an expiry or a change of role counts from the next call on.
 func (s *Store) UseToken(ctx context.Context, secret string) (APIToken, User, error) {
 	var t APIToken
@@ -124,8 +125,8 @@ func (s *Store) UseToken(ctx context.Context, secret string) (APIToken, User, er
 		return t, u, ErrNotFound
 	}
 	var expired bool
-	err := scanToken(s.everyWorkspace().QueryRow(ctx, `SELECT `+tokenCols+`, t.expires_at <= now(), u.name, u.role, t.workspace_id
-		FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = $1`, hashToken(secret)), &t, &expired, &u.Name, &u.Role, &t.WorkspaceID)
+	err := scanToken(s.everyWorkspace().QueryRow(ctx, `SELECT `+tokenCols+`, t.expires_at <= now(), u.name, t.workspace_id
+		FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = $1`, hashToken(secret)), &t, &expired, &u.Name, &t.WorkspaceID)
 	if err != nil {
 		return t, u, notFound(err)
 	}

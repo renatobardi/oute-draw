@@ -93,7 +93,8 @@ func (s *Store) ListMembers(ctx context.Context, workspaceID string) ([]User, er
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (User, error) {
 		var u User
-		return u, scanUser(r, &u)
+		return u, r.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.LastSeenAt, &u.Title, &u.Team,
+			&u.AvatarKind, &u.AvatarColor, &u.AvatarVersion)
 	})
 }
 
@@ -179,6 +180,16 @@ func (s *Store) EnsureMember(ctx context.Context, workspaceID, userID, role stri
 		SELECT $1, $2, CASE WHEN $3 = 'admin' AND NOT EXISTS (
 			SELECT 1 FROM memberships o WHERE o.workspace_id = $1 AND o.role = 'owner') THEN 'owner' ELSE $3 END
 		ON CONFLICT (workspace_id, user_id) DO NOTHING`, workspaceID, userID, role)
+	return notFound(err)
+}
+
+// EnsureAdmin makes a member of the workspace who is less than an admin an admin (the owner,
+// when there is none). Who is not a member stays out. It is how a person the deployment
+// configures as an admin becomes one on their next sign-in, whatever role they had.
+func (s *Store) EnsureAdmin(ctx context.Context, workspaceID, userID string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE memberships SET role = CASE WHEN EXISTS (
+			SELECT 1 FROM memberships o WHERE o.workspace_id = $1 AND o.role = 'owner') THEN 'admin' ELSE 'owner' END
+		WHERE workspace_id = $1 AND user_id = $2 AND role IN ('editor', 'viewer')`, workspaceID, userID)
 	return notFound(err)
 }
 

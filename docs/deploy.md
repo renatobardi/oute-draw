@@ -628,3 +628,51 @@ e o que o binário anterior responde em cada rota estão em [Privacidade, termos
 - Configuração pela metade impede o app de subir.
 - Ligar para, até o aceite do dono, os tokens de API de cada conta.
 - `OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `GET=^/privacidade$`, `GET=^/termos$` e `GET=^/\.well-known/security\.txt$`.
+
+## 23. Integridade entre workspaces no banco (#274, #275)
+
+A migração `0028` põe `NOT NULL` em `workspace_id` e faz toda linha que aponta para um desenho, uma coleção, um
+comentário ou um token apontar também para o workspace dele: o banco recusa uma referência a algo de outro workspace.
+Precisa do **Postgres 15** ou mais novo. Num banco com 5.000 desenhos, 50.000 versões e 100.000 chamadas da API levou
+0,4 s (23/12/2026, Postgres 16 local), com as tabelas travadas; se não conseguir as travas em 5 s, falha sem mudar nada.
+
+**Antes do merge**, confira se há linha que ela recusa. Rode com o `search_path` no schema do app; só lê:
+
+```sql
+SHOW server_version;
+SET app.cross_workspace = 'on';
+SELECT 'scenes' AS tabela, count(*) FROM scenes c LEFT JOIN collections t ON t.id = c.collection_id
+  WHERE c.workspace_id IS NULL OR t.workspace_id <> c.workspace_id
+UNION ALL SELECT 'collections', count(*) FROM collections WHERE workspace_id IS NULL
+UNION ALL SELECT 'team_icons', count(*) FROM team_icons WHERE workspace_id IS NULL
+UNION ALL SELECT 'api_tokens', count(*) FROM api_tokens WHERE workspace_id IS NULL
+UNION ALL SELECT 'scene_files', count(*) FROM scene_files c JOIN scenes t ON t.id = c.scene_id WHERE t.workspace_id IS DISTINCT FROM c.workspace_id
+UNION ALL SELECT 'scene_versions', count(*) FROM scene_versions c JOIN scenes t ON t.id = c.scene_id WHERE t.workspace_id IS DISTINCT FROM c.workspace_id
+UNION ALL SELECT 'scene_doc_updates', count(*) FROM scene_doc_updates c JOIN scenes t ON t.id = c.scene_id WHERE t.workspace_id IS DISTINCT FROM c.workspace_id
+UNION ALL SELECT 'share_links', count(*) FROM share_links c JOIN scenes t ON t.id = c.scene_id WHERE t.workspace_id IS DISTINCT FROM c.workspace_id
+UNION ALL SELECT 'revoked_links', count(*) FROM revoked_links c JOIN scenes t ON t.id = c.scene_id WHERE t.workspace_id IS DISTINCT FROM c.workspace_id
+UNION ALL SELECT 'embed_tokens', count(*) FROM embed_tokens c JOIN scenes t ON t.id = c.scene_id WHERE t.workspace_id IS DISTINCT FROM c.workspace_id
+UNION ALL SELECT 'comments', count(*) FROM comments c JOIN scenes t ON t.id = c.scene_id LEFT JOIN comments p ON p.id = c.thread_id
+  WHERE t.workspace_id IS DISTINCT FROM c.workspace_id OR p.workspace_id <> c.workspace_id
+UNION ALL SELECT 'comment_mentions', count(*) FROM comment_mentions c JOIN scenes t ON t.id = c.scene_id JOIN comments p ON p.id = c.comment_id
+  WHERE t.workspace_id IS DISTINCT FROM c.workspace_id OR p.workspace_id IS DISTINCT FROM c.workspace_id
+UNION ALL SELECT 'api_calls', count(*) FROM api_calls c JOIN api_tokens t ON t.id = c.token_id WHERE t.workspace_id IS DISTINCT FROM c.workspace_id;
+```
+
+**Esperado:** tudo `0`. Com qualquer outra coisa, **pare**: a migração vai falhar na subida, com a tabela e a quantidade
+no log (`0028: há linhas sem dono certo`), nada muda no banco, e o deploy volta para a imagem anterior. Ela não escolhe
+um dono. Olhe as linhas (de que desenho são, de quando, quem criou) e decida:
+
+- **Linha sem workspace** de um desenho que tem um (`scene_files`, `scene_versions`, `comments`…): é do workspace do
+  desenho. Um desenho, uma coleção, um ícone ou um token sem workspace: só quem o criou sabe; ponha o workspace certo ou apague.
+- **Linha de um workspace num desenho de outro:** não é uma linha legítima. Um link, um token de incorporação ou uma
+  imagem assim se apaga. Antes de apagar, anote quem criou e quando, e trate como incidente.
+- **Desenho numa coleção de outro workspace:** tire-o da coleção (`collection_id = NULL`).
+
+**Voltar atrás:** a imagem anterior funciona com o schema novo (ensaiado: criar, editar, compartilhar, comentar,
+convidar, excluir desenho, conta e workspace). Uma referência a algo de outro workspace responde 404 nela também.
+
+**O que ainda sai:** `users.role` não é mais lida nem gravada; o papel é o de `memberships`, e quem está em
+`DRAW_ADMIN_EMAILS` vira admin do primeiro workspace a cada login, se for membro dele. A coluna fica, com o padrão
+`viewer`, porque a imagem anterior a cita. Depois que a imagem desta migração for a anterior, uma migração futura pode
+fazer `ALTER TABLE users DROP COLUMN role`.
