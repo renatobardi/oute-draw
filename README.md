@@ -87,6 +87,8 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_AI_VISION_MODEL` | — | Modelo que lê foto, print e PDF (#149); se preenchido, tem de estar na mesma tabela. Vazio: o anexo fica desligado |
 | `DRAW_EMAILS_FILE` | — | A lista `emails.txt` que o oauth2-proxy lê: token de API de quem não está nela é recusado. Sem a variável, o app não consulta a lista |
 | `DRAW_ICE_SERVERS` | STUN público | Servidores ICE das chamadas, em JSON |
+| `DRAW_CSP` | `report` | Política de conteúdo: `report` só relata no console, `enforce` bloqueia, `off` não manda ([docs/cabecalhos.md](docs/cabecalhos.md)) |
+| `DRAW_HSTS` | `auto` | `auto` manda HSTS quando `DRAW_PUBLIC_URL` é `https://`; `off` deixa o cabeçalho para o proxy da frente |
 
 ## Deploy
 

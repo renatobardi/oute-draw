@@ -89,3 +89,48 @@ func TestSMTPIsOffUnlessHostAndFromAreSet(t *testing.T) {
 		}
 	}
 }
+
+func TestContentPolicyModeAndHSTS(t *testing.T) {
+	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+	t.Setenv("DRAW_AUTH_MODE", "dev")
+	if c, err := Load(); err != nil || c.CSP != CSPReport || c.HSTS {
+		t.Fatalf("defaults: %q, %v, %v", c.CSP, c.HSTS, err)
+	}
+	for _, mode := range []string{CSPReport, CSPEnforce, CSPOff, "Enforce"} {
+		t.Setenv("DRAW_CSP", mode)
+		if c, err := Load(); err != nil || c.CSP != strings.ToLower(mode) {
+			t.Fatalf("DRAW_CSP=%s: %q, %v", mode, c.CSP, err)
+		}
+	}
+	for _, bad := range []string{"on", "true", "report-only", "enforce;off"} {
+		t.Setenv("DRAW_CSP", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_CSP") {
+			t.Fatalf("DRAW_CSP=%s was accepted: %v", bad, err)
+		}
+	}
+	t.Setenv("DRAW_CSP", "")
+
+	// HSTS follows the public address, and only an https one.
+	for url, want := range map[string]bool{
+		"https://draw.exemplo.test":  true,
+		"HTTPS://draw.exemplo.test/": true,
+		"http://draw.exemplo.test":   false,
+		"draw.exemplo.test":          false,
+		"httpsx://draw.exemplo.test": false,
+		"":                           false,
+	} {
+		t.Setenv("DRAW_PUBLIC_URL", url)
+		if c, err := Load(); err != nil || c.HSTS != want {
+			t.Fatalf("DRAW_PUBLIC_URL=%q: HSTS = %v, %v", url, c.HSTS, err)
+		}
+	}
+	t.Setenv("DRAW_PUBLIC_URL", "https://draw.exemplo.test")
+	t.Setenv("DRAW_HSTS", "off")
+	if c, err := Load(); err != nil || c.HSTS {
+		t.Fatalf("DRAW_HSTS=off: %v, %v", c.HSTS, err)
+	}
+	t.Setenv("DRAW_HSTS", "always")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_HSTS") {
+		t.Fatalf("DRAW_HSTS=always was accepted: %v", err)
+	}
+}

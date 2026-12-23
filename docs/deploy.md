@@ -436,3 +436,31 @@ Não há variável nova nem mudança no proxy: as rotas (`/api/profile`, `/api/p
 - **Rollback:** o binário anterior funciona com o schema migrado e ignora as colunas novas. Enquanto ele roda, a
   cada login `users.name` volta a ser o nome do login; o apelido fica guardado em `users.alias` e volta a valer
   quando o binário novo sobe.
+
+## 18. Cabeçalhos de segurança (#292)
+
+O app manda a política de conteúdo, `Permissions-Policy`, `Cross-Origin-Opener-Policy` e HSTS. O que cada um
+faz e por quê está em [Cabeçalhos de segurança](cabecalhos.md). Nada muda no proxy nem no compose: as variáveis
+entram pelo `.env` do LXC.
+
+| Variável | Para quê | Sem ela |
+|---|---|---|
+| `DRAW_CSP` | `report` relata no console do navegador o que a política bloquearia; `enforce` bloqueia; `off` não manda a política. | `report`. |
+| `DRAW_HSTS` | `off` deixa o HSTS para o nginx do host. | `auto`: o app manda HSTS porque `DRAW_PUBLIC_URL` é `https://`. |
+
+Antes de passar para `enforce`:
+
+1. **Confira o que o nginx do host já manda**, para não haver dois valores do mesmo cabeçalho. De fora do host:
+   `curl -sI https://draw.oute.pro/login`. Espere uma linha de cada cabeçalho. Se `Strict-Transport-Security`
+   aparecer duas vezes, defina `DRAW_HSTS=off`. Se `Content-Security-Policy` ou `Permissions-Policy` aparecerem
+   duas vezes, o vhost também os manda: o navegador aplica as duas políticas juntas, e a do vhost tem de sair
+   ou ser igual.
+2. **Use o app no modo `report`** com o console do navegador aberto (editor, exportar, chamada, link). Linha
+   `[Report Only]` no console é o que `enforce` bloquearia.
+3. Defina `DRAW_CSP=enforce` no `.env` e rode `./ops/provision_lxc.sh --up`. Para voltar, `DRAW_CSP=report`.
+
+O `X-Frame-Options: DENY` do vhost (seção 8) continua valendo: com ele o "código de incorporação" dos links não
+abre em outro site, mesmo com `?embed=1`.
+
+**Rollback:** o binário anterior não manda esses cabeçalhos e volta a servir o script do tema dentro da
+página; nada no banco nem no proxy muda. Com `DRAW_CSP=enforce` no `.env`, o binário anterior ignora a variável.
