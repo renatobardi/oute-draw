@@ -43,7 +43,7 @@ type Config struct {
 	// Secret signs the tokens that prove a share-link password was given.
 	Secret []byte
 
-	// OpenRouterAPIKey is the house key: it pays the credit of each person.
+	// OpenRouterAPIKey is the house key: it pays the credit of each workspace.
 	OpenRouterAPIKey string
 	AIModel          string
 	// AIVisionModel reads images (#149). Empty: no model chosen yet.

@@ -440,6 +440,14 @@ const (
 	workspacesBurst     = 3
 )
 
+// accountKey stands for an account where its e-mail must not be kept: a keyed hash, the same
+// for the same address, from which the address does not come back.
+func (s *Server) accountKey(email string) []byte {
+	m := hmac.New(sha256.New, s.cfg.Secret)
+	m.Write([]byte("oute-draw account\x00" + strings.ToLower(strings.TrimSpace(email))))
+	return m.Sum(nil)
+}
+
 // handleCreateWorkspace makes a workspace for whoever asks, who becomes its owner. It
 // exists only where signup is open.
 func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -472,7 +480,7 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusBadRequest, "the address must have 3 to 40 lower-case letters, digits or hyphens, and not be a reserved name")
 		return
 	}
-	ws, err := s.store.CreateWorkspace(r.Context(), slug, name, u.ID, s.cfg.MaxWorkspaces)
+	ws, err := s.store.CreateWorkspace(r.Context(), slug, name, u.ID, s.accountKey(u.Email), s.cfg.MaxWorkspaces)
 	switch {
 	case errors.Is(err, store.ErrSlugTaken):
 		writeError(w, http.StatusConflict, "that address is taken")

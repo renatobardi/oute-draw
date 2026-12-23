@@ -28,7 +28,7 @@ func TestTheWorkspaceTurnsTheAIOff(t *testing.T) {
 	}
 
 	e.want(e.do("PUT", "/api/ai/enabled", admin, map[string]bool{"enabled": false}), 204)
-	balance := e.balance(editor)
+	balance := e.balance()
 	for what, r := range map[string]resp{
 		"text":           e.generate(editor),
 		"edit":           e.do("POST", "/api/ai/edit-diagram", editor, map[string]string{"dsl": "a\n", "prompt": "mais um"}),
@@ -47,7 +47,7 @@ func TestTheWorkspaceTurnsTheAIOff(t *testing.T) {
 	if n := len(e.fake.calls()); n != before {
 		t.Errorf("%d calls reached the model with the AI off", n-before)
 	}
-	if got := e.balance(editor); got != balance {
+	if got := e.balance(); got != balance {
 		t.Errorf("the balance went from %d to %d with the AI off", balance, got)
 	}
 	// The screen is told, so it can hide the buttons.

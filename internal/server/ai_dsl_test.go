@@ -213,7 +213,7 @@ func TestInvalidCodeIsAskedAgainOnceWithTheErrorAndThenFixed(t *testing.T) {
 		t.Fatalf("second request = %+v", calls)
 	}
 	// Both calls were made with the house key, so both are charged.
-	if got := e.balance(person); got != 1_000_000-2*12_300 {
+	if got := e.balance(); got != 1_000_000-2*12_300 {
 		t.Fatalf("balance = %d", got)
 	}
 }

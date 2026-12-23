@@ -104,7 +104,7 @@ export const AiKeys = ({ status, onStatus }: { status: AiStatus; onStatus: (s: A
         <h2 className="text-base font-semibold">Suas chaves de IA</h2>
       </div>
       <p className="text-muted-foreground">
-        Com uma chave sua, a IA usa a sua conta no provedor e o crédito não é gasto. Cada chave é guardada cifrada no servidor e nunca volta para o navegador: só os 4 últimos caracteres aparecem.
+        Com uma chave sua, a IA usa a sua conta no provedor e o crédito do workspace não é gasto. Cada chave é guardada cifrada no servidor e nunca volta para o navegador: só os 4 últimos caracteres aparecem.
       </p>
 
       <div role="radiogroup" aria-label="Provedor de IA" className="flex flex-wrap gap-1.5">
@@ -188,7 +188,7 @@ export const AiKeys = ({ status, onStatus }: { status: AiStatus; onStatus: (s: A
       {removing && (
         <ConfirmDialog
           title={`Excluir a chave de ${provider.name}?`}
-          description="A chave some do servidor. As próximas gerações usam outra chave sua, se houver, ou o seu crédito."
+          description="A chave some do servidor. As próximas gerações usam outra chave sua, se houver, ou o crédito do workspace."
           confirm="Excluir chave"
           onConfirm={() => void remove()}
           onClose={() => setRemoving(false)}

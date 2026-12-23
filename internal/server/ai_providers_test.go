@@ -265,8 +265,8 @@ func TestKeyOfAnotherProviderIsCheckedStoredAndUsedThere(t *testing.T) {
 		t.Fatalf("sent = %s", calls[0].body)
 	}
 	// Their key paid: the house key was not used and the credit is whole.
-	if len(p.fake.messageKeys()) != 0 || p.balance(person) != 1_000_000 {
-		t.Fatalf("house calls %d, balance %d", len(p.fake.messageKeys()), p.balance(person))
+	if len(p.fake.messageKeys()) != 0 || p.balance() != 1_000_000 {
+		t.Fatalf("house calls %d, balance %d", len(p.fake.messageKeys()), p.balance())
 	}
 	p.noKeyAnywhere(openaiKey)
 }
@@ -407,7 +407,7 @@ func TestAnthropicKeySpeaksItsOwnFormat(t *testing.T) {
 	// A key Anthropic refuses is not stored, and nothing went to the other providers.
 	p.anthropic.rejects["sk-ant-api03-REJECTEDREJECTEDREJECTED0000"] = true
 	p.want(p.save("anthropic", "sk-ant-api03-REJECTEDREJECTEDREJECTED0000"), 400)
-	if len(p.openai.calls("")) != 0 || len(p.fake.messageKeys()) != 0 || p.balance(person) != 1_000_000 {
+	if len(p.openai.calls("")) != 0 || len(p.fake.messageKeys()) != 0 || p.balance() != 1_000_000 {
 		t.Fatal("another provider was called or the credit was touched")
 	}
 	p.noKeyAnywhere(anthropicKey)
@@ -487,8 +487,8 @@ func TestKeyFromBeforeTheChoiceStillWorks(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 	p.want(p.generate(person), 200)
-	if k := p.fake.messageKeys(); len(k) != 1 || k[0] != ownKey || p.balance(person) != 1_000_000 {
-		t.Fatalf("calls = %v, balance %d", k, p.balance(person))
+	if k := p.fake.messageKeys(); len(k) != 1 || k[0] != ownKey || p.balance() != 1_000_000 {
+		t.Fatalf("calls = %v, balance %d", k, p.balance())
 	}
 	// The screen from before the choice sends no provider: it still means OpenRouter.
 	p.want(p.do("PUT", "/api/ai/key", person, map[string]string{"key": ownKey}), 200)

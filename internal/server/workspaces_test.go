@@ -22,6 +22,7 @@ var globalTables = map[string]bool{
 	"workspaces":        true,
 	"memberships":       true,
 	"plans":             true, // what each plan allows; the same for everybody
+	"ai_grant_accounts": true, // a keyed hash of an account, kept to bound its credits (0022)
 	"workspace_usage":   true, // one row per workspace, kept by the database itself (0019)
 }
 
@@ -32,12 +33,12 @@ var keyedByWorkspace = map[string]bool{"memberships": true, "workspace_usage": t
 // entry leaves this list in the pull request that settles it.
 var pendingTables = map[string]string{
 	"notification_prefs": "#274: por pessoa ou por associação",
-	"ai_credit_balances": "#281: crédito por workspace",
-	"ai_credit_entries":  "#281: crédito por workspace",
-	"ai_credit_holds":    "#281: crédito por workspace",
-	"ai_user_keys":       "#281: chave por workspace (tabela vazia desde a 0011)",
-	"ai_provider_keys":   "#281: chave por workspace",
-	"ai_user_choice":     "#281: escolha de provedor por workspace",
+	"ai_credit_balances": "#281: sem uso desde a 0022; sai numa migração futura",
+	"ai_credit_entries":  "#281: sem uso desde a 0022; sai numa migração futura",
+	"ai_credit_holds":    "#281: sem uso desde a 0022; sai numa migração futura",
+	"ai_user_keys":       "#281: tabela vazia desde a 0011",
+	"ai_provider_keys":   "#281: a chave própria é da pessoa (decisão de 23/12/2026)",
+	"ai_user_choice":     "#281: a escolha acompanha a chave, que é da pessoa",
 }
 
 func testSchema() string {
@@ -232,7 +233,7 @@ var scopedTables = []string{"collections", "scenes", "scene_files", "scene_versi
 
 // laterTables belong to a workspace too, and were born after the fourteen: with the column
 // and under the policy from their first day. Each has its own test of who reaches what.
-var laterTables = []string{"invites"}
+var laterTables = []string{"invites", "workspace_ai_balances", "workspace_ai_entries", "workspace_ai_holds"}
 
 // schemaUpTo empties the test schema and applies, as production got them, the migrations
 // that come before the named one. It returns a function that applies one more by name.

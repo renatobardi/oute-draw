@@ -187,7 +187,7 @@ test("sem crédito, o botão fica desligado e o aviso diz por quê; sem modelo d
   let ui = await openCard();
   await ui.type("API que grava no banco");
   assert.ok(ui.generate().disabled);
-  assert.match(ui.host.textContent, /Seu crédito de IA acabou/);
+  assert.match(ui.host.textContent, /O crédito de IA do workspace acabou/);
   await ui.unmount();
 
   globalThis.fetch = async (path) => (path === "/api/w/time-teste/ai/status" ? status({ visionEnabled: false }) : path === "/api/w/time-teste/team-style" ? teamStyle() : new Response("{}", { status: 404 }));

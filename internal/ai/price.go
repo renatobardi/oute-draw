@@ -5,7 +5,7 @@ import "errors"
 // Money is counted in micro-dollars (1 US$ = 1 000 000), always as integers.
 const (
 	MicroPerDollar = 1_000_000
-	// InitialCredit is what every person gets once, paid by the house key.
+	// InitialCredit is what every workspace gets once, paid by the house key.
 	InitialCredit = 1 * MicroPerDollar
 )
 

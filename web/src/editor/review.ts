@@ -16,7 +16,7 @@ export const reviewSummary = (r: Pick<ReviewResult, "created" | "skipped">): str
 export const reviewFailureText = (status: number): string => {
   switch (status) {
     case 402:
-      return "O crédito de IA acabou. Ponha sua própria chave nas Configurações.";
+      return "O crédito de IA do workspace acabou. Ponha sua própria chave nas Configurações.";
     case 403:
       return "Só quem edita o desenho pode pedir a revisão.";
     case 422:

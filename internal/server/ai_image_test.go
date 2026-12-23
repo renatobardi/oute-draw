@@ -198,7 +198,7 @@ func TestAPhotoOfTheWhiteboardBecomesADiagramThroughTheSameValidation(t *testing
 		t.Fatalf("the model got %d files, first: %+v", len(c.files), c.files)
 	}
 	// Charged like any call: the grant minus the cost the provider reported.
-	if got := e.balance(person); got != 1_000_000-12_300 {
+	if got := e.balance(); got != 1_000_000-12_300 {
 		t.Fatalf("balance = %d", got)
 	}
 }
@@ -359,7 +359,7 @@ func TestHostileAttachmentsAreRefusedWith400AndNeverReachTheModel(t *testing.T) 
 	if n := len(e.fake.calls()); n != 0 {
 		t.Fatalf("%d refused files reached the model", n)
 	}
-	if got := e.balance(person); got != 1_000_000 {
+	if got := e.balance(); got != 1_000_000 {
 		t.Fatalf("balance = %d: a refused file must cost nothing", got)
 	}
 }
@@ -445,7 +445,7 @@ func TestWithoutAVisionModelTheFileIsNotSentAnywhere(t *testing.T) {
 	if r.status != 501 || r.codeOf(t) != "vision_not_configured" {
 		t.Fatalf("answer = %d %s", r.status, r.body)
 	}
-	if len(e.fake.calls()) != 0 || e.balance(person) != 1_000_000 {
+	if len(e.fake.calls()) != 0 || e.balance() != 1_000_000 {
 		t.Fatal("a call was made or charged without a vision model")
 	}
 	// The text keeps working with the text model.
@@ -527,7 +527,7 @@ func TestNothingOfTheFileStaysInTheDatabaseOrOnTheDisk(t *testing.T) {
 		}
 	}
 	// What was kept of the calls is the usual: a debit with the model and the counts.
-	if n := e.intq(`SELECT count(*) FROM ai_credit_entries WHERE kind = 'debit' AND model = 'openai/gpt-6-luna'`); n != 4 {
+	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'debit' AND model = 'openai/gpt-6-luna'`); n != 4 {
 		t.Fatalf("%d debits, want 4 (two good, two for the answer the model got wrong)", n)
 	}
 }

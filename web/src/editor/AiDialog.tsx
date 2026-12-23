@@ -5,6 +5,7 @@ import { LoaderCircle, Paperclip, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import {
+  AI_DATA_NOTICE,
   aiNotice,
   aiReady,
   ATTACH_ACCEPT,
@@ -47,7 +48,7 @@ export const PROMPT_MAX = 4000;
 // O servidor responde em inglês; a interface fala português.
 const API_ERRORS: Record<number, string> = {
   400: `A descrição precisa ter entre ${PROMPT_MIN} e ${PROMPT_MAX} caracteres.`,
-  402: "O crédito de IA acabou antes deste pedido: nada foi gerado nem cobrado. Salve uma chave de IA sua nas Configurações.",
+  402: "O crédito de IA do workspace acabou antes deste pedido: nada foi gerado nem cobrado. Salve uma chave de IA sua nas Configurações.",
   409: "Sua chave salva não abre mais. Salve-a de novo nas Configurações.",
   422: "O modelo recusou este pedido. Reescreva a descrição.",
   429: "Limite de uso da IA atingido. Tente de novo em instantes.",
@@ -344,8 +345,9 @@ export const AiDialog = ({
                 ? "Mermaid é desenhado no navegador, sem IA."
                 : tab === "edit" && drawing === null
                   ? "Este desenho não tem diagrama feito por código. Gere um primeiro, ou escreva-o no painel Código."
-                  : (notice?.text ?? "Conferindo o seu crédito de IA…")}
+                  : (notice?.text ?? "Conferindo o crédito de IA…")}
               {tab === "edit" && drawing !== null && " A IA recebe o código do diagrama; o que foi feito à mão, fora do código, não vai e não muda. Você vê a prévia antes de aplicar."}
+              {tab !== "mermaid" && ` ${AI_DATA_NOTICE}`}
               {tab === "text" && credit && !visionOn && " Ler foto e PDF não está configurado neste servidor."}
               {tab !== "mermaid" && credit?.ownKeyAvailable && (
                 <>

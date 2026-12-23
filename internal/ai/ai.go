@@ -78,7 +78,7 @@ func New(cfg Config, st *store.Store, log *slog.Logger) *Service {
 	return &Service{cfg: cfg, store: st, log: log}
 }
 
-// CreditEnabled: the house key exists, so each person has the initial credit.
+// CreditEnabled: the house key exists, so each workspace has the initial credit.
 func (s *Service) CreditEnabled() bool { return s.cfg.PlatformKey != "" }
 
 // OwnKeyEnabled: people may keep their own key.
@@ -150,8 +150,8 @@ type Status struct {
 	Enabled       bool
 	CreditEnabled bool
 	BalanceMicro  int64
-	// GrantedMicro is what this person received once: people from before the grant
-	// went from 3 dollars to 1 keep what they got.
+	// BalanceMicro and GrantedMicro are of the workspace of the context: what is left and
+	// what it received once (0 when it got none).
 	GrantedMicro    int64
 	OwnKeyAvailable bool
 	// HasOwnKey: a stored key is in use; OwnKeyHint is its last four characters.
@@ -171,15 +171,15 @@ type Status struct {
 func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 	st := Status{Enabled: s.Enabled(), CreditEnabled: s.CreditEnabled(), OwnKeyAvailable: s.OwnKeyEnabled(), VisionEnabled: s.cfg.VisionModel != ""}
 	if s.CreditEnabled() {
-		if _, err := s.store.GrantAICredit(ctx, userID, InitialCredit); err != nil {
+		if _, err := s.store.GrantAICredit(ctx, InitialCredit); err != nil {
 			return st, err
 		}
-		b, err := s.store.AICreditBalance(ctx, userID)
+		b, err := s.store.AICreditBalance(ctx)
 		if err != nil {
 			return st, err
 		}
 		st.BalanceMicro = b
-		if st.GrantedMicro, err = s.store.AICreditGranted(ctx, userID); err != nil {
+		if st.GrantedMicro, err = s.store.AICreditGranted(ctx); err != nil {
 			return st, err
 		}
 	}
@@ -436,7 +436,8 @@ type source struct {
 	own    bool
 }
 
-// Complete runs one call. Order: the person's own key, then the credit, else ErrNoCredit.
+// Complete runs one call. Order: the person's own key, then the credit of the
+// workspace of the context, else ErrNoCredit.
 func (s *Service) Complete(ctx context.Context, userID string, req Request) (Result, error) {
 	src, err := s.pick(ctx, userID)
 	if err != nil {
@@ -462,11 +463,11 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 	var hold string
 	var holdAmount int64
 	if !src.own {
-		if _, err := s.store.GrantAICredit(ctx, userID, InitialCredit); err != nil {
+		if _, err := s.store.GrantAICredit(ctx, InitialCredit); err != nil {
 			return Result{}, err
 		}
 		holdAmount = maxCost(len(req.System)+len(req.Prompt)+len(req.Attachments)*attachmentAllowance, req.MaxTokens)
-		if hold, err = s.store.ReserveAICredit(ctx, userID, holdAmount, holdTTL); err != nil {
+		if hold, err = s.store.ReserveAICredit(ctx, holdAmount, holdTTL); err != nil {
 			return Result{}, err
 		}
 	}
@@ -480,7 +481,7 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 		got, err = s.chatComplete(ctx, src.provider, src.key, model, req)
 	}
 	if err != nil {
-		s.release(hold)
+		s.release(ctx, hold)
 		// A model the person chose themselves may not read images or PDFs: the provider
 		// then refuses the request as malformed.
 		var apiErr *providerError
@@ -529,7 +530,7 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 		s.log.Error("ai call not priced, charged the reserved ceiling", "user", userID, "response", got.id,
 			"model", res.Model, "charged_micro", holdAmount, "err", costErr)
 		if err := s.store.SettleAICredit(context.WithoutCancel(ctx), hold, debit); err != nil {
-			s.release(hold)
+			s.release(ctx, hold)
 			s.log.Error("ai debit failed", "user", userID, "response", got.id, "cost_micro", holdAmount, "err", err)
 		}
 		return Result{}, costErr
@@ -537,7 +538,7 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 	res.CostMicro = cost
 	if err := s.store.SettleAICredit(context.WithoutCancel(ctx), hold, debit); err != nil {
 		// The person gets the answer they already cost; the debit failed and is logged.
-		s.release(hold)
+		s.release(ctx, hold)
 		s.log.Error("ai debit failed", "user", userID, "response", got.id, "cost_micro", cost, "err", err)
 	}
 	return res, nil
@@ -599,11 +600,13 @@ func (s *Service) pick(ctx context.Context, userID string) (source, error) {
 	return source{provider: house, key: s.cfg.PlatformKey}, nil
 }
 
-func (s *Service) release(hold string) {
+// release drops the hold of a call that charged nothing. The context may be over (the call
+// timed out, the person left): what it carries, the workspace, is what matters here.
+func (s *Service) release(ctx context.Context, hold string) {
 	if hold == "" {
 		return
 	}
-	if err := s.store.ReleaseAICredit(context.Background(), hold); err != nil {
+	if err := s.store.ReleaseAICredit(context.WithoutCancel(ctx), hold); err != nil {
 		s.log.Error("ai hold not released; it expires by itself", "err", err)
 	}
 }

@@ -93,7 +93,7 @@ func TestEmbedTokens(t *testing.T) {
 	id := e.newScene("Diagrama", boxElement)
 	other := e.newScene("Outro")
 
-	// Signed in, and an editor to create or revoke.
+	// Signed in, and an editor to see, create or revoke.
 	e.want(e.do("GET", "/api/scenes/"+id+"/embeds", "", nil), 401)
 	e.want(e.do("POST", "/api/scenes/"+id+"/embeds", "", nil), 401)
 	var viewer struct{ User store.User }
@@ -103,7 +103,8 @@ func TestEmbedTokens(t *testing.T) {
 
 	embed := e.newEmbed(id)
 	var list []store.Embed
-	e.want(e.do("GET", "/api/scenes/"+id+"/embeds", "leitor@oute.pro", nil), 200).json(t, &list)
+	e.want(e.do("GET", "/api/scenes/"+id+"/embeds", "leitor@oute.pro", nil), 403)
+	e.want(e.do("GET", "/api/scenes/"+id+"/embeds", admin, nil), 200).json(t, &list)
 	if len(list) != 1 || list[0].Token != embed.Token {
 		t.Fatalf("list = %+v", list)
 	}

@@ -8,11 +8,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// ErrNoCredit is returned when a person has no balance left to start a call.
+// ErrNoCredit is returned when a workspace has no balance left to start a call.
 var ErrNoCredit = errors.New("no AI credit")
 
-// AIDebit is one charge to a person's credit, as the provider reported it.
+// AIDebit is one charge to a workspace's credit, as the provider reported it.
 type AIDebit struct {
+	// UserID is who asked; the workspace that pays is the one of the context.
 	UserID           string
 	ResponseID       string
 	Model            string
@@ -24,45 +25,50 @@ type AIDebit struct {
 	CostMicro int64
 }
 
-// GrantAICredit gives amount to the person once. It reports whether it did: a
-// second call, even a concurrent one, changes nothing.
-func (s *Store) GrantAICredit(ctx context.Context, userID string, amount int64) (bool, error) {
+// thisWorkspace is the workspace the transaction declared (scope.go). The policy of the
+// tables already limits every statement to it; a balance is money, so it is named too.
+const thisWorkspace = `(SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)`
+
+// GrantAICredit gives amount to the workspace once, unless it was created by an account
+// that had used up its credits (workspaces.ai_grant). It reports whether it did: a second
+// call, even a concurrent one, changes nothing.
+func (s *Store) GrantAICredit(ctx context.Context, amount int64) (bool, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	tag, err := tx.Exec(ctx, `INSERT INTO ai_credit_entries (id, user_id, kind, amount_micro)
-		VALUES ($1, $2, 'grant', $3) ON CONFLICT DO NOTHING`, NewID(), userID, amount)
+	tag, err := tx.Exec(ctx, `INSERT INTO workspace_ai_entries (id, kind, amount_micro)
+		SELECT $1, 'grant', $2 FROM workspaces WHERE id = `+thisWorkspace+` AND ai_grant ON CONFLICT DO NOTHING`, NewID(), amount)
 	if err != nil {
 		return false, err
 	}
 	if tag.RowsAffected() == 0 {
 		return false, nil
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO ai_credit_balances (user_id, balance_micro) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET balance_micro = ai_credit_balances.balance_micro + EXCLUDED.balance_micro`,
-		userID, amount); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO workspace_ai_balances (balance_micro) VALUES ($1)
+		ON CONFLICT (workspace_id) DO UPDATE SET balance_micro = workspace_ai_balances.balance_micro + EXCLUDED.balance_micro`,
+		amount); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)
 }
 
 // AICreditBalance returns the balance in micro-dollars; no row means no credit yet.
-func (s *Store) AICreditBalance(ctx context.Context, userID string) (int64, error) {
+func (s *Store) AICreditBalance(ctx context.Context) (int64, error) {
 	var b int64
-	err := s.db.QueryRow(ctx, `SELECT balance_micro FROM ai_credit_balances WHERE user_id = $1`, userID).Scan(&b)
+	err := s.db.QueryRow(ctx, `SELECT balance_micro FROM workspace_ai_balances WHERE workspace_id = `+thisWorkspace).Scan(&b)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
 	return b, err
 }
 
-// AICreditGranted returns what the person received once, in micro-dollars; 0 before the grant.
+// AICreditGranted returns what the workspace received once, in micro-dollars; 0 before the grant.
 // It is read from the ledger: the amount of the grant changed over time.
-func (s *Store) AICreditGranted(ctx context.Context, userID string) (int64, error) {
+func (s *Store) AICreditGranted(ctx context.Context) (int64, error) {
 	var a int64
-	err := s.db.QueryRow(ctx, `SELECT amount_micro FROM ai_credit_entries WHERE user_id = $1 AND kind = 'grant'`, userID).Scan(&a)
+	err := s.db.QueryRow(ctx, `SELECT amount_micro FROM workspace_ai_entries WHERE kind = 'grant' AND workspace_id = `+thisWorkspace).Scan(&a)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -72,33 +78,33 @@ func (s *Store) AICreditGranted(ctx context.Context, userID string) (int64, erro
 // ReserveAICredit starts a call: it holds hold micro-dollars, the most the call may
 // cost, and refuses with ErrNoCredit unless the balance minus the holds of the calls
 // already running is above zero. The row lock makes two calls at once count each other.
-func (s *Store) ReserveAICredit(ctx context.Context, userID string, hold int64, ttl time.Duration) (string, error) {
+func (s *Store) ReserveAICredit(ctx context.Context, hold int64, ttl time.Duration) (string, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var balance int64
-	err = tx.QueryRow(ctx, `SELECT balance_micro FROM ai_credit_balances WHERE user_id = $1 FOR UPDATE`, userID).Scan(&balance)
+	err = tx.QueryRow(ctx, `SELECT balance_micro FROM workspace_ai_balances WHERE workspace_id = `+thisWorkspace+` FOR UPDATE`).Scan(&balance)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNoCredit
 	}
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM ai_credit_holds WHERE user_id = $1 AND expires_at <= now()`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM workspace_ai_holds WHERE expires_at <= now() AND workspace_id = `+thisWorkspace); err != nil {
 		return "", err
 	}
 	var held int64
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount_micro), 0) FROM ai_credit_holds WHERE user_id = $1`, userID).Scan(&held); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount_micro), 0) FROM workspace_ai_holds WHERE workspace_id = `+thisWorkspace).Scan(&held); err != nil {
 		return "", err
 	}
 	if balance-held <= 0 {
 		return "", ErrNoCredit
 	}
 	id := NewID()
-	if _, err := tx.Exec(ctx, `INSERT INTO ai_credit_holds (id, user_id, amount_micro, expires_at)
-		VALUES ($1, $2, $3, now() + make_interval(secs => $4))`, id, userID, hold, ttl.Seconds()); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO workspace_ai_holds (id, amount_micro, expires_at)
+		VALUES ($1, $2, now() + make_interval(secs => $3))`, id, hold, ttl.Seconds()); err != nil {
 		return "", err
 	}
 	return id, tx.Commit(ctx)
@@ -106,7 +112,7 @@ func (s *Store) ReserveAICredit(ctx context.Context, userID string, hold int64, 
 
 // ReleaseAICredit drops a hold whose call did not end in a charge.
 func (s *Store) ReleaseAICredit(ctx context.Context, holdID string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM ai_credit_holds WHERE id = $1`, holdID)
+	_, err := s.db.Exec(ctx, `DELETE FROM workspace_ai_holds WHERE id = $1`, holdID)
 	return err
 }
 
@@ -121,17 +127,17 @@ func (s *Store) SettleAICredit(ctx context.Context, holdID string, d AIDebit) er
 	if d.CostMicro <= 0 {
 		return errors.New("a debit must cost something")
 	}
-	if _, err := tx.Exec(ctx, `UPDATE ai_credit_balances SET balance_micro = balance_micro - $2 WHERE user_id = $1`,
-		d.UserID, d.CostMicro); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE workspace_ai_balances SET balance_micro = balance_micro - $1 WHERE workspace_id = `+thisWorkspace,
+		d.CostMicro); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO ai_credit_entries
+	if _, err := tx.Exec(ctx, `INSERT INTO workspace_ai_entries
 		(id, user_id, kind, amount_micro, response_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)
 		VALUES ($1, $2, 'debit', $3, $4, $5, $6, $7, $8, $9)`,
 		NewID(), d.UserID, -d.CostMicro, d.ResponseID, d.Model, d.InputTokens, d.OutputTokens, d.CacheReadTokens, d.CacheWriteTokens); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM ai_credit_holds WHERE id = $1`, holdID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM workspace_ai_holds WHERE id = $1`, holdID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

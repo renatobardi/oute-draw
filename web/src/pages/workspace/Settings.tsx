@@ -2,9 +2,10 @@
 import { LogOut, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { aiNotice, dollars } from "../../ai";
-import { api, type AiStatus, type Me } from "../../api";
+import { AI_DATA_NOTICE, aiNotice, dollars } from "../../ai";
+import { ApiError, api, type AiStatus, type Me } from "../../api";
 import { Badge, Button, Card, Icon, Skeleton } from "../../ui/components";
+import { ConfirmDialog } from "../../ui/dialogs";
 import { AiKeys } from "./AiKeys";
 import { LeaveDialog } from "./Members";
 import { TeamStyle } from "./TeamStyle";
@@ -13,6 +14,9 @@ import { UsageCard } from "./Usage";
 export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [turningOff, setTurningOff] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState("");
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState("");
   // A IA é de quem edita: para o leitor, o servidor nem responde o estado dela.
@@ -25,6 +29,21 @@ export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
   useEffect(load, [load]);
 
   const notice = status ? aiNotice(status) : null;
+  const admin = me.user.role === "admin";
+  const aiOn = status?.workspaceEnabled !== false;
+  const setAi = async (on: boolean) => {
+    if (aiBusy) return;
+    setAiBusy(true);
+    setAiError("");
+    try {
+      await api.setAiEnabled(on);
+      setStatus(await api.aiStatus());
+    } catch (e) {
+      setAiError(e instanceof ApiError ? e.message : "Não foi possível mudar a IA do workspace.");
+    } finally {
+      setAiBusy(false);
+    }
+  };
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <UsageCard />
@@ -44,16 +63,29 @@ export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
             <div className="flex items-center gap-2">
               <Icon icon={Sparkles} />
               <h2 className="text-base font-semibold">IA</h2>
+              {!aiOn && <Badge variant="secondary">Desligada</Badge>}
               {notice.kind === "empty" && <Badge variant="destructive">Sem crédito</Badge>}
             </div>
             {status.creditEnabled && (
               <p>
-                Crédito: <strong>{dollars(status.balanceMicro)}</strong> <span className="text-muted-foreground">de {dollars(status.grantedMicro)} que cada pessoa recebe uma vez.</span>
+                Crédito: <strong>{dollars(status.balanceMicro)}</strong> <span className="text-muted-foreground">de {dollars(status.grantedMicro)} que o workspace recebeu uma vez, para todos os membros.</span>
               </p>
             )}
+            {/* O saldo já está na linha de cima: aqui, só o que ela não diz. */}
             <p role="status" className={notice.kind === "empty" || notice.kind === "off" ? "text-destructive" : "text-muted-foreground"}>
-              {notice.text}
+              {notice.kind !== "credit" ? notice.text : status.ownKeyAvailable && "Quem salva uma chave própria usa a dela, e o crédito fica para os outros."}
             </p>
+            <p className="text-muted-foreground">{AI_DATA_NOTICE}</p>
+            {aiError && (
+              <p role="alert" className="text-destructive [overflow-wrap:anywhere]">
+                {aiError}
+              </p>
+            )}
+            {admin && status.enabled && (
+              <Button variant="outline" size="sm" className="self-start" disabled={aiBusy} onClick={() => (aiOn ? setTurningOff(true) : void setAi(true))}>
+                {aiOn ? "Desligar a IA no workspace" : "Ligar a IA no workspace"}
+              </Button>
+            )}
           </Card>
 
           <TeamStyle me={me} />
@@ -77,6 +109,15 @@ export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
           Sair do workspace
         </Button>
       </Card>
+      {turningOff && (
+        <ConfirmDialog
+          title="Desligar a IA no workspace?"
+          description="Ninguém do workspace gera, edita nem revisa desenhos com IA, nem com chave própria, até alguém que administra ligar de novo. O crédito e as chaves ficam guardados."
+          confirm="Desligar"
+          onConfirm={() => setAi(false)}
+          onClose={() => setTurningOff(false)}
+        />
+      )}
       {leaving && <LeaveDialog name={me.workspace?.name ?? ""} onLeft={onLeft} onError={setLeaveError} onClose={() => setLeaving(false)} />}
     </div>
   );
