@@ -69,9 +69,23 @@ type Config struct {
 	// the request; DRAW_HSTS=off leaves it to the proxy in front.
 	HSTS bool
 
+	// Retention is after how many days the daily job deletes what nobody asked to keep. Zero,
+	// the default, is never: turning one on deletes what is already there past the limit.
+	Retention Retention
+
 	// ICEServers is handed to browsers for voice calls, as WebRTC RTCIceServer JSON.
 	ICEServers json.RawMessage
 }
+
+// Retention has the periods in days (docs/retencao.md).
+type Retention struct {
+	TrashDays       int // DRAW_RETENTION_TRASH_DAYS
+	AutoVersionDays int // DRAW_RETENTION_AUTO_VERSIONS_DAYS
+	RevokedLinkDays int // DRAW_RETENTION_REVOKED_LINKS_DAYS
+}
+
+// maxRetentionDays keeps a period inside what the database can subtract from today.
+const maxRetentionDays = 3650
 
 // The values of DRAW_CSP.
 const (
@@ -128,6 +142,21 @@ func Load() (Config, error) {
 			errs = append(errs, errors.New("DRAW_MAX_WORKSPACES must be a number between 1 and 100"))
 		}
 		c.MaxWorkspaces = n
+	}
+	for _, r := range []struct {
+		key  string
+		days *int
+	}{
+		{"DRAW_RETENTION_TRASH_DAYS", &c.Retention.TrashDays},
+		{"DRAW_RETENTION_AUTO_VERSIONS_DAYS", &c.Retention.AutoVersionDays},
+		{"DRAW_RETENTION_REVOKED_LINKS_DAYS", &c.Retention.RevokedLinkDays},
+	} {
+		n, err := strconv.Atoi(env(r.key, "0"))
+		if err != nil || n < 0 || n > maxRetentionDays {
+			errs = append(errs, fmt.Errorf("%s must be a number of days between 0 (never) and %d", r.key, maxRetentionDays))
+			continue
+		}
+		*r.days = n
 	}
 	if v := env("DRAW_SMTP_PORT", ""); v != "" {
 		n, err := strconv.Atoi(v)

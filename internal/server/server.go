@@ -76,6 +76,13 @@ type Server struct {
 	// that walks every one of them with somebody from another workspace.
 	routes []string
 
+	// Exports (export.go): how often, how many at once, which are running, and the reader of
+	// the drawings' documents.
+	exportLimit *limiter
+	exportSlot  chan struct{}
+	exporting   *running
+	docs        *dsl.Engine
+
 	// The limits of the routes without a login and of the live connection (limits.go).
 	lim        limits
 	publicIP   *limiter
@@ -139,6 +146,10 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		painter:     svgicon.NewPainter(),
 		avatars:     &avatar.Fetcher{},
 		mailKick:    make(chan struct{}, 1),
+		exportLimit: newHourlyLimiter(exportsPerHour, exportsBurst),
+		exportSlot:  make(chan struct{}, exportSlots),
+		exporting:   newRunning(),
+		docs:        dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
 	}
 	s.setLimits(defaultLimits())
 	s.send = func(ctx context.Context, m mailer.Message) error { return mailer.Send(ctx, s.cfg.SMTP, m) }
@@ -186,6 +197,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/workspaces", s.withAccount(s.handleCreateWorkspace))
 	mux.HandleFunc("POST /api/workspaces/{slug}/keep", s.withAccount(s.handleKeepWorkspace))
 	mux.HandleFunc("DELETE /api/account", s.withAccount(s.handleDeleteAccount))
+	mux.HandleFunc("GET /api/account/export", s.withAccount(s.handleExportAccount))
 	mux.HandleFunc("POST /api/invites/accept", s.withAccount(s.handleAcceptInvite))
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
@@ -193,6 +205,7 @@ func (s *Server) Handler() http.Handler {
 	u("POST /api/leave", "viewer", s.handleLeave)
 	u("GET /api/usage", "viewer", s.handleUsage)
 	u("DELETE /api/workspace", "owner", s.handleDeleteWorkspace)
+	u("GET /api/workspace/export", "owner", s.handleExportWorkspace)
 	u("GET /api/invites", "admin", s.handleListInvites)
 	u("POST /api/invites", "admin", s.handleCreateInvite)
 	u("DELETE /api/invites/{id}", "admin", s.handleDeleteInvite)

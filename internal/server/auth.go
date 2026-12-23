@@ -523,18 +523,26 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 		s.fail(w, r, err)
 		return
 	}
-	if going == nil {
-		going = []store.DeletingWorkspace{}
+	// Until when each can still be kept: the server is who knows the grace.
+	type leaving struct {
+		store.DeletingWorkspace
+		KeepUntil time.Time `json:"keepUntil"`
+	}
+	deleting := make([]leaving, len(going))
+	for i, d := range going {
+		deleting[i] = leaving{d, d.DeletingAt.Add(WorkspaceGrace).UTC()}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":       u,
 		"workspaces": spaces,
 		// The workspaces this person owns that are being deleted, and can still be kept.
-		"deleting": going,
+		"deleting": deleting,
 		"features": map[string]bool{
 			"ai":    s.ai.Enabled(),
 			"email": s.cfg.SMTP.Enabled(),
 		},
+		// After how many days what nobody asked to keep is deleted; 0 is never. The screens say it.
+		"retention": map[string]int{"trashDays": s.cfg.Retention.TrashDays, "autoVersionDays": s.cfg.Retention.AutoVersionDays},
 	})
 }
 

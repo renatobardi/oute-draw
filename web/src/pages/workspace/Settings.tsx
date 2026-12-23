@@ -1,4 +1,5 @@
-// Configurações: o uso do plano, o crédito de IA, as chaves próprias (AiKeys), o estilo do time e sair do workspace.
+// Configurações: o uso do plano, o crédito de IA, as chaves próprias (AiKeys), o estilo do time, os dados do
+// workspace (Data) e sair dele.
 import { LogOut, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -7,11 +8,12 @@ import { ApiError, api, type AiStatus, type Me } from "../../api";
 import { Badge, Button, Card, Icon, Skeleton } from "../../ui/components";
 import { ConfirmDialog } from "../../ui/dialogs";
 import { AiKeys } from "./AiKeys";
+import { DeleteWorkspace, ExportWorkspace, LeavingWorkspaces } from "./Data";
 import { LeaveDialog } from "./Members";
 import { TeamStyle } from "./TeamStyle";
 import { UsageCard } from "./Usage";
 
-export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
+export const Settings = ({ me, onLeft, onAccount }: { me: Me; onLeft: () => void; onAccount: () => void }) => {
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [turningOff, setTurningOff] = useState(false);
@@ -30,6 +32,7 @@ export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
 
   const notice = status ? aiNotice(status) : null;
   const admin = me.user.role === "admin";
+  const owner = me.workspace?.role === "owner";
   const aiOn = status?.workspaceEnabled !== false;
   const setAi = async (on: boolean) => {
     if (aiBusy) return;
@@ -46,6 +49,7 @@ export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
   };
   return (
     <div className="flex max-w-2xl flex-col gap-4">
+      <LeavingWorkspaces list={me.leaving} onKept={onAccount} />
       <UsageCard />
 
       {!edits ? null : loadFailed ? (
@@ -94,6 +98,8 @@ export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
         </>
       )}
 
+      {owner && <ExportWorkspace />}
+
       <Card className="flex flex-col gap-3 p-5">
         <div className="flex items-center gap-2">
           <Icon icon={LogOut} />
@@ -109,6 +115,8 @@ export const Settings = ({ me, onLeft }: { me: Me; onLeft: () => void }) => {
           Sair do workspace
         </Button>
       </Card>
+
+      {owner && me.workspace?.status === "active" && <DeleteWorkspace me={me} onAccount={onAccount} />}
       {turningOff && (
         <ConfirmDialog
           title="Desligar a IA no workspace?"
