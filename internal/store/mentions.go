@@ -50,6 +50,9 @@ func (s *Store) AddMentions(ctx context.Context, sceneID, commentID string, auth
 				CASE WHEN $4::boolean AND coalesce(p.email, true) THEN 'pending' ELSE 'none' END
 			FROM users u LEFT JOIN notification_prefs p ON p.user_id = u.id
 			WHERE u.id = ANY($3::uuid[]) AND u.id IS DISTINCT FROM $5::uuid AND u.name <> '' AND strpos($6::text, '@' || u.name) > 0
+			  -- Only who is in the workspace now: a person from elsewhere, or who left, is not mentioned.
+			  AND EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id
+				AND m.workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid)
 			ON CONFLICT DO NOTHING
 			RETURNING user_id)
 		SELECT u.id, u.name FROM ins JOIN users u ON u.id = ins.user_id ORDER BY u.name, u.id`,
@@ -165,6 +168,9 @@ func (s *Store) ClaimMail(ctx context.Context, limit int) ([]MailJob, error) {
 			WHERE ((email_state = 'pending' AND email_next_at <= now())
 			   OR (email_state = 'sending' AND email_claimed_at < now() - make_interval(secs => $2)))
 			  AND EXISTS (SELECT 1 FROM scenes s WHERE s.id = comment_mentions.scene_id AND s.deleted_at IS NULL)
+			  -- Who left the workspace since being mentioned gets no e-mail about it.
+			  AND EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = comment_mentions.user_id
+				AND m.workspace_id = comment_mentions.workspace_id)
 			ORDER BY email_next_at LIMIT $1 FOR UPDATE SKIP LOCKED
 		), got AS (
 			UPDATE comment_mentions m SET email_state = 'sending', email_claimed_at = now()

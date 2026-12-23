@@ -49,6 +49,10 @@ type Server struct {
 	agentLimit *limiter
 	// spaceLimit paces the creation of workspaces by one account (auth.go).
 	spaceLimit *limiter
+	// inviteLimit paces the invitations of one workspace; acceptLimit, the attempts of one
+	// account to use an invitation (invites.go).
+	inviteLimit *limiter
+	acceptLimit *limiter
 	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
 	embedLimit  *limiter
 	embedSlot   chan struct{}
@@ -109,15 +113,17 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		users: map[string]cachedUser{}, roles: map[string]cachedRole{}, spaces: map[string]cachedSpace{},
 		first: first,
 
-		dsl:        dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
-		agentLimit: newLimiter(agentPerMinute, agentBurst),
-		spaceLimit: newLimiter(workspacesPerMinute, workspacesBurst),
-		embedLimit: newLimiter(embedPerMinute, embedBurst),
-		embedSlot:  make(chan struct{}, embedSlots),
-		embedPics:  lru.New[string](embedCacheBytes),
-		painter:    svgicon.NewPainter(),
-		avatars:    &avatar.Fetcher{},
-		mailKick:   make(chan struct{}, 1),
+		dsl:         dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
+		agentLimit:  newLimiter(agentPerMinute, agentBurst),
+		spaceLimit:  newLimiter(workspacesPerMinute, workspacesBurst),
+		inviteLimit: newLimiter(invitesPerMinute, invitesBurst),
+		acceptLimit: newLimiter(6, 12),
+		embedLimit:  newLimiter(embedPerMinute, embedBurst),
+		embedSlot:   make(chan struct{}, embedSlots),
+		embedPics:   lru.New[string](embedCacheBytes),
+		painter:     svgicon.NewPainter(),
+		avatars:     &avatar.Fetcher{},
+		mailKick:    make(chan struct{}, 1),
 	}
 	s.send = func(ctx context.Context, m mailer.Message) error { return mailer.Send(ctx, s.cfg.SMTP, m) }
 	return s
@@ -147,8 +153,14 @@ func (s *Server) Handler() http.Handler {
 	// What is of the person, not of a workspace.
 	mux.HandleFunc("GET /api/me", s.withAccount(s.handleMe))
 	mux.HandleFunc("POST /api/workspaces", s.withAccount(s.handleCreateWorkspace))
+	mux.HandleFunc("POST /api/invites/accept", s.withAccount(s.handleAcceptInvite))
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
+	u("DELETE /api/users/{id}", "admin", s.handleRemoveMember)
+	u("POST /api/leave", "viewer", s.handleLeave)
+	u("GET /api/invites", "admin", s.handleListInvites)
+	u("POST /api/invites", "admin", s.handleCreateInvite)
+	u("DELETE /api/invites/{id}", "admin", s.handleDeleteInvite)
 	u("GET /api/users/{id}/avatar", "viewer", s.handleUserAvatar)
 	mux.HandleFunc("GET /api/profile", s.withAccount(s.handleGetProfile))
 	mux.HandleFunc("PUT /api/profile", s.withAccount(s.handlePutProfile))

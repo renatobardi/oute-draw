@@ -270,6 +270,7 @@ func TestWhoCrossesWorkspaces(t *testing.T) {
 		"scenes.go":   {2, "ShareByToken and missingShare: a share token names its drawing, and the drawing its workspace"},
 		"embeds.go":   {1, "PictureByEmbed: the same, for an embed token"},
 		"tokens.go":   {2, "UseToken: an API token names its workspace; PruneCalls: the trail of every workspace ages alike"},
+		"invites.go":  {2, "AcceptInvite: an invitation's token names its workspace; PruneInvites: every workspace's expire alike"},
 		"mentions.go": {5, "ClaimMail and FinishMail: one mailer sends the mentions of every workspace"},
 	}
 	files, err := filepath.Glob("*.go")
