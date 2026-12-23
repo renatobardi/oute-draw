@@ -36,14 +36,14 @@ jobs:
       - name: Web — dependências, tipos e build
         working-directory: web
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           npm test
       - name: Go — formatação e vet
         run: |
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go vet ./...
-          bash -n ops/provision_lxc.sh scripts/image-smoke.sh
+          bash -n ops/provision_lxc.sh scripts/image-smoke.sh scripts/govulncheck.sh
       - name: Banco de teste (papel de tenant, sem poder criar schema)
         env:
           PGPASSWORD: ci
@@ -94,6 +94,19 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Smoke — imagem sobe e responde
         run: bash scripts/image-smoke.sh ghcr.io/renatobardi/oute-draw:pr-check
+      # #294: o que vai na imagem (a base distroless e os módulos dentro do binário Go) sem
+      # vulnerabilidade alta ou crítica que já tenha correção. Sem correção publicada não derruba
+      # o PR: não há o que o PR possa fazer. Exceção, se um dia precisar, entra num `.trivyignore`
+      # versionado, com o motivo ao lado.
+      - name: Varredura da imagem (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/renatobardi/oute-draw:pr-check
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
 
   image:
     name: imagem arm64 no GHCR

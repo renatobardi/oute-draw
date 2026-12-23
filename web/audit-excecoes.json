@@ -1,0 +1,15 @@
+{
+  "leiame": "Triagem do `npm audit --omit=dev` do web, lida por scripts/npm-audit.mjs (CI e `make vuln`). Aviso de severidade `nivel` ou acima fora desta lista derruba o CI; exceção que não casa mais com nenhum aviso também. Cada exceção diz o pacote, o aviso (GHSA), por que não foi corrigido e por que não há caminho de exploração neste app. O que foi corrigido por `overrides` está em docs/seguranca-dependencias.md.",
+  "nivel": "high",
+  "excecoes": [
+    {
+      "pacote": "katex",
+      "aviso": "GHSA-238p-pmpm-9mq7",
+      "severidade": "low",
+      "desde": "2026-12-23",
+      "caminho": "@excalidraw/mermaid-to-excalidraw@2.2.2 > mermaid@11 > katex@0.16",
+      "motivo": "Sem correção compatível: a correção está no katex 0.18.2 e o mermaid 11 pede ^0.16; só sai com o @excalidraw/mermaid-to-excalidraw 3.x, que é troca de versão maior do conversor. O aviso só vale quando a página já sofre poluição de protótipo por outra falha, e aí ele deixa passar as opções de confiança do KaTeX. O KaTeX só é carregado quando o texto Mermaid colado pelo próprio usuário tem fórmula entre $$, e o resultado vira imagem no canvas.",
+      "sai_quando": "o conversor Mermaid subir para a versão 3.x, ou o mermaid 11 aceitar katex >= 0.18.2"
+    }
+  ]
+}
