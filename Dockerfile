@@ -2,8 +2,10 @@
 # One image, one static binary with the web app inside. Both build stages run on the
 # build machine's own architecture and cross-compile, so producing the arm64 image
 # for oute-server needs no emulation.
+# The base images are pinned by digest: the same commit builds on the same bases, and a new
+# one arrives by PR (Dependabot).
 
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS web
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 # --ignore-scripts: no dependency gets to run its install script on the build machine.
@@ -12,7 +14,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts
 COPY web/ ./
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.26-trixie AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -27,7 +29,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -trimpath -ldflags="-s -w" -o /out/oute-draw ./cmd/oute-draw
 
 # No shell, no package manager, non-root: the binary is all that runs.
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/oute-draw /oute-draw
 # The licences of what the binary embeds travel with it (MIT and OFL ask for the notice).
 COPY THIRD_PARTY_LICENSES /THIRD_PARTY_LICENSES

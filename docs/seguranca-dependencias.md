@@ -41,6 +41,6 @@ Um `overrides` que deixou de ser preciso (o pacote de terceiros passou a pedir a
 
 ## O que o Dependabot não vê
 
-A imagem do oauth2-proxy em `deploy/compose.yaml` tem a tag escrita com variável (`:${OAUTH2_PROXY_TAG:-v7.15.4}`), e o Dependabot não lê tag assim. Essa versão é conferida à mão contra as [versões publicadas](https://github.com/oauth2-proxy/oauth2-proxy/releases).
+A imagem do oauth2-proxy em `deploy/compose.yaml` tem a tag escrita com variável (`:${OAUTH2_PROXY_TAG:-v7.15.4@sha256:…}`), e o Dependabot não lê tag assim. Essa versão, e o digest que a fixa, são conferidos à mão contra as [versões publicadas](https://github.com/oauth2-proxy/oauth2-proxy/releases).
 
 A versão do `govulncheck` em `scripts/govulncheck.sh` e a do Trivy (a que a action fixada traz) também só mudam por PR.
