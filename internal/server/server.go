@@ -350,6 +350,10 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeQuota(w, quota)
 		return
 	}
+	if errors.Is(err, store.ErrInvalidContent) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
 }

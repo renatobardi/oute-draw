@@ -27,6 +27,10 @@ var ErrNotFound = errors.New("not found")
 // ErrConflict is returned when the row changed since the caller read it.
 var ErrConflict = errors.New("changed meanwhile")
 
+// ErrInvalidContent is drawing content the server refuses to store; the wrapped
+// error says why.
+var ErrInvalidContent = errors.New("invalid drawing content")
+
 // A share link that existed and no longer opens. Both are still ErrNotFound to
 // whoever does not care why.
 var (
