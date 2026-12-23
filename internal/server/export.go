@@ -239,6 +239,7 @@ type exportComment struct {
 	ThreadID   *string    `json:"threadId"`
 	Author     string     `json:"author"`
 	AuthorID   *string    `json:"authorId"`
+	Guest      *bool      `json:"guest"`
 	Body       string     `json:"body"`
 	X          float64    `json:"x"`
 	Y          float64    `json:"y"`
@@ -539,7 +540,7 @@ func (x *exporter) comments(sceneID, name string, out *exportDrawing) error {
 		last = &page[len(page)-1]
 		list := make([]exportComment, len(page))
 		for i, c := range page {
-			list[i] = exportComment{ID: c.ID, ThreadID: c.ThreadID, Author: c.AuthorName, AuthorID: c.AuthorID, Body: c.Body, X: c.X, Y: c.Y, CreatedAt: c.CreatedAt, ResolvedAt: c.ResolvedAt}
+			list[i] = exportComment{ID: c.ID, ThreadID: c.ThreadID, Author: c.AuthorName, AuthorID: c.AuthorID, Guest: c.Guest, Body: c.Body, X: c.X, Y: c.Y, CreatedAt: c.CreatedAt, ResolvedAt: c.ResolvedAt}
 		}
 		return list, nil
 	}

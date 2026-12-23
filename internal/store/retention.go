@@ -23,6 +23,9 @@ type Retention struct {
 	// RevokedLinks is for the memory that a link was revoked. Without it the link still
 	// opens nothing; the page only stops saying why.
 	RevokedLinks time.Duration
+	// UnusedImages is for the images nothing uses any more, counted from the first time the
+	// daily job sees them so (PruneFiles; Purge does not look at it).
+	UnusedImages time.Duration
 }
 
 // Purged says how many rows Purge deleted.

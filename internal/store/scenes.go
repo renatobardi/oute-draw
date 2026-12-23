@@ -209,6 +209,8 @@ type ContentSave struct {
 	AppState   json.RawMessage
 	Thumbnail  []byte
 	AuthorName string
+	// Guest: who saves came in by a link.
+	Guest bool
 	// Files are images the elements use, stored in the same transaction.
 	Files []SceneFile
 	// IfVersion, when set, refuses the save with ErrConflict unless the scene is still
@@ -266,7 +268,7 @@ func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (Save
 	rejected += unsafe
 	res.Changed, res.Rejected = changed, rejected
 	if changed {
-		if err := autoSnapshot(ctx, tx.Tx, id, stored, rawEls, appState, c.AuthorName); err != nil {
+		if err := autoSnapshot(ctx, tx.Tx, id, stored, rawEls, appState, c.AuthorName, c.Guest); err != nil {
 			return res, err
 		}
 		res.Version++
@@ -296,7 +298,7 @@ func (s *Store) SaveContent(ctx context.Context, id string, c ContentSave) (Save
 
 // autoSnapshot records the pre-change state when the last automatic snapshot is old
 // enough, so an editing session can always be undone as a whole.
-func autoSnapshot(ctx context.Context, tx pgx.Tx, id string, stored []json.RawMessage, rawEls, appState json.RawMessage, author string) error {
+func autoSnapshot(ctx context.Context, tx pgx.Tx, id string, stored []json.RawMessage, rawEls, appState json.RawMessage, author string, guest bool) error {
 	if scene.Live(stored) == 0 {
 		return nil
 	}
@@ -308,8 +310,8 @@ func autoSnapshot(ctx context.Context, tx pgx.Tx, id string, stored []json.RawMe
 	if recent {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO scene_versions (id, scene_id, auto, author_name, elements, app_state)
-		VALUES ($1, $2, true, $3, $4, $5)`, NewID(), id, author, rawEls, appState); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO scene_versions (id, scene_id, auto, author_name, guest, elements, app_state)
+		VALUES ($1, $2, true, $3, $4, $5, $6)`, NewID(), id, author, guest, rawEls, appState); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM scene_versions WHERE scene_id = $1 AND auto AND id NOT IN (
@@ -378,12 +380,26 @@ func (s *Store) Thumbnail(ctx context.Context, id string) ([]byte, error) {
 
 // ---------------------------------------------------------------- files
 
+// PutFile stores an image of a drawing. The drawing is read, and not only referenced: the
+// check of a foreign key does not look at the workspace.
 func (s *Store) PutFile(ctx context.Context, sceneID, fileID, mime string, data []byte) error {
 	// One already there is kept, and counts as in use again (PruneFiles).
-	_, err := s.db.Exec(ctx, `WITH back AS (UPDATE scene_files SET unused_since = NULL WHERE scene_id = $1 AND file_id = $2 AND unused_since IS NOT NULL)
-		INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, $2, $3, $4)
+	tag, err := s.db.Exec(ctx, `WITH back AS (UPDATE scene_files SET unused_since = NULL WHERE scene_id = $1 AND file_id = $2 AND unused_since IS NOT NULL)
+		INSERT INTO scene_files (scene_id, file_id, mime_type, data)
+		SELECT id, $2::text, $3::text, $4::bytea FROM scenes WHERE id = $1
 		ON CONFLICT (scene_id, file_id) DO NOTHING`, sceneID, fileID, mime, data)
-	return notFound(err)
+	if err != nil || tag.RowsAffected() > 0 {
+		return notFound(err)
+	}
+	// Already there, or no such drawing here.
+	var there bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scenes WHERE id = $1)`, sceneID).Scan(&there); err != nil {
+		return notFound(err)
+	}
+	if !there {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) GetFile(ctx context.Context, sceneID, fileID string) (mime string, data []byte, err error) {
@@ -400,6 +416,9 @@ type Version struct {
 	Auto       bool      `json:"auto"`
 	AuthorName string    `json:"authorName"`
 	CreatedAt  time.Time `json:"createdAt"`
+	// Guest is whether who left it came in by a link; nil when it cannot be told (an old
+	// automatic version). A version with a label is always a member's.
+	Guest *bool `json:"guest"`
 }
 
 type VersionContent struct {
@@ -409,14 +428,14 @@ type VersionContent struct {
 }
 
 func (s *Store) ListVersions(ctx context.Context, sceneID string) ([]Version, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, label, auto, author_name, created_at FROM scene_versions
+	rows, err := s.db.Query(ctx, `SELECT id, label, auto, author_name, created_at, guest FROM scene_versions
 		WHERE scene_id = $1 ORDER BY created_at DESC`, sceneID)
 	if err != nil {
 		return nil, notFound(err)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Version, error) {
 		var v Version
-		return v, r.Scan(&v.ID, &v.Label, &v.Auto, &v.AuthorName, &v.CreatedAt)
+		return v, r.Scan(&v.ID, &v.Label, &v.Auto, &v.AuthorName, &v.CreatedAt, &v.Guest)
 	})
 }
 
@@ -429,8 +448,8 @@ func (s *Store) CreateVersion(ctx context.Context, sceneID, label, author string
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	err = tx.QueryRow(ctx, `INSERT INTO scene_versions (id, scene_id, label, auto, author_name, elements, app_state)
-		SELECT $2::uuid, id, $3::text, false, $4::text, elements, app_state FROM scenes WHERE id = $1 RETURNING created_at`,
-		sceneID, v.ID, label, author).Scan(&v.CreatedAt)
+		SELECT $2::uuid, id, $3::text, false, $4::text, elements, app_state FROM scenes WHERE id = $1 RETURNING created_at, guest`,
+		sceneID, v.ID, label, author).Scan(&v.CreatedAt, &v.Guest)
 	if err != nil {
 		return v, notFound(err)
 	}
@@ -440,9 +459,9 @@ func (s *Store) CreateVersion(ctx context.Context, sceneID, label, author string
 func (s *Store) GetVersion(ctx context.Context, sceneID, versionID string) (VersionContent, error) {
 	var v VersionContent
 	var els json.RawMessage
-	err := s.db.QueryRow(ctx, `SELECT id, label, auto, author_name, created_at, elements, app_state
+	err := s.db.QueryRow(ctx, `SELECT id, label, auto, author_name, created_at, guest, elements, app_state
 		FROM scene_versions WHERE scene_id = $1 AND id = $2`, sceneID, versionID).
-		Scan(&v.ID, &v.Label, &v.Auto, &v.AuthorName, &v.CreatedAt, &els, &v.AppState)
+		Scan(&v.ID, &v.Label, &v.Auto, &v.AuthorName, &v.CreatedAt, &v.Guest, &els, &v.AppState)
 	if err != nil {
 		return v, notFound(err)
 	}
@@ -550,7 +569,7 @@ func (s *Store) CreateShare(ctx context.Context, sceneID, mode, passwordHash str
 		return l, err
 	}
 	err = scanShare(s.db.QueryRow(ctx, `INSERT INTO share_links (id, scene_id, token_hash, token_sealed, mode, password_hash, expires_at, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+shareCols,
+		SELECT $1::uuid, id, $3::bytea, $4::bytea, $5::text, $6::text, $7::timestamptz, $8::uuid FROM scenes WHERE id = $2 RETURNING `+shareCols,
 		id, sceneID, hashToken(token), sealed, mode, passwordHash, expiresAt, userID), &l)
 	l.Token = token
 	return l, notFound(err)
@@ -585,7 +604,7 @@ func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, erro
 	var expired bool
 	err := scanShare(s.everyWorkspace().QueryRow(ctx, `SELECT l.id, l.scene_id, l.mode, l.password_hash, l.expires_at, l.created_at,
 			coalesce(l.expires_at <= now(), false), coalesce(u.name, ''), s.workspace_id
-		FROM share_links l JOIN scenes s ON s.id = l.scene_id LEFT JOIN users u ON u.id = l.created_by
+		FROM share_links l JOIN scenes s ON s.id = l.scene_id AND s.workspace_id = l.workspace_id LEFT JOIN users u ON u.id = l.created_by
 		WHERE l.token_hash = $1 AND s.deleted_at IS NULL`, hashToken(token)), &l, &expired, &l.SharedBy, &l.WorkspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ShareLink{}, s.missingShare(ctx, token)
@@ -625,14 +644,17 @@ type Comment struct {
 	Body       string     `json:"body"`
 	ResolvedAt *time.Time `json:"resolvedAt"`
 	CreatedAt  time.Time  `json:"createdAt"`
+	// Guest is whether who wrote it came in by a link; nil when it cannot be told (an old
+	// comment without an author, signed as a deleted account).
+	Guest *bool `json:"guest"`
 	// Mentions are the people the comment points at (#150).
 	Mentions []Mention `json:"mentions"`
 }
 
-const commentCols = `id, thread_id, author_id, author_name, x, y, body, resolved_at, created_at`
+const commentCols = `id, thread_id, author_id, author_name, x, y, body, resolved_at, created_at, guest`
 
 func scanComment(r pgx.Row, c *Comment) error {
-	return r.Scan(&c.ID, &c.ThreadID, &c.AuthorID, &c.AuthorName, &c.X, &c.Y, &c.Body, &c.ResolvedAt, &c.CreatedAt)
+	return r.Scan(&c.ID, &c.ThreadID, &c.AuthorID, &c.AuthorName, &c.X, &c.Y, &c.Body, &c.ResolvedAt, &c.CreatedAt, &c.Guest)
 }
 
 func (s *Store) ListComments(ctx context.Context, sceneID string) ([]Comment, error) {
@@ -664,7 +686,8 @@ func (s *Store) CreateComment(ctx context.Context, n NewComment) (Comment, error
 	// A reply must point at a thread root of the same scene.
 	err := scanComment(s.db.QueryRow(ctx, `INSERT INTO comments (id, scene_id, thread_id, author_id, author_name, x, y, body)
 		SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, $6::float8, $7::float8, $8::text
-		WHERE $3::uuid IS NULL OR EXISTS (SELECT 1 FROM comments WHERE id = $3::uuid AND scene_id = $2::uuid AND thread_id IS NULL)
+		WHERE EXISTS (SELECT 1 FROM scenes WHERE id = $2::uuid)
+		  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM comments WHERE id = $3::uuid AND scene_id = $2::uuid AND thread_id IS NULL))
 		RETURNING `+commentCols,
 		NewID(), n.SceneID, n.ThreadID, n.AuthorID, n.AuthorName, n.X, n.Y, n.Body), &c)
 	c.Mentions = []Mention{}

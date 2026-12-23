@@ -170,10 +170,11 @@ func TestRetentionIsOffByDefault(t *testing.T) {
 	t.Setenv("DRAW_RETENTION_TRASH_DAYS", "30")
 	t.Setenv("DRAW_RETENTION_AUTO_VERSIONS_DAYS", "90")
 	t.Setenv("DRAW_RETENTION_REVOKED_LINKS_DAYS", "180")
-	if c, err = Load(); err != nil || c.Retention != (Retention{TrashDays: 30, AutoVersionDays: 90, RevokedLinkDays: 180}) {
+	t.Setenv("DRAW_RETENTION_UNUSED_IMAGES_DAYS", "7")
+	if c, err = Load(); err != nil || c.Retention != (Retention{TrashDays: 30, AutoVersionDays: 90, RevokedLinkDays: 180, UnusedImageDays: 7}) {
 		t.Fatalf("set: %+v, %v", c.Retention, err)
 	}
-	for _, key := range []string{"DRAW_RETENTION_TRASH_DAYS", "DRAW_RETENTION_AUTO_VERSIONS_DAYS", "DRAW_RETENTION_REVOKED_LINKS_DAYS"} {
+	for _, key := range []string{"DRAW_RETENTION_TRASH_DAYS", "DRAW_RETENTION_AUTO_VERSIONS_DAYS", "DRAW_RETENTION_REVOKED_LINKS_DAYS", "DRAW_RETENTION_UNUSED_IMAGES_DAYS"} {
 		for _, bad := range []string{"-1", "30d", "1.5", "3651", "99999999999999999999", "sim"} {
 			t.Setenv(key, bad)
 			if _, err := Load(); err == nil || !strings.Contains(err.Error(), key) {

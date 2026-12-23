@@ -244,15 +244,13 @@ func run(log *slog.Logger) error {
 // auditKeep is how long the trail of API calls is kept.
 const auditKeep = 90 * 24 * time.Hour
 
-// unusedFileKeep is how long an image stays after nothing uses it any more (docs/retencao.md).
-const unusedFileKeep = 7 * 24 * time.Hour
-
 func retention(r config.Retention) store.Retention {
 	const day = 24 * time.Hour
 	return store.Retention{
 		Trash:        time.Duration(r.TrashDays) * day,
 		AutoVersions: time.Duration(r.AutoVersionDays) * day,
 		RevokedLinks: time.Duration(r.RevokedLinkDays) * day,
+		UnusedImages: time.Duration(r.UnusedImageDays) * day,
 	}
 }
 
@@ -287,10 +285,12 @@ func prune(ctx context.Context, st *store.Store, keep store.Retention, log *slog
 			log.Info("purged by retention", "drawings", p.Drawings, "autoVersions", p.Versions, "revokedLinks", p.Links)
 		}
 		// After Purge: a version that just left no longer holds its images.
-		if p, err := st.PruneFiles(ctx, unusedFileKeep); err != nil && ctx.Err() == nil {
-			log.Error("prune unused images", "err", err)
-		} else if p.Files > 0 {
-			log.Info("pruned unused images", "files", p.Files, "bytes", p.Bytes)
+		if keep.UnusedImages > 0 {
+			if p, err := st.PruneFiles(ctx, keep.UnusedImages); err != nil && ctx.Err() == nil {
+				log.Error("prune unused images", "err", err)
+			} else if p.Files > 0 {
+				log.Info("pruned unused images", "files", p.Files, "bytes", p.Bytes)
+			}
 		}
 		select {
 		case <-ctx.Done():

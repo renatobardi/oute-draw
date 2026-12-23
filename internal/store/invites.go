@@ -131,6 +131,25 @@ func (s *Store) AcceptInvite(ctx context.Context, token, userID, email string) (
 	return w, role, tx.Commit(ctx)
 }
 
+// InvitePreview is what the person invited sees before they accept.
+type InvitePreview struct {
+	Workspace string `json:"workspace"`
+	Role      string `json:"role"`
+	// InvitedBy is empty when that account is gone.
+	InvitedBy string `json:"invitedBy"`
+}
+
+// PreviewInvite reads the invitation AcceptInvite would take, under the same conditions,
+// and changes nothing. It crosses workspaces for the same reason.
+func (s *Store) PreviewInvite(ctx context.Context, token, email string) (InvitePreview, error) {
+	var p InvitePreview
+	err := s.everyWorkspace().QueryRow(ctx, `SELECT w.name, i.role, coalesce(u.name, '')
+		FROM invites i JOIN workspaces w ON w.id = i.workspace_id LEFT JOIN users u ON u.id = i.invited_by
+		WHERE i.token_hash = $1 AND i.email = $2 AND i.expires_at > now() AND w.status = 'active'`, hashInvite(token), email).
+		Scan(&p.Workspace, &p.Role, &p.InvitedBy)
+	return p, notFound(err)
+}
+
 // PruneInvites drops the invitations that expired, in every workspace.
 func (s *Store) PruneInvites(ctx context.Context) (int64, error) {
 	tag, err := s.everyWorkspace().Exec(ctx, `DELETE FROM invites WHERE expires_at <= now()`)

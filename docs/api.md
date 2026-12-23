@@ -17,16 +17,22 @@ Authorization: Bearer draw_…
 | `write` | Criar desenhos e coleções, trocar o código. Aplicar diff exige também `read` |
 | `comment` | Comentar |
 
+- **O token pertence a um workspace:** o de onde foi criado (`/w/<endereço>/tokens`). Ele só vê e só muda o que é desse
+  workspace; o id de um desenho de outro responde `404`, como um que não existe. O endereço da API é o mesmo para
+  todos: quem diz o workspace é o token. Para agir em dois workspaces, crie um token em cada um.
 - O token age em nome da pessoa e nunca passa do papel **atual** dela: se ela virar leitora, `write` deixa de valer.
 - Vale de 1 a 365 dias (90 por padrão). Cada pessoa tem até 20 tokens ativos.
 - **Revogar vale na chamada seguinte**, inclusive numa conexão MCP já aberta. Um admin revoga o de qualquer pessoa.
+- **Quem sai do workspace**, ou é removido, perde os tokens dele: `401`.
+- **Com o workspace suspenso**, toda chamada responde `403` com `"error":"this workspace is suspended"`, inclusive as que
+  só leem. Reativado, o mesmo token volta a valer.
 - **Quem sai de `emails.txt` perde o acesso por token** na chamada seguinte, desde que o container enxergue o
   arquivo novo: se o editor trocou o arquivo em vez de escrever nele, só depois de recriar o container ([deploy](deploy.md)).
 - **Se o servidor publica termos de uso** ([como](privacidade-e-termos.md)), o token responde `403` com
   `"code":"legal_acceptance_required"` até a pessoa dona dele entrar no app e aceitar a versão atual.
 - O servidor guarda só o hash do token.
 - Cada chamada com um token conhecido fica registrada por 90 dias: quando, token, rota ou ferramenta, desenho e
-  resposta. A tela mostra as 100 últimas. O que foi recusado por excesso (429), também dentro de um lote no MCP, ou com token desconhecido não
+  resposta. O registro é do workspace do token, e a tela mostra as 100 últimas dele. O que foi recusado por excesso (429), também dentro de um lote no MCP, ou com token desconhecido não
   entra nesse registro.
 
 ## MCP
@@ -76,7 +82,8 @@ curl -sS https://draw.oute.pro/api/v1/scenes -H "Authorization: Bearer $DRAW_TOK
 
 | Limite | Valor |
 |---|---|
-| Chamadas | 120 por minuto por pessoa, rajada de 40; depois 429 com `Retry-After` |
+| Chamadas por pessoa, somando os tokens dela | 120 por minuto, rajada de 40; depois 429 com `Retry-After` |
+| Chamadas por workspace, somando as pessoas | 600 por minuto, rajada de 200; depois 429 com `Retry-After` |
 | Corpo do pedido | 1 MiB |
 | Código | 20.000 caracteres, 300 nós, 600 conexões |
 | Layout | 20 segundos por diagrama, 2 ao mesmo tempo; sem vaga em 5 segundos, 503 com `Retry-After` |

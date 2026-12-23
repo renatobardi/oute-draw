@@ -18,7 +18,7 @@ migração `0025_audit.sql`.
 **Ações que deixam linha:** desenho para a lixeira, restaurado e excluído de vez; versão restaurada e excluída;
 comentário, coleção e ícone excluídos; link e incorporação criados e revogados; convite criado, cancelado e aceito;
 papel mudado, pessoa removida, saída; token de API criado e revogado; chave de IA salva e excluída; IA ligada e
-desligada; workspace criado, exportado, exclusão pedida e cancelada; conta excluída.
+desligada; workspace criado, com o nome mudado, exportado, exclusão pedida e cancelada; conta excluída.
 
 **O que a plataforma fez com o workspace** também aparece: suspenso, reativado, marcado para exclusão. Nessas linhas quem
 fez é "Plataforma", sem nome, e-mail, IP nem motivo.

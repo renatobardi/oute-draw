@@ -213,10 +213,7 @@ func TestGuestsAreMarkedInCommentsVersionsAndByName(t *testing.T) {
 	}
 
 	// A comment says whether a guest wrote it; the name it carries is the marked one.
-	var byGuest, byMember struct {
-		store.Comment
-		Guest *bool `json:"guest"`
-	}
+	var byGuest, byMember store.Comment
 	e.want(e.do("POST", pub(edit.Token)+"/comments", "", map[string]any{"body": "oi"}, "X-Guest-Name", "ANA SOUZA"), 201).json(t, &byGuest)
 	e.want(e.do("POST", "/api/scenes/"+id+"/comments", editor, map[string]any{"body": "olá"}), 201).json(t, &byMember)
 	if byGuest.Guest == nil || !*byGuest.Guest || byGuest.AuthorName != "ANA SOUZA (convidado)" || byGuest.AuthorID != nil {
@@ -247,7 +244,7 @@ func TestGuestsAreMarkedInCommentsVersionsAndByName(t *testing.T) {
 	e.want(e.do("PUT", pub(edit.Token)+"/content", "", change, "X-Guest-Name", "Bia Lima"), 200)
 	var versions []store.Version
 	e.want(e.do("GET", "/api/scenes/"+id+"/versions", admin, nil), 200).json(t, &versions)
-	if len(versions) != 1 || versions[0].AuthorName != "Bia Lima (convidado)" {
+	if len(versions) != 1 || versions[0].AuthorName != "Bia Lima (convidado)" || versions[0].Guest == nil || !*versions[0].Guest {
 		t.Errorf("versions: %+v", versions)
 	}
 
@@ -311,4 +308,78 @@ func TestAGuestNameIsComparedOnlyInsideTheWorkspaceOfTheLink(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The mark is a column. What was written before it is told only where it can be; what the
+// binary before writes, without naming the column, gets it all the same.
+func TestTheGuestColumnTellsOnlyWhatIsKnown(t *testing.T) {
+	setup(t)
+	conn := testConn(t)
+	ctx := context.Background()
+	const step = "0030_guest_column.sql"
+	run := schemaUpTo(t, conn, step)
+	var first string
+	if err := conn.QueryRow(ctx, `SELECT id FROM workspaces`).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	c := wsConn(t, first)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := c.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO users (id, email, name, role) VALUES ($1, 'ana@exemplo.test', 'Ana', 'editor'), ($2, 'eva@exemplo.test', 'Eva (convidado)', 'editor')`, seedID(1, 1), seedID(2, 1))
+	exec(`INSERT INTO scenes (id, title, owner_id) VALUES ($1, 'Desenho', $2)`, seedID(1, 3), seedID(1, 1))
+	// The statements of the binary before.
+	write := func(when string) {
+		for name, author := range map[string]any{"Ana": seedID(1, 1), "Bia": nil, store.GoneName: nil} {
+			exec(`INSERT INTO comments (id, scene_id, author_id, author_name, x, y, body) VALUES (gen_random_uuid(), $1, $2, $3, 0, 0, $4)`, seedID(1, 3), author, name, when)
+		}
+		for _, name := range []string{"Ana", "Bia (convidado)", "Eva (convidado)"} {
+			exec(`INSERT INTO scene_versions (id, scene_id, label, auto, author_name, elements, app_state) VALUES (gen_random_uuid(), $1, $2, true, $3, '[]', '{}')`, seedID(1, 3), when, name)
+		}
+		exec(`INSERT INTO scene_versions (id, scene_id, label, auto, author_name, elements, app_state) VALUES (gen_random_uuid(), $1, $2, false, 'Eva (convidado)', '[]', '{}')`, seedID(1, 3), when)
+	}
+	check := func(sql, when, want string) {
+		t.Helper()
+		var got string
+		if err := c.QueryRow(ctx, sql, when).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %s (%v), want %s", when, got, err, want)
+		}
+	}
+	const comments = `SELECT string_agg(author_name || '=' || coalesce(guest::text, '?'), ', ' ORDER BY author_name) FROM comments WHERE body = $1`
+	const versions = `SELECT string_agg(author_name || CASE WHEN auto THEN '' ELSE '*' END || '=' || coalesce(guest::text, '?'), ', ' ORDER BY author_name, auto) FROM scene_versions WHERE label = $1`
+	write("antes")
+	run(step)
+	check(comments, "antes", "Ana=false, Bia=true, "+store.GoneName+"=?")
+	write("binário anterior")
+	// Written now, a comment without an author is a guest's, whatever the name.
+	check(comments, "binário anterior", "Ana=false, Bia=true, "+store.GoneName+"=true")
+	for _, when := range []string{"antes", "binário anterior"} {
+		check(versions, when, "Ana=?, Bia (convidado)=true, Eva (convidado)*=false, Eva (convidado)=?")
+	}
+}
+
+// A member who deletes the account leaves comments without an author: they do not become a guest's.
+func TestADeletedAccountIsNotAGuest(t *testing.T) {
+	e, _, _ := twoTenants(t)
+	freeInvites(e)
+	const carol = "carol@exemplo.test"
+	e.want(e.accept(carol, e.invite("/api/w/vizinho/invites", bob, carol, "editor").token()), 200)
+	path := "/api/w/vizinho/scenes/" + seedID(2, 3) + "/comments"
+	var c store.Comment
+	e.want(e.do("POST", path, carol, map[string]any{"body": "da Carol"}), 201).json(t, &c)
+	e.want(e.do("DELETE", "/api/account", carol, map[string]string{"confirm": carol}), 204)
+	var list []store.Comment
+	e.want(e.do("GET", path, bob, nil), 200).json(t, &list)
+	for _, got := range list {
+		if got.ID == c.ID {
+			if got.AuthorName != store.GoneName || got.AuthorID != nil || got.Guest == nil || *got.Guest {
+				t.Errorf("after the account is gone: %+v", got)
+			}
+			return
+		}
+	}
+	t.Error("the comment is gone")
 }

@@ -549,3 +549,115 @@ func TestWhatTheAppWritesHasAWorkspace(t *testing.T) {
 
 // first is the store inside the first workspace, for a test that reaches past the routes.
 func (e *env) first() *store.Store { return e.srv.store.In(e.srv.first) }
+
+// The owner, and nobody else, renames the workspace; its address stays, and everyone reads
+// the new name on the next request.
+func TestRenamingAWorkspace(t *testing.T) {
+	e, a, b := twoTenants(t)
+	e.sql(`INSERT INTO memberships (workspace_id, user_id, role) SELECT $1, id, 'admin' FROM users WHERE email = $2`, b, alice)
+	e.srv.forgetUsers()
+	rename := func(who, slug string, body any) resp {
+		return e.do("PATCH", "/api/w/"+slug+"/workspace", who, body)
+	}
+	name := func(who, slug string) string {
+		t.Helper()
+		var me struct{ Workspaces []store.MemberWorkspace }
+		e.want(e.do("GET", "/api/me", who, nil), 200).json(t, &me)
+		for _, w := range me.Workspaces {
+			if w.Slug == slug {
+				return w.Name
+			}
+		}
+		t.Fatalf("%s is not in %s", who, slug)
+		return ""
+	}
+	first := name(alice, "oute")
+	e.want(rename(alice, "vizinho", map[string]string{"name": "Da Alice"}), 403) // an admin
+	e.want(rename(bob, "oute", map[string]string{"name": "Do Bob"}), 404)        // nobody there
+	e.want(rename("", "vizinho", map[string]string{"name": "De ninguém"}), 401)
+	for _, bad := range []any{"", "   ", "\t\n", strings.Repeat("ç", 81), "a\x00b", "a\x1b[31m", 1, nil, []string{"x"}} {
+		if r := rename(bob, "vizinho", map[string]any{"name": bad}); r.status != 400 {
+			t.Errorf("name %.20q = %d, want 400", bad, r.status)
+		}
+	}
+	if got := name(bob, "vizinho"); got != "Vizinho" {
+		t.Errorf("after only refused requests the name is %q", got)
+	}
+	for sent, want := range map[string]string{"  Estúdio \n Novo ": "Estúdio Novo", strings.Repeat("ç", 80): strings.Repeat("ç", 80), `<img src=x onerror=1> "aspas"`: `<img src=x onerror=1> "aspas"`} {
+		// The slug cannot be sent along.
+		e.want(rename(bob, "vizinho", map[string]string{"name": sent, "slug": "outro", "id": a}), 204)
+		for _, who := range []string{bob, alice} {
+			if got := name(who, "vizinho"); got != want {
+				t.Errorf("%s reads %q, want %q", who, got, want)
+			}
+		}
+	}
+	if got := name(alice, "oute"); got != first {
+		t.Errorf("the other workspace is now called %q", got)
+	}
+	// Suspended, nothing in it changes.
+	e.sql(`UPDATE workspaces SET status = 'suspended' WHERE id = $1`, b)
+	e.srv.forgetUsers()
+	e.want(rename(bob, "vizinho", map[string]string{"name": "Suspenso"}), 403)
+}
+
+// One person in two workspaces: the calls of their tokens and the bell are of each one; the
+// preferences are of the person.
+func TestCallsAndTheBellAreOfEachWorkspace(t *testing.T) {
+	e, _, b := twoTenants(t)
+	e.sql(`INSERT INTO memberships (workspace_id, user_id, role) SELECT $1, id, 'admin' FROM users WHERE email = $2`, b, alice)
+	e.srv.forgetUsers()
+	aliceID := e.me(alice).ID
+	type bell struct {
+		Items  []store.Notification `json:"items"`
+		Unread int                  `json:"unread"`
+	}
+	scene := map[string]string{"oute": seedID(1, 3), "vizinho": seedID(2, 3)}
+	token := map[string]string{}
+	// Somebody else in each workspace, to mention alice.
+	e.want(e.do("GET", "/api/me", "dan@exemplo.test", nil), 200)
+	e.sql(`INSERT INTO memberships (workspace_id, user_id, role) SELECT w.id, u.id, 'editor' FROM users u, workspaces w WHERE u.email = 'dan@exemplo.test' ON CONFLICT DO NOTHING`)
+	e.srv.forgetUsers()
+	for slug, id := range scene {
+		var tok tokenResp
+		e.want(e.do("POST", "/api/w/"+slug+"/tokens", alice, map[string]any{"name": "agente-" + slug, "scopes": []string{"read"}}), 201).json(t, &tok)
+		token[slug] = tok.Token.ID
+		e.want(e.agent("GET", "/api/v1/scenes", tok.Secret, nil), 200)
+		e.want(e.do("POST", "/api/w/"+slug+"/scenes/"+id+"/comments", "dan@exemplo.test", map[string]any{"body": "@alice em " + slug, "mentions": []string{aliceID}}), 201)
+	}
+	for slug, id := range scene {
+		for _, q := range []string{"", "?all=1"} {
+			var calls []store.APICall
+			e.want(e.do("GET", "/api/w/"+slug+"/tokens/calls"+q, alice, nil), 200).json(t, &calls)
+			if len(calls) == 0 {
+				t.Errorf("%s%s: no calls", slug, q)
+			}
+			for _, c := range calls {
+				if c.TokenName == "agente-vizinho" && slug == "oute" || c.TokenName == "agente-oute" && slug == "vizinho" {
+					t.Errorf("%s%s lists a call of the other workspace: %+v", slug, q, c)
+				}
+			}
+			if q == "" && (len(calls) != 1 || calls[0].TokenID != token[slug]) {
+				t.Errorf("%s: my calls are %+v", slug, calls)
+			}
+		}
+		var got bell
+		e.want(e.do("GET", "/api/w/"+slug+"/notifications", alice, nil), 200).json(t, &got)
+		if got.Unread != 1 || len(got.Items) != 1 || got.Items[0].SceneID != id {
+			t.Errorf("the bell in %s: %+v", slug, got)
+		}
+	}
+	// Reading everything in one leaves the other as it was.
+	e.want(e.do("POST", "/api/w/oute/notifications/read", alice, nil), 204)
+	for slug, want := range map[string]int{"oute": 0, "vizinho": 1} {
+		var got bell
+		if e.want(e.do("GET", "/api/w/"+slug+"/notifications", alice, nil), 200).json(t, &got); got.Unread != want {
+			t.Errorf("unread in %s = %d, want %d", slug, got.Unread, want)
+		}
+	}
+	e.want(e.do("PUT", "/api/w/oute/notification-prefs", alice, map[string]bool{"inApp": true, "email": false}), 200)
+	var prefs store.Prefs
+	if e.want(e.do("GET", "/api/w/vizinho/notification-prefs", alice, nil), 200).json(t, &prefs); prefs.Email || !prefs.InApp {
+		t.Errorf("the preference of the person did not follow them: %+v", prefs)
+	}
+}

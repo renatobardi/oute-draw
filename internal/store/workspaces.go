@@ -193,6 +193,18 @@ func (s *Store) EnsureAdmin(ctx context.Context, workspaceID, userID string) err
 	return notFound(err)
 }
 
+// RenameWorkspace changes the name people see. The slug, which is in every address, stays.
+func (s *Store) RenameWorkspace(ctx context.Context, workspaceID, name string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE workspaces SET name = $2 WHERE id = $1`, workspaceID, name)
+	if err != nil {
+		return notFound(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // SetWorkspaceAI turns the AI on or off for a workspace.
 func (s *Store) SetWorkspaceAI(ctx context.Context, workspaceID string, on bool) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE workspaces SET ai_enabled = $2 WHERE id = $1`, workspaceID, on)

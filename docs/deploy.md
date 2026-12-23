@@ -228,7 +228,7 @@ mostra o card com o aviso de acesso. Os casos ficam no código (`web/src/session
 ### Página do convite (#279)
 
 `GET=^/convite$` também passa sem login. É a mesma casca do app, sem dado: o token do convite vem depois do `#`
-e nunca chega ao servidor. Só esse endereço exato e só `GET`; aceitar o convite continua pedindo sessão. Uma imagem
+e nunca chega ao servidor. Só esse endereço exato e só `GET`; ver o convite (`POST /api/invites/preview`) e aceitá-lo continuam pedindo sessão. Uma imagem
 anterior responde nele com a casca dela. O convite **não** põe a pessoa em `emails.txt`: enquanto o proxy usar a
 lista, inclua o e-mail nela antes de mandar o link.
 

@@ -47,6 +47,7 @@ const ACTIONS: Record<string, string> = {
   "ai_key.deleted": "Excluiu a própria chave de IA",
   "ai.switched": "Ligou ou desligou a IA",
   "workspace.created": "Criou o workspace",
+  "workspace.renamed": "Mudou o nome do workspace",
   "workspace.deletion_asked": "Pediu a exclusão do workspace",
   "workspace.exported": "Exportou o workspace",
   "workspace.kept": "Cancelou a exclusão do workspace",

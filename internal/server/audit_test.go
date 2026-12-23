@@ -236,9 +236,14 @@ func TestEachActionLeavesALine(t *testing.T) {
 	do("POST", "/api/leave", editor, nil, 204)
 	last("member.left", first, ed.ID, "", "", `{}`)
 
+	do("POST", "/api/invites/preview", guest, map[string]string{"token": token}, 404)
+	none("asking about an invitation")
+
 	var ws store.MemberWorkspace
 	do("POST", "/api/workspaces", guest, map[string]string{"name": "Da convidada", "slug": "convidada"}, 201).json(t, &ws)
 	last("workspace.created", ws.ID, her.ID, "", "", `{}`)
+	do("PATCH", "/api/w/convidada/workspace", guest, map[string]string{"name": "Outro nome secreto"}, 204)
+	last("workspace.renamed", ws.ID, her.ID, "", "", `{}`)
 	do("GET", "/api/w/convidada/workspace/export?check=1", guest, nil, 204)
 	none("asking whether an export could start")
 	do("GET", "/api/w/convidada/workspace/export", guest, nil, 200)
