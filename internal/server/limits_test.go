@@ -260,7 +260,7 @@ func TestLinkPasswordTriesAreLimitedPerAddressAndPerLink(t *testing.T) {
 	// The links are made with a cheap hash: this test checks many passwords.
 	link := func(password string) store.ShareLink {
 		hash, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
-		l, err := e.srv.store.CreateShare(context.Background(), id, "view", string(hash), nil, e.me(admin).ID)
+		l, err := e.srv.store.CreateShare(store.WithWorkspace(context.Background(), e.srv.first), id, "view", string(hash), nil, e.me(admin).ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,7 +374,7 @@ func TestANewLinkPasswordHasAtLeastEightCharacters(t *testing.T) {
 
 	// A link made before the rule keeps opening with the short password it has.
 	hash, _ := bcrypt.GenerateFromPassword([]byte("abc"), bcrypt.MinCost)
-	old, err := e.srv.store.CreateShare(context.Background(), id, "view", string(hash), nil, e.me(admin).ID)
+	old, err := e.srv.store.CreateShare(store.WithWorkspace(context.Background(), e.srv.first), id, "view", string(hash), nil, e.me(admin).ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestLargeLinkBodiesAreReadAFewAtATime(t *testing.T) {
 	l.heavySlots, l.heavyWait = 1, 50*time.Millisecond
 	e.srv.setLimits(l)
 	e.srv.heavySlot <- struct{}{}
-	large := map[string]any{"elements": raw(`{"id":"a","version":1,"versionNonce":1}`), "appState": map[string]string{"x": strings.Repeat("a", heavyBody)}}
+	large := map[string]any{"elements": raw(`{"id":"a","type":"text","version":1,"versionNonce":1,"text":"` + strings.Repeat("a", heavyBody) + `"}`)}
 	small := map[string]any{"elements": raw(`{"id":"b","version":1,"versionNonce":1}`)}
 	if r := e.want(e.do("PUT", pub(edit.Token)+"/content", "", large), 503); r.header.Get("Retry-After") == "" {
 		t.Error("no Retry-After")
@@ -450,8 +450,11 @@ func TestALiveMessageOverTheCeilingOfItsTypeClosesTheConnection(t *testing.T) {
 		}
 	}()
 	pad := func(kind string, size int) []byte {
-		head := `{"t":"` + kind + `","p":"`
-		return []byte(head + strings.Repeat("x", size-len(head)-2) + `"}`)
+		head, tail := `{"t":"`+kind+`","p":"`, `"}`
+		if kind == "update" { // only an update with elements is relayed
+			head, tail = `{"t":"update","elements":[{"id":"a","type":"text","version":1,"versionNonce":1,"text":"`, `"}]}`
+		}
+		return []byte(head + strings.Repeat("x", size-len(head)-len(tail)) + tail)
 	}
 	for kind, limit := range map[string]int{
 		"pointer": hub.MaxPointer, "call": hub.MaxOther, "rtc": hub.MaxSignal, "doc-cursor": hub.MaxSignal,
