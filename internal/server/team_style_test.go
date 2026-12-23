@@ -175,7 +175,7 @@ func TestAnUnreadableRowFallsBackToTheDefault(t *testing.T) {
 	e := setup(t)
 	e.roles()
 	if _, err := testConn(t).Exec(context.Background(),
-		`INSERT INTO team_style (singleton, style, presets) VALUES (true, '{"name":"","palette":{}}', '{"rules":5}')`); err != nil {
+		`INSERT INTO team_style (style, presets) VALUES ('{"name":"","palette":{}}', '{"rules":5}')`); err != nil {
 		t.Fatal(err)
 	}
 	var got teamStyleView
