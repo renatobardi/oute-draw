@@ -1,0 +1,325 @@
+package server
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/renatobardi/oute-draw/internal/store"
+)
+
+// Tables that hold no customer data, and so carry no workspace_id.
+var globalTables = map[string]bool{
+	"schema_migrations": true,
+	"users":             true, // one row per login, shared by every workspace of the person
+	"user_avatars":      true,
+	"workspaces":        true,
+	"memberships":       true,
+}
+
+// Tables that still have to be given an owner, each with the issue that decides it. An
+// entry leaves this list in the pull request that settles it.
+var pendingTables = map[string]string{
+	"notification_prefs": "#274: por pessoa ou por associação",
+	"ai_credit_balances": "#281: crédito por workspace",
+	"ai_credit_entries":  "#281: crédito por workspace",
+	"ai_credit_holds":    "#281: crédito por workspace",
+	"ai_user_keys":       "#281: chave por workspace (tabela vazia desde a 0011)",
+	"ai_provider_keys":   "#281: chave por workspace",
+	"ai_user_choice":     "#281: escolha de provedor por workspace",
+}
+
+func testSchema() string {
+	if s := os.Getenv("DRAW_TEST_DB_SCHEMA"); s != "" {
+		return s
+	}
+	return "draw_test"
+}
+
+// A table without workspace_id is either global or waiting on a named issue. A new table
+// that is neither breaks this test, so nobody adds customer data that belongs to no one.
+func TestEveryTableBelongsToAWorkspace(t *testing.T) {
+	setup(t)
+	conn := testConn(t)
+	ctx := context.Background()
+	rows, err := conn.Query(ctx, `SELECT t.tablename,
+			EXISTS (SELECT 1 FROM information_schema.columns c
+				WHERE c.table_schema = t.schemaname AND c.table_name = t.tablename AND c.column_name = 'workspace_id')
+		FROM pg_tables t WHERE t.schemaname = $1 ORDER BY 1`, testSchema())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	var name string
+	var scoped bool
+	if _, err := pgx.ForEachRow(rows, []any{&name, &scoped}, func() error {
+		seen[name] = true
+		exempt := globalTables[name] || pendingTables[name] != ""
+		switch {
+		case !scoped && !exempt:
+			t.Errorf("table %s has no workspace_id and is neither global nor pending", name)
+		case scoped && exempt && name != "memberships": // its workspace_id is half of its key
+			t.Errorf("table %s has workspace_id: take it off the exemption lists", name)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A stale exemption would hide the next table of that name.
+	for name := range globalTables {
+		if !seen[name] {
+			t.Errorf("globalTables lists %s, which does not exist", name)
+		}
+	}
+	for name := range pendingTables {
+		if !seen[name] {
+			t.Errorf("pendingTables lists %s, which does not exist", name)
+		}
+	}
+}
+
+// Deleting a workspace must take its rows along, and finding them must not scan the table:
+// every workspace_id is a reference that cascades and is the first column of some index.
+func TestWorkspaceColumnsCascadeAndAreIndexed(t *testing.T) {
+	setup(t)
+	conn := testConn(t)
+	ctx := context.Background()
+	rows, err := conn.Query(ctx, `SELECT c.relname,
+			EXISTS (SELECT 1 FROM pg_constraint k
+				WHERE k.conrelid = c.oid AND k.contype = 'f' AND k.confdeltype = 'c'
+					AND k.confrelid = (quote_ident($1) || '.workspaces')::regclass
+					AND k.conkey = ARRAY[a.attnum]),
+			EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indkey[0] = a.attnum)
+		FROM pg_class c
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'workspace_id' AND NOT a.attisdropped
+		WHERE n.nspname = $1 AND c.relkind = 'r' AND c.relname <> 'memberships' ORDER BY 1`, testSchema())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	var cascades, indexed bool
+	n, err := pgx.ForEachRow(rows, []any{&name, &cascades, &indexed}, func() error {
+		if !cascades {
+			t.Errorf("%s.workspace_id does not reference workspaces ON DELETE CASCADE", name)
+		}
+		if !indexed {
+			t.Errorf("%s.workspace_id leads no index", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.RowsAffected() == 0 {
+		t.Fatal("no table has workspace_id")
+	}
+}
+
+// The table refuses, on its own, the slugs and the values the app refuses: what reaches
+// the database by another road (a script, a future handler) meets the same rule.
+func TestWorkspaceTableRefusesHostileRows(t *testing.T) {
+	setup(t)
+	conn := testConn(t)
+	ctx := context.Background()
+	insert := func(slug, name, status string) error {
+		_, err := conn.Exec(ctx, `INSERT INTO workspaces (id, slug, name, status) VALUES ($1, $2, $3, $4)`,
+			store.NewID(), slug, name, status)
+		return err
+	}
+	if err := insert("acme", "Acme", "active"); err != nil {
+		t.Fatalf("a plain workspace was refused: %v", err)
+	}
+	hostile := map[string][3]string{
+		"slug repetido":            {"acme", "Outra", "active"},
+		"slug vazio":               {"", "x", "active"},
+		"slug curto":               {"ab", "x", "active"},
+		"slug longo":               {strings.Repeat("a", 41), "x", "active"},
+		"slug com maiúscula":       {"Acme2", "x", "active"},
+		"slug com barra":           {"ac/me", "x", "active"},
+		"slug com hífen na ponta":  {"acme-", "x", "active"},
+		"slug com quebra de linha": {"acme2\n", "x", "active"},
+		"slug com letra cirílica":  {"аcme", "x", "active"},
+		"nome vazio":               {"acme3", "", "active"},
+		"nome longo":               {"acme4", strings.Repeat("n", 201), "active"},
+		"status desconhecido":      {"acme5", "x", "owned"},
+	}
+	for what, row := range hostile {
+		if err := insert(row[0], row[1], row[2]); err == nil {
+			t.Errorf("%s: the table accepted slug %q, name of %d chars, status %q", what, row[0], len(row[1]), row[2])
+		}
+	}
+	// The table and store.ValidSlug agree on the shape; the reserved names are the app's.
+	for _, slug := range []string{"acme", "ab", "Acme2", "acme-", strings.Repeat("a", 41), "a-b", strings.Repeat("b", 40)} {
+		var fits bool
+		if err := conn.QueryRow(ctx, `SELECT $1 ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'`, slug).Scan(&fits); err != nil {
+			t.Fatal(err)
+		}
+		if fits != store.ValidSlug(slug) {
+			t.Errorf("slug %q: the table says %v and store.ValidSlug says %v", slug, fits, store.ValidSlug(slug))
+		}
+	}
+
+	var ws, user string
+	if err := conn.QueryRow(ctx, `SELECT id FROM workspaces WHERE slug = 'acme'`).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	user = store.NewID()
+	if _, err := conn.Exec(ctx, `INSERT INTO users (id, email, name, role) VALUES ($1, 'ana@exemplo.test', 'Ana', 'editor')`, user); err != nil {
+		t.Fatal(err)
+	}
+	member := func(role string) error {
+		_, err := conn.Exec(ctx, `INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)`, ws, user, role)
+		return err
+	}
+	if err := member("root"); err == nil {
+		t.Error("the table accepted the role \"root\"")
+	}
+	if err := member("owner"); err != nil {
+		t.Fatalf("a plain membership was refused: %v", err)
+	}
+	if err := member("viewer"); err == nil {
+		t.Error("the table accepted a second membership of the same person in the same workspace")
+	}
+	// A workspace that goes takes its memberships along, and leaves the person.
+	if _, err := conn.Exec(ctx, `DELETE FROM workspaces WHERE id = $1`, ws); err != nil {
+		t.Fatal(err)
+	}
+	var members, users int
+	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM memberships), (SELECT count(*) FROM users)`).Scan(&members, &users); err != nil {
+		t.Fatal(err)
+	}
+	if members != 0 || users != 1 {
+		t.Errorf("after deleting the workspace: %d memberships and %d users, want 0 and 1", members, users)
+	}
+}
+
+// Step 1 of #274 only widens the schema. Over a database that already holds data it must
+// leave every row as it was, with no workspace yet, and the statements the binary of
+// before sends (which name no workspace) must go on working.
+func TestWorkspaceMigrationKeepsWhatIsThere(t *testing.T) {
+	setup(t) // skips without a database
+	conn := testConn(t)
+	ctx := context.Background()
+
+	// Back to an empty schema, then every migration before this one, as production has it.
+	rows, err := conn.Query(ctx, `SELECT tablename FROM pg_tables WHERE schemaname = $1`, testSchema())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range tables {
+		if _, err := conn.Exec(ctx, "DROP TABLE "+pgx.Identifier{name}.Sanitize()+" CASCADE"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := filepath.Glob("../store/migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no migrations found: %v", err)
+	}
+	sort.Strings(files)
+	const step = "0012_workspaces.sql"
+	run := func(file string) {
+		t.Helper()
+		sql, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("%s: %v", filepath.Base(file), err)
+		}
+	}
+	var this string
+	for _, f := range files {
+		if filepath.Base(f) == step {
+			this = f
+			break
+		}
+		run(f)
+	}
+	if this == "" {
+		t.Fatalf("%s not found", step)
+	}
+
+	// One row in each table that gets the column, written the way the binary of before does.
+	const (
+		user, col, scene = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"
+		version, share   = "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005"
+		comment, token   = "00000000-0000-4000-8000-000000000006", "00000000-0000-4000-8000-000000000007"
+		embed, icon      = "00000000-0000-4000-8000-000000000008", "00000000-0000-4000-8000-000000000009"
+	)
+	seed := []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO users (id, email, name, role) VALUES ($1, 'ana@exemplo.test', 'Ana', 'admin')`, []any{user}},
+		{`INSERT INTO collections (id, name, owner_id) VALUES ($1, 'Coleção', $2)`, []any{col, user}},
+		{`INSERT INTO scenes (id, title, collection_id, owner_id) VALUES ($1, 'Desenho', $2, $3)`, []any{scene, col, user}},
+		{`INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, 'f1', 'image/png', '\x89504e47')`, []any{scene}},
+		{`INSERT INTO scene_versions (id, scene_id, label, author_name, elements, app_state) VALUES ($1, $2, 'v1', 'Ana', '[]', '{}')`, []any{version, scene}},
+		{`INSERT INTO scene_doc_updates (scene_id, data) VALUES ($1, '\x00')`, []any{scene}},
+		{`INSERT INTO share_links (id, scene_id, token, mode, created_by) VALUES ($1, $2, 'tok-vivo', 'view', $3)`, []any{share, scene, user}},
+		{`INSERT INTO revoked_links (token, scene_id) VALUES ('tok-morto', $1)`, []any{scene}},
+		{`INSERT INTO embed_tokens (id, scene_id, token, created_by) VALUES ($1, $2, 'tok-embed', $3)`, []any{embed, scene, user}},
+		{`INSERT INTO comments (id, scene_id, author_id, author_name, body) VALUES ($1, $2, $3, 'Ana', 'oi')`, []any{comment, scene, user}},
+		{`INSERT INTO comment_mentions (comment_id, user_id, scene_id, in_app, email_state) VALUES ($1, $2, $3, true, 'none')`, []any{comment, user, scene}},
+		{`INSERT INTO team_icons (id, slug, name, hash, png, created_by) VALUES ($1, 'icone', 'ícone', 'h', '\x89504e47', $2)`, []any{icon, user}},
+		{`INSERT INTO team_style (style) VALUES ('{}')`, nil},
+		{`INSERT INTO api_tokens (id, user_id, name, hash, hint, scopes, expires_at) VALUES ($1, $2, 't', '\x01', 'abcd', '{read}', now() + interval '1 day')`, []any{token, user}},
+		{`INSERT INTO api_calls (token_id, method, route, status, duration_ms) VALUES ($1, 'GET', '/api/v1/scenes', 200, 1)`, []any{token}},
+	}
+	insertAll := func(when string) {
+		t.Helper()
+		for _, s := range seed {
+			if _, err := conn.Exec(ctx, s.sql, s.args...); err != nil {
+				t.Fatalf("%s the migration: %s: %v", when, s.sql, err)
+			}
+		}
+	}
+	insertAll("before")
+	scoped := []string{"collections", "scenes", "scene_files", "scene_versions", "scene_doc_updates", "share_links",
+		"revoked_links", "embed_tokens", "comments", "comment_mentions", "team_icons", "team_style", "api_tokens", "api_calls"}
+	if len(scoped) != len(seed)-1 {
+		t.Fatalf("the seed covers %d tables and the list has %d", len(seed)-1, len(scoped))
+	}
+	count := func(table, where string) int {
+		t.Helper()
+		var n int
+		if err := conn.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()+" "+where).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	run(this)
+
+	for _, table := range scoped {
+		if n := count(table, ""); n != 1 {
+			t.Errorf("%s: %d rows after the migration, want the 1 that was there", table, n)
+		}
+		if n := count(table, "WHERE workspace_id IS NOT NULL"); n != 0 {
+			t.Errorf("%s: %d rows got a workspace in step 1, want none", table, n)
+		}
+	}
+	if n := count("users", ""); n != 1 {
+		t.Errorf("users: %d rows, want 1", n)
+	}
+	if n := count("workspaces", "") + count("memberships", ""); n != 0 {
+		t.Errorf("step 1 created %d workspaces and memberships, want none", n)
+	}
+	// The binary of before goes on writing: the same statements, on fresh keys, still pass.
+	for _, table := range append([]string{"users"}, scoped...) {
+		if _, err := conn.Exec(ctx, "DELETE FROM "+pgx.Identifier{table}.Sanitize()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertAll("after")
+}
