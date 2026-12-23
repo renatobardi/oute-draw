@@ -233,20 +233,6 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 	h("GET", "/ws", false, s.handleWS)
 }
 
-// securityHeaders sets the headers that do not depend on the route. Share pages may
-// be embedded elsewhere; the workspace may not be framed at all.
-func (s *Server) securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "same-origin")
-		if !strings.HasPrefix(r.URL.Path, "/s/") && !strings.HasPrefix(r.URL.Path, "/assets/") {
-			h.Set("Content-Security-Policy", "frame-ancestors 'self'")
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // sameOrigin rejects state-changing requests that a browser sent from another site.
 // The session cookie belongs to the proxy in front, so this is the app's own CSRF gate.
 func (s *Server) sameOrigin(next http.Handler) http.Handler {
