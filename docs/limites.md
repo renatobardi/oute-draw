@@ -1,0 +1,95 @@
+# Limites por pedido e por conexão
+
+O que o app aceita de um pedido e de uma conexão ao vivo (#289). As cotas de armazenamento são outro assunto (#282).
+Os números estão em `internal/server/limits.go` e `internal/hub/hub.go`; os testes são `internal/server/limits_test.go`
+e `internal/hub/hub_test.go`.
+
+## De quem é o pedido: `DRAW_TRUSTED_PROXIES`
+
+Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
+
+- `DRAW_TRUSTED_PROXIES` diz quantos proxies na frente do app **acrescentam** ao `X-Forwarded-For` o endereço de
+  quem os chamou. O app lê a entrada de número *n* contando da direita: a que o proxy mais de fora escreveu. O que
+  está à esquerda dela veio do visitante e é ignorado. `X-Real-IP` não é lido.
+- `0`: vale o endereço da conexão (modo `dev`).
+- Sem a variável, em modo `proxy`, vale `1`: o app só acredita no proxy imediatamente à frente. No `draw-prd` esse
+  proxy é o oauth2-proxy, e o que ele escreve é o endereço do nginx do host. **Todos os visitantes contam como um só**
+  até a variável ser definida; o app avisa isso no log ao subir.
+- No `draw-prd` o caminho é nginx do host, depois oauth2-proxy, depois app: o valor certo é `2`, **desde que o nginx
+  acrescente o endereço do visitante** (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` ou
+  `$remote_addr`). Se o nginx não mexer no cabeçalho, a segunda entrada da direita é a que o visitante mandou, e
+  o limite por endereço deixa de valer. Confira no `oute-infra-ops` antes de pôr `2` no `/opt/app/.env`.
+- Cabeçalho com menos entradas que o número configurado, ou com uma entrada que não é endereço: vale o endereço
+  da conexão.
+- IPv6 conta por `/64`.
+
+## Rotas sem login (`/api/public/s/…`)
+
+| O quê | Limite | Acima dele |
+|---|---|---|
+| Pedidos por endereço | 1.200 por minuto, rajada de 400 | 429, antes de qualquer consulta |
+| Pedidos por link | 2.400 por minuto, rajada de 800 | 429, antes de ler o corpo |
+| Token que não existe | — | 404 antes de ler o corpo; a conexão é fechada |
+| Corpo do `unlock` | 4 KiB, 15 s para chegar | 413 |
+| Corpo de comentário | 96 KiB, 15 s para chegar | 413 |
+| Corpo de `content` por link | 16 MiB | 413 |
+| Corpo de `content` de membro | 40 MiB (como antes) | 413 |
+| Arquivo | 20 MiB (como antes) | 413 |
+| Documento | 16 MiB (como antes) | 413 |
+| Corpos de link acima de 256 KiB lidos ao mesmo tempo | 4; espera de até 5 s | 503 |
+| Resposta | 2 min para o leitor levar | a conexão é cortada |
+| Imagem de incorporação | 120 por minuto por token (como antes) | 429 |
+
+As outras rotas JSON (de membro) passam de 40 MiB para 1 MiB, menos as que levam um desenho inteiro
+(`POST /api/scenes`, `PUT …/content`, `PUT /api/library`), que continuam em 40 MiB.
+
+Os tetos por endereço e por link são folgados de propósito: vinte pessoas atrás do mesmo endereço, no mesmo link,
+salvam uma vez a cada 1,2 s cada uma (1.000 pedidos por minuto), e um desenho com cem imagens faz cem pedidos ao abrir.
+Quem recebe 429 ao salvar ou ao baixar uma imagem tenta de novo sozinho.
+
+**Tamanho de um desenho:** nos dois desenhos de referência (`web/test/fixtures/arquitetura.dsl`, 37 elementos, e
+`pedido.dsl`, 25), um elemento ocupa em média 660 e 693 bytes de JSON (maior: 1.265). A 680 bytes, 16 MiB são cerca de
+24.000 elementos num único `content` (19.000 com a miniatura de até 2 MiB junto) e 4 MiB são cerca de 6.000 numa
+única mensagem ao vivo. O editor manda só os elementos que mudaram desde o último envio. Não foi medido com traço à
+mão livre, cujo elemento cresce com o número de pontos.
+
+## Senha de link
+
+- Senha nova tem ao menos 8 caracteres. Link criado antes continua abrindo com a senha que tem.
+- Por endereço: 5 tentativas livres; depois cada tentativa faz o endereço esperar o dobro da anterior (2 s, 4 s, 8 s…),
+  até 15 min. Por link: 20 tentativas livres; depois 1 s, 2 s, 4 s… até 1 min. Quem está esperando recebe 429 com
+  `Retry-After`, e a senha não é conferida. A senha certa zera as duas contagens. Sem tentativa por 30 min, a
+  contagem é esquecida.
+- O teto por link é curto de propósito: quem erra de muitos endereços atrasa quem sabe a senha em no máximo 1 min por
+  tentativa, e quem já abriu o link continua lendo.
+- No máximo 2 senhas são conferidas ao mesmo tempo; a terceira espera até 2 s e recebe 503.
+- A espera fixa de 400 ms por senha errada saiu: ela segurava uma conexão por pedido.
+- As contagens ficam na memória do processo: reiniciar o app zera.
+
+## Conexão ao vivo (WebSocket)
+
+| O quê | Limite | Acima dele |
+|---|---|---|
+| Mensagem `update` e `doc` | 4 MiB | a conexão é fechada (1009) |
+| `rtc`, `doc-sync`, `doc-cursor` | 64 KiB | idem |
+| `pointer` | 16 KiB (o editor manda no máximo 100 ids selecionados) | idem |
+| `call` e tipo desconhecido | 4 KiB | idem |
+| Qualquer mensagem de quem só lê | 64 KiB | idem |
+| Mensagens por conexão | 200 por segundo, rajada de 400 | a conexão é fechada (1008) |
+| Bytes por conexão | 1 MiB por segundo, rajada de 8 MiB | idem |
+| Fila de saída de uma conexão | 256 mensagens ou 16 MiB | a conexão lenta é fechada |
+| Conexões por desenho | 100 | 429 |
+| Conexões de convidado por link | 50 | 429 |
+| Conexões de convidado por endereço | 50 | 429 |
+| Conexões de um membro | 20 | 429 |
+
+O editor que tem a conexão fechada conecta de novo e recarrega o desenho; nada do que foi salvo se perde. O hub tem
+uma trava por desenho: um desenho cheio não segura os outros.
+
+## Servidor HTTP
+
+- `ReadHeaderTimeout` 10 s, `ReadTimeout` 5 min (o pedido inteiro, com o corpo: um envio de 20 MB a 1 Mbit/s leva
+  160 s), `IdleTimeout` 2 min.
+- Sem `WriteTimeout` geral: cortaria a conexão ao vivo e a espera pela IA ([esperas](esperas-na-requisicao.md)). As
+  rotas sem login têm o prazo próprio de 2 min para a resposta; a conexão ao vivo sai dos prazos do servidor quando é
+  assumida pelo WebSocket.

@@ -350,7 +350,7 @@ func TestShareLinks(t *testing.T) {
 	var view, edit, locked store.ShareLink
 	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "view"}), 201).json(t, &view)
 	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "edit"}), 201).json(t, &edit)
-	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "view", "password": "s3nha"}), 201).json(t, &locked)
+	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "view", "password": "s3nha-do-link"}), 201).json(t, &locked)
 	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "admin"}), 400)
 	if bytes.Contains(e.do("GET", "/api/scenes/"+id+"/shares", admin, nil).body, []byte("$2a$")) {
 		t.Fatal("password hash leaked in the share list")
@@ -383,7 +383,7 @@ func TestShareLinks(t *testing.T) {
 	e.want(e.do("GET", pub(locked.Token), "", nil), 401)
 	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "errada"}), 401)
 	var proof struct{ Access string }
-	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "s3nha"}), 200).json(t, &proof)
+	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "s3nha-do-link"}), 200).json(t, &proof)
 	e.want(e.do("GET", pub(locked.Token), "", nil, "X-Share-Access", proof.Access), 200)
 	e.want(e.do("GET", pub(view.Token), "", nil, "X-Share-Access", "bogus"), 200)
 
@@ -421,7 +421,7 @@ func TestShareRouteStates(t *testing.T) {
 			}
 		}
 		check("info", e.do("GET", pub(token)+"/info", "", nil), reason)
-		check("unlock", e.do("POST", pub(token)+"/unlock", "", map[string]string{"password": "s3nha"}), reason)
+		check("unlock", e.do("POST", pub(token)+"/unlock", "", map[string]string{"password": "s3nha-do-link"}), reason)
 		check("drawing", e.do("GET", pub(token), "", nil), "")
 		e.want(e.do("GET", "/s/"+token, "", nil), 200) // the page itself still loads
 	}
@@ -452,7 +452,7 @@ func TestShareRouteStates(t *testing.T) {
 	}
 
 	// With password: info says so without naming the drawing; only the right password opens it.
-	locked := share(map[string]any{"mode": "view", "password": "s3nha"})
+	locked := share(map[string]any{"mode": "view", "password": "s3nha-do-link"})
 	if r := e.want(e.do("GET", pub(locked.Token)+"/info", "", nil), 200); bytes.Contains(r.body, []byte("Arquitetura")) {
 		t.Fatalf("info leaks the title before the password: %s", r.body)
 	}
@@ -462,12 +462,12 @@ func TestShareRouteStates(t *testing.T) {
 	e.want(e.do("GET", pub(locked.Token), "", nil), 401)
 	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "errada"}), 401)
 	var proof struct{ Access string }
-	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "s3nha"}), 200).json(t, &proof)
+	e.want(e.do("POST", pub(locked.Token)+"/unlock", "", map[string]string{"password": "s3nha-do-link"}), 200).json(t, &proof)
 	e.want(e.do("GET", pub(locked.Token), "", nil, "X-Share-Access", proof.Access), 200)
 
 	gone("invalid", "nope", "")
 
-	revoked := share(map[string]any{"mode": "view", "password": "s3nha"})
+	revoked := share(map[string]any{"mode": "view", "password": "s3nha-do-link"})
 	e.want(e.do("DELETE", "/api/scenes/"+id+"/shares/"+revoked.ID, admin, nil), 204)
 	gone("revoked", revoked.Token, "revoked")
 	// Revoking again, or through another drawing, changes nothing.
@@ -477,7 +477,7 @@ func TestShareRouteStates(t *testing.T) {
 	e.want(e.do("DELETE", "/api/scenes/"+e.newScene("Outro")+"/shares/"+kept.ID, admin, nil), 204)
 	info(kept.Token)
 
-	expired := share(map[string]any{"mode": "view", "password": "s3nha", "expiresAt": time.Now().Add(2 * time.Second)})
+	expired := share(map[string]any{"mode": "view", "password": "s3nha-do-link", "expiresAt": time.Now().Add(2 * time.Second)})
 	e.want(e.do("GET", pub(expired.Token)+"/info", "", nil), 200)
 	time.Sleep(2200 * time.Millisecond)
 	gone("expired", expired.Token, "expired")

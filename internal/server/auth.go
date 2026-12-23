@@ -24,6 +24,8 @@ type actor struct {
 	// Admin may delete other people's comments.
 	Admin bool
 	Guest bool
+	// LinkID is, for a guest, the link they came in by.
+	LinkID string
 	// SharedBy is, for a guest, who created the link.
 	SharedBy string
 }
@@ -102,8 +104,11 @@ func (s *Server) memberAccess(r *http.Request) (string, actor, int) {
 // linkAccess admits the holder of a live share token. A password-protected link
 // also needs the proof handed out by handleShareUnlock.
 func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
-	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
+	link, err := s.knownLink(r)
 	if err != nil {
+		if errors.Is(err, errLinkBusy) {
+			return "", actor{}, http.StatusTooManyRequests
+		}
 		if !errors.Is(err, store.ErrNotFound) {
 			s.log.Error("share lookup", "err", err)
 			return "", actor{}, http.StatusInternalServerError
@@ -127,7 +132,7 @@ func (s *Server) linkAccess(r *http.Request) (string, actor, int) {
 		name = dec
 	}
 	edit := link.Mode == "edit"
-	return link.SceneID, actor{Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true, SharedBy: link.SharedBy}, 0
+	return link.SceneID, actor{Name: cleanTitle(name, "Convidado"), CanEdit: edit, CanComment: edit, Guest: true, LinkID: link.ID, SharedBy: link.SharedBy}, 0
 }
 
 // shareProof is bound to the link and to its current password hash, so changing or
@@ -138,8 +143,24 @@ func (s *Server) shareProof(l store.ShareLink) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-func (s *Server) handleShareInfo(w http.ResponseWriter, r *http.Request) {
+// knownLink resolves a link's token and counts the request against the link's
+// allowance. It runs before a body is read: an unknown token never has one read.
+func (s *Server) knownLink(r *http.Request) (store.ShareLink, error) {
 	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
+	if err != nil {
+		return store.ShareLink{}, err
+	}
+	if !s.publicLink.allow(link.ID) {
+		return store.ShareLink{}, errLinkBusy
+	}
+	return link, nil
+}
+
+// errLinkBusy: the link is over its allowance of requests.
+var errLinkBusy = errors.New("link over its rate limit")
+
+func (s *Server) handleShareInfo(w http.ResponseWriter, r *http.Request) {
+	link, err := s.knownLink(r)
 	if err != nil {
 		s.failLink(w, r, err)
 		return
@@ -148,31 +169,58 @@ func (s *Server) handleShareInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Password string `json:"password"`
-	}
-	if !readJSON(w, r, &body) {
-		return
-	}
-	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
+	link, err := s.knownLink(r)
 	if err != nil {
 		s.failLink(w, r, err)
 		return
 	}
-	if !link.HasPassword || bcrypt.CompareHashAndPassword([]byte(link.PasswordHash), []byte(body.Password)) != nil {
-		// bcrypt already costs time; a fixed delay on top blunts guessing further.
-		time.Sleep(400 * time.Millisecond)
+	var body struct {
+		Password string `json:"password"`
+	}
+	if !readQuickJSON(w, r, &body, maxUnlockBody) {
+		return
+	}
+	// Tries are counted per address and per link, and one that has to wait is refused
+	// before the password is looked at.
+	ip := "ip:" + s.clientIP(r)
+	if wait := max(s.unlockLink.waiting(link.ID), s.unlockIP.try(ip)); wait > 0 {
+		tooMany429(w, wait)
+		return
+	}
+	if wait := s.unlockLink.try(link.ID); wait > 0 {
+		tooMany429(w, wait)
+		return
+	}
+	right := false
+	if link.HasPassword && len(body.Password) <= 72 {
+		// Checking a password costs processor time: few at once.
+		release, ok := takeSlot(r.Context(), s.unlockSlot, s.lim.unlockWait)
+		if !ok {
+			busy(w)
+			return
+		}
+		s.unlockChecks.Add(1)
+		right = bcrypt.CompareHashAndPassword([]byte(link.PasswordHash), []byte(body.Password)) == nil
+		release()
+	}
+	if !right {
 		writeError(w, http.StatusUnauthorized, "wrong password")
 		return
 	}
+	s.unlockIP.clear(ip)
+	s.unlockLink.clear(link.ID)
 	writeJSON(w, http.StatusOK, map[string]string{"access": s.shareProof(link)})
 }
 
 // failLink is fail for the two routes the share page reads: a dead link also says
 // why. The status stays 404, and only the holder of the token learns the reason.
 func (s *Server) failLink(w http.ResponseWriter, r *http.Request, err error) {
+	unread(w, r)
 	reason := ""
 	switch {
+	case errors.Is(err, errLinkBusy):
+		tooMany429(w, time.Second)
+		return
 	case errors.Is(err, store.ErrLinkExpired):
 		reason = "expired"
 	case errors.Is(err, store.ErrLinkRevoked):
@@ -239,7 +287,7 @@ func (s *Server) handleGetLibrary(w http.ResponseWriter, r *http.Request, u stor
 
 func (s *Server) handlePutLibrary(w http.ResponseWriter, r *http.Request, u store.User) {
 	var items []any
-	if !readJSON(w, r, &items) {
+	if !readJSONMax(w, r, &items, maxSceneBody) {
 		return
 	}
 	raw, err := jsonMarshal(items)

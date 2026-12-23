@@ -9,6 +9,7 @@ nav:
   - Linguagem de diagrama: dsl.md
   - API e MCP para agentes: api.md
   - Esperas no caminho da requisição: esperas-na-requisicao.md
+  - Limites por pedido e por conexão: limites.md
   - Diagrama do repo: diagrama-repo.md
   - Mapa vivo do host: mapa-vivo.md
   - Design v1: design/draw-v1/README.md

@@ -38,3 +38,10 @@ test("leitura abre anônima; edição pede o nome uma vez", () => {
   assert.equal(linkScreen({ ...base, info: edit }), "name");
   assert.equal(linkScreen({ ...base, info: edit, name: "Ana" }), "drawing");
 });
+
+test("a tela da senha diz por que não abriu", async () => {
+  const { unlockMessage } = await import("./linkState.ts");
+  assert.match(unlockMessage(401), /Senha incorreta/);
+  assert.match(unlockMessage(429), /Muitas tentativas/);
+  for (const status of [0, 400, 500, 503]) assert.match(unlockMessage(status), /Não foi possível conferir/);
+});

@@ -29,11 +29,6 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-const (
-	maxJSONBody = 40 << 20
-	maxFileBody = 20 << 20
-)
-
 type Server struct {
 	cfg   config.Config
 	store *store.Store
@@ -66,6 +61,19 @@ type Server struct {
 	// addMentions saves the mentions of a comment; nil means the store (a test swaps it to fail).
 	addMentions func(ctx context.Context, sceneID, commentID string, authorID *string, ids []string, body string, email bool) ([]store.Mention, error)
 
+	// The limits of the routes without a login and of the live connection (limits.go).
+	lim        limits
+	publicIP   *limiter
+	publicLink *limiter
+	heavySlot  chan struct{}
+	live       *conns
+	// unlockIP and unlockLink count the tries at a link password; unlockSlot bounds how
+	// many are checked at once, and unlockChecks counts the checks made.
+	unlockIP     *attempts
+	unlockLink   *attempts
+	unlockSlot   chan struct{}
+	unlockChecks atomic.Int64
+
 	usersMu sync.Mutex
 	users   map[string]cachedUser
 }
@@ -96,8 +104,24 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		avatars:    &avatar.Fetcher{},
 		mailKick:   make(chan struct{}, 1),
 	}
+	s.setLimits(defaultLimits())
 	s.send = func(ctx context.Context, m mailer.Message) error { return mailer.Send(ctx, s.cfg.SMTP, m) }
 	return s
+}
+
+// setLimits puts the limits in force; a test calls it again with smaller numbers.
+func (s *Server) setLimits(l limits) {
+	s.lim = l
+	s.publicIP = newLimiter(l.publicIPPerMinute, l.publicIPBurst)
+	s.publicLink = newLimiter(l.publicLinkPerMinute, l.publicLinkBurst)
+	s.heavySlot = make(chan struct{}, l.heavySlots)
+	s.live = newConns()
+	// An address has 5 free tries and then waits 2 s, 4 s, 8 s... up to 15 minutes. A link
+	// has 20 and waits at most a minute, so guessing from many addresses is slowed down
+	// without the link staying shut for long to whoever knows the password.
+	s.unlockIP = newAttempts(5, 2*time.Second, 15*time.Minute, 30*time.Minute)
+	s.unlockLink = newAttempts(20, time.Second, time.Minute, 30*time.Minute)
+	s.unlockSlot = make(chan struct{}, l.unlockSlots)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -199,7 +223,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("/", s.handleStatic)
 
-	return s.securityHeaders(s.sameOrigin(mux))
+	return s.securityHeaders(s.sameOrigin(s.publicGate(mux)))
 }
 
 type access func(r *http.Request) (sceneID string, a actor, status int)
@@ -208,6 +232,13 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 	h := func(method, suffix string, needEdit bool, fn func(http.ResponseWriter, *http.Request, string, actor)) {
 		mux.HandleFunc(method+" "+prefix+suffix, func(w http.ResponseWriter, r *http.Request) {
 			sceneID, a, status := acc(r)
+			if status != 0 || (needEdit && !a.CanEdit) {
+				unread(w, r)
+			}
+			if status == http.StatusTooManyRequests {
+				tooMany429(w, time.Second)
+				return
+			}
 			if status != 0 {
 				writeError(w, status, http.StatusText(status))
 				return
@@ -215,6 +246,16 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 			if needEdit && !a.CanEdit {
 				writeError(w, http.StatusForbidden, "read-only access")
 				return
+			}
+			// A link's large bodies are read a few at a time.
+			if a.Guest && r.Method != http.MethodGet {
+				release, ok := s.takeHeavy(r)
+				if !ok {
+					unread(w, r)
+					busy(w)
+					return
+				}
+				defer release()
 			}
 			fn(w, r, sceneID, a)
 		})
@@ -288,20 +329,6 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
-}
-
-func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			writeError(w, http.StatusRequestEntityTooLarge, "body too large")
-		} else {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
-		}
-		return false
-	}
-	return true
 }
 
 func cleanTitle(s, def string) string {

@@ -193,6 +193,8 @@ type limiter struct {
 
 	mu      sync.Mutex
 	buckets map[string]bucket
+	// swept is when the full buckets were last dropped.
+	swept time.Time
 }
 
 type bucket struct {
@@ -208,8 +210,10 @@ func (l *limiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	// Full buckets say nothing: drop them when the map grows.
-	if len(l.buckets) >= 1000 {
+	// Full buckets say nothing: drop them when the map grows, at most once a second, so
+	// a flood of new keys does not make every call walk the map.
+	if len(l.buckets) >= 1000 && now.Sub(l.swept) >= time.Second {
+		l.swept = now
 		for k, b := range l.buckets {
 			if l.refill(b, now) >= l.burst {
 				delete(l.buckets, k)

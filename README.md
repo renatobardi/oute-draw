@@ -86,6 +86,7 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_AI_MODEL` | `openai/gpt-6-luna` | Modelo usado pela IA; só vale um da tabela de `internal/ai/price.go` |
 | `DRAW_AI_VISION_MODEL` | — | Modelo que lê foto, print e PDF (#149); se preenchido, tem de estar na mesma tabela. Vazio: o anexo fica desligado |
 | `DRAW_EMAILS_FILE` | — | A lista `emails.txt` que o oauth2-proxy lê: token de API de quem não está nela é recusado. Sem a variável, o app não consulta a lista |
+| `DRAW_TRUSTED_PROXIES` | `1` em modo `proxy` | Quantos proxies na frente acrescentam ao `X-Forwarded-For`: de onde sai o endereço dos limites por visitante (`docs/limites.md`) |
 | `DRAW_ICE_SERVERS` | STUN público | Servidores ICE das chamadas, em JSON |
 
 ## Deploy
