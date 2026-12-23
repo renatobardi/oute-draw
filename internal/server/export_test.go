@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -178,15 +179,17 @@ func TestExportHasNoSecret(t *testing.T) {
 	conn := testConn(t)
 	base := "/api/w/vizinho/scenes/" + seedID(2, 3)
 	e.want(e.do("POST", base+"/shares", bob, map[string]string{"mode": "edit", "password": "uma senha longa"}), 201)
-	e.want(e.do("POST", base+"/shares", bob, map[string]string{"mode": "view"}), 201)
-	e.want(e.do("POST", base+"/embeds", bob, nil), 201)
+	var link store.ShareLink
+	e.want(e.do("POST", base+"/shares", bob, map[string]string{"mode": "view"}), 201).json(t, &link)
+	var embed store.Embed
+	e.want(e.do("POST", base+"/embeds", bob, nil), 201).json(t, &embed)
 	var tok tokenResp
 	e.want(e.do("POST", "/api/w/vizinho/tokens", bob, map[string]any{"name": "agente", "scopes": []string{"read"}}), 201).json(t, &tok)
 	invite := e.invite("/api/w/vizinho/invites", bob, "carol@exemplo.test", "viewer").token()
 	e.sql(`INSERT INTO ai_provider_keys (user_id, provider, ciphertext, hint) SELECT id, 'openai', 'cifra-da-chave', 'h1nt' FROM users WHERE email = $1`, bob)
 	e.sql(`INSERT INTO ai_grant_accounts (id, account_key) VALUES ($1, 'hmac-da-conta')`, store.NewID())
 
-	secrets := map[string]string{"the secret of an API token": tok.Secret, "an invitation": invite}
+	secrets := map[string]string{"the secret of an API token": tok.Secret, "an invitation": invite, "a new link": link.Token, "a new embed": embed.Token}
 	add := func(what, q string, args ...any) {
 		t.Helper()
 		rows, err := conn.Query(context.Background(), q, args...)
@@ -212,6 +215,9 @@ func TestExportHasNoSecret(t *testing.T) {
 	add("link token", `SELECT token::bytea FROM share_links WHERE workspace_id = $1`, b)
 	add("password hash", `SELECT password_hash::bytea FROM share_links WHERE workspace_id = $1 AND password_hash <> ''`, b)
 	add("revoked token", `SELECT token::bytea FROM revoked_links WHERE workspace_id = $1`, b)
+	add("link hash", `SELECT token_hash FROM share_links WHERE workspace_id = $1`, b)
+	add("embed hash", `SELECT token_hash FROM embed_tokens WHERE workspace_id = $1`, b)
+	add("sealed link", `SELECT token_sealed FROM share_links WHERE workspace_id = $1 AND token_sealed IS NOT NULL`, b)
 	add("embed token", `SELECT token::bytea FROM embed_tokens WHERE workspace_id = $1`, b)
 	add("API token hash", `SELECT hash FROM api_tokens WHERE workspace_id = $1`, b)
 	add("invitation hash", `SELECT token_hash FROM invites WHERE workspace_id = $1`, b)
@@ -548,7 +554,9 @@ func TestPurgeByRetention(t *testing.T) {
 			}
 		}
 		for _, age := range []string{"179 days", "181 days"} {
-			e.sql(`INSERT INTO revoked_links (token, scene_id, workspace_id, revoked_at) VALUES ($1, $2, $3, now() - $4::interval)`, store.NewToken(), seedID(n, 3), ws, age)
+			// As the app writes them since #291: the hash alone, and nothing in the token column.
+			hash := sha256.Sum256([]byte(store.NewToken()))
+			e.sql(`INSERT INTO revoked_links (token_hash, scene_id, workspace_id, revoked_at) VALUES ($1, $2, $3, now() - $4::interval)`, hash[:], seedID(n, 3), ws, age)
 		}
 	}
 	count := func() [3]int {

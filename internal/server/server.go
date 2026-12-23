@@ -74,6 +74,10 @@ type Server struct {
 	// addMentions saves the mentions of a comment; nil means the store (a test swaps it to fail).
 	addMentions func(ctx context.Context, sceneID, commentID string, authorID *string, ids []string, body string, email bool) ([]store.Mention, error)
 
+	// oldProofs is until when a password proof of before #291, which has no expiry, is
+	// still taken (auth.go).
+	oldProofs time.Time
+
 	// first is the workspace of everything from before workspaces: what an address that
 	// names no workspace means.
 	first string
@@ -125,7 +129,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 	first := ""
 	if st != nil { // a test of the routes that need no database has none
 		first = st.Workspace()
-		st = st.In("")
+		st = st.In("").WithSecret(cfg.Secret)
 	}
 	client := &http.Client{Timeout: 90 * time.Second}
 	var box *ai.Box
@@ -159,6 +163,9 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		docs:        dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
 	}
 	s.setLimits(defaultLimits())
+	if st != nil {
+		s.oldProofs = oldProofsUntil(st, log)
+	}
 	s.send = func(ctx context.Context, m mailer.Message) error { return mailer.Send(ctx, s.cfg.SMTP, m) }
 	return s
 }
@@ -405,8 +412,23 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	s.log.Error("request failed", "method", r.Method, "path", logPath(r), "err", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
+}
+
+// logPath is the path of a request as a log may keep it. The token of a link is in the
+// path and opens the drawing, so a route that has one is logged by its pattern.
+func logPath(r *http.Request) string {
+	if strings.Contains(r.Pattern, "{token}") {
+		_, path, _ := strings.Cut(r.Pattern, " ")
+		return path
+	}
+	for _, public := range []string{"/api/public/", "/s/"} {
+		if strings.HasPrefix(r.URL.Path, public) {
+			return public + "…"
+		}
+	}
+	return r.URL.Path
 }
 
 // writeQuota answers a write that the workspace's plan does not have room for. The name

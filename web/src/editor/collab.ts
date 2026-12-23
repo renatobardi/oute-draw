@@ -28,7 +28,7 @@ export class Collab {
   selfId = "";
 
   constructor(
-    private url: () => string,
+    private live: { openLive: () => WebSocket; liveRefused: () => void },
     private onEvent: (e: ServerEvent) => void,
     private onStatus: (online: boolean) => void,
   ) {
@@ -37,8 +37,9 @@ export class Collab {
 
   private connect() {
     if (this.closed) return;
-    const ws = new WebSocket(this.url());
+    const ws = this.live.openLive();
     this.ws = ws;
+    let greeted = false;
     ws.onmessage = (ev) => {
       let msg: ServerEvent;
       try {
@@ -47,6 +48,7 @@ export class Collab {
         return;
       }
       if (msg.t === "hello") {
+        greeted = true;
         this.selfId = msg.id;
         this.retry = 0;
         this.onStatus(true);
@@ -58,6 +60,7 @@ export class Collab {
       this.ws = null;
       this.onStatus(false);
       if (this.closed) return;
+      if (!greeted) this.live.liveRefused();
       // Back off up to 15 s; a fresh "hello" makes the editor resync the scene.
       const delay = Math.min(15000, 500 * 2 ** this.retry++);
       this.timer = setTimeout(() => this.connect(), delay);

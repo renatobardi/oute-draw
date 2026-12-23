@@ -88,6 +88,8 @@ desenho, e o tempo, a soma deles.
 - No máximo 2 senhas são conferidas ao mesmo tempo; a terceira espera até 2 s e recebe 503.
 - A espera fixa de 400 ms por senha errada saiu: ela segurava uma conexão por pedido.
 - As contagens ficam na memória do processo: reiniciar o app zera.
+- A prova de que a senha foi dada vale 12 horas. Depois, os pedidos recebem 401, a conexão ao vivo aberta com ela é
+  fechada, e a página pede a senha por cima do desenho, sem perder o que está na tela.
 
 ## Conexão ao vivo (WebSocket)
 

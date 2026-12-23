@@ -1,10 +1,11 @@
 import { Clock, Link2Off, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ApiError, api, linkDoor } from "../api";
 import { Action, Screen } from "../editor/controls";
 import { Editor } from "../editor/Editor";
 import { Card, Icon, Input, Logo } from "../ui/components";
+import { Modal } from "../ui/dialogs";
 import { linkScreen, unlockMessage, type LinkFailure, type ShareInfo } from "./linkState";
 
 const NAME_KEY = "oute-draw:guest-name";
@@ -68,6 +69,39 @@ const DEAD = {
 
 const failureOf = (e: unknown): LinkFailure => (e instanceof ApiError ? { status: e.status, reason: e.reason } : { status: 0 });
 
+/** Pede a senha do link e entrega a prova. Link que caiu entre uma coisa e outra vai para `onDead`. */
+const PasswordForm = ({ token, action, onAccess, onDead }: { token: string; action: string; onAccess: (access: string) => void; onDead: (f: LinkFailure) => void }) => {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <>
+      {error && <Alert>{error}</Alert>}
+      <form
+        className="mt-4 flex flex-col gap-2.5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setError("");
+          try {
+            onAccess((await api.shareUnlock(token, password)).access);
+          } catch (err) {
+            const failure = failureOf(err);
+            if (failure.status === 404) return onDead(failure);
+            setError(unlockMessage(failure.status));
+          }
+        }}
+      >
+        <Input type="password" autoFocus autoComplete="off" placeholder="Senha" aria-label="Senha" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <Action type="submit" variant="primary" size="default" disabled={!password}>
+          {action}
+        </Action>
+      </form>
+    </>
+  );
+};
+
+/** Fechada sem a senha, a pergunta espera este tempo para voltar: cada pedido recusado a chamaria de novo. */
+const ASK_AGAIN = 60_000;
+
 /** A scene opened through a share link, by someone without an account. */
 const SharePage = ({ token }: { token: string }) => {
   const params = new URLSearchParams(location.search);
@@ -81,8 +115,12 @@ const SharePage = ({ token }: { token: string }) => {
   const [access, setAccess] = useState(() => read(sessionStorage, accessKey));
   const [name, setName] = useState(() => read(localStorage, NAME_KEY));
   const [nameDraft, setNameDraft] = useState("");
-  const [password, setPassword] = useState("");
-  const [unlockError, setUnlockError] = useState("");
+  // A prova da senha venceu com o desenho aberto: a pergunta vem por cima, e nada do que está na tela se perde.
+  const [locked, setLocked] = useState(false);
+  const dismissed = useRef(0);
+  const onLocked = useCallback(() => {
+    if (Date.now() - dismissed.current > ASK_AGAIN) setLocked(true);
+  }, []);
 
   useEffect(() => {
     setFailure(null);
@@ -93,7 +131,7 @@ const SharePage = ({ token }: { token: string }) => {
   }, [token, attempt]);
 
   const guestName = name || "Convidado";
-  const door = useMemo(() => linkDoor(token, guestName, access), [token, guestName, access]);
+  const door = useMemo(() => linkDoor(token, guestName, access, onLocked), [token, guestName, access, onLocked]);
 
   // O link pode cair entre o info e o desenho; uma prova guardada pode não valer mais.
   const onRefused = useCallback(
@@ -139,28 +177,16 @@ const SharePage = ({ token }: { token: string }) => {
       <LinkCard>
         <Logo className="mb-5" />
         <Heading title="Desenho protegido" text="Digite a senha que veio com o link." />
-        {unlockError && <Alert>{unlockError}</Alert>}
-        <form
-          className="mt-4 flex flex-col gap-2.5"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setUnlockError("");
-            try {
-              const res = await api.shareUnlock(token, password);
-              write(sessionStorage, accessKey, res.access);
-              setAccess(res.access);
-            } catch (err) {
-              const { status, reason } = failureOf(err);
-              if (status === 404) return setFailure({ status, reason });
-              setUnlockError(unlockMessage(status));
-            }
+        <PasswordForm
+          token={token}
+          action="Abrir desenho"
+          onDead={setFailure}
+          onAccess={(proof) => {
+            write(sessionStorage, accessKey, proof);
+            setLocked(false);
+            setAccess(proof);
           }}
-        >
-          <Input type="password" autoFocus autoComplete="off" placeholder="Senha" aria-label="Senha" value={password} onChange={(e) => setPassword(e.target.value)} />
-          <Action type="submit" variant="primary" size="default" disabled={!password}>
-            Abrir desenho
-          </Action>
-        </form>
+        />
       </LinkCard>
     );
   }
@@ -189,7 +215,38 @@ const SharePage = ({ token }: { token: string }) => {
     );
   }
 
-  return <Editor door={door} me={null} embed={embed} present={present} onRefused={onRefused} />;
+  return (
+    <>
+      <Editor door={door} me={null} embed={embed} present={present} onRefused={onRefused} />
+      {locked && (
+        <div className="ui-theme font-ui text-sm text-foreground">
+          <Modal
+            title="Digite a senha de novo"
+            description={
+              info?.mode === "edit"
+                ? "O seu acesso com a senha venceu. O que está na tela continua aqui e é salvo assim que a senha for aceita."
+                : "O seu acesso com a senha venceu. O desenho continua na tela."
+            }
+            onClose={() => {
+              dismissed.current = Date.now();
+              setLocked(false);
+            }}
+          >
+            <PasswordForm
+              token={token}
+              action="Continuar"
+              onDead={setFailure}
+              onAccess={(proof) => {
+                write(sessionStorage, accessKey, proof);
+                door.renew(proof);
+                setLocked(false);
+              }}
+            />
+          </Modal>
+        </div>
+      )}
+    </>
+  );
 };
 
 export default SharePage;

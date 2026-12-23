@@ -38,6 +38,14 @@ func main() {
 		}
 		return
 	}
+	// -links status|clear|restore: the link tokens from before #291 (docs/deploy.md).
+	if len(os.Args) > 1 && os.Args[1] == "-links" {
+		if err := links(log, os.Args[2:]); err != nil {
+			log.Error("fatal", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
@@ -88,6 +96,29 @@ func format(log *slog.Logger, args []string) error {
 	return nil
 }
 
+func links(log *slog.Logger, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: oute-draw -links status|clear|restore")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	st, err := store.Open(ctx, cfg.DatabaseURL, cfg.DBSchema)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	rep, err := st.WithSecret(cfg.Secret).LinkTokens(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	log.Info("links "+args[0], "clear", rep.Clear, "sealed", rep.Sealed, "unreadable", rep.Unreadable, "clear_revoked", rep.ClearRevoked)
+	return nil
+}
+
 func run(log *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -111,6 +142,12 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("first workspace: %w", err)
 	}
 	st = st.In(ws)
+
+	if n, err := st.ClearLinkTokens(ctx); err != nil {
+		log.Error("count clear link tokens", "err", err)
+	} else if n > 0 {
+		log.Warn("link tokens from before #291 are still in the clear: run -links clear once this image is settled (docs/deploy.md)", "tokens", n)
+	}
 
 	go prune(ctx, st, retention(cfg.Retention), log)
 

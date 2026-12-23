@@ -57,7 +57,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 
 	// Accept checks that Origin matches Host, so another site cannot open the socket
 	// with the visitor's session.
-	conn, err := websocket.Accept(w, r, nil)
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{liveProtocol}})
 	if err != nil {
 		return
 	}
@@ -78,6 +78,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	if !a.Until.IsZero() {
+		// The connection ends with the proof it came in with, and the page asks again.
+		defer time.AfterFunc(time.Until(a.Until), cancel).Stop()
+	}
 
 	go func() {
 		defer cancel()
