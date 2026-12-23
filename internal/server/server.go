@@ -44,6 +44,10 @@ type Server struct {
 	agentLimit *limiter
 	// spaceLimit paces the creation of workspaces by one account (auth.go).
 	spaceLimit *limiter
+	// spaceIPLimit does the same for one address, whatever the accounts (auth.go).
+	spaceIPLimit *limiter
+	// iconLimit paces the SVG files one person sends to be painted (icons.go).
+	iconLimit *limiter
 	// inviteLimit paces the invitations of one workspace; acceptLimit, the attempts of one
 	// account to use an invitation (invites.go).
 	inviteLimit *limiter
@@ -86,6 +90,8 @@ type Server struct {
 	routes []string
 	// personal are the patterns of the routes of the person, which name no workspace.
 	personal []string
+	// platform are the patterns of the routes of the platform's admins (platform.go).
+	platform []string
 
 	// Exports (export.go): how often, how many at once, which are running, and the reader of
 	// the drawings' documents.
@@ -109,6 +115,9 @@ type Server struct {
 
 	usersMu sync.Mutex
 	users   map[string]cachedUser
+	// forgets counts the calls of forgetUsers: what was read from the database before one is
+	// not remembered after it.
+	forgets uint64
 	// roles and spaces are what member() read about memberships and workspaces (auth.go).
 	roles  map[string]cachedRole
 	spaces map[string]cachedSpace
@@ -151,24 +160,26 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		accepted: map[string]string{},
 		first:    first,
 
-		dsl:         dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
-		agentLimit:  newLimiter(agentPerMinute, agentBurst),
-		spaceLimit:  newLimiter(workspacesPerMinute, workspacesBurst),
-		inviteLimit: newLimiter(invitesPerMinute, invitesBurst),
-		aiLimit:     newLimiter(aiPerMinute, aiBurst),
-		acceptLimit: newLimiter(6, 12),
-		embedLimit:  newLimiter(embedPerMinute, embedBurst),
-		embedSlot:   make(chan struct{}, embedSlots),
-		embedPics:   lru.New[string](embedCacheBytes),
-		embedTooBig: lru.New[string](embedRefusedBytes),
-		mentionMail: newLimiter(1, mentionMailBurst),
-		painter:     svgicon.NewPainter(),
-		avatars:     &avatar.Fetcher{},
-		mailKick:    make(chan struct{}, 1),
-		exportLimit: newHourlyLimiter(exportsPerHour, exportsBurst),
-		exportSlot:  make(chan struct{}, exportSlots),
-		exporting:   newRunning(),
-		docs:        dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
+		dsl:          dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
+		agentLimit:   newLimiter(agentPerMinute, agentBurst),
+		spaceLimit:   newLimiter(workspacesPerMinute, workspacesBurst),
+		spaceIPLimit: newHourlyLimiter(workspacesPerIPHour, workspacesPerIPBurst),
+		iconLimit:    newLimiter(iconsPerMinute, iconsBurst),
+		inviteLimit:  newLimiter(invitesPerMinute, invitesBurst),
+		aiLimit:      newLimiter(aiPerMinute, aiBurst),
+		acceptLimit:  newLimiter(6, 12),
+		embedLimit:   newLimiter(embedPerMinute, embedBurst),
+		embedSlot:    make(chan struct{}, embedSlots),
+		embedPics:    lru.New[string](embedCacheBytes),
+		embedTooBig:  lru.New[string](embedRefusedBytes),
+		mentionMail:  newLimiter(1, mentionMailBurst),
+		painter:      svgicon.NewPainter(),
+		avatars:      &avatar.Fetcher{},
+		mailKick:     make(chan struct{}, 1),
+		exportLimit:  newHourlyLimiter(exportsPerHour, exportsBurst),
+		exportSlot:   make(chan struct{}, exportSlots),
+		exporting:    newRunning(),
+		docs:         dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
 	}
 	s.setLimits(defaultLimits())
 	if st != nil {
@@ -207,7 +218,7 @@ func (s *Server) Handler() http.Handler {
 	// Workspace API: every route needs a signed-in user.
 	// Each route exists twice: with the workspace in the address (/api/w/{workspace}/…),
 	// and as it was before workspaces, which means the first workspace.
-	s.routes, s.personal = nil, nil
+	s.routes, s.personal, s.platform = nil, nil, nil
 	u := func(pattern string, role string, h userHandler) {
 		h = s.audited(pattern, h)
 		mux.HandleFunc(pattern, s.withUser(role, h))
@@ -220,6 +231,14 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc(pattern, s.withAccount(s.audited(pattern, h)))
 		s.personal = append(s.personal, pattern)
 	}
+	platform := func(pattern string, h userHandler) {
+		mux.HandleFunc(pattern, s.withPlatformAdmin(h))
+		s.platform = append(s.platform, pattern)
+	}
+	platform("GET /api/admin/workspaces", s.handlePlatformWorkspaces)
+	platform("POST /api/admin/workspaces/{id}/suspend", s.platformAct(store.PlatformSuspend))
+	platform("POST /api/admin/workspaces/{id}/reactivate", s.platformAct(store.PlatformReactivate))
+	platform("POST /api/admin/workspaces/{id}/delete", s.platformAct(store.PlatformDelete))
 	account("GET /api/me", s.handleMe)
 	account("POST /api/legal/accept", s.handleAccept)
 	account("POST /api/workspaces", s.handleCreateWorkspace)
@@ -316,9 +335,7 @@ func (s *Server) Handler() http.Handler {
 	// through. The token here is an embed token: it opens this picture and nothing else.
 	mux.HandleFunc("GET /api/public/s/{token}/embed.svg", s.handleEmbedImage)
 
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
-	})
+	mux.HandleFunc("/api/", noSuchRoute)
 	s.legalRoutes(mux)
 	mux.HandleFunc("/", s.handleStatic)
 
@@ -345,6 +362,10 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 			}
 			if status == http.StatusTooManyRequests {
 				tooMany429(w, time.Second)
+				return
+			}
+			if status == http.StatusForbidden {
+				writeError(w, status, suspendedMessage)
 				return
 			}
 			if status != 0 {

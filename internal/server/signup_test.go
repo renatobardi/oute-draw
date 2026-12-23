@@ -22,6 +22,7 @@ func openSignup(t *testing.T) *env {
 	e.srv.forgetUsers()
 	// The pace is its own test; the others are not about it.
 	e.srv.spaceLimit = newLimiter(6000, 1000)
+	e.srv.spaceIPLimit = newLimiter(6000, 1000)
 	return e
 }
 
@@ -223,6 +224,29 @@ func TestWorkspaceCreationHasAPace(t *testing.T) {
 	e.want(e.createSpace(bob, "Do Bob", "do-bob"), 201)
 	now = now.Add(61 * time.Second)
 	e.want(e.createSpace(alice, "Acme", "acme-depois"), 201)
+}
+
+// One address does not make workspaces without end by changing accounts, and what the
+// visitor writes in the header does not change the address.
+func TestWorkspaceCreationHasAPaceByAddress(t *testing.T) {
+	e := openSignup(t)
+	e.srv.cfg.TrustedProxies = 1
+	now := time.Now()
+	e.srv.spaceIPLimit = newHourlyLimiter(workspacesPerIPHour, workspacesPerIPBurst)
+	e.srv.spaceIPLimit.now = func() time.Time { return now }
+	create := func(n int, from string) resp {
+		who := fmt.Sprintf("conta-%d@exemplo.test", n)
+		return e.do("POST", "/api/workspaces", who, map[string]string{"name": "X", "slug": fmt.Sprintf("espaco-%d", n)}, "X-Forwarded-For", from)
+	}
+	for i := range workspacesPerIPBurst {
+		e.want(create(i, fmt.Sprintf("198.51.100.%d, 203.0.113.9", i)), 201)
+	}
+	if r := create(900, "198.51.100.200, 203.0.113.9"); r.status != http.StatusTooManyRequests || r.header.Get("Retry-After") == "" {
+		t.Fatalf("past the pace of the address = %d (Retry-After %q), want 429", r.status, r.header.Get("Retry-After"))
+	}
+	e.want(create(901, "203.0.113.10"), 201)
+	now = now.Add(time.Hour)
+	e.want(create(902, "203.0.113.9"), 201)
 }
 
 // With signup closed, signing in is what makes a person a member of the first workspace,

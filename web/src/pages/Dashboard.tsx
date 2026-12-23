@@ -7,7 +7,7 @@ import { pendingCode } from "../dsl/pending";
 import { navigate, pagePath, scenePath } from "../nav";
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
-import { NEW_WORKSPACE_PATH, administers, appPath, daysLabel, layoutKey } from "../workspace";
+import { ADMIN_PATH, NEW_WORKSPACE_PATH, administers, appPath, daysLabel, layoutKey } from "../workspace";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
 import { Audit } from "./workspace/Audit";
@@ -87,7 +87,8 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     (e: unknown) => {
       setError(e instanceof ApiError ? e.message : "Não foi possível concluir. Recarregue a página e tente de novo.");
       // "Não encontrado" também é a resposta para quem deixou de ser membro: a associação é conferida de novo.
-      if (e instanceof ApiError && e.status === 404) onAccount();
+      // Suspenso enquanto a tela estava aberta: relida a conta, aparece o aviso e somem os botões de alterar.
+      if (e instanceof ApiError && (e.status === 404 || e.detail === "this workspace is suspended")) onAccount();
     },
     [onAccount],
   );
@@ -330,6 +331,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
           if (to !== slug) navigate(appPath(to));
         }}
         onNewWorkspace={() => navigate(NEW_WORKSPACE_PATH)}
+        onPlatform={() => navigate(ADMIN_PATH)}
       />
       {navOpen && <div className="fixed inset-0 z-[9] bg-black/35 md:hidden" onClick={() => setNavOpen(false)} />}
 
@@ -410,8 +412,8 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
 
           {suspended && (
             <div role="status" className="flex items-center gap-2.5 rounded-xl bg-muted px-3.5 py-2.5 text-muted-foreground">
-              <Icon icon={TriangleAlert} />
-              <span>Este workspace está suspenso: dá para ver e exportar, mas não para alterar.</span>
+              <Icon icon={TriangleAlert} className="shrink-0" />
+              <span>Este workspace foi suspenso pela plataforma: dá para ver e exportar, mas não para alterar. Os links, as incorporações, a API e a IA estão fora do ar.</span>
             </div>
           )}
 

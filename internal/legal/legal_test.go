@@ -136,7 +136,7 @@ func TestThePagesAreControlledText(t *testing.T) {
 // Whoever accepted a version accepted its text. A change of the text needs a new version,
 // or it would pass for what people accepted before.
 func TestTheTextChangesWithTheVersion(t *testing.T) {
-	const pinned = "919a47f9530d3c17742809e9a674951cbb95029c2c02302eb0d566bd2229f738"
+	const pinned = "9f27f558388c8520170bc2d79286216238cbbe3d97c81e228ee8e6d8dbdfb33b"
 	if got := hex.EncodeToString(mustNew(t, settings(), everything()).Hash); got != pinned {
 		t.Errorf("the text of the privacy page or of the terms changed: say in the pull request that DRAW_LEGAL_VERSION has to change with the deploy, and put %s here", got)
 	}

@@ -429,3 +429,36 @@ func TestTheProxyLetsOnlyTheDocumentsThrough(t *testing.T) {
 		}
 	}
 }
+
+// The admins of the platform accept like everybody else, on each of their routes; and who is
+// not one gets, before and after accepting, the answer of an address that does not exist.
+func TestThePlatformAdminsAcceptToo(t *testing.T) {
+	e, _, b := twoTenants(t)
+	e.srv.cfg.Legal = legalDocs(t, "2026-12-23")
+	e.srv.cfg.PlatformAdmins = map[string]bool{alice: true}
+	if len(e.srv.platform) < 4 {
+		t.Fatalf("%d routes of the platform; the walk would prove little", len(e.srv.platform))
+	}
+	nobody := func(who string) {
+		t.Helper()
+		want := e.want(e.do("GET", "/api/nada", who, nil), 404)
+		for _, pattern := range e.srv.platform {
+			method, path, _ := strings.Cut(strings.Replace(pattern, "{id}", b, 1), " ")
+			if r := e.ask(method, path, who, 2); r.status != 404 || !bytes.Equal(r.body, want.body) {
+				t.Errorf("%q, %s: %d %s", who, pattern, r.status, r.body)
+			}
+		}
+	}
+	nobody(bob)
+	nobody("")
+	for _, pattern := range e.srv.platform {
+		method, path, _ := strings.Cut(strings.Replace(pattern, "{id}", b, 1), " ")
+		if r := e.ask(method, path, alice, 2); r.status != 403 || !bytes.Contains(r.body, []byte(needsAcceptance)) {
+			t.Errorf("an admin before accepting, %s: %d %s", pattern, r.status, r.body)
+		}
+	}
+	e.want(e.acceptTerms(alice, "2026-12-23"), 204)
+	e.want(e.acceptTerms(bob, "2026-12-23"), 204)
+	e.want(e.do("GET", "/api/admin/workspaces", alice, nil), 200)
+	nobody(bob)
+}

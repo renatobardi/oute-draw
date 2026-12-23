@@ -10,7 +10,21 @@ A ordem abaixo é a que evita subir algo quebrado.
 
 ## 1. Imagem
 
-O merge na `main` publica `ghcr.io/renatobardi/oute-draw:latest` (arm64) e roda um smoke dela.
+O merge na `main` publica `ghcr.io/renatobardi/oute-draw:sha-<commit>` (arm64). Só depois de ela subir,
+responder, passar na varredura de vulnerabilidades e ser assinada é que a tag `latest`, a que a produção
+puxa, passa a apontar para ela. Se um passo falha, a produção fica na imagem de antes.
+
+A assinatura é a proveniência do GitHub: diz de que commit e de que workflow a imagem saiu. Para conferir,
+de qualquer máquina com o `gh`:
+
+```sh
+gh attestation verify oci://ghcr.io/renatobardi/oute-draw:latest --repo renatobardi/oute-draw \
+  --signer-workflow renatobardi/oute-draw/.github/workflows/ci.yml --source-ref refs/heads/main
+```
+
+O timer do host **ainda não** faz essa conferência antes de subir a imagem: é uma mudança no
+`oute-infra-ops` (issue #293).
+
 O repositório é público, mas o **pacote do GHCR costuma nascer privado** (confira): em
 `https://github.com/users/renatobardi/packages/container/oute-draw/settings`, deixe a
 visibilidade **Public**, ou faça `docker login ghcr.io` no LXC com um token de leitura de pacotes.
@@ -219,6 +233,15 @@ anterior responde nele com a casca dela. O convite **não** põe a pessoa em `em
 lista, inclua o e-mail nela antes de mandar o link.
 
 Conferência, sem cookie: `curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/convite` → `200`.
+
+### Containers endurecidos (#297)
+
+O `deploy/compose.yaml` sobe os dois containers sem escrita em disco, sem capacidades do kernel, sem ganho de
+privilégio, com teto de processos e com o log limitado a 100 MB por container. O `.env` continua um só, mas cada
+container recebe vazios os segredos do outro. Segredo novo no `.env` entra também na lista do container que não o usa.
+
+Conferência, no LXC: `docker compose -f deploy/compose.yaml --env-file .env ps` mostra os dois de pé, e
+`docker inspect draw-draw-1 --format '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}'` diz `true [ALL]`.
 
 ## 13. Formato dos elementos no banco (#13)
 
@@ -513,7 +536,90 @@ senha, ela deixa de salvar até ser recarregada.
 **Logs:** o app não grava o token. O log de acesso do nginx do host e o do oauth2-proxy gravam o endereço de cada
 pedido, e nele o token do link (`/s/<token>` e `/api/public/s/<token>/…`): trate esses arquivos como segredo.
 
-## 20. Privacidade, termos e security.txt (#298)
+## 20. Abrir o cadastro (#277, #285)
+
+Hoje só entra quem está em `emails.txt`. Abrir são duas variáveis no `.env`, nesta ordem: primeiro o **app** passa a
+negar quem não é membro (`DRAW_SIGNUP=open`), depois o **login** passa a aceitar qualquer conta Google
+(`DRAW_LOGIN_DOMAINS=*`). Na ordem trocada, qualquer conta viraria membro do primeiro workspace; por isso o app não
+sobe com a segunda sem a primeira, e o proxy espera o app.
+
+**Antes de começar**
+
+- O backup do dia existe (o do `oute-supabase-db`).
+- Cada pessoa de `emails.txt` que ainda não entrou no app nenhuma vez **não é membro**: com o cadastro aberto ela cai
+  em "Criar workspace". Convide-a em **Membros**, ou peça que entre antes.
+- No Google Cloud, a tela de consentimento do cliente OAuth do draw está como **Externo** e **Em produção**. Em
+  "Teste", o Google só deixa entrar as contas cadastradas lá.
+- `DRAW_PLATFORM_ADMINS` está no `.env` com o seu e-mail (seção 21): é por lá que se suspende um workspace abusivo.
+- As páginas de privacidade e termos estão publicadas (seção 22).
+
+**Uma ação por vez, no LXC, em `/opt/app`:**
+
+1. Anote os números de hoje, na tela, como dono: **Todos os desenhos**, **Lixeira** e **Membros**.
+2. No `.env`, escreva `DRAW_SIGNUP=open` e suba:
+
+   ```sh
+   docker compose -f deploy/compose.yaml --env-file .env up -d
+   ```
+
+   Espere os dois containers como `running`, e o `draw` como `healthy`, em `docker compose -f deploy/compose.yaml --env-file .env ps`.
+   Entre com a sua conta: os mesmos desenhos, o mesmo papel. **Pare** se faltar algo.
+3. No `.env`, escreva `DRAW_LOGIN_DOMAINS=*` e suba com o mesmo comando. O proxy é recriado e o site fica fora por
+   alguns segundos. **Pare** se o `draw` não ficar `healthy`: a mensagem está em
+   `docker compose -f deploy/compose.yaml --env-file .env logs --tail 20 draw`.
+4. Confira de fora, sem cookie:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' https://draw.oute.pro/api/me
+   ```
+
+   Espere `401`.
+5. Entre com uma conta Google que não está em `emails.txt`, numa janela anônima. Ela cai em "Criar workspace" e não
+   vê nenhum desenho seu. **Pare** se vir: vá direto para a volta atrás.
+6. Confira os números do passo 1 de novo: os três têm de ser iguais. A conta do passo 5 não é membro do seu workspace.
+
+**Volta atrás:** tire `DRAW_LOGIN_DOMAINS` do `.env` e suba. A lista volta a valer para quem fizer login; confira com
+a conta do passo 5, que deve receber 403. `DRAW_SIGNUP` pode continuar `open`. **Não** volte para `closed` com gente
+de fora já cadastrada no login: com `closed`, quem passa pelo login entra no primeiro workspace.
+
+Com o cadastro aberto, o app não consulta mais `emails.txt` para os tokens de API: vale o papel no workspace. A saída
+de uma pessoa (seção 11) passa a ser só **Membros**, "Remover"; os tokens dela param junto. O arquivo continua
+existindo, porque o proxy o lê ao subir; tirá-lo do compose e do `ops/provision_lxc.sh` é um passo posterior.
+
+## 21. Admin da plataforma (#283)
+
+Em `/admin`, quem administra a plataforma lista os workspaces, busca, suspende, reativa e marca para exclusão. **Não vê
+conteúdo:** as rotas só devolvem nome, endereço, dono, número de pessoas, uso, datas e estado.
+
+| Variável | O que faz | Sem ela |
+|---|---|---|
+| `DRAW_PLATFORM_ADMINS` | Os e-mails do login de quem administra, separados por vírgula. Maiúsculas e espaços em volta não contam. Não é segredo, mas fica só no `/opt/app/.env`: o repositório é público. | Ninguém administra, e `/api/admin/…` responde 404 a todos. Um valor que não é e-mail faz o app recusar a subida. |
+
+- **Não é papel de workspace.** Um admin da plataforma que não é membro recebe 404 no conteúdo, como qualquer pessoa. Um
+  dono de workspace fora da lista recebe 404 em `/api/admin/…`, igual a um endereço que não existe.
+- **Ligar ou mudar a lista:** edite o `.env` e recrie o container (`docker compose -f deploy/compose.yaml --env-file .env
+  up -d draw`). O e-mail também precisa poder entrar (`emails.txt`).
+- **Proxy:** `/admin` e `/api/admin/…` pedem login. **Não** os ponha em `OAUTH2_PROXY_SKIP_AUTH_ROUTES`.
+
+| Ação | O que acontece na hora | Como se desfaz |
+|---|---|---|
+| Suspender | Os membros só leem, exportam e saem. Toda outra escrita responde 403. Links e incorporações respondem 404, tokens de API 403, a IA é recusada sem cobrar, e as conexões ao vivo caem. | Reativar. |
+| Marcar para exclusão | O mesmo que o pedido do dono: o workspace some para todos e é excluído de vez em 7 dias. | Um dono o mantém, em Configurações de outro workspace ou em "Criar workspace". Se estava suspenso, volta suspenso. A tela de admin não desfaz. |
+
+O workspace inicial (o primeiro) pode ser suspenso, mas não marcado para exclusão por aqui. Um pedido que já estava em
+andamento quando a suspensão entrou termina; o que começa depois não grava. Os expurgos por idade continuam valendo no
+workspace suspenso.
+
+**Registro:** cada ação grava, na mesma transação, uma linha em `platform_events` e uma na auditoria do workspace
+([Auditoria](auditoria.md#registro-da-plataforma)).
+
+**Rollback:** a migração `0026_platform_admin.sql` só amplia. O binário anterior responde 404 (`{"error":"not found"}`) em
+`/api/admin/…`, abre em `/admin` a página do app, que leva aos desenhos da pessoa, e ignora a variável. Ele **respeita** a
+suspensão já feita, com três diferenças: "sair do workspace" também responde 403, uma mudança de estado feita pelo binário
+novo só chega a ele em até 30 s, e um dono que cancela a exclusão de um workspace suspenso o recebe **ativo**. Confira a
+lista em `/admin` depois de avançar de novo.
+
+## 22. Privacidade, termos e security.txt (#298)
 
 Nascem desligados: sem `DRAW_LEGAL_*`, `DRAW_PRIVACY_CONTACT` e `DRAW_SECURITY_CONTACT` no `.env`, as rotas respondem 404 e
 nada é pedido a ninguém. **Não ligue antes da revisão jurídica:** a lista do que decidir, como ligar, conferir e desligar,

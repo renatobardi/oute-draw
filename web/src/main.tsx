@@ -16,13 +16,14 @@ const WorkspaceRoute = lazy(() => import("./pages/WorkspaceRoute").then((module)
 const LegacyRoute = lazy(() => import("./pages/WorkspaceRoute").then((module) => ({ default: module.LegacyRoute })));
 const NotFound = lazy(() => import("./pages/WorkspaceRoute").then((module) => ({ default: module.NotFound })));
 const NewWorkspace = lazy(() => import("./pages/NewWorkspace"));
+const Admin = lazy(() => import("./pages/Admin"));
 const InvitePage = lazy(() => import("./pages/InvitePage"));
 // "/" decides between the public home and the workspace; "/login" is the sign-in card.
 const Entry = lazy(() => import("./pages/Entry"));
 const Login = lazy(() => import("./pages/Login"));
 
 // As telas que pedem login: nelas o aceite dos termos vem antes (LegalGate).
-const SIGNED_IN = new Set(["workspace", "legacy", "newWorkspace", "invite"]);
+const SIGNED_IN = new Set(["workspace", "legacy", "newWorkspace", "invite", "admin"]);
 
 // O endereço inteiro: `?view=` também escolhe a tela.
 const useLocation = () => {
@@ -54,6 +55,8 @@ const App = () => {
           <Login />
         ) : route.kind === "newWorkspace" ? (
           <NewWorkspace />
+        ) : route.kind === "admin" ? (
+          <Admin />
         ) : route.kind === "invite" ? (
           <InvitePage />
         ) : route.kind === "notFound" ? (

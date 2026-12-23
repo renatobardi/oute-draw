@@ -6,7 +6,7 @@ export interface AuditEvent {
   id: string;
   at: string;
   action: string;
-  /** O nome de hoje; "Pessoa removida" quando a conta foi excluída. */
+  /** O nome de hoje; "Pessoa removida" quando a conta foi excluída, "Plataforma" quando foi quem administra a plataforma. */
   actor: string;
   actorEmail: string;
   targetKind: string;
@@ -51,6 +51,9 @@ const ACTIONS: Record<string, string> = {
   "workspace.exported": "Exportou o workspace",
   "workspace.kept": "Cancelou a exclusão do workspace",
   "account.deleted": "Excluiu a conta",
+  "platform.suspended": "Suspendeu o workspace",
+  "platform.reactivated": "Reativou o workspace",
+  "platform.deletion_marked": "Marcou o workspace para exclusão",
 };
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");

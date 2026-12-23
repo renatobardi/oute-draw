@@ -71,13 +71,14 @@ var beforeAcceptance = map[string]bool{
 // answers without a login, is refused to whoever has not accepted the current version. It
 // reads the pattern the request will match, so a new route is behind it from the start; the
 // live connection is one of them. Agents come in by token and are refused in agentGate, by
-// the same function.
+// the same function; so are the admins of the platform, in withPlatformAdmin, after everybody
+// else got the answer of an address that does not exist.
 func (s *Server) acceptanceGate(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Legal != nil {
 			_, pattern := mux.Handler(r)
 			_, path, _ := strings.Cut(pattern, " ")
-			private := strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/api/public/") && !beforeAcceptance[pattern]
+			private := strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/api/public/") && !strings.HasPrefix(path, "/api/admin/") && !beforeAcceptance[pattern]
 			if private {
 				// Without a session the route itself says so.
 				if u, ok := s.currentUser(r); ok && !s.mayProceed(w, r, u) {

@@ -21,8 +21,11 @@ import (
 const (
 	// maxIconBody leaves room for the JSON escaping of a full-size SVG.
 	maxIconBody = 6*svgicon.MaxSize + 4<<10
-	maxIconName = 60
-	maxIconSlug = 40
+	// Each one may cost a painter for seconds; a person sends a set of icons at once.
+	iconsPerMinute = 30
+	iconsBurst     = 120
+	maxIconName    = 60
+	maxIconSlug    = 40
 )
 
 // handleListIcons sends the library without the pictures: an editor that opens a drawing needs the
@@ -98,6 +101,11 @@ func (s *Server) handleAddIcon(w http.ResponseWriter, r *http.Request, u store.U
 	var body struct {
 		Name string `json:"name"`
 		SVG  string `json:"svg"`
+	}
+	if !s.iconLimit.allow(u.ID) {
+		w.Header().Set("Retry-After", "10")
+		writeError(w, http.StatusTooManyRequests, "too many icons sent in a short time")
+		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxIconBody)
 	if !readJSON(w, r, &body) {

@@ -245,3 +245,48 @@ func TestLegalIsOffByDefaultAndNeverHalf(t *testing.T) {
 		t.Fatalf("a bad security contact: %v", err)
 	}
 }
+
+func TestPlatformAdminsAreEmailsAndNobodyByDefault(t *testing.T) {
+	if c, err := loadWith(t, ""); err != nil || len(c.PlatformAdmins) != 0 {
+		t.Fatalf("unset: %v, %v", c.PlatformAdmins, err)
+	}
+	t.Setenv("DRAW_PLATFORM_ADMINS", "  Ana@Exemplo.Test , ,bia@exemplo.test,")
+	c, err := Load()
+	if err != nil || len(c.PlatformAdmins) != 2 || !c.PlatformAdmins["ana@exemplo.test"] || !c.PlatformAdmins["bia@exemplo.test"] {
+		t.Fatalf("two addresses: %v, %v", c.PlatformAdmins, err)
+	}
+	for _, bad := range []string{"ana", "ana@exemplo.test,bia", "@", "@exemplo.test", "ana@", "*", "ana@exemplo.test;bia@exemplo.test", "ana@exemplo.test bia@exemplo.test"} {
+		t.Setenv("DRAW_PLATFORM_ADMINS", bad)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "DRAW_PLATFORM_ADMINS") {
+			t.Errorf("%q: err = %v, want a DRAW_PLATFORM_ADMINS error", bad, err)
+		} else if strings.Contains(err.Error(), "exemplo") {
+			t.Errorf("the error repeats the address: %v", err)
+		}
+	}
+}
+
+// Any account past the login, with signup closed, would be made a member of the first
+// workspace: the app does not start like that.
+func TestTheLoginIsNotOpenedBeforeSignup(t *testing.T) {
+	for _, c := range []struct {
+		domains, signup string
+		ok              bool
+	}{
+		{"", "", true},
+		{"", "open", true},
+		{"*", "open", true},
+		{"*", "", false},
+		{"*", "closed", false},
+		{"exemplo.test", "closed", false},
+	} {
+		t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+		t.Setenv("DRAW_SECRET", strings.Repeat("s", 32))
+		t.Setenv("DRAW_LOGIN_DOMAINS", c.domains)
+		t.Setenv("DRAW_SIGNUP", c.signup)
+		_, err := Load()
+		if refused := err != nil && strings.Contains(err.Error(), "DRAW_LOGIN_DOMAINS"); refused == c.ok {
+			t.Errorf("DRAW_LOGIN_DOMAINS=%q DRAW_SIGNUP=%q: err = %v", c.domains, c.signup, err)
+		}
+	}
+}

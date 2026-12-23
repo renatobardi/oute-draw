@@ -25,6 +25,7 @@ var globalTables = map[string]bool{
 	"ai_grant_accounts": true, // a keyed hash of an account, kept to bound its credits (0022)
 	"access_log":        true, // accesses by account, not by workspace (0025)
 	"legal_acceptances": true, // who accepted which version of the terms, by person (0027)
+	"platform_events":   true, // what the platform's admins did; it outlives the workspace (0026)
 	"workspace_usage":   true, // one row per workspace, kept by the database itself (0019)
 }
 

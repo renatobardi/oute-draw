@@ -75,6 +75,12 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 		return
 	}
 	defer s.hub.Leave(sceneID, client)
+	// A workspace suspended between the door and here ended its connections before this one
+	// was among them: now that it is, the state is read again.
+	if ws, _, err := s.workspaceNow(r.Context(), a.Workspace, false); err != nil || ws.Status != "active" {
+		_ = conn.Close(websocket.StatusPolicyViolation, "the workspace is not active")
+		return
+	}
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

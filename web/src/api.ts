@@ -59,6 +59,8 @@ export interface Me {
   retention: { trashDays: number; autoVersionDays: number };
   /** O aceite dos termos e da política de privacidade; `null` quando não há o que aceitar. */
   legal: Legal | null;
+  /** Se `/admin` abre para esta pessoa. */
+  platformAdmin: boolean;
   /** O workspace aberto, com o papel de verdade ("owner" incluído). Só existe dentro de um (`meIn`). */
   workspace?: WorkspaceRef;
 }
@@ -81,6 +83,33 @@ export interface NewInvite {
   link: string;
   emailed: boolean;
 }
+
+/** Um workspace como quem administra a plataforma o vê: só metadado, nada do que está dentro dele. */
+export interface PlatformWorkspace {
+  id: string;
+  slug: string;
+  name: string;
+  status: string;
+  plan: string;
+  createdAt: string;
+  suspendedAt: string | null;
+  deletingAt: string | null;
+  /** O dono mais antigo no workspace, e quantos são. Vazio quando não há dono. */
+  ownerName: string;
+  ownerEmail: string;
+  owners: number;
+  members: number;
+  scenes: number;
+  fileBytes: number;
+  maxMembers: number | null;
+  maxScenes: number | null;
+  maxFileBytes: number | null;
+  /** Quando alguém do workspace usou o Draw pela última vez, nele ou em outro. */
+  lastSeenAt: string | null;
+  /** O workspace da própria instalação: não é excluído pela tela. */
+  first: boolean;
+}
+export type PlatformAction = "suspend" | "reactivate" | "delete";
 
 /** O que o workspace guarda e o que o plano deixa guardar. Limite `null`: sem limite. */
 export interface Usage {
@@ -432,15 +461,20 @@ export const api = {
   /** A lista de workspaces sai conferida: o resto do app não relê o formato. */
   me: async (): Promise<Me> => {
     const me = await get<Me>("/api/me");
-    const raw = me as { workspaces?: unknown; deleting?: unknown; legal?: unknown; retention?: { trashDays?: unknown; autoVersionDays?: unknown } };
+    const raw = me as { platformAdmin?: unknown; workspaces?: unknown; deleting?: unknown; legal?: unknown; retention?: { trashDays?: unknown; autoVersionDays?: unknown } };
     return {
       ...me,
       workspaces: readWorkspaces(raw.workspaces),
       leaving: readLeaving(raw.deleting),
       legal: readLegal(raw.legal),
+      platformAdmin: raw.platformAdmin === true,
       retention: { trashDays: readDays(raw.retention?.trashDays), autoVersionDays: readDays(raw.retention?.autoVersionDays) },
     };
   },
+  /** Uma página dos workspaces da plataforma; `before` é o `next` da página anterior. */
+  platformWorkspaces: (q: string, before: string) => get<{ workspaces: PlatformWorkspace[]; next: string }>(`/api/admin/workspaces?${new URLSearchParams({ q, before })}`),
+  platformAct: (id: string, action: PlatformAction, reason: string, confirm: string) =>
+    request<void>("POST", `/api/admin/workspaces/${encodeURIComponent(id)}/${action}`, { reason, confirm }),
   /** Um dono pede; o servidor confere o endereço digitado. Durante o prazo dá para voltar atrás (`keepWorkspace`). */
   deleteWorkspace: (confirm: string) => request<unknown>("DELETE", w("/api/workspace"), { confirm }),
   keepWorkspace: (slug: string) => request<WorkspaceRef>("POST", `/api/workspaces/${encodeURIComponent(slug)}/keep`),

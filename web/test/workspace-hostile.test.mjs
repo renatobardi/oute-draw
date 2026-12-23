@@ -255,3 +255,46 @@ test("auditoria: vazia diz o que aparece ali; só quem administra tem o item na 
     await bar.unmount();
   }
 });
+
+test("administração da plataforma: nome, endereço, dono e plano hostis saem como texto; cada pedido vai ao lugar certo", async () => {
+  const row = (id, extra) => ({ id, slug: "time-teste", name: "Time", status: "active", plan: "free", createdAt: new Date().toISOString(), suspendedAt: null, deletingAt: null, ownerName: "Ana", ownerEmail: "ana@exemplo.test", owners: 1, members: 2, scenes: 3, fileBytes: 2048, maxMembers: 10, maxScenes: 200, maxFileBytes: 1048576, lastSeenAt: null, first: false, ...extra });
+  const rows = [row("1", { name: HTML, slug: HTML, ownerName: HTML, ownerEmail: HTML, plan: HTML, status: HTML }), row("2", { name: LONG, ownerName: LONG, first: true })];
+  const asked = [];
+  let admin = true;
+  globalThis.fetch = async (path, init) => {
+    asked.push([init?.method ?? "GET", String(path), init?.body]);
+    if (path === "/api/me") return json({ user: person("eu", "Eu", "viewer"), features: {}, workspaces: [], platformAdmin: admin });
+    return init?.method === "POST" ? new Response(null, { status: 204 }) : json({ workspaces: rows, next: "" });
+  };
+  let view = await mount(lib.createElement(lib.Admin));
+  for (let i = 0; i < 40 && !view.host.querySelector("tbody tr"); i++) await lib.act(async () => new Promise((r) => setTimeout(r, 25)));
+  const cells = [...view.host.querySelectorAll("tbody tr")][0].querySelectorAll("td");
+  assert.equal(cells[0].querySelector("span").textContent, HTML);
+  assert.equal(cells[0].querySelector("span").getAttribute("title"), HTML);
+  assert.equal(cells[2].textContent, HTML + HTML);
+  assertInert(view.host);
+  const click = (el) => lib.act(async () => el.click());
+  const named = (name) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === name);
+  // O workspace inicial não oferece a exclusão.
+  const menus = view.host.querySelectorAll('button[aria-haspopup="menu"]');
+  await click(menus[1]);
+  assert.ok(named("Suspender…"));
+  assert.equal(named("Marcar para exclusão…"), undefined);
+  await click(menus[1]);
+  await click(menus[0]);
+  await click(named("Suspender…"));
+  assertInert(document.body);
+  await click(named("Suspender"));
+  assert.deepEqual(asked.at(-1), ["POST", "/api/admin/workspaces/1/suspend", JSON.stringify({ reason: "", confirm: "" })]);
+  assert.ok(view.host.textContent.includes("foi suspenso"));
+  assertInert(view.host);
+  await view.unmount();
+
+  // Quem não administra vê a página de um endereço que não existe, e nada é pedido.
+  admin = false;
+  asked.length = 0;
+  view = await mount(lib.createElement(lib.Admin));
+  assert.ok(view.host.textContent.includes("Endereço não encontrado"));
+  assert.deepEqual(asked.map((a) => a[1]), ["/api/me"]);
+  await view.unmount();
+});

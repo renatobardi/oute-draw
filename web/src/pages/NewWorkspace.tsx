@@ -6,7 +6,7 @@ import { navigate } from "../nav";
 import { loginPath, rememberWorkspace, useSession } from "../session";
 import { Button, Input, Label } from "../ui/components";
 import { Loading } from "../ui/Loading";
-import { NEW_WORKSPACE_PATH, appPath, slugFromName, slugProblem, validSlug } from "../workspace";
+import { ADMIN_PATH, NEW_WORKSPACE_PATH, appPath, slugFromName, slugProblem, validSlug } from "../workspace";
 import { LeavingWorkspaces, MyData } from "./workspace/Data";
 import { FootLink, SIGN_OUT, Standalone } from "./Standalone";
 
@@ -53,6 +53,11 @@ export const NewWorkspace = () => {
           {has && (
             <FootLink href="/" onClick={() => navigate("/")}>
               Voltar para os desenhos
+            </FootLink>
+          )}
+          {session.me.platformAdmin && (
+            <FootLink href={ADMIN_PATH} onClick={() => navigate(ADMIN_PATH)}>
+              Administrar a plataforma
             </FootLink>
           )}
           <FootLink href={SIGN_OUT}>Sair</FootLink>
