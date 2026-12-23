@@ -84,7 +84,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 	s := &Server{
 		cfg: cfg, store: st, hub: hub.New(), web: app, log: log,
 		http:  client,
-		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Box: box, HTTP: client}, st, log),
+		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Routing: cfg.AIRouting, Box: box, HTTP: client}, st, log),
 		users: map[string]cachedUser{},
 
 		dsl:        dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),

@@ -38,6 +38,8 @@ type Config struct {
 	AIModel          string
 	// AIVisionModel reads images (#149). Empty: no model chosen yet.
 	AIVisionModel string
+	// AIRouting narrows which of OpenRouter's providers may serve a call (ai.Routing).
+	AIRouting ai.Routing
 	// AIKeySecret seals the people's own API keys (AES-256-GCM, 32 bytes). Without it
 	// the own-key field is off and only the credit applies.
 	AIKeySecret []byte
@@ -94,6 +96,11 @@ func Load() (Config, error) {
 			errs = append(errs, errors.New("DRAW_SMTP_PORT must be a port number between 1 and 65535"))
 		}
 		c.SMTP.Port = n
+	}
+	if r, err := ai.ParseRouting(env("DRAW_AI_DATA_POLICY", ""), env("DRAW_AI_PROVIDERS", "")); err != nil {
+		errs = append(errs, fmt.Errorf("DRAW_AI_DATA_POLICY / DRAW_AI_PROVIDERS: %w", err))
+	} else {
+		c.AIRouting = r
 	}
 	if !ai.Priced(c.AIModel) {
 		errs = append(errs, fmt.Errorf("DRAW_AI_MODEL %q is not in the price table (internal/ai/price.go)", c.AIModel))

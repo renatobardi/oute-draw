@@ -59,6 +59,8 @@ type Config struct {
 	VisionModel string
 	// Box is nil when DRAW_SECRET_KEY is not set: there are no own keys then.
 	Box *Box
+	// Routing says which of OpenRouter's providers may serve a call (routing.go).
+	Routing Routing
 	// BaseURL replaces DefaultBaseURL; only tests set it.
 	BaseURL string
 	// BaseURLs replaces the address of a provider, by id; only tests set it.
@@ -555,6 +557,7 @@ func (s *Service) chatComplete(ctx context.Context, p Provider, key, model strin
 		// Asks OpenRouter to put the cost of the call in the answer. The field is its own:
 		// the other providers do not get it.
 		in.Usage = &usageOption{Include: true}
+		in.Provider = s.cfg.Routing.option()
 	}
 	var resp chatResponse
 	if err := s.do(ctx, s.base(p), key, http.MethodPost, "/chat/completions", in, &resp); err != nil {
@@ -620,6 +623,8 @@ type chatRequest struct {
 	MaxTokens int64         `json:"max_tokens"`
 	Messages  []chatMessage `json:"messages"`
 	Usage     *usageOption  `json:"usage,omitempty"`
+	// Provider is OpenRouter's own field too: which providers may serve the call.
+	Provider *providerOption `json:"provider,omitempty"`
 }
 
 // chatResponse is the part of the OpenRouter answer that is read.
