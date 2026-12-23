@@ -8,7 +8,7 @@
     "predev": "npm run --silent icons",
     "dev": "vite",
     "prebuild": "npm run --silent icons",
-    "build": "tsc --noEmit && vite build && vite build -c vite.agent.config.ts && touch dist/.gitkeep dist-agent/.gitkeep",
+    "build": "tsc --noEmit && vite build && vite build -c vite.agent.config.ts && vite build -c vite.document.config.ts && touch dist/.gitkeep dist-agent/.gitkeep",
     "precheck": "npm run --silent icons",
     "check": "tsc --noEmit",
     "pretest": "npm run --silent icons",

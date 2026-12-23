@@ -272,8 +272,10 @@ func TestWhoCrossesWorkspaces(t *testing.T) {
 		"tokens.go":     {2, "UseToken: an API token names its workspace; PruneCalls: the trail of every workspace ages alike"},
 		"lifecycle.go":  {1, "DeleteAccount: a person's trail is in every workspace they were in"},
 		"invites.go":    {2, "AcceptInvite: an invitation's token names its workspace; PruneInvites: every workspace's expire alike"},
-		"linktokens.go": {2, "LinkTokens and ClearLinkTokens: the tokens of before leave the clear in the whole database at once"},
+		"export.go":     {1, "CommentsBy: a person takes along what they wrote in every workspace"},
+		"retention.go":  {1, "Purge: the trash, the automatic versions and the revoked links of every workspace age alike"},
 		"mentions.go":   {5, "ClaimMail and FinishMail: one mailer sends the mentions of every workspace"},
+		"linktokens.go": {2, "LinkTokens and ClearLinkTokens: the tokens of before leave the clear in the whole database at once"},
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

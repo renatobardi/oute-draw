@@ -1283,6 +1283,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 flush={() => syncRef.current?.flush() ?? Promise.resolve()}
                 onRestored={() => void syncRef.current?.resync().catch(() => undefined)}
                 onError={notice}
+                autoDays={me?.retention.autoVersionDays}
               />
             )}
             {(panel === "library" || panel === "search" || panel === "code") && (

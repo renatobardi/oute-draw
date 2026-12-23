@@ -160,6 +160,34 @@ export const readWorkspaces = (raw: unknown): WorkspaceRef[] => {
   return out;
 };
 
+/** Um workspace da pessoa que está em exclusão e ainda pode ser mantido. */
+export interface LeavingWorkspace {
+  slug: string;
+  name: string;
+  /** Até quando dá para manter (ISO), ou "" se o servidor não disse. */
+  keepUntil: string;
+}
+
+/** A lista `deleting` de `/api/me`, lida com o mesmo cuidado de `readWorkspaces`. */
+export const readLeaving = (raw: unknown): LeavingWorkspace[] => {
+  if (!Array.isArray(raw)) return [];
+  const out: LeavingWorkspace[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const w = item as Record<string, unknown>;
+    const slug = w.slug;
+    if (!validSlug(slug) || out.some((o) => o.slug === slug)) continue;
+    const until = typeof w.keepUntil === "string" && !Number.isNaN(Date.parse(w.keepUntil)) ? w.keepUntil : "";
+    out.push({ slug, name: typeof w.name === "string" && w.name.trim() ? w.name : slug, keepUntil: until });
+  }
+  return out;
+};
+
+/** Um prazo em dias de `/api/me`: 0 (nunca) para tudo o que não é um número de dias. */
+export const readDays = (raw: unknown): number => (typeof raw === "number" && Number.isInteger(raw) && raw > 0 && raw <= 3650 ? raw : 0);
+
+export const daysLabel = (n: number): string => (n === 1 ? "1 dia" : `${n.toLocaleString("pt-BR")} dias`);
+
 /** O workspace que "/" abre: o último usado, se a pessoa ainda está nele; senão o primeiro da lista. */
 export const pickWorkspace = (list: readonly WorkspaceRef[], last: string | null): WorkspaceRef | null => list.find((w) => w.slug === last) ?? list[0] ?? null;
 

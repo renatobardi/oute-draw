@@ -1,6 +1,6 @@
 import { knownMessage, serverMessage } from "./apiMessages.ts";
 import { liveProtocols } from "./live.ts";
-import { apiPath, currentWorkspace, quotaMessage, readWorkspaces, type MemberRole, type WorkspaceRef } from "./workspace.ts";
+import { apiPath, currentWorkspace, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
 import type { Preview } from "./dsl/ops.ts";
 import type { TeamStyle } from "./dsl/team.ts";
 
@@ -51,6 +51,10 @@ export interface Me {
   features: { ai: boolean; email: boolean };
   /** Os workspaces da pessoa, já conferidos (`readWorkspaces`). */
   workspaces: WorkspaceRef[];
+  /** Os workspaces de que a pessoa é dona e que estão em exclusão: ainda dá para manter. */
+  leaving: LeavingWorkspace[];
+  /** Depois de quantos dias o servidor exclui de vez o que ninguém pediu para guardar; 0 é nunca. */
+  retention: { trashDays: number; autoVersionDays: number };
   /** O workspace aberto, com o papel de verdade ("owner" incluído). Só existe dentro de um (`meIn`). */
   workspace?: WorkspaceRef;
 }
@@ -303,6 +307,8 @@ export class ApiError extends Error {
     public detail?: string,
     /** Resposta 402: o nome do limite do plano que a escrita passaria (`scenes`, `file_bytes`…). */
     public quota?: string,
+    /** O workspace de que o erro fala: o que impede a pessoa de excluir a conta. */
+    public workspace?: { slug: string; name: string },
   ) {
     super(message);
   }
@@ -364,17 +370,19 @@ export async function request<T>(
     let problems: string[] | undefined;
     let code: string | undefined;
     let quota: string | undefined;
+    let about: { slug: string; name: string } | undefined;
     try {
       const answer = await res.json();
       quota = typeof answer.quota === "string" ? answer.quota : undefined;
       detail = answer.error ?? "";
+      if (validSlug(answer.workspace)) about = { slug: answer.workspace, name: typeof answer.name === "string" && answer.name ? answer.name : answer.workspace };
       reason = answer.reason;
       code = typeof answer.code === "string" ? answer.code : undefined;
       problems = Array.isArray(answer.problems) ? answer.problems.filter((p: unknown) => typeof p === "string") : undefined;
     } catch {
       /* not JSON: the proxy answered, not the app */
     }
-    throw new ApiError(res.status, errorMessage(res.status, detail, quota), reason, problems, code, detail, quota);
+    throw new ApiError(res.status, errorMessage(res.status, detail, quota), reason, problems, code, detail, quota, about);
   }
   if (res.status === 204) {
     return undefined as T;
@@ -419,8 +427,23 @@ export const api = {
   /** A lista de workspaces sai conferida: o resto do app não relê o formato. */
   me: async (): Promise<Me> => {
     const me = await get<Me>("/api/me");
-    return { ...me, workspaces: readWorkspaces((me as { workspaces?: unknown }).workspaces) };
+    const raw = me as { workspaces?: unknown; deleting?: unknown; retention?: { trashDays?: unknown; autoVersionDays?: unknown } };
+    return {
+      ...me,
+      workspaces: readWorkspaces(raw.workspaces),
+      leaving: readLeaving(raw.deleting),
+      retention: { trashDays: readDays(raw.retention?.trashDays), autoVersionDays: readDays(raw.retention?.autoVersionDays) },
+    };
   },
+  /** Um dono pede; o servidor confere o endereço digitado. Durante o prazo dá para voltar atrás (`keepWorkspace`). */
+  deleteWorkspace: (confirm: string) => request<unknown>("DELETE", w("/api/workspace"), { confirm }),
+  keepWorkspace: (slug: string) => request<WorkspaceRef>("POST", `/api/workspaces/${encodeURIComponent(slug)}/keep`),
+  /** Diz se a exportação pode começar; quem baixa é o navegador, em `exportWorkspaceUrl`, sem passar pela memória da aba. */
+  canExportWorkspace: () => request<void>("GET", w("/api/workspace/export?check=1")),
+  exportWorkspaceUrl: () => w("/api/workspace/export"),
+  canExportAccount: () => request<void>("GET", "/api/account/export?check=1"),
+  exportAccountUrl: () => "/api/account/export",
+  deleteAccount: (confirm: string) => request<void>("DELETE", "/api/account", { confirm }),
   createWorkspace: (name: string, slug: string) => request<WorkspaceRef>("POST", "/api/workspaces", { name, slug }),
   acceptInvite: (token: string) => request<WorkspaceRef>("POST", "/api/invites/accept", { token }),
 

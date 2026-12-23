@@ -14,6 +14,9 @@ import {
   parseRoute,
   pickWorkspace,
   quotaMessage,
+  daysLabel,
+  readDays,
+  readLeaving,
   readWorkspaces,
   setWorkspace,
   slugFromName,
@@ -134,6 +137,25 @@ test("/api/me: `workspaces` ausente, vazio ou com item malformado não quebra ne
     { id: "", slug: "sem-nome", name: "sem-nome", status: "active", role: "viewer" },
     { id: "", slug: "nome-estranho", name: "nome-estranho", status: "active", role: "admin" },
   ]);
+});
+
+test("/api/me: `deleting` malformado não vira caminho, e uma data que não é data some", () => {
+  for (const absent of [undefined, null, "x", 3, {}]) assert.deepEqual(readLeaving(absent), []);
+  assert.deepEqual(
+    readLeaving([null, "a", { slug: "../x" }, { slug: "keep/../me" }, { slug: "time-a", name: "<b>A</b>", keepUntil: "2026-12-30T10:00:00Z" }, { slug: "time-a" }, { slug: "time-b", name: " ", keepUntil: "logo" }, { slug: "time-c", keepUntil: 5 }]),
+    [
+      { slug: "time-a", name: "<b>A</b>", keepUntil: "2026-12-30T10:00:00Z" },
+      { slug: "time-b", name: "time-b", keepUntil: "" },
+      { slug: "time-c", name: "time-c", keepUntil: "" },
+    ],
+  );
+});
+
+test("prazo em dias: só um número de dias vale; o resto é nunca", () => {
+  assert.equal(readDays(30), 30);
+  for (const bad of [0, -1, 1.5, "30", null, undefined, NaN, Infinity, 1e9, {}]) assert.equal(readDays(bad), 0, String(bad));
+  assert.equal(daysLabel(1), "1 dia");
+  assert.equal(daysLabel(30), "30 dias");
 });
 
 test("/api/me: nome com HTML e com 200 caracteres passa como texto, inteiro", () => {

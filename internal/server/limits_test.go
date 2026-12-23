@@ -442,6 +442,10 @@ func TestALiveMessageOverTheCeilingOfItsTypeClosesTheConnection(t *testing.T) {
 	}
 	listener := member()
 	listener.SetReadLimit(-1)
+	// The hello says the listener is in the room; until then what is relayed is not for it.
+	if _, _, err := listener.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
 	heard := make(chan int, 64)
 	go func() {
 		for {
