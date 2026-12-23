@@ -58,7 +58,7 @@ navegador ── nginx (host) ── oauth2-proxy ── oute-draw (Go) ── P
 
 ## Desenvolvimento
 
-Precisa de Go, Node 24 e um Postgres com um schema em que o papel possa criar tabelas.
+Precisa de Go, Node 26 e um Postgres com um schema em que o papel possa criar tabelas.
 
 ```sh
 make web     # build do app web (necessário antes do primeiro `go build`)
