@@ -42,6 +42,27 @@ func testSchema() string {
 	return "draw_test"
 }
 
+// seeEveryWorkspace lets a connection of the tests, which looks at the tables from outside
+// the app, read and write the rows of every workspace (migration 0014). What it writes
+// without naming a workspace lands, like what the app writes, in the first one.
+func seeEveryWorkspace(t testing.TB, conn *pgx.Conn) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := conn.Exec(ctx, `SET app.cross_workspace = 'on'`); err != nil {
+		t.Fatal(err)
+	}
+	var ws *string
+	if err := conn.QueryRow(ctx, `SELECT to_regclass('workspaces')::text`).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	if ws == nil {
+		return // a schema from before workspaces
+	}
+	if _, err := conn.Exec(ctx, `SELECT set_config('app.workspace_id', coalesce((SELECT id::text FROM workspaces ORDER BY created_at, id LIMIT 1), ''), false)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A table without workspace_id is either global or waiting on a named issue. A new table
 // that is neither breaks this test, so nobody adds customer data that belongs to no one.
 func TestEveryTableBelongsToAWorkspace(t *testing.T) {
@@ -252,6 +273,13 @@ func schemaUpTo(t *testing.T, conn *pgx.Conn, before string) (run func(name stri
 // n tells the rows of one call from those of another.
 func seedEveryScopedTable(t *testing.T, conn *pgx.Conn, n int, role string) (user string) {
 	t.Helper()
+	return seedScopedTables(t, conn, n, role, true)
+}
+
+// seedScopedTables is seedEveryScopedTable with the choice of leaving team_style out: that
+// table still holds one row for the whole database (#280 gives each workspace its own).
+func seedScopedTables(t *testing.T, conn *pgx.Conn, n int, role string, style bool) (user string) {
+	t.Helper()
 	id := func(k int) string { return fmt.Sprintf("00000000-0000-4000-8000-%04d%08d", n, k) }
 	user = id(1)
 	col, scene, version, share, comment, token, embed, icon := id(2), id(3), id(4), id(5), id(6), id(7), id(8), id(9)
@@ -280,6 +308,9 @@ func seedEveryScopedTable(t *testing.T, conn *pgx.Conn, n int, role string) (use
 		t.Fatalf("the seed covers %d tables and scopedTables has %d", len(seed)-1, len(scopedTables))
 	}
 	for _, s := range seed {
+		if !style && strings.Contains(s.sql, "team_style") {
+			continue
+		}
 		if _, err := conn.Exec(context.Background(), s.sql, s.args...); err != nil {
 			t.Fatalf("seed %d: %s: %v", n, s.sql, err)
 		}

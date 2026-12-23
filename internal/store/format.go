@@ -102,6 +102,11 @@ func (s *Store) Format(ctx context.Context, action string) (FormatReport, error)
 		return rep, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	// The stored format is one for the whole database: this command rewrites the drawings of
+	// every workspace, whatever workspace the store is in.
+	if _, err := tx.Exec(ctx, crossWorkspaces); err != nil {
+		return rep, err
+	}
 	write := action == FormatUp || action == FormatDown
 	if write {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+formatLock+`)`); err != nil {

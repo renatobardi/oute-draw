@@ -565,6 +565,7 @@ func (e *env) sqlRow(q string, args []any, dest ...any) {
 		e.t.Fatal(err)
 	}
 	defer conn.Close(ctx)
+	seeEveryWorkspace(e.t, conn)
 	schema := os.Getenv("DRAW_TEST_DB_SCHEMA")
 	if schema == "" {
 		schema = "draw_test"

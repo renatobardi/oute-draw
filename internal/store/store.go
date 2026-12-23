@@ -103,6 +103,11 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// A migration works on the rows of every workspace (0014 explains the setting).
+		if _, err := tx.Exec(ctx, crossWorkspaces); err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
 		if _, err := tx.Exec(ctx, string(sql)); err != nil {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("migration %s: %w", name, err)

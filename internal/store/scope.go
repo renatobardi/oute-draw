@@ -18,6 +18,11 @@ var ErrNoWorkspace = errors.New("store: no workspace")
 // Row-level security reads it (#275): a statement that declared none sees no row.
 const declare = `SELECT set_config('app.workspace_id', $1, true)`
 
+// crossWorkspaces opens, for the transaction that runs it, the rows of every workspace
+// (migration 0014). Only what crosses workspaces by definition may send it; a test keeps
+// the list of who does.
+const crossWorkspaces = `SELECT set_config('app.cross_workspace', 'on', true)`
+
 // db is what the store sends statements through: the pool itself, or the pool inside one
 // workspace. The methods are the ones the store used on the pool, so a query reads the same
 // in both.
