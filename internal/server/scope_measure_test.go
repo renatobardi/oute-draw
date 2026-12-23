@@ -11,9 +11,9 @@ import (
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
-// TestMeasureStoreInAWorkspace prints what declaring the workspace costs (#275): the same
-// statements through the store outside any workspace, which sends them as the binary of
-// before did, and inside one. It checks nothing and runs only when asked:
+// TestMeasureStoreInAWorkspace prints how long four common statements take through the
+// store inside a workspace. It checks nothing and runs only when asked; the numbers of two
+// branches are compared by running it on each:
 //
 //	DRAW_MEASURE=1 go test -count=1 -run MeasureStoreInAWorkspace -v ./internal/server/
 func TestMeasureStoreInAWorkspace(t *testing.T) {
@@ -23,11 +23,6 @@ func TestMeasureStoreInAWorkspace(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	inside := e.srv.store
-	outside, err := store.Open(ctx, os.Getenv("DRAW_TEST_DATABASE_URL"), testSchema())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(outside.Close)
 	owner, err := inside.EnsureUser(ctx, "ana@exemplo.test", "Ana", "editor", false)
 	if err != nil {
 		t.Fatal(err)
@@ -67,22 +62,12 @@ func TestMeasureStoreInAWorkspace(t *testing.T) {
 		}},
 	}
 	for _, s := range steps {
-		// Alternate the two stores so neither gets the warm cache alone.
-		var out, in time.Duration
+		start := time.Now()
 		for i := 0; i < rounds; i++ {
-			a := time.Now()
-			if err := s.run(outside, i); err != nil {
-				t.Fatalf("%s, fora: %v", s.name, err)
-			}
-			b := time.Now()
 			if err := s.run(inside, i); err != nil {
-				t.Fatalf("%s, dentro: %v", s.name, err)
+				t.Fatalf("%s: %v", s.name, err)
 			}
-			out += b.Sub(a)
-			in += time.Since(b)
 		}
-		t.Logf("%-22s fora de workspace %7.1f µs   dentro %7.1f µs   diferença %+6.1f µs (%+.0f%%)", s.name,
-			float64(out.Microseconds())/rounds, float64(in.Microseconds())/rounds,
-			float64((in-out).Microseconds())/rounds, 100*float64(in-out)/float64(out))
+		t.Logf("%-22s %7.1f µs", s.name, float64(time.Since(start).Microseconds())/rounds)
 	}
 }

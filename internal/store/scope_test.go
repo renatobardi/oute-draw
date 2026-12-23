@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -252,5 +253,60 @@ func TestTheWorkspaceIsAValueNotSQL(t *testing.T) {
 	var got string
 	if err := st.In("a\x00b").db.QueryRow(ctx, declared).Scan(&got); err == nil {
 		t.Errorf("a workspace with a NUL byte was declared as %q", got)
+	}
+}
+
+// Only what crosses workspaces by definition opens the policy of the database (migration
+// 0014). The list is short on purpose and lives here: a new use has to be argued for by
+// adding it, with its reason.
+func TestWhoCrossesWorkspaces(t *testing.T) {
+	allowed := map[string]string{
+		"store.go":  "Migrate: a migration works on the rows of every workspace",
+		"format.go": "Format: the stored format is one for the whole database",
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") || f == "scope.go" { // scope.go only defines it
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(src), "crossWorkspaces") + strings.Count(string(src), "app.cross_workspace"); n > 0 {
+			seen[f] = n
+		}
+	}
+	for f, n := range seen {
+		if allowed[f] == "" {
+			t.Errorf("%s opens the rows of every workspace (%d times) and is not on the list", f, n)
+		} else if n != 1 {
+			t.Errorf("%s opens the rows of every workspace %d times, want once (%s)", f, n, allowed[f])
+		}
+	}
+	for f := range allowed {
+		if seen[f] == 0 {
+			t.Errorf("%s is on the list and no longer crosses workspaces: take it off", f)
+		}
+	}
+	// Outside the store, nobody: the server reaches the database only through it.
+	for _, dir := range []string{"../server", "../ai", "../../cmd/oute-draw"} {
+		others, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+		for _, f := range others {
+			if strings.HasSuffix(f, "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(src), "cross_workspace") {
+				t.Errorf("%s names app.cross_workspace: only the store may", f)
+			}
+		}
 	}
 }

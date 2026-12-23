@@ -265,6 +265,7 @@ func testConn(t *testing.T) *pgx.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
+	seeEveryWorkspace(t, conn)
 	t.Cleanup(func() { conn.Close(context.Background()) })
 	return conn
 }
