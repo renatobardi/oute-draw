@@ -27,7 +27,7 @@ type AIDebit struct {
 // GrantAICredit gives amount to the person once. It reports whether it did: a
 // second call, even a concurrent one, changes nothing.
 func (s *Store) GrantAICredit(ctx context.Context, userID string, amount int64) (bool, error) {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -51,7 +51,7 @@ func (s *Store) GrantAICredit(ctx context.Context, userID string, amount int64) 
 // AICreditBalance returns the balance in micro-dollars; no row means no credit yet.
 func (s *Store) AICreditBalance(ctx context.Context, userID string) (int64, error) {
 	var b int64
-	err := s.pool.QueryRow(ctx, `SELECT balance_micro FROM ai_credit_balances WHERE user_id = $1`, userID).Scan(&b)
+	err := s.db.QueryRow(ctx, `SELECT balance_micro FROM ai_credit_balances WHERE user_id = $1`, userID).Scan(&b)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -62,7 +62,7 @@ func (s *Store) AICreditBalance(ctx context.Context, userID string) (int64, erro
 // It is read from the ledger: the amount of the grant changed over time.
 func (s *Store) AICreditGranted(ctx context.Context, userID string) (int64, error) {
 	var a int64
-	err := s.pool.QueryRow(ctx, `SELECT amount_micro FROM ai_credit_entries WHERE user_id = $1 AND kind = 'grant'`, userID).Scan(&a)
+	err := s.db.QueryRow(ctx, `SELECT amount_micro FROM ai_credit_entries WHERE user_id = $1 AND kind = 'grant'`, userID).Scan(&a)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -73,7 +73,7 @@ func (s *Store) AICreditGranted(ctx context.Context, userID string) (int64, erro
 // cost, and refuses with ErrNoCredit unless the balance minus the holds of the calls
 // already running is above zero. The row lock makes two calls at once count each other.
 func (s *Store) ReserveAICredit(ctx context.Context, userID string, hold int64, ttl time.Duration) (string, error) {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -106,14 +106,14 @@ func (s *Store) ReserveAICredit(ctx context.Context, userID string, hold int64, 
 
 // ReleaseAICredit drops a hold whose call did not end in a charge.
 func (s *Store) ReleaseAICredit(ctx context.Context, holdID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM ai_credit_holds WHERE id = $1`, holdID)
+	_, err := s.db.Exec(ctx, `DELETE FROM ai_credit_holds WHERE id = $1`, holdID)
 	return err
 }
 
 // SettleAICredit ends a call: the hold goes away and the cost is debited, in one
 // transaction. The last call may leave the balance below zero; none starts after it.
 func (s *Store) SettleAICredit(ctx context.Context, holdID string, d AIDebit) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ type AIChoice struct {
 
 // AIKeys returns every key the person stored, one per provider.
 func (s *Store) AIKeys(ctx context.Context, userID string) ([]AIUserKey, error) {
-	rows, err := s.pool.Query(ctx, `SELECT provider, ciphertext, hint FROM ai_provider_keys WHERE user_id = $1 ORDER BY provider`, userID)
+	rows, err := s.db.Query(ctx, `SELECT provider, ciphertext, hint FROM ai_provider_keys WHERE user_id = $1 ORDER BY provider`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (s *Store) AIKeys(ctx context.Context, userID string) ([]AIUserKey, error) 
 // AIKey returns the person's stored key for a provider, or ErrNotFound.
 func (s *Store) AIKey(ctx context.Context, userID, provider string) (AIUserKey, error) {
 	k := AIUserKey{Provider: provider}
-	err := s.pool.QueryRow(ctx, `SELECT ciphertext, hint FROM ai_provider_keys WHERE user_id = $1 AND provider = $2`,
+	err := s.db.QueryRow(ctx, `SELECT ciphertext, hint FROM ai_provider_keys WHERE user_id = $1 AND provider = $2`,
 		userID, provider).Scan(&k.Ciphertext, &k.Hint)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return k, ErrNotFound
@@ -176,7 +176,7 @@ func (s *Store) AIKey(ctx context.Context, userID, provider string) (AIUserKey, 
 // SetAIKey stores or replaces the person's sealed key for a provider. The first key a
 // person stores becomes the one in use; a later one does not take the place of the first.
 func (s *Store) SetAIKey(ctx context.Context, userID string, k AIUserKey) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -196,7 +196,7 @@ func (s *Store) SetAIKey(ctx context.Context, userID string, k AIUserKey) error 
 // DeleteAIKey removes the person's key for a provider; there being none is not an error.
 // If it was the one in use, another stored key takes its place, or none.
 func (s *Store) DeleteAIKey(ctx context.Context, userID, provider string) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -218,7 +218,7 @@ func (s *Store) DeleteAIKey(ctx context.Context, userID, provider string) error 
 // AIChoice returns which key the person uses, or ErrNotFound when they have none.
 func (s *Store) AIChoice(ctx context.Context, userID string) (AIChoice, error) {
 	var c AIChoice
-	err := s.pool.QueryRow(ctx, `SELECT provider, model FROM ai_user_choice WHERE user_id = $1`, userID).Scan(&c.Provider, &c.Model)
+	err := s.db.QueryRow(ctx, `SELECT provider, model FROM ai_user_choice WHERE user_id = $1`, userID).Scan(&c.Provider, &c.Model)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -228,7 +228,7 @@ func (s *Store) AIChoice(ctx context.Context, userID string) (AIChoice, error) {
 // SetAIChoice makes one of the person's stored keys the one in use, with a model. It is
 // ErrNotFound when the person has no key for that provider.
 func (s *Store) SetAIChoice(ctx context.Context, userID string, c AIChoice) error {
-	tag, err := s.pool.Exec(ctx, `INSERT INTO ai_user_choice (user_id, provider, model)
+	tag, err := s.db.Exec(ctx, `INSERT INTO ai_user_choice (user_id, provider, model)
 		SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM ai_provider_keys WHERE user_id = $1 AND provider = $2)
 		ON CONFLICT (user_id) DO UPDATE SET provider = EXCLUDED.provider, model = EXCLUDED.model, updated_at = now()`,
 		userID, c.Provider, c.Model)

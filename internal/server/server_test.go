@@ -74,6 +74,12 @@ func setup(t *testing.T) *env {
 	if err := st.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// As main does: the app works inside the first workspace.
+	ws, err := st.FirstWorkspace(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = st.In(ws)
 	cfg := config.Config{
 		AuthMode: "proxy", EmailHeader: "X-Forwarded-Email", NameHeader: "X-Forwarded-Preferred-Username",
 		DefaultRole: "editor", AdminEmails: map[string]bool{"admin@oute.pro": true},

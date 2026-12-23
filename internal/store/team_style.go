@@ -204,7 +204,7 @@ func (p *AIPresets) Validate() error {
 // TeamStyle is the saved style, or "Padrão do Draw" when none was saved.
 func (s *Store) TeamStyle(ctx context.Context) (TeamStyle, error) {
 	var raw []byte
-	err := s.pool.QueryRow(ctx, `SELECT style FROM team_style`).Scan(&raw)
+	err := s.db.QueryRow(ctx, `SELECT style FROM team_style`).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && raw == nil) {
 		return DefaultTeamStyle(), nil
 	}
@@ -228,7 +228,7 @@ func (s *Store) SetTeamStyle(ctx context.Context, t TeamStyle, userID string) er
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO team_style (singleton, style, updated_by) VALUES (true, $1, $2)
+	_, err = s.db.Exec(ctx, `INSERT INTO team_style (singleton, style, updated_by) VALUES (true, $1, $2)
 		ON CONFLICT (singleton) DO UPDATE SET style = EXCLUDED.style, updated_by = EXCLUDED.updated_by, updated_at = now()`, raw, userID)
 	return err
 }
@@ -236,7 +236,7 @@ func (s *Store) SetTeamStyle(ctx context.Context, t TeamStyle, userID string) er
 // AIPresets are the saved presets; none saved is the empty set.
 func (s *Store) AIPresets(ctx context.Context) (AIPresets, error) {
 	var raw []byte
-	err := s.pool.QueryRow(ctx, `SELECT presets FROM team_style`).Scan(&raw)
+	err := s.db.QueryRow(ctx, `SELECT presets FROM team_style`).Scan(&raw)
 	empty := AIPresets{Examples: []PresetExample{}, References: []PresetRef{}}
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && raw == nil) {
 		return empty, nil
@@ -257,7 +257,7 @@ func (s *Store) SetAIPresets(ctx context.Context, p AIPresets, userID string) er
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO team_style (singleton, presets, updated_by) VALUES (true, $1, $2)
+	_, err = s.db.Exec(ctx, `INSERT INTO team_style (singleton, presets, updated_by) VALUES (true, $1, $2)
 		ON CONFLICT (singleton) DO UPDATE SET presets = EXCLUDED.presets, updated_by = EXCLUDED.updated_by, updated_at = now()`, raw, userID)
 	return err
 }

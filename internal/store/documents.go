@@ -24,13 +24,13 @@ type Document struct {
 func (s *Store) GetDocument(ctx context.Context, sceneID string) (Document, error) {
 	d := Document{Updates: [][]byte{}}
 	var exists bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scenes WHERE id = $1)`, sceneID).Scan(&exists); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scenes WHERE id = $1)`, sceneID).Scan(&exists); err != nil {
 		return d, notFound(err)
 	}
 	if !exists {
 		return d, ErrNotFound
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, data FROM scene_doc_updates WHERE scene_id = $1 ORDER BY id`, sceneID)
+	rows, err := s.db.Query(ctx, `SELECT id, data FROM scene_doc_updates WHERE scene_id = $1 ORDER BY id`, sceneID)
 	if err != nil {
 		return d, err
 	}
@@ -64,7 +64,7 @@ func insertUpdate(ctx context.Context, tx pgx.Tx, sceneID string, data []byte) e
 
 // AppendDocument adds one update to the scene's document.
 func (s *Store) AppendDocument(ctx context.Context, sceneID string, data []byte) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func (s *Store) AppendDocument(ctx context.Context, sceneID string, data []byte)
 // CompactDocument replaces every update up to `last` by one that holds the same. When
 // `last` is gone somebody else compacted meanwhile: ErrConflict, and nothing changes.
 func (s *Store) CompactDocument(ctx context.Context, sceneID string, last int64, data []byte) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}

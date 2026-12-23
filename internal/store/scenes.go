@@ -60,7 +60,7 @@ func (s *Store) ListScenes(ctx context.Context, f SceneFilter) ([]SceneMeta, err
 		  AND ($2 = '' OR ($2 = 'none' AND s.collection_id IS NULL) OR s.collection_id::text = $2)
 		  AND ($3 = '' OR s.title ILIKE '%' || $3 || '%' OR s.text_content ILIKE '%' || $3 || '%')
 		ORDER BY s.updated_at DESC LIMIT 500`
-	rows, err := s.pool.Query(ctx, q, f.Trash, f.Collection, likeEscape(f.Query))
+	rows, err := s.db.Query(ctx, q, f.Trash, f.Collection, likeEscape(f.Query))
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func (s *Store) CreateScene(ctx context.Context, n NewScene) (string, error) {
 func (s *Store) GetScene(ctx context.Context, id string) (Scene, error) {
 	var sc Scene
 	var els json.RawMessage
-	err := scanMeta(s.pool.QueryRow(ctx, `SELECT `+sceneMetaCols+`, s.elements, s.app_state, s.slide_order
+	err := scanMeta(s.db.QueryRow(ctx, `SELECT `+sceneMetaCols+`, s.elements, s.app_state, s.slide_order
 		FROM scenes s LEFT JOIN users u ON u.id = s.owner_id WHERE s.id = $1`, id),
 		&sc.SceneMeta, &els, &sc.AppState, &sc.SlideOrder)
 	if err != nil {
@@ -154,7 +154,7 @@ func (s *Store) GetScene(ctx context.Context, id string) (Scene, error) {
 	if sc.Elements, err = decode(els); err != nil {
 		return sc, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT file_id FROM scene_files WHERE scene_id = $1`, id)
+	rows, err := s.db.Query(ctx, `SELECT file_id FROM scene_files WHERE scene_id = $1`, id)
 	if err != nil {
 		return sc, err
 	}
@@ -174,7 +174,7 @@ type SceneMetaPatch struct {
 }
 
 func (s *Store) UpdateSceneMeta(ctx context.Context, id string, p SceneMetaPatch) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE scenes SET
+	tag, err := s.db.Exec(ctx, `UPDATE scenes SET
 			title = coalesce($2, title),
 			collection_id = CASE WHEN $3 THEN $4::uuid ELSE collection_id END,
 			slide_order = coalesce($5, slide_order),
@@ -291,7 +291,7 @@ func autoSnapshot(ctx context.Context, tx pgx.Tx, id string, stored []json.RawMe
 }
 
 func (s *Store) SetSceneDeleted(ctx context.Context, id string, deleted bool) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE scenes SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = $1`, id, deleted)
+	tag, err := s.db.Exec(ctx, `UPDATE scenes SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = $1`, id, deleted)
 	if err != nil {
 		return notFound(err)
 	}
@@ -303,7 +303,7 @@ func (s *Store) SetSceneDeleted(ctx context.Context, id string, deleted bool) er
 
 // PurgeScene deletes for good; only scenes already in the trash can be purged.
 func (s *Store) PurgeScene(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM scenes WHERE id = $1 AND deleted_at IS NOT NULL`, id)
+	tag, err := s.db.Exec(ctx, `DELETE FROM scenes WHERE id = $1 AND deleted_at IS NOT NULL`, id)
 	if err != nil {
 		return notFound(err)
 	}
@@ -342,7 +342,7 @@ func (s *Store) DuplicateScene(ctx context.Context, id, title, ownerID string) (
 
 func (s *Store) Thumbnail(ctx context.Context, id string) ([]byte, error) {
 	var b []byte
-	err := s.pool.QueryRow(ctx, `SELECT thumbnail FROM scenes WHERE id = $1`, id).Scan(&b)
+	err := s.db.QueryRow(ctx, `SELECT thumbnail FROM scenes WHERE id = $1`, id).Scan(&b)
 	if err == nil && b == nil {
 		return nil, ErrNotFound
 	}
@@ -352,13 +352,13 @@ func (s *Store) Thumbnail(ctx context.Context, id string) ([]byte, error) {
 // ---------------------------------------------------------------- files
 
 func (s *Store) PutFile(ctx context.Context, sceneID, fileID, mime string, data []byte) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, $2, $3, $4)
+	_, err := s.db.Exec(ctx, `INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (scene_id, file_id) DO NOTHING`, sceneID, fileID, mime, data)
 	return notFound(err)
 }
 
 func (s *Store) GetFile(ctx context.Context, sceneID, fileID string) (mime string, data []byte, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT mime_type, data FROM scene_files WHERE scene_id = $1 AND file_id = $2`,
+	err = s.db.QueryRow(ctx, `SELECT mime_type, data FROM scene_files WHERE scene_id = $1 AND file_id = $2`,
 		sceneID, fileID).Scan(&mime, &data)
 	return mime, data, notFound(err)
 }
@@ -380,7 +380,7 @@ type VersionContent struct {
 }
 
 func (s *Store) ListVersions(ctx context.Context, sceneID string) ([]Version, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, label, auto, author_name, created_at FROM scene_versions
+	rows, err := s.db.Query(ctx, `SELECT id, label, auto, author_name, created_at FROM scene_versions
 		WHERE scene_id = $1 ORDER BY created_at DESC`, sceneID)
 	if err != nil {
 		return nil, notFound(err)
@@ -411,7 +411,7 @@ func (s *Store) CreateVersion(ctx context.Context, sceneID, label, author string
 func (s *Store) GetVersion(ctx context.Context, sceneID, versionID string) (VersionContent, error) {
 	var v VersionContent
 	var els json.RawMessage
-	err := s.pool.QueryRow(ctx, `SELECT id, label, auto, author_name, created_at, elements, app_state
+	err := s.db.QueryRow(ctx, `SELECT id, label, auto, author_name, created_at, elements, app_state
 		FROM scene_versions WHERE scene_id = $1 AND id = $2`, sceneID, versionID).
 		Scan(&v.ID, &v.Label, &v.Auto, &v.AuthorName, &v.CreatedAt, &els, &v.AppState)
 	if err != nil {
@@ -422,7 +422,7 @@ func (s *Store) GetVersion(ctx context.Context, sceneID, versionID string) (Vers
 }
 
 func (s *Store) DeleteVersion(ctx context.Context, sceneID, versionID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM scene_versions WHERE scene_id = $1 AND id = $2`, sceneID, versionID)
+	_, err := s.db.Exec(ctx, `DELETE FROM scene_versions WHERE scene_id = $1 AND id = $2`, sceneID, versionID)
 	return notFound(err)
 }
 
@@ -492,7 +492,7 @@ func scanShare(r pgx.Row, l *ShareLink, extra ...any) error {
 const shareCols = `id, scene_id, token, mode, password_hash, expires_at, created_at`
 
 func (s *Store) ListShares(ctx context.Context, sceneID string) ([]ShareLink, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+shareCols+` FROM share_links WHERE scene_id = $1 ORDER BY created_at`, sceneID)
+	rows, err := s.db.Query(ctx, `SELECT `+shareCols+` FROM share_links WHERE scene_id = $1 ORDER BY created_at`, sceneID)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -504,7 +504,7 @@ func (s *Store) ListShares(ctx context.Context, sceneID string) ([]ShareLink, er
 
 func (s *Store) CreateShare(ctx context.Context, sceneID, mode, passwordHash string, expiresAt *time.Time, userID string) (ShareLink, error) {
 	var l ShareLink
-	err := scanShare(s.pool.QueryRow(ctx, `INSERT INTO share_links (id, scene_id, token, mode, password_hash, expires_at, created_by)
+	err := scanShare(s.db.QueryRow(ctx, `INSERT INTO share_links (id, scene_id, token, mode, password_hash, expires_at, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+shareCols,
 		NewID(), sceneID, NewToken(), mode, passwordHash, expiresAt, userID), &l)
 	return l, notFound(err)
@@ -513,7 +513,7 @@ func (s *Store) CreateShare(ctx context.Context, sceneID, mode, passwordHash str
 // DeleteShare revokes a link: the row goes away and the token is remembered, in one
 // statement.
 func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) error {
-	_, err := s.pool.Exec(ctx, `WITH gone AS (
+	_, err := s.db.Exec(ctx, `WITH gone AS (
 			DELETE FROM share_links WHERE scene_id = $1 AND id = $2 RETURNING token, scene_id)
 		INSERT INTO revoked_links (token, scene_id) SELECT token, scene_id FROM gone`, sceneID, shareID)
 	return notFound(err)
@@ -525,7 +525,7 @@ func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) error 
 func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, error) {
 	var l ShareLink
 	var expired bool
-	err := scanShare(s.pool.QueryRow(ctx, `SELECT l.id, l.scene_id, l.token, l.mode, l.password_hash, l.expires_at, l.created_at,
+	err := scanShare(s.db.QueryRow(ctx, `SELECT l.id, l.scene_id, l.token, l.mode, l.password_hash, l.expires_at, l.created_at,
 			coalesce(l.expires_at <= now(), false), coalesce(u.name, '')
 		FROM share_links l JOIN scenes s ON s.id = l.scene_id LEFT JOIN users u ON u.id = l.created_by
 		WHERE l.token = $1 AND s.deleted_at IS NULL`, token), &l, &expired, &l.SharedBy)
@@ -544,7 +544,7 @@ func (s *Store) ShareByToken(ctx context.Context, token string) (ShareLink, erro
 // missingShare says why no link has this token: revoked, or never heard of.
 func (s *Store) missingShare(ctx context.Context, token string) error {
 	var revoked bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM revoked_links r JOIN scenes s ON s.id = r.scene_id
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM revoked_links r JOIN scenes s ON s.id = r.scene_id
 		WHERE r.token = $1 AND s.deleted_at IS NULL)`, token).Scan(&revoked)
 	switch {
 	case err != nil:
@@ -578,7 +578,7 @@ func scanComment(r pgx.Row, c *Comment) error {
 }
 
 func (s *Store) ListComments(ctx context.Context, sceneID string) ([]Comment, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+commentCols+` FROM comments WHERE scene_id = $1 ORDER BY created_at`, sceneID)
+	rows, err := s.db.Query(ctx, `SELECT `+commentCols+` FROM comments WHERE scene_id = $1 ORDER BY created_at`, sceneID)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -604,7 +604,7 @@ type NewComment struct {
 func (s *Store) CreateComment(ctx context.Context, n NewComment) (Comment, error) {
 	var c Comment
 	// A reply must point at a thread root of the same scene.
-	err := scanComment(s.pool.QueryRow(ctx, `INSERT INTO comments (id, scene_id, thread_id, author_id, author_name, x, y, body)
+	err := scanComment(s.db.QueryRow(ctx, `INSERT INTO comments (id, scene_id, thread_id, author_id, author_name, x, y, body)
 		SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, $6::float8, $7::float8, $8::text
 		WHERE $3::uuid IS NULL OR EXISTS (SELECT 1 FROM comments WHERE id = $3::uuid AND scene_id = $2::uuid AND thread_id IS NULL)
 		RETURNING `+commentCols,
@@ -615,7 +615,7 @@ func (s *Store) CreateComment(ctx context.Context, n NewComment) (Comment, error
 
 func (s *Store) GetComment(ctx context.Context, sceneID, id string) (Comment, error) {
 	var c Comment
-	err := scanComment(s.pool.QueryRow(ctx, `SELECT `+commentCols+` FROM comments WHERE scene_id = $1 AND id = $2`, sceneID, id), &c)
+	err := scanComment(s.db.QueryRow(ctx, `SELECT `+commentCols+` FROM comments WHERE scene_id = $1 AND id = $2`, sceneID, id), &c)
 	c.Mentions = []Mention{}
 	return c, notFound(err)
 }
@@ -627,7 +627,7 @@ type CommentPatch struct {
 }
 
 func (s *Store) UpdateComment(ctx context.Context, sceneID, id string, p CommentPatch) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE comments SET
+	tag, err := s.db.Exec(ctx, `UPDATE comments SET
 			body = coalesce($3, body), x = coalesce($5, x), y = coalesce($6, y),
 			resolved_at = CASE WHEN $4::boolean IS NULL THEN resolved_at WHEN $4 THEN now() END
 		WHERE scene_id = $1 AND id = $2`, sceneID, id, p.Body, p.Resolved, p.X, p.Y)
@@ -641,6 +641,6 @@ func (s *Store) UpdateComment(ctx context.Context, sceneID, id string, p Comment
 }
 
 func (s *Store) DeleteComment(ctx context.Context, sceneID, id string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM comments WHERE scene_id = $1 AND id = $2`, sceneID, id)
+	_, err := s.db.Exec(ctx, `DELETE FROM comments WHERE scene_id = $1 AND id = $2`, sceneID, id)
 	return notFound(err)
 }

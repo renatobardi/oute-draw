@@ -34,7 +34,7 @@ type writeTx struct {
 }
 
 func (s *Store) beginWrite(ctx context.Context) (writeTx, error) {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return writeTx{}, err
 	}
@@ -97,7 +97,7 @@ func (s *Store) Format(ctx context.Context, action string) (FormatReport, error)
 	if !slices.Contains([]string{FormatStatus, FormatCheck, FormatUp, FormatDown}, action) {
 		return rep, fmt.Errorf("unknown format action %q", action)
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return rep, err
 	}
