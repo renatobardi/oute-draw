@@ -27,6 +27,9 @@ type Config struct {
 	EmailHeader string
 	NameHeader  string
 	DevEmail    string
+	// ProxySecret (DRAW_PROXY_SECRET) is what the login proxy sends along with the identity,
+	// to prove that the request went through it. Empty: the identity header alone is believed.
+	ProxySecret []byte
 	AdminEmails map[string]bool
 	DefaultRole string
 	// PlatformAdmins are the e-mails of who administers the platform: they list, suspend and
@@ -131,6 +134,7 @@ func Load() (Config, error) {
 		Signup:           env("DRAW_SIGNUP", "closed"),
 		MaxWorkspaces:    3,
 		Secret:           []byte(env("DRAW_SECRET", "")),
+		ProxySecret:      []byte(env("DRAW_PROXY_SECRET", "")),
 		OpenRouterAPIKey: env("OPENROUTER_API_KEY", ""),
 		AIModel:          env("DRAW_AI_MODEL", "openai/gpt-6-luna"),
 		AIVisionModel:    env("DRAW_AI_VISION_MODEL", ""),
@@ -245,6 +249,9 @@ func Load() (Config, error) {
 		}
 	default:
 		errs = append(errs, fmt.Errorf("DRAW_AUTH_MODE must be proxy or dev, got %q", c.AuthMode))
+	}
+	if n := len(c.ProxySecret); n > 0 && n < 32 {
+		errs = append(errs, errors.New("DRAW_PROXY_SECRET must have at least 32 characters (openssl rand -hex 32)"))
 	}
 	if v := env("DRAW_SECRET_KEY", ""); v != "" {
 		k, err := ai.ParseSecretKey(v)

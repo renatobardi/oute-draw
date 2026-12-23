@@ -54,6 +54,8 @@ type Server struct {
 	// aiLimit paces the calls of one person to the model (ai.go).
 	aiLimit     *limiter
 	acceptLimit *limiter
+	// unprovedLog paces the warning about an identity without the proxy's proof (auth.go).
+	unprovedLog *limiter
 	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
 	embedLimit *limiter
 	embedSlot  chan struct{}
@@ -168,6 +170,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		inviteLimit:  newLimiter(invitesPerMinute, invitesBurst),
 		aiLimit:      newLimiter(aiPerMinute, aiBurst),
 		acceptLimit:  newLimiter(6, 12),
+		unprovedLog:  newLimiter(1, 1),
 		embedLimit:   newLimiter(embedPerMinute, embedBurst),
 		embedSlot:    make(chan struct{}, embedSlots),
 		embedPics:    lru.New[string](embedCacheBytes),

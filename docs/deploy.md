@@ -640,3 +640,58 @@ e o que o binário anterior responde em cada rota estão em [Privacidade, termos
 - Configuração pela metade impede o app de subir.
 - Ligar para, até o aceite do dono, os tokens de API de cada conta.
 - `OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `GET=^/privacidade$`, `GET=^/termos$` e `GET=^/\.well-known/security\.txt$`.
+
+## 23. Prova de que o pedido passou pelo login (#297)
+
+O app acredita no `X-Forwarded-Email`. Até aqui, o que impedia outro de escrevê-lo era só a rede: a porta do app não é
+publicada, e o nginx limpa o cabeçalho. Com `DRAW_PROXY_SECRET`, o oauth2-proxy manda junto, em todo pedido de quem fez
+login, uma credencial `Authorization: Basic` com o segredo, e o app recusa (401) um e-mail que venha sem ela.
+
+| Variável | O que faz | Sem ela |
+|---|---|---|
+| `DRAW_PROXY_SECRET` | O segredo entre o proxy e o app, com 32 caracteres ou mais. É um só no `.env`: o compose o entrega aos dois. | Tudo como antes, com um aviso no log do app ao subir. |
+
+- **Não muda:** home, `/login`, links, API de agentes e MCP com token, conexão ao vivo.
+- Com o segredo, o compose passa `OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS` para `false`. Com `true`, o proxy apagaria também
+  o `Authorization: Bearer` dos agentes. O proxy então acrescenta o e-mail dele ao que o cliente mandou, e o app recusa um
+  e-mail que não venha sozinho. O nginx continua limpando esse cabeçalho.
+- Ensaiado em 23/12/2026 com o oauth2-proxy v7.15.4 e um provedor de login falso: login completo, rotas sem login, Bearer
+  em `/api/v1` e `/mcp`, WebSocket, e o pedido direto ao app com o e-mail forjado, que responde 401.
+
+**Ligar, uma ação por vez, no LXC, em `/opt/app`, com a imagem que traz esta seção já no ar:**
+
+1. Gere o segredo (`openssl rand -hex 32`, outro valor que os demais) e guarde no Vaultwarden.
+2. Ponha-o no `.env`, colando o valor quando o cursor parar (ele não aparece):
+
+   ```sh
+   read -rs S && printf 'DRAW_PROXY_SECRET=%s\n' "$S" | tee -a .env >/dev/null; unset S
+   ```
+
+   Confira sem mostrar o valor: `grep -c '^DRAW_PROXY_SECRET=.\{32,\}$' .env` responde `1`. **Pare** se não.
+3. Recrie os dois containers. O site fica fora por alguns segundos:
+
+   ```sh
+   docker compose -f deploy/compose.yaml --env-file .env up -d
+   ```
+
+   Espere o `draw` como `healthy` e o `oauth2-proxy` como `running`.
+4. No navegador, recarregue o Draw com a sua sessão: os desenhos aparecem, e um desenho aberto em duas abas mostra o cursor
+   de uma na outra. **Pare** se pedir login de novo sem parar, e vá para a volta atrás.
+5. Confira que a prova é exigida, com um pedido direto ao app, de dentro do LXC:
+
+   ```sh
+   IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' draw-draw-1)
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-Email: ninguem@exemplo.test' "http://$IP:8080/api/me"
+   ```
+
+   Espere `401`. `200` quer dizer que o app subiu sem o segredo.
+6. Se há agente com token, faça uma chamada dele a `/api/v1/me`: `200`.
+
+**Volta atrás:** apague a linha `DRAW_PROXY_SECRET` do `.env` e repita o passo 3. Ninguém precisa entrar de novo.
+
+**Se todos receberem 401** com o log do app dizendo `identity header without the proof of the login proxy`: os dois containers
+estão com valores diferentes, ou outro proxy na frente está mandando um `X-Forwarded-Email`. O healthcheck não vê isso.
+
+**Binário anterior com o segredo no `.env`:** ignora a variável e a credencial, e o login funciona. Duas diferenças enquanto
+durar: um pedido de agente que leve o token e a sessão do navegador juntos recebe 401, e se o nginx deixasse passar um
+`X-Forwarded-Email` do cliente, a pessoa entraria numa conta nova com os dois endereços no nome, nunca na conta de outra.

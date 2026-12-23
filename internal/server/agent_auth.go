@@ -76,7 +76,8 @@ func (c *agentCall) author() string {
 }
 
 func bearer(r *http.Request) string {
-	scheme, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	// The client's credential comes first; the login proxy may have appended its own.
+	scheme, secret, _ := strings.Cut(credentials(r)[0], " ")
 	if !strings.EqualFold(scheme, "Bearer") {
 		return ""
 	}

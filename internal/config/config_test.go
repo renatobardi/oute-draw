@@ -308,3 +308,19 @@ func TestTheDailyAILimit(t *testing.T) {
 		}
 	}
 }
+
+func TestTheProxySecretIsOptionalAndLong(t *testing.T) {
+	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+	t.Setenv("DRAW_AUTH_MODE", "dev")
+	if c, err := Load(); err != nil || len(c.ProxySecret) != 0 {
+		t.Fatalf("unset: %d bytes, %v", len(c.ProxySecret), err)
+	}
+	t.Setenv("DRAW_PROXY_SECRET", "curto-demais")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_PROXY_SECRET") || strings.Contains(err.Error(), "curto-demais") {
+		t.Fatalf("a short secret: %v", err)
+	}
+	t.Setenv("DRAW_PROXY_SECRET", strings.Repeat("a1", 32))
+	if c, err := Load(); err != nil || len(c.ProxySecret) != 64 {
+		t.Fatalf("valid: %d bytes, %v", len(c.ProxySecret), err)
+	}
+}

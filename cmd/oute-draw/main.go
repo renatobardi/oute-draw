@@ -226,6 +226,9 @@ func run(log *slog.Logger) error {
 		log.Warn("DRAW_AUTH_MODE=dev signs everyone in as an admin; never expose this to a network")
 	}
 
+	if cfg.AuthMode == "proxy" && len(cfg.ProxySecret) == 0 {
+		log.Warn("DRAW_PROXY_SECRET is not set: whoever reaches the app without the login proxy says who they are (docs/deploy.md)")
+	}
 	if cfg.AuthMode == "proxy" && os.Getenv("DRAW_TRUSTED_PROXIES") == "" {
 		log.Warn("DRAW_TRUSTED_PROXIES is not set: the limits per address count the proxy in front as one visitor (docs/limites.md)")
 	}

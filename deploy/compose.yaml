@@ -91,10 +91,17 @@ services:
       # login. Com "auto" ela só aparece na primeira vez de cada conta (decisão do Bardi de
       # 22/12/2026). O proxy não renova sessão com refresh token, então nada depende de "force".
       OAUTH2_PROXY_APPROVAL_PROMPT: auto
-      # X-Forwarded-Email para o app. Nas rotas sem login abaixo o proxy remove esses
-      # headers do pedido do cliente (SKIP_AUTH_STRIP_HEADERS, aqui explícito).
+      # X-Forwarded-Email para o app.
       OAUTH2_PROXY_PASS_USER_HEADERS: "true"
-      OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS: "true"
+      # A prova de que o pedido veio daqui (#297; docs/deploy.md, seção 23): com DRAW_PROXY_SECRET no
+      # .env, o proxy manda junto uma credencial Basic com ele, e o app só acredita no e-mail com ela.
+      # Vazio: nada muda.
+      OAUTH2_PROXY_BASIC_AUTH_PASSWORD: ${DRAW_PROXY_SECRET:-}
+      # Sem o segredo fica vazio, que é o padrão do proxy, "true": ele remove do pedido do cliente os
+      # headers que ele próprio escreve. Com o segredo tem de ser "false": o Authorization seria um deles,
+      # e os tokens de /api/v1 e /mcp não chegariam. O proxy então acrescenta o e-mail dele ao que o cliente
+      # mandou, e o app recusa um e-mail que não venha sozinho.
+      OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS: ${DRAW_PROXY_SECRET:+false}
       # O padrão do proxy, escrito: sete dias depois do login, entra-se de novo.
       OAUTH2_PROXY_COOKIE_EXPIRE: "168h"
       # As rotas sem login são as dos links de compartilhamento: a página /s/<token>,
