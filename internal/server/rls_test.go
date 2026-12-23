@@ -162,23 +162,29 @@ func TestAWorkspaceNeverReachesTheRowsOfAnother(t *testing.T) {
 			t.Errorf("a %s was written into the neighbour's workspace", what)
 		}
 	}
-	// The one row of team_style belongs to the first workspace: the neighbour neither
-	// reads it nor writes over it (it gets an error until #280 gives it a row of its own).
+	// Each workspace has its own team style: the neighbour does not read the first one's,
+	// and writing its own leaves the first one's as it was.
 	inB := wsConn(t, b)
 	if n := countRows(t, inB, "team_style", ""); n != 0 {
 		t.Error("the neighbour read the team style of the first workspace")
 	}
-	if _, err := inB.Exec(ctx, `INSERT INTO team_style (style) VALUES ('{"intruso":true}') ON CONFLICT (singleton) DO UPDATE SET style = EXCLUDED.style`); err == nil {
-		t.Error("the neighbour wrote over the team style of the first workspace")
+	const write = `INSERT INTO team_style (style) VALUES ($1) ON CONFLICT (workspace_id) DO UPDATE SET style = EXCLUDED.style`
+	for _, style := range []string{`{"de": "vizinho"}`, `{"de": "vizinho", "n": 2}`} {
+		if _, err := inB.Exec(ctx, write, style); err != nil {
+			t.Fatalf("the neighbour writing its own team style: %v", err)
+		}
+	}
+	if n := countRows(t, inB, "team_style", ""); n != 1 {
+		t.Errorf("the neighbour has %d rows of style after writing twice, want 1", n)
+	}
+	if _, err := inB.Exec(ctx, `INSERT INTO team_style (style, workspace_id) VALUES ('{}', $1) ON CONFLICT (workspace_id) DO UPDATE SET style = EXCLUDED.style`, a); err == nil {
+		t.Error("the neighbour wrote over the team style of the first workspace by naming it")
 	}
 
 	// After all of that, the neighbour has what it had, and so has the first workspace.
 	all := testConn(t)
 	for _, table := range scopedTables {
 		wantA, wantB := 1, 1
-		if table == "team_style" {
-			wantB = 0
-		}
 		if n := countRows(t, all, table, "WHERE workspace_id = $1", b); n != wantB {
 			t.Errorf("%s: the neighbour ends with %d rows, want %d", table, n, wantB)
 		}
@@ -190,7 +196,7 @@ func TestAWorkspaceNeverReachesTheRowsOfAnother(t *testing.T) {
 		}
 	}
 	var style string
-	if err := all.QueryRow(ctx, `SELECT style::text FROM team_style`).Scan(&style); err != nil || style != "{}" {
+	if err := all.QueryRow(ctx, `SELECT style::text FROM team_style WHERE workspace_id = $1`, a).Scan(&style); err != nil || style != "{}" {
 		t.Errorf("the team style of the first workspace is now %s (%v)", style, err)
 	}
 }
