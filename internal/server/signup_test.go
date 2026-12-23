@@ -168,7 +168,7 @@ func TestWorkspaceLimitAndRaces(t *testing.T) {
 		t.Errorf("one more than the limit = %d, want 403", r.status)
 	}
 	// A workspace that is going no longer counts.
-	e.sql(`UPDATE workspaces SET status = 'deleting' WHERE slug = (SELECT slug FROM workspaces WHERE slug LIKE 'acme-%' LIMIT 1)`)
+	e.sql(`UPDATE workspaces SET status = 'deleting', deleting_at = now() WHERE slug = (SELECT slug FROM workspaces WHERE slug LIKE 'acme-%' LIMIT 1)`)
 	e.want(e.createSpace(alice, "No lugar", "no-lugar"), 201)
 
 	// The same address, by ten people at once.

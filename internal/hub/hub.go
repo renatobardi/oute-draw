@@ -101,6 +101,23 @@ func (h *Hub) Kick(key string) int {
 	return n
 }
 
+// KickWhere ends every connection whose key match accepts: all that came in through one
+// workspace, when it is gone. Connections without a key are never matched.
+func (h *Hub) KickWhere(match func(key string) bool) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, r := range h.rooms {
+		for c := range r.clients {
+			if c.key != "" && match(c.key) {
+				h.drop(r, c)
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // drop must be called with the lock held.
 func (h *Hub) drop(r *room, c *Client) {
 	delete(r.clients, c)
