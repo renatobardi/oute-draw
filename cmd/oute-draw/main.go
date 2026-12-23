@@ -121,6 +121,9 @@ func run(log *slog.Logger) error {
 	} else if !cfg.SMTP.Enabled() {
 		log.Warn("DRAW_SMTP_HOST e DRAW_SMTP_FROM não estão definidas: e-mail das menções desligado, vale só o aviso no app")
 	}
+	if err := cfg.CheckExposure(); err != nil {
+		return err
+	}
 	srv := server.NewHTTPServer(cfg.Listen, app.Handler())
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()

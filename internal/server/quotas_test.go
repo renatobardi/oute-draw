@@ -79,9 +79,9 @@ func TestUsageIsWhatTheWorkspaceHolds(t *testing.T) {
 	var sc struct{ ID string }
 	e.want(e.do("POST", "/api/w/vizinho/scenes", bob, map[string]any{"title": "um"}), 201).json(t, &sc)
 	base := "/api/w/vizinho/scenes/" + sc.ID
-	e.want(e.do("PUT", base+"/files/a", bob, []byte("\x89PNG-123456"), "Content-Type", "image/png"), 204)
-	e.want(e.do("PUT", base+"/files/a", bob, []byte("\x89PNG-the same id again, which is not stored twice"), "Content-Type", "image/png"), 204)
-	e.want(e.do("PUT", base+"/files/b", bob, []byte("\x89PNG-b"), "Content-Type", "image/png"), 204)
+	e.want(e.do("PUT", base+"/files/a", bob, []byte("\x89PNG\r\n\x1a\n-123456"), "Content-Type", "image/png"), 204)
+	e.want(e.do("PUT", base+"/files/a", bob, []byte("\x89PNG\r\n\x1a\n-the same id again, which is not stored twice"), "Content-Type", "image/png"), 204)
+	e.want(e.do("PUT", base+"/files/b", bob, []byte("\x89PNG\r\n\x1a\n-b"), "Content-Type", "image/png"), 204)
 	e.want(e.do("POST", "/api/w/vizinho/collections", bob, map[string]string{"name": "c"}), 201)
 	inv := e.invite("/api/w/vizinho/invites", bob, "carol@exemplo.test", "viewer")
 	check("after adding")
@@ -171,9 +171,9 @@ func TestEachQuotaAtItsLimit(t *testing.T) {
 	e.sql(`DELETE FROM share_links WHERE scene_id = $1 AND mode = 'view' AND token <> 'vivo-2'`, seedID(2, 3))
 	e.want(e.do("POST", scene+"/shares", bob, map[string]string{"mode": "edit"}), 201).json(t, &link)
 	guest := "/api/public/s/" + link.Token + "/files/"
-	png := func(n int) []byte { return append([]byte("\x89PNG"), make([]byte, n-4)...) }
+	png := func(n int) []byte { return append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, n-8)...) }
 	e.want(e.do("PUT", guest+"a", "", png(596), "Content-Type", "image/png"), 204) // 4 + 596 = 600, exactly
-	if q := quotaOf(t, e.do("PUT", guest+"b", "", png(5), "Content-Type", "image/png")); q != "scene_file_bytes" {
+	if q := quotaOf(t, e.do("PUT", guest+"b", "", png(9), "Content-Type", "image/png")); q != "scene_file_bytes" {
 		t.Errorf("a guest past the drawing's bytes: quota = %q, want scene_file_bytes", q)
 	}
 	// Another drawing of the same workspace: 400 more reach the 1000 of the workspace.
@@ -186,7 +186,7 @@ func TestEachQuotaAtItsLimit(t *testing.T) {
 		}
 	}
 	e.want(e.do("PUT", second+"/files/a", bob, png(400), "Content-Type", "image/png"), 204)
-	if q := quotaOf(t, e.do("PUT", second+"/files/b", bob, png(5), "Content-Type", "image/png")); q != "file_bytes" {
+	if q := quotaOf(t, e.do("PUT", second+"/files/b", bob, png(9), "Content-Type", "image/png")); q != "file_bytes" {
 		t.Errorf("past the workspace's bytes: quota = %q, want file_bytes", q)
 	}
 	// What was refused was not written, and the count did not move.
@@ -244,7 +244,7 @@ func TestQuotasHoldUnderConcurrency(t *testing.T) {
 		t.Errorf("16 drawings at once with room for 2: %d created, %d refused, %d in the workspace", ok, refused, n)
 	}
 	scene := "/api/w/vizinho/scenes/" + seedID(2, 3)
-	body := append([]byte("\x89PNG"), make([]byte, 96)...) // 100 bytes each; the drawing holds 4 of 600
+	body := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 92)...) // 100 bytes each; the drawing holds 4 of 600
 	ok, refused = run(16, func(i int) int {
 		return e.do("PUT", scene+"/files/"+fmt.Sprint("novo", i), bob, body, "Content-Type", "image/png").status
 	})
