@@ -15,10 +15,11 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 - Sem a variável, em modo `proxy`, vale `1`: o app só acredita no proxy imediatamente à frente. No `draw-prd` esse
   proxy é o oauth2-proxy, e o que ele escreve é o endereço do nginx do host. **Todos os visitantes contam como um só**
   até a variável ser definida; o app avisa isso no log ao subir.
-- No `draw-prd` o caminho é nginx do host, depois oauth2-proxy, depois app: o valor certo é `2`, **desde que o nginx
-  acrescente o endereço do visitante** (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` ou
-  `$remote_addr`). Se o nginx não mexer no cabeçalho, a segunda entrada da direita é a que o visitante mandou, e
-  o limite por endereço deixa de valer. Confira no `oute-infra-ops` antes de pôr `2` no `/opt/app/.env`.
+- No `draw-prd` o caminho é nginx do host, depois oauth2-proxy, depois app: o valor é `2`, e está no
+  `deploy/compose.yaml`. Conferido em 23/12/2026: o nginx acrescenta o endereço do visitante
+  (`$proxy_add_x_forwarded_for`, papel `vhosts` do `oute-infra-ops`, lido no código) e o oauth2-proxy v7.15.4
+  acrescenta o do nginx (medido com o binário, em HTTP e em WebSocket). O que o visitante manda fica à esquerda e
+  é ignorado. Se um proxy entrar ou sair da frente do app, o número muda junto.
 - Cabeçalho com menos entradas que o número configurado, ou com uma entrada que não é endereço: vale o endereço
   da conexão.
 - IPv6 conta por `/64`.

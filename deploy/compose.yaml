@@ -16,6 +16,9 @@ services:
     env_file: ../.env
     environment:
       DRAW_AUTH_MODE: proxy
+      # Quantos proxies acrescentam ao X-Forwarded-For: o nginx do host e o oauth2-proxy abaixo.
+      # É daqui que sai o endereço dos limites por visitante (docs/limites.md). Mudou a cadeia, muda o número.
+      DRAW_TRUSTED_PROXIES: "2"
       # A mesma lista do oauth2-proxy: token de quem saiu dela é recusado (docs/deploy.md).
       DRAW_EMAILS_FILE: /etc/oute-draw/emails.txt
       # O compose recusa subir sem estes, em vez de subir quebrado.
