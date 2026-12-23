@@ -124,7 +124,7 @@ export const CommentLayer = (p: Props) => {
               key={t.root.id}
               type="button"
               className={cn(
-                "absolute z-[25] flex size-[26px] -translate-x-1 -translate-y-[26px] items-center justify-center rounded-[13px_13px_13px_2px] border-2 border-background shadow-md",
+                "absolute z-[16] flex size-[26px] -translate-x-1 -translate-y-[26px] items-center justify-center rounded-[13px_13px_13px_2px] border-2 border-background shadow-md",
                 t.root.resolvedAt ? "bg-muted-foreground" : "bg-primary",
                 t.root.id === p.openThread && "outline-2 outline-offset-2 outline-ring",
               )}
