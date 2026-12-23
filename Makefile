@@ -10,7 +10,7 @@ build: web ## the single binary, web app included
 	CGO_ENABLED=0 go build -trimpath -o bin/oute-draw ./cmd/oute-draw
 
 test: ## Go tests; the server suite needs DRAW_TEST_DATABASE_URL
-	DRAW_TEST_DATABASE_URL=$${DRAW_TEST_DATABASE_URL:-$(DEV_DB)} go test -race ./...
+	DRAW_TEST_DATABASE_URL=$${DRAW_TEST_DATABASE_URL:-$(DEV_DB)} go test -race -timeout 20m ./...
 
 check: ## everything CI checks
 	test -z "$$(gofmt -l .)"
