@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -26,6 +27,9 @@ type Config struct {
 	EmailHeader string
 	NameHeader  string
 	DevEmail    string
+	// ProxySecret (DRAW_PROXY_SECRET) is what the login proxy sends along with the identity,
+	// to prove that the request went through it. Empty: the identity header alone is believed.
+	ProxySecret []byte
 	AdminEmails map[string]bool
 	DefaultRole string
 	// PlatformAdmins are the e-mails of who administers the platform: they list, suspend and
@@ -56,6 +60,9 @@ type Config struct {
 	AIVisionModel string
 	// AIRouting narrows which of OpenRouter's providers may serve a call (ai.Routing).
 	AIRouting ai.Routing
+	// AIDailyLimitMicro is the most the house key pays in a day, in micro-dollars
+	// (DRAW_AI_DAILY_LIMIT_USD); 0 is no limit.
+	AIDailyLimitMicro int64
 	// AIKeySecret seals the people's own API keys (AES-256-GCM, 32 bytes). Without it
 	// the own-key field is off and only the credit applies.
 	AIKeySecret []byte
@@ -128,6 +135,7 @@ func Load() (Config, error) {
 		Signup:           env("DRAW_SIGNUP", "closed"),
 		MaxWorkspaces:    3,
 		Secret:           []byte(env("DRAW_SECRET", "")),
+		ProxySecret:      []byte(env("DRAW_PROXY_SECRET", "")),
 		OpenRouterAPIKey: env("OPENROUTER_API_KEY", ""),
 		AIModel:          env("DRAW_AI_MODEL", "openai/gpt-6-luna"),
 		AIVisionModel:    env("DRAW_AI_VISION_MODEL", ""),
@@ -204,6 +212,13 @@ func Load() (Config, error) {
 	} else {
 		c.AIRouting = r
 	}
+	if v := env("DRAW_AI_DAILY_LIMIT_USD", ""); v != "" {
+		n, ok := dollars(v)
+		if !ok {
+			errs = append(errs, errors.New("DRAW_AI_DAILY_LIMIT_USD must be an amount in dollars above zero, such as 5 or 2.50"))
+		}
+		c.AIDailyLimitMicro = n
+	}
 	// By default only the proxy right in front is believed: what it writes is the
 	// address of whoever called it.
 	if c.AuthMode == "proxy" {
@@ -236,6 +251,9 @@ func Load() (Config, error) {
 		}
 	default:
 		errs = append(errs, fmt.Errorf("DRAW_AUTH_MODE must be proxy or dev, got %q", c.AuthMode))
+	}
+	if n := len(c.ProxySecret); n > 0 && n < 32 {
+		errs = append(errs, errors.New("DRAW_PROXY_SECRET must have at least 32 characters (openssl rand -hex 32)"))
 	}
 	if v := env("DRAW_SECRET_KEY", ""); v != "" {
 		k, err := ai.ParseSecretKey(v)
@@ -284,6 +302,18 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("DRAW_DEFAULT_ROLE must be editor or viewer, got %q", c.DefaultRole))
 	}
 	return c, errors.Join(errs...)
+}
+
+var dollarsForm = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,6})?$`)
+
+// dollars reads a plain amount such as 5 or 2.50 as micro-dollars.
+func dollars(v string) (micro int64, ok bool) {
+	if !dollarsForm.MatchString(v) {
+		return 0, false
+	}
+	whole, cents, _ := strings.Cut(v, ".")
+	n, err := strconv.ParseInt(whole+(cents + "000000")[:6], 10, 64)
+	return n, err == nil && n > 0
 }
 
 // CheckExposure refuses to serve in the dev mode, where everyone is an admin without a

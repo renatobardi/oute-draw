@@ -23,6 +23,7 @@ import (
 //	media-src    the voice call and the shared screen play a MediaStream.
 //	worker-src   blob: because the canvas library starts its workers from a blob.
 //	frame-src    'none': the app frames nothing.
+//	report-uri   where browsers tell what was blocked (csp_report.go).
 //
 // frame-ancestors is not here: it depends on the request (frameAncestors).
 const appContentPolicy = "default-src 'self'; " +
@@ -36,7 +37,8 @@ const appContentPolicy = "default-src 'self'; " +
 	"frame-src 'none'; " +
 	"object-src 'none'; " +
 	"base-uri 'self'; " +
-	"form-action 'self'"
+	"form-action 'self'; " +
+	"report-uri " + cspReportPath
 
 // An API answer is data, never a page: it loads nothing and no one frames it. The handlers
 // that serve a file a browser could open (a stored image, an export, the public picture)

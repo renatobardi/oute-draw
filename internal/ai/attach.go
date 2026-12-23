@@ -17,10 +17,44 @@ type Attachment struct {
 	Data []byte
 }
 
-// attachmentAllowance is how many input tokens the hold counts for each attachment: the
-// size of the file says little about its tokens (an image costs by its tiles, a PDF by its
-// pages), so the hold counts a fixed ceiling above what a photo or ten pages cost.
-const attachmentAllowance = 40_000
+// What a request may take in, in tokens. A token of text has at least one byte, so the bytes
+// are a ceiling above any tokenizer's count.
+const (
+	// MaxInputTokens is the largest text a call may carry. It is above the largest request
+	// the app builds (a diagram at the ceiling of the language, with its second try) and
+	// below the size from which the price of a token doubles (price.go, LongFrom).
+	MaxInputTokens = 270_000
+	// imageAllowance is counted for each image: the size of the file says little about its
+	// tokens, and no model of the table takes that many for one.
+	imageAllowance = 40_000
+	// messageAllowance is what the format of the request adds to the text.
+	messageAllowance = 1_000
+)
+
+// inputCeiling is the most tokens a request may turn into at the provider. Nothing in a PDF
+// bounds its text (a page can show the same text again and again), so for one the ceiling is
+// all that the model takes in.
+type inputCeiling struct {
+	tokens    int64
+	unbounded bool
+}
+
+// ceilingOf measures a request; a text over MaxInputTokens is ErrInputTooLarge.
+func ceilingOf(req Request) (inputCeiling, error) {
+	text := len(req.System) + len(req.Prompt)
+	if text > MaxInputTokens {
+		return inputCeiling{}, ErrInputTooLarge
+	}
+	c := inputCeiling{tokens: int64(text) + messageAllowance}
+	for _, a := range req.Attachments {
+		if a.Kind == KindImage {
+			c.tokens += imageAllowance
+		} else {
+			c.unbounded = true
+		}
+	}
+	return c, nil
+}
 
 // Parts of a message in the OpenAI-compatible shape OpenRouter reads.
 type (

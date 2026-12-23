@@ -21,7 +21,8 @@ document`. É um aviso: a tela é compartilhada (`display-capture=(self)`), e o 
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
 img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:;
 media-src 'self' blob: mediastream:; worker-src 'self' blob:; frame-src 'none';
-object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/public/csp-report;
+frame-ancestors 'self'
 ```
 
 Tudo vem da própria origem. As exceções foram medidas no navegador com a política mais dura
@@ -75,9 +76,30 @@ navegador recusa também a moldura de `?embed=1`: vale a regra mais dura das dua
 | `enforce` | A política inteira em `Content-Security-Policy` |
 | `off` | Só `frame-ancestors …` |
 
-No modo `report` o navegador não bloqueia nada: escreve no console o que bloquearia. Não há endereço de
-relatório (`report-to`): um endereço sem login precisaria de rota nova no proxy. Para impor, defina
-`DRAW_CSP=enforce` no `.env` do LXC e suba o app de novo.
+No modo `report` o navegador não bloqueia nada: escreve no console o que bloquearia, e relata ao app.
+
+## Relatórios de violação
+
+O navegador manda cada violação, nos modos `report` e `enforce`, a `POST /api/public/csp-report`
+(`internal/server/csp_report.go`). A rota não pede login, porque a violação de um convidado ou da página de entrada também
+interessa. Por isso ela guarda o mínimo:
+
+- **No log, só contagens**, a cada 5 min: diretiva, origem barrada (esquema e host, ou `inline`, `eval`, `self`, `extension`),
+  a primeira parte do caminho da página (`/s`, `/scene`, `/w`…) e o modo. O endereço da página, que num link traz o token, e
+  o endereço barrado inteiro não vão ao log. Nada vai ao banco, nem o endereço de quem mandou.
+- **Limites:** corpo de 8 KiB; 30 por minuto por endereço (rajada de 60) e 600 por minuto somando todos; no máximo 51 linhas
+  de log por rodada. O que passa recebe 429 ou 413.
+- **O que não dá para saber:** qualquer um pode mandar um relatório falso. A contagem diz onde olhar, não prova nada.
+- Extensões do navegador também geram relatórios (`blocked: extension`): não são defeito do app.
+
+Para ver, no LXC, em `/opt/app`:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file .env logs --since 168h draw | grep '"csp violation"'
+```
+
+Uma semana em `report` só com linhas de `extension`, ou nenhuma, é o sinal para definir `DRAW_CSP=enforce` no `.env` do LXC
+e subir o app de novo. Reiniciar o app perde a contagem dos últimos 5 min.
 
 ## HSTS
 

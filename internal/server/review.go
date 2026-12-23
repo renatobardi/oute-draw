@@ -180,6 +180,10 @@ func reviewFailure(err error) (status int, msg string, ok bool) {
 		return http.StatusNotImplemented, "AI is not configured on this server", true
 	case errors.Is(err, ai.ErrNoCredit):
 		return http.StatusPaymentRequired, "AI credit is used up: add your own API key in Settings", true
+	case errors.Is(err, ai.ErrDailyLimit):
+		return http.StatusServiceUnavailable, aiDailyLimitMessage, true
+	case errors.Is(err, ai.ErrInputTooLarge):
+		return http.StatusRequestEntityTooLarge, aiTooLargeMessage, true
 	case errors.Is(err, ai.ErrRateLimited):
 		return http.StatusTooManyRequests, "AI rate limit reached, try again shortly", true
 	case errors.Is(err, ai.ErrKeyRejected):

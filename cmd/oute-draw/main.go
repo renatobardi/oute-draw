@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/config"
+	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/server"
 	"github.com/renatobardi/oute-draw/internal/store"
 	"github.com/renatobardi/oute-draw/internal/svgicon"
@@ -32,6 +33,10 @@ func main() {
 	// An uploaded icon is painted by the binary running itself (internal/svgicon).
 	if len(os.Args) > 1 && os.Args[1] == svgicon.ChildArg {
 		os.Exit(svgicon.RunChild(os.Args[2:], os.Stdin, os.Stdout))
+	}
+	// So is the diagram language (internal/dsl).
+	if len(os.Args) > 1 && os.Args[1] == dsl.ChildArg {
+		os.Exit(dsl.RunChild(os.Args[2:], os.Stdin, os.Stdout))
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	// -format status|check|up|down: the stored element format (docs/deploy.md).
@@ -221,6 +226,9 @@ func run(log *slog.Logger) error {
 		log.Warn("DRAW_AUTH_MODE=dev signs everyone in as an admin; never expose this to a network")
 	}
 
+	if cfg.AuthMode == "proxy" && len(cfg.ProxySecret) == 0 {
+		log.Warn("DRAW_PROXY_SECRET is not set: whoever reaches the app without the login proxy says who they are (docs/deploy.md)")
+	}
 	if cfg.AuthMode == "proxy" && os.Getenv("DRAW_TRUSTED_PROXIES") == "" {
 		log.Warn("DRAW_TRUSTED_PROXIES is not set: the limits per address count the proxy in front as one visitor (docs/limites.md)")
 	}

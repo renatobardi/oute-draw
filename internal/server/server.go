@@ -56,6 +56,8 @@ type Server struct {
 	// aiLimit paces the calls of one person to the model (ai.go).
 	aiLimit     *limiter
 	acceptLimit *limiter
+	// unprovedLog paces the warning about an identity without the proxy's proof (auth.go).
+	unprovedLog *limiter
 	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
 	embedLimit *limiter
 	embedSlot  chan struct{}
@@ -65,6 +67,8 @@ type Server struct {
 	embedTooBig *lru.Cache[string]
 	// mentionMail counts the e-mails a person's mentions send (mentions.go).
 	mentionMail *limiter
+	// csp counts the reports of the content policy (csp_report.go).
+	csp         *cspReports
 	embedFlight singleflight.Group
 	embedDrawn  atomic.Int64
 	// painter turns an uploaded SVG icon into a PNG (icons.go).
@@ -157,7 +161,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 	s := &Server{
 		cfg: cfg, store: st, hub: hub.New(), web: app, log: log,
 		http:  client,
-		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Routing: cfg.AIRouting, Box: box, HTTP: client}, st, log),
+		ai:    ai.New(ai.Config{PlatformKey: cfg.OpenRouterAPIKey, Model: cfg.AIModel, VisionModel: cfg.AIVisionModel, Routing: cfg.AIRouting, DailyLimitMicro: cfg.AIDailyLimitMicro, Box: box, HTTP: client}, st, log),
 		users: map[string]cachedUser{}, roles: map[string]cachedRole{}, spaces: map[string]cachedSpace{},
 		accepted: map[string]string{},
 		first:    first,
@@ -171,6 +175,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		inviteLimit:     newLimiter(invitesPerMinute, invitesBurst),
 		aiLimit:         newLimiter(aiPerMinute, aiBurst),
 		acceptLimit:     newLimiter(6, 12),
+		unprovedLog:     newLimiter(1, 1),
 		embedLimit:      newLimiter(embedPerMinute, embedBurst),
 		embedSlot:       make(chan struct{}, embedSlots),
 		embedPics:       lru.New[string](embedCacheBytes),
@@ -184,6 +189,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		exporting:       newRunning(),
 		docs:            dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
 	}
+	s.csp = newCSPReports(log)
 	s.setLimits(defaultLimits())
 	if st != nil {
 		s.oldProofs = oldProofsUntil(st, log)
@@ -340,6 +346,9 @@ func (s *Server) Handler() http.Handler {
 	// through. The token here is an embed token: it opens this picture and nothing else.
 	mux.HandleFunc("GET /api/public/s/{token}/embed.svg", s.handleEmbedImage)
 
+	// Without a login, only this method and this exact address (deploy/compose.yaml).
+	mux.HandleFunc("POST "+cspReportPath, s.handleCSPReport)
+
 	mux.HandleFunc("/api/", noSuchRoute)
 	s.legalRoutes(mux)
 	mux.HandleFunc("/", s.handleStatic)
@@ -410,9 +419,11 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 
 // sameOrigin rejects state-changing requests that a browser sent from another site.
 // The session cookie belongs to the proxy in front, so this is the app's own CSRF gate.
+// The reports of the content policy pass: WebKit sends them with "Origin: null", and they
+// neither read the session nor change anything.
 func (s *Server) sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.URL.Path != cspReportPath {
 			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
 				writeError(w, http.StatusForbidden, "cross-site request")
 				return

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -62,13 +63,23 @@ func (s *Server) kickWorkspace(workspaceID string) {
 }
 
 // identity is the e-mail and the name of who is signed in; "" when nobody is. In proxy
-// mode it is the e-mail header oauth2-proxy sets; the deployment must make sure nothing
-// else can reach the app and that the edge strips that header from client requests.
+// mode it is the e-mail header oauth2-proxy sets, believed when the request proves that it
+// came through the proxy (fromProxy). Without DRAW_PROXY_SECRET there is no proof: the
+// deployment must make sure nothing else can reach the app and that the edge strips that
+// header from client requests.
 func (s *Server) identity(r *http.Request) (email, name string) {
 	email = s.cfg.DevEmail
 	if s.cfg.AuthMode == "proxy" {
 		email = strings.ToLower(strings.TrimSpace(r.Header.Get(s.cfg.EmailHeader)))
 		name = strings.TrimSpace(r.Header.Get(s.cfg.NameHeader))
+		if email != "" && len(s.cfg.ProxySecret) > 0 && !s.fromProxy(r) {
+			// Once a minute, and without the address: if this shows up with people locked out,
+			// the two containers do not have the same secret.
+			if s.unprovedLog.allow("") {
+				s.log.Warn("identity header without the proof of the login proxy: refused (DRAW_PROXY_SECRET, docs/deploy.md)")
+			}
+			return "", ""
+		}
 	}
 	if !strings.Contains(email, "@") {
 		return "", ""
@@ -77,6 +88,37 @@ func (s *Server) identity(r *http.Request) (email, name string) {
 		name = email[:strings.Index(email, "@")]
 	}
 	return email, name
+}
+
+// fromProxy reports whether the login proxy vouches for the identity of the request. With
+// OAUTH2_PROXY_BASIC_AUTH_PASSWORD the proxy adds a Basic credential with the secret to every
+// request of a signed-in person, and to no other. In this setup it does not drop the headers
+// the client sent (it would drop the API tokens too): it appends its own to them, after a
+// comma. So the credential is looked for among all, and an e-mail header that is not one
+// single value was touched by the client and proves nothing.
+func (s *Server) fromProxy(r *http.Request) bool {
+	if v := r.Header.Values(s.cfg.EmailHeader); len(v) != 1 || strings.Contains(v[0], ",") {
+		return false
+	}
+	want, found := sha256.Sum256(s.cfg.ProxySecret), false
+	for _, c := range credentials(r) {
+		one := http.Request{Header: http.Header{"Authorization": {c}}}
+		if _, password, ok := one.BasicAuth(); ok {
+			got := sha256.Sum256([]byte(password))
+			found = subtle.ConstantTimeCompare(got[:], want[:]) == 1 || found
+		}
+	}
+	return found
+}
+
+// credentials are the values of the Authorization header, one by one: the login proxy
+// appends its own to the client's after a comma, which no credential we read has in it.
+func credentials(r *http.Request) []string {
+	list := strings.Split(strings.Join(r.Header.Values("Authorization"), ","), ",")
+	for i := range list {
+		list[i] = strings.TrimSpace(list[i])
+	}
+	return list
 }
 
 // currentUser resolves the signed-in user (identity), creating them on their first request.

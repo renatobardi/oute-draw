@@ -60,6 +60,9 @@ const KNOWN: Record<string, string> = {
   "your role does not allow this": "O seu papel neste workspace não permite isso.",
   "AI is not configured on this server": "A IA não está configurada neste servidor.",
   "AI rate limit reached, try again shortly": "A IA atingiu o limite de pedidos. Tente de novo em instantes.",
+  "the AI of this server reached its spending limit for today: try again tomorrow, or add your own API key in Settings":
+    "A IA desta instalação atingiu o limite de gasto de hoje. Tente de novo amanhã, ou salve uma chave própria em Configurações.",
+  "this diagram is too large to send to the AI": "Este diagrama é grande demais para a IA. Divida em desenhos menores e tente de novo.",
   "the model declined this request": "A IA recusou este pedido. Reescreva a descrição e tente de novo.",
   "AI returned no diagram": "A IA não devolveu um diagrama. Reescreva a descrição e tente de novo.",
   "AI returned no operations": "A IA não devolveu uma edição. Reescreva o pedido e tente de novo.",

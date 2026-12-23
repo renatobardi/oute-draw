@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/store"
@@ -37,6 +38,10 @@ var (
 	ErrHouseKeyRejected = errors.New("the server's AI credentials were rejected")
 	// ErrNoVisionModel: an attachment came but DRAW_AI_VISION_MODEL is empty (#149).
 	ErrNoVisionModel = errors.New("no vision model is configured: DRAW_AI_VISION_MODEL is empty")
+	// ErrInputTooLarge: the text of the request is over MaxInputTokens. Nothing was called.
+	ErrInputTooLarge = errors.New("the request is too large for the AI")
+	// ErrDailyLimit: what the house key pays in one day, for everybody, is used up.
+	ErrDailyLimit = store.ErrDailyLimit
 	// What the choice of provider and model can fail with.
 	ErrUnknownProvider   = errors.New("unknown AI provider")
 	ErrNoKeyForProvider  = errors.New("no key stored for this provider")
@@ -61,6 +66,9 @@ type Config struct {
 	Box *Box
 	// Routing says which of OpenRouter's providers may serve a call (routing.go).
 	Routing Routing
+	// DailyLimitMicro is the most the house key pays in a day (UTC), for all the workspaces
+	// together, in micro-dollars; 0 is no limit. A person's own key does not count.
+	DailyLimitMicro int64
 	// BaseURL replaces DefaultBaseURL; only tests set it.
 	BaseURL string
 	// BaseURLs replaces the address of a provider, by id; only tests set it.
@@ -72,6 +80,10 @@ type Service struct {
 	cfg   Config
 	store *store.Store
 	log   *slog.Logger
+
+	// limitDay is the day the daily limit was last logged as reached.
+	limitMu  sync.Mutex
+	limitDay string
 }
 
 func New(cfg Config, st *store.Store, log *slog.Logger) *Service {
@@ -460,16 +472,26 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 	if err != nil {
 		return Result{}, err
 	}
+	input, err := ceilingOf(req)
+	if err != nil {
+		return Result{}, err
+	}
 	var hold string
 	var holdAmount int64
 	if !src.own {
 		if _, err := s.store.GrantAICredit(ctx, InitialCredit); err != nil {
 			return Result{}, err
 		}
-		holdAmount = maxCost(len(req.System)+len(req.Prompt)+len(req.Attachments)*attachmentAllowance, req.MaxTokens)
-		if hold, err = s.store.ReserveAICredit(ctx, holdAmount, holdTTL); err != nil {
+		holdAmount = maxCost(input, req.MaxTokens)
+		if hold, err = s.store.ReserveAICredit(ctx, holdAmount, s.cfg.DailyLimitMicro, holdTTL); err != nil {
+			if errors.Is(err, ErrDailyLimit) {
+				s.warnDailyLimit()
+			}
 			return Result{}, err
 		}
+		// Who leaves in the middle does not stop the bill: the call goes to its end and is
+		// charged, or it would be paid by the house and counted nowhere.
+		ctx = context.WithoutCancel(ctx)
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
@@ -511,13 +533,15 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 	}
 	// What was reserved is the most a call may take from the credit: a reported cost above
 	// it is logged and charged as the reservation, so one answer cannot drain the balance.
+	// The house pays the rest, and the day counts the whole of it.
+	houseCost := cost
 	if costErr == nil && cost > holdAmount {
 		s.log.Error("ai cost above the reserved ceiling, capped", "user", userID, "response", got.id,
 			"reported_micro", cost, "charged_micro", holdAmount)
 		cost = holdAmount
 	}
 	debit := store.AIDebit{
-		UserID: userID, ResponseID: got.id, Model: res.Model, CostMicro: cost,
+		UserID: userID, ResponseID: got.id, Model: res.Model, CostMicro: cost, HouseCostMicro: houseCost,
 		InputTokens: usage.Input, OutputTokens: usage.Output,
 		CacheReadTokens: usage.CacheRead, CacheWriteTokens: usage.CacheWrite,
 	}
@@ -526,7 +550,7 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 		// zero. The house key already
 		// paid for the call, so the person is charged the ceiling reserved for it: a
 		// model outside the table cannot be called for free again and again.
-		debit.CostMicro = holdAmount
+		debit.CostMicro, debit.HouseCostMicro = holdAmount, holdAmount
 		s.log.Error("ai call not priced, charged the reserved ceiling", "user", userID, "response", got.id,
 			"model", res.Model, "charged_micro", holdAmount, "err", costErr)
 		if err := s.store.SettleAICredit(context.WithoutCancel(ctx), hold, debit); err != nil {
@@ -542,6 +566,19 @@ func (s *Service) Complete(ctx context.Context, userID string, req Request) (Res
 		s.log.Error("ai debit failed", "user", userID, "response", got.id, "cost_micro", cost, "err", err)
 	}
 	return res, nil
+}
+
+// warnDailyLimit logs once a day that the house key stopped paying.
+func (s *Service) warnDailyLimit() {
+	day := time.Now().UTC().Format(time.DateOnly)
+	s.limitMu.Lock()
+	first := s.limitDay != day
+	s.limitDay = day
+	s.limitMu.Unlock()
+	if first {
+		s.log.Warn("teto de gasto diário da IA atingido: a chave da casa não paga mais chamadas hoje (DRAW_AI_DAILY_LIMIT_USD)",
+			"day_utc", day, "limit_micro", s.cfg.DailyLimitMicro)
+	}
 }
 
 // chatComplete is one call in the OpenAI chat format, which every provider but one speaks.

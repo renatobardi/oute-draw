@@ -331,6 +331,8 @@ pela tabela de preço; fora da tabela, debita o teto reservado. A ordem é: chav
 | `DRAW_AI_DATA_POLICY` | Quem pode atender uma chamada que passa pelo OpenRouter: `deny` (só provedores que não coletam o conteúdo) ou `zdr` (só os de retenção zero). Vale para a chave da casa e para a chave própria do OpenRouter; os outros provedores são chamados direto e não recebem isso. | `allow`, o padrão do OpenRouter: qualquer provedor do modelo, inclusive os que guardam o conteúdo e treinam com ele. |
 | `DRAW_AI_PROVIDERS` | Lista fechada de provedores do OpenRouter que podem atender, por slug, separados por vírgula. | Qualquer um que a política acima permita. |
 
+| `DRAW_AI_DAILY_LIMIT_USD` | Teto do que a chave da casa paga por dia (UTC), somando todos os workspaces, em dólares: `5` ou `2.50`. Valor inválido, ou zero, impede a subida. | Sem teto diário: só o crédito de cada workspace. |
+
 Antes de ligar `DRAW_AI_DATA_POLICY`, confira no painel do OpenRouter que `DRAW_AI_MODEL` e `DRAW_AI_VISION_MODEL` têm
 provedor que atende a política: sem um, a chamada à IA falha. O que a conta do OpenRouter define (política de dados,
 provedores permitidos, limite de gasto da chave) vale junto com o que o pedido diz.
@@ -361,12 +363,22 @@ passo 1 deixa a IA só para quem trouxer chave.
 - **Desligar:** quem administra o workspace desliga a IA nele em Configurações; vale também para a chave própria.
 - **Razão:** os lançamentos (`workspace_ai_entries`) não se alteram: o banco recusa `UPDATE` e `DELETE`. Cada débito
   guarda o id da resposta, o modelo que respondeu, os tokens e o custo, em micro-dólares.
-- **Preço:** o custo vem da resposta do OpenRouter. A tabela em `internal/ai/price.go` (muda por commit) só
-  vale quando a resposta não traz custo. Resposta sem custo de modelo fora da tabela é recusada, registrada no
-  log e debita o teto reservado, nunca zero. **Os preços da tabela não foram conferidos contra a página de
-  preços do OpenRouter nesta mudança: confira antes do passo 2.**
-- **Saldo:** uma chamada só começa com saldo acima de zero, descontadas as chamadas em andamento (cada uma
-  reserva o teto de custo dela). A última pode deixar o saldo um pouco negativo; depois dela, nenhuma começa.
+- **Preço:** o custo vem da resposta do OpenRouter. A tabela em `internal/ai/price.go` (muda por commit) dimensiona a
+  reserva e só vale como preço quando a resposta não traz custo. Resposta sem custo de modelo fora da tabela é recusada,
+  registrada no log e debita o teto reservado, nunca zero. Os preços foram lidos em 23/12/2026 na lista do próprio
+  OpenRouter (`https://openrouter.ai/api/v1/models`), inclusive o preço maior a partir de 272.000 tokens de entrada.
+- **Reserva:** antes da chamada, o teto do que ela pode custar: cada byte de texto conta como um token, uma imagem como
+  40.000, e um PDF como tudo o que o modelo aceita de entrada (1.050.000 tokens), porque nada no arquivo limita o texto dele;
+  mais a saída máxima pedida. Texto acima de 270.000 bytes é recusado antes de chamar (413); o maior pedido que o app monta
+  mede 240.000. Reservas: descrição, até US$ 0,03; edição, até US$ 0,04; foto, até US$ 0,03; PDF, US$ 0,28.
+- **Teto diário:** com `DRAW_AI_DAILY_LIMIT_USD`, a chamada só começa se o gasto do dia, as chamadas em andamento e a reserva
+  dela couberem no teto. No teto, a IA responde 503 a quem depende do crédito, sem chamar o provedor nem mexer no saldo, e o
+  log avisa uma vez por dia. Quem tem chave própria continua. Um teto abaixo de US$ 0,28 recusa todo PDF. Uma chamada que
+  custe mais do que reservou debita só a reserva, mas conta inteira no dia (`house_cost_micro`). Fica de fora a chamada
+  que estourou os 90 s sem resposta: o app não sabe quanto custou. O limite de gasto da chave no painel do OpenRouter cobre esse caso.
+- **Quem sai no meio:** a chamada paga pela casa vai até o fim e é cobrada, mesmo que a pessoa feche a página.
+- **Saldo:** uma chamada só começa se o saldo, descontadas as chamadas em andamento, cobre o teto de custo
+  dela. O saldo nunca fica negativo, e a sobra pode ser menor do que uma chamada pede.
   Uma reserva de chamada que caiu no meio expira em 3 minutos.
 - **Se o débito falhar** depois de a IA responder (banco fora do ar), a pessoa recebe a resposta e o erro vai ao
   log com `ai debit failed`, o id da resposta e o custo. Procure essa linha para lançar à mão.
@@ -469,7 +481,7 @@ Não há variável nova nem mudança no proxy: as rotas (`/api/profile`, `/api/p
 ## 18. Cabeçalhos de segurança (#292)
 
 O app manda a política de conteúdo, `Permissions-Policy`, `Cross-Origin-Opener-Policy` e HSTS. O que cada um
-faz e por quê está em [Cabeçalhos de segurança](cabecalhos.md). Nada muda no proxy nem no compose: as variáveis
+faz e por quê está em [Cabeçalhos de segurança](cabecalhos.md). As variáveis
 entram pelo `.env` do LXC.
 
 | Variável | Para quê | Sem ela |
@@ -484,12 +496,17 @@ Antes de passar para `enforce`:
    aparecer duas vezes, defina `DRAW_HSTS=off`. Se `Content-Security-Policy` ou `Permissions-Policy` aparecerem
    duas vezes, o vhost também os manda: o navegador aplica as duas políticas juntas, e a do vhost tem de sair
    ou ser igual.
-2. **Use o app no modo `report`** com o console do navegador aberto (editor, exportar, chamada, link). Linha
-   `[Report Only]` no console é o que `enforce` bloquearia.
+2. **Use o app no modo `report`** por alguns dias (editor, exportar, chamada, link) e leia o que os navegadores relataram:
+   `docker compose -f deploy/compose.yaml --env-file .env logs --since 168h draw | grep '"csp violation"'`. Cada linha é o
+   que `enforce` bloquearia, com a contagem; `extension` é extensão do navegador, não o app
+   ([o que o relatório guarda](cabecalhos.md#relatórios-de-violação)). O console também mostra, com `[Report Only]`.
 3. Defina `DRAW_CSP=enforce` no `.env` e rode `./ops/provision_lxc.sh --up`. Para voltar, `DRAW_CSP=report`.
 
 O `X-Frame-Options: DENY` do vhost (seção 8) continua valendo: com ele o "código de incorporação" dos links não
 abre em outro site, mesmo com `?embed=1`.
+
+`OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `POST=^/api/public/csp-report$`: só este endereço e só POST. Com o proxy à frente do
+app, o binário anterior responde ali 404 (`{"error":"not found"}`), sem ler o corpo.
 
 **Rollback:** o binário anterior não manda esses cabeçalhos e volta a servir o script do tema dentro da
 página; nada no banco nem no proxy muda. Com `DRAW_CSP=enforce` no `.env`, o binário anterior ignora a variável.
@@ -676,3 +693,58 @@ convidar, excluir desenho, conta e workspace). Uma referência a algo de outro w
 `DRAW_ADMIN_EMAILS` vira admin do primeiro workspace a cada login, se for membro dele. A coluna fica, com o padrão
 `viewer`, porque a imagem anterior a cita. Depois que a imagem desta migração for a anterior, uma migração futura pode
 fazer `ALTER TABLE users DROP COLUMN role`.
+
+## 24. Prova de que o pedido passou pelo login (#297)
+
+O app acredita no `X-Forwarded-Email`. Até aqui, o que impedia outro de escrevê-lo era só a rede: a porta do app não é
+publicada, e o nginx limpa o cabeçalho. Com `DRAW_PROXY_SECRET`, o oauth2-proxy manda junto, em todo pedido de quem fez
+login, uma credencial `Authorization: Basic` com o segredo, e o app recusa (401) um e-mail que venha sem ela.
+
+| Variável | O que faz | Sem ela |
+|---|---|---|
+| `DRAW_PROXY_SECRET` | O segredo entre o proxy e o app, com 32 caracteres ou mais. É um só no `.env`: o compose o entrega aos dois. | Tudo como antes, com um aviso no log do app ao subir. |
+
+- **Não muda:** home, `/login`, links, API de agentes e MCP com token, conexão ao vivo.
+- Com o segredo, o compose passa `OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS` para `false`. Com `true`, o proxy apagaria também
+  o `Authorization: Bearer` dos agentes. O proxy então acrescenta o e-mail dele ao que o cliente mandou, e o app recusa um
+  e-mail que não venha sozinho. O nginx continua limpando esse cabeçalho.
+- Ensaiado em 23/12/2026 com o oauth2-proxy v7.15.4 e um provedor de login falso: login completo, rotas sem login, Bearer
+  em `/api/v1` e `/mcp`, WebSocket, e o pedido direto ao app com o e-mail forjado, que responde 401.
+
+**Ligar, uma ação por vez, no LXC, em `/opt/app`, com a imagem que traz esta seção já no ar:**
+
+1. Gere o segredo (`openssl rand -hex 32`, outro valor que os demais) e guarde no Vaultwarden.
+2. Ponha-o no `.env`, colando o valor quando o cursor parar (ele não aparece):
+
+   ```sh
+   read -rs S && printf 'DRAW_PROXY_SECRET=%s\n' "$S" | tee -a .env >/dev/null; unset S
+   ```
+
+   Confira sem mostrar o valor: `grep -c '^DRAW_PROXY_SECRET=.\{32,\}$' .env` responde `1`. **Pare** se não.
+3. Recrie os dois containers. O site fica fora por alguns segundos:
+
+   ```sh
+   docker compose -f deploy/compose.yaml --env-file .env up -d
+   ```
+
+   Espere o `draw` como `healthy` e o `oauth2-proxy` como `running`.
+4. No navegador, recarregue o Draw com a sua sessão: os desenhos aparecem, e um desenho aberto em duas abas mostra o cursor
+   de uma na outra. **Pare** se pedir login de novo sem parar, e vá para a volta atrás.
+5. Confira que a prova é exigida, com um pedido direto ao app, de dentro do LXC:
+
+   ```sh
+   IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' draw-draw-1)
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-Email: ninguem@exemplo.test' "http://$IP:8080/api/me"
+   ```
+
+   Espere `401`. `200` quer dizer que o app subiu sem o segredo.
+6. Se há agente com token, faça uma chamada dele a `/api/v1/me`: `200`.
+
+**Volta atrás:** apague a linha `DRAW_PROXY_SECRET` do `.env` e repita o passo 3. Ninguém precisa entrar de novo.
+
+**Se todos receberem 401** com o log do app dizendo `identity header without the proof of the login proxy`: os dois containers
+estão com valores diferentes, ou outro proxy na frente está mandando um `X-Forwarded-Email`. O healthcheck não vê isso.
+
+**Binário anterior com o segredo no `.env`:** ignora a variável e a credencial, e o login funciona. Duas diferenças enquanto
+durar: um pedido de agente que leve o token e a sessão do navegador juntos recebe 401, e se o nginx deixasse passar um
+`X-Forwarded-Email` do cliente, a pessoa entraria numa conta nova com os dois endereços no nome, nunca na conta de outra.

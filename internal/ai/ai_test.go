@@ -10,12 +10,12 @@ import (
 
 func TestCostUsesTheTablePerModelAndRoundsUp(t *testing.T) {
 	// 1000 in, 500 out, 2000 cache read, 100 cache write on the luna line:
-	// 1000*1000 + 500*4000 + 2000*100 + 100*1250 = 3 325 000 nano-dollars = 3 325 µUSD.
+	// 1000*100 + 500*500 + 2000*10 + 100*125 = 382 500 nano-dollars, rounded up to 383 µUSD.
 	got, err := Cost([]Usage{{Model: "openai/gpt-6-luna", Input: 1000, Output: 500, CacheRead: 2000, CacheWrite: 100}})
-	if err != nil || got != 3_325 {
-		t.Fatalf("cost = %d, %v; want 3325", got, err)
+	if err != nil || got != 383 {
+		t.Fatalf("cost = %d, %v; want 383", got, err)
 	}
-	// A cache read of one token is 100 nano-dollars, which rounds up to one micro-dollar, never zero.
+	// A cache read of one token is 10 nano-dollars, which rounds up to one micro-dollar, never zero.
 	if got, err := Cost([]Usage{{Model: "openai/gpt-6-luna", CacheRead: 1}}); err != nil || got != 1 {
 		t.Fatalf("one cached token = %d, %v; want 1", got, err)
 	}
@@ -24,7 +24,7 @@ func TestCostUsesTheTablePerModelAndRoundsUp(t *testing.T) {
 		{Model: "openai/gpt-6-luna", Input: 100},
 		{Model: "openai/gpt-6-luna", Input: 100, Output: 200},
 	})
-	if want := int64((100*1000 + 100*1000 + 200*4000 + 999) / 1000); err != nil || got != want {
+	if want := int64((100*100 + 100*100 + 200*500 + 999) / 1000); err != nil || got != want {
 		t.Fatalf("two steps = %d, %v; want %d", got, err, want)
 	}
 }
@@ -65,13 +65,51 @@ func TestChatResponseCostAndUsage(t *testing.T) {
 	}
 }
 
-func TestMaxCostCoversAnyModelOfTheTable(t *testing.T) {
-	hold := maxCost(1000, 16000)
-	for model := range prices {
-		c, err := Cost([]Usage{{Model: model, Input: 1000, Output: 16000}})
-		if err != nil || c > hold {
-			t.Fatalf("%s costs %d, above the hold %d (%v)", model, c, hold, err)
+func TestTheWholeCallCostsMoreFromTheLongInputOn(t *testing.T) {
+	const from = 272_000
+	below, _ := Cost([]Usage{{Model: "openai/gpt-6-luna", Input: from - 1, Output: 1000}})
+	at, _ := Cost([]Usage{{Model: "openai/gpt-6-luna", Input: from - 1000, CacheRead: 1000, Output: 1000}})
+	if below != 27_700 || at != 54_970 { // (271 999*100 + 1000*500) and (271 000*200 + 1000*20 + 1000*750)
+		t.Fatalf("below = %d, at = %d", below, at)
+	}
+}
+
+// The hold covers the dearest way the provider may count the call, in every model.
+func TestTheHoldCoversTheWorstCall(t *testing.T) {
+	image, pdf := Attachment{Kind: KindImage}, Attachment{Kind: KindPDF}
+	for name, c := range map[string]struct {
+		req   Request
+		input int64 // the most tokens the provider may count
+	}{
+		"text":         {Request{System: strings.Repeat("s", 400), Prompt: strings.Repeat("p", 600), MaxTokens: 16000}, 1000},
+		"largest text": {Request{Prompt: strings.Repeat("p", MaxInputTokens), MaxTokens: 16000}, MaxInputTokens},
+		"a photo":      {Request{Prompt: "p", MaxTokens: 16000, Attachments: []Attachment{image}}, 40_000},
+		"photos past the long input": {Request{Prompt: strings.Repeat("p", 200_000), MaxTokens: 16000,
+			Attachments: []Attachment{image, image}}, 280_000},
+		"a PDF full of text": {Request{Prompt: "p", MaxTokens: 16000, Attachments: []Attachment{pdf}}, 1_050_000},
+	} {
+		in, err := ceilingOf(c.req)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
+		hold := maxCost(in, c.req.MaxTokens)
+		for model, p := range prices {
+			for how, u := range map[string]Usage{
+				"plain":       {Model: model, Input: c.input, Output: c.req.MaxTokens},
+				"cache write": {Model: model, CacheWrite: c.input, Output: c.req.MaxTokens},
+			} {
+				if cost, err := Cost([]Usage{u}); err != nil || cost > hold {
+					t.Errorf("%s, %s on %s costs %d, above the hold %d (%v)", name, how, model, cost, hold, err)
+				}
+			}
+			if p.Window < MaxInputTokens || p.LongFrom > 0 && MaxInputTokens+messageAllowance >= p.LongFrom {
+				t.Errorf("%s: the text limit does not fit its window, or reaches the long price", model)
+			}
+		}
+		t.Logf("%s: hold of US$ %.4f", name, float64(hold)/MicroPerDollar)
+	}
+	if _, err := ceilingOf(Request{System: "s", Prompt: strings.Repeat("p", MaxInputTokens)}); !errors.Is(err, ErrInputTooLarge) {
+		t.Fatalf("over the limit: %v", err)
 	}
 }
 
@@ -135,15 +173,10 @@ func TestKeyShapeIsAClosedList(t *testing.T) {
 	}
 }
 
-// The hold counts a fixed 40 000 input tokens for each attachment; changing it is a
+// The hold counts a fixed 40 000 input tokens for each image; changing it is a
 // decision about credit, so the value is pinned here (#214).
-func TestAttachmentAllowanceIsPinned(t *testing.T) {
-	if attachmentAllowance != 40_000 {
-		t.Fatalf("attachmentAllowance = %d, want 40000", attachmentAllowance)
-	}
-	// One attachment raises the hold by exactly 40 000 input tokens at the dearest price.
-	base, one, two := maxCost(100, 1000), maxCost(100+attachmentAllowance, 1000), maxCost(100+2*attachmentAllowance, 1000)
-	if one <= base || two-one != one-base {
-		t.Fatalf("hold base=%d one=%d two=%d: each attachment must add the same, positive amount", base, one, two)
+func TestImageAllowanceIsPinned(t *testing.T) {
+	if imageAllowance != 40_000 {
+		t.Fatalf("imageAllowance = %d, want 40000", imageAllowance)
 	}
 }

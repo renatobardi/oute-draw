@@ -39,6 +39,7 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 | Documento | 16 MiB (como antes) | 413 |
 | Corpos de link acima de 256 KiB lidos ao mesmo tempo | 4; espera de até 5 s | 503 |
 | Resposta | 2 min para o leitor levar | a conexão é cortada |
+| Relatório da política de conteúdo (`POST /api/public/csp-report`) | 8 KiB; 30 por minuto por endereço, rajada de 60; 600 por minuto somando todos | 413 ou 429 |
 | Imagem de incorporação | 120 por minuto por token (como antes) | 429 |
 
 ## Rotas com login que custam caro
@@ -130,3 +131,27 @@ uma trava por desenho: um desenho cheio não segura os outros.
 - Sem `WriteTimeout` geral: cortaria a conexão ao vivo e a espera pela IA ([esperas](esperas-na-requisicao.md)). As
   rotas sem login têm o prazo próprio de 2 min para a resposta; a conexão ao vivo sai dos prazos do servidor quando é
   assumida pelo WebSocket.
+
+## Linguagem de diagramas no servidor
+
+A API de agentes, a IA e a exportação do documento em Markdown rodam o código da linguagem (TypeScript) num interpretador
+que fica num processo filho do próprio binário (`internal/dsl/child.go`), sem o ambiente do servidor.
+
+| O quê | Limite | Acima dele |
+|---|---|---|
+| Memória do processo | 672 MiB (a partir de 480, a limpeza de memória trabalha mais) | o processo morre e o pedido é recusado (422: "make it smaller") |
+| Tempo de uma chamada, com o script já carregado | 20 s | idem |
+| Diagramas ao mesmo tempo | 2 (e 2 documentos); espera de até 5 s | 503 |
+| Chamadas por processo | 200, ou uma de 2 s ou mais, ou 2 min parado | o próximo pedido sobe outro |
+
+O maior diagrama da linguagem (300 nós, 600 conexões com nome) segura 467 MiB, 596 na conta do kernel, no mesmo tempo que
+sem teto. O teto fica bem acima porque o lixo à espera de limpeza varia com a máquina: com 512 MiB, a do CI recusou esse
+diagrama. O LXC tem 512 MiB ao todo, então o limite dele chega antes num diagrama desse tamanho: os filhos se oferecem ao kernel
+como os primeiros a sair (`oom_score_adj`), e quem morre é o filho, não o servidor. Ensaiado, com o teto anterior, com o app num container de
+512 MiB e dois desses diagramas ao mesmo tempo: um recusado por memória, o outro pelo prazo, e o app seguiu de pé.
+
+Medido em 23/12/2026, máquina de desenvolvimento, por chamada, antes (no processo do servidor) e depois: ler o código
+3 a 7 ms e 3 a 6 ms; desenhar um diagrama de três formas 256 a 370 ms e 311 a 369 ms; código do desenho 4 a 17 ms e
+5 a 9 ms. Subir o filho e carregar o script custa cerca de 0,45 a 0,6 s, na primeira chamada depois de 2 min parado; antes,
+esse custo (0,5 s) vinha uma vez na vida do servidor. O diagrama de 300 nós e 600 conexões leva 16 a 17 s, como antes. O filho parado ocupa cerca de 85 MB, que antes ficavam no servidor
+em parte (47 MB) e para sempre.

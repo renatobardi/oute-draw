@@ -198,7 +198,7 @@ func TestAPhotoOfTheWhiteboardBecomesADiagramThroughTheSameValidation(t *testing
 		t.Fatalf("the model got %d files, first: %+v", len(c.files), c.files)
 	}
 	// Charged like any call: the grant minus the cost the provider reported.
-	if got := e.balance(); got != 1_000_000-12_300 {
+	if got := e.balance(); got != 1_000_000-1_230 {
 		t.Fatalf("balance = %d", got)
 	}
 }

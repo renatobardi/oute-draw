@@ -3,7 +3,9 @@
 // web/vite.agent.config.ts, in an embedded JavaScript interpreter.
 //
 // Each call gets a fresh interpreter with no access to files, network or
-// environment, a deadline, and one of a few slots.
+// environment, a deadline, and one of a few slots. The interpreter runs in a process of its
+// own, with a memory ceiling (child.go): code that allocates without end takes only that
+// process with it.
 package dsl
 
 import (
@@ -46,6 +48,9 @@ var (
 	ErrBusy = errors.New("too many diagrams being laid out")
 	// ErrTimeout: the diagram took longer than allowed.
 	ErrTimeout = errors.New("diagram took too long to lay out")
+	// ErrTooHeavy: the diagram asked for more memory than allowed. It is an ErrTimeout too:
+	// for the caller both mean "make it smaller".
+	ErrTooHeavy = fmt.Errorf("over the memory allowed: %w", ErrTimeout)
 )
 
 // Problem is one thing wrong with the code, at a position in it.
@@ -106,15 +111,16 @@ type Engine struct {
 	timeout time.Duration
 	wait    time.Duration
 	slots   chan struct{}
+	memory  uint64
 
-	once sync.Once
-	prog *goja.Program
-	err  error
+	// idle are the processes with the script loaded that no call is using (child.go).
+	mu   sync.Mutex
+	idle []*worker
 }
 
 // New returns an engine for the bundled script; nil makes every call ErrUnavailable.
 func New(script []byte, slots int, timeout time.Duration) *Engine {
-	return &Engine{script: script, timeout: timeout, wait: maxWait, slots: make(chan struct{}, slots)}
+	return &Engine{script: script, timeout: timeout, wait: maxWait, memory: memoryCeiling, slots: make(chan struct{}, slots)}
 }
 
 // Apply lays the code out and returns what changes in a drawing that has these
@@ -302,23 +308,11 @@ func list(elements []json.RawMessage) string {
 	return string(b)
 }
 
-func (e *Engine) program() (*goja.Program, error) {
-	e.once.Do(func() {
-		if len(e.script) == 0 {
-			e.err = ErrUnavailable
-			return
-		}
-		e.prog, e.err = goja.Compile("dsl.js", string(e.script), false)
-	})
-	return e.prog, e.err
-}
-
 // call runs one global function of the bundle with text (or bytes) arguments and returns its
 // text answer, awaiting it when it is a promise.
-func (e *Engine) call(ctx context.Context, name string, args ...any) (out string, err error) {
-	prog, err := e.program()
-	if err != nil {
-		return "", err
+func (e *Engine) call(ctx context.Context, name string, args ...any) (string, error) {
+	if len(e.script) == 0 {
+		return "", ErrUnavailable
 	}
 	wait := time.NewTimer(e.wait)
 	defer wait.Stop()
@@ -331,36 +325,27 @@ func (e *Engine) call(ctx context.Context, name string, args ...any) (out string
 	}
 	defer func() { <-e.slots }()
 
-	ctx, cancel := context.WithTimeout(ctx, e.timeout)
-	defer cancel()
+	out, err := e.run(ctx, name, args)
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case err != nil && !errors.Is(err, ErrTimeout):
+		return "", fmt.Errorf("diagram language: %w", err)
+	}
+	return out, err
+}
+
+// run is one call, inside the process of the interpreter.
+func run(prog *goja.Program, name string, args []any) (string, error) {
 	vm := goja.New()
 	vm.SetMaxCallStackSize(maxCallStack)
-	stop := context.AfterFunc(ctx, func() { vm.Interrupt(ctx.Err()) })
-	defer stop()
-	defer func() {
-		if err == nil {
-			return
-		}
-		out = ""
-		if ctx.Err() != nil {
-			err = ctx.Err()
-			if errors.Is(err, context.DeadlineExceeded) {
-				err = ErrTimeout
-			}
-		}
-	}()
-
-	// The interrupt arrives from another goroutine: a time already over is over here too.
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
 	tasks := host(vm)
 	if _, err := vm.RunProgram(prog); err != nil {
-		return "", fmt.Errorf("diagram language: %w", err)
+		return "", err
 	}
 	fn, ok := goja.AssertFunction(vm.Get(name))
 	if !ok {
-		return "", fmt.Errorf("diagram language: no %s", name)
+		return "", fmt.Errorf("no %s", name)
 	}
 	values := make([]goja.Value, len(args))
 	for i, a := range args {
@@ -371,19 +356,19 @@ func (e *Engine) call(ctx context.Context, name string, args ...any) (out string
 	}
 	v, err := fn(goja.Undefined(), values...)
 	if err != nil {
-		return "", fmt.Errorf("diagram language: %w", err)
+		return "", err
 	}
 	if err := tasks.drain(); err != nil {
-		return "", fmt.Errorf("diagram language: %w", err)
+		return "", err
 	}
 	if p, ok := v.Export().(*goja.Promise); ok {
 		switch p.State() {
 		case goja.PromiseStateFulfilled:
 			v = p.Result()
 		case goja.PromiseStateRejected:
-			return "", fmt.Errorf("diagram language: %s", p.Result())
+			return "", errors.New(p.Result().String())
 		default:
-			return "", errors.New("diagram language: never answered")
+			return "", errors.New("never answered")
 		}
 	}
 	return v.String(), nil

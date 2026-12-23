@@ -135,7 +135,7 @@ export interface AiStatus {
   /** `false`: quem administra o workspace desligou a IA nele. */
   workspaceEnabled?: boolean;
   creditEnabled: boolean;
-  /** Micro-dólares (1 US$ = 1 000 000); pode ficar negativo depois da última chamada. */
+  /** Micro-dólares (1 US$ = 1 000 000). */
   balanceMicro: number;
   /** O que o workspace recebeu uma vez, para todos os membros; 0 quando não recebeu. */
   grantedMicro: number;

@@ -14,15 +14,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/store"
 	"github.com/renatobardi/oute-draw/internal/svgicon"
 )
 
-// An uploaded icon is painted by the binary running itself: under `go test` that is
+// An uploaded icon is painted, and the diagram language runs, by the binary running itself: under `go test` that is
 // the test binary.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == svgicon.ChildArg {
 		os.Exit(svgicon.RunChild(os.Args[2:], os.Stdin, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == dsl.ChildArg {
+		os.Exit(dsl.RunChild(os.Args[2:], os.Stdin, os.Stdout))
 	}
 	os.Exit(m.Run())
 }

@@ -49,7 +49,8 @@ navegador ── nginx (host) ── oauth2-proxy ── oute-draw (Go) ── P
   colaboração em memória (só retransmitem; nada se perde se caírem).
 - `web/` — React + Vite. O build vai para `web/dist` e é embutido no binário.
 - **Identidade**: o app confia no header `X-Forwarded-Email` que o oauth2-proxy define. Por
-  isso só o proxy alcança o app, e o nginx limpa esse header de qualquer cliente. Sem login
+  isso só o proxy alcança o app, e o nginx limpa esse header de qualquer cliente; com
+  `DRAW_PROXY_SECRET`, o proxy também prova que o pedido passou por ele. Sem login
   passam a home, o card de entrada, os links de compartilhamento e a API para agentes
   (`/api/v1/` e `/mcp`); os dois últimos só respondem a um token válido, que o app confere.
 - **Linguagem de diagrama no servidor**: o código é o de `web/src/dsl`, empacotado em
@@ -77,6 +78,7 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_DATABASE_URL` | — | Conexão Postgres (obrigatória) |
 | `DRAW_DB_SCHEMA` | — | `search_path` das conexões; use o schema do tenant |
 | `DRAW_SECRET` | — | Assina a prova de senha dos links e cifra os tokens de link no banco; mínimo 32 caracteres |
+| `DRAW_PROXY_SECRET` | — | Segredo entre o oauth2-proxy e o app: com ele, o e-mail do login só vale com a credencial do proxy (`docs/deploy.md`, seção 24); mínimo 32 caracteres |
 | `DRAW_AUTH_MODE` | `proxy` | `proxy` confia no header do oauth2-proxy; `dev` loga todos como admin (**nunca em rede**) |
 | `DRAW_DEV_ANYWHERE` | — | `1` deixa o modo `dev` ouvir fora do loopback. Sem ela, o app recusa subir assim |
 | `DRAW_ADMIN_EMAILS` | — | E-mails que são admin, separados por vírgula |
@@ -88,6 +90,7 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_SECRET_KEY` | — | Cifra as chaves próprias do OpenRouter (`openssl rand -hex 32`); sem ela o campo some |
 | `DRAW_AI_MODEL` | `openai/gpt-6-luna` | Modelo usado pela IA; só vale um da tabela de `internal/ai/price.go` |
 | `DRAW_AI_VISION_MODEL` | — | Modelo que lê foto, print e PDF (#149); se preenchido, tem de estar na mesma tabela. Vazio: o anexo fica desligado |
+| `DRAW_AI_DAILY_LIMIT_USD` | — | Teto do que a chave da casa paga por dia (UTC), somando todos os workspaces, em dólares. Vazio: sem teto (`docs/deploy.md`, seção 15) |
 | `DRAW_EMAILS_FILE` | — | A lista `emails.txt` que o oauth2-proxy lê: token de API de quem não está nela é recusado. Sem a variável, ou com `DRAW_SIGNUP=open`, o app não consulta a lista |
 | `DRAW_TRUSTED_PROXIES` | `1` em modo `proxy` | Quantos proxies na frente acrescentam ao `X-Forwarded-For`: de onde sai o endereço dos limites por visitante (`docs/limites.md`) |
 | `DRAW_ICE_SERVERS` | STUN público | Servidores ICE das chamadas, em JSON |
