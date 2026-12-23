@@ -209,3 +209,23 @@ func TestTheDevModeStaysOnThisMachine(t *testing.T) {
 		}
 	}
 }
+
+func TestPlatformAdminsAreEmailsAndNobodyByDefault(t *testing.T) {
+	if c, err := loadWith(t, ""); err != nil || len(c.PlatformAdmins) != 0 {
+		t.Fatalf("unset: %v, %v", c.PlatformAdmins, err)
+	}
+	t.Setenv("DRAW_PLATFORM_ADMINS", "  Ana@Exemplo.Test , ,bia@exemplo.test,")
+	c, err := Load()
+	if err != nil || len(c.PlatformAdmins) != 2 || !c.PlatformAdmins["ana@exemplo.test"] || !c.PlatformAdmins["bia@exemplo.test"] {
+		t.Fatalf("two addresses: %v, %v", c.PlatformAdmins, err)
+	}
+	for _, bad := range []string{"ana", "ana@exemplo.test,bia", "@", "@exemplo.test", "ana@", "*", "ana@exemplo.test;bia@exemplo.test", "ana@exemplo.test bia@exemplo.test"} {
+		t.Setenv("DRAW_PLATFORM_ADMINS", bad)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "DRAW_PLATFORM_ADMINS") {
+			t.Errorf("%q: err = %v, want a DRAW_PLATFORM_ADMINS error", bad, err)
+		} else if strings.Contains(err.Error(), "exemplo") {
+			t.Errorf("the error repeats the address: %v", err)
+		}
+	}
+}

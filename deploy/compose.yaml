@@ -21,6 +21,8 @@ services:
       DRAW_TRUSTED_PROXIES: "2"
       # A mesma lista do oauth2-proxy: token de quem saiu dela é recusado (docs/deploy.md).
       DRAW_EMAILS_FILE: /etc/oute-draw/emails.txt
+      # Quem administra a plataforma em /admin (docs/deploy.md, seção 20). Vazio: ninguém. Os e-mails ficam no .env.
+      DRAW_PLATFORM_ADMINS: ${DRAW_PLATFORM_ADMINS:-}
       # O compose recusa subir sem estes, em vez de subir quebrado.
       DRAW_DATABASE_URL: ${DRAW_DATABASE_URL:?defina no .env}
       DRAW_SECRET: ${DRAW_SECRET:?defina no .env (openssl rand -hex 32)}

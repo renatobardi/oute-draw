@@ -61,20 +61,29 @@ func (s *Server) kickWorkspace(workspaceID string) {
 	s.hub.KickWhere(func(key string) bool { return strings.HasSuffix(key, "@"+workspaceID) })
 }
 
-// currentUser resolves the signed-in user. In proxy mode the identity is the email
-// header oauth2-proxy sets; the deployment must make sure nothing else can reach the
-// app and that the edge strips that header from client requests.
-func (s *Server) currentUser(r *http.Request) (store.User, bool) {
-	email, name := s.cfg.DevEmail, ""
+// identity is the e-mail and the name of who is signed in; "" when nobody is. In proxy
+// mode it is the e-mail header oauth2-proxy sets; the deployment must make sure nothing
+// else can reach the app and that the edge strips that header from client requests.
+func (s *Server) identity(r *http.Request) (email, name string) {
+	email = s.cfg.DevEmail
 	if s.cfg.AuthMode == "proxy" {
 		email = strings.ToLower(strings.TrimSpace(r.Header.Get(s.cfg.EmailHeader)))
 		name = strings.TrimSpace(r.Header.Get(s.cfg.NameHeader))
 	}
-	if email == "" || !strings.Contains(email, "@") {
-		return store.User{}, false
+	if !strings.Contains(email, "@") {
+		return "", ""
 	}
 	if name == "" {
 		name = email[:strings.Index(email, "@")]
+	}
+	return email, name
+}
+
+// currentUser resolves the signed-in user (identity), creating them on their first request.
+func (s *Server) currentUser(r *http.Request) (store.User, bool) {
+	email, name := s.identity(r)
+	if email == "" {
+		return store.User{}, false
 	}
 	s.usersMu.Lock()
 	c, ok := s.users[email]
@@ -113,6 +122,7 @@ func (s *Server) forgetUsers() {
 	clear(s.users)
 	clear(s.roles)
 	clear(s.spaces)
+	s.forgets++
 	s.usersMu.Unlock()
 	s.forgetNames()
 }
@@ -144,6 +154,19 @@ func (s *Server) workspace(ctx context.Context, name string, bySlug bool) (store
 	if ok && time.Now().Before(c.expires) {
 		return c.ws, c.found, nil
 	}
+	return s.workspaceNow(ctx, name, bySlug)
+}
+
+// workspaceNow is workspace straight from the database: what decides whether something may
+// be written, or shown without a login, does not wait for a memory to expire.
+func (s *Server) workspaceNow(ctx context.Context, name string, bySlug bool) (store.Workspace, bool, error) {
+	key := "id:" + name
+	if bySlug {
+		key = "slug:" + name
+	}
+	s.usersMu.Lock()
+	forgets := s.forgets
+	s.usersMu.Unlock()
 	var ws store.Workspace
 	var err error
 	if bySlug {
@@ -160,7 +183,9 @@ func (s *Server) workspace(ctx context.Context, name string, bySlug bool) (store
 	}
 	found := err == nil
 	s.usersMu.Lock()
-	s.spaces[key] = cachedSpace{ws: ws, found: found, expires: time.Now().Add(accessTTL)}
+	if s.forgets == forgets {
+		s.spaces[key] = cachedSpace{ws: ws, found: found, expires: time.Now().Add(accessTTL)}
+	}
 	s.usersMu.Unlock()
 	return ws, found, nil
 }
@@ -170,6 +195,7 @@ func (s *Server) roleIn(ctx context.Context, workspaceID, userID string) (string
 	key := memberKey(userID, workspaceID)
 	s.usersMu.Lock()
 	c, ok := s.roles[key]
+	forgets := s.forgets
 	s.usersMu.Unlock()
 	if ok && time.Now().Before(c.expires) {
 		return c.role, nil
@@ -179,7 +205,9 @@ func (s *Server) roleIn(ctx context.Context, workspaceID, userID string) (string
 		return "", err
 	}
 	s.usersMu.Lock()
-	s.roles[key] = cachedRole{role: role, expires: time.Now().Add(accessTTL)}
+	if s.forgets == forgets {
+		s.roles[key] = cachedRole{role: role, expires: time.Now().Add(accessTTL)}
+	}
 	s.usersMu.Unlock()
 	return role, nil
 }
@@ -194,7 +222,8 @@ func writes(r *http.Request) bool {
 // means the first one. The user comes back with that role.
 //
 // Not being a member answers 404, like a workspace that does not exist: nobody learns
-// from here which slugs are taken. A suspended workspace can be read and not written.
+// from here which slugs are taken. A suspended workspace can be read and not written
+// (refusal), and a request that changes something reads the state from the database.
 func (s *Server) member(r *http.Request) (store.User, store.Workspace, int) {
 	u, ok := s.currentUser(r)
 	if !ok {
@@ -204,13 +233,18 @@ func (s *Server) member(r *http.Request) (store.User, store.Workspace, int) {
 	if strings.Contains(r.Pattern, "{workspace}") {
 		name, bySlug = r.PathValue("workspace"), true
 	}
-	ws, found, err := s.workspace(r.Context(), name, bySlug)
+	find := s.workspace
+	if changes(r) {
+		find = s.workspaceNow
+	}
+	ws, _, err := find(r.Context(), name, bySlug)
 	if err != nil {
 		s.log.Error("workspace lookup", "err", err)
 		return u, ws, http.StatusInternalServerError
 	}
-	if !found || ws.Status == "deleting" {
-		return u, ws, http.StatusNotFound
+	refused := refusal(ws, doorMember, r)
+	if refused == http.StatusNotFound {
+		return u, ws, refused
 	}
 	role, err := s.roleIn(r.Context(), ws.ID, u.ID)
 	if err != nil {
@@ -221,10 +255,7 @@ func (s *Server) member(r *http.Request) (store.User, store.Workspace, int) {
 		return u, ws, http.StatusNotFound
 	}
 	u.Role = role
-	if ws.Status != "active" && writes(r) {
-		return u, ws, http.StatusForbidden
-	}
-	return u, ws, 0
+	return u, ws, refused
 }
 
 func (s *Server) withUser(minRole string, h func(http.ResponseWriter, *http.Request, store.User)) http.HandlerFunc {
@@ -236,7 +267,7 @@ func (s *Server) withUser(minRole string, h func(http.ResponseWriter, *http.Requ
 			writeError(w, status, "sign in required")
 			return
 		case http.StatusForbidden:
-			writeError(w, status, "this workspace is suspended")
+			writeError(w, status, suspendedMessage)
 			return
 		default:
 			writeError(w, status, http.StatusText(status))
@@ -285,16 +316,16 @@ func (s *Server) memberAccess(r *http.Request) (string, actor, int) {
 
 // liveLink resolves a share token to its link. A link into a workspace that is suspended
 // or being deleted opens nothing, like a link that never was.
-func (s *Server) liveLink(ctx context.Context, token string) (store.ShareLink, error) {
-	link, err := s.store.ShareByToken(ctx, token)
+func (s *Server) liveLink(r *http.Request) (store.ShareLink, error) {
+	link, err := s.store.ShareByToken(r.Context(), r.PathValue("token"))
 	if err != nil {
 		return link, err
 	}
-	ws, found, err := s.workspace(ctx, link.WorkspaceID, false)
+	ws, _, err := s.workspaceNow(r.Context(), link.WorkspaceID, false)
 	if err != nil {
 		return store.ShareLink{}, err
 	}
-	if !found || ws.Status != "active" {
+	if refusal(ws, doorPublic, r) != 0 {
 		return store.ShareLink{}, store.ErrNotFound
 	}
 	return link, nil
@@ -429,7 +460,7 @@ func offered(r *http.Request) offer {
 // knownLink resolves a link's token and counts the request against the link's
 // allowance. It runs before a body is read: an unknown token never has one read.
 func (s *Server) knownLink(r *http.Request) (store.ShareLink, error) {
-	link, err := s.liveLink(r.Context(), r.PathValue("token"))
+	link, err := s.liveLink(r)
 	if err != nil {
 		return store.ShareLink{}, err
 	}
@@ -616,6 +647,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 		"workspaces": spaces,
 		// The workspaces this person owns that are being deleted, and can still be kept.
 		"deleting": deleting,
+		// Whether /admin opens for this person; it is all that is said about that list.
+		"platformAdmin": s.cfg.PlatformAdmins[u.Email],
 		"features": map[string]bool{
 			"ai":    s.ai.Enabled(),
 			"email": s.cfg.SMTP.Enabled(),

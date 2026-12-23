@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func TestEveryWriteIsAuditedOrSaysWhyNot(t *testing.T) {
 		t.Fatalf("%d workspace routes and %d personal ones; the walk would prove little", len(s.routes), len(s.personal))
 	}
 	seen := map[string]bool{}
-	for _, named := range append(append([]string{}, s.routes...), s.personal...) {
+	for _, named := range slices.Concat(s.routes, s.personal, s.platform) {
 		pattern := withoutWorkspace(named)
 		seen[pattern] = true
 		_, audited := auditRules[pattern]
@@ -79,6 +80,11 @@ func TestEveryWriteIsAuditedOrSaysWhyNot(t *testing.T) {
 			if a != "" && !strings.Contains(string(src), `"`+a+`"`) {
 				t.Errorf("the screen has no text for %s", a)
 			}
+		}
+	}
+	for _, a := range []store.PlatformAction{store.PlatformSuspend, store.PlatformReactivate, store.PlatformDelete} {
+		if !strings.Contains(string(src), `"`+string(a)+`"`) {
+			t.Errorf("the screen has no text for %s", a)
 		}
 	}
 }

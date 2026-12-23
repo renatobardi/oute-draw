@@ -65,6 +65,8 @@ export type Route =
   | { kind: "share"; token: string }
   | { kind: "invite" }
   | { kind: "newWorkspace" }
+  /** A administração da plataforma, fora de qualquer workspace. */
+  | { kind: "admin" }
   | { kind: "workspace"; slug: string; page: Page }
   /** Endereço de antes dos workspaces: abre no workspace certo (`legacyTarget`). */
   | { kind: "legacy"; page: Page }
@@ -97,6 +99,7 @@ export const appPath = (slug: string, page: Page = { kind: "all" }): string => {
 
 export const NEW_WORKSPACE_PATH = "/w/new";
 export const INVITE_PATH = "/convite";
+export const ADMIN_PATH = "/admin";
 
 const readPage = (parts: string[]): Page | null => {
   if (parts.length === 0) return { kind: "all" };
@@ -121,6 +124,7 @@ export const parseRoute = (pathname: string, search = ""): Route => {
   }
   if (pathname === "/login") return { kind: "login" };
   if (pathname === INVITE_PATH) return { kind: "invite" };
+  if (pathname === ADMIN_PATH) return { kind: "admin" };
   if (pathname === "/dev/components") return { kind: "components" };
   if (parts[0] === "s" && parts.length === 2) return { kind: "share", token: parts[1] };
   if (parts[0] === "scene" && parts.length === 2) return validId(parts[1]) ? { kind: "legacy", page: { kind: "scene", id: parts[1] } } : { kind: "notFound" };

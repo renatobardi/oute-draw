@@ -86,6 +86,10 @@ var notAudited = map[string]string{
 	"PUT /api/scenes/{id}/document":         "edição do desenho",
 	"POST /api/scenes/{id}/comments":        "conversa: o comentário guarda o autor",
 	"PATCH /api/scenes/{id}/comments/{cid}": "conversa: o comentário guarda o autor",
+
+	"POST /api/admin/workspaces/{id}/suspend":    "grava em platform_events e em audit_events, na transação da mudança (store.PlatformAct)",
+	"POST /api/admin/workspaces/{id}/reactivate": "grava em platform_events e em audit_events, na transação da mudança (store.PlatformAct)",
+	"POST /api/admin/workspaces/{id}/delete":     "grava em platform_events e em audit_events, na transação da mudança (store.PlatformAct)",
 }
 
 // auditNote is what a handler adds to the line its route writes.

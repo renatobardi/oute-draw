@@ -88,6 +88,8 @@ test("rotas que não são de workspace continuam as mesmas", () => {
   assert.deepEqual(parseRoute("/login", "?rd=%2Fw%2Ftime-a"), { kind: "login" });
   assert.deepEqual(parseRoute("/s/TOKEN_abc-123"), { kind: "share", token: "TOKEN_abc-123" });
   assert.deepEqual(parseRoute("/convite"), { kind: "invite" });
+  assert.deepEqual(parseRoute("/admin"), { kind: "admin" });
+  assert.deepEqual(parseRoute("/w/admin"), { kind: "notFound" });
   assert.deepEqual(parseRoute("/qualquer/coisa"), { kind: "root" });
 });
 

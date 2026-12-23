@@ -86,6 +86,8 @@ type Server struct {
 	routes []string
 	// personal are the patterns of the routes of the person, which name no workspace.
 	personal []string
+	// platform are the patterns of the routes of the platform's admins (platform.go).
+	platform []string
 
 	// Exports (export.go): how often, how many at once, which are running, and the reader of
 	// the drawings' documents.
@@ -109,6 +111,9 @@ type Server struct {
 
 	usersMu sync.Mutex
 	users   map[string]cachedUser
+	// forgets counts the calls of forgetUsers: what was read from the database before one is
+	// not remembered after it.
+	forgets uint64
 	// roles and spaces are what member() read about memberships and workspaces (auth.go).
 	roles  map[string]cachedRole
 	spaces map[string]cachedSpace
@@ -204,7 +209,7 @@ func (s *Server) Handler() http.Handler {
 	// Workspace API: every route needs a signed-in user.
 	// Each route exists twice: with the workspace in the address (/api/w/{workspace}/…),
 	// and as it was before workspaces, which means the first workspace.
-	s.routes, s.personal = nil, nil
+	s.routes, s.personal, s.platform = nil, nil, nil
 	u := func(pattern string, role string, h userHandler) {
 		h = s.audited(pattern, h)
 		mux.HandleFunc(pattern, s.withUser(role, h))
@@ -217,6 +222,14 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc(pattern, s.withAccount(s.audited(pattern, h)))
 		s.personal = append(s.personal, pattern)
 	}
+	platform := func(pattern string, h userHandler) {
+		mux.HandleFunc(pattern, s.withPlatformAdmin(h))
+		s.platform = append(s.platform, pattern)
+	}
+	platform("GET /api/admin/workspaces", s.handlePlatformWorkspaces)
+	platform("POST /api/admin/workspaces/{id}/suspend", s.platformAct(store.PlatformSuspend))
+	platform("POST /api/admin/workspaces/{id}/reactivate", s.platformAct(store.PlatformReactivate))
+	platform("POST /api/admin/workspaces/{id}/delete", s.platformAct(store.PlatformDelete))
 	account("GET /api/me", s.handleMe)
 	account("POST /api/workspaces", s.handleCreateWorkspace)
 	account("POST /api/workspaces/{slug}/keep", s.handleKeepWorkspace)
@@ -312,9 +325,7 @@ func (s *Server) Handler() http.Handler {
 	// through. The token here is an embed token: it opens this picture and nothing else.
 	mux.HandleFunc("GET /api/public/s/{token}/embed.svg", s.handleEmbedImage)
 
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
-	})
+	mux.HandleFunc("/api/", noSuchRoute)
 	mux.HandleFunc("/", s.handleStatic)
 
 	return s.securityHeaders(s.sameOrigin(s.publicGate(mux)))
@@ -340,6 +351,10 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 			}
 			if status == http.StatusTooManyRequests {
 				tooMany429(w, time.Second)
+				return
+			}
+			if status == http.StatusForbidden {
+				writeError(w, status, suspendedMessage)
 				return
 			}
 			if status != 0 {

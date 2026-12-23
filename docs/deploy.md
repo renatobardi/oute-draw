@@ -512,3 +512,36 @@ senha, ela deixa de salvar até ser recarregada.
 
 **Logs:** o app não grava o token. O log de acesso do nginx do host e o do oauth2-proxy gravam o endereço de cada
 pedido, e nele o token do link (`/s/<token>` e `/api/public/s/<token>/…`): trate esses arquivos como segredo.
+
+## 20. Admin da plataforma (#283)
+
+Em `/admin`, quem administra a plataforma lista os workspaces, busca, suspende, reativa e marca para exclusão. **Não vê
+conteúdo:** as rotas só devolvem nome, endereço, dono, número de pessoas, uso, datas e estado.
+
+| Variável | O que faz | Sem ela |
+|---|---|---|
+| `DRAW_PLATFORM_ADMINS` | Os e-mails do login de quem administra, separados por vírgula. Maiúsculas e espaços em volta não contam. Não é segredo, mas fica só no `/opt/app/.env`: o repositório é público. | Ninguém administra, e `/api/admin/…` responde 404 a todos. Um valor que não é e-mail faz o app recusar a subida. |
+
+- **Não é papel de workspace.** Um admin da plataforma que não é membro recebe 404 no conteúdo, como qualquer pessoa. Um
+  dono de workspace fora da lista recebe 404 em `/api/admin/…`, igual a um endereço que não existe.
+- **Ligar ou mudar a lista:** edite o `.env` e recrie o container (`docker compose -f deploy/compose.yaml --env-file .env
+  up -d draw`). O e-mail também precisa poder entrar (`emails.txt`).
+- **Proxy:** `/admin` e `/api/admin/…` pedem login. **Não** os ponha em `OAUTH2_PROXY_SKIP_AUTH_ROUTES`.
+
+| Ação | O que acontece na hora | Como se desfaz |
+|---|---|---|
+| Suspender | Os membros só leem, exportam e saem. Toda outra escrita responde 403. Links e incorporações respondem 404, tokens de API 403, a IA é recusada sem cobrar, e as conexões ao vivo caem. | Reativar. |
+| Marcar para exclusão | O mesmo que o pedido do dono: o workspace some para todos e é excluído de vez em 7 dias. | Um dono o mantém, em Configurações de outro workspace ou em "Criar workspace". Se estava suspenso, volta suspenso. A tela de admin não desfaz. |
+
+O workspace inicial (o primeiro) pode ser suspenso, mas não marcado para exclusão por aqui. Um pedido que já estava em
+andamento quando a suspensão entrou termina; o que começa depois não grava. Os expurgos por idade continuam valendo no
+workspace suspenso.
+
+**Registro:** cada ação grava, na mesma transação, uma linha em `platform_events` e uma na auditoria do workspace
+([Auditoria](auditoria.md#registro-da-plataforma)).
+
+**Rollback:** a migração `0026_platform_admin.sql` só amplia. O binário anterior responde 404 (`{"error":"not found"}`) em
+`/api/admin/…`, abre em `/admin` a página do app, que leva aos desenhos da pessoa, e ignora a variável. Ele **respeita** a
+suspensão já feita, com três diferenças: "sair do workspace" também responde 403, uma mudança de estado feita pelo binário
+novo só chega a ele em até 30 s, e um dono que cancela a exclusão de um workspace suspenso o recebe **ativo**. Confira a
+lista em `/admin` depois de avançar de novo.

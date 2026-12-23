@@ -10,6 +10,7 @@ import {
   Sun,
   MessageSquare,
   Network,
+  TriangleAlert,
 } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -215,6 +216,13 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const access = loaded?.access;
   const canEdit = !!access?.canEdit;
   const isMember = door.memberSceneId !== null;
+  // Workspace suspenso: o servidor recusa toda escrita e a conexão ao vivo. Quem abre o desenho o remonta quando isso muda.
+  const suspended = !!me?.workspace && me.workspace.status !== "active";
+  // O servidor já diz "só leitura" a quem editava, e esta tela ainda não sabe por quê: a conta é conferida de novo.
+  const downgraded = !!loaded && !loaded.access.canEdit && !loaded.scene.deletedAt && !!me?.workspace && me.user.role !== "viewer";
+  useEffect(() => {
+    if (downgraded) onOffline?.();
+  }, [downgraded, onOffline]);
   const sceneId = door.memberSceneId;
 
   const notice = useCallback((message: string) => {
@@ -441,7 +449,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       }
       engine.setCollaborators([...collaborators.current.values()]);
     };
-    const collab = new Collab(sceneApi, onEvent, setOnline);
+    const collab = new Collab(sceneApi, onEvent, setOnline, !suspended);
     collabRef.current = collab;
 
     const onUnload = () => void sync.flush({ keepalive: true });
@@ -456,7 +464,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       void sync.flush({ forceThumbnail: loaded.access.canEdit }).finally(() => sync.dispose());
       syncRef.current = null;
     };
-  }, [engine, loaded, sceneApi, loadComments, docRef]);
+  }, [engine, loaded, sceneApi, loadComments, docRef, suspended]);
 
   const onChange = useCallback((elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => {
     syncRef.current?.onChange(elements, appState, files);
@@ -717,7 +725,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
 
   const openComments = useMemo(() => threadsOf(comments).filter((t) => !t.root.resolvedAt).length, [comments]);
   const inCallCount = call.peers.size + (call.inCall ? 1 : 0);
-  const canCall = access?.canCall === true;
+  const canCall = access?.canCall === true && !suspended;
   // Com quem há conexão de mídia aberta: quem recebe o microfone e a tela desta pessoa.
   const linked = [...call.peers.entries()].filter(([, p]) => p.connected).map(([id]) => ({ id, name: peerLabel(peers.find((x) => x.id === id) ?? { name: "Alguém" }) }));
   const screens = [...call.peers.entries()].filter(([, p]) => p.screen);
@@ -1015,7 +1023,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
             )}
             <span role="status" className={cn("truncate px-1 text-xs", saved === "error" ? "text-destructive" : "text-muted-foreground")}>
               {loaded.scene.deletedAt ? "Na lixeira · somente leitura" : canEdit ? saveLabel[saved] : "Somente leitura"}
-              {!online && " · reconectando…"}
+              {!online && !suspended && " · reconectando…"}
             </span>
           </div>
 
@@ -1096,6 +1104,13 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       )}
 
       {!bare && <ViewTabs view={view} onView={showView} className="mx-3 my-1.5 md:hidden" />}
+
+      {suspended && !bare && (
+        <div role="status" className="flex items-center gap-2.5 border-b border-border bg-muted px-4 py-2 text-sm text-muted-foreground">
+          <Icon icon={TriangleAlert} className="shrink-0" />
+          <span>Este workspace foi suspenso pela plataforma: dá para ver e exportar, mas não para alterar.</span>
+        </div>
+      )}
 
       {call.error && !bare && (
         <div role="alert" className="flex items-center gap-3 border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">

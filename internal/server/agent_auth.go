@@ -109,7 +109,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			r = r.WithContext(store.WithWorkspace(r.Context(), token.WorkspaceID))
 		}
 		if !dead {
-			ws, found, err := s.workspace(r.Context(), token.WorkspaceID, false)
+			ws, _, err := s.workspaceNow(r.Context(), token.WorkspaceID, false)
 			if err != nil {
 				s.fail(w, r, err)
 				return
@@ -120,8 +120,9 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 				return
 			}
 			user.Role = role
-			dead = !found || ws.Status == "deleting" || role == ""
-			suspended = found && ws.Status == "suspended"
+			refused := refusal(ws, doorAgent, r)
+			dead = refused == http.StatusUnauthorized || role == ""
+			suspended = refused == http.StatusForbidden
 		}
 		// Out of emails.txt is as dead as revoked, until the person is back in it.
 		if !dead {
@@ -157,7 +158,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 		if dead {
 			deny(rec)
 		} else if suspended {
-			writeError(rec, http.StatusForbidden, "this workspace is suspended")
+			writeError(rec, http.StatusForbidden, suspendedMessage)
 		} else {
 			r.Body = http.MaxBytesReader(rec, r.Body, maxAgentBody)
 			next.ServeHTTP(rec, r)
