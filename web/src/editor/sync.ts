@@ -2,6 +2,7 @@ import { ApiError, type SceneApi } from "../api";
 import { exportBlob, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
 import { pickAppState } from "./appState";
 import type { Collab } from "./collab";
+import { nextUpdate } from "./relay";
 
 export type SaveState = "saved" | "dirty" | "saving" | "error";
 
@@ -73,12 +74,7 @@ export class SceneSync {
     if (!this.canEdit || this.disposed) return;
 
     this.uploadNewFiles();
-    if (!this.relayTimer) {
-      this.relayTimer = setTimeout(() => {
-        this.relayTimer = undefined;
-        this.relay();
-      }, BROADCAST_DELAY);
-    }
+    this.scheduleRelay();
     if (this.isDirty()) {
       if (!this.saving && !this.failed) this.onState("dirty");
       clearTimeout(this.saveTimer);
@@ -93,22 +89,31 @@ export class SceneSync {
     return this.appState !== null && JSON.stringify(pickAppState(this.appState)) !== this.savedAppState;
   }
 
+  private scheduleRelay(wait = BROADCAST_DELAY) {
+    if (this.relayTimer || this.disposed) return;
+    this.relayTimer = setTimeout(() => {
+      this.relayTimer = undefined;
+      this.relay();
+    }, wait);
+  }
+
   private relay() {
     const collab = this.collab();
     if (!collab?.online) return;
     const changed = this.elements.filter((el) => this.sent.get(el.id) !== el.version);
     if (!changed.length) return;
-    collab.send({ t: "update", elements: changed });
-    for (const el of changed) this.sent.set(el.id, el.version);
+    const { batch, skipped, wait } = nextUpdate(changed);
+    if (batch.length) collab.send({ t: "update", elements: batch });
+    for (const el of [...batch, ...skipped]) this.sent.set(el.id, el.version);
+    // What did not fit, and what changes until then, goes after the wait.
+    this.scheduleRelay(wait);
   }
 
   /** Someone joined: they loaded the saved scene, which may lag what is on screen. */
   relayAll() {
-    const collab = this.collab();
-    if (this.canEdit && collab?.online && this.elements.length) {
-      const unsaved = this.elements.filter((el) => this.saved.get(el.id) !== el.version);
-      if (unsaved.length) collab.send({ t: "update", elements: unsaved });
-    }
+    if (!this.canEdit) return;
+    for (const el of this.elements) if (this.saved.get(el.id) !== el.version) this.sent.delete(el.id);
+    this.scheduleRelay();
   }
 
   /** Merges elements that came from a collaborator or from the server. */
