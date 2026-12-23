@@ -207,15 +207,18 @@ export const CommentLayer = (p: Props) => {
             onSubmit={(body, mentions) => run(() => p.sceneApi.addComment({ body, threadId: open.root.id, mentions }))}
           />
           <div className="flex min-w-0 items-center gap-2">
-            <Action
-              variant="ghost"
-              onClick={() => {
-                void run(() => p.sceneApi.patchComment(open.root.id, { resolved: !open.root.resolvedAt }));
-                if (!open.root.resolvedAt) p.setOpenThread(null);
-              }}
-            >
-              {open.root.resolvedAt ? "Reabrir" : "Resolver"}
-            </Action>
+            {/* Encerrar uma conversa é de quem tem conta: o servidor recusa o convidado. */}
+            {p.userId !== null && (
+              <Action
+                variant="ghost"
+                onClick={() => {
+                  void run(() => p.sceneApi.patchComment(open.root.id, { resolved: !open.root.resolvedAt }));
+                  if (!open.root.resolvedAt) p.setOpenThread(null);
+                }}
+              >
+                {open.root.resolvedAt ? "Reabrir" : "Resolver"}
+              </Action>
+            )}
             <span className="flex-1" />
             <Action variant="ghost" onClick={() => p.setOpenThread(null)}>
               Fechar
@@ -380,6 +383,8 @@ export const CommentsPanel = (props: {
   comments: Comment[];
   sceneApi: SceneApi;
   canComment: boolean;
+  /** Só membros encerram ou reabrem uma conversa. */
+  canResolve: boolean;
   placing: boolean;
   onPlace: () => void;
   onFocus: (c: Comment) => void;
@@ -449,7 +454,7 @@ export const CommentsPanel = (props: {
               <Action variant="ghost" size="xs" onClick={() => props.onFocus(t.root)}>
                 Responder
               </Action>
-              {props.canComment && (
+              {props.canComment && props.canResolve && (
                 <Action size="xs" onClick={() => void toggleResolved(t.root)}>
                   <Icon icon={t.root.resolvedAt ? RotateCcw : Check} />
                   {t.root.resolvedAt ? "Reabrir" : "Resolver"}

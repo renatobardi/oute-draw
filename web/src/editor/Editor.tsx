@@ -1269,6 +1269,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 onChanged={loadComments}
                 onError={notice}
                 canComment={!!access?.canComment}
+                canResolve={me != null}
                 placing={placing}
                 onPlace={() => setPlacing((v) => !v)}
                 onFocus={focusComment}

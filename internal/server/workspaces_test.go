@@ -515,7 +515,7 @@ func TestFirstWorkspaceOnAnEmptyDatabase(t *testing.T) {
 func TestWhatTheAppWritesHasAWorkspace(t *testing.T) {
 	e := setup(t)
 	id := e.newScene("Desenho", `{"id":"a","type":"rectangle","version":1,"versionNonce":1}`)
-	e.want(e.do("PUT", "/api/scenes/"+id+"/files/f1", admin, []byte("\x89PNG\r\n"), "Content-Type", "image/png"), 204)
+	e.want(e.do("PUT", "/api/scenes/"+id+"/files/f1", admin, []byte("\x89PNG\r\n\x1a\n"), "Content-Type", "image/png"), 204)
 	e.want(e.do("POST", "/api/scenes/"+id+"/versions", admin, map[string]string{"label": "v1"}), 201)
 	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "view"}), 201)
 	e.want(e.do("POST", "/api/scenes/"+id+"/embeds", admin, map[string]string{}), 201)

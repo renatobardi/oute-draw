@@ -3,7 +3,11 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"hash/crc32"
 	"io"
 	"log/slog"
 	"net/http"
@@ -290,10 +294,62 @@ func TestFilesAndThumbnail(t *testing.T) {
 	}
 
 	e.want(e.do("GET", "/api/scenes/"+id+"/thumbnail", admin, nil), 404)
-	thumb := "data:image/png;base64,iVBORw0KGgo="
+	thumb := "data:image/png;base64," + base64.StdEncoding.EncodeToString(testPNG(48, 32))
 	e.want(e.do("PUT", "/api/scenes/"+id+"/content", admin, map[string]any{"elements": raw(), "thumbnail": thumb}), 200)
 	e.want(e.do("GET", "/api/scenes/"+id+"/thumbnail", admin, nil), 200)
 	e.want(e.do("PUT", "/api/scenes/"+id+"/content", admin, map[string]any{"elements": raw(), "thumbnail": "aGVsbG8="}), 400)
+	// The signature alone, a picture cut short in its header, and one of 8 bytes of pixels
+	// that says it is 60 000 on a side.
+	bomb := testPNG(8, 8)
+	binary.BigEndian.PutUint32(bomb[16:], 60_000)
+	binary.BigEndian.PutUint32(bomb[20:], 60_000)
+	binary.BigEndian.PutUint32(bomb[29:], crc32.ChecksumIEEE(bomb[12:29]))
+	for name, bad := range map[string][]byte{"signature": []byte("\x89PNG\r\n\x1a\n"), "cut": testPNG(4, 4)[:20], "bomb": bomb, "tall": testPNG(1, 2049)} {
+		if r := e.do("PUT", "/api/scenes/"+id+"/content", admin, map[string]any{"elements": raw(), "thumbnail": base64.StdEncoding.EncodeToString(bad)}); r.status != 400 {
+			t.Errorf("thumbnail %s = %d, want 400", name, r.status)
+		}
+	}
+}
+
+// What is kept and served back is what the bytes are, not what the upload said, and a file
+// that is no picture is refused, for a member and for a guest of an edit link.
+func TestAFileIsWhatItsBytesSay(t *testing.T) {
+	e := setup(t)
+	id := e.newScene("Imagens")
+	edit := e.share(id, map[string]any{"mode": "edit"})
+	for i, bad := range []string{"<html><script>alert(1)</script></html>", "%PDF-1.7", "GIF8", `<svg xmlns="http://www.w3.org/2000/svg"/>`} {
+		r := e.do("PUT", pub(edit.Token)+fmt.Sprintf("/files/ruim%d", i), "", []byte(bad), "Content-Type", "image/png")
+		if r.status != 400 || strings.Contains(string(r.body), "script") {
+			t.Errorf("%q as a PNG = %d: %s", bad, r.status, r.body)
+		}
+		if g := e.do("GET", fmt.Sprintf("/api/scenes/%s/files/ruim%d", id, i), admin, nil); g.status != 404 {
+			t.Errorf("%q was kept: %d", bad, g.status)
+		}
+	}
+	e.want(e.do("PUT", "/api/scenes/"+id+"/files/foto", admin, testPNG(3, 3), "Content-Type", "image/jpeg"), 204)
+	if got := e.want(e.do("GET", "/api/scenes/"+id+"/files/foto", admin, nil), 200); got.header.Get("Content-Type") != "image/png" {
+		t.Errorf("a PNG sent as JPEG is served as %q", got.header.Get("Content-Type"))
+	}
+}
+
+// A guest talks and does not close the conversation of others, nor move its pin.
+func TestAGuestDoesNotResolveNorMoveComments(t *testing.T) {
+	e := setup(t)
+	id := e.newScene("Conversa")
+	edit := e.share(id, map[string]any{"mode": "edit"})
+	var c store.Comment
+	e.want(e.do("POST", "/api/scenes/"+id+"/comments", editor, map[string]any{"body": "falta o banco", "x": 1, "y": 2}), 201).json(t, &c)
+	for _, patch := range []map[string]any{{"resolved": true}, {"resolved": false}, {"x": 9}, {"y": 9}, {"resolved": true, "x": 9, "y": 9}} {
+		e.want(e.do("PATCH", pub(edit.Token)+"/comments/"+c.ID, "", patch), 403)
+	}
+	var list []store.Comment
+	e.want(e.do("GET", "/api/scenes/"+id+"/comments", editor, nil), 200).json(t, &list)
+	if len(list) != 1 || list[0].ResolvedAt != nil || list[0].X != 1 {
+		t.Fatalf("the comment changed: %+v", list)
+	}
+	// Answering stays open to the guest, and any member of the workspace resolves.
+	e.want(e.do("POST", pub(edit.Token)+"/comments", "", map[string]any{"body": "posso ajudar", "threadId": c.ID}), 201)
+	e.want(e.do("PATCH", "/api/scenes/"+id+"/comments/"+c.ID, admin, map[string]any{"resolved": true}), 204)
 }
 
 func TestVersionHistoryRestore(t *testing.T) {

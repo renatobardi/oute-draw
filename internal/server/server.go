@@ -51,9 +51,14 @@ type Server struct {
 	aiLimit     *limiter
 	acceptLimit *limiter
 	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
-	embedLimit  *limiter
-	embedSlot   chan struct{}
-	embedPics   *lru.Cache[string]
+	embedLimit *limiter
+	embedSlot  chan struct{}
+	embedPics  *lru.Cache[string]
+	// embedTooBig remembers the drawings that do not fit an embed, so asking again for one
+	// does not take a slot to find out again.
+	embedTooBig *lru.Cache[string]
+	// mentionMail counts the e-mails a person's mentions send (mentions.go).
+	mentionMail *limiter
 	embedFlight singleflight.Group
 	embedDrawn  atomic.Int64
 	// painter turns an uploaded SVG icon into a PNG (icons.go).
@@ -140,6 +145,8 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		embedLimit:  newLimiter(embedPerMinute, embedBurst),
 		embedSlot:   make(chan struct{}, embedSlots),
 		embedPics:   lru.New[string](embedCacheBytes),
+		embedTooBig: lru.New[string](embedRefusedBytes),
+		mentionMail: newLimiter(1, mentionMailBurst),
 		painter:     svgicon.NewPainter(),
 		avatars:     &avatar.Fetcher{},
 		mailKick:    make(chan struct{}, 1),

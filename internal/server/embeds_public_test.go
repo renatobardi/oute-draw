@@ -416,6 +416,14 @@ func TestEmbedImageCost(t *testing.T) {
 	}
 	over := e.newEmbed(scene(files))
 	e.want(e.do("GET", picture(over.Token), "", nil), 413)
+	// The refusal is remembered: asking again builds nothing, until the drawing changes.
+	built := e.srv.embedDrawn.Load()
+	for range 5 {
+		e.want(e.do("GET", picture(over.Token), "", nil), 413)
+	}
+	if n := e.srv.embedDrawn.Load() - built; n != 0 {
+		t.Errorf("a drawing already refused was built %d more times", n)
+	}
 
 	files = map[string][]byte{"big": gray(5000, 5000)}
 	huge := e.newEmbed(scene(files))

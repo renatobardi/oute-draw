@@ -517,6 +517,10 @@ func TestALiveConnectionHasAnAllowanceOfMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The hello says b is in the room: dialing only says the server took the connection.
+	if _, _, err := b.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
 	for range 50 {
 		if a.Write(ctx, websocket.MessageText, []byte(`{"t":"pointer"}`)) != nil {
 			break

@@ -30,10 +30,10 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 
 ### Limites
 
-- **Um workspace só**, com três papéis. Não há times nem permissão por coleção.
+- **Permissão por workspace, não por coleção:** quem é membro vê todos os desenhos do workspace.
 - **Sem criptografia ponta a ponta**: o servidor é seu e guarda os desenhos em claro no seu Postgres.
 - **Chamadas sem TURN por padrão**: atrás de NAT restritivo é preciso configurar um (`DRAW_ICE_SERVERS`).
-- **Sem notificações** (e-mail, @menções) e sem modo "seguir o apresentador".
+- **Notificação só de menção** (`@`), no app e, com SMTP configurado, por e-mail. Sem modo "seguir o apresentador".
 - A IA cobre só texto para diagrama.
 
 ## Arquitetura
@@ -78,6 +78,7 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_DB_SCHEMA` | — | `search_path` das conexões; use o schema do tenant |
 | `DRAW_SECRET` | — | Assina a prova de senha dos links e cifra os tokens de link no banco; mínimo 32 caracteres |
 | `DRAW_AUTH_MODE` | `proxy` | `proxy` confia no header do oauth2-proxy; `dev` loga todos como admin (**nunca em rede**) |
+| `DRAW_DEV_ANYWHERE` | — | `1` deixa o modo `dev` ouvir fora do loopback. Sem ela, o app recusa subir assim |
 | `DRAW_ADMIN_EMAILS` | — | E-mails que são admin, separados por vírgula |
 | `DRAW_DEFAULT_ROLE` | `editor` | Papel de quem entra pela primeira vez (`editor` ou `viewer`) |
 | `DRAW_LISTEN` | `:8080` | Endereço de escuta |
