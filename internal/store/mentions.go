@@ -156,11 +156,11 @@ const (
 // ClaimMail takes up to limit e-mails that are due. Each is claimed by one caller only.
 // Waiting e-mails older than MailMaxAge are given up first.
 func (s *Store) ClaimMail(ctx context.Context, limit int) ([]MailJob, error) {
-	if _, err := s.db.Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed'
+	if _, err := s.everyWorkspace().Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed'
 		WHERE email_state IN ('pending', 'sending') AND created_at < now() - make_interval(secs => $1)`, MailMaxAge.Seconds()); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(ctx, `WITH due AS (
+	rows, err := s.everyWorkspace().Query(ctx, `WITH due AS (
 			SELECT comment_id, user_id FROM comment_mentions
 			WHERE ((email_state = 'pending' AND email_next_at <= now())
 			   OR (email_state = 'sending' AND email_claimed_at < now() - make_interval(secs => $2)))
@@ -194,12 +194,12 @@ func (s *Store) FinishMail(ctx context.Context, j MailJob, sendErr error, delays
 	var err error
 	switch {
 	case sendErr == nil:
-		tag, err = s.db.Exec(ctx, `UPDATE comment_mentions SET email_state = 'sent'`+mine, j.CommentID, j.UserID, j.ClaimedAt)
+		tag, err = s.everyWorkspace().Exec(ctx, `UPDATE comment_mentions SET email_state = 'sent'`+mine, j.CommentID, j.UserID, j.ClaimedAt)
 	case j.Attempts >= len(delays):
-		tag, err = s.db.Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed', email_attempts = $4`+mine,
+		tag, err = s.everyWorkspace().Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed', email_attempts = $4`+mine,
 			j.CommentID, j.UserID, j.ClaimedAt, j.Attempts+1)
 	default:
-		tag, err = s.db.Exec(ctx, `UPDATE comment_mentions SET email_state = 'pending', email_attempts = $4,
+		tag, err = s.everyWorkspace().Exec(ctx, `UPDATE comment_mentions SET email_state = 'pending', email_attempts = $4,
 			email_next_at = now() + make_interval(secs => $5)`+mine,
 			j.CommentID, j.UserID, j.ClaimedAt, j.Attempts+1, delays[j.Attempts].Seconds())
 	}

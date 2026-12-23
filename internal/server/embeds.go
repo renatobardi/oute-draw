@@ -75,6 +75,16 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// The token names the drawing, and the drawing its workspace: the rest of the request
+	// works inside it. A workspace that is suspended or going shows no picture.
+	if ws, found, err := s.workspace(r.Context(), p.WorkspaceID, false); err != nil {
+		s.fail(w, r, err)
+		return
+	} else if !found || ws.Status != "active" {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	r = r.WithContext(store.WithWorkspace(r.Context(), p.WorkspaceID))
 	if !s.embedLimit.allow(token) {
 		w.Header().Set("Retry-After", "5")
 		writeError(w, http.StatusTooManyRequests, "too many requests")

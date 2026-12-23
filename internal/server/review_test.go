@@ -89,7 +89,7 @@ func TestTheReviewOfTheReferenceDrawingFindsAndCommentsOnTheNodes(t *testing.T) 
 	if len(list) != 2 {
 		t.Fatalf("%d comments", len(list))
 	}
-	sc, err := e.srv.store.GetScene(t.Context(), id)
+	sc, err := e.first().GetScene(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestAReviewThatFailsMidwayTellsHowFarItGot(t *testing.T) {
 func TestAReviewThatFailsMidwayStillNotifiesTheRoom(t *testing.T) {
 	e := withAI(t, true, false)
 	id := e.referenceScene()
-	listener := e.srv.hub.Join(id, hub.Peer{ID: "ouvinte", Name: "Ouvinte"})
+	listener := e.srv.hub.Join(id, hub.Peer{ID: "ouvinte", Name: "Ouvinte"}, "")
 	<-listener.Send // hello
 	broken := func(first string) string {
 		return `{"findings":[{"rule":"rota-sem-login","node":"app","message":` + jsonString(first) + `},
@@ -380,7 +380,7 @@ func TestAReviewThatFailsMidwayStillNotifiesTheRoom(t *testing.T) {
 
 	// Nothing written (the first comment is the one that breaks): no notice.
 	other := e.referenceScene()
-	l2 := e.srv.hub.Join(other, hub.Peer{ID: "ouvinte2", Name: "Ouvinte"})
+	l2 := e.srv.hub.Join(other, hub.Peer{ID: "ouvinte2", Name: "Ouvinte"}, "")
 	<-l2.Send
 	e.fake.reply(`{"findings":[{"rule":"rota-sem-login","node":"app","message":"quebra\u0000"}]}`)
 	e.want(e.review(editor, other), 500)

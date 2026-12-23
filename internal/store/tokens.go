@@ -40,6 +40,8 @@ type APIToken struct {
 	ExpiresAt  time.Time  `json:"expiresAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 	RevokedAt  *time.Time `json:"revokedAt"`
+	// WorkspaceID is the workspace the token works in; only UseToken fills it.
+	WorkspaceID string `json:"-"`
 }
 
 const tokenCols = `t.id, t.user_id, u.email, t.name, t.hint, t.scopes, t.created_at, t.expires_at, t.last_used_at, t.revoked_at`
@@ -122,8 +124,8 @@ func (s *Store) UseToken(ctx context.Context, secret string) (APIToken, User, er
 		return t, u, ErrNotFound
 	}
 	var expired bool
-	err := scanToken(s.db.QueryRow(ctx, `SELECT `+tokenCols+`, t.expires_at <= now(), u.name, u.role
-		FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = $1`, hashToken(secret)), &t, &expired, &u.Name, &u.Role)
+	err := scanToken(s.everyWorkspace().QueryRow(ctx, `SELECT `+tokenCols+`, t.expires_at <= now(), u.name, u.role, t.workspace_id
+		FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = $1`, hashToken(secret)), &t, &expired, &u.Name, &u.Role, &t.WorkspaceID)
 	if err != nil {
 		return t, u, notFound(err)
 	}
@@ -176,6 +178,6 @@ func (s *Store) ListCalls(ctx context.Context, userID string, limit int) ([]APIC
 
 // PruneCalls drops the trail older than keep.
 func (s *Store) PruneCalls(ctx context.Context, keep time.Duration) (int64, error) {
-	tag, err := s.db.Exec(ctx, `DELETE FROM api_calls WHERE at < $1`, time.Now().Add(-keep))
+	tag, err := s.everyWorkspace().Exec(ctx, `DELETE FROM api_calls WHERE at < $1`, time.Now().Add(-keep))
 	return tag.RowsAffected(), err
 }

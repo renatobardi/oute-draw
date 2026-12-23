@@ -20,7 +20,7 @@ const (
 // tokenOwner is whose tokens the request is about: the user's own, or everybody's
 // ("") when an admin asks with ?all=1.
 func tokenOwner(r *http.Request, u store.User) string {
-	if u.Role == "admin" && r.URL.Query().Get("all") == "1" {
+	if isAdmin(u.Role) && r.URL.Query().Get("all") == "1" {
 		return ""
 	}
 	return u.ID
@@ -84,7 +84,7 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request, u sto
 // handleRevokeToken: an admin may revoke anybody's token.
 func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request, u store.User) {
 	owner := u.ID
-	if u.Role == "admin" {
+	if isAdmin(u.Role) {
 		owner = ""
 	}
 	if err := s.store.RevokeToken(r.Context(), r.PathValue("id"), owner); err != nil {

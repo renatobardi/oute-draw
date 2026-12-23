@@ -142,7 +142,7 @@ func TestDocumentConcurrency(t *testing.T) {
 	}
 	wg.Go(func() {
 		for range each {
-			d, err := e.srv.store.GetDocument(context.Background(), strings.TrimPrefix(base, "/api/scenes/"))
+			d, err := e.first().GetDocument(context.Background(), strings.TrimPrefix(base, "/api/scenes/"))
 			if err != nil {
 				errs <- err.Error()
 				return

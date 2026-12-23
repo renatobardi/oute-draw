@@ -141,10 +141,23 @@ func (s *Server) handlePatchScene(w http.ResponseWriter, r *http.Request, _ stor
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleDeleteScene(w http.ResponseWriter, r *http.Request, _ store.User) {
+func (s *Server) handleDeleteScene(w http.ResponseWriter, r *http.Request, u store.User) {
 	id := r.PathValue("id")
 	var err error
 	if r.URL.Query().Get("permanent") == "1" {
+		// The trash can be undone; this cannot. Only who made the drawing, or who
+		// administers the workspace, deletes it for good.
+		if !isAdmin(u.Role) {
+			owner, err := s.store.SceneOwner(r.Context(), id)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if owner != u.ID {
+				writeError(w, http.StatusForbidden, "only who made the drawing, or an admin, deletes it for good")
+				return
+			}
+		}
 		err = s.store.PurgeScene(r.Context(), id)
 	} else {
 		err = s.store.SetSceneDeleted(r.Context(), id, true)
@@ -408,6 +421,8 @@ func (s *Server) handleDeleteShare(w http.ResponseWriter, r *http.Request, _ sto
 		s.fail(w, r, err)
 		return
 	}
+	// Whoever is in the drawing through this link is out now, not at their next visit.
+	s.hub.Kick(linkKey(r.PathValue("sid")))
 	w.WriteHeader(http.StatusNoContent)
 }
 

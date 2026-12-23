@@ -19,6 +19,9 @@ type Client struct {
 	// Send is drained by the connection's writer; a full buffer drops the client.
 	Send chan []byte
 	room *room
+	// key says on whose behalf the connection is open (a member in a workspace, a share
+	// link), so Kick can end it when that stops being true. It is never sent to anyone.
+	key string
 }
 
 type room struct {
@@ -39,8 +42,8 @@ func marshal(v any) []byte {
 
 // Join adds the client to the scene's room, tells it who is there and tells the
 // others it arrived.
-func (h *Hub) Join(sceneID string, p Peer) *Client {
-	c := &Client{Peer: p, Send: make(chan []byte, 256)}
+func (h *Hub) Join(sceneID string, p Peer, key string) *Client {
+	c := &Client{Peer: p, Send: make(chan []byte, 256), key: key}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r := h.rooms[sceneID]
@@ -75,6 +78,27 @@ func (h *Hub) Leave(sceneID string, c *Client) {
 	if len(r.clients) == 0 {
 		delete(h.rooms, sceneID)
 	}
+}
+
+// Kick ends every connection open on behalf of key, in every room: the access it came in
+// with is gone (a revoked link, a member removed or given another role). The browser
+// reconnects by itself and is judged again at the door. It returns how many it ended.
+func (h *Hub) Kick(key string) int {
+	if key == "" {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, r := range h.rooms {
+		for c := range r.clients {
+			if c.key == key {
+				h.drop(r, c)
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // drop must be called with the lock held.

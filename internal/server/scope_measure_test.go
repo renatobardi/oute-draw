@@ -22,7 +22,7 @@ func TestMeasureStoreInAWorkspace(t *testing.T) {
 	}
 	e := setup(t)
 	ctx := context.Background()
-	inside := e.srv.store
+	inside := e.first()
 	owner, err := inside.EnsureUser(ctx, "ana@exemplo.test", "Ana", "editor", false)
 	if err != nil {
 		t.Fatal(err)

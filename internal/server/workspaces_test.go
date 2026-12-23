@@ -528,3 +528,6 @@ func TestWhatTheAppWritesHasAWorkspace(t *testing.T) {
 		t.Errorf("%d people the app met have no membership", n)
 	}
 }
+
+// first is the store inside the first workspace, for a test that reaches past the routes.
+func (e *env) first() *store.Store { return e.srv.store.In(e.srv.first) }
