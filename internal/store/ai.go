@@ -83,7 +83,8 @@ func (s *Store) AICreditGranted(ctx context.Context) (int64, error) {
 
 // ReserveAICredit starts a call: it holds hold micro-dollars, the most the call may
 // cost, and refuses with ErrNoCredit unless the balance minus the holds of the calls
-// already running is above zero. The row lock makes two calls at once count each other.
+// already running covers it, so the balance never goes below zero: a call is charged its
+// hold at most. The row lock makes two calls at once count each other.
 //
 // daily, when not zero, is the most the house pays in one day (UTC) for every workspace
 // together: the call is refused with ErrDailyLimit when today's debits, the calls running
@@ -117,7 +118,7 @@ func (s *Store) ReserveAICredit(ctx context.Context, hold, daily int64, ttl time
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount_micro), 0) FROM workspace_ai_holds WHERE workspace_id = `+thisWorkspace).Scan(&held); err != nil {
 		return "", err
 	}
-	if balance-held <= 0 {
+	if balance-held < hold {
 		return "", ErrNoCredit
 	}
 	if daily > 0 {

@@ -192,6 +192,9 @@ func run(log *slog.Logger) error {
 	if err := st.Migrate(ctx); err != nil {
 		return err
 	}
+	if clear, err := st.InTheClear(ctx); err == nil && clear {
+		log.Warn("the connection to the database has no TLS: add sslmode=require to DRAW_DATABASE_URL if the server has it (docs/deploy.md)")
+	}
 	// One workspace for now, the one everything from before belongs to: the app works
 	// inside it. Each request will say its own when the routes carry a workspace (#276).
 	ws, err := st.FirstWorkspace(ctx)

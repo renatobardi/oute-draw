@@ -28,12 +28,15 @@ const (
 	// ChildArg is the first argument with which the binary runs itself as the interpreter.
 	ChildArg = "-run-dsl"
 
-	// memoryCeiling fits the largest diagram of the language, 300 nodes and 600 connections
-	// with a name on each: left alone it takes 600 MB, and under 512 it takes the same time
-	// with 480; under 448 it did not always fit.
-	memoryCeiling = 512 << 20
+	// memoryCeiling ends the process. The largest diagram of the language, 300 nodes and 600
+	// connections with a name on each, held 467 MB, 596 as the kernel counts, and how much
+	// garbage waits depends on the machine: at 512 a faster one refused it.
+	memoryCeiling = 672 << 20
+	// The collector works harder from this part of the ceiling on, 480 MB, where that diagram
+	// takes the same time as without a limit; left alone it takes 600 MB.
+	softPart, softOf = 5, 7
 	// dataSlack is what the kernel counts and the runtime does not hold: the heap grows by
-	// blocks of 64 MB, and what it gave back stays mapped. That diagram left 62 MB of it.
+	// blocks of 64 MB, and what it gave back stays mapped. That diagram left 130 MB of it.
 	dataSlack = 96 << 20
 	maxUses   = 200
 	// heavyCall is the length from which a call is the last of its process: it left hundreds
@@ -281,8 +284,7 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 		return 2
 	}
 	child.Limit(ceiling, dataSlack)
-	// The collector works harder before the ceiling is reached, instead of after.
-	debug.SetMemoryLimit(int64(ceiling - ceiling/16))
+	debug.SetMemoryLimit(int64(ceiling * softPart / softOf))
 	r := bufio.NewReader(in)
 	prog, err := load(r)
 	if err != nil {

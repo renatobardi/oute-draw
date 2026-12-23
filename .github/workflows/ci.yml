@@ -43,7 +43,7 @@ jobs:
         run: |
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go vet ./...
-          bash -n ops/provision_lxc.sh scripts/image-smoke.sh scripts/govulncheck.sh
+          bash -n ops/provision_lxc.sh ops/firewall_rehearsal.sh scripts/image-smoke.sh scripts/govulncheck.sh
       - name: Banco de teste (papel de tenant, sem poder criar schema)
         env:
           PGPASSWORD: ci

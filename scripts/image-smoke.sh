@@ -20,7 +20,10 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 
+# The same restrictions as in deploy/compose.yaml (x-endurecido): an image that needs more fails here, not there.
 docker run -d --name "$net-app" --network "$net" --platform linux/arm64 -p 127.0.0.1:8080:8080 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 512 \
+  --tmpfs /tmp:size=64m,mode=1777,noexec,nosuid,nodev \
   -e DRAW_DATABASE_URL="postgres://postgres:smoke@$net-db:5432/postgres" \
   -e DRAW_SECRET=0123456789abcdef0123456789abcdef \
   "$image" >/dev/null

@@ -24,6 +24,9 @@ x-endurecido: &endurecido
 services:
   draw:
     <<: *endurecido
+    # Teto de memória, como 896m. Vazio: sem teto (0, porque o compose recusa o valor vazio). Medir antes:
+    # docs/deploy.md, seção 25.
+    mem_limit: ${DRAW_MEM_LIMIT:-0}
     image: ghcr.io/renatobardi/oute-draw:${DRAW_TAG:-latest}
     # O .env é um só; os segredos do proxy chegam aqui vazios.
     env_file: ../.env
@@ -80,7 +83,9 @@ services:
       # com isto preenchido e DRAW_SIGNUP=closed, e o proxy espera o app (docs/deploy.md, seção 20).
       OAUTH2_PROXY_EMAIL_DOMAINS: ${DRAW_LOGIN_DOMAINS:-}
       OAUTH2_PROXY_REVERSE_PROXY: "true"
-      OAUTH2_PROXY_COOKIE_NAME: _oute_draw
+      # Com o prefixo __Host- o navegador só aceita o cookie por HTTPS, deste endereço exato e para o site
+      # inteiro. Trocar o nome desloga todos uma vez: docs/deploy.md, seção 25.
+      OAUTH2_PROXY_COOKIE_NAME: ${DRAW_COOKIE_NAME:-_oute_draw}
       OAUTH2_PROXY_COOKIE_SECURE: "true"
       OAUTH2_PROXY_COOKIE_SAMESITE: lax
       # Ligado, como antes da #10 (decisão do Bardi no PR #31): quem cai direto na tela
