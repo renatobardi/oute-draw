@@ -459,7 +459,12 @@ func TestExportDropsAStuckReader(t *testing.T) {
 		t.Fatal("the export goes on after the reader left")
 	}
 	// Data went out in each of the three: a cut export leaves its line too.
-	if n := countRows(t, testConn(t), "audit_events", "WHERE action = 'workspace.exported'"); n != 3 {
+	// The line is written right after the place is given back, so it may take a moment more.
+	conn, n := testConn(t), 0
+	for end := time.Now().Add(10 * time.Second); n != 3 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		n = countRows(t, conn, "audit_events", "WHERE action = 'workspace.exported'")
+	}
+	if n != 3 {
 		t.Errorf("%d lines of export in the audit, want 3", n)
 	}
 }
