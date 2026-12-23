@@ -63,6 +63,8 @@ func (s *Server) agentErr(err error) *agentError {
 		return &agentError{http.StatusUnprocessableEntity, "invalid diagram code", invalid.Problems}
 	case errors.Is(err, store.ErrNotFound):
 		return &agentError{status: http.StatusNotFound, msg: "not found"}
+	case store.QuotaOf(err) != "":
+		return &agentError{status: http.StatusPaymentRequired, msg: "the workspace reached a limit of its plan: " + store.QuotaOf(err)}
 	case errors.Is(err, store.ErrConflict):
 		return &agentError{status: http.StatusConflict, msg: "the drawing changed meanwhile: read it again"}
 	case errors.Is(err, dsl.ErrBusy):

@@ -37,6 +37,7 @@ func TestMeasureStoreInAWorkspace(t *testing.T) {
 		ids = append(ids, id)
 	}
 	const rounds = 500
+	blob := make([]byte, 100<<10)
 	version := 2
 	steps := []struct {
 		name string
@@ -53,6 +54,14 @@ func TestMeasureStoreInAWorkspace(t *testing.T) {
 		{"ler um desenho", func(st *store.Store, i int) error {
 			_, err := st.GetScene(ctx, ids[i%len(ids)])
 			return err
+		}},
+		{"criar desenho", func(st *store.Store, i int) error {
+			_, err := st.CreateScene(ctx, store.NewScene{Title: "medido", OwnerID: owner.ID})
+			return err
+		}},
+		{"enviar arquivo 100 KB", func(st *store.Store, i int) error {
+			version++
+			return st.PutFile(ctx, ids[i%len(ids)], fmt.Sprint("medido", version), "image/png", blob)
 		}},
 		{"salvar conteúdo", func(st *store.Store, i int) error {
 			version++

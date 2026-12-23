@@ -21,7 +21,12 @@ var globalTables = map[string]bool{
 	"user_avatars":      true,
 	"workspaces":        true,
 	"memberships":       true,
+	"plans":             true, // what each plan allows; the same for everybody
+	"workspace_usage":   true, // one row per workspace, kept by the database itself (0019)
 }
+
+// Global tables that carry workspace_id all the same: it is their key, or half of it.
+var keyedByWorkspace = map[string]bool{"memberships": true, "workspace_usage": true}
 
 // Tables that still have to be given an owner, each with the issue that decides it. An
 // entry leaves this list in the pull request that settles it.
@@ -85,7 +90,7 @@ func TestEveryTableBelongsToAWorkspace(t *testing.T) {
 		switch {
 		case !scoped && !exempt:
 			t.Errorf("table %s has no workspace_id and is neither global nor pending", name)
-		case scoped && exempt && name != "memberships": // its workspace_id is half of its key
+		case scoped && exempt && !keyedByWorkspace[name]:
 			t.Errorf("table %s has workspace_id: take it off the exemption lists", name)
 		}
 		return nil
@@ -120,7 +125,7 @@ func TestWorkspaceColumnsCascadeAndAreIndexed(t *testing.T) {
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'workspace_id' AND NOT a.attisdropped
-		WHERE n.nspname = $1 AND c.relkind = 'r' AND c.relname <> 'memberships' ORDER BY 1`, testSchema())
+		WHERE n.nspname = $1 AND c.relkind = 'r' AND c.relname NOT IN ('memberships', 'workspace_usage') ORDER BY 1`, testSchema())
 	if err != nil {
 		t.Fatal(err)
 	}

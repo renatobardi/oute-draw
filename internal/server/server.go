@@ -158,6 +158,7 @@ func (s *Server) Handler() http.Handler {
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
 	u("DELETE /api/users/{id}", "admin", s.handleRemoveMember)
 	u("POST /api/leave", "viewer", s.handleLeave)
+	u("GET /api/usage", "viewer", s.handleUsage)
 	u("GET /api/invites", "admin", s.handleListInvites)
 	u("POST /api/invites", "admin", s.handleCreateInvite)
 	u("DELETE /api/invites/{id}", "admin", s.handleDeleteInvite)
@@ -338,8 +339,18 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
+	if quota := store.QuotaOf(err); quota != "" {
+		writeQuota(w, quota)
+		return
+	}
 	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
+}
+
+// writeQuota answers a write that the workspace's plan does not have room for. The name
+// of the quota goes along, so the screen can say which.
+func writeQuota(w http.ResponseWriter, quota string) {
+	writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "the workspace reached a limit of its plan", "quota": quota})
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

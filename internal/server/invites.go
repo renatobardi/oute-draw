@@ -193,3 +193,13 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request, id, ws str
 	s.log.Info("member removed", "workspace", ws, "user", id)
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// handleUsage says what the workspace holds and what its plan allows.
+func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request, _ store.User) {
+	u, err := s.store.WorkspaceUsage(r.Context(), store.WorkspaceOf(r.Context()))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
