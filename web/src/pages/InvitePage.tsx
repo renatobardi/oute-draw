@@ -38,7 +38,8 @@ export const InvitePage = () => {
   const [token, setToken] = useState(takeToken);
   // O link aberto com esta página já na aba só muda o "#": o convite novo é lido, e o endereço, limpo.
   useEffect(() => {
-    const on = () => setToken(takeToken());
+    // O aviso pode chegar depois de o endereço já ter sido lido e limpo: aí não há convite novo.
+    const on = () => location.hash && setToken(takeToken());
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);

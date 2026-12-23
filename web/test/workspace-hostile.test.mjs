@@ -325,6 +325,9 @@ test("convite: nome do workspace, de quem convidou e papel hostis saem como text
   view = await mount(lib.createElement(lib.InvitePage));
   await lib.act(async () => {});
   assert.match(view.host.textContent, /Convite inválido, vencido ou de outro e-mail/);
+  // O aviso do "#" que chega atrasado, com o endereço já limpo, não muda a resposta.
+  await lib.act(async () => void win.dispatchEvent(new win.Event("hashchange")));
+  assert.match(view.host.textContent, /Convite inválido, vencido ou de outro e-mail/);
   assert.deepEqual([...view.host.querySelectorAll("button")].map((b) => b.textContent), ["Ir para os meus desenhos"]);
   await view.unmount();
   view = await mount(lib.createElement(lib.InvitePage));
