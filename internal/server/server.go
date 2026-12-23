@@ -47,6 +47,8 @@ type Server struct {
 	// dsl and agentLimit serve the agents' door (agent_*.go).
 	dsl        *dsl.Engine
 	agentLimit *limiter
+	// spaceLimit paces the creation of workspaces by one account (auth.go).
+	spaceLimit *limiter
 	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
 	embedLimit  *limiter
 	embedSlot   chan struct{}
@@ -109,6 +111,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 
 		dsl:        dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
 		agentLimit: newLimiter(agentPerMinute, agentBurst),
+		spaceLimit: newLimiter(workspacesPerMinute, workspacesBurst),
 		embedLimit: newLimiter(embedPerMinute, embedBurst),
 		embedSlot:  make(chan struct{}, embedSlots),
 		embedPics:  lru.New[string](embedCacheBytes),
@@ -143,6 +146,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	// What is of the person, not of a workspace.
 	mux.HandleFunc("GET /api/me", s.withAccount(s.handleMe))
+	mux.HandleFunc("POST /api/workspaces", s.withAccount(s.handleCreateWorkspace))
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
 	u("GET /api/users/{id}/avatar", "viewer", s.handleUserAvatar)
