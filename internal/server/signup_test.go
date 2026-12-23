@@ -15,7 +15,11 @@ import (
 func openSignup(t *testing.T) *env {
 	t.Helper()
 	e := setup(t)
+	// The people of the first workspace came in while signup was closed.
+	e.want(e.do("GET", "/api/me", admin, nil), 200)
+	e.want(e.do("GET", "/api/me", editor, nil), 200)
 	e.srv.cfg.Signup, e.srv.cfg.MaxWorkspaces = "open", 3
+	e.srv.forgetUsers()
 	// The pace is its own test; the others are not about it.
 	e.srv.spaceLimit = newLimiter(6000, 1000)
 	return e
@@ -225,9 +229,6 @@ func TestWorkspaceCreationHasAPace(t *testing.T) {
 // now by the app's own hand. With it open, signing in makes nobody a member of anything.
 func TestWhoSignsInIsAMemberOnlyWhereSignupIsClosed(t *testing.T) {
 	e := setup(t)
-	// Without the trigger of the transition (it leaves in the next step), so that what is
-	// seen here is the app's doing.
-	e.sql(`DROP TRIGGER users_mirror_membership_new ON users`)
 	var me struct {
 		User       store.User
 		Workspaces []store.MemberWorkspace
@@ -263,5 +264,22 @@ func TestWhoSignsInIsAMemberOnlyWhereSignupIsClosed(t *testing.T) {
 		if r := e.do("GET", path, "estranho@exemplo.test", nil); r.status != http.StatusNotFound {
 			t.Errorf("GET %s as somebody who only signed in = %d, want 404", path, r.status)
 		}
+	}
+}
+
+// The database no longer makes a member of whoever is created: a person written by any
+// other hand than the app's sign-in (a script, an import) is in no workspace.
+func TestThePersonCreatedIsNotAMemberByTheDatabase(t *testing.T) {
+	e := setup(t)
+	conn := testConn(t)
+	e.sql(`INSERT INTO users (id, email, name, role) VALUES (gen_random_uuid(), 'direto@exemplo.test', 'Direto', 'admin')`)
+	if n := countRows(t, conn, "memberships", "WHERE user_id = (SELECT id FROM users WHERE email = 'direto@exemplo.test')"); n != 0 {
+		t.Errorf("a person written straight into the table has %d memberships, want none", n)
+	}
+	// The copy of a change of role stays, for who is a member (#274, step 3).
+	e.want(e.do("GET", "/api/me", "membro@oute.pro", nil), 200)
+	e.sql(`UPDATE users SET role = 'viewer' WHERE email = 'membro@oute.pro'`)
+	if n := countRows(t, conn, "memberships", "WHERE role = 'viewer' AND user_id = (SELECT id FROM users WHERE email = 'membro@oute.pro')"); n != 1 {
+		t.Error("a change of users.role was not copied to the membership")
 	}
 }

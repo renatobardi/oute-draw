@@ -51,7 +51,10 @@ func twoWorkspaces(t *testing.T) (e *env, a, b string) {
 	seedScopedTables(t, wsConn(t, b), 2, "editor", false)
 	// The person of seed 2 is of the neighbour only. (Until #277, whoever is created is
 	// made a member of the first workspace; here that would blur who is of where.)
-	if _, err := all.Exec(ctx, `UPDATE memberships SET workspace_id = $1 WHERE user_id = $2`, b, seedID(2, 1)); err != nil {
+	if _, err := all.Exec(ctx, `DELETE FROM memberships WHERE user_id = $1`, seedID(2, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := all.Exec(ctx, `INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'editor')`, b, seedID(2, 1)); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range scopedTables {
