@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Página de outra origem</title>
+<body style="margin:0;font-family:sans-serif"><p id="q" style="margin:4px">Página de teste em outra origem</p>
+<script>
+  const src = new URLSearchParams(location.search).get('src');
+  const kind = new URLSearchParams(location.search).get('kind') || 'iframe';
+  const el = document.createElement(kind);
+  el.id = 'alvo'; el.src = src; el.width = 900; el.height = 520;
+  if (kind === 'iframe') { el.style.border = '0'; el.setAttribute('allowfullscreen', ''); } // os mesmos atributos do código de incorporação que o app gera
+  document.body.append(el);
+</script></body>

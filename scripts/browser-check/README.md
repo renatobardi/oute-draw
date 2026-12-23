@@ -1,7 +1,7 @@
 # Conferências no navegador
 
-Dois grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servidor desenha. Os `*.mjs` abaixo
-(issue #174) dirigem o app local no Firefox com o Playwright e guardam capturas em `docs/design/capturas/pr-<n>/`.
+Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servidor desenha. Os `*.mjs` abaixo
+(issue #174) dirigem o app local no Firefox com o Playwright e guardam capturas em `docs/design/capturas/pr-<n>/`. Os de `politica/` (#292) contam as violações da política de conteúdo.
 
 | Script | O que confere |
 |---|---|
@@ -17,6 +17,7 @@ Dois grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o servi
 | `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
 | `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
+| `politica/` | A política de conteúdo imposta (#292), no Chromium, no WebKit e no Firefox: o app inteiro, a chamada, a moldura de outra origem e o tema sem piscar. Tem `README.md` próprio. |
 
 ## Ambiente (fora do repositório)
 
