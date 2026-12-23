@@ -24,7 +24,7 @@ x-endurecido: &endurecido
 services:
   draw:
     <<: *endurecido
-    # Teto de memória, como 768m. Vazio: sem teto (0, porque o compose recusa o valor vazio). Medir antes:
+    # Teto de memória, como 896m. Vazio: sem teto (0, porque o compose recusa o valor vazio). Medir antes:
     # docs/deploy.md, seção 25.
     mem_limit: ${DRAW_MEM_LIMIT:-0}
     image: ghcr.io/renatobardi/oute-draw:${DRAW_TAG:-latest}
