@@ -691,7 +691,7 @@ func TestAgentErrors(t *testing.T) {
 		err  error
 		want int
 	}{
-		{dsl.ErrBusy, 503}, {dsl.ErrTimeout, 422}, {dsl.ErrUnavailable, 500}, {store.ErrConflict, 409},
+		{dsl.ErrBusy, 503}, {dsl.ErrTimeout, 422}, {dsl.ErrTooHeavy, 422}, {dsl.ErrUnavailable, 500}, {store.ErrConflict, 409},
 		{store.ErrNotFound, 404}, {errors.New("password=x"), 500}, {&dsl.InvalidError{}, 422},
 	} {
 		if e := s.agentErr(c.err); e.status != c.want || strings.Contains(e.msg, "password") {

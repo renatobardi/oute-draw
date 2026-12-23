@@ -71,6 +71,8 @@ func (s *Server) agentErr(err error) *agentError {
 		return &agentError{status: http.StatusConflict, msg: "the drawing changed meanwhile: read it again"}
 	case errors.Is(err, dsl.ErrBusy):
 		return &agentError{status: http.StatusServiceUnavailable, msg: "busy laying out other diagrams: try again in a few seconds"}
+	case errors.Is(err, dsl.ErrTooHeavy):
+		return &agentError{status: http.StatusUnprocessableEntity, msg: "the diagram took too much memory to lay out: make it smaller"}
 	case errors.Is(err, dsl.ErrTimeout):
 		return &agentError{status: http.StatusUnprocessableEntity, msg: "the diagram took too long to lay out: make it smaller"}
 	}
