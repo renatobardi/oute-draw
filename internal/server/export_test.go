@@ -74,7 +74,8 @@ func TestExportHasTheWholeWorkspace(t *testing.T) {
 	e, _, _ := twoTenants(t)
 	freeExports(e)
 	var sc struct{ ID string }
-	png := []byte("\x89PNG-uma imagem")
+	png := []byte("\x89PNG\r\n\x1a\numa imagem")
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)
 	e.want(e.do("POST", "/api/w/vizinho/scenes", bob, map[string]any{"title": "Fluxo", "collectionId": seedID(2, 2), "elements": []json.RawMessage{
 		json.RawMessage(`{"id":"s","type":"frame","version":1,"versionNonce":1}`),
 		json.RawMessage(`{"id":"i","type":"image","fileId":"img1","version":1,"versionNonce":1}`),
@@ -83,7 +84,7 @@ func TestExportHasTheWholeWorkspace(t *testing.T) {
 	base := "/api/w/vizinho/scenes/" + sc.ID
 	e.want(e.do("PATCH", base, bob, map[string]any{"slideOrder": []string{"s"}}), 204)
 	e.want(e.do("PUT", base+"/files/img1", bob, png, "Content-Type", "image/png"), 204)
-	e.want(e.do("PUT", base+"/files/orfa", bob, png, "Content-Type", "image/svg+xml"), 204)
+	e.want(e.do("PUT", base+"/files/orfa", bob, svg, "Content-Type", "image/svg+xml"), 204)
 	e.want(e.do("POST", base+"/comments", bob, map[string]any{"body": "um comentário", "x": 3}), 201)
 	raw, err := os.ReadFile("../dsl/testdata/document.json")
 	if err != nil {
@@ -133,7 +134,7 @@ func TestExportHasTheWholeWorkspace(t *testing.T) {
 	if fmt.Sprint(read.Slides) != "[s]" || !strings.Contains(string(read.AppState), "#123456") {
 		t.Errorf("slides %v, appState %s", read.Slides, read.AppState)
 	}
-	if !bytes.Equal(files["imagens/Fluxo/orfa.svg"], png) || len(d.Images) != 2 {
+	if !bytes.Equal(files["imagens/Fluxo/orfa.svg"], svg) || len(d.Images) != 2 {
 		t.Errorf("the image nothing uses is not beside the drawing: %+v", d.Images)
 	}
 	if string(files["documentos/Fluxo.md"]) != doc.Markdown || d.Document != "documentos/Fluxo.md" {
