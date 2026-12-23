@@ -499,6 +499,60 @@ func TestAgentLimits(t *testing.T) {
 	e.want(e.agent("GET", "/api/v1/me", e.token(admin, "read").Secret, nil), 200)
 }
 
+// The people of a workspace share an allowance on top of each one's; another workspace has its own.
+func TestAgentLimitOfTheWorkspace(t *testing.T) {
+	e, _, b := twoTenants(t)
+	e.sql(`INSERT INTO memberships (workspace_id, user_id, role) SELECT $1, id, 'editor' FROM users WHERE email = $2`, b, alice)
+	e.srv.forgetUsers()
+	mint := func(who, slug string) tokenResp {
+		var tok tokenResp
+		e.want(e.do("POST", "/api/w/"+slug+"/tokens", who, map[string]any{"name": "a", "scopes": []string{"read"}}), 201).json(t, &tok)
+		return tok
+	}
+	bobs, alices, elsewhere, gone := mint(bob, "vizinho"), mint(alice, "vizinho"), mint(alice, "oute"), mint(bob, "vizinho")
+	e.want(e.do("DELETE", "/api/w/vizinho/tokens/"+gone.Token.ID, bob, nil), 204)
+	now := time.Now()
+	reset := func(perPerson, perSpace int) {
+		e.srv.agentLimit, e.srv.agentSpaceLimit = newLimiter(60, perPerson), newLimiter(60, perSpace)
+		e.srv.agentLimit.now = func() time.Time { return now }
+		e.srv.agentSpaceLimit.now = e.srv.agentLimit.now
+	}
+	me := func(tok tokenResp) int { return e.agent("GET", "/api/v1/me", tok.Secret, nil).status }
+
+	reset(3, 4)
+	// A dead token takes nothing from the workspace.
+	for range 3 {
+		if got := me(gone); got != 401 {
+			t.Fatalf("a revoked token = %d", got)
+		}
+	}
+	// Bob goes past his own: what is refused him is not taken from the others.
+	for i, want := range []int{200, 200, 200, 429, 429, 429} {
+		if got := me(bobs); got != want {
+			t.Errorf("bob's call %d = %d, want %d", i, got, want)
+		}
+	}
+	if got := me(alices); got != 200 {
+		t.Errorf("alice's first = %d", got)
+	}
+	r := e.agent("GET", "/api/v1/me", alices.Secret, nil)
+	if r.status != 429 || r.header.Get("Retry-After") == "" {
+		t.Errorf("past the workspace's = %d, Retry-After %q", r.status, r.header.Get("Retry-After"))
+	}
+	if got := me(elsewhere); got != 200 {
+		t.Errorf("alice in the other workspace = %d", got)
+	}
+
+	// The calls of a batch count one by one here too.
+	reset(100, 2)
+	call := `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"list_scenes","arguments":{}}}`
+	batch := "[" + fmt.Sprintf(call, 1) + "," + fmt.Sprintf(call, 2) + "," + fmt.Sprintf(call, 3) + "," + fmt.Sprintf(call, 4) + "]"
+	r = e.do("POST", "/mcp", "", []byte(batch), "Authorization", "Bearer "+bobs.Secret, "Content-Type", "application/json", "Accept", "application/json, text/event-stream", "MCP-Protocol-Version", "2025-03-26")
+	if n := strings.Count(string(r.body), "rate limit exceeded"); n != 2 {
+		t.Errorf("%d of 4 calls of a batch refused, want 2: %d %.300s", n, r.status, r.body)
+	}
+}
+
 func TestLimiter(t *testing.T) {
 	now := time.Unix(1000, 0)
 	l := newLimiter(60, 2)

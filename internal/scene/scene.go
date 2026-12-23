@@ -3,6 +3,7 @@
 package scene
 
 import (
+	"bytes"
 	"encoding/json"
 	"sort"
 	"strings"
@@ -168,6 +169,25 @@ func Text(elements []json.RawMessage) string {
 		}
 	}
 	return b.String()
+}
+
+// LiveFiles returns the ids of the images the elements that are not tombstones use.
+func LiveFiles(elements []json.RawMessage) map[string]bool {
+	out := map[string]bool{}
+	for _, raw := range elements {
+		// Most elements use none: skip parsing those that cannot.
+		if !bytes.Contains(raw, []byte(`"fileId"`)) && !bytes.Contains(raw, []byte(`"file"`)) {
+			continue
+		}
+		o := asObject(raw)
+		if isModel(o) {
+			o = toEngine(o)
+		}
+		if id := asString(o["fileId"]); id != "" && string(o["isDeleted"]) != "true" {
+			out[id] = true
+		}
+	}
+	return out
 }
 
 // Live counts the elements that are not tombstones.

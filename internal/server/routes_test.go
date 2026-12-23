@@ -576,3 +576,37 @@ func TestAViewerNeverReceivesTheTokensOfADrawing(t *testing.T) {
 	e.want(e.do("GET", "/api/scenes/"+id+"/shares", editor, nil), 200)
 	e.want(e.do("GET", "/api/scenes/"+id+"/embeds", editor, nil), 200)
 }
+
+// Nothing is hung on a drawing the workspace does not have, by any route that writes to one;
+// and no link can be made to point across.
+func TestADrawingOfAnotherWorkspaceTakesNothing(t *testing.T) {
+	e, a, _ := twoTenants(t)
+	conn := testConn(t)
+	theirs := "/api/w/oute/scenes/" + seedID(2, 3)
+	png := []byte("\x89PNG\r\n\x1a\n")
+	for _, mode := range []string{"view", "edit"} {
+		e.want(e.do("POST", theirs+"/shares", alice, map[string]string{"mode": mode}), 404)
+	}
+	e.want(e.do("PUT", theirs+"/files/novo", alice, png, "Content-Type", "image/png"), 404)
+	e.want(e.do("POST", theirs+"/embeds", alice, map[string]string{}), 404)
+	e.want(e.do("POST", theirs+"/comments", alice, map[string]any{"body": "oi"}), 404)
+	e.want(e.do("POST", theirs+"/versions", alice, map[string]string{"label": "x"}), 404)
+	e.want(e.do("POST", theirs+"/document", alice, []byte{0}, "Content-Type", "application/octet-stream"), 404)
+	for _, table := range []string{"share_links", "scene_files", "embed_tokens", "comments", "scene_versions", "scene_doc_updates"} {
+		if n := countRows(t, conn, table, "WHERE workspace_id = $1 AND scene_id = $2", a, seedID(2, 3)); n != 0 {
+			t.Errorf("%s: %d rows of one workspace hang on the drawing of another", table, n)
+		}
+	}
+	// With her own drawing the same requests pass, and an image sent twice is no error.
+	mine := "/api/w/oute/scenes/" + seedID(1, 3)
+	e.want(e.do("PUT", mine+"/files/novo", alice, png, "Content-Type", "image/png"), 204)
+	e.want(e.do("PUT", mine+"/files/novo", alice, png, "Content-Type", "image/png"), 204)
+	e.want(e.do("POST", mine+"/comments", alice, map[string]any{"body": "oi"}), 201)
+	var link store.ShareLink
+	e.want(e.do("POST", mine+"/shares", alice, map[string]string{"mode": "edit"}), 201).json(t, &link)
+	e.want(e.do("GET", "/api/public/s/"+link.Token, "", nil), 200)
+	// And the database itself refuses a link that points across (migration 0028).
+	if _, err := conn.Exec(context.Background(), `UPDATE share_links SET scene_id = $1 WHERE id = $2`, seedID(2, 3), link.ID); err == nil {
+		t.Error("a link was pointed at the drawing of another workspace")
+	}
+}

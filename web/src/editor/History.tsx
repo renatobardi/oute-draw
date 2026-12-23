@@ -8,6 +8,8 @@ import { useAsk } from "../ui/dialogs";
 import { daysLabel } from "../workspace";
 import { IconButton, useEscape } from "./Chrome";
 import { Action } from "./controls";
+import { GuestBadge } from "./GuestBadge";
+import { besideBadge } from "./labels";
 import { PanelBody, PanelFooter, PanelToolbar } from "./panel";
 
 interface Props {
@@ -96,8 +98,8 @@ export const HistoryPanel = (p: Props) => {
                   <span className="min-w-0 flex-1 truncate font-medium">{v.auto ? "Ponto automático" : v.label}</span>
                   {!v.auto && <Badge variant="outline">nomeada</Badge>}
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  {v.authorName && `${v.authorName} · `}
+                <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                  {besideBadge(v)} {v.guest === true && <GuestBadge />} {v.authorName && "· "}
                   {when(v.createdAt)}
                 </span>
                 <div className="mt-1 flex items-center gap-1.5">

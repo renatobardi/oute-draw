@@ -8,6 +8,7 @@ O que o Draw guarda, por quanto tempo e como sai (#284). Vale para o banco do ap
 | Dado | Tabela | Fica até |
 |---|---|---|
 | Desenho, imagens e documento | `scenes`, `scene_files`, `scene_doc_updates` | alguém excluir de vez, ou o workspace ser excluído |
+| Imagem que o desenho não usa mais | `scene_files` (`unused_since`) | até o desenho sair, ou o prazo de `DRAW_RETENTION_UNUSED_IMAGES_DAYS` sem uso ([abaixo](#imagens-sem-uso)) |
 | Desenho na lixeira | `scenes` (`deleted_at`) | alguém excluir de vez, ou o prazo da lixeira, **se ligado** |
 | Versão automática | `scene_versions` (`auto`) | sair das 100 mais novas do desenho, ou o prazo, **se ligado** |
 | Versão com nome | `scene_versions` | alguém excluir; nunca sai por idade |
@@ -36,13 +37,14 @@ O log do processo cita ids, nunca e-mail nem conteúdo, nos eventos de exclusão
 ## Expurgo por idade
 
 Uma tarefa do próprio app roda ao subir e a cada 24 h. Convites vencidos, chamadas da API e workspaces em exclusão
-saem sempre. Os três prazos abaixo **nascem desligados** (`0` = nunca), porque ligá-los apaga dado que já existe:
+saem sempre. Os quatro prazos abaixo **nascem desligados** (`0` = nunca), porque ligá-los apaga dado que já existe:
 
 | Variável | O que apaga | Sugerido |
 |---|---|---|
 | `DRAW_RETENTION_TRASH_DAYS` | o desenho que está na lixeira há mais que isso, com tudo o que é dele | 30 |
 | `DRAW_RETENTION_AUTO_VERSIONS_DAYS` | versões automáticas mais velhas que isso; as com nome ficam | 90 |
 | `DRAW_RETENTION_REVOKED_LINKS_DAYS` | o registro da revogação. O link continua sem abrir; a página só deixa de dizer que ele foi revogado | 180 |
+| `DRAW_RETENTION_UNUSED_IMAGES_DAYS` | a imagem que nenhum elemento e nenhuma versão usa mais, e o espaço dela na cota | 7 |
 
 O valor é um número de dias entre 0 e 3650; outra coisa impede o app de subir. O prazo vale para todos os workspaces.
 Com os dois primeiros ligados, a Lixeira e o Histórico dizem o prazo a quem usa; desligados, a Lixeira diz que o
@@ -63,6 +65,18 @@ desenho fica até alguém excluir.
 3. Ponha a variável no `/opt/app/.env` e suba o app de novo. O log diz `purged by retention`, com as quantidades.
 
 Para desligar, volte a `0`. O que saiu não volta.
+
+## Imagens sem uso
+
+Uma imagem apagada do desenho continua guardada e conta na cota. Com `DRAW_RETENTION_UNUSED_IMAGES_DAYS` ligada, a tarefa diária marca a que nenhum elemento vivo do
+desenho usa, nem nenhuma versão do histórico, com nome ou automática; se, passado o prazo, ela continua sem uso, sai, e a
+cota acompanha. O log diz `pruned unused images`, com a quantidade e os bytes.
+
+- **Não sai:** a imagem em uso, por mais velha que seja; a de um desenho na lixeira que o desenho usa; a que só uma versão
+  usa; a que chegou antes do elemento dela. O documento não guarda imagem: a figura aponta para elementos do desenho.
+- Usar de novo (desfazer, restaurar uma versão, enviar outra vez) recomeça a contagem.
+- Uma aba aberta há mais tempo que o prazo pode desfazer a exclusão de uma imagem que já saiu: ao salvar, o servidor diz quais
+  faltam (`missingFiles`) e o editor as envia de novo. Uma aba aberta antes desta versão do app não envia: recarregue.
 
 ## Excluir um workspace
 

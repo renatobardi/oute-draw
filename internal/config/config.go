@@ -102,6 +102,7 @@ type Retention struct {
 	TrashDays       int // DRAW_RETENTION_TRASH_DAYS
 	AutoVersionDays int // DRAW_RETENTION_AUTO_VERSIONS_DAYS
 	RevokedLinkDays int // DRAW_RETENTION_REVOKED_LINKS_DAYS
+	UnusedImageDays int // DRAW_RETENTION_UNUSED_IMAGES_DAYS
 }
 
 // maxRetentionDays keeps a period inside what the database can subtract from today.
@@ -190,6 +191,7 @@ func Load() (Config, error) {
 		{"DRAW_RETENTION_TRASH_DAYS", &c.Retention.TrashDays},
 		{"DRAW_RETENTION_AUTO_VERSIONS_DAYS", &c.Retention.AutoVersionDays},
 		{"DRAW_RETENTION_REVOKED_LINKS_DAYS", &c.Retention.RevokedLinkDays},
+		{"DRAW_RETENTION_UNUSED_IMAGES_DAYS", &c.Retention.UnusedImageDays},
 	} {
 		n, err := strconv.Atoi(env(r.key, "0"))
 		if err != nil || n < 0 || n > maxRetentionDays {

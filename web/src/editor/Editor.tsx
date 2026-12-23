@@ -191,7 +191,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const [pasted, setPasted] = useState<string>();
   const codeKeyRef = useRef("");
   // O que o painel de código tinha quando foi fechado: a edição não aplicada não se perde.
-  const codeDraft = useRef<CodeDraft>();
+  const codeDraft = useRef<CodeDraft | undefined>(undefined);
   const keepDraft = useCallback((draft: CodeDraft) => {
     codeDraft.current = draft;
   }, []);
@@ -212,8 +212,8 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const frameKeyRef = useRef("");
   const selectedKeyRef = useRef("");
   const lastPointer = useRef(0);
-  const libraryTimer = useRef<ReturnType<typeof setTimeout>>();
-  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  const libraryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const access = loaded?.access;
   const canEdit = !!access?.canEdit;

@@ -220,11 +220,21 @@ export interface Version {
   auto: boolean;
   authorName: string;
   createdAt: string;
+  /** O servidor diz se quem a deixou entrou por um link, sem conta; `null` quando não dá para saber. */
+  guest?: boolean | null;
 }
 
 export interface VersionContent extends Version {
   elements: unknown[];
   appState: Record<string, unknown>;
+}
+
+/** O que quem foi convidado vê antes de aceitar. */
+export interface InvitePreview {
+  workspace: string;
+  role: MemberRole;
+  /** Vazio quando a conta de quem convidou não existe mais. */
+  invitedBy: string;
 }
 
 /** Token que só entrega a imagem do desenho, para incorporar em outra página. */
@@ -248,8 +258,8 @@ export interface Comment {
   threadId: string | null;
   authorId: string | null;
   authorName: string;
-  /** O servidor diz que quem escreveu entrou por um link, sem conta. */
-  guest?: boolean;
+  /** O servidor diz se quem escreveu entrou por um link, sem conta; `null` quando não dá para saber. */
+  guest?: boolean | null;
   x: number;
   y: number;
   body: string;
@@ -475,6 +485,8 @@ export const api = {
   platformWorkspaces: (q: string, before: string) => get<{ workspaces: PlatformWorkspace[]; next: string }>(`/api/admin/workspaces?${new URLSearchParams({ q, before })}`),
   platformAct: (id: string, action: PlatformAction, reason: string, confirm: string) =>
     request<void>("POST", `/api/admin/workspaces/${encodeURIComponent(id)}/${action}`, { reason, confirm }),
+  /** Só um dono; o endereço do workspace não muda. */
+  renameWorkspace: (name: string) => request<void>("PATCH", w("/api/workspace"), { name }),
   /** Um dono pede; o servidor confere o endereço digitado. Durante o prazo dá para voltar atrás (`keepWorkspace`). */
   deleteWorkspace: (confirm: string) => request<unknown>("DELETE", w("/api/workspace"), { confirm }),
   keepWorkspace: (slug: string) => request<WorkspaceRef>("POST", `/api/workspaces/${encodeURIComponent(slug)}/keep`),
@@ -487,6 +499,8 @@ export const api = {
   /** Aceita a versão que a pessoa leu; 409 quando já há outra. */
   acceptLegal: (version: string) => request<void>("POST", "/api/legal/accept", { version }),
   createWorkspace: (name: string, slug: string) => request<WorkspaceRef>("POST", "/api/workspaces", { name, slug }),
+  /** O que o convite diz antes do aceite. POST, para o token não ir no endereço. */
+  previewInvite: (token: string) => request<InvitePreview>("POST", "/api/invites/preview", { token }),
   acceptInvite: (token: string) => request<WorkspaceRef>("POST", "/api/invites/accept", { token }),
 
   /** As pessoas do workspace, com o papel de verdade. */
@@ -644,7 +658,7 @@ export const sceneApi = (door: Door) => {
   return {
     load: () => request<SceneResponse>("GET", door.base, undefined, h),
     save: (body: { elements: unknown[]; appState?: unknown; thumbnail?: string }, keepalive = false) =>
-      request<{ version: number; changed: boolean }>("PUT", `${door.base}/content`, body, { ...h, keepalive }),
+      request<{ version: number; changed: boolean; missingFiles?: string[] }>("PUT", `${door.base}/content`, body, { ...h, keepalive }),
     getFile: async (fileId: string): Promise<Blob> => {
       const res = await fetch(`${door.base}/files/${fileId}`, { headers: door.headers });
       if (!res.ok) throw new ApiError(res.status, "Imagem indisponível.");

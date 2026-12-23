@@ -134,11 +134,7 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 		s.noteAccount(r, email)
 		return c.user, true
 	}
-	role, force := s.cfg.DefaultRole, false
-	if s.cfg.AdminEmails[email] || s.cfg.AuthMode == "dev" {
-		role, force = "admin", true
-	}
-	u, err := s.store.EnsureUser(r.Context(), email, name, role, force)
+	u, err := s.store.EnsureUser(r.Context(), email, name)
 	if err != nil {
 		s.log.Error("ensure user", "err", err)
 		return store.User{}, false
@@ -146,8 +142,19 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 	// With signup closed, the deployment chose who gets in, and each of them enters the first
 	// workspace on their first sign-in; only then, so that who was taken out of it stays
 	// out. With signup open, signing in makes nobody a member of anything.
-	if u.New && s.cfg.Signup != "open" && s.first != "" {
-		if err := s.store.EnsureMember(r.Context(), s.first, u.ID, u.Role); err != nil {
+	// The admins it configured are admins there on every sign-in.
+	admin := s.cfg.AdminEmails[email] || s.cfg.AuthMode == "dev"
+	if s.first != "" {
+		role := s.cfg.DefaultRole
+		if admin {
+			role = "admin"
+		}
+		if u.New && s.cfg.Signup != "open" {
+			err = s.store.EnsureMember(r.Context(), s.first, u.ID, role)
+		} else if admin {
+			err = s.store.EnsureAdmin(r.Context(), s.first, u.ID)
+		}
+		if err != nil {
 			s.log.Error("ensure member", "err", err)
 			return store.User{}, false
 		}
@@ -630,9 +637,8 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	name := strings.Join(strings.Fields(body.Name), " ")
-	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
-		writeError(w, http.StatusBadRequest, "name must have between 1 and 80 characters")
+	name, ok := workspaceName(w, body.Name)
+	if !ok {
 		return
 	}
 	// The address is taken as sent: nothing is trimmed or folded into something acceptable.
@@ -658,6 +664,40 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u
 	noteOf(r).spaces = []string{ws.ID}
 	s.log.Info("workspace created", "workspace", ws.ID, "by", u.ID)
 	writeJSON(w, http.StatusCreated, store.MemberWorkspace{Workspace: ws, Role: "owner"})
+}
+
+// workspaceName is the name of a workspace as it is kept. When it does not serve, the
+// request is answered here.
+func workspaceName(w http.ResponseWriter, raw string) (string, bool) {
+	name := strings.Join(strings.Fields(raw), " ")
+	if name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
+		writeError(w, http.StatusBadRequest, "name must have between 1 and 80 characters")
+		return "", false
+	}
+	return name, true
+}
+
+// handleRenameWorkspace changes the name of the workspace; its address stays. Its owner asks.
+func (s *Server) handleRenameWorkspace(w http.ResponseWriter, r *http.Request, u store.User) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	var body struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	name, ok := workspaceName(w, body.Name)
+	if !ok {
+		return
+	}
+	ws := store.WorkspaceOf(r.Context())
+	if err := s.store.RenameWorkspace(r.Context(), ws, name); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.forgetUsers()
+	s.log.Info("workspace renamed", "workspace", ws, "by", u.ID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // asBefore is the role as the screens from before workspaces know it: they have no
@@ -769,24 +809,6 @@ func (s *Server) handleSetUserRole(w http.ResponseWriter, r *http.Request, me st
 		}
 		s.fail(w, r, err)
 		return
-	}
-	// Until the role stops living in users too (#274, step 3), the first workspace keeps
-	// the two in step; "owner" exists only in the membership, where an owner is an admin.
-	if ws == s.first {
-		role := body.Role
-		if role == "owner" {
-			role = "admin"
-		}
-		if err := s.store.SetUserRole(r.Context(), id, role); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		// The trigger that copies users.role would make the admin an owner again when it
-		// is the only one; the membership says what was asked.
-		if err := s.store.SetMemberRole(r.Context(), ws, id, body.Role); err != nil && !errors.Is(err, store.ErrLastOwner) {
-			s.fail(w, r, err)
-			return
-		}
 	}
 	s.forgetUsers()
 	noteOf(r).detail = map[string]any{"from": was, "to": body.Role}

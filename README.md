@@ -59,7 +59,7 @@ navegador ── nginx (host) ── oauth2-proxy ── oute-draw (Go) ── P
 
 ## Desenvolvimento
 
-Precisa de Go, Node 24 e um Postgres com um schema em que o papel possa criar tabelas.
+Precisa de Go, Node 26 e um Postgres com um schema em que o papel possa criar tabelas.
 
 ```sh
 make web     # build do app web (necessário antes do primeiro `go build`)
@@ -78,7 +78,7 @@ tabelas do schema de teste (`DRAW_TEST_DB_SCHEMA`, padrão `draw_test`).
 | `DRAW_DATABASE_URL` | — | Conexão Postgres (obrigatória) |
 | `DRAW_DB_SCHEMA` | — | `search_path` das conexões; use o schema do tenant |
 | `DRAW_SECRET` | — | Assina a prova de senha dos links e cifra os tokens de link no banco; mínimo 32 caracteres |
-| `DRAW_PROXY_SECRET` | — | Segredo entre o oauth2-proxy e o app: com ele, o e-mail do login só vale com a credencial do proxy (`docs/deploy.md`, seção 23); mínimo 32 caracteres |
+| `DRAW_PROXY_SECRET` | — | Segredo entre o oauth2-proxy e o app: com ele, o e-mail do login só vale com a credencial do proxy (`docs/deploy.md`, seção 24); mínimo 32 caracteres |
 | `DRAW_AUTH_MODE` | `proxy` | `proxy` confia no header do oauth2-proxy; `dev` loga todos como admin (**nunca em rede**) |
 | `DRAW_DEV_ANYWHERE` | — | `1` deixa o modo `dev` ouvir fora do loopback. Sem ela, o app recusa subir assim |
 | `DRAW_ADMIN_EMAILS` | — | E-mails que são admin, separados por vírgula |

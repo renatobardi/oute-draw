@@ -93,7 +93,7 @@ services:
       OAUTH2_PROXY_APPROVAL_PROMPT: auto
       # X-Forwarded-Email para o app.
       OAUTH2_PROXY_PASS_USER_HEADERS: "true"
-      # A prova de que o pedido veio daqui (#297; docs/deploy.md, seção 23): com DRAW_PROXY_SECRET no
+      # A prova de que o pedido veio daqui (#297; docs/deploy.md, seção 24): com DRAW_PROXY_SECRET no
       # .env, o proxy manda junto uma credencial Basic com ele, e o app só acredita no e-mail com ela.
       # Vazio: nada muda.
       OAUTH2_PROXY_BASIC_AUTH_PASSWORD: ${DRAW_PROXY_SECRET:-}

@@ -61,10 +61,14 @@ const (
 )
 
 // oneLine turns any text into a single line with no control characters, so a name or a
-// title cannot add a header or end the message.
+// title cannot add a header or end the message. The characters that reorder text go away:
+// they would let a name rewrite how the rest of the subject reads.
 func oneLine(s string) string {
 	var b strings.Builder
 	for _, r := range s {
+		if unicode.Is(unicode.Bidi_Control, r) {
+			continue
+		}
 		if unicode.IsControl(r) {
 			r = ' '
 		}
@@ -86,7 +90,9 @@ func Build(from, to, subject, body string, now time.Time) ([]byte, error) {
 	var b strings.Builder
 	b.WriteString("From: " + f.String() + "\r\n")
 	b.WriteString("To: " + t.String() + "\r\n")
-	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", oneLine(subject)) + "\r\n")
+	// Encode puts a space between encoded words; there the header may be folded, and has to
+	// be: a line of a message holds at most 998 bytes.
+	b.WriteString("Subject: " + strings.ReplaceAll(mime.QEncoding.Encode("utf-8", oneLine(subject)), "?= =?", "?=\r\n =?") + "\r\n")
 	b.WriteString("Date: " + now.UTC().Format(time.RFC1123Z) + "\r\n")
 	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")

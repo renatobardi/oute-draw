@@ -20,7 +20,7 @@ func basic(user, password string) string {
 
 // With DRAW_PROXY_SECRET, the identity header is worth something only with the proxy's
 // credential, and only as the proxy writes it. What each route receives was read from the
-// real oauth2-proxy (docs/deploy.md, seção 23).
+// real oauth2-proxy (docs/deploy.md, seção 24).
 func TestTheIdentityNeedsTheProofOfTheProxy(t *testing.T) {
 	e := setup(t)
 	e.srv.cfg.ProxySecret = []byte(proxySecret)

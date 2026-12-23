@@ -1,17 +1,76 @@
-// Configurações: o uso do plano, o crédito de IA, as chaves próprias (AiKeys), o estilo do time, os dados do
+// Configurações: o nome do workspace, o uso do plano, o crédito de IA, as chaves próprias (AiKeys), o estilo do time, os dados do
 // workspace (Data) e sair dele.
-import { LogOut, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { LogOut, Pencil, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AI_DATA_NOTICE, aiNotice, dollars } from "../../ai";
 import { ApiError, api, type AiStatus, type Me } from "../../api";
-import { Badge, Button, Card, Icon, Skeleton } from "../../ui/components";
+import { Badge, Button, Card, Icon, Input, Label, Skeleton } from "../../ui/components";
 import { ConfirmDialog } from "../../ui/dialogs";
 import { AiKeys } from "./AiKeys";
 import { DeleteWorkspace, ExportWorkspace, LeavingWorkspaces } from "./Data";
 import { LeaveDialog } from "./Members";
 import { TeamStyle } from "./TeamStyle";
 import { UsageCard } from "./Usage";
+
+/** Só para um dono. O cabeçalho e o seletor leem a sessão, que `onAccount` relê. */
+const RenameWorkspace = ({ name, slug, onAccount }: { name: string; slug: string; onAccount: () => void }) => {
+  const [typed, setTyped] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  // Como o servidor guarda: um espaço só entre as palavras.
+  const wanted = typed.trim().replace(/\s+/g, " ");
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || !wanted || wanted === name) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.renameWorkspace(wanted);
+      setTyped(wanted);
+      setSaved(true);
+      onAccount();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Não foi possível mudar o nome do workspace. Tente de novo.");
+    }
+    setBusy(false);
+  };
+  return (
+    <Card className="flex flex-col gap-3 p-5">
+      <div className="flex items-center gap-2">
+        <Icon icon={Pencil} />
+        <h2 className="text-base font-semibold">Nome do workspace</h2>
+      </div>
+      <form className="flex flex-col gap-3" onSubmit={(e) => void save(e)} noValidate>
+        <Label className="flex flex-col gap-2">
+          Nome
+          <Input
+            maxLength={80}
+            aria-describedby="rename-help"
+            value={typed}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              setSaved(false);
+            }}
+          />
+        </Label>
+        <p id="rename-help" className="text-muted-foreground [overflow-wrap:anywhere]">
+          O endereço continua /w/{slug}: os links que já existem seguem abrindo.
+        </p>
+        {error && (
+          <p role="alert" className="text-destructive [overflow-wrap:anywhere]">
+            {error}
+          </p>
+        )}
+        {saved && <p role="status">Nome salvo.</p>}
+        <Button type="submit" variant="outline" size="sm" className="self-start" disabled={busy || !wanted || wanted === name}>
+          {busy ? "Salvando…" : "Salvar nome"}
+        </Button>
+      </form>
+    </Card>
+  );
+};
 
 export const Settings = ({ me, onLeft, onAccount }: { me: Me; onLeft: () => void; onAccount: () => void }) => {
   const [status, setStatus] = useState<AiStatus | null>(null);
@@ -50,6 +109,7 @@ export const Settings = ({ me, onLeft, onAccount }: { me: Me; onLeft: () => void
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <LeavingWorkspaces list={me.leaving} onKept={onAccount} />
+      {owner && me.workspace?.status === "active" && <RenameWorkspace name={me.workspace.name} slug={me.workspace.slug} onAccount={onAccount} />}
       <UsageCard />
 
       {!edits ? null : loadFailed ? (
