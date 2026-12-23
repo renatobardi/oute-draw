@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -103,6 +104,13 @@ func run(log *slog.Logger) error {
 	if err := st.Migrate(ctx); err != nil {
 		return err
 	}
+	// One workspace for now, the one everything from before belongs to: the app works
+	// inside it. Each request will say its own when the routes carry a workspace (#276).
+	ws, err := st.FirstWorkspace(ctx)
+	if err != nil {
+		return fmt.Errorf("first workspace: %w", err)
+	}
+	st = st.In(ws)
 
 	go pruneCalls(ctx, st, log)
 

@@ -22,7 +22,7 @@ type Prefs struct {
 
 func (s *Store) NotificationPrefs(ctx context.Context, userID string) (Prefs, error) {
 	p := Prefs{InApp: true, Email: true}
-	err := s.pool.QueryRow(ctx, `SELECT in_app, email FROM notification_prefs WHERE user_id = $1`, userID).Scan(&p.InApp, &p.Email)
+	err := s.db.QueryRow(ctx, `SELECT in_app, email FROM notification_prefs WHERE user_id = $1`, userID).Scan(&p.InApp, &p.Email)
 	if err == pgx.ErrNoRows {
 		return p, nil
 	}
@@ -30,7 +30,7 @@ func (s *Store) NotificationPrefs(ctx context.Context, userID string) (Prefs, er
 }
 
 func (s *Store) SetNotificationPrefs(ctx context.Context, userID string, p Prefs) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO notification_prefs (user_id, in_app, email) VALUES ($1, $2, $3)
+	_, err := s.db.Exec(ctx, `INSERT INTO notification_prefs (user_id, in_app, email) VALUES ($1, $2, $3)
 		ON CONFLICT (user_id) DO UPDATE SET in_app = EXCLUDED.in_app, email = EXCLUDED.email`, userID, p.InApp, p.Email)
 	return notFound(err)
 }
@@ -44,7 +44,7 @@ func (s *Store) AddMentions(ctx context.Context, sceneID, commentID string, auth
 	if len(userIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := s.pool.Query(ctx, `WITH ins AS (
+	rows, err := s.db.Query(ctx, `WITH ins AS (
 			INSERT INTO comment_mentions (comment_id, user_id, scene_id, in_app, email_state)
 			SELECT $1::uuid, u.id, $2::uuid, coalesce(p.in_app, true),
 				CASE WHEN $4::boolean AND coalesce(p.email, true) THEN 'pending' ELSE 'none' END
@@ -65,7 +65,7 @@ func (s *Store) AddMentions(ctx context.Context, sceneID, commentID string, auth
 
 // mentionsOf fills Mentions of the comments of a scene.
 func (s *Store) mentionsOf(ctx context.Context, sceneID string, list []Comment) error {
-	rows, err := s.pool.Query(ctx, `SELECT m.comment_id, u.id, u.name FROM comment_mentions m
+	rows, err := s.db.Query(ctx, `SELECT m.comment_id, u.id, u.name FROM comment_mentions m
 		JOIN users u ON u.id = m.user_id WHERE m.scene_id = $1 ORDER BY u.name, u.id`, sceneID)
 	if err != nil {
 		return err
@@ -106,7 +106,7 @@ const notifyLimit = 50
 
 // Notifications are the newest mentions of a person that the bell shows, and how many are unread.
 func (s *Store) Notifications(ctx context.Context, userID string) ([]Notification, int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT m.comment_id, m.scene_id, sc.title, c.author_name, left(c.body, 400), m.created_at, m.read_at
+	rows, err := s.db.Query(ctx, `SELECT m.comment_id, m.scene_id, sc.title, c.author_name, left(c.body, 400), m.created_at, m.read_at
 		FROM comment_mentions m JOIN comments c ON c.id = m.comment_id JOIN scenes sc ON sc.id = m.scene_id
 		WHERE m.user_id = $1 AND m.in_app AND sc.deleted_at IS NULL
 		ORDER BY m.created_at DESC, m.comment_id LIMIT $2`, userID, notifyLimit)
@@ -121,14 +121,14 @@ func (s *Store) Notifications(ctx context.Context, userID string) ([]Notificatio
 		return nil, 0, err
 	}
 	var unread int
-	err = s.pool.QueryRow(ctx, `SELECT count(*) FROM comment_mentions m JOIN scenes sc ON sc.id = m.scene_id
+	err = s.db.QueryRow(ctx, `SELECT count(*) FROM comment_mentions m JOIN scenes sc ON sc.id = m.scene_id
 		WHERE m.user_id = $1 AND m.in_app AND m.read_at IS NULL AND sc.deleted_at IS NULL`, userID).Scan(&unread)
 	return list, unread, err
 }
 
 // MarkRead marks one mention (commentID set) or all of the person's as read.
 func (s *Store) MarkRead(ctx context.Context, userID string, commentID *string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE comment_mentions SET read_at = now()
+	_, err := s.db.Exec(ctx, `UPDATE comment_mentions SET read_at = now()
 		WHERE user_id = $1 AND read_at IS NULL AND ($2::uuid IS NULL OR comment_id = $2::uuid)`, userID, commentID)
 	return notFound(err)
 }
@@ -156,11 +156,11 @@ const (
 // ClaimMail takes up to limit e-mails that are due. Each is claimed by one caller only.
 // Waiting e-mails older than MailMaxAge are given up first.
 func (s *Store) ClaimMail(ctx context.Context, limit int) ([]MailJob, error) {
-	if _, err := s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed'
+	if _, err := s.db.Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed'
 		WHERE email_state IN ('pending', 'sending') AND created_at < now() - make_interval(secs => $1)`, MailMaxAge.Seconds()); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `WITH due AS (
+	rows, err := s.db.Query(ctx, `WITH due AS (
 			SELECT comment_id, user_id FROM comment_mentions
 			WHERE ((email_state = 'pending' AND email_next_at <= now())
 			   OR (email_state = 'sending' AND email_claimed_at < now() - make_interval(secs => $2)))
@@ -194,12 +194,12 @@ func (s *Store) FinishMail(ctx context.Context, j MailJob, sendErr error, delays
 	var err error
 	switch {
 	case sendErr == nil:
-		tag, err = s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'sent'`+mine, j.CommentID, j.UserID, j.ClaimedAt)
+		tag, err = s.db.Exec(ctx, `UPDATE comment_mentions SET email_state = 'sent'`+mine, j.CommentID, j.UserID, j.ClaimedAt)
 	case j.Attempts >= len(delays):
-		tag, err = s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed', email_attempts = $4`+mine,
+		tag, err = s.db.Exec(ctx, `UPDATE comment_mentions SET email_state = 'failed', email_attempts = $4`+mine,
 			j.CommentID, j.UserID, j.ClaimedAt, j.Attempts+1)
 	default:
-		tag, err = s.pool.Exec(ctx, `UPDATE comment_mentions SET email_state = 'pending', email_attempts = $4,
+		tag, err = s.db.Exec(ctx, `UPDATE comment_mentions SET email_state = 'pending', email_attempts = $4,
 			email_next_at = now() + make_interval(secs => $5)`+mine,
 			j.CommentID, j.UserID, j.ClaimedAt, j.Attempts+1, delays[j.Attempts].Seconds())
 	}

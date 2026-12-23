@@ -61,7 +61,7 @@ func (s *Store) CreateToken(ctx context.Context, userID, name string, scopes []s
 	_, _ = rand.Read(b[:])
 	secret := TokenPrefix + base64.RawURLEncoding.EncodeToString(b[:])
 	var t APIToken
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return t, "", err
 	}
@@ -89,7 +89,7 @@ func (s *Store) CreateToken(ctx context.Context, userID, name string, scopes []s
 
 // ListTokens lists the tokens of one user, or everybody's when userID is "".
 func (s *Store) ListTokens(ctx context.Context, userID string) ([]APIToken, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+tokenCols+` FROM api_tokens t JOIN users u ON u.id = t.user_id
+	rows, err := s.db.Query(ctx, `SELECT `+tokenCols+` FROM api_tokens t JOIN users u ON u.id = t.user_id
 		WHERE $1 = '' OR t.user_id::text = $1 ORDER BY t.revoked_at IS NOT NULL, t.created_at DESC LIMIT 500`, userID)
 	if err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func (s *Store) ListTokens(ctx context.Context, userID string) ([]APIToken, erro
 
 // RevokeToken ends a token at once. userID limits it to that user's tokens; "" does not.
 func (s *Store) RevokeToken(ctx context.Context, id, userID string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE api_tokens SET revoked_at = coalesce(revoked_at, now())
+	tag, err := s.db.Exec(ctx, `UPDATE api_tokens SET revoked_at = coalesce(revoked_at, now())
 		WHERE id = $1 AND ($2 = '' OR user_id::text = $2)`, id, userID)
 	if err != nil {
 		return notFound(err)
@@ -122,7 +122,7 @@ func (s *Store) UseToken(ctx context.Context, secret string) (APIToken, User, er
 		return t, u, ErrNotFound
 	}
 	var expired bool
-	err := scanToken(s.pool.QueryRow(ctx, `SELECT `+tokenCols+`, t.expires_at <= now(), u.name, u.role
+	err := scanToken(s.db.QueryRow(ctx, `SELECT `+tokenCols+`, t.expires_at <= now(), u.name, u.role
 		FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = $1`, hashToken(secret)), &t, &expired, &u.Name, &u.Role)
 	if err != nil {
 		return t, u, notFound(err)
@@ -154,7 +154,7 @@ type APICall struct {
 // RecordCall adds a line to the trail and marks the token as used, unless the call was
 // refused (401: the owner is no longer listed).
 func (s *Store) RecordCall(ctx context.Context, c APICall) error {
-	_, err := s.pool.Exec(ctx, `WITH used AS (UPDATE api_tokens SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL AND $6::int <> 401)
+	_, err := s.db.Exec(ctx, `WITH used AS (UPDATE api_tokens SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL AND $6::int <> 401)
 		INSERT INTO api_calls (token_id, method, route, tool, scene_id, status, duration_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		c.TokenID, c.Method, c.Route, c.Tool, c.SceneID, c.Status, c.DurationMS)
 	return err
@@ -162,7 +162,7 @@ func (s *Store) RecordCall(ctx context.Context, c APICall) error {
 
 // ListCalls returns the latest calls of one user's tokens, or everybody's when userID is "".
 func (s *Store) ListCalls(ctx context.Context, userID string, limit int) ([]APICall, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.at, c.token_id, t.name, u.email, c.method, c.route, c.tool, c.scene_id, c.status, c.duration_ms
+	rows, err := s.db.Query(ctx, `SELECT c.at, c.token_id, t.name, u.email, c.method, c.route, c.tool, c.scene_id, c.status, c.duration_ms
 		FROM api_calls c JOIN api_tokens t ON t.id = c.token_id JOIN users u ON u.id = t.user_id
 		WHERE $1 = '' OR t.user_id::text = $1 ORDER BY c.id DESC LIMIT $2`, userID, limit)
 	if err != nil {
@@ -176,6 +176,6 @@ func (s *Store) ListCalls(ctx context.Context, userID string, limit int) ([]APIC
 
 // PruneCalls drops the trail older than keep.
 func (s *Store) PruneCalls(ctx context.Context, keep time.Duration) (int64, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM api_calls WHERE at < $1`, time.Now().Add(-keep))
+	tag, err := s.db.Exec(ctx, `DELETE FROM api_calls WHERE at < $1`, time.Now().Add(-keep))
 	return tag.RowsAffected(), err
 }

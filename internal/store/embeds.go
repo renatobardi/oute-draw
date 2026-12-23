@@ -20,7 +20,7 @@ type Embed struct {
 }
 
 func (s *Store) ListEmbeds(ctx context.Context, sceneID string) ([]Embed, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, token, created_at FROM embed_tokens WHERE scene_id = $1 ORDER BY created_at`, sceneID)
+	rows, err := s.db.Query(ctx, `SELECT id, token, created_at FROM embed_tokens WHERE scene_id = $1 ORDER BY created_at`, sceneID)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -33,14 +33,14 @@ func (s *Store) ListEmbeds(ctx context.Context, sceneID string) ([]Embed, error)
 
 func (s *Store) CreateEmbed(ctx context.Context, sceneID, userID string) (Embed, error) {
 	var e Embed
-	err := s.pool.QueryRow(ctx, `INSERT INTO embed_tokens (id, scene_id, token, created_by)
+	err := s.db.QueryRow(ctx, `INSERT INTO embed_tokens (id, scene_id, token, created_by)
 		SELECT $1, id, $3, $4 FROM scenes WHERE id = $2 AND deleted_at IS NULL
 			AND (SELECT count(*) FROM embed_tokens WHERE scene_id = $2) < $5
 		RETURNING id, token, created_at`, NewID(), sceneID, NewToken(), userID, MaxEmbeds).Scan(&e.ID, &e.Token, &e.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Either the drawing is not there or it is full.
 		var there bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scenes WHERE id = $1 AND deleted_at IS NULL)`, sceneID).Scan(&there); err != nil {
+		if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scenes WHERE id = $1 AND deleted_at IS NULL)`, sceneID).Scan(&there); err != nil {
 			return e, notFound(err)
 		}
 		if there {
@@ -52,7 +52,7 @@ func (s *Store) CreateEmbed(ctx context.Context, sceneID, userID string) (Embed,
 
 // DeleteEmbed revokes a token: the picture stops being served on the next request.
 func (s *Store) DeleteEmbed(ctx context.Context, sceneID, embedID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM embed_tokens WHERE scene_id = $1 AND id = $2`, sceneID, embedID)
+	_, err := s.db.Exec(ctx, `DELETE FROM embed_tokens WHERE scene_id = $1 AND id = $2`, sceneID, embedID)
 	return notFound(err)
 }
 
@@ -71,7 +71,7 @@ type Picture struct {
 // is ErrNotFound. It does not read the elements: a cached copy does not need them.
 func (s *Store) PictureByEmbed(ctx context.Context, token string) (Picture, error) {
 	var p Picture
-	err := s.pool.QueryRow(ctx, `SELECT s.id, s.version, s.updated_at, s.app_state,
+	err := s.db.QueryRow(ctx, `SELECT s.id, s.version, s.updated_at, s.app_state,
 			(SELECT count(*) FROM scene_files f WHERE f.scene_id = s.id)
 		FROM embed_tokens e JOIN scenes s ON s.id = e.scene_id
 		WHERE e.token = $1 AND s.deleted_at IS NULL`, token).Scan(&p.SceneID, &p.Version, &p.Updated, &p.AppState, &p.Files)

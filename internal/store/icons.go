@@ -24,7 +24,7 @@ type TeamIcon struct {
 }
 
 func (s *Store) TeamIcons(ctx context.Context) ([]TeamIcon, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, slug, name, hash, png FROM team_icons ORDER BY slug`)
+	rows, err := s.db.Query(ctx, `SELECT id, slug, name, hash, png FROM team_icons ORDER BY slug`)
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +33,7 @@ func (s *Store) TeamIcons(ctx context.Context) ([]TeamIcon, error) {
 
 // TeamIconNames is TeamIcons without the pictures.
 func (s *Store) TeamIconNames(ctx context.Context) ([]TeamIcon, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, slug, name, hash, NULL::bytea FROM team_icons ORDER BY slug`)
+	rows, err := s.db.Query(ctx, `SELECT id, slug, name, hash, NULL::bytea FROM team_icons ORDER BY slug`)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func (s *Store) TeamIconNames(ctx context.Context) ([]TeamIcon, error) {
 
 func (s *Store) TeamIconPNG(ctx context.Context, id string) ([]byte, error) {
 	var png []byte
-	err := s.pool.QueryRow(ctx, `SELECT png FROM team_icons WHERE id = $1`, id).Scan(&png)
+	err := s.db.QueryRow(ctx, `SELECT png FROM team_icons WHERE id = $1`, id).Scan(&png)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -53,7 +53,7 @@ func (s *Store) TeamIconPNG(ctx context.Context, id string) ([]byte, error) {
 func (s *Store) AddTeamIcon(ctx context.Context, slug, name string, png []byte, userID string) (TeamIcon, error) {
 	sum := sha256.Sum256(png)
 	icon := TeamIcon{ID: NewID(), Slug: slug, Name: name, Hash: hex.EncodeToString(sum[:6]), PNG: png}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return TeamIcon{}, err
 	}
@@ -83,7 +83,7 @@ func (s *Store) AddTeamIcon(ctx context.Context, slug, name string, png []byte, 
 }
 
 func (s *Store) DeleteTeamIcon(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM team_icons WHERE id = $1`, id)
+	tag, err := s.db.Exec(ctx, `DELETE FROM team_icons WHERE id = $1`, id)
 	if err != nil {
 		return notFound(err)
 	}

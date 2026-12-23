@@ -36,6 +36,8 @@ var (
 
 type Store struct {
 	pool *pgxpool.Pool
+	// db is where every statement goes: the pool, or the pool inside one workspace (scope.go).
+	db db
 }
 
 // Open connects to Postgres. When schema is set it becomes the search_path of every
@@ -57,7 +59,7 @@ func Open(ctx context.Context, url, schema string) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
-	return &Store{pool: pool}, nil
+	return &Store{pool: pool, db: db{pool: pool}}, nil
 }
 
 func (s *Store) Close() { s.pool.Close() }
@@ -180,12 +182,12 @@ func (s *Store) EnsureUser(ctx context.Context, email, name, role string, forceR
 			name = CASE WHEN users.alias <> '' THEN users.alias WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE users.name END,
 			role = CASE WHEN $5 THEN EXCLUDED.role ELSE users.role END
 		RETURNING ` + userCols
-	err := scanUser(s.pool.QueryRow(ctx, q, NewID(), email, name, role, forceRole), &u)
+	err := scanUser(s.db.QueryRow(ctx, q, NewID(), email, name, role, forceRole), &u)
 	return u, err
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users ORDER BY email`)
+	rows, err := s.db.Query(ctx, `SELECT `+userCols+` FROM users ORDER BY email`)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +198,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 }
 
 func (s *Store) SetUserRole(ctx context.Context, id, role string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE users SET role = $2 WHERE id = $1`, id, role)
+	tag, err := s.db.Exec(ctx, `UPDATE users SET role = $2 WHERE id = $1`, id, role)
 	if err != nil {
 		return notFound(err)
 	}
@@ -208,12 +210,12 @@ func (s *Store) SetUserRole(ctx context.Context, id, role string) error {
 
 func (s *Store) Library(ctx context.Context, userID string) (json.RawMessage, error) {
 	var lib json.RawMessage
-	err := s.pool.QueryRow(ctx, `SELECT library FROM users WHERE id = $1`, userID).Scan(&lib)
+	err := s.db.QueryRow(ctx, `SELECT library FROM users WHERE id = $1`, userID).Scan(&lib)
 	return lib, notFound(err)
 }
 
 func (s *Store) SetLibrary(ctx context.Context, userID string, lib json.RawMessage) error {
-	_, err := s.pool.Exec(ctx, `UPDATE users SET library = $2 WHERE id = $1`, userID, lib)
+	_, err := s.db.Exec(ctx, `UPDATE users SET library = $2 WHERE id = $1`, userID, lib)
 	return err
 }
 
@@ -227,7 +229,7 @@ type Collection struct {
 }
 
 func (s *Store) ListCollections(ctx context.Context) ([]Collection, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id, c.name, c.created_at,
+	rows, err := s.db.Query(ctx, `SELECT c.id, c.name, c.created_at,
 			(SELECT count(*) FROM scenes s WHERE s.collection_id = c.id AND s.deleted_at IS NULL)
 		FROM collections c ORDER BY lower(c.name)`)
 	if err != nil {
@@ -241,13 +243,13 @@ func (s *Store) ListCollections(ctx context.Context) ([]Collection, error) {
 
 func (s *Store) CreateCollection(ctx context.Context, name, ownerID string) (Collection, error) {
 	c := Collection{ID: NewID(), Name: name}
-	err := s.pool.QueryRow(ctx, `INSERT INTO collections (id, name, owner_id) VALUES ($1, $2, $3) RETURNING created_at`,
+	err := s.db.QueryRow(ctx, `INSERT INTO collections (id, name, owner_id) VALUES ($1, $2, $3) RETURNING created_at`,
 		c.ID, name, ownerID).Scan(&c.CreatedAt)
 	return c, err
 }
 
 func (s *Store) RenameCollection(ctx context.Context, id, name string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE collections SET name = $2 WHERE id = $1`, id, name)
+	tag, err := s.db.Exec(ctx, `UPDATE collections SET name = $2 WHERE id = $1`, id, name)
 	if err != nil {
 		return notFound(err)
 	}
@@ -259,6 +261,6 @@ func (s *Store) RenameCollection(ctx context.Context, id, name string) error {
 
 // DeleteCollection removes the collection; its scenes fall back to "no collection".
 func (s *Store) DeleteCollection(ctx context.Context, id string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM collections WHERE id = $1`, id)
+	_, err := s.db.Exec(ctx, `DELETE FROM collections WHERE id = $1`, id)
 	return notFound(err)
 }

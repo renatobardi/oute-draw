@@ -35,13 +35,13 @@ func scanProfile(r pgx.Row, p *Profile) error {
 
 func (s *Store) Profile(ctx context.Context, userID string) (Profile, error) {
 	var p Profile
-	return p, notFound(scanProfile(s.pool.QueryRow(ctx, `SELECT `+profileCols+` FROM users WHERE id = $1`, userID), &p))
+	return p, notFound(scanProfile(s.db.QueryRow(ctx, `SELECT `+profileCols+` FROM users WHERE id = $1`, userID), &p))
 }
 
 // SetProfile writes the text of the profile. The shown name follows the alias; without one
 // it goes back to the name of the login. An alias that is someone else's name is refused.
 func (s *Store) SetProfile(ctx context.Context, userID string, in Profile) (Profile, error) {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -75,7 +75,7 @@ func (s *Store) SetProfile(ctx context.Context, userID string, in Profile) (Prof
 // SetAvatar changes where the avatar comes from. png is the picture for the kinds that have
 // one (gravatar, github, upload); nil removes the stored picture.
 func (s *Store) SetAvatar(ctx context.Context, userID, kind, github string, png []byte) (Profile, error) {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -102,7 +102,7 @@ func (s *Store) SetAvatar(ctx context.Context, userID, kind, github string, png 
 func (s *Store) AvatarPNG(ctx context.Context, userID string) ([]byte, int64, error) {
 	var png []byte
 	var v int64
-	err := s.pool.QueryRow(ctx, `SELECT a.png, u.avatar_version FROM user_avatars a JOIN users u ON u.id = a.user_id
+	err := s.db.QueryRow(ctx, `SELECT a.png, u.avatar_version FROM user_avatars a JOIN users u ON u.id = a.user_id
 		WHERE a.user_id = $1`, userID).Scan(&png, &v)
 	return png, v, notFound(err)
 }
