@@ -300,7 +300,7 @@ func seedScopedTables(t *testing.T, conn *pgx.Conn, n int, role string, style bo
 		{`INSERT INTO comments (id, scene_id, author_id, author_name, body) VALUES ($1, $2, $3, 'Ana', 'oi')`, []any{comment, scene, user}},
 		{`INSERT INTO comment_mentions (comment_id, user_id, scene_id, in_app, email_state) VALUES ($1, $2, $3, true, 'none')`, []any{comment, user, scene}},
 		{`INSERT INTO team_icons (id, slug, name, hash, png, created_by) VALUES ($1, $2, 'ícone', 'h', '\x89504e47', $3)`, []any{icon, "icone-" + tag, user}},
-		{`INSERT INTO team_style (style) VALUES ('{}') ON CONFLICT (singleton) DO UPDATE SET style = EXCLUDED.style`, nil},
+		{`INSERT INTO team_style (style) SELECT '{}' WHERE NOT EXISTS (SELECT 1 FROM team_style)`, nil}, // one row per workspace at most, in every shape the table had
 		{`INSERT INTO api_tokens (id, user_id, name, hash, hint, scopes, expires_at) VALUES ($1, $2, 't', $3, 'abcd', '{read}', now() + interval '1 day')`, []any{token, user, []byte(tag)}},
 		{`INSERT INTO api_calls (token_id, method, route, status, duration_ms) VALUES ($1, 'GET', '/api/v1/scenes', 200, 1)`, []any{token}},
 	}
