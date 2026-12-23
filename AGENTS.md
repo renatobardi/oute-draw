@@ -20,6 +20,7 @@ As regras valem para todos os repositórios do parque e estão em `oute-infra-op
 
 - O hook `forward` vê a porta **depois** do DNAT do Docker. Regra para um container cita a porta do container, não a publicada.
 - Só o host (IP da bridge) e o Uptime Kuma alcançam as portas do app. O Kuma precisa do accept para o monitor de porta por LXC, gerado do catálogo; sem ele o monitor fica vermelho. Nunca abra para o Kuma uma porta sem login.
+- `LXC_FIREWALL` diz o alcance: `ports` (o padrão), `observe` ou `strict` (entrada, saída e IPv6). Mudou uma regra, rode `sudo ./ops/firewall_rehearsal.sh`; o roteiro está em `docs/deploy.md`, seção 25.
 - Containers Docker do host também saem com o IP da bridge, mas a tabela `inet oute_isolation` do host os derruba antes. É ela que torna seguro liberar o host.
 
 ## App novo ou mudança de rota

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"mime/quotedprintable"
 	"net/http"
@@ -539,5 +540,35 @@ func TestNamesDoNotAddHeadersToTheInvitationEmail(t *testing.T) {
 		if err != nil || !strings.Contains(string(body), "/convite#"+inv.token()) {
 			t.Errorf("%q: the body lost the link: %v", name, err)
 		}
+	}
+}
+
+// The token of an invitation is not in the log: not when it is made and its e-mail does not
+// leave, nor when it is looked at or used and the database fails.
+func TestTheInvitationTokenStaysOutOfTheLog(t *testing.T) {
+	e, _, _ := twoTenants(t)
+	freeInvites(e)
+	const carol = "carol@exemplo.test"
+	e.want(e.do("GET", "/api/me", carol, nil), 200)
+	var out bytes.Buffer
+	e.srv.log = slog.New(slog.NewJSONHandler(&syncWriter{w: &out}, nil))
+	e.srv.cfg.SMTP = mailer.Config{Host: "127.0.0.1", Port: 1, From: "draw@exemplo.test"}
+	e.srv.send = func(_ context.Context, m mailer.Message) error { return fmt.Errorf("the server is away") }
+	inv := e.invite("/api/w/vizinho/invites", bob, carol, "viewer")
+	if inv.Emailed || out.Len() == 0 {
+		t.Fatalf("emailed = %v and %d bytes in the log: the e-mail did not fail", inv.Emailed, out.Len())
+	}
+	conn := testConn(t)
+	if _, err := conn.Exec(context.Background(), `ALTER TABLE invites RENAME TO fora`); err != nil {
+		t.Fatal(err)
+	}
+	before := out.Len()
+	e.want(e.do("POST", "/api/invites/preview", carol, map[string]string{"token": inv.token()}), 500)
+	e.want(e.accept(carol, inv.token()), 500)
+	if out.Len() == before {
+		t.Error("a 500 left no line in the log")
+	}
+	if strings.Contains(out.String(), inv.token()) {
+		t.Error("the log has the token")
 	}
 }
