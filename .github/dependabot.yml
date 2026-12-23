@@ -1,0 +1,57 @@
+# #294: atualização de dependência por PR. Sem auto-merge: cada merge na main vai a produção
+# em minutos, então todo PR daqui é lido e mesclado por uma pessoa.
+#
+# Atualizações menores e de correção chegam agrupadas, um PR por ecossistema por semana;
+# versão maior chega sozinha, uma por PR. Correção de segurança não espera a semana: com os
+# alertas do Dependabot ligados no repositório, ela abre PR próprio assim que o aviso sai.
+#
+# O que fica de fora: a imagem do oauth2-proxy em deploy/compose.yaml. O ecossistema
+# docker-compose não lê tag escrita com variável (`:${OAUTH2_PROXY_TAG:-v7.15.4}`), então
+# essa versão é conferida à mão (docs/seguranca-dependencias.md).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      go-menores:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      web-menores:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # As imagens de base do Dockerfile (node, golang, distroless).
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"

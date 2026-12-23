@@ -1,0 +1,43 @@
+name: Vulnerabilidades
+
+# #294: vulnerabilidade conhecida no que o app usa derruba o PR. Também roda toda semana, porque
+# um aviso novo aparece sem ninguém ter mudado o código. A imagem construída é varrida no CI
+# (job image-pr), onde ela já existe.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: govulncheck com o Go do Dockerfile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      # Roda dentro da imagem `golang:` do estágio de build do Dockerfile: a biblioteca padrão
+      # avaliada é a que vai no binário, não a do runner. O script imprime `go version`.
+      - name: Go — vulnerabilidades alcançáveis
+        run: bash scripts/govulncheck.sh --docker
+
+  npm-audit:
+    name: npm audit da árvore de produção, com a triagem
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+      # Só lê o package-lock.json: nada é instalado. Falha com aviso alto ou crítico fora de
+      # web/audit-excecoes.json, e com exceção que não casa mais com nenhum aviso.
+      - name: Web — npm audit --omit=dev
+        run: node scripts/npm-audit.mjs

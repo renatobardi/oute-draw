@@ -6,7 +6,9 @@
 FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci
+# --ignore-scripts: no dependency gets to run its install script on the build machine.
+# The build needs none of them (CI installs the same way and builds and tests).
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts
 COPY web/ ./
 RUN npm run build
 
