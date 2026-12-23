@@ -13,6 +13,7 @@ const KNOWN: Record<string, string> = {
   "empty file": "O arquivo está vazio.",
   "invalid title": "O título não é válido. Escreva outro e tente de novo.",
   "password too long": "A senha é longa demais. Use uma mais curta.",
+  "password too short": "A senha precisa ter ao menos 8 caracteres.",
   "expiry is in the past": "A validade já passou. Escolha uma data futura.",
   "choose at least one scope": "Escolha ao menos uma permissão.",
   "a token lasts from 1 to 365 days": "Um token dura de 1 a 365 dias.",

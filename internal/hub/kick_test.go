@@ -5,6 +5,15 @@ import (
 	"testing"
 )
 
+func joinKey(t *testing.T, h *Hub, scene string, p Peer, key string) *Client {
+	t.Helper()
+	c, err := h.Join(scene, p, key)
+	if err != nil {
+		t.Error(err)
+	}
+	return c
+}
+
 func closed(c *Client) bool {
 	for {
 		select {
@@ -21,11 +30,11 @@ func closed(c *Client) bool {
 // Kick ends the connections open on behalf of one key, in every room, and no other.
 func TestKickEndsOnlyWhatCameInWithTheKey(t *testing.T) {
 	h := New()
-	a1 := h.Join("cena-1", Peer{ID: "a1", Name: "Ana"}, "user:ana@w1")
-	a2 := h.Join("cena-2", Peer{ID: "a2", Name: "Ana"}, "user:ana@w1")
-	elsewhere := h.Join("cena-3", Peer{ID: "a3", Name: "Ana"}, "user:ana@w2") // the same person, another workspace
-	guest := h.Join("cena-1", Peer{ID: "g", Name: "Convidado"}, "link:1")
-	anonymous := h.Join("cena-1", Peer{ID: "x", Name: "Sem chave"}, "")
+	a1 := joinKey(t, h, "cena-1", Peer{ID: "a1", Name: "Ana"}, "user:ana@w1")
+	a2 := joinKey(t, h, "cena-2", Peer{ID: "a2", Name: "Ana"}, "user:ana@w1")
+	elsewhere := joinKey(t, h, "cena-3", Peer{ID: "a3", Name: "Ana"}, "user:ana@w2") // the same person, another workspace
+	guest := joinKey(t, h, "cena-1", Peer{ID: "g", Name: "Convidado"}, "link:1")
+	anonymous := joinKey(t, h, "cena-1", Peer{ID: "x", Name: "Sem chave"}, "")
 
 	if n := h.Kick("user:ana@w1"); n != 2 {
 		t.Fatalf("Kick ended %d connections, want 2", n)
@@ -54,7 +63,7 @@ func TestKickEndsOnlyWhatCameInWithTheKey(t *testing.T) {
 	h.Leave("cena-1", a1)
 	h.Leave("cena-2", a2)
 	// The key is never told to the others in the room.
-	late := h.Join("cena-1", Peer{ID: "late", Name: "Bia"}, "user:bia@w1")
+	late := joinKey(t, h, "cena-1", Peer{ID: "late", Name: "Bia"}, "user:bia@w1")
 	hello := string(<-late.Send)
 	for _, secret := range []string{"link:1", "user:", "key"} {
 		if contains(hello, secret) {
@@ -82,12 +91,12 @@ func TestKickUnderLoad(t *testing.T) {
 			defer wg.Done()
 			key := []string{"user:ana@w1", "link:1", ""}[g%3]
 			for i := 0; i < 200; i++ {
-				c := h.Join("cena", Peer{ID: "p"}, key)
+				c := joinKey(t, h, "cena", Peer{ID: "p"}, key)
 				go func() {
 					for range c.Send {
 					}
 				}()
-				h.Relay("cena", c, "", []byte(`{"t":"pointer"}`))
+				_ = h.Relay("cena", c, "pointer", "", []byte(`{"t":"pointer"}`))
 				if i%7 == 0 {
 					h.Kick("user:ana@w1")
 				}

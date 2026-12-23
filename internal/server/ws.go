@@ -20,6 +20,20 @@ import (
 var editOnly = map[string]bool{"update": true, "doc": true, "doc-cursor": true}
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string, a actor) {
+	// A guest's connections are counted per address and per link; a member's, per person.
+	keys := map[string]int{}
+	if a.Guest {
+		keys["ip:"+s.clientIP(r)] = s.lim.connsPerIP
+		keys["link:"+a.LinkID] = s.lim.connsPerLink
+	} else if a.UserID != nil {
+		keys["user:"+*a.UserID] = s.lim.connsPerUser
+	}
+	release, ok := s.live.take(keys)
+	if !ok {
+		tooMany429(w, 5*time.Second)
+		return
+	}
+	defer release()
 	// The room is named by the id in the address, and the hub keeps no drawing: before
 	// anyone joins, the drawing has to exist in the workspace the request works in. An id
 	// of another workspace's drawing is, here, an id of nothing.
@@ -27,6 +41,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 		s.fail(w, r, err)
 		return
 	}
+	if s.hub.Count(sceneID) >= hub.MaxRoom {
+		tooMany429(w, 5*time.Second)
+		return
+	}
+
 	// Accept checks that Origin matches Host, so another site cannot open the socket
 	// with the visitor's session.
 	conn, err := websocket.Accept(w, r, nil)
@@ -34,9 +53,18 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 		return
 	}
 	defer conn.CloseNow() //nolint:errcheck
-	conn.SetReadLimit(16 << 20)
+	// Whoever cannot edit has nothing large to say.
+	if a.CanEdit {
+		conn.SetReadLimit(hub.MaxUpdate)
+	} else {
+		conn.SetReadLimit(hub.MaxSignal)
+	}
 
-	client := s.hub.Join(sceneID, hub.Peer{ID: store.NewID(), Name: a.Name, CanEdit: a.CanEdit}, a.Key)
+	client, err := s.hub.Join(sceneID, hub.Peer{ID: store.NewID(), Name: a.Name, CanEdit: a.CanEdit}, a.Key)
+	if err != nil {
+		_ = conn.Close(websocket.StatusTryAgainLater, "room is full")
+		return
+	}
 	defer s.hub.Leave(sceneID, client)
 
 	ctx, cancel := context.WithCancel(r.Context())
@@ -55,6 +83,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 					_ = conn.Close(websocket.StatusPolicyViolation, "too slow")
 					return
 				}
+				client.Took(msg)
 				wctx, done := context.WithTimeout(ctx, 10*time.Second)
 				err := conn.Write(wctx, websocket.MessageText, msg)
 				done()
@@ -72,12 +101,24 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 		}
 	}()
 
+	meter := newMeter(s.lim, time.Now())
 	for {
+		// A message over the connection's ceiling ends the read, and the connection.
 		_, data, err := conn.Read(ctx)
 		if err != nil {
 			return
 		}
+		// Over its allowance or over the ceiling of its type, the connection is closed:
+		// the editor connects again and reloads the drawing.
+		if !meter.allow(len(data), time.Now()) {
+			_ = conn.Close(websocket.StatusPolicyViolation, "too many messages")
+			return
+		}
 		kind, to := envelope(data)
+		if len(data) > hub.MaxSize(kind) {
+			_ = conn.Close(websocket.StatusMessageTooBig, "message too large")
+			return
+		}
 		if kind == "" || (editOnly[kind] && !a.CanEdit) {
 			continue
 		}
@@ -86,7 +127,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, sceneID string
 				continue
 			}
 		}
-		s.hub.Relay(sceneID, client, to, data)
+		if s.hub.Relay(sceneID, client, kind, to, data) != nil {
+			_ = conn.Close(websocket.StatusMessageTooBig, "message too large")
+			return
+		}
 	}
 }
 

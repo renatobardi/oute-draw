@@ -30,3 +30,10 @@ export function linkScreen(s: { info: ShareInfo | null; failure: LinkFailure | n
   if (s.info.mode === "edit" && !s.name) return "name";
   return "drawing";
 }
+
+/** O que a tela da senha diz quando o servidor não abre o link. */
+export function unlockMessage(status: number): string {
+  if (status === 401) return "Senha incorreta. Tente de novo.";
+  if (status === 429) return "Muitas tentativas. Espere um pouco e tente de novo.";
+  return "Não foi possível conferir a senha. Tente de novo.";
+}

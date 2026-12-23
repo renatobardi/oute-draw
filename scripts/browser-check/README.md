@@ -16,6 +16,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `anexo-ia.mjs` | Foto, print e PDF no diálogo de IA (#149), a 1280 e a 390 px: dica do cartão "Descrever para a IA", botão de anexo, avisos de tipo e tamanho antes do envio, recusa do servidor, servidor sem modelo de visão e o envio em multipart. A IA é simulada pelo script. `DRAW_FASE=antes` contra um app da `main`. |
 | `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
 | `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
+| `senha-de-link.mjs` | Senha de link (#289), a 1280 e a 390 px, no Chromium (`PLAYWRIGHT` aponta para o pacote `playwright`): senha curta recusada em "Compartilhar" e, na tela "Desenho protegido", "Senha incorreta" e depois "Muitas tentativas". `DRAW_FASE=antes` contra um app da `main`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
 | `politica/` | A política de conteúdo imposta (#292), no Chromium, no WebKit e no Firefox: o app inteiro, a chamada, a moldura de outra origem e o tema sem piscar. Tem `README.md` próprio. |
 

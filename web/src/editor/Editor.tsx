@@ -68,6 +68,7 @@ import { measureFitRoom } from "./fitRoom";
 import { SceneSync, type SaveState } from "./sync";
 import { ViewTabs, type View } from "./ViewTabs";
 import { Call, type CallState } from "./voice";
+import { pointerSelection } from "./pointer";
 
 // O editor de texto é um pedaço à parte: só baixa quem abre o documento.
 const DocumentPane = lazy(() => import("../document/DocumentPane"));
@@ -534,7 +535,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         t: "pointer",
         pointer: payload.pointer,
         button: payload.button,
-        selectedElementIds: engine?.appState().selectedElementIds,
+        selectedElementIds: pointerSelection(engine?.appState().selectedElementIds),
       });
     },
     [engine],

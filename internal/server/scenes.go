@@ -9,12 +9,16 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/renatobardi/oute-draw/internal/scene"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
+
+// minLinkPassword is the shortest password a new link takes.
+const minLinkPassword = 8
 
 func jsonMarshal(v any) (json.RawMessage, error) { return json.Marshal(v) }
 
@@ -89,7 +93,7 @@ func (s *Server) handleCreateScene(w http.ResponseWriter, r *http.Request, u sto
 		Elements     []json.RawMessage `json:"elements"`
 		AppState     json.RawMessage   `json:"appState"`
 	}
-	if !readJSON(w, r, &body) || tooMany(w, body.Elements) {
+	if !readJSONMax(w, r, &body, maxSceneBody) || tooMany(w, body.Elements) {
 		return
 	}
 	body.AppState = sent(body.AppState)
@@ -239,7 +243,11 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 		AppState  json.RawMessage   `json:"appState"`
 		Thumbnail string            `json:"thumbnail"`
 	}
-	if !readJSON(w, r, &body) || tooMany(w, body.Elements) {
+	limit := int64(maxSceneBody)
+	if a.Guest {
+		limit = maxLinkSceneBody
+	}
+	if !readJSONMax(w, r, &body, limit) || tooMany(w, body.Elements) {
 		return
 	}
 	save := store.ContentSave{Elements: body.Elements, AppState: sent(body.AppState), AuthorName: a.Name}
@@ -303,6 +311,9 @@ func (s *Server) handlePutFile(w http.ResponseWriter, r *http.Request, sceneID s
 	mime = strings.TrimSpace(mime)
 	if !scene.ValidFileID(fileID) || !scene.ImageTypes[mime] {
 		writeError(w, http.StatusBadRequest, "unsupported file")
+		return
+	}
+	if declaredTooLarge(w, r, maxFileBody, "file too large") {
 		return
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxFileBody))
@@ -415,6 +426,11 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request, u sto
 			writeError(w, http.StatusBadRequest, "password too long")
 			return
 		}
+		// Links made before this rule keep the password they have.
+		if utf8.RuneCountInString(body.Password) < minLinkPassword {
+			writeError(w, http.StatusBadRequest, "password too short")
+			return
+		}
 		b, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
 		if err != nil {
 			s.fail(w, r, err)
@@ -468,7 +484,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request, sce
 		// Mentions are ids of members whose @name is in the body.
 		Mentions []string `json:"mentions"`
 	}
-	if !readJSON(w, r, &body) {
+	if !readQuickJSON(w, r, &body, maxCommentBody) {
 		return
 	}
 	text := strings.TrimSpace(body.Body)
@@ -515,7 +531,7 @@ func (s *Server) handlePatchComment(w http.ResponseWriter, r *http.Request, scen
 		Y        *float64 `json:"y"`
 		Mentions []string `json:"mentions"`
 	}
-	if !readJSON(w, r, &p) {
+	if !readQuickJSON(w, r, &p, maxCommentBody) {
 		return
 	}
 	mentions, ok := mentionIDs(p.Mentions)

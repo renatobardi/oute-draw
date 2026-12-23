@@ -5,7 +5,7 @@ import { ApiError, api, linkDoor } from "../api";
 import { Action, Screen } from "../editor/controls";
 import { Editor } from "../editor/Editor";
 import { Card, Icon, Input, Logo } from "../ui/components";
-import { linkScreen, type LinkFailure, type ShareInfo } from "./linkState";
+import { linkScreen, unlockMessage, type LinkFailure, type ShareInfo } from "./linkState";
 
 const NAME_KEY = "oute-draw:guest-name";
 const read = (store: Storage, key: string) => {
@@ -152,7 +152,7 @@ const SharePage = ({ token }: { token: string }) => {
             } catch (err) {
               const { status, reason } = failureOf(err);
               if (status === 404) return setFailure({ status, reason });
-              setUnlockError(status === 401 ? "Senha incorreta. Tente de novo." : "Não foi possível conferir a senha. Tente de novo.");
+              setUnlockError(unlockMessage(status));
             }
           }}
         >
