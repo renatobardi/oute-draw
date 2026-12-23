@@ -459,7 +459,7 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 	e := withAI(t, true, true)
 	e.status(person)
 	// Enough for one call, not for two: the hold of a running call is counted.
-	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 8000`)
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 14000`) // covers the hold of one call, not of two
 	e.fake.entered = make(chan struct{}, 8)
 	e.fake.hold = make(chan struct{})
 
@@ -490,25 +490,33 @@ func TestTwoCallsAtOnceWithBalanceForOneLetOnlyOnePass(t *testing.T) {
 	if got := len(e.fake.messageKeys()); got != 1 {
 		t.Fatalf("the provider got %d calls, want 1", got)
 	}
-	if got := e.balance(); got != 8_000-1_230 {
-		t.Fatalf("balance = %d, want %d", got, 8_000-1_230)
+	if got := e.balance(); got != 14_000-1_230 {
+		t.Fatalf("balance = %d, want %d", got, 14_000-1_230)
 	}
 	if h := e.intq(`SELECT count(*) FROM workspace_ai_holds`); h != 0 {
 		t.Fatalf("%d holds left behind", h)
 	}
 }
 
-func TestLastCallMayLeaveBalanceNegativeAndNoneStartsAfterIt(t *testing.T) {
+// A call starts only when the balance covers the most it may cost: what is left is never
+// enough to go below zero.
+func TestTheBalanceNeverGoesBelowZero(t *testing.T) {
 	e := withAI(t, true, true)
 	e.status(person)
 	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 1000`) // less than the 1 230 the call costs
-	e.want(e.generate(person), 200)
-	if got := e.balance(); got != 1_000-1_230 {
-		t.Fatalf("balance = %d, want %d", got, 1_000-1_230)
-	}
 	e.want(e.generate(person), 402)
-	if got := len(e.fake.messageKeys()); got != 1 {
-		t.Fatalf("the provider got %d calls, want 1", got)
+	if got := len(e.fake.messageKeys()); got != 0 || e.balance() != 1000 {
+		t.Fatalf("the provider got %d calls and the balance is %d", got, e.balance())
+	}
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 100000`)
+	calls := 0
+	for ; e.generate(person).status == 200; calls++ {
+		if got := e.balance(); got < 0 || calls > 200 {
+			t.Fatalf("balance = %d after %d calls", got, calls)
+		}
+	}
+	if got := e.balance(); calls == 0 || got < 0 {
+		t.Fatalf("%d calls, balance %d", calls, got)
 	}
 }
 
@@ -896,7 +904,7 @@ func TestMembersAtOnceDoNotSpendTheSameBalanceTwice(t *testing.T) {
 	if n := e.intq(`SELECT count(*) FROM workspace_ai_entries WHERE kind = 'grant'`); n != 1 {
 		t.Fatalf("%d grants for one workspace", n)
 	}
-	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 8000`)
+	e.exec(`UPDATE workspace_ai_balances SET balance_micro = 14000`) // covers the hold of one call, not of two
 	e.fake.entered = make(chan struct{}, 8)
 	e.fake.hold = make(chan struct{})
 	codes := make(chan int, len(people))
@@ -919,7 +927,7 @@ func TestMembersAtOnceDoNotSpendTheSameBalanceTwice(t *testing.T) {
 	if c := <-codes; c != 200 {
 		t.Fatalf("the call that was running answered %d", c)
 	}
-	if got := e.balance(); got != 8_000-1_230 {
+	if got := e.balance(); got != 14_000-1_230 {
 		t.Fatalf("balance = %d", got)
 	}
 }
