@@ -21,7 +21,7 @@ import { pendingCode } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
 import { useDocument } from "../document/useDocument";
-import { navigate } from "../nav";
+import { navigate, pagePath } from "../nav";
 import { Button, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
 import { guardOutside } from "../ui/keys";
@@ -82,6 +82,8 @@ interface Props {
   embed?: boolean;
   /** Link compartilhado: o servidor recusou abrir (401: senha; 404: o link não vale mais). */
   onRefused?: (status: 401 | 404) => void;
+  /** A conexão ao vivo de um membro caiu: quem abriu o desenho confere se a pessoa ainda está no workspace. */
+  onOffline?: () => void;
 }
 
 type Panel = "comments" | "history" | "slides" | "library" | "search" | "code" | "map" | null;
@@ -124,7 +126,7 @@ const download = (blob: Blob, name: string) => {
 
 const safeName = (title: string) => title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "desenho";
 
-export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
+export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props) => {
   const sceneApi = useMemo(() => makeSceneApi(door), [door]);
   const [loaded, setLoaded] = useState<SceneResponse | null>(null);
   const [library, setLibrary] = useState<LibItem[]>([]);
@@ -135,6 +137,14 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   const [slideOrder, setSlideOrder] = useState<string[]>([]);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [online, setOnline] = useState(false);
+  const wasOnline = useRef(false);
+  useEffect(() => {
+    if (online) wasOnline.current = true;
+    else if (wasOnline.current) {
+      wasOnline.current = false;
+      onOffline?.();
+    }
+  }, [online, onOffline]);
   const [peers, setPeers] = useState<Peer[]>([]);
   const [panel, setPanel] = useState<Panel>(null);
   const [shareOpen, setShareOpen] = useState(false);
@@ -850,7 +860,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
   // ------------------------------------------------------------ menu
 
   const menuItems: MenuItem[] = [
-    ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate("/") }] : []),
+    ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate(pagePath()) }] : []),
     { label: "Apresentar", onSelect: () => startPresenting(0) },
     // Below md these live only here; the header shows them on wider screens.
     ...(call.inCall
@@ -930,7 +940,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
     return (
       <Screen>
         <p>{fatal}</p>
-        {isMember && <Action onClick={() => navigate("/")}>Voltar aos desenhos</Action>}
+        {isMember && <Action onClick={() => navigate(pagePath())}>Voltar aos desenhos</Action>}
       </Screen>
     );
   }
@@ -971,7 +981,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
 
       {!bare && isMember && (
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
-          <IconButton label="Voltar aos desenhos" onClick={() => navigate("/")}>
+          <IconButton label="Voltar aos desenhos" onClick={() => navigate(pagePath())}>
             <Icon icon={ArrowLeft} />
           </IconButton>
           {/* A 390 px, com gente no desenho, a marca cede 32 px ao título (#99). */}
@@ -1392,7 +1402,7 @@ export const Editor = ({ door, me, present, embed, onRefused }: Props) => {
       {linkPreview !== null && <LinkPreview link={linkPreview} onClose={closeLinkPreview} />}
 
       {exportOpen && engine && <ExportDialog engine={engine} title={title.trim() || "Sem título"} slideOrder={slideOrder} onClose={closeExport} />}
-      {shareOpen && sceneId && <ShareDialog sceneId={sceneId} title={title.trim() || "Sem título"} canEdit={canEdit} onClose={() => setShareOpen(false)} />}
+      {shareOpen && sceneId && <ShareDialog sceneId={sceneId} title={title.trim() || "Sem título"} canEdit={canEdit} viewer={me?.user.role === "viewer"} onClose={() => setShareOpen(false)} />}
       <input
         ref={fileRef}
         type="file"

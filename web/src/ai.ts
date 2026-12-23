@@ -3,6 +3,7 @@ import type { AiStatus } from "./api";
 import type { Preview } from "./dsl/ops.ts";
 
 /** O endereço que leva às Configurações, a partir do editor. */
+// O endereço de antes dos workspaces: o app o leva às Configurações do workspace em uso (`parseRoute`).
 export const SETTINGS_URL = "/?view=configuracoes";
 
 /** Micro-dólares como "US$ 2,98", sempre para baixo: nunca mostra mais do que a pessoa tem. */

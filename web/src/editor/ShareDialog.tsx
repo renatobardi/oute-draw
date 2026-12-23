@@ -18,7 +18,8 @@ const expiryOptions = [
 
 export const linkUrl = (l: ShareLink) => `${location.origin}/s/${l.token}`;
 
-export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolean; onClose: () => void }) => {
+/** `viewer`: quem só lê não vê os links nem os tokens (são segredos de quem edita), e a janela diz isso. */
+export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolean; viewer?: boolean; onClose: () => void }) => {
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [mode, setMode] = useState<"view" | "edit">("view");
   const [password, setPassword] = useState("");
@@ -33,8 +34,24 @@ export const ShareDialog = (p: { sceneId: string; title: string; canEdit: boolea
 
   const load = useCallback(() => api.shares(p.sceneId).then(setLinks).catch(fail), [p.sceneId]);
   useEffect(() => {
-    void load();
-  }, [load]);
+    // Para quem só lê, a lista de links nem é pedida ao servidor.
+    if (!p.viewer) void load();
+  }, [load, p.viewer]);
+
+  if (p.viewer) {
+    return (
+      <Dialog
+        open
+        closeOnBackdrop
+        onOpenChange={(o) => !o && p.onClose()}
+        title={`Compartilhar “${p.title}”`}
+        description="Membros do workspace já têm acesso."
+        className="relative m-auto w-[min(35rem,calc(100%-2rem))] [&_h2]:[overflow-wrap:anywhere]"
+      >
+        <p className="rounded-lg bg-muted px-3 py-2 text-foreground">Só editores veem e criam os links deste desenho. Peça a um editor ou admin do workspace.</p>
+      </Dialog>
+    );
+  }
 
   const create = async () => {
     try {

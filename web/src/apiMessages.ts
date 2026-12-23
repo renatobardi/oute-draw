@@ -25,6 +25,26 @@ const KNOWN: Record<string, string> = {
   "this drawing has too many embed tokens; revoke one": "Este desenho tem tokens de incorporação demais. Revogue um antes de criar outro.",
   "document changed meanwhile": "O documento mudou enquanto você editava. Recarregue a página e tente de novo.",
   "busy reading other diagrams: try again in a few seconds": "O servidor está ocupado lendo outros desenhos. Tente de novo em alguns segundos.",
+  "creating workspaces is not open on this server": "Esta instalação não permite criar workspaces. Peça um convite a quem administra um workspace.",
+  "too many workspaces created in a short time": "Muitos workspaces criados em pouco tempo. Espere um minuto e tente de novo.",
+  "name must have between 1 and 80 characters": "O nome precisa ter de 1 a 80 caracteres.",
+  "the address must have 3 to 40 lower-case letters, digits or hyphens, and not be a reserved name":
+    "O endereço precisa ter de 3 a 40 letras minúsculas, números ou hifens, e não pode ser um nome reservado.",
+  "that address is taken": "Esse endereço já está em uso. Escolha outro.",
+  "this account already owns as many workspaces as it may": "Esta conta já é dona do número máximo de workspaces.",
+  "email must be one e-mail address": "Escreva um endereço de e-mail, só um.",
+  "role must be viewer, editor or admin": "Escolha o papel do convite: leitor, editor ou admin.",
+  "this person is already in the workspace": "Essa pessoa já está no workspace.",
+  "too many invitations waiting; cancel some first": "Há convites demais à espera. Cancele algum antes de convidar.",
+  "too many invitations in a short time": "Muitos convites em pouco tempo. Espere um minuto e tente de novo.",
+  "too many attempts": "Muitas tentativas em pouco tempo. Espere um minuto e tente de novo.",
+  "only an owner changes who owns the workspace": "Só um dono muda quem é dono do workspace.",
+  "only an owner removes an owner": "Só um dono remove outro dono.",
+  "a workspace keeps at least one owner": "O workspace precisa de ao menos um dono. Torne outra pessoa dona antes.",
+  "a workspace keeps at least one owner: hand it over first": "O workspace precisa de ao menos um dono. Torne outra pessoa dona antes de sair.",
+  "to go yourself, leave the workspace": "Para sair, use “Sair do workspace”.",
+  "this workspace is suspended": "Este workspace está suspenso: dá para ver, mas não para alterar.",
+  "your role does not allow this": "O seu papel neste workspace não permite isso.",
   "AI is not configured on this server": "A IA não está configurada neste servidor.",
   "AI rate limit reached, try again shortly": "A IA atingiu o limite de pedidos. Tente de novo em instantes.",
   "the model declined this request": "A IA recusou este pedido. Reescreva a descrição e tente de novo.",
@@ -45,9 +65,14 @@ const byStatus = (status: number): string => {
   return "Não foi possível concluir. Tente de novo.";
 };
 
-/** O que a tela mostra para um erro do servidor. `detail` é a frase que ele mandou, se mandou. */
-export const serverMessage = (status: number, detail = ""): string => {
+/** A frase em português de uma frase conhecida do servidor; `undefined` para as outras. */
+export const knownMessage = (detail = ""): string | undefined => {
   const key = detail.trim();
   // `Object.hasOwn`: "constructor" e "toString" existem em todo objeto e não são frases.
-  return Object.hasOwn(KNOWN, key) ? KNOWN[key] : byStatus(status);
+  return Object.hasOwn(KNOWN, key) ? KNOWN[key] : undefined;
+};
+
+/** O que a tela mostra para um erro do servidor. `detail` é a frase que ele mandou, se mandou. */
+export const serverMessage = (status: number, detail = ""): string => {
+  return knownMessage(detail) ?? byStatus(status);
 };

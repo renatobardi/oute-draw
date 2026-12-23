@@ -3,7 +3,7 @@ import { Bell as BellIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, timeAgo, type Notice } from "../../api";
-import { navigate } from "../../nav";
+import { navigate, scenePath } from "../../nav";
 import { cn } from "../../ui/cn";
 import { Button, Icon } from "../../ui/components";
 
@@ -56,7 +56,7 @@ export const Bell = () => {
     setOpen(false);
     // Marcar como lida não pode impedir de abrir o desenho.
     await api.markNoticesRead(n.commentId).catch(() => undefined);
-    navigate(`/scene/${n.sceneId}`);
+    navigate(scenePath(n.sceneId));
   };
 
   const readAll = async () => {

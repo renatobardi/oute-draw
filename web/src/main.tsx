@@ -4,44 +4,57 @@ import { createRoot } from "react-dom/client";
 import "./ui/theme.css";
 import { Loading } from "./ui/Loading";
 
-// The editor is by far the largest chunk; the dashboard must not wait for it.
-const ScenePage = lazy(() => import("./pages/ScenePage"));
+import { parseRoute } from "./workspace";
+
+// The editor is by far the largest chunk; the dashboard must not wait for it (both load inside WorkspaceRoute).
 const SharePage = lazy(() => import("./pages/SharePage"));
 // Catálogo interno de componentes: só no `npm run dev`, fora do build de produção.
 const ComponentGallery = import.meta.env.DEV ? lazy(() => import("./ui/ComponentGallery").then((module) => ({ default: module.ComponentGallery }))) : null;
-const Dashboard = lazy(() => import("./pages/Dashboard").then((module) => ({ default: module.Dashboard })));
+// As telas de um workspace (`/w/<slug>/…`) e os endereços de antes dos workspaces, que levam a elas.
+const WorkspaceRoute = lazy(() => import("./pages/WorkspaceRoute").then((module) => ({ default: module.WorkspaceRoute })));
+const LegacyRoute = lazy(() => import("./pages/WorkspaceRoute").then((module) => ({ default: module.LegacyRoute })));
+const NotFound = lazy(() => import("./pages/WorkspaceRoute").then((module) => ({ default: module.NotFound })));
+const NewWorkspace = lazy(() => import("./pages/NewWorkspace"));
+const InvitePage = lazy(() => import("./pages/InvitePage"));
 // "/" decides between the public home and the workspace; "/login" is the sign-in card.
 const Entry = lazy(() => import("./pages/Entry"));
 const Login = lazy(() => import("./pages/Login"));
 
-const usePath = () => {
-  const [path, setPath] = useState(location.pathname);
+// O endereço inteiro: `?view=` também escolhe a tela.
+const useLocation = () => {
+  const read = () => location.pathname + location.search;
+  const [at, setAt] = useState(read);
   useEffect(() => {
-    const on = () => setPath(location.pathname);
+    const on = () => setAt(read());
     window.addEventListener("popstate", on);
     return () => window.removeEventListener("popstate", on);
   }, []);
-  return path;
+  return at;
 };
 
 const App = () => {
-  const path = usePath();
-  const scene = path.match(/^\/scene\/([^/]+)$/);
-  const share = path.match(/^\/s\/([^/]+)$/);
+  useLocation();
+  const route = parseRoute(location.pathname, location.search);
   return (
     <Suspense fallback={<Loading />}>
-      {ComponentGallery && path === "/dev/components" ? (
+      {route.kind === "components" && ComponentGallery ? (
         <ComponentGallery />
-      ) : scene ? (
-        <ScenePage key={scene[1]} sceneId={scene[1]} />
-      ) : share ? (
-        <SharePage key={share[1]} token={share[1]} />
-      ) : path === "/login" ? (
+      ) : route.kind === "workspace" ? (
+        <WorkspaceRoute slug={route.slug} page={route.page} />
+      ) : route.kind === "legacy" ? (
+        <LegacyRoute page={route.page} />
+      ) : route.kind === "share" ? (
+        <SharePage key={route.token} token={route.token} />
+      ) : route.kind === "login" ? (
         <Login />
-      ) : path === "/" ? (
-        <Entry />
+      ) : route.kind === "newWorkspace" ? (
+        <NewWorkspace />
+      ) : route.kind === "invite" ? (
+        <InvitePage />
+      ) : route.kind === "notFound" ? (
+        <NotFound title="Endereço não encontrado" lead="Este endereço não existe no Draw. Confira o link, ou volte aos seus desenhos." />
       ) : (
-        <Dashboard />
+        <Entry />
       )}
     </Suspense>
   );

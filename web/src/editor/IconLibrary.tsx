@@ -3,7 +3,7 @@
 import { Upload, X } from "lucide-react";
 import { createElement, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { ApiError, api } from "../api";
+import { ApiError, api, workspaceUrl } from "../api";
 import { ICONS, svgDataURL } from "../dsl/icons";
 import { brand, cloud, teamIcon } from "../dsl/packs";
 import { searchIcons, type IconHit } from "../dsl/search";
@@ -16,7 +16,7 @@ const Glyph = ({ icon }: { icon: string }) => {
   if (icon.startsWith("team:")) {
     // `lazy`: só a grade que aparece pede a figura. O ETag (#158) faz o navegador revalidar com um 304.
     const id = teamIcon(icon.slice(5))?.id;
-    return id ? <img alt="" loading="lazy" decoding="async" width={24} height={24} className="size-6 rounded-md bg-white" src={`/api/icons/${encodeURIComponent(id)}/png`} /> : null;
+    return id ? <img alt="" loading="lazy" decoding="async" width={24} height={24} className="size-6 rounded-md bg-white" src={workspaceUrl(`/api/icons/${encodeURIComponent(id)}/png`)} /> : null;
   }
   if (icon.startsWith("cloud:")) {
     const svg = cloud(icon.slice(6))?.[1];

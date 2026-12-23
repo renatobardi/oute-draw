@@ -1,4 +1,4 @@
-import { Folder, LogOut, Moon, Plus, Sun } from "lucide-react";
+import { ChevronsUpDown, Folder, LogOut, Moon, Plus, Sun } from "lucide-react";
 
 import type { Collection, Me } from "../../api";
 import { Avatar } from "../../ui/Avatar";
@@ -6,7 +6,9 @@ import { cn } from "../../ui/cn";
 import { Button, Icon, Logo } from "../../ui/components";
 import { setTheme } from "../../ui/theme";
 import { useTheme } from "../../ui/useTheme";
-import { roleLabel, viewKey, type View } from "./model";
+import { ROLE_LABEL } from "../../workspace";
+import { ActionsMenu } from "./Menu";
+import { viewKey, type View } from "./model";
 
 export interface Counts {
   all?: number;
@@ -24,6 +26,8 @@ export const Sidebar = ({
   open,
   onView,
   onNewCollection,
+  onWorkspace,
+  onNewWorkspace,
 }: {
   me: Me | null;
   view: View;
@@ -33,6 +37,9 @@ export const Sidebar = ({
   open: boolean;
   onView: (v: View) => void;
   onNewCollection: () => void;
+  /** Trocar de workspace: o slug escolhido no seletor. */
+  onWorkspace: (slug: string) => void;
+  onNewWorkspace: () => void;
 }) => {
   // O tema também se troca no Perfil.
   const dark = useTheme() === "dark";
@@ -67,6 +74,26 @@ export const Sidebar = ({
       )}
     >
       <Logo className="px-2 pb-3 pt-1" />
+      {/* O seletor: o workspace aberto, os outros da pessoa e "Criar workspace". O nome é texto de usuário: sai truncado. */}
+      {me?.workspace && (
+        <div className="shrink-0 pb-2">
+          <ActionsMenu
+            label={`Workspace: ${me.workspace.name}. Trocar de workspace`}
+            items={[
+              ...me.workspaces.map((w, i) => ({
+                label: w.name,
+                heading: i === 0 ? "Workspaces" : undefined,
+                current: w.slug === me.workspace?.slug,
+                onSelect: () => onWorkspace(w.slug),
+              })),
+              { label: "Criar workspace", icon: Plus, separated: true, onSelect: onNewWorkspace },
+            ]}
+          >
+            <span className="min-w-0 grow truncate">{me.workspace.name}</span>
+            <Icon icon={ChevronsUpDown} className="text-muted-foreground" />
+          </ActionsMenu>
+        </div>
+      )}
       {item({ kind: "all" }, "Todos os desenhos", counts.all)}
       {item({ kind: "none" }, "Sem coleção", counts.none)}
       <div className="flex items-center justify-between px-2 pb-1 pt-3">
@@ -105,7 +132,7 @@ export const Sidebar = ({
             <Avatar user={me.user} className="size-8 text-xs" />
             <span className="flex min-w-0 grow flex-col leading-tight">
               <span className="truncate text-sm font-medium">{me.user.name || me.user.email}</span>
-              <span className="truncate text-xs text-muted-foreground">{me.user.title || roleLabel[me.user.role]}</span>
+              <span className="truncate text-xs text-muted-foreground">{me.user.title || (me.workspace ? ROLE_LABEL[me.workspace.role] : "")}</span>
             </span>
           </button>
         )}
