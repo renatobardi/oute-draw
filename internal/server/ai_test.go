@@ -232,6 +232,8 @@ type aiEnv struct {
 func withAI(t *testing.T, house, secret bool) *aiEnv {
 	t.Helper()
 	e := setup(t)
+	// The pace of AI calls has its own test; the others make many calls in a row on purpose.
+	e.srv.aiLimit = newLimiter(60000, 10000)
 	f := newFakeProvider(t)
 	logs := &bytes.Buffer{}
 	e.srv.log = slog.New(slog.NewTextHandler(&syncWriter{w: logs}, nil))

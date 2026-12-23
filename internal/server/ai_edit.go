@@ -118,6 +118,9 @@ func (s *Server) handleEditDiagram(w http.ResponseWriter, r *http.Request, u sto
 		writeError(w, http.StatusNotImplemented, "AI is not configured on this server")
 		return
 	}
+	if !s.aiOpen(w, r, u) {
+		return
+	}
 	var body struct {
 		DSL    string `json:"dsl"`
 		Prompt string `json:"prompt"`

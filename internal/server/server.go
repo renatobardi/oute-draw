@@ -52,6 +52,8 @@ type Server struct {
 	// inviteLimit paces the invitations of one workspace; acceptLimit, the attempts of one
 	// account to use an invitation (invites.go).
 	inviteLimit *limiter
+	// aiLimit paces the calls of one person to the model (ai.go).
+	aiLimit     *limiter
 	acceptLimit *limiter
 	// embedLimit and embedSlot serve the public picture of a drawing (embeds.go).
 	embedLimit  *limiter
@@ -117,6 +119,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		agentLimit:  newLimiter(agentPerMinute, agentBurst),
 		spaceLimit:  newLimiter(workspacesPerMinute, workspacesBurst),
 		inviteLimit: newLimiter(invitesPerMinute, invitesBurst),
+		aiLimit:     newLimiter(aiPerMinute, aiBurst),
 		acceptLimit: newLimiter(6, 12),
 		embedLimit:  newLimiter(embedPerMinute, embedBurst),
 		embedSlot:   make(chan struct{}, embedSlots),
@@ -177,6 +180,7 @@ func (s *Server) Handler() http.Handler {
 	u("GET /api/team-style", "viewer", s.handleGetTeamStyle)
 	u("PUT /api/team-style", "admin", s.handlePutTeamStyle)
 	u("PUT /api/ai/presets", "admin", s.handlePutAIPresets)
+	u("PUT /api/ai/enabled", "admin", s.handleSetAIEnabled)
 
 	u("GET /api/icons", "viewer", s.handleListIcons)
 	u("GET /api/icons/{id}/png", "viewer", s.handleIconPNG)

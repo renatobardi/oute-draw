@@ -82,6 +82,10 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 	if !s.ai.Enabled() {
 		return reviewResult{}, ai.ErrNotConfigured
 	}
+	// The agents come in here without passing a screen's door: the switch holds for them too.
+	if s.aiOff(ctx) {
+		return reviewResult{}, &agentError{status: http.StatusForbidden, msg: aiOffMessage}
+	}
 	rules, err := review.Rules()
 	if err != nil {
 		return reviewResult{}, err
@@ -195,6 +199,9 @@ func reviewFailure(err error) (status int, msg string, ok bool) {
 // handleReview is the Revisar button. The route needs an editor: the call is paid from the
 // person's AI credit and writes comments, so who only reads gets 403.
 func (s *Server) handleReview(w http.ResponseWriter, r *http.Request, u store.User) {
+	if !s.aiOpen(w, r, u) {
+		return
+	}
 	out, err := s.reviewScene(r.Context(), u.ID, u.Name, r.PathValue("id"))
 	if err != nil {
 		if status, msg, ok := reviewFailure(err); ok {
