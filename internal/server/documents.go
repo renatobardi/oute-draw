@@ -55,6 +55,9 @@ func (s *Server) documentSaved(w http.ResponseWriter, r *http.Request, err error
 }
 
 func readUpdate(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if declaredTooLarge(w, r, store.MaxDocumentBytes, "document too large") {
+		return nil, false
+	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, store.MaxDocumentBytes))
 	var tooBig *http.MaxBytesError
 	switch {

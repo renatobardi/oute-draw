@@ -35,6 +35,11 @@ type Config struct {
 	// A token of someone out of it is refused.
 	EmailsFile string
 
+	// TrustedProxies is how many proxies in front of the app append to X-Forwarded-For
+	// the address they were called from. The limits per address read the entry written
+	// by the outermost of them; 0 reads the peer of the connection.
+	TrustedProxies int
+
 	// Secret signs the tokens that prove a share-link password was given.
 	Secret []byte
 
@@ -135,6 +140,18 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("DRAW_AI_DATA_POLICY / DRAW_AI_PROVIDERS: %w", err))
 	} else {
 		c.AIRouting = r
+	}
+	// By default only the proxy right in front is believed: what it writes is the
+	// address of whoever called it.
+	if c.AuthMode == "proxy" {
+		c.TrustedProxies = 1
+	}
+	if v := env("DRAW_TRUSTED_PROXIES", ""); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 8 {
+			errs = append(errs, errors.New("DRAW_TRUSTED_PROXIES must be a number between 0 and 8"))
+		}
+		c.TrustedProxies = n
 	}
 	if !ai.Priced(c.AIModel) {
 		errs = append(errs, fmt.Errorf("DRAW_AI_MODEL %q is not in the price table (internal/ai/price.go)", c.AIModel))

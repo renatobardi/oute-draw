@@ -134,3 +134,28 @@ func TestContentPolicyModeAndHSTS(t *testing.T) {
 		t.Fatalf("DRAW_HSTS=always was accepted: %v", err)
 	}
 }
+
+func TestTrustedProxiesDefaultToTheOneInFrontAndOnlyInProxyMode(t *testing.T) {
+	t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+	t.Setenv("DRAW_AUTH_MODE", "dev")
+	if c, err := Load(); err != nil || c.TrustedProxies != 0 {
+		t.Fatalf("dev: %d, %v", c.TrustedProxies, err)
+	}
+	t.Setenv("DRAW_AUTH_MODE", "proxy")
+	t.Setenv("DRAW_SECRET", strings.Repeat("s", 32))
+	if c, err := Load(); err != nil || c.TrustedProxies != 1 {
+		t.Fatalf("proxy: %d, %v", c.TrustedProxies, err)
+	}
+	for v, want := range map[string]int{"0": 0, "2": 2} {
+		t.Setenv("DRAW_TRUSTED_PROXIES", v)
+		if c, err := Load(); err != nil || c.TrustedProxies != want {
+			t.Fatalf("%s: %d, %v", v, c.TrustedProxies, err)
+		}
+	}
+	for _, bad := range []string{"-1", "dois", "9", "1.5"} {
+		t.Setenv("DRAW_TRUSTED_PROXIES", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_TRUSTED_PROXIES") {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+}

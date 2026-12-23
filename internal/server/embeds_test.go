@@ -84,7 +84,7 @@ func TestEmbedImage(t *testing.T) {
 
 	// Nor does a share link draw the picture.
 	var link store.ShareLink
-	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "view", "password": "s3nha"}), 201).json(t, &link)
+	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "view", "password": "s3nha-do-link"}), 201).json(t, &link)
 	e.want(e.do("GET", picture(link.Token), "", nil), 404)
 }
 

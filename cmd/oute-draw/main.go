@@ -121,11 +121,7 @@ func run(log *slog.Logger) error {
 	} else if !cfg.SMTP.Enabled() {
 		log.Warn("DRAW_SMTP_HOST e DRAW_SMTP_FROM não estão definidas: e-mail das menções desligado, vale só o aviso no app")
 	}
-	srv := &http.Server{
-		Addr:              cfg.Listen,
-		Handler:           app.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := server.NewHTTPServer(cfg.Listen, app.Handler())
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("listening", "addr", cfg.Listen, "auth", cfg.AuthMode)
@@ -133,6 +129,9 @@ func run(log *slog.Logger) error {
 		log.Warn("DRAW_AUTH_MODE=dev signs everyone in as an admin; never expose this to a network")
 	}
 
+	if cfg.AuthMode == "proxy" && os.Getenv("DRAW_TRUSTED_PROXIES") == "" {
+		log.Warn("DRAW_TRUSTED_PROXIES is not set: the limits per address count the proxy in front as one visitor (docs/limites.md)")
+	}
 	if cfg.AuthMode == "proxy" && cfg.EmailsFile == "" {
 		log.Warn("DRAW_EMAILS_FILE is not set: API tokens keep working for people taken out of emails.txt")
 	}
