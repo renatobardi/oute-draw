@@ -73,3 +73,24 @@ test("readForeign, PlantUML: o diagrama compilado passa pela migração", async 
   const found = (elements as unknown as El[]).find((e) => e.id === OLD_CAPTION.id)!;
   assert.equal(found.strokeColor, CAPTION);
 });
+
+test("readDropped: o arquivo solto no canvas só entrega elementos da lista, e a imagem comum não é um desenho", async () => {
+  const elements = [
+    { id: "a", type: "rectangle", link: "javascript:void(0)" },
+    { id: "b", type: "iframe", customData: { generationData: { status: "done", html: "<p>x</p>" } } },
+    { id: "c", type: "embeddable", link: "https://exemplo.test/" },
+  ];
+  const json = JSON.stringify({ type: "excalidraw", version: 2, elements, appState: {}, files: {} });
+  const withScene: OpenLib = { ...lib(), loadScene: async () => ({ type: "application/vnd.excalidraw+json", data: { elements, files: {} } }) };
+  for (const file of [
+    new Blob([json], { type: "application/json" }),
+    new Blob([json]),
+    new Blob(["\x89PNG tEXt application/vnd.excalidraw+json"], { type: "image/png" }),
+    new Blob(["<svg><!-- payload-type:application/vnd.excalidraw+json --></svg>"], { type: "image/svg+xml" }),
+  ]) {
+    const scene = await createOpeners(withScene).readDropped(file);
+    assert.deepEqual(scene?.elements.map((e) => [e.id, (e as El).link]), [["a", null]], file.type);
+  }
+  for (const type of ["image/png", "image/svg+xml", "image/jpeg"]) assert.equal(await createOpeners(withScene).readDropped(new Blob(["imagem"], { type })), null, type);
+  await assert.rejects(createOpeners(lib()).readDropped(new Blob(["não é um desenho"])));
+});

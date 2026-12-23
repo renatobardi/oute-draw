@@ -801,10 +801,10 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     return () => window.removeEventListener("keydown", onKey, true);
   }, [embed]);
 
-  const openFile = async (file: File) => {
+  const openScene = async (scene: ReturnType<typeof readSceneFile>) => {
     if (!engine) return;
     try {
-      const { elements, files, slides: order, notices } = await readSceneFile(file);
+      const { elements, files, slides: order, notices } = await scene;
       engine.replaceScene(elements, Object.values(files));
       if (order.length) reorderSlides(order);
       if (notices.length) notice(`Aberto com ressalvas: ${notices.slice(0, 3).join("; ")}.`);
@@ -1155,6 +1155,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
             }}
             onLinkOpen={linkOpener(setLinkPreview, openInNewTab)}
             onContextMenu={(p) => !bare && setCtx(p)}
+            onOpenDropped={(scene) => void openScene(scene)}
           />
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
           {canEdit && !bare && <div aria-hidden="true" className="paper-grid" style={gridStyle(viewport)} />}
@@ -1449,7 +1450,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) void openFile(file);
+          if (file) void openScene(readSceneFile(file));
         }}
       />
       <Dialog

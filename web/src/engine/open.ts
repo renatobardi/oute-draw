@@ -78,5 +78,19 @@ export const createOpeners = (lib: OpenLib) => {
     return { elements: asElements(migrateLegacyCaptions(safeElements(res.data.elements) as Record<string, any>[])), files: res.data.files as EngineFiles, slides, notices: [] as string[] };
   };
 
-  return { readSceneFile, settleImported };
+  /**
+   * O desenho que há num arquivo solto sobre o canvas, com os elementos conferidos; `null` quando é só uma imagem. A
+   * biblioteca de desenho leria o arquivo sozinha e poria na cena o que houvesse nele, sem passar por `safeElements`.
+   */
+  const readDropped = async (file: Blob) => {
+    if (!file.type.startsWith("image/")) return readSceneFile(file);
+    if (!/^image\/(png|svg)/.test(file.type)) return null;
+    // PNG e SVG podem trazer um desenho dentro, marcado com este tipo.
+    const bytes = new TextDecoder("latin1").decode(await file.arrayBuffer());
+    if (!bytes.includes("application/vnd.excalidraw+json")) return null;
+    const { data } = await lib.loadScene(file);
+    return { elements: asElements(migrateLegacyCaptions(safeElements(data.elements) as Record<string, any>[])), files: data.files as EngineFiles, slides: [] as string[], notices: [] as string[] };
+  };
+
+  return { readSceneFile, settleImported, readDropped };
 };

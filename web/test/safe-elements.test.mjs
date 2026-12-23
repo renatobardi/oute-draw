@@ -203,6 +203,8 @@ test("o adaptador só chama restoreElements pelo ponto único, e desliga o que e
     /elements: restoreScene\(props\.initialData\.elements\)/,
     /libraryItems: safeLibrary\(props\.initialData\.libraryItems\)/,
     /if \(pasted\.elements\) pasted\.elements = safeElements\(pasted\.elements\);/,
+    /onDropCapture=\{onDrop\}/,
+    /const scene = readDropped\(files\[0\]\);/,
     /validateEmbeddable=\{false\}/,
     /renderEmbeddable=\{\(\) => null\}/,
     /if \(hasForeign\(els\)\) \{/,

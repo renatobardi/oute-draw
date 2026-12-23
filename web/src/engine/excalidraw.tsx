@@ -27,7 +27,7 @@ import type {
   SocketId,
   ToolType,
 } from "@excalidraw/excalidraw/types";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { placeTexts } from "./textStyle";
 import { INK, SLIDE_FRAME } from "../dsl/colors.ts";
@@ -133,7 +133,7 @@ const loadFonts = async (elements: readonly ExcalidrawElement[]) => {
   await exportToCanvas({ elements: texts as unknown as readonly never[], files: null, getDimensions: () => ({ width: 1, height: 1, scale: 1 }) });
 };
 
-const { readSceneFile, settleImported } = createOpeners({
+const { readSceneFile, settleImported, readDropped } = createOpeners({
   restore: (raw, options) => restore(raw, options),
   loadScene: (blob) => loadSceneOrLibraryFromBlob(blob, null, null) as never,
   loadFonts: (elements) => loadFonts(elements as ExcalidrawElement[]),
@@ -646,6 +646,8 @@ export interface EngineCanvasProps {
   onLinkOpen: (link: string, pointerType: string) => void;
   /** Botão direito sobre o canvas: o menu de contexto é do app, não da biblioteca. */
   onContextMenu: (p: { x: number; y: number }) => void;
+  /** Um arquivo de desenho foi solto sobre o canvas: o app o abre, como o do menu. A promessa recusa quando não dá para ler. */
+  onOpenDropped: (scene: ReturnType<typeof readSceneFile>) => void;
 }
 
 /**
@@ -768,11 +770,34 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     if (opened && origin && pointerType.current === "touch") openMenu({ x: origin.left + menu.left, y: origin.top + menu.top }, 1);
   };
 
+  // Um arquivo solto no canvas: o desenho que houver nele entra pelo app, conferido; a imagem segue para a biblioteca,
+  // num segundo evento, porque saber se ela traz um desenho dentro pede ler o arquivo.
+  const imageDrop = useRef(false);
+  const onDrop = (e: DragEvent) => {
+    const files = [...e.dataTransfer.files];
+    if (imageDrop.current || !files.length || /\.excalidrawlib$/i.test(files[0].name)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (latest.current.readOnly) return;
+    const { target, clientX, clientY } = e;
+    const scene = readDropped(files[0]);
+    const image = () => {
+      const dataTransfer = new DataTransfer();
+      for (const f of files) dataTransfer.items.add(f);
+      imageDrop.current = true;
+      target.dispatchEvent(new window.DragEvent("drop", { bubbles: true, cancelable: true, clientX, clientY, dataTransfer }));
+      imageDrop.current = false;
+    };
+    const open = () => latest.current.onOpenDropped(scene as ReturnType<typeof readSceneFile>);
+    scene.then((s) => (s ? open() : image()), open);
+  };
+
   return (
     // O menu de contexto é o do app: o da biblioteca não abre. Dentro do texto em edição vale o do navegador.
     <div
       ref={box}
       className="engine-canvas"
+      onDropCapture={onDrop}
       onPointerDownCapture={(e) => (pointerType.current = e.pointerType)}
       onContextMenuCapture={(e) => {
         if ((e.target as HTMLElement).tagName === "TEXTAREA") return;
