@@ -271,7 +271,7 @@ test("administração da plataforma: nome, endereço, dono e plano hostis saem c
   const cells = [...view.host.querySelectorAll("tbody tr")][0].querySelectorAll("td");
   assert.equal(cells[0].querySelector("span").textContent, HTML);
   assert.equal(cells[0].querySelector("span").getAttribute("title"), HTML);
-  assert.equal(cells[1].textContent, HTML + HTML);
+  assert.equal(cells[2].textContent, HTML + HTML);
   assertInert(view.host);
   const click = (el) => lib.act(async () => el.click());
   const named = (name) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === name);

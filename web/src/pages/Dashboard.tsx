@@ -412,7 +412,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
 
           {suspended && (
             <div role="status" className="flex items-center gap-2.5 rounded-xl bg-muted px-3.5 py-2.5 text-muted-foreground">
-              <Icon icon={TriangleAlert} />
+              <Icon icon={TriangleAlert} className="shrink-0" />
               <span>Este workspace foi suspenso pela plataforma: dá para ver e exportar, mas não para alterar. Os links, as incorporações, a API e a IA estão fora do ar.</span>
             </div>
           )}

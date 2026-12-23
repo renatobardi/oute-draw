@@ -189,18 +189,19 @@ const Workspaces = () => {
         <p className="py-16 text-center text-muted-foreground [overflow-wrap:anywhere]">{q ? `Nenhum workspace com “${q}” no nome, no endereço ou no e-mail do dono.` : "Nenhum workspace ainda."}</p>
       ) : (
         <Card className="overflow-x-auto">
-          <table className="w-full min-w-[1080px] table-fixed border-collapse text-left">
+          <table className="w-full min-w-[1140px] table-fixed border-collapse text-left">
             <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="px-4 py-2.5 font-medium">Workspace</th>
+                {/* Logo depois do nome: a 390 px é o que cabe na tela ao lado das ações. */}
+                <th className="w-40 px-4 py-2.5 font-medium">Estado</th>
                 <th className="px-4 py-2.5 font-medium">Dono</th>
                 <th className="w-28 px-4 py-2.5 font-medium">Pessoas</th>
-                <th className="w-44 px-4 py-2.5 font-medium">Uso</th>
+                <th className="w-52 px-4 py-2.5 font-medium">Uso</th>
                 <th className="w-28 px-4 py-2.5 font-medium">Criado em</th>
-                <th className="w-36 px-4 py-2.5 font-medium" title="A última vez que alguém do workspace usou o Draw, nele ou em outro">
+                <th className="w-48 px-4 py-2.5 font-medium" title="A última vez que alguém do workspace usou o Draw, nele ou em outro">
                   Último acesso
                 </th>
-                <th className="w-32 px-4 py-2.5 font-medium">Estado</th>
                 <th className="sticky right-0 w-14 bg-card px-2 py-2.5">
                   <span className="sr-only">Ações</span>
                 </th>
@@ -221,6 +222,9 @@ const Workspaces = () => {
                       </span>
                     </td>
                     <td className="px-4 py-2.5">
+                      <Status w={w} />
+                    </td>
+                    <td className="px-4 py-2.5">
                       <span className="block truncate" title={w.ownerName}>
                         {w.ownerName || "Sem dono"}
                         {w.owners > 1 && ` e mais ${count(w.owners - 1)}`}
@@ -238,9 +242,6 @@ const Workspaces = () => {
                     </td>
                     <td className="px-4 py-2.5 tabular-nums text-muted-foreground">{day(w.createdAt)}</td>
                     <td className="px-4 py-2.5 tabular-nums text-muted-foreground">{moment(w.lastSeenAt)}</td>
-                    <td className="px-4 py-2.5">
-                      <Status w={w} />
-                    </td>
                     <td className="sticky right-0 bg-card px-2 py-2">{items.length > 0 && <ActionsMenu label={`Ações de ${w.name}`} items={items} />}</td>
                   </tr>
                 );
