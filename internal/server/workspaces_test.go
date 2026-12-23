@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -191,23 +192,23 @@ func TestWorkspaceTableRefusesHostileRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	var members, users int
-	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM memberships), (SELECT count(*) FROM users)`).Scan(&members, &users); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM memberships WHERE workspace_id = $1), (SELECT count(*) FROM users)`, ws).Scan(&members, &users); err != nil {
 		t.Fatal(err)
 	}
 	if members != 0 || users != 1 {
-		t.Errorf("after deleting the workspace: %d memberships and %d users, want 0 and 1", members, users)
+		t.Errorf("after deleting the workspace: %d memberships of it and %d users, want 0 and 1", members, users)
 	}
 }
 
-// Step 1 of #274 only widens the schema. Over a database that already holds data it must
-// leave every row as it was, with no workspace yet, and the statements the binary of
-// before sends (which name no workspace) must go on working.
-func TestWorkspaceMigrationKeepsWhatIsThere(t *testing.T) {
-	setup(t) // skips without a database
-	conn := testConn(t)
-	ctx := context.Background()
+// The tables that got workspace_id in step 1, in an order that respects their references.
+var scopedTables = []string{"collections", "scenes", "scene_files", "scene_versions", "scene_doc_updates", "share_links",
+	"revoked_links", "embed_tokens", "comments", "comment_mentions", "team_icons", "team_style", "api_tokens", "api_calls"}
 
-	// Back to an empty schema, then every migration before this one, as production has it.
+// schemaUpTo empties the test schema and applies, as production got them, the migrations
+// that come before the named one. It returns a function that applies one more by name.
+func schemaUpTo(t *testing.T, conn *pgx.Conn, before string) (run func(name string)) {
+	t.Helper()
+	ctx := context.Background()
 	rows, err := conn.Query(ctx, `SELECT tablename FROM pg_tables WHERE schemaname = $1`, testSchema())
 	if err != nil {
 		t.Fatal(err)
@@ -226,100 +227,273 @@ func TestWorkspaceMigrationKeepsWhatIsThere(t *testing.T) {
 		t.Fatalf("no migrations found: %v", err)
 	}
 	sort.Strings(files)
-	const step = "0012_workspaces.sql"
-	run := func(file string) {
+	run = func(name string) {
 		t.Helper()
-		sql, err := os.ReadFile(file)
+		sql, err := os.ReadFile(filepath.Join("../store/migrations", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := conn.Exec(ctx, string(sql)); err != nil {
-			t.Fatalf("%s: %v", filepath.Base(file), err)
+			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	var this string
 	for _, f := range files {
-		if filepath.Base(f) == step {
-			this = f
-			break
+		if filepath.Base(f) == before {
+			return run
 		}
-		run(f)
+		run(filepath.Base(f))
 	}
-	if this == "" {
-		t.Fatalf("%s not found", step)
-	}
+	t.Fatalf("%s not found", before)
+	return nil
+}
 
-	// One row in each table that gets the column, written the way the binary of before does.
-	const (
-		user, col, scene = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"
-		version, share   = "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005"
-		comment, token   = "00000000-0000-4000-8000-000000000006", "00000000-0000-4000-8000-000000000007"
-		embed, icon      = "00000000-0000-4000-8000-000000000008", "00000000-0000-4000-8000-000000000009"
-	)
+// seedEveryScopedTable writes one row in each table of scopedTables, plus the person they
+// hang from, with the statements the binary of before #274 sends: none names a workspace.
+// n tells the rows of one call from those of another.
+func seedEveryScopedTable(t *testing.T, conn *pgx.Conn, n int, role string) (user string) {
+	t.Helper()
+	id := func(k int) string { return fmt.Sprintf("00000000-0000-4000-8000-%04d%08d", n, k) }
+	user = id(1)
+	col, scene, version, share, comment, token, embed, icon := id(2), id(3), id(4), id(5), id(6), id(7), id(8), id(9)
+	tag := fmt.Sprint(n)
 	seed := []struct {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users (id, email, name, role) VALUES ($1, 'ana@exemplo.test', 'Ana', 'admin')`, []any{user}},
+		{`INSERT INTO users (id, email, name, role) VALUES ($1, $2, 'Ana', $3)`, []any{user, "p" + tag + "@exemplo.test", role}},
 		{`INSERT INTO collections (id, name, owner_id) VALUES ($1, 'Coleção', $2)`, []any{col, user}},
 		{`INSERT INTO scenes (id, title, collection_id, owner_id) VALUES ($1, 'Desenho', $2, $3)`, []any{scene, col, user}},
 		{`INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, 'f1', 'image/png', '\x89504e47')`, []any{scene}},
 		{`INSERT INTO scene_versions (id, scene_id, label, author_name, elements, app_state) VALUES ($1, $2, 'v1', 'Ana', '[]', '{}')`, []any{version, scene}},
 		{`INSERT INTO scene_doc_updates (scene_id, data) VALUES ($1, '\x00')`, []any{scene}},
-		{`INSERT INTO share_links (id, scene_id, token, mode, created_by) VALUES ($1, $2, 'tok-vivo', 'view', $3)`, []any{share, scene, user}},
-		{`INSERT INTO revoked_links (token, scene_id) VALUES ('tok-morto', $1)`, []any{scene}},
-		{`INSERT INTO embed_tokens (id, scene_id, token, created_by) VALUES ($1, $2, 'tok-embed', $3)`, []any{embed, scene, user}},
+		{`INSERT INTO share_links (id, scene_id, token, mode, created_by) VALUES ($1, $2, $3, 'view', $4)`, []any{share, scene, "vivo-" + tag, user}},
+		{`INSERT INTO revoked_links (token, scene_id) VALUES ($1, $2)`, []any{"morto-" + tag, scene}},
+		{`INSERT INTO embed_tokens (id, scene_id, token, created_by) VALUES ($1, $2, $3, $4)`, []any{embed, scene, "embed-" + tag, user}},
 		{`INSERT INTO comments (id, scene_id, author_id, author_name, body) VALUES ($1, $2, $3, 'Ana', 'oi')`, []any{comment, scene, user}},
 		{`INSERT INTO comment_mentions (comment_id, user_id, scene_id, in_app, email_state) VALUES ($1, $2, $3, true, 'none')`, []any{comment, user, scene}},
-		{`INSERT INTO team_icons (id, slug, name, hash, png, created_by) VALUES ($1, 'icone', 'ícone', 'h', '\x89504e47', $2)`, []any{icon, user}},
-		{`INSERT INTO team_style (style) VALUES ('{}')`, nil},
-		{`INSERT INTO api_tokens (id, user_id, name, hash, hint, scopes, expires_at) VALUES ($1, $2, 't', '\x01', 'abcd', '{read}', now() + interval '1 day')`, []any{token, user}},
+		{`INSERT INTO team_icons (id, slug, name, hash, png, created_by) VALUES ($1, $2, 'ícone', 'h', '\x89504e47', $3)`, []any{icon, "icone-" + tag, user}},
+		{`INSERT INTO team_style (style) VALUES ('{}') ON CONFLICT (singleton) DO UPDATE SET style = EXCLUDED.style`, nil},
+		{`INSERT INTO api_tokens (id, user_id, name, hash, hint, scopes, expires_at) VALUES ($1, $2, 't', $3, 'abcd', '{read}', now() + interval '1 day')`, []any{token, user, []byte(tag)}},
 		{`INSERT INTO api_calls (token_id, method, route, status, duration_ms) VALUES ($1, 'GET', '/api/v1/scenes', 200, 1)`, []any{token}},
 	}
-	insertAll := func(when string) {
-		t.Helper()
-		for _, s := range seed {
-			if _, err := conn.Exec(ctx, s.sql, s.args...); err != nil {
-				t.Fatalf("%s the migration: %s: %v", when, s.sql, err)
-			}
+	if len(seed)-1 != len(scopedTables) {
+		t.Fatalf("the seed covers %d tables and scopedTables has %d", len(seed)-1, len(scopedTables))
+	}
+	for _, s := range seed {
+		if _, err := conn.Exec(context.Background(), s.sql, s.args...); err != nil {
+			t.Fatalf("seed %d: %s: %v", n, s.sql, err)
 		}
 	}
-	insertAll("before")
-	scoped := []string{"collections", "scenes", "scene_files", "scene_versions", "scene_doc_updates", "share_links",
-		"revoked_links", "embed_tokens", "comments", "comment_mentions", "team_icons", "team_style", "api_tokens", "api_calls"}
-	if len(scoped) != len(seed)-1 {
-		t.Fatalf("the seed covers %d tables and the list has %d", len(seed)-1, len(scoped))
-	}
-	count := func(table, where string) int {
-		t.Helper()
-		var n int
-		if err := conn.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()+" "+where).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
+	return user
+}
 
-	run(this)
+func countRows(t *testing.T, conn *pgx.Conn, table, where string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := conn.QueryRow(context.Background(), "SELECT count(*) FROM "+pgx.Identifier{table}.Sanitize()+" "+where, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
 
-	for _, table := range scoped {
-		if n := count(table, ""); n != 1 {
+// Step 1 of #274 only widens the schema. Over a database that already holds data it must
+// leave every row as it was, with no workspace yet, and the statements the binary of
+// before sends (which name no workspace) must go on working.
+func TestWorkspaceMigrationKeepsWhatIsThere(t *testing.T) {
+	setup(t) // skips without a database
+	conn := testConn(t)
+	const step = "0012_workspaces.sql"
+	run := schemaUpTo(t, conn, step)
+	seedEveryScopedTable(t, conn, 1, "admin")
+
+	run(step)
+
+	for _, table := range scopedTables {
+		if n := countRows(t, conn, table, ""); n != 1 {
 			t.Errorf("%s: %d rows after the migration, want the 1 that was there", table, n)
 		}
-		if n := count(table, "WHERE workspace_id IS NOT NULL"); n != 0 {
+		if n := countRows(t, conn, table, "WHERE workspace_id IS NOT NULL"); n != 0 {
 			t.Errorf("%s: %d rows got a workspace in step 1, want none", table, n)
 		}
 	}
-	if n := count("users", ""); n != 1 {
+	if n := countRows(t, conn, "users", ""); n != 1 {
 		t.Errorf("users: %d rows, want 1", n)
 	}
-	if n := count("workspaces", "") + count("memberships", ""); n != 0 {
+	if n := countRows(t, conn, "workspaces", "") + countRows(t, conn, "memberships", ""); n != 0 {
 		t.Errorf("step 1 created %d workspaces and memberships, want none", n)
 	}
 	// The binary of before goes on writing: the same statements, on fresh keys, still pass.
-	for _, table := range append([]string{"users"}, scoped...) {
-		if _, err := conn.Exec(ctx, "DELETE FROM "+pgx.Identifier{table}.Sanitize()); err != nil {
+	seedEveryScopedTable(t, conn, 2, "editor")
+}
+
+// Step 2 of #274 hands everything there is to the first workspace: every row, every
+// person with the role they had, and whatever the binary writes from then on.
+func TestFirstWorkspaceTakesWhatIsThere(t *testing.T) {
+	setup(t)
+	conn := testConn(t)
+	ctx := context.Background()
+	const step = "0013_first_workspace.sql"
+	run := schemaUpTo(t, conn, step)
+	// Four people, written in this order. The first admin is the oldest.
+	viewer := seedEveryScopedTable(t, conn, 1, "viewer")
+	oldAdmin := seedEveryScopedTable(t, conn, 2, "admin")
+	newAdmin := seedEveryScopedTable(t, conn, 3, "admin")
+	editorID := seedEveryScopedTable(t, conn, 4, "editor")
+	for i, u := range []string{viewer, oldAdmin, newAdmin, editorID} {
+		if _, err := conn.Exec(ctx, `UPDATE users SET created_at = now() - make_interval(days => $2) WHERE id = $1`, u, 10-i); err != nil {
 			t.Fatal(err)
 		}
 	}
-	insertAll("after")
+	before := map[string]int{}
+	for _, table := range scopedTables {
+		before[table] = countRows(t, conn, table, "")
+	}
+
+	run(step)
+
+	var ws, slug string
+	if err := conn.QueryRow(ctx, `SELECT id, slug FROM workspaces`).Scan(&ws, &slug); err != nil {
+		t.Fatalf("want exactly one workspace: %v", err)
+	}
+	if !store.ValidSlug(slug) {
+		t.Errorf("the first workspace has the slug %q, which store.ValidSlug refuses", slug)
+	}
+	for _, table := range scopedTables {
+		if n := countRows(t, conn, table, ""); n != before[table] {
+			t.Errorf("%s: %d rows after the migration, want the %d that were there", table, n, before[table])
+		}
+		if n := countRows(t, conn, table, "WHERE workspace_id IS DISTINCT FROM $1", ws); n != 0 {
+			t.Errorf("%s: %d rows are not in the first workspace", table, n)
+		}
+	}
+	role := func(user string) string {
+		t.Helper()
+		var r string
+		if err := conn.QueryRow(ctx, `SELECT role FROM memberships WHERE workspace_id = $1 AND user_id = $2`, ws, user).Scan(&r); err != nil {
+			t.Fatalf("membership of %s: %v", user, err)
+		}
+		return r
+	}
+	for user, want := range map[string]string{viewer: "viewer", oldAdmin: "owner", newAdmin: "admin", editorID: "editor"} {
+		if got := role(user); got != want {
+			t.Errorf("user %s is %q in the first workspace, want %q", user, got, want)
+		}
+	}
+	if n := countRows(t, conn, "memberships", ""); n != 4 {
+		t.Errorf("%d memberships, want 4", n)
+	}
+	var creator *string
+	if err := conn.QueryRow(ctx, `SELECT created_by FROM workspaces`).Scan(&creator); err != nil || creator == nil || *creator != oldAdmin {
+		t.Errorf("the workspace was created by %v, want the oldest admin (%v)", creator, err)
+	}
+
+	// The binary of before goes on writing, naming no workspace: its rows land in the first
+	// one, and the person it meets for the first time becomes a member.
+	late := seedEveryScopedTable(t, conn, 5, "editor")
+	for _, table := range scopedTables {
+		if n := countRows(t, conn, table, "WHERE workspace_id IS DISTINCT FROM $1", ws); n != 0 {
+			t.Errorf("%s: %d rows written after the migration are not in the first workspace", table, n)
+		}
+	}
+	if got := role(late); got != "editor" {
+		t.Errorf("a person who came after the migration is %q, want editor", got)
+	}
+	// A role changed where the app still changes it is the role of the membership.
+	setRole := func(user, r string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, `UPDATE users SET role = $2 WHERE id = $1`, user, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setRole(late, "viewer")
+	if got := role(late); got != "viewer" {
+		t.Errorf("after users.role became viewer the membership is %q", got)
+	}
+	// What EnsureUser does on every request of a configured admin, setting the role to what
+	// it already is, leaves the owner alone and writes nothing to memberships.
+	var stamp, again string
+	if err := conn.QueryRow(ctx, `SELECT xmin::text FROM memberships WHERE user_id = $1`, oldAdmin).Scan(&stamp); err != nil {
+		t.Fatal(err)
+	}
+	setRole(oldAdmin, "admin")
+	if err := conn.QueryRow(ctx, `SELECT xmin::text FROM memberships WHERE user_id = $1`, oldAdmin).Scan(&again); err != nil {
+		t.Fatal(err)
+	}
+	if got := role(oldAdmin); got != "owner" || stamp != again {
+		t.Errorf("setting users.role to what it was: membership is %q (want owner) and was rewritten = %v", got, stamp != again)
+	}
+	// An owner who stops being admin gets the new role, and the workspace waits for an owner.
+	setRole(oldAdmin, "editor")
+	if got := role(oldAdmin); got != "editor" {
+		t.Errorf("an owner who stopped being admin is %q, want editor", got)
+	}
+	if got := role(newAdmin); got != "admin" {
+		t.Errorf("the other admin became %q without a change of role", got)
+	}
+	// The next person made admin takes the empty place; with an owner there, an admin is an admin.
+	setRole(late, "admin")
+	if got := role(late); got != "owner" {
+		t.Errorf("the admin made in a workspace without owner is %q, want owner", got)
+	}
+	setRole(oldAdmin, "admin")
+	if got := role(oldAdmin); got != "admin" {
+		t.Errorf("an admin made while there is an owner is %q, want admin", got)
+	}
+	if n := countRows(t, conn, "memberships", "WHERE role = 'owner'"); n != 1 {
+		t.Errorf("%d owners, want 1", n)
+	}
+}
+
+// A fresh install has nobody yet: the first workspace is born empty and without an owner,
+// and the first admin to sign in becomes its owner.
+func TestFirstWorkspaceOnAnEmptyDatabase(t *testing.T) {
+	setup(t)
+	conn := testConn(t)
+	ctx := context.Background()
+	const step = "0013_first_workspace.sql"
+	run := schemaUpTo(t, conn, step)
+	run(step)
+	var creator *string
+	if err := conn.QueryRow(ctx, `SELECT created_by FROM workspaces`).Scan(&creator); err != nil {
+		t.Fatalf("want exactly one workspace: %v", err)
+	}
+	if creator != nil || countRows(t, conn, "memberships", "") != 0 {
+		t.Errorf("an empty database got an owner (%v) or a membership", creator)
+	}
+	seedEveryScopedTable(t, conn, 1, "admin")
+	seedEveryScopedTable(t, conn, 2, "admin")
+	seedEveryScopedTable(t, conn, 3, "editor")
+	owners, admins, editors := countRows(t, conn, "memberships", "WHERE role = 'owner'"), countRows(t, conn, "memberships", "WHERE role = 'admin'"), countRows(t, conn, "memberships", "WHERE role = 'editor'")
+	if owners != 1 || admins != 1 || editors != 1 {
+		t.Errorf("an admin, another admin and an editor arrived: %d owners, %d admins, %d editors, want 1 of each", owners, admins, editors)
+	}
+}
+
+// Through the app itself: whatever a request writes belongs to a workspace. With the
+// columns still nullable (until step 3), this is what says the binary leaves none empty.
+func TestWhatTheAppWritesHasAWorkspace(t *testing.T) {
+	e := setup(t)
+	id := e.newScene("Desenho", `{"id":"a","type":"rectangle","version":1,"versionNonce":1}`)
+	e.want(e.do("PUT", "/api/scenes/"+id+"/files/f1", admin, []byte("\x89PNG\r\n"), "Content-Type", "image/png"), 204)
+	e.want(e.do("POST", "/api/scenes/"+id+"/versions", admin, map[string]string{"label": "v1"}), 201)
+	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "view"}), 201)
+	e.want(e.do("POST", "/api/scenes/"+id+"/embeds", admin, map[string]string{}), 201)
+	e.want(e.do("POST", "/api/scenes/"+id+"/comments", admin, map[string]any{"body": "oi"}), 201)
+	e.want(e.do("POST", "/api/collections", admin, map[string]string{"name": "Coleção"}), 201)
+	e.want(e.do("GET", "/api/me", editor, nil), 200)
+
+	conn := testConn(t)
+	written := 0
+	for _, table := range scopedTables {
+		if n := countRows(t, conn, table, "WHERE workspace_id IS NULL"); n != 0 {
+			t.Errorf("%s: %d rows written by the app have no workspace", table, n)
+		}
+		written += countRows(t, conn, table, "")
+	}
+	if written < 6 {
+		t.Fatalf("the requests wrote %d rows, want at least 6: the test checked nothing", written)
+	}
+	if n := countRows(t, conn, "users", "u WHERE NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id)"); n != 0 {
+		t.Errorf("%d people the app met have no membership", n)
+	}
 }
