@@ -159,6 +159,15 @@ const solta = async (page, nome, tipo, b64) => {
   }, [nome, tipo, b64]);
 };
 await passo("arrastar o arquivo para o canvas", (page) => solta(page, "x.excalidraw", "application/json", Buffer.from(arquivo()).toString("base64")), 1);
+await passo("arrastar um desenho com nome de biblioteca de formas", (page) => solta(page, "formas.excalidrawlib", "", Buffer.from(arquivo()).toString("base64")), 1);
+await ana.ctx.request.put(`${W}/library`, { data: [] });
+await passo("arrastar uma biblioteca de formas", async (page) => {
+  const item = { id: "solta", status: "unpublished", created: 1, name: "Solta", elements: [formas()[0], ...hostis()] };
+  await solta(page, "formas.excalidrawlib", "", Buffer.from(JSON.stringify({ type: "excalidrawlib", version: 2, source: "x", libraryItems: [item] })).toString("base64"));
+  await page.waitForTimeout(3000);
+  const lib = await (await ana.ctx.request.get(`${W}/library`)).json(), itens = lib.items ?? lib;
+confere(itens.length === 1 && itens[0].elements.length === 1 && itens[0].elements[0].type === "rectangle", `a biblioteca solta entrou só com a forma aceita: ${JSON.stringify(itens.map((i) => i.elements.map((e) => e.type)))}`);
+}, 0);
 await passo("arrastar uma imagem para o canvas", async (page, sid) => {
   await solta(page, "p.png", "image/png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
   await page.waitForTimeout(4000);

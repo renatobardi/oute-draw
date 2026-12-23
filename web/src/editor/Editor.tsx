@@ -456,8 +456,11 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
 
     const onUnload = () => void sync.flush({ keepalive: true });
     window.addEventListener("pagehide", onUnload);
+    const onBefore = (e: BeforeUnloadEvent) => sync.leaving() && e.preventDefault();
+    window.addEventListener("beforeunload", onBefore);
     return () => {
       window.removeEventListener("pagehide", onUnload);
+      window.removeEventListener("beforeunload", onBefore);
       voice.dispose();
       collab.close();
       collabRef.current = null;

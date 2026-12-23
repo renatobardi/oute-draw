@@ -1,4 +1,4 @@
-import { ApiError, type SceneApi } from "../api";
+import { ApiError, KEEPALIVE_BYTES, type SceneApi } from "../api";
 import { exportBlob, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
 import { pickAppState } from "./appState";
 import type { Collab } from "./collab";
@@ -202,10 +202,8 @@ export class SceneSync {
   private async save(opts: { keepalive?: boolean; forceThumbnail?: boolean } = {}): Promise<void> {
     clearTimeout(this.saveTimer);
     if (!this.canEdit) return;
-    if (this.saving) {
-      // The running save will notice the scene is still dirty and go again.
-      return;
-    }
+    // The running save will notice the scene is still dirty and go again; when the page is going away it will not get to.
+    if (this.saving && !opts.keepalive) return;
     if (!this.isDirty() && !opts.forceThumbnail) return;
     this.saving = true;
     if (!this.failed) this.onState("saving");
@@ -250,6 +248,18 @@ export class SceneSync {
   /** Saves now. With keepalive the request survives the page going away. */
   flush(opts: { keepalive?: boolean; forceThumbnail?: boolean } = {}) {
     return this.save(opts);
+  }
+
+  /**
+   * The person is about to leave: true when what is not saved yet is too big for the request that survives the page.
+   * It starts to save, and the browser asks before leaving, which gives it the time.
+   */
+  leaving(): boolean {
+    if (!this.canEdit || !this.isDirty()) return false;
+    const pending = this.elements.filter((el) => this.saved.get(el.id) !== el.version);
+    if (JSON.stringify(pending).length <= KEEPALIVE_BYTES / 2) return false;
+    void this.save();
+    return true;
   }
 
   dispose() {

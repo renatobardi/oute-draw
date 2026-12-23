@@ -25,6 +25,15 @@ export type OpenLib = {
   loadFonts: (elements: readonly unknown[]) => Promise<void>;
 };
 
+/** Uma biblioteca de formas, pelo conteúdo: um desenho com o nome trocado não passa por uma. */
+const isShapeLibrary = async (file: Blob) => {
+  try {
+    return JSON.parse(await file.text())?.type === "excalidrawlib";
+  } catch {
+    return false;
+  }
+};
+
 const asElements = (els: readonly unknown[]) => els as unknown as EngineElement[];
 
 export const createOpeners = (lib: OpenLib) => {
@@ -79,11 +88,12 @@ export const createOpeners = (lib: OpenLib) => {
   };
 
   /**
-   * O desenho que há num arquivo solto sobre o canvas, com os elementos conferidos; `null` quando é só uma imagem. A
+   * O desenho que há num arquivo solto sobre o canvas, com os elementos conferidos; `null` quando é só uma imagem ou uma
+   * biblioteca de formas. A
    * biblioteca de desenho leria o arquivo sozinha e poria na cena o que houvesse nele, sem passar por `safeElements`.
    */
   const readDropped = async (file: Blob) => {
-    if (!file.type.startsWith("image/")) return readSceneFile(file);
+    if (!file.type.startsWith("image/")) return (await isShapeLibrary(file)) ? null : readSceneFile(file);
     if (!/^image\/(png|svg)/.test(file.type)) return null;
     // PNG e SVG podem trazer um desenho dentro, marcado com este tipo.
     const bytes = new TextDecoder("latin1").decode(await file.arrayBuffer());

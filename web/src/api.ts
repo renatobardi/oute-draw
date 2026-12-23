@@ -386,6 +386,11 @@ const messages: Record<number, string> = {
   413: "Grande demais para enviar.",
 };
 
+/** O corpo de um envio `keepalive`, somado aos outros em andamento, tem teto de 64 KiB no navegador, que recusa na hora o que passa. */
+export const KEEPALIVE_BYTES = 60_000;
+
+const fitsKeepalive = (body: BodyInit | undefined) => body === undefined || new Blob([body as BlobPart]).size <= KEEPALIVE_BYTES;
+
 export async function request<T>(
   method: string,
   path: string,
@@ -403,7 +408,8 @@ export async function request<T>(
   if (!path) throw new ApiError(0, NO_WORKSPACE);
   let res: Response;
   try {
-    res = await fetch(path, { method, headers, body: payload, keepalive: init.keepalive });
+    // Grande demais para `keepalive`, vai como envio comum: ao sair da página ele pode não chegar, mas o outro nunca chegaria (`SceneSync.leaving`).
+    res = await fetch(path, { method, headers, body: payload, keepalive: init.keepalive && fitsKeepalive(payload) });
   } catch {
     throw new ApiError(0, "Sem conexão com o servidor.");
   }

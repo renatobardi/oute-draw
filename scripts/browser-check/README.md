@@ -22,6 +22,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `elementos-fora-da-lista.mjs` | Desenho com elementos fora da lista e links recusados (#287), por cada caminho até o canvas, em edição, somente leitura e na página do link: nenhum quadro embutido, nenhum link recusado abre. Os três navegadores. |
 | `ia-no-editor.mjs` | O diálogo de IA dentro do editor (#281, #295), a 1280 e 390 px, claro e escuro, com um provedor falso: gerar, editar, recusas, como fecha e teclado. Chromium e WebKit. |
 | `tamanho-do-envio.mjs` | O tamanho do que o editor manda (#289), contra os tetos de `docs/limites.md`. Os três navegadores. |
+| `sair-sem-perder.mjs` | Recarregar, sair e fechar logo depois de uma mudança grande: nada se perde. Os três navegadores. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
 | `politica/` | A política de conteúdo imposta (#292), no Chromium, no WebKit e no Firefox: o app inteiro, a chamada, a moldura de outra origem e o tema sem piscar. Tem `README.md` próprio. |
 

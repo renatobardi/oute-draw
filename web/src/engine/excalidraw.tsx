@@ -778,26 +778,26 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     if (opened && origin && pointerType.current === "touch") openMenu({ x: origin.left + menu.left, y: origin.top + menu.top }, 1);
   };
 
-  // Um arquivo solto no canvas: o desenho que houver nele entra pelo app, conferido; a imagem segue para a biblioteca,
-  // num segundo evento, porque saber se ela traz um desenho dentro pede ler o arquivo.
-  const imageDrop = useRef(false);
+  // Um arquivo solto no canvas: o desenho que houver nele entra pelo app, conferido; a imagem e a biblioteca de formas seguem
+  // para a biblioteca de desenho, num segundo evento, porque saber o que o arquivo traz pede lê-lo: o nome não basta.
+  const toLibrary = useRef(false);
   const onDrop = (e: DragEvent) => {
     const files = [...e.dataTransfer.files];
-    if (imageDrop.current || !files.length || /\.excalidrawlib$/i.test(files[0].name)) return;
+    if (toLibrary.current || !files.length) return;
     e.preventDefault();
     e.stopPropagation();
     if (latest.current.readOnly) return;
     const { target, clientX, clientY } = e;
     const scene = readDropped(files[0]);
-    const image = () => {
+    const passOn = () => {
       const dataTransfer = new DataTransfer();
       for (const f of files) dataTransfer.items.add(f);
-      imageDrop.current = true;
+      toLibrary.current = true;
       target.dispatchEvent(new window.DragEvent("drop", { bubbles: true, cancelable: true, clientX, clientY, dataTransfer }));
-      imageDrop.current = false;
+      toLibrary.current = false;
     };
     const open = () => latest.current.onOpenDropped(scene as ReturnType<typeof readSceneFile>);
-    scene.then((s) => (s ? open() : image()), open);
+    scene.then((s) => (s ? open() : passOn()), open);
   };
 
   return (
@@ -875,7 +875,12 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           event.preventDefault();
           if (element.link) latest.current.onLinkOpen(element.link, pointerType.current);
         }}
-        onLibraryChange={(items) => latest.current.onLibraryChange(items as unknown[])}
+        onLibraryChange={(items) => {
+          // A mesma rede para as formas: a biblioteca que chega por arquivo solto fica só com elementos aceitos.
+          const safe = safeLibrary(items);
+          if (items.some((i) => hasForeign(i.elements))) queueMicrotask(() => void api?.updateLibrary({ libraryItems: safe, merge: false }));
+          latest.current.onLibraryChange(safe as unknown[]);
+        }}
       />
       {scene && <PresenceLayer scene={scene} store={presence} />}
     </div>

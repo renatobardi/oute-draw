@@ -85,6 +85,7 @@ test("readDropped: o arquivo solto no canvas só entrega elementos da lista, e a
   for (const file of [
     new Blob([json], { type: "application/json" }),
     new Blob([json]),
+    new File([json], "formas.excalidrawlib"), // o nome diz biblioteca; o conteúdo é um desenho
     new Blob(["\x89PNG tEXt application/vnd.excalidraw+json"], { type: "image/png" }),
     new Blob(["<svg><!-- payload-type:application/vnd.excalidraw+json --></svg>"], { type: "image/svg+xml" }),
   ]) {
@@ -93,4 +94,6 @@ test("readDropped: o arquivo solto no canvas só entrega elementos da lista, e a
   }
   for (const type of ["image/png", "image/svg+xml", "image/jpeg"]) assert.equal(await createOpeners(withScene).readDropped(new Blob(["imagem"], { type })), null, type);
   await assert.rejects(createOpeners(lib()).readDropped(new Blob(["não é um desenho"])));
+  const library = JSON.stringify({ type: "excalidrawlib", version: 2, libraryItems: [] });
+  assert.equal(await createOpeners(withScene).readDropped(new File([library], "formas.excalidrawlib")), null);
 });
