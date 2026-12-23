@@ -84,6 +84,8 @@ type Server struct {
 	// routes are the patterns registered with a workspace in the address, for the test
 	// that walks every one of them with somebody from another workspace.
 	routes []string
+	// personal are the patterns of the routes of the person, which name no workspace.
+	personal []string
 
 	// Exports (export.go): how often, how many at once, which are running, and the reader of
 	// the drawings' documents.
@@ -114,6 +116,9 @@ type Server struct {
 	// names are the names of each workspace's members, as guest names are compared with them (guests.go).
 	namesMu sync.Mutex
 	names   map[string]memberNames // by workspace
+
+	// access is what the access log already has of this hour (access.go).
+	access accessSeen
 }
 
 type cachedUser struct {
@@ -199,35 +204,41 @@ func (s *Server) Handler() http.Handler {
 	// Workspace API: every route needs a signed-in user.
 	// Each route exists twice: with the workspace in the address (/api/w/{workspace}/…),
 	// and as it was before workspaces, which means the first workspace.
-	s.routes = nil
-	u := func(pattern string, role string, h func(http.ResponseWriter, *http.Request, store.User)) {
+	s.routes, s.personal = nil, nil
+	u := func(pattern string, role string, h userHandler) {
+		h = s.audited(pattern, h)
 		mux.HandleFunc(pattern, s.withUser(role, h))
 		named := inWorkspace(pattern)
 		mux.HandleFunc(named, s.withUser(role, h))
 		s.routes = append(s.routes, named)
 	}
 	// What is of the person, not of a workspace.
-	mux.HandleFunc("GET /api/me", s.withAccount(s.handleMe))
-	mux.HandleFunc("POST /api/workspaces", s.withAccount(s.handleCreateWorkspace))
-	mux.HandleFunc("POST /api/workspaces/{slug}/keep", s.withAccount(s.handleKeepWorkspace))
-	mux.HandleFunc("DELETE /api/account", s.withAccount(s.handleDeleteAccount))
-	mux.HandleFunc("GET /api/account/export", s.withAccount(s.handleExportAccount))
-	mux.HandleFunc("POST /api/invites/accept", s.withAccount(s.handleAcceptInvite))
+	account := func(pattern string, h userHandler) {
+		mux.HandleFunc(pattern, s.withAccount(s.audited(pattern, h)))
+		s.personal = append(s.personal, pattern)
+	}
+	account("GET /api/me", s.handleMe)
+	account("POST /api/workspaces", s.handleCreateWorkspace)
+	account("POST /api/workspaces/{slug}/keep", s.handleKeepWorkspace)
+	account("DELETE /api/account", s.handleDeleteAccount)
+	account("GET /api/account/export", s.handleExportAccount)
+	account("POST /api/invites/accept", s.handleAcceptInvite)
 	u("GET /api/users", "viewer", s.handleListUsers)
 	u("PATCH /api/users/{id}", "admin", s.handleSetUserRole)
 	u("DELETE /api/users/{id}", "admin", s.handleRemoveMember)
 	u("POST /api/leave", "viewer", s.handleLeave)
 	u("GET /api/usage", "viewer", s.handleUsage)
+	u("GET /api/audit", "admin", s.handleAudit)
 	u("DELETE /api/workspace", "owner", s.handleDeleteWorkspace)
 	u("GET /api/workspace/export", "owner", s.handleExportWorkspace)
 	u("GET /api/invites", "admin", s.handleListInvites)
 	u("POST /api/invites", "admin", s.handleCreateInvite)
 	u("DELETE /api/invites/{id}", "admin", s.handleDeleteInvite)
 	u("GET /api/users/{id}/avatar", "viewer", s.handleUserAvatar)
-	mux.HandleFunc("GET /api/profile", s.withAccount(s.handleGetProfile))
-	mux.HandleFunc("PUT /api/profile", s.withAccount(s.handlePutProfile))
-	mux.HandleFunc("PUT /api/profile/avatar", s.withAccount(s.handlePutAvatar))
-	mux.HandleFunc("POST /api/profile/avatar", s.withAccount(s.handleUploadAvatar))
+	account("GET /api/profile", s.handleGetProfile)
+	account("PUT /api/profile", s.handlePutProfile)
+	account("PUT /api/profile/avatar", s.handlePutAvatar)
+	account("POST /api/profile/avatar", s.handleUploadAvatar)
 	u("GET /api/notifications", "viewer", s.handleNotifications)
 	u("POST /api/notifications/read", "viewer", s.handleMarkRead)
 	u("GET /api/notification-prefs", "viewer", s.handleGetPrefs)
@@ -321,6 +332,7 @@ func (s *Server) sceneRoutes(mux *http.ServeMux, prefix string, acc access) {
 		if strings.Contains(prefix, "{workspace}") {
 			s.routes = append(s.routes, method+" "+prefix+suffix)
 		}
+		fn = s.auditedScene(method+" /api/scenes/{id}"+suffix, fn)
 		mux.HandleFunc(method+" "+prefix+suffix, func(w http.ResponseWriter, r *http.Request) {
 			sceneID, a, status := acc(r)
 			if status != 0 || (needEdit && !a.CanEdit) {

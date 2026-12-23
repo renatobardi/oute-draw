@@ -289,7 +289,7 @@ func TestClearingLinksUnderLoad(t *testing.T) {
 					continue
 				}
 				if i%2 == 0 {
-					if err := st.DeleteShare(store.WithWorkspace(ctx, l.WorkspaceID), id, l.ID); err != nil {
+					if _, err := st.DeleteShare(store.WithWorkspace(ctx, l.WorkspaceID), id, l.ID); err != nil {
 						fails <- "revoke " + token + ": " + err.Error()
 					}
 				}

@@ -6,7 +6,7 @@ import { cn } from "../../ui/cn";
 import { Button, Icon, Logo } from "../../ui/components";
 import { setTheme } from "../../ui/theme";
 import { useTheme } from "../../ui/useTheme";
-import { ROLE_LABEL } from "../../workspace";
+import { ROLE_LABEL, administers } from "../../workspace";
 import { ActionsMenu } from "./Menu";
 import { viewKey, type View } from "./model";
 
@@ -113,6 +113,7 @@ export const Sidebar = ({
       {item({ kind: "members" }, "Membros", counts.members)}
       <div className="min-h-4 grow" />
       {/* Os dois itens da conta ficam no pé da barra, junto do bloco da pessoa. */}
+      {administers(me?.workspace) && item({ kind: "audit" }, "Auditoria")}
       {item({ kind: "tokens" }, "Tokens de API")}
       {item({ kind: "settings" }, "Configurações")}
       <div className="h-2 shrink-0" />

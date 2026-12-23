@@ -55,14 +55,17 @@ func (s *Server) handleCreateEmbed(w http.ResponseWriter, r *http.Request, u sto
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).detail = map[string]any{"embed": embed.ID}
 	writeJSON(w, http.StatusCreated, embed)
 }
 
 func (s *Server) handleDeleteEmbed(w http.ResponseWriter, r *http.Request, _ store.User) {
-	if err := s.store.DeleteEmbed(r.Context(), r.PathValue("id"), r.PathValue("eid")); err != nil {
+	gone, err := s.store.DeleteEmbed(r.Context(), r.PathValue("id"), r.PathValue("eid"))
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).nothing, noteOf(r).detail = !gone, map[string]any{"embed": r.PathValue("eid")}
 	w.WriteHeader(http.StatusNoContent)
 }
 

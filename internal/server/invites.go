@@ -92,6 +92,7 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request, me s
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).target, noteOf(r).detail = inv.ID, map[string]any{"role": inv.Role}
 	// The token goes after the "#": browsers send that part to no server, so it stays out
 	// of access logs and of the Referer of whatever the page loads.
 	link := s.cfg.PublicURL + "/convite#" + token
@@ -149,6 +150,7 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request, u st
 		return
 	}
 	s.forgetUsers()
+	noteOf(r).spaces, noteOf(r).detail = []string{ws.ID}, map[string]any{"role": role}
 	s.log.Info("invite accepted", "workspace", ws.ID, "user", u.ID)
 	writeJSON(w, http.StatusOK, store.MemberWorkspace{Workspace: ws, Role: role})
 }

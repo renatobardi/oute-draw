@@ -259,15 +259,18 @@ func (s *Server) handleSetAIKey(w http.ResponseWriter, r *http.Request, u store.
 		s.aiError(w, r, err)
 		return
 	}
+	noteOf(r).detail = map[string]any{"provider": body.Provider}
 	s.writeAIStatus(w, r, u)
 }
 
 // handleDeleteAIKey removes the key of ?provider=, or the one in use without it.
 func (s *Server) handleDeleteAIKey(w http.ResponseWriter, r *http.Request, u store.User) {
-	if err := s.ai.DeleteKey(r.Context(), u.ID, r.URL.Query().Get("provider")); err != nil {
+	provider := r.URL.Query().Get("provider")
+	if err := s.ai.DeleteKey(r.Context(), u.ID, provider); err != nil {
 		s.aiError(w, r, err)
 		return
 	}
+	noteOf(r).detail = map[string]any{"provider": provider}
 	s.writeAIStatus(w, r, u)
 }
 
@@ -351,6 +354,7 @@ func (s *Server) handleSetAIEnabled(w http.ResponseWriter, r *http.Request, u st
 		return
 	}
 	s.forgetUsers()
+	noteOf(r).detail = map[string]any{"on": *body.Enabled}
 	s.log.Info("workspace AI switched", "workspace", ws, "on", *body.Enabled, "by", u.ID)
 	w.WriteHeader(http.StatusNoContent)
 }

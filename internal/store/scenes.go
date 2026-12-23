@@ -438,9 +438,10 @@ func (s *Store) GetVersion(ctx context.Context, sceneID, versionID string) (Vers
 	return v, err
 }
 
-func (s *Store) DeleteVersion(ctx context.Context, sceneID, versionID string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM scene_versions WHERE scene_id = $1 AND id = $2`, sceneID, versionID)
-	return notFound(err)
+// DeleteVersion reports whether there was one.
+func (s *Store) DeleteVersion(ctx context.Context, sceneID, versionID string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `DELETE FROM scene_versions WHERE scene_id = $1 AND id = $2`, sceneID, versionID)
+	return tag.RowsAffected() > 0, notFound(err)
 }
 
 // RestoreVersion makes the scene converge on a snapshot. The state being replaced is
@@ -553,12 +554,12 @@ func (s *Store) SceneOwner(ctx context.Context, id string) (string, error) {
 }
 
 // DeleteShare revokes a link: the row goes away and the token's hash is remembered, in
-// one statement.
-func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) error {
-	_, err := s.db.Exec(ctx, `WITH gone AS (
+// one statement. It reports whether there was one.
+func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `WITH gone AS (
 			DELETE FROM share_links WHERE scene_id = $1 AND id = $2 RETURNING token_hash, scene_id)
 		INSERT INTO revoked_links (token_hash, scene_id) SELECT token_hash, scene_id FROM gone`, sceneID, shareID)
-	return notFound(err)
+	return tag.RowsAffected() > 0, notFound(err)
 }
 
 // ShareByToken resolves a live link. A dead one answers ErrLinkExpired or

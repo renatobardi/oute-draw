@@ -64,10 +64,12 @@ func (s *Server) handleRenameCollection(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) handleDeleteCollection(w http.ResponseWriter, r *http.Request, _ store.User) {
-	if err := s.store.DeleteCollection(r.Context(), r.PathValue("id")); err != nil {
+	gone, err := s.store.DeleteCollection(r.Context(), r.PathValue("id"))
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).nothing = !gone
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -404,10 +406,12 @@ func (s *Server) handleGetVersion(w http.ResponseWriter, r *http.Request, _ stor
 }
 
 func (s *Server) handleDeleteVersion(w http.ResponseWriter, r *http.Request, _ store.User) {
-	if err := s.store.DeleteVersion(r.Context(), r.PathValue("id"), r.PathValue("vid")); err != nil {
+	gone, err := s.store.DeleteVersion(r.Context(), r.PathValue("id"), r.PathValue("vid"))
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).nothing, noteOf(r).detail = !gone, map[string]any{"version": r.PathValue("vid")}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -418,6 +422,7 @@ func (s *Server) handleRestoreVersion(w http.ResponseWriter, r *http.Request, u 
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).detail = map[string]any{"version": r.PathValue("vid")}
 	// Everyone with the scene open pulls the restored state and converges on it.
 	s.hub.Notify(id, "reload", nil)
 	writeJSON(w, http.StatusOK, res)
@@ -474,14 +479,17 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request, u sto
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).detail = map[string]any{"link": link.ID, "mode": link.Mode, "password": link.HasPassword}
 	writeJSON(w, http.StatusCreated, link)
 }
 
 func (s *Server) handleDeleteShare(w http.ResponseWriter, r *http.Request, _ store.User) {
-	if err := s.store.DeleteShare(r.Context(), r.PathValue("id"), r.PathValue("sid")); err != nil {
+	gone, err := s.store.DeleteShare(r.Context(), r.PathValue("id"), r.PathValue("sid"))
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).nothing, noteOf(r).detail = !gone, map[string]any{"link": r.PathValue("sid")}
 	// Whoever is in the drawing through this link is out now, not at their next visit.
 	s.hub.Kick(linkKey(r.PathValue("sid"), store.WorkspaceOf(r.Context())))
 	w.WriteHeader(http.StatusNoContent)
@@ -638,6 +646,7 @@ func (s *Server) handleDeleteComment(w http.ResponseWriter, r *http.Request, sce
 		s.fail(w, r, err)
 		return
 	}
+	noteOf(r).detail = map[string]any{"comment": cid, "own": a.UserID != nil && c.AuthorID != nil && *a.UserID == *c.AuthorID}
 	s.hub.Notify(sceneID, "comments", nil)
 	w.WriteHeader(http.StatusNoContent)
 }

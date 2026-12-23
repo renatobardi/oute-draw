@@ -282,7 +282,8 @@ func (s *Store) RenameCollection(ctx context.Context, id, name string) error {
 }
 
 // DeleteCollection removes the collection; its scenes fall back to "no collection".
-func (s *Store) DeleteCollection(ctx context.Context, id string) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM collections WHERE id = $1`, id)
-	return notFound(err)
+// DeleteCollection reports whether there was one.
+func (s *Store) DeleteCollection(ctx context.Context, id string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `DELETE FROM collections WHERE id = $1`, id)
+	return tag.RowsAffected() > 0, notFound(err)
 }
