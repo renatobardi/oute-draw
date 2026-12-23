@@ -39,7 +39,7 @@ import { migrateLegacyCaptions } from "../dsl/legacyCaption";
 import { toDrawDocument, toSceneElement } from "./draw";
 import { createOpeners } from "./open";
 import { allowedType, hasForeign, safeElements, safeLibrary } from "./safe";
-import { IS_MAC, commandKey, type ShortcutCommand } from "./keys";
+import { IS_MAC, arrowReleasedElsewhere, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
@@ -709,8 +709,16 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       if (action === "link" && !e.repeat && !latest.current.readOnly && !dialogOpen) latest.current.onLink();
       if (action === "help" && !e.repeat) latest.current.onHelp();
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const inField = !!(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]");
+      if (arrowReleasedElsewhere(e.key, inField, !!document.querySelector("dialog[open], [data-modal]"))) e.stopPropagation();
+    };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+    };
   }, []);
 
   const initialData = useMemo(

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { commandKey, formatHint, isMacPlatform } from "./keys.ts";
+import { arrowReleasedElsewhere, commandKey, formatHint, isMacPlatform } from "./keys.ts";
 import { withBoundText } from "./selection.ts";
 
 test("plataforma: Mac e iOS usam Cmd, o resto usa Ctrl", () => {
@@ -73,4 +73,11 @@ test("atalhos das ações de organizar, alinhar e distribuir", () => {
   assert.deepEqual(spec("alignBottom"), ["ArrowDown", true, true, false]);
   assert.deepEqual(spec("distributeX"), ["h", false, false, true]);
   assert.deepEqual(spec("distributeY"), ["v", false, false, true]);
+});
+
+test("a soltura de uma seta não chega ao canvas com janela aberta ou o foco num campo; as outras teclas chegam", () => {
+  assert.equal(arrowReleasedElsewhere("ArrowLeft", false, true), true);
+  assert.equal(arrowReleasedElsewhere("ArrowDown", true, false), true);
+  assert.equal(arrowReleasedElsewhere("ArrowLeft", false, false), false);
+  for (const key of ["Control", " ", "Shift", "Delete"]) assert.equal(arrowReleasedElsewhere(key, true, true), false, key);
 });

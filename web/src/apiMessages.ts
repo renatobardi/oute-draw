@@ -59,6 +59,7 @@ const KNOWN: Record<string, string> = {
   "the workspace is no longer in the state this starts from": "O estado deste workspace mudou. Recarregue a lista e confira antes de tentar de novo.",
   "your role does not allow this": "O seu papel neste workspace não permite isso.",
   "AI is not configured on this server": "A IA não está configurada neste servidor.",
+  "the AI is turned off in this workspace": "A IA está desligada neste workspace. Quem administra pode ligá-la nas Configurações.",
   "AI rate limit reached, try again shortly": "A IA atingiu o limite de pedidos. Tente de novo em instantes.",
   "the AI of this server reached its spending limit for today: try again tomorrow, or add your own API key in Settings":
     "A IA desta instalação atingiu o limite de gasto de hoje. Tente de novo amanhã, ou salve uma chave própria em Configurações.",

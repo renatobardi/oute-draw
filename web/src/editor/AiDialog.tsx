@@ -64,6 +64,8 @@ export const requestError = (e: unknown) => {
   if (attachment) return attachment;
   if (e.status === 400 && e.problems?.length) return `O código do desenho não pôde ser lido: ${e.problems.slice(0, 3).join(" · ")}`;
   if ([0, 401, 403].includes(e.status)) return e.message;
+  // Os dois têm frase própria em `apiMessages.ts`: a do status diria "tente de novo em instantes", ou nada do motivo.
+  if (e.code === "ai_daily_limit" || e.code === "ai_input_too_large") return e.message;
   if (e.status === 409 && e.code === "no_model") return "Falta escolher o modelo da sua chave de IA. Escolha um em Configurações.";
   const invalid = diagramFailureText(e.status, e.code, e.problems) ?? editFailureText(e.status, e.code, e.problems);
   if (invalid) return invalid;
