@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// What the admins of the platform see and do (docs/deploy.md, section 20). They work on the
+// What the admins of the platform see and do (docs/deploy.md, section 21). They work on the
 // workspace, never on what is in it: nothing here reads a table of drawings, comments or files.
 
 // PlatformAction is what an admin of the platform does to a workspace, as both trails name it.

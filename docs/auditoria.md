@@ -83,7 +83,7 @@ linha completar 6 meses e guarde a saída em sigilo.
 
 ## Registro da plataforma
 
-Cada ação de um [admin da plataforma](deploy.md#20-admin-da-plataforma-283) grava uma linha em `platform_events`: o e-mail
+Cada ação de um [admin da plataforma](deploy.md#21-admin-da-plataforma-283) grava uma linha em `platform_events`: o e-mail
 do admin, a ação, o id e o endereço do workspace, quando e o motivo, se foi escrito. A linha entra na mesma transação da
 mudança: sem registro, não há ação.
 

@@ -21,6 +21,9 @@ const (
 
 	maxElements = 2000
 	maxDepth    = 32
+	// maxDrawn is how many elements a drawing may ask for once every <use> is followed: a few
+	// lines that point at each other can ask for millions.
+	maxDrawn = 20000
 
 	// Namespaces are identifiers, not addresses anybody opens.
 	w3         = "http:" + "//www.w3.org/"
@@ -79,6 +82,9 @@ func Clean(data []byte) ([]byte, error) {
 	box, ok := viewBox(root)
 	if !ok || !draws(root) {
 		return nil, ErrInvalid
+	}
+	if !affordable(root) {
+		return nil, ErrTooHeavy
 	}
 	kept := []xml.Attr{attr("xmlns", svgSpace), attr("viewBox", box)}
 	for _, a := range root.attrs {
@@ -276,6 +282,49 @@ func draws(n *node) bool {
 		}
 	}
 	return false
+}
+
+// affordable counts what the drawing asks for with every <use> followed, and refuses one
+// past maxDrawn, or that points at itself. Each element is counted once: the time does not
+// grow with what the references would multiply.
+func affordable(root *node) bool {
+	ids := map[string][]*node{}
+	var index func(n *node)
+	index = func(n *node) {
+		if id := get(n, "id"); id != "" {
+			ids[id] = append(ids[id], n)
+		}
+		for _, c := range n.children {
+			index(c)
+		}
+	}
+	index(root)
+	const over = maxDrawn + 1
+	known := map[*node]int{} // over while it is being counted: that is a circle
+	var cost func(n *node) int
+	cost = func(n *node) int {
+		if c, ok := known[n]; ok {
+			return c
+		}
+		known[n] = over
+		total := 1
+		for _, c := range n.children {
+			if c.name == "defs" || c.name == "symbol" {
+				continue // drawn only by who refers to what is in it
+			}
+			total = min(over, total+cost(c))
+		}
+		if n.name == "use" {
+			most := 0 // the id may be repeated: the dearest of them counts
+			for _, target := range ids[strings.TrimPrefix(get(n, "href"), "#")] {
+				most = max(most, cost(target))
+			}
+			total = min(over, total+most)
+		}
+		known[n] = total
+		return total
+	}
+	return cost(root) <= maxDrawn
 }
 
 // write puts the tree out. Names come from the allowlist; values and text are escaped.

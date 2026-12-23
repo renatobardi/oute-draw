@@ -36,7 +36,8 @@ type Config struct {
 	// MaxWorkspaces is how many workspaces one account may own.
 	MaxWorkspaces int
 	// EmailsFile is the list of who may sign in, the same one the login proxy reads.
-	// A token of someone out of it is refused.
+	// A token of someone out of it is refused. With Signup open there is no such list: who
+	// is not a member of a workspace gets nothing from it, by token or by browser.
 	EmailsFile string
 
 	// TrustedProxies is how many proxies in front of the app append to X-Forwarded-For
@@ -152,6 +153,12 @@ func Load() (Config, error) {
 	}
 	if c.Signup != "closed" && c.Signup != "open" {
 		errs = append(errs, fmt.Errorf("DRAW_SIGNUP must be closed or open, got %q", c.Signup))
+	}
+	// DRAW_LOGIN_DOMAINS is read by the login proxy (deploy/compose.yaml): whose accounts it
+	// lets in besides the list. With signup closed, whoever gets in is made a member of the
+	// first workspace, so the two only make sense together.
+	if env("DRAW_LOGIN_DOMAINS", "") != "" && c.Signup != "open" {
+		errs = append(errs, errors.New("DRAW_LOGIN_DOMAINS lets in accounts out of the list, which with DRAW_SIGNUP=closed would become members of the first workspace: set DRAW_SIGNUP=open first"))
 	}
 	if v := env("DRAW_MAX_WORKSPACES", ""); v != "" {
 		n, err := strconv.Atoi(v)

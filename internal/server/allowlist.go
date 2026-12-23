@@ -10,9 +10,9 @@ import (
 // listed reports whether email is still in the list of who may sign in, the file the
 // login proxy reads. A token skips the proxy, so the app has to ask the same list. It
 // is read on every call: taking someone out counts from the next one. With no file
-// configured there is no list to ask.
+// configured, or with signup open, there is no list to ask: membership is what counts.
 func (s *Server) listed(email string) (bool, error) {
-	if s.cfg.EmailsFile == "" {
+	if s.cfg.EmailsFile == "" || s.cfg.Signup == "open" {
 		return true, nil
 	}
 	f, err := os.Open(s.cfg.EmailsFile)

@@ -552,6 +552,9 @@ func (s *Server) failLink(w http.ResponseWriter, r *http.Request, err error) {
 const (
 	workspacesPerMinute = 1
 	workspacesBurst     = 3
+	// The same by address: a workshop where everybody starts at once still fits.
+	workspacesPerIPHour  = 20
+	workspacesPerIPBurst = 20
 )
 
 // accountKey is AccountKey with the secret of this server.
@@ -566,6 +569,12 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, u
 	}
 	if !s.spaceLimit.allow(u.ID) {
 		w.Header().Set("Retry-After", "60")
+		writeError(w, http.StatusTooManyRequests, "too many workspaces created in a short time")
+		return
+	}
+	// Accounts are free to make: the address they come from has an allowance of its own.
+	if !s.spaceIPLimit.allow(s.clientIP(r)) {
+		w.Header().Set("Retry-After", "600")
 		writeError(w, http.StatusTooManyRequests, "too many workspaces created in a short time")
 		return
 	}

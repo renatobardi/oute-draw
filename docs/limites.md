@@ -41,6 +41,15 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 | Resposta | 2 min para o leitor levar | a conexão é cortada |
 | Imagem de incorporação | 120 por minuto por token (como antes) | 429 |
 
+## Rotas com login que custam caro
+
+| O quê | Limite | Acima dele |
+|---|---|---|
+| Criar workspace, por conta | 1 por minuto, rajada de 3 | 429 |
+| Criar workspace, por endereço, somando as contas | 20 por hora, rajada de 20 | 429 |
+| Enviar ícone SVG, por pessoa | 30 por minuto, rajada de 120 | 429 |
+| Elementos de um ícone, contadas as referências internas | 20.000 | 400, antes de pintar |
+
 As outras rotas JSON (de membro) passam de 40 MiB para 1 MiB, menos as que levam um desenho inteiro
 (`POST /api/scenes`, `PUT …/content`, `PUT /api/library`), que continuam em 40 MiB.
 

@@ -229,3 +229,28 @@ func TestPlatformAdminsAreEmailsAndNobodyByDefault(t *testing.T) {
 		}
 	}
 }
+
+// Any account past the login, with signup closed, would be made a member of the first
+// workspace: the app does not start like that.
+func TestTheLoginIsNotOpenedBeforeSignup(t *testing.T) {
+	for _, c := range []struct {
+		domains, signup string
+		ok              bool
+	}{
+		{"", "", true},
+		{"", "open", true},
+		{"*", "open", true},
+		{"*", "", false},
+		{"*", "closed", false},
+		{"exemplo.test", "closed", false},
+	} {
+		t.Setenv("DRAW_DATABASE_URL", "postgres://x")
+		t.Setenv("DRAW_SECRET", strings.Repeat("s", 32))
+		t.Setenv("DRAW_LOGIN_DOMAINS", c.domains)
+		t.Setenv("DRAW_SIGNUP", c.signup)
+		_, err := Load()
+		if refused := err != nil && strings.Contains(err.Error(), "DRAW_LOGIN_DOMAINS"); refused == c.ok {
+			t.Errorf("DRAW_LOGIN_DOMAINS=%q DRAW_SIGNUP=%q: err = %v", c.domains, c.signup, err)
+		}
+	}
+}

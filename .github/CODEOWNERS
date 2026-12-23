@@ -1,0 +1,6 @@
+# O que muda a produção ou quem chega a ela (#293). Só obriga a revisão com a proteção da
+# `main` ligada, em Settings > Branches ("Require review from Code Owners").
+/.github/ @renatobardi
+/deploy/  @renatobardi
+/ops/     @renatobardi
+/Dockerfile @renatobardi

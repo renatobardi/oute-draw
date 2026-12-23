@@ -224,7 +224,7 @@ func run(log *slog.Logger) error {
 	if cfg.AuthMode == "proxy" && os.Getenv("DRAW_TRUSTED_PROXIES") == "" {
 		log.Warn("DRAW_TRUSTED_PROXIES is not set: the limits per address count the proxy in front as one visitor (docs/limites.md)")
 	}
-	if cfg.AuthMode == "proxy" && cfg.EmailsFile == "" {
+	if cfg.AuthMode == "proxy" && cfg.EmailsFile == "" && cfg.Signup != "open" {
 		log.Warn("DRAW_EMAILS_FILE is not set: API tokens keep working for people taken out of emails.txt")
 	}
 
