@@ -30,6 +30,8 @@ const (
 	embedDraw = 8 * time.Second
 	// embedCacheBytes is how much of the pictures already built is kept.
 	embedCacheBytes = 48 << 20
+	// embedRefusedBytes is how much is kept of which drawings do not fit.
+	embedRefusedBytes = 1 << 20
 )
 
 // ---------------------------------------------------------------- members
@@ -105,7 +107,9 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 	}
 	key := p.SceneID + etag
 	svg, built := s.embedPics.Get(key)
-	if !built {
+	if _, refused := s.embedTooBig.Get(key); refused && !built {
+		err = render.ErrTooLarge
+	} else if !built {
 		// The slot is kept until the picture is sent: it bounds what sits in memory.
 		var release func()
 		if release, err = s.takeEmbedSlot(r.Context()); err == nil {
@@ -122,6 +126,8 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 				out, err := s.drawPicture(ctx, p)
 				if err == nil {
 					s.embedPics.Put(key, out)
+				} else if errors.Is(err, render.ErrTooLarge) {
+					s.embedTooBig.Put(key, key)
 				}
 				return out, err
 			})

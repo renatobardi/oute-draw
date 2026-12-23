@@ -183,3 +183,29 @@ func TestRetentionIsOffByDefault(t *testing.T) {
 		t.Setenv(key, "0")
 	}
 }
+
+// Everyone is an admin in the dev mode: it does not listen where others reach.
+func TestTheDevModeStaysOnThisMachine(t *testing.T) {
+	for _, c := range []struct {
+		mode, listen, anywhere string
+		ok                     bool
+	}{
+		{"dev", "127.0.0.1:8080", "", true},
+		{"dev", "localhost:8080", "", true},
+		{"dev", "[::1]:8080", "", true},
+		{"dev", ":8080", "", false},
+		{"dev", "0.0.0.0:8080", "", false},
+		{"dev", "[::]:8080", "", false},
+		{"dev", "10.0.0.5:8080", "", false},
+		{"dev", "localhost.exemplo.test:8080", "", false},
+		{"dev", "127.0.0.1", "", false},
+		{"dev", ":8080", "true", false},
+		{"dev", ":8080", "1", true},
+		{"proxy", ":8080", "", true},
+	} {
+		t.Setenv("DRAW_DEV_ANYWHERE", c.anywhere)
+		if err := (Config{AuthMode: c.mode, Listen: c.listen}).CheckExposure(); (err == nil) != c.ok {
+			t.Errorf("%s on %q (anywhere=%q): %v", c.mode, c.listen, c.anywhere, err)
+		}
+	}
+}

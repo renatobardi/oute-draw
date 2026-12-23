@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
@@ -262,12 +263,12 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 	}
 	save := store.ContentSave{Elements: body.Elements, AppState: sent(body.AppState), AuthorName: author}
 	if body.Thumbnail != "" {
-		png, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body.Thumbnail, "data:image/png;base64,"))
-		if err != nil || len(png) > 2<<20 || !strings.HasPrefix(string(png), "\x89PNG") {
+		thumb, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body.Thumbnail, "data:image/png;base64,"))
+		if err != nil || !validThumbnail(thumb) {
 			writeError(w, http.StatusBadRequest, "invalid thumbnail")
 			return
 		}
-		save.Thumbnail = png
+		save.Thumbnail = thumb
 	}
 	res, err := s.store.SaveContent(r.Context(), sceneID, save)
 	if err != nil {
@@ -278,6 +279,20 @@ func (s *Server) handlePutContent(w http.ResponseWriter, r *http.Request, sceneI
 		s.log.Warn("elements left out for their type or version", "scene", sceneID, "count", res.Rejected, "guest", a.Guest)
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// maxThumbnailSide is well above what the editor sends (480 pixels, twice on some screens).
+const maxThumbnailSide = 2048
+
+// validThumbnail reports whether the bytes are a PNG of a size a preview may have. The
+// header is read, not the pixels: a small file that claims to be huge is refused here, and
+// not left for the browser of whoever opens the dashboard.
+func validThumbnail(data []byte) bool {
+	if len(data) > 2<<20 {
+		return false
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	return err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= maxThumbnailSide && cfg.Height <= maxThumbnailSide
 }
 
 // sent is the optional JSON value of a request body: an explicit null is the same
@@ -338,6 +353,12 @@ func (s *Server) handlePutFile(w http.ResponseWriter, r *http.Request, sceneID s
 	}
 	if len(data) == 0 {
 		writeError(w, http.StatusBadRequest, "empty file")
+		return
+	}
+	// The type kept is the one of the bytes: the file is served back with it.
+	mime, ok := scene.ImageType(mime, data)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "this file is not a picture")
 		return
 	}
 	if err := s.store.PutFile(r.Context(), sceneID, fileID, mime, data); err != nil {
@@ -562,6 +583,12 @@ func (s *Server) handlePatchComment(w http.ResponseWriter, r *http.Request, scen
 	mentions, ok := mentionIDs(p.Mentions)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "mentions must be at most 20 member ids")
+		return
+	}
+	// Whoever comes by a link joins the conversation; closing one, or moving its pin, is for
+	// the members. A guest has no account to tell their own comments by.
+	if a.Guest && (p.Resolved != nil || p.X != nil || p.Y != nil) {
+		writeError(w, http.StatusForbidden, "only members can resolve or move a comment")
 		return
 	}
 	cid := r.PathValue("cid")

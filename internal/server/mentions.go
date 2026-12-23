@@ -20,6 +20,10 @@ var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 
 const mentionTries = 3
 
+// mentionMailBurst is how many mention e-mails a person's comments send at once; past it,
+// one a minute.
+const mentionMailBurst = 40
+
 // mentionRetryWait is the pause between tries; a variable so a test need not wait.
 var mentionRetryWait = 300 * time.Millisecond
 
@@ -59,10 +63,21 @@ func (s *Server) recordMentions(ctx context.Context, sceneID string, c store.Com
 	if add == nil {
 		add = s.store.AddMentions
 	}
+	// Past the author's allowance the people are still told in the app, and no e-mail goes out.
+	email := s.cfg.SMTP.Enabled()
+	if email {
+		for range ids {
+			if !s.mentionMail.allow(*a.UserID) {
+				email = false
+				s.log.Warn("mention e-mails held back: too many at once", "author", *a.UserID, "comment", c.ID)
+				break
+			}
+		}
+	}
 	var added []store.Mention
 	var err error
 	for try := 1; ; try++ {
-		added, err = add(ctx, sceneID, c.ID, c.AuthorID, ids, body, s.cfg.SMTP.Enabled())
+		added, err = add(ctx, sceneID, c.ID, c.AuthorID, ids, body, email)
 		if err == nil {
 			break
 		}
@@ -76,7 +91,7 @@ func (s *Server) recordMentions(ctx context.Context, sceneID string, c store.Com
 		case <-time.After(mentionRetryWait):
 		}
 	}
-	if len(added) > 0 && s.cfg.SMTP.Enabled() {
+	if len(added) > 0 && email {
 		select {
 		case s.mailKick <- struct{}{}:
 		default:

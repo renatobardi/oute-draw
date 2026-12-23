@@ -726,7 +726,7 @@ func TestExportOfLargeImages(t *testing.T) {
 	}
 	id := e.create(tok, "").ID
 	add := func(file string, size int) {
-		e.want(e.do("PUT", "/api/scenes/"+id+"/files/"+file, editor, make([]byte, size), "Content-Type", "image/png"), 204)
+		e.want(e.do("PUT", "/api/scenes/"+id+"/files/"+file, editor, append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, size-8)...), "Content-Type", "image/png"), 204)
 		e.want(e.do("PUT", "/api/scenes/"+id+"/content", editor, map[string]any{"elements": []any{
 			map[string]any{"id": file, "type": "image", "fileId": file, "x": 0, "y": 0, "width": 9, "height": 9, "version": 1, "versionNonce": 1},
 		}}), 200)

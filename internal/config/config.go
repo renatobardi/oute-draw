@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -232,4 +233,19 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("DRAW_DEFAULT_ROLE must be editor or viewer, got %q", c.DefaultRole))
 	}
 	return c, errors.Join(errs...)
+}
+
+// CheckExposure refuses to serve in the dev mode, where everyone is an admin without a
+// login, on an address other machines reach. DRAW_DEV_ANYWHERE=1 says it is on purpose.
+func (c Config) CheckExposure() error {
+	if c.AuthMode != "dev" || env("DRAW_DEV_ANYWHERE", "") == "1" {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(c.Listen)
+	if err == nil {
+		if ip := net.ParseIP(host); host == "localhost" || (ip != nil && ip.IsLoopback()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("DRAW_AUTH_MODE=dev signs everyone in as an admin: it only listens on this machine (DRAW_LISTEN=127.0.0.1:8080, not %q), unless DRAW_DEV_ANYWHERE=1", c.Listen)
 }

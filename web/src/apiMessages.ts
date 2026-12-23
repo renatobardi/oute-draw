@@ -59,6 +59,8 @@ const KNOWN: Record<string, string> = {
   "AI returned no diagram": "A IA não devolveu um diagrama. Reescreva a descrição e tente de novo.",
   "AI returned no operations": "A IA não devolveu uma edição. Reescreva o pedido e tente de novo.",
   "AI request failed": "Não foi possível falar com a IA. Tente de novo em instantes.",
+  "this file is not a picture": "Este arquivo não é uma imagem que o Draw abre. Use PNG, JPEG, GIF, WebP, AVIF ou SVG.",
+  "only members can resolve or move a comment": "Só membros do workspace encerram ou movem um comentário.",
   "AI is unreachable": "Não foi possível falar com a IA. Tente de novo em instantes.",
   "AI credentials were rejected": "A chave da IA foi recusada. Confira a chave em Configurações.",
   "AI answered with a model that has no price": "A IA respondeu com um modelo sem preço cadastrado. Avise quem administra o servidor.",
