@@ -545,8 +545,9 @@ prova e o nome do convidado saíram do endereço da conexão ao vivo e vão no c
 página aberta desde antes do deploy continua funcionando por 24 horas, contadas da migração; depois disso, num link com
 senha, ela deixa de salvar até ser recarregada.
 
-**Logs:** o app não grava o token. O log de acesso do nginx do host e o do oauth2-proxy gravam o endereço de cada
-pedido, e nele o token do link (`/s/<token>` e `/api/public/s/<token>/…`): trate esses arquivos como segredo.
+**Logs:** o app não grava o token, e o log do oauth2-proxy não grava o endereço do pedido (`OAUTH2_PROXY_REQUEST_LOGGING_FORMAT`,
+no compose). O nginx do host troca o token por `***` (papel `vhosts` do `oute-infra-ops`). Os registros de antes disso, e as
+linhas de erro do nginx, ainda têm o endereço: trate esses arquivos como segredo.
 
 ## 20. Abrir o cadastro (#277, #285)
 

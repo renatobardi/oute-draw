@@ -107,6 +107,9 @@ services:
       # e os tokens de /api/v1 e /mcp não chegariam. O proxy então acrescenta o e-mail dele ao que o cliente
       # mandou, e o app recusa um e-mail que não venha sozinho.
       OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS: ${DRAW_PROXY_SECRET:+false}
+      # O formato padrão do proxy sem o endereço do pedido: o de um link compartilhado traz o token, e quem lê o
+      # log abriria o desenho. Ficam quem, quando, o método, o status e o tempo.
+      OAUTH2_PROXY_REQUEST_LOGGING_FORMAT: "{{.Client}} - {{.RequestID}} - {{.Username}} [{{.Timestamp}}] {{.Host}} {{.RequestMethod}} {{.Upstream}} {{.Protocol}} {{.UserAgent}} {{.StatusCode}} {{.ResponseSize}} {{.RequestDuration}}"
       # O padrão do proxy, escrito: sete dias depois do login, entra-se de novo.
       OAUTH2_PROXY_COOKIE_EXPIRE: "168h"
       # As rotas sem login são as dos links de compartilhamento: a página /s/<token>,
