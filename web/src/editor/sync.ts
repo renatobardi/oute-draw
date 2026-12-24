@@ -1,5 +1,5 @@
 import { ApiError, KEEPALIVE_BYTES, type SceneApi } from "../api";
-import { exportBlob, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
+import { blobToDataURL, drawPreview, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
 import { pickAppState } from "./appState";
 import type { Collab } from "./collab";
 import { nextUpdate } from "./relay";
@@ -9,14 +9,6 @@ export type SaveState = "saved" | "dirty" | "saving" | "error";
 const SAVE_DELAY = 1200;
 const BROADCAST_DELAY = 40;
 const THUMBNAIL_EVERY = 20_000;
-
-const blobToDataURL = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result as string);
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(blob);
-  });
 
 /**
  * Keeps one open scene in step with the server and with the other people in it.
@@ -183,20 +175,7 @@ export class SceneSync {
   }
 
   private async thumbnail(): Promise<string | undefined> {
-    const visible = this.elements.filter((el) => !el.isDeleted);
-    if (!visible.length || !this.appState) return undefined;
-    try {
-      const blob = await exportBlob({
-        elements: visible,
-        appState: { ...this.appState, exportBackground: true, exportWithDarkMode: false },
-        files: this.files,
-        maxWidthOrHeight: 480,
-        mimeType: "image/png",
-      });
-      return await blobToDataURL(blob);
-    } catch {
-      return undefined; // a preview is never worth failing a save for
-    }
+    return this.appState ? drawPreview({ elements: this.elements, appState: this.appState, files: this.files }) : undefined;
   }
 
   private async save(opts: { keepalive?: boolean; forceThumbnail?: boolean } = {}): Promise<void> {
