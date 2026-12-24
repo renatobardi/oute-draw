@@ -4,8 +4,8 @@ O app tem uma política de privacidade (`/privacidade`), termos de uso (`/termos
 `/.well-known/security.txt` (#298). **Tudo nasce desligado.** Sem as variáveis abaixo os três endereços respondem 404,
 não há link nem aceite, e nada muda para ninguém.
 
-> **Os textos são um rascunho técnico.** Eles dizem o que o código faz, e não passaram por revisão jurídica. Não ligue
-> antes de cumprir [O que o dono decide antes](#o-que-o-dono-decide-antes).
+> **Os textos não passaram por revisão jurídica.** Eles dizem o que o código faz e o básico da LGPD. Quem liga responde
+> por eles: leia as duas páginas e cumpra antes [O que o dono decide antes](#o-que-o-dono-decide-antes).
 
 ## Variáveis
 
@@ -49,7 +49,7 @@ A tabela `legal_acceptances` guarda a pessoa, a versão, a data e o SHA-256 do t
 publicado. Só recebe linhas: o banco recusa `UPDATE`, `DELETE` e `TRUNCATE`. Vai no arquivo de "Exportar meus dados".
 
 **Ao excluir a conta, os aceites saem com ela.** A linha só serve para dizer o que aquela pessoa aceitou, e ficar com ela
-exigiria um prazo e um motivo que ninguém definiu. Se o jurídico quiser a prova por mais tempo, a mudança precisa entrar
+exigiria um prazo e um motivo que ninguém definiu. Se for preciso guardar a prova por mais tempo, a mudança precisa entrar
 **antes** da primeira exclusão: o que saiu não volta.
 
 ## Mudar o texto
@@ -65,13 +65,11 @@ o teste até entrar na lista, ou até alguém dizer por que ele não é contatad
 
 ## O que o dono decide antes
 
-Com o jurídico:
-
-1. **Ler e aprovar os dois textos.** O que eles não trazem, porque o código não sabe: a base legal de cada tratamento,
-   os papéis de controlador e de operador, a idade mínima, o prazo de resposta aos pedidos dos titulares, a lista
-   completa dos direitos da LGPD e o canal da ANPD, o mecanismo da transferência internacional, a responsabilidade e
-   suas limitações, a lei aplicável.
-2. **Quem responde:** a razão social, o CNPJ e o endereço de `DRAW_LEGAL_CONTROLLER`.
+1. **Ler e aprovar os dois textos.** Eles prometem resposta em até 15 dias, pedem 18 anos ou mais, limitam a
+   responsabilidade no que a lei permite e dizem que vale a lei do Brasil. O que não trazem: a base legal de cada
+   tratamento em separado, os papéis de controlador e de operador, e o mecanismo da transferência internacional. Um
+   cliente empresa costuma pedir isso num contrato.
+2. **Quem responde:** o nome da pessoa ou da empresa, em `DRAW_LEGAL_CONTROLLER`.
 3. **O encarregado:** se vai nomear um, e o nome e o e-mail dele. A caixa precisa existir e ser lida.
 4. **As empresas:** hospedagem, destino do backup e e-mail, com o país de cada uma. Conferir também as da lista do código,
    que diz a sede e não onde os dados são processados.

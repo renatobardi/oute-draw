@@ -74,12 +74,12 @@ func TestThePagesSayWhatThisDeploymentDoes(t *testing.T) {
 	full := mustNew(t, settings(), everything())
 	privacy, terms := string(full.Privacy), string(full.Terms)
 	for _, want := range []string{"Versão de 23/12/2026", "Empresa de Teste", "Pessoa Teste", `href="mailto:privacidade@exemplo.test"`, "Casa Teste, Brasil", "Cofre Teste", "Correio Teste",
-		"sai depois de 30 dias", "já feitas, por até 396 dias", "por até 1 dia", "ver o seu endereço IP", "Descoberta de rede da chamada (STUN)", "pode guardar o conteúdo e usá-lo para treinar"} {
+		"sai depois de 30 dias", "já feitas, por até 396 dias", "em até 15 dias", "gov.br/anpd", "por até 1 dia", "ver o seu endereço IP", "Descoberta de rede da chamada (STUN)", "pode guardar o conteúdo e usá-lo para treinar"} {
 		if !strings.Contains(privacy, want) {
 			t.Errorf("the privacy page does not say %q", want)
 		}
 	}
-	for _, want := range []string{"Versão de 23/12/2026", "Empresa de Teste", "Foro de teste.", "privacidade@exemplo.test", "copiado a cada 7 dias", "até 7 dias de trabalho"} {
+	for _, want := range []string{"Versão de 23/12/2026", "Empresa de Teste", "Foro de teste.", "privacidade@exemplo.test", "copiado a cada 7 dias", "até 7 dias de trabalho", "18 anos ou mais", "direitos que a lei garante"} {
 		if !strings.Contains(terms, want) {
 			t.Errorf("the terms do not say %q", want)
 		}
@@ -144,7 +144,7 @@ func TestThePagesAreControlledText(t *testing.T) {
 // Whoever accepted a version accepted its text. A change of the text needs a new version,
 // or it would pass for what people accepted before.
 func TestTheTextChangesWithTheVersion(t *testing.T) {
-	const pinned = "47201c673e6c9ae114fbdeeca20ebe07d8e397ee8d2fd314f72133ddc5a057ab"
+	const pinned = "d229e7176579bc14850e665aa6c6dd7ef50cd47f66fb6518ca693f6f4c1441df"
 	if got := hex.EncodeToString(mustNew(t, settings(), everything()).Hash); got != pinned {
 		t.Errorf("the text of the privacy page or of the terms changed: say in the pull request that DRAW_LEGAL_VERSION has to change with the deploy, and put %s here", got)
 	}
