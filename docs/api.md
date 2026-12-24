@@ -26,7 +26,7 @@ Authorization: Bearer draw_…
 - **Quem sai do workspace**, ou é removido, perde os tokens dele: `401`.
 - **Com o workspace suspenso**, toda chamada responde `403` com `"error":"this workspace is suspended"`, inclusive as que
   só leem. Reativado, o mesmo token volta a valer.
-- **Quem sai de `emails.txt` perde o acesso por token** na chamada seguinte, desde que o container enxergue o
+- **Com o cadastro fechado, quem sai de `emails.txt` perde o acesso por token** na chamada seguinte, desde que o container enxergue o
   arquivo novo: se o editor trocou o arquivo em vez de escrever nele, só depois de recriar o container ([deploy](deploy.md)).
 - **Se o servidor publica termos de uso** ([como](privacidade-e-termos.md)), o token responde `403` com
   `"code":"legal_acceptance_required"` até a pessoa dona dele entrar no app e aceitar a versão atual.

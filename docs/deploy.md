@@ -148,11 +148,15 @@ proxy) e `GET /healthz` de dentro do LXC (o app e o banco).
 4. Criar um link de leitura e abri-lo numa janela anônima: abre sem login.
 5. Na janela anônima, `https://draw.oute.pro/api/scenes` deve responder 401 ou ir para o login.
 
-Quem entra é a lista `emails.txt` no LXC. O que cada pessoa pode fazer é o papel dentro do app:
+**Com o cadastro aberto** (seção 20), qualquer conta Google entra, e o que ela alcança são os workspaces em que é membro.
+Põe-se alguém por convite, em **Membros**, e tira-se ali também, em "Remover": os tokens de API da pessoa param junto.
+Ninguém edita arquivo no servidor para isso.
+
+**Com o cadastro fechado,** quem entra é a lista `emails.txt` no LXC. O que cada pessoa pode fazer é o papel dentro do app:
 `DRAW_ADMIN_EMAILS` define os admins, os demais entram com `DRAW_DEFAULT_ROLE`, e um admin muda papéis em
 **Membros**.
 
-### Saída de uma pessoa
+### Saída de uma pessoa, com o cadastro fechado
 
 1. No app, um admin abre **Tokens de API**, marca **Tokens de todos** e revoga todos os tokens com o e-mail
    da pessoa. O app recusa o token de quem está fora de `emails.txt`, mas o token não revogado **volta a
@@ -224,8 +228,8 @@ mostra o card com o aviso de acesso. Os casos ficam no código (`web/src/session
 
 `GET=^/convite$` também passa sem login. É a mesma casca do app, sem dado: o token do convite vem depois do `#`
 e nunca chega ao servidor. Só esse endereço exato e só `GET`; ver o convite (`POST /api/invites/preview`) e aceitá-lo continuam pedindo sessão. Uma imagem
-anterior responde nele com a casca dela. O convite **não** põe a pessoa em `emails.txt`: enquanto o proxy usar a
-lista, inclua o e-mail nela antes de mandar o link.
+anterior responde nele com a casca dela. O convite **não** põe a pessoa em `emails.txt`: com o cadastro
+fechado, inclua o e-mail na lista antes de mandar o link.
 
 Conferência, sem cookie: `curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/convite` → `200`.
 
@@ -553,7 +557,7 @@ linhas de erro do nginx, ainda têm o endereço: trate esses arquivos como segre
 
 ## 20. Abrir o cadastro (#277, #285)
 
-Hoje só entra quem está em `emails.txt`. Abrir são duas variáveis no `.env`, nesta ordem: primeiro o **app** passa a
+Sem este passo, só entra quem está em `emails.txt`. Abrir são duas variáveis no `.env`, nesta ordem: primeiro o **app** passa a
 negar quem não é membro (`DRAW_SIGNUP=open`), depois o **login** passa a aceitar qualquer conta Google
 (`DRAW_LOGIN_DOMAINS=*`). Na ordem trocada, qualquer conta viraria membro do primeiro workspace; por isso o app não
 sobe com a segunda sem a primeira, e o proxy espera o app.
@@ -598,8 +602,11 @@ a conta do passo 5, que deve receber 403. `DRAW_SIGNUP` pode continuar `open`. *
 de fora já cadastrada no login: com `closed`, quem passa pelo login entra no primeiro workspace.
 
 Com o cadastro aberto, o app não consulta mais `emails.txt` para os tokens de API: vale o papel no workspace. A saída
-de uma pessoa (seção 11) passa a ser só **Membros**, "Remover"; os tokens dela param junto. O arquivo continua
-existindo, porque o proxy o lê ao subir; tirá-lo do compose e do `ops/provision_lxc.sh` é um passo posterior.
+de uma pessoa (seção 11) passa a ser só **Membros**, "Remover"; os tokens dela param junto.
+
+**`emails.txt` fica, como freio.** Com o cadastro aberto ele não barra ninguém. Ele existe para fechar tudo em segundos
+num abuso, com a volta atrás acima: sem ele, o proxy sem `DRAW_LOGIN_DOMAINS` não teria quem deixar entrar. Mantenha nele
+os e-mails de quem precisa continuar entrando nesse caso; o seu, no mínimo.
 
 ## 21. Admin da plataforma (#283)
 
@@ -613,7 +620,7 @@ conteúdo:** as rotas só devolvem nome, endereço, dono, número de pessoas, us
 - **Não é papel de workspace.** Um admin da plataforma que não é membro recebe 404 no conteúdo, como qualquer pessoa. Um
   dono de workspace fora da lista recebe 404 em `/api/admin/…`, igual a um endereço que não existe.
 - **Ligar ou mudar a lista:** edite o `.env` e recrie o container (`docker compose -f deploy/compose.yaml --env-file .env
-  up -d draw`). O e-mail também precisa poder entrar (`emails.txt`).
+  up -d draw`). Com o cadastro fechado, o e-mail também precisa estar em `emails.txt`.
 - **Proxy:** `/admin` e `/api/admin/…` pedem login. **Não** os ponha em `OAUTH2_PROXY_SKIP_AUTH_ROUTES`.
 
 | Ação | O que acontece na hora | Como se desfaz |
