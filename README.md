@@ -24,7 +24,7 @@ histórico, comentários, apresentações e chamadas são deste repositório.
 | Diagrama como código | [Linguagem própria](docs/dsl.md) (PT/EN) ou Mermaid flowchart, com layout automático e painel de código em sincronia com o desenho |
 | API e MCP para agentes | [REST e servidor MCP](docs/api.md) com token por pessoa, escopos, revogação na hora, limites e registro das chamadas |
 | Texto para diagrama (IA) | Opcional: US$ 1,00 de crédito, uma vez por conta (`OPENROUTER_API_KEY`), e depois a chave própria da pessoa, de OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, Mistral ou DeepSeek (`DRAW_SECRET_KEY`); Mermaid para diagrama funciona sempre |
-| Membros e papéis | Admin, editor e leitor; quem entra é decidido no login (oauth2-proxy + Google) |
+| Membros e papéis | Admin, editor e leitor; o papel é de cada workspace, e entra-se nele por convite. O login é pelo Google (oauth2-proxy), aberto a qualquer conta ou só a uma lista |
 | Arquivos | Salva no formato nativo [`.draw`](docs/formato-draw.md) (e, como opção compatível, `.excalidraw`); importa os dois (vários de uma vez), com as imagens. [draw.io e PlantUML](docs/formatos.md) entram; draw.io e Visio (`.vsdx`) saem |
 
 ### Limites
