@@ -54,7 +54,11 @@ jobs:
       - name: Go — testes (com Postgres)
         env:
           DRAW_TEST_DATABASE_URL: postgres://app_draw_test:test@127.0.0.1:5432/postgres
-        run: go test -race -timeout 20m ./...
+        # A linguagem de diagramas primeiro e sozinha: ela tem teste de teto de tempo, e a suíte do servidor, na
+        # mesma máquina, tomava dela os núcleos. Todos os pacotes continuam testados.
+        run: |
+          go test -race -timeout 20m ./internal/dsl
+          go test -race -timeout 20m $(go list ./... | grep -v '/internal/dsl$')
       - name: Go — binário
         run: CGO_ENABLED=0 go build -trimpath -o bin/oute-draw ./cmd/oute-draw
 
