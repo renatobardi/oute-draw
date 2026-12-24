@@ -220,12 +220,13 @@ func TestLegalIsOffByDefaultAndNeverHalf(t *testing.T) {
 		t.Fatalf("nothing set: %v, %q, %v", c.Legal, c.SecurityContact, err)
 	}
 	t.Setenv("DRAW_LEGAL_VERSION", "2026-12-23")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_LEGAL_CONTROLLER, DRAW_PRIVACY_CONTACT, DRAW_LEGAL_PROVIDERS") {
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DRAW_LEGAL_CONTROLLER, DRAW_PRIVACY_CONTACT, DRAW_LEGAL_PROVIDERS, DRAW_LEGAL_BACKUP") {
 		t.Fatalf("version only: %v", err)
 	}
 	t.Setenv("DRAW_LEGAL_CONTROLLER", "Empresa de Teste")
 	t.Setenv("DRAW_PRIVACY_CONTACT", "privacidade@exemplo.test")
 	t.Setenv("DRAW_LEGAL_PROVIDERS", "hospedagem=Casa, Brasil; backup=Cofre, Brasil")
+	t.Setenv("DRAW_LEGAL_BACKUP", "7/396")
 	t.Setenv("DRAW_RETENTION_TRASH_DAYS", "45")
 	c, err := Load()
 	if err != nil || c.Legal == nil || c.Legal.Version != "2026-12-23" || !strings.Contains(string(c.Legal.Privacy), "45 dias") {

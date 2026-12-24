@@ -32,6 +32,7 @@
 </ul>
 
 <h2>Limites e disponibilidade</h2>
+<p>O banco de dados é copiado {{if eq .BackupEvery 1}}todo dia{{else}}a cada {{days .BackupEvery}}{{end}}. Se um acidente destruir os dados, o serviço volta com a última cópia, e o que foi feito depois dela, até {{days .BackupEvery}} de trabalho, pode se perder. Para não depender disso, exporte o que for importante.</p>
 <p>O Draw tem limites de tamanho, de quantidade e de pedidos por minuto, e diz quando um deles é atingido. O serviço pode ficar fora do ar, e estes termos não prometem um tempo mínimo de funcionamento. Um workspace pode ser suspenso; enquanto isso, o conteúdo pode ser lido e não pode ser alterado.</p>
 
 <h2>Como sair</h2>

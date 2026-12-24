@@ -22,7 +22,7 @@ import (
 func legalDocs(t *testing.T, version string) *legal.Documents {
 	t.Helper()
 	d, err := legal.New(legal.Settings{Version: version, Controller: "Empresa de Teste", Privacy: "privacidade@exemplo.test",
-		Providers: "hospedagem=Casa Teste; backup=Cofre Teste"}, legal.Facts{})
+		Providers: "hospedagem=Casa Teste; backup=Cofre Teste", Backup: "7/396"}, legal.Facts{})
 	if err != nil {
 		t.Fatal(err)
 	}

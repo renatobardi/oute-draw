@@ -15,6 +15,7 @@ não há link nem aceite, e nada muda para ninguém.
 | `DRAW_LEGAL_CONTROLLER` | Quem responde pelos dados, como vai aparecer na página, numa linha | sim |
 | `DRAW_PRIVACY_CONTACT` | O e-mail do canal de privacidade, só o endereço ou `Nome <endereço>` | sim |
 | `DRAW_LEGAL_PROVIDERS` | As empresas que o código não tem como saber: `hospedagem=Empresa, país; backup=Empresa, país` | sim |
+| `DRAW_LEGAL_BACKUP` | De quantos em quantos dias o banco é copiado, e por quantos dias uma cópia existe: `7/396`. Sai nos termos (o que um acidente pode perder) e na política (quanto o que foi excluído ainda dura nas cópias). Tem de bater com a rotina de cópia do servidor | sim |
 | `DRAW_LEGAL_FORUM` | O texto da seção "Foro" dos termos. Sem ela a seção não aparece | não |
 | `DRAW_SECURITY_CONTACT` | Um e-mail ou um endereço `https://` para relatos de falha. Liga só o `security.txt` | não, e não depende das outras |
 

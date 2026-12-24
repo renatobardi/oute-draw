@@ -12,7 +12,7 @@ import (
 
 func settings() Settings {
 	return Settings{Version: "2026-12-23", Controller: "Empresa de Teste, CNPJ de teste", Privacy: "Pessoa Teste <privacidade@exemplo.test>",
-		Providers: "hospedagem=Casa Teste, Brasil; backup=Cofre Teste, Brasil; email=Correio Teste, Brasil", Forum: "Foro de teste."}
+		Providers: "hospedagem=Casa Teste, Brasil; backup=Cofre Teste, Brasil; email=Correio Teste, Brasil", Forum: "Foro de teste.", Backup: "7/396"}
 }
 
 func everything() Facts {
@@ -47,6 +47,11 @@ func TestOffUnlessConfiguredAndNeverHalf(t *testing.T) {
 		{"no such day", func(s *Settings, _ *Facts) { s.Version = "2026-02-30" }, "DRAW_LEGAL_VERSION"},
 		{"two lines", func(s *Settings, _ *Facts) { s.Controller = "a\nb" }, "DRAW_LEGAL_CONTROLLER"},
 		{"contact without @", func(s *Settings, _ *Facts) { s.Privacy = "privacidade" }, "DRAW_PRIVACY_CONTACT"},
+		{"no backup days", func(s *Settings, _ *Facts) { s.Backup = "" }, "DRAW_LEGAL_BACKUP"},
+		{"half the backup days", func(s *Settings, _ *Facts) { s.Backup = "7" }, "DRAW_LEGAL_BACKUP"},
+		{"never copied", func(s *Settings, _ *Facts) { s.Backup = "0/30" }, "DRAW_LEGAL_BACKUP"},
+		{"kept for less than the interval", func(s *Settings, _ *Facts) { s.Backup = "30/7" }, "DRAW_LEGAL_BACKUP"},
+		{"markup for days", func(s *Settings, _ *Facts) { s.Backup = "7/<b>9</b>" }, "DRAW_LEGAL_BACKUP"},
 		{"no backup", func(s *Settings, _ *Facts) { s.Providers = "hospedagem=a; email=c" }, "backup="},
 		{"mail on, unsaid", func(s *Settings, _ *Facts) { s.Providers = "hospedagem=a; backup=b" }, "email="},
 		{"unknown item", func(s *Settings, _ *Facts) { s.Providers += "; nuvem=x" }, "nuvem"},
@@ -69,24 +74,27 @@ func TestThePagesSayWhatThisDeploymentDoes(t *testing.T) {
 	full := mustNew(t, settings(), everything())
 	privacy, terms := string(full.Privacy), string(full.Terms)
 	for _, want := range []string{"Versão de 23/12/2026", "Empresa de Teste", "Pessoa Teste", `href="mailto:privacidade@exemplo.test"`, "Casa Teste, Brasil", "Cofre Teste", "Correio Teste",
-		"sai depois de 30 dias", "por até 1 dia", "ver o seu endereço IP", "Descoberta de rede da chamada (STUN)", "pode guardar o conteúdo e usá-lo para treinar"} {
+		"sai depois de 30 dias", "já feitas, por até 396 dias", "por até 1 dia", "ver o seu endereço IP", "Descoberta de rede da chamada (STUN)", "pode guardar o conteúdo e usá-lo para treinar"} {
 		if !strings.Contains(privacy, want) {
 			t.Errorf("the privacy page does not say %q", want)
 		}
 	}
-	for _, want := range []string{"Versão de 23/12/2026", "Empresa de Teste", "Foro de teste.", "privacidade@exemplo.test"} {
+	for _, want := range []string{"Versão de 23/12/2026", "Empresa de Teste", "Foro de teste.", "privacidade@exemplo.test", "copiado a cada 7 dias", "até 7 dias de trabalho"} {
 		if !strings.Contains(terms, want) {
 			t.Errorf("the terms do not say %q", want)
 		}
 	}
 	// With nothing on, nothing is said of it, and the companies it would use are not listed.
 	s := settings()
-	s.Forum = ""
+	s.Forum, s.Backup = "", "1/30"
 	bare := mustNew(t, s, Facts{})
 	for _, no := range []string{"Inteligência artificial", "OpenRouter", "DeepSeek", "STUN", "Correio Teste", "sai depois de", "Foro", "<no value>"} {
 		if strings.Contains(string(bare.Privacy)+string(bare.Terms), no) {
 			t.Errorf("with the AI, the e-mail, the call server and the terms of retention off, the pages say %q", no)
 		}
+	}
+	if !strings.Contains(string(bare.Terms), "copiado todo dia") || !strings.Contains(string(bare.Terms), "até 1 dia de trabalho") {
+		t.Error("a daily copy is not what the terms say")
 	}
 	// What is asked of the AI provider is what the page promises.
 	f := everything()
@@ -136,7 +144,7 @@ func TestThePagesAreControlledText(t *testing.T) {
 // Whoever accepted a version accepted its text. A change of the text needs a new version,
 // or it would pass for what people accepted before.
 func TestTheTextChangesWithTheVersion(t *testing.T) {
-	const pinned = "9f27f558388c8520170bc2d79286216238cbbe3d97c81e228ee8e6d8dbdfb33b"
+	const pinned = "47201c673e6c9ae114fbdeeca20ebe07d8e397ee8d2fd314f72133ddc5a057ab"
 	if got := hex.EncodeToString(mustNew(t, settings(), everything()).Hash); got != pinned {
 		t.Errorf("the text of the privacy page or of the terms changed: say in the pull request that DRAW_LEGAL_VERSION has to change with the deploy, and put %s here", got)
 	}

@@ -82,7 +82,7 @@
 {{- if .Facts.AICredit}}
 <li>Se você criou um workspace que recebeu crédito de IA, um código calculado do seu e-mail, sem o nome nem o endereço, para que o crédito não seja dado de novo. Ele não tem prazo para sair.</li>
 {{- end}}
-<li>As cópias de segurança já feitas, até vencerem.</li>
+<li>As cópias de segurança já feitas, por até {{days .BackupKeep}}. Elas só servem para recuperar o serviço depois de um acidente.</li>
 </ul>
 
 <h2>Mudanças nesta página</h2>
