@@ -1,4 +1,4 @@
-{{/* RASCUNHO técnico: diz o que o código faz. Falta a revisão jurídica (docs/privacidade-e-termos.md). Mudou o texto, mude DRAW_LEGAL_VERSION. */ -}}
+{{/* Diz o que o código faz. Não passou por revisão jurídica (docs/privacidade-e-termos.md). Mudou o texto, mude DRAW_LEGAL_VERSION. */ -}}
 <p>O Draw é um editor de diagramas para trabalhar em grupo. Esta página diz que dados ele guarda, por quanto tempo, quem os recebe e o que você pode pedir.</p>
 
 <h2>Quem responde pelos dados</h2>
@@ -66,6 +66,9 @@
 <h2>Links sem login</h2>
 <p>Quem tem um link compartilhado, ou o código de incorporação de um desenho, vê o desenho sem ter conta, e pode editá-lo e comentar se o link permitir. O nome que a pessoa digita ao abrir o link aparece para quem está no desenho e fica nos comentários que ela escrever. Senha, validade e revogação ficam com quem criou o link.</p>
 
+<h2>Por que o Draw pode usar esses dados</h2>
+<p>A conta, o conteúdo e a IA são usados para prestar o serviço que você pediu. A auditoria, os limites contra abuso e as cópias de segurança protegem o serviço e quem o usa. O registro de acesso existe por causa da lei. O Draw não vende dados e não os usa para publicidade.</p>
+
 <h2>O que você pode fazer</h2>
 <ul>
 <li><strong>Ver e corrigir:</strong> no Perfil.</li>
@@ -73,6 +76,7 @@
 <li><strong>Excluir a conta:</strong> no Perfil. Não dá para desfazer.</li>
 <li><strong>Outros pedidos sobre os seus dados:</strong> escreva para <a href="mailto:{{.Contact}}">{{.Contact}}</a>.</li>
 </ul>
+<p>A lei (LGPD) também garante a você: saber se há dados seus aqui e ter uma cópia deles, corrigir o que está errado, pedir a exclusão do que é desnecessário, saber com quem foram compartilhados e se opor a um uso. Escreva para o endereço acima; a resposta chega em até 15 dias. Se ela não resolver, você pode reclamar à Autoridade Nacional de Proteção de Dados (gov.br/anpd).</p>
 
 <h2>O que fica depois de excluir a conta</h2>
 <ul>
@@ -82,7 +86,7 @@
 {{- if .Facts.AICredit}}
 <li>Se você criou um workspace que recebeu crédito de IA, um código calculado do seu e-mail, sem o nome nem o endereço, para que o crédito não seja dado de novo. Ele não tem prazo para sair.</li>
 {{- end}}
-<li>As cópias de segurança já feitas, até vencerem.</li>
+<li>As cópias de segurança já feitas, por até {{days .BackupKeep}}. Elas só servem para recuperar o serviço depois de um acidente.</li>
 </ul>
 
 <h2>Mudanças nesta página</h2>

@@ -283,6 +283,7 @@ func Load() (Config, error) {
 	docs, err := legal.New(legal.Settings{
 		Version: env("DRAW_LEGAL_VERSION", ""), Controller: env("DRAW_LEGAL_CONTROLLER", ""),
 		Privacy: env("DRAW_PRIVACY_CONTACT", ""), Providers: env("DRAW_LEGAL_PROVIDERS", ""), Forum: env("DRAW_LEGAL_FORUM", ""),
+		Backup: env("DRAW_LEGAL_BACKUP", ""),
 	}, legal.Facts{
 		AICredit: c.OpenRouterAPIKey != "", AIOwnKey: c.AIKeySecret != nil,
 		AIDenyCollection: c.AIRouting.DenyDataCollection, AIZeroRetention: c.AIRouting.ZeroRetention,

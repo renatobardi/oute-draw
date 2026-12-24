@@ -17,6 +17,7 @@ import (
 	"net/mail"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -30,6 +31,9 @@ type Settings struct {
 	Privacy    string // DRAW_PRIVACY_CONTACT, an e-mail address, with or without a name
 	Providers  string // DRAW_LEGAL_PROVIDERS, the companies the code cannot know
 	Forum      string // DRAW_LEGAL_FORUM, optional
+	// DRAW_LEGAL_BACKUP, how often the database is copied and how long a copy is kept, in
+	// days: "7/396". It is what an accident may lose, and how long deleted data lasts.
+	Backup string
 }
 
 // Facts are what the texts say of this deployment, read from the rest of the configuration.
@@ -94,6 +98,7 @@ func New(s Settings, f Facts) (*Documents, error) {
 	for _, v := range []struct{ name, value string }{
 		{"DRAW_LEGAL_VERSION", s.Version}, {"DRAW_LEGAL_CONTROLLER", s.Controller},
 		{"DRAW_PRIVACY_CONTACT", s.Privacy}, {"DRAW_LEGAL_PROVIDERS", s.Providers},
+		{"DRAW_LEGAL_BACKUP", s.Backup},
 	} {
 		if v.value == "" {
 			missing = append(missing, v.name)
@@ -119,6 +124,10 @@ func New(s Settings, f Facts) (*Documents, error) {
 	if f.hosts, f.relay, err = iceHosts(f.ICEServers); err != nil {
 		errs = append(errs, err)
 	}
+	every, keep, err := backupDays(s.Backup)
+	if err != nil {
+		errs = append(errs, err)
+	}
 	list, err := received(s.Providers, f)
 	if err != nil {
 		errs = append(errs, err)
@@ -130,6 +139,7 @@ func New(s Settings, f Facts) (*Documents, error) {
 		"Date": date.Format("02/01/2006"), "Controller": s.Controller, "Forum": s.Forum,
 		"ContactName": contact.Name, "Contact": contact.Address,
 		"Parties": list, "Facts": f, "AI": anyAI(f), "Relay": f.relay,
+		"BackupEvery": every, "BackupKeep": keep,
 	}
 	d := &Documents{Version: s.Version}
 	sum := sha256.New()
@@ -154,6 +164,17 @@ func New(s Settings, f Facts) (*Documents, error) {
 	}
 	d.Hash = sum.Sum(nil)
 	return d, nil
+}
+
+// backupDays reads DRAW_LEGAL_BACKUP.
+func backupDays(v string) (every, keep int, err error) {
+	a, b, _ := strings.Cut(v, "/")
+	every, errA := strconv.Atoi(strings.TrimSpace(a))
+	keep, errB := strconv.Atoi(strings.TrimSpace(b))
+	if errA != nil || errB != nil || every < 1 || keep < every || keep > 3650 {
+		return 0, 0, errors.New("DRAW_LEGAL_BACKUP must be the days between copies and the days a copy is kept, like 7/396")
+	}
+	return every, keep, nil
 }
 
 func oneLine(s string) bool {
