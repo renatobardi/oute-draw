@@ -973,6 +973,27 @@ func TestAnAccountDoesNotFarmCreditByRecreatingWorkspaces(t *testing.T) {
 	}
 }
 
+// The workspace the migration made has a creator whose account was never marked: the credit
+// of that account is there, and a second workspace gets none, nor does a third.
+func TestTheCreatorOfTheFirstWorkspaceHasNoOtherCredit(t *testing.T) {
+	e := withAI(t, true, true)
+	e.want(e.do("GET", "/api/me", admin, nil), 200) // signup closed: a member of the first one
+	e.srv.cfg.Signup, e.srv.cfg.MaxWorkspaces = "open", 5
+	e.exec(`UPDATE workspaces SET created_by = (SELECT id FROM users WHERE email = $1)`, admin)
+	if n := e.intq(`SELECT count(*) FROM ai_grant_accounts`); n != 0 {
+		t.Fatalf("%d accounts marked, want none before", n)
+	}
+	for _, slug := range []string{"segundo", "terceiro"} {
+		e.want(e.do("POST", "/api/workspaces", admin, map[string]string{"name": "Outro", "slug": slug}), 201)
+		if got := e.wsStatus(slug, admin).BalanceMicro; got != 0 {
+			t.Errorf("%s got %d, want no credit", slug, got)
+		}
+	}
+	if got := e.status(admin).BalanceMicro; got != 1_000_000 {
+		t.Errorf("the first workspace has %d, want its credit", got)
+	}
+}
+
 // A call that fails gives the hold back at once, in the workspace it was taken from.
 func TestAFailedCallGivesTheHoldBack(t *testing.T) {
 	e := withAI(t, true, true)
