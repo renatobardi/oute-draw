@@ -157,7 +157,10 @@ func (s *Store) CreateWorkspace(ctx context.Context, slug, name, ownerID string,
 	if err != nil {
 		return w, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO workspaces (id, slug, name, created_by, ai_grant) VALUES ($1, $2, $3, $4, $5)`,
+	// The workspace of before the accounts were marked (migration 0013) has a creator and no
+	// mark: it was the first one of that account, and has the credit.
+	if _, err := tx.Exec(ctx, `INSERT INTO workspaces (id, slug, name, created_by, ai_grant)
+		SELECT $1, $2, $3, $4, $5 AND NOT EXISTS (SELECT 1 FROM workspaces WHERE created_by = $4)`,
 		w.ID, slug, name, ownerID, tag.RowsAffected() == 1); err != nil {
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" {
