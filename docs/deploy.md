@@ -416,13 +416,13 @@ lista. A chave da casa e o crédito continuam no OpenRouter.
 
 Quem escreve `@` num comentário escolhe uma pessoa do workspace na lista. Cada pessoa mencionada recebe **um aviso
 por comentário**: no sino do workspace e, se o SMTP estiver ligado, por e-mail. Editar o comentário não repete o
-aviso nem o e-mail. Cada pessoa liga ou desliga o aviso no app e o e-mail em Configurações. Quem abre o desenho por
+aviso nem o e-mail. Cada pessoa liga ou desliga o aviso no app e o e-mail em Perfil. Quem abre o desenho por
 link de convidado não menciona ninguém.
 
 | Variável | Para quê | Sem ela |
 |---|---|---|
 | `DRAW_SMTP_HOST` | Servidor SMTP do provedor escolhido. | E-mail desligado. |
-| `DRAW_SMTP_FROM` | Remetente, como `oute-draw <draw@seu-dominio>` ou só o endereço. | E-mail desligado. |
+| `DRAW_SMTP_FROM` | Remetente, como `Draw <draw@seu-dominio>` ou só o endereço. | E-mail desligado. |
 | `DRAW_SMTP_PORT` | `587` (STARTTLS, quando o servidor oferece) ou `465` (TLS desde o primeiro byte). | `587`. Um valor que não é porta (1 a 65535) faz o app recusar a subida. |
 | `DRAW_SMTP_USER` | Usuário do SMTP. | Sem login. |
 | `DRAW_SMTP_PASSWORD` | Senha do SMTP. Vem do cofre e entra por `read -rs` + stdin, nunca por uma linha de comando. | Sem login. |
@@ -440,7 +440,7 @@ app envia fora do pedido: o comentário é salvo e a resposta volta sem esperar 
 novo depois de 1 min, 5 min, 30 min e 2 h; passadas as cinco tentativas, desiste (o aviso no sino fica). Uma
 menção com mais de 72 h na fila também é descartada, e a de um desenho na lixeira espera até ele voltar
 (ou até as 72 h). O e-mail leva o nome do desenho e o começo do comentário
-(200 caracteres), nada mais do desenho. Quem estava com o e-mail desligado na hora da menção não recebe depois:
+(200 caracteres), nada mais do desenho. Ele vai como texto e como página, com as imagens dentro da mensagem. Quem estava com o e-mail desligado na hora da menção não recebe depois:
 as preferências valem na hora de cada menção, e a menção feita com o SMTP desligado não é enviada quando ele liga.
 
 **Para ligar (Bardi, depois do merge e da imagem nova no ar):**

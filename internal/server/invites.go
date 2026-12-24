@@ -8,7 +8,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/renatobardi/oute-draw/internal/mailer"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
@@ -99,14 +98,7 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request, me s
 	sent := false
 	if s.cfg.SMTP.Enabled() && s.cfg.PublicURL != "" {
 		ws, _, _ := s.workspace(r.Context(), wsID, false)
-		who := excerpt(me.Name, 60)
-		msg := mailer.Message{
-			To:      email,
-			Subject: who + " convidou você para o workspace “" + ws.Name + "” no Draw",
-			Body: who + " convidou você para o workspace “" + ws.Name + "” no Draw.\n\n" +
-				"Para entrar, abra o endereço abaixo e faça login com este e-mail (" + email + "):\n\n" + link + "\n\n" +
-				"O convite vale por 7 dias e só funciona uma vez. Se você não esperava este convite, ignore este e-mail.\n",
-		}
+		msg := inviteMail(email, me.Name, ws.Name, link, s.cfg.PublicURL)
 		if err := s.send(r.Context(), msg); err != nil {
 			s.log.Warn("invite e-mail failed", "invite", inv.ID, "err", err)
 		} else {
