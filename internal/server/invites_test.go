@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"mime"
-	"mime/quotedprintable"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -536,9 +534,11 @@ func TestNamesDoNotAddHeadersToTheInvitationEmail(t *testing.T) {
 		if err != nil || !strings.HasSuffix(subject, "” no Draw") || strings.ContainsFunc(subject, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }) {
 			t.Errorf("%q: subject %q %v", name, subject, err)
 		}
-		body, err := io.ReadAll(quotedprintable.NewReader(m.Body))
-		if err != nil || !strings.Contains(string(body), "/convite#"+inv.token()) {
-			t.Errorf("%q: the body lost the link: %v", name, err)
+		parts := readEmail(t, got.Data)
+		for _, kind := range []string{"text/plain", "text/html"} {
+			if !strings.Contains(parts[kind], "/convite#"+inv.token()) {
+				t.Errorf("%q: %s lost the link", name, kind)
+			}
 		}
 	}
 }

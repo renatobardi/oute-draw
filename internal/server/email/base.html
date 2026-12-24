@@ -1,0 +1,62 @@
+{{- /*
+As peças dos e-mails. Tabelas e estilo em cada elemento porque há leitor de e-mail que ignora o resto; o <style> só
+melhora: celular e tema escuro. As cores são os tokens do DS em hexadecimal (docs/design/ds-draw.md, "E-mails").
+*/ -}}
+{{define "inicio"}}<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
+<title>Draw</title>
+<style>
+  :root { color-scheme: light dark; supported-color-schemes: light dark; }
+  body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
+  @media (max-width: 599px) {
+    .pagina { padding: 24px 12px !important; }
+    .miolo { padding: 24px 20px !important; }
+    .acao, .acao tbody, .acao tr, .acao td, .acao a { display: block !important; width: auto !important; text-align: center !important; }
+  }
+  @media (prefers-color-scheme: dark) {
+    .fundo { background-color: #0c0a09 !important; }
+    .cartao { background-color: #1c1917 !important; border-color: #33302e !important; }
+    .bloco { background-color: #292524 !important; border-color: #33302e !important; }
+    .texto { color: #fafaf9 !important; }
+    .apoio, .apoio a { color: #a6a09b !important; }
+    .botao { background-color: #e7e5e4 !important; }
+    .botao a { color: #1c1917 !important; }
+  }
+</style>
+</head>
+<body class="fundo" style="margin:0;padding:0;background-color:#fafaf9;">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px;color:#fafaf9;">{{.Preview}}</div>
+<table role="presentation" class="fundo" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#fafaf9;">
+<tr><td class="pagina" align="center" style="padding:40px 16px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;table-layout:fixed;">
+<tr><td align="left" style="padding:0 4px 20px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td valign="middle"><img src="cid:marca@draw" width="32" height="32" alt="" style="display:block;border:0;width:32px;height:32px;"></td>
+<td class="texto" valign="middle" style="padding-left:10px;font-size:18px;line-height:32px;font-weight:600;letter-spacing:-0.025em;color:#0c0a09;">Draw</td>
+</tr></table>
+</td></tr>
+<tr><td class="cartao" align="left" style="background-color:#ffffff;border:1px solid #e7e5e4;border-radius:14px;overflow:hidden;">
+{{end}}
+
+{{define "avatar"}}<td width="36" valign="top" style="width:36px;">
+<table role="presentation" width="36" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="36" height="36" align="center" valign="middle" style="width:36px;height:36px;border-radius:18px;background-color:#f4c9d4;color:#1c1917;font-size:14px;line-height:36px;font-weight:600;">{{.Initial}}</td>
+</tr></table>
+</td>{{end}}
+
+{{define "fim"}}</td></tr>
+<tr><td class="apoio" align="left" style="padding:20px 4px 0;font-size:12px;line-height:18px;color:#79716b;">
+{{if .Home}}<a href="{{.Home}}" style="color:#79716b;font-weight:500;text-decoration:underline;">Draw</a>{{else}}Draw{{end}} · Pense junto. Mostre pronto.
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+{{end}}

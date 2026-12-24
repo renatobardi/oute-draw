@@ -11,7 +11,7 @@ import (
 )
 
 func TestBuildCannotAddHeadersFromText(t *testing.T) {
-	raw, err := Build("Draw <draw@exemplo.test>", "bia@exemplo.test", "Plano\r\nBcc: alvo@exemplo.test", "linha\r\n.\r\nQUIT\r\nBcc: alvo@exemplo.test", time.Unix(0, 0))
+	raw, err := Build("Draw <draw@exemplo.test>", Message{To: "bia@exemplo.test", Subject: "Plano\r\nBcc: alvo@exemplo.test", Body: "linha\r\n.\r\nQUIT\r\nBcc: alvo@exemplo.test"}, time.Unix(0, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,11 +28,11 @@ func TestBuildCannotAddHeadersFromText(t *testing.T) {
 
 func TestBuildRefusesBadAddresses(t *testing.T) {
 	for _, to := range []string{"", "sem-arroba", "a@b.test\r\nBcc: c@d.test", "a@b.test, c@d.test"} {
-		if _, err := Build("draw@exemplo.test", to, "s", "b", time.Now()); err == nil {
+		if _, err := Build("draw@exemplo.test", Message{To: to, Subject: "s", Body: "b"}, time.Now()); err == nil {
 			t.Errorf("to %q accepted", to)
 		}
 	}
-	if _, err := Build("lixo", "a@b.test", "s", "b", time.Now()); err == nil {
+	if _, err := Build("lixo", Message{To: "a@b.test", Subject: "s", Body: "b"}, time.Now()); err == nil {
 		t.Error("bad from accepted")
 	}
 }

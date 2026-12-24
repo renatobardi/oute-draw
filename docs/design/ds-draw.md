@@ -182,6 +182,29 @@ Os tokens são os do modelo (`web/src/ui/tokens/radius.css`). A regra é por tip
 
 Raio escrito à mão só no marcador de comentário, que tem forma de balão (três cantos redondos e um reto). O mesmo teste cobre isso.
 
+## E-mails
+
+O Draw envia dois e-mails: o convite para um workspace e o aviso de menção. Os textos ficam em `internal/server/email.go` e as páginas em `internal/server/email/`. Cada um vai como texto puro e como página; o leitor mostra a que souber.
+
+| Item | Regra |
+| --- | --- |
+| Estrutura | Marca, um card de até 560 px, um botão primário, rodapé com a frase da marca. As peças comuns estão em `base.html` |
+| Cor | Os tokens do DS em hexadecimal, porque há leitor de e-mail que não entende `oklch` nem `var()`: `foreground` `#0c0a09`, `primary` `#1c1917`, `muted-foreground` `#79716b`, `border` `#e7e5e4`, `muted` `#f5f5f4`, fundo `#fafaf9`. O tema escuro entra por `prefers-color-scheme`, no leitor que o respeita |
+| Fonte | Inter, se a pessoa a tiver; senão, a do sistema. A fonte não vai no e-mail |
+| Tamanho | A escala da interface: título 20 px, corpo 14 px, apoio 12 px |
+| Marca | A do favicon (sakura rosa no quadrado escuro): aparece em fundo claro e escuro |
+| Imagem | PNG dentro da própria mensagem (`cid:`). Abrir o e-mail não pede nada a servidor nenhum, e a imagem não depende do proxy |
+| Ilustração | Só no convite, que chega uma vez. O aviso de menção se repete, e nele o destaque é o comentário |
+| Texto de pessoa | Nome, título e comentário passam por `mailText` e pelo escape do `html/template`. Um teste confere com entrada hostil |
+
+A fonte da ilustração é `email/convite.html`, nesta pasta, com nomes inventados. Para gerar os PNGs de novo: `node docs/design/email/render.cjs`. Para ver os e-mails no navegador:
+
+```bash
+DRAW_EMAIL_PREVIEW=/tmp go test ./internal/server -run TestEmailPreview
+```
+
+Situação: **Extensão do Draw**.
+
 ## Uso nas telas
 
 Botão cru, tamanho de fonte fora da escala, sombra e raio arbitrários não são desvio do DS: são telas que não usam o DS. Estão na [#236](https://github.com/renatobardi/oute-draw/issues/236). As regras de sombra e de raio por tipo de superfície entram neste documento quando ela for feita.

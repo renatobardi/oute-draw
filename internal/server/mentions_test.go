@@ -266,19 +266,24 @@ func TestMentionEmail(t *testing.T) {
 	if len(msgs) != 1 || msgs[0].To != bia || msgs[0].From != "draw@oute.pro" {
 		t.Fatalf("messages = %+v", msgs)
 	}
-	head, body, _ := strings.Cut(msgs[0].Data, "\r\n\r\n")
+	head, _, _ := strings.Cut(msgs[0].Data, "\r\n\r\n")
+	parts := readEmail(t, msgs[0].Data)
 	for _, line := range strings.Split(head, "\r\n") {
 		if strings.HasPrefix(strings.ToLower(line), "bcc:") {
 			t.Fatalf("a title or comment added a header: %q", head)
 		}
 	}
 	for _, want := range []string{"admin mencionou", "Revise @bia", "https://draw.exemplo.test/scene/" + scene} {
-		if !strings.Contains(strings.ReplaceAll(body+head, "=\r\n", ""), want) && !strings.Contains(body, strings.ReplaceAll(want, " ", "=20")) {
-			t.Errorf("e-mail lacks %q:\n%s", want, msgs[0].Data)
+		for _, kind := range []string{"text/plain", "text/html"} {
+			if !strings.Contains(parts[kind], want) {
+				t.Errorf("%s lacks %q:\n%s", kind, want, parts[kind])
+			}
 		}
 	}
-	if strings.Contains(msgs[0].Data, "CONTEUDO-DO-DESENHO") || strings.Contains(msgs[0].Data, "segredo-do-desenho") {
-		t.Fatalf("the e-mail carries the content of the drawing:\n%s", msgs[0].Data)
+	for _, kind := range []string{"text/plain", "text/html"} {
+		if strings.Contains(parts[kind], "CONTEUDO-DO-DESENHO") || strings.Contains(parts[kind], "segredo-do-desenho") {
+			t.Fatalf("the e-mail carries the content of the drawing:\n%s", parts[kind])
+		}
 	}
 
 	// Once per mention: running again, editing the comment, and mentioning again send nothing.

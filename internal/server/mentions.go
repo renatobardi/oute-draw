@@ -9,7 +9,6 @@ import (
 
 	"net/http"
 
-	"github.com/renatobardi/oute-draw/internal/mailer"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
@@ -180,22 +179,6 @@ func excerpt(body string, max int) string {
 	return string([]rune(t)[:max]) + "…"
 }
 
-// mailFor writes the e-mail of a mention. It carries the name of the drawing and the
-// start of the comment, nothing else of the drawing.
-func (s *Server) mailFor(j store.MailJob) mailer.Message {
-	title := excerpt(j.SceneTitle, 80)
-	author := excerpt(j.AuthorName, 60)
-	var b strings.Builder
-	b.WriteString("Olá, " + excerpt(j.ToName, 60) + ".\n\n")
-	b.WriteString(author + " mencionou você em um comentário do desenho “" + title + "”:\n\n")
-	b.WriteString("“" + excerpt(j.Body, 200) + "”\n\n")
-	if s.cfg.PublicURL != "" {
-		b.WriteString("Abrir o desenho: " + s.cfg.PublicURL + "/scene/" + j.SceneID + "\n\n")
-	}
-	b.WriteString("Você recebe este e-mail porque as notificações por e-mail estão ligadas nas suas Configurações. Desligue por lá.\n")
-	return mailer.Message{To: j.To, Subject: author + " mencionou você em “" + title + "”", Body: b.String()}
-}
-
 // sendMail sends what is due, one e-mail per mention, and returns how many went out.
 func (s *Server) sendMail(ctx context.Context) int {
 	jobs, err := s.store.ClaimMail(ctx, mailBatch)
@@ -205,7 +188,7 @@ func (s *Server) sendMail(ctx context.Context) int {
 	}
 	sent := 0
 	for _, j := range jobs {
-		sendErr := s.send(ctx, s.mailFor(j))
+		sendErr := s.send(ctx, mentionMail(j, s.cfg.PublicURL))
 		if sendErr != nil {
 			s.log.Warn("mention e-mail failed", "comment", j.CommentID, "attempt", j.Attempts+1, "err", sendErr)
 		} else {
