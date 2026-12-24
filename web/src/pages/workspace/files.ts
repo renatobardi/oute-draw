@@ -3,6 +3,7 @@ import { ApiError, api, memberDoor, sceneApi } from "../../api";
 import { pickAppState } from "../../editor/appState";
 // Direto do adaptador, que não tem imports: o motor de canvas continua fora do workspace.
 import { checkSize, readDrawing, toDrawDocument } from "../../engine/draw";
+import { previewIsCheap } from "../../engine/previewCost";
 import type { SceneElement } from "../../formats/drawio-scene";
 import type { ExportFormat } from "./dialogs";
 
@@ -59,6 +60,29 @@ const drawingsOf = async (file: File): Promise<Drawing[]> => {
 };
 
 /**
+ * A miniatura do desenho importado, para a lista mostrá-lo antes de alguém o abrir. Fica de fora o desenho
+ * pesado, que travaria a aba no meio da importação: ganha a dele ao ser aberto. Uma falha aqui não desfaz
+ * a importação.
+ */
+const savePreview = async (sceneId: string, drawing: Drawing) => {
+  if (!previewIsCheap(drawing.elements, drawing.files)) return;
+  try {
+    const engine = await import("../../engine");
+    const files = Object.entries(drawing.files ?? {}).flatMap(([id, f]) =>
+      f?.dataURL ? [[id, { id, dataURL: f.dataURL, mimeType: /^data:([^;,]+)/.exec(f.dataURL)?.[1] ?? "image/png", created: Date.now() }]] : [],
+    );
+    const thumbnail = await engine.drawPreview({
+      elements: engine.restoreScene(drawing.elements),
+      appState: pickAppState(drawing.appState),
+      files: Object.fromEntries(files),
+    });
+    if (thumbnail) await sceneApi(memberDoor(sceneId)).save({ elements: [], thumbnail });
+  } catch {
+    // Sem a miniatura, o desenho importado continua inteiro.
+  }
+};
+
+/**
  * Importing .draw, .excalidraw, draw.io and PlantUML files. A file is untrusted: each reader
  * checks its size and content before anything is sent.
  */
@@ -77,6 +101,7 @@ export const importFiles = async (files: File[], collectionId: string | null) =>
         });
         if (drawing.slides.length) await api.patchScene(id, { slideOrder: drawing.slides });
         await uploadEmbeddedFiles(id, drawing.files);
+        await savePreview(id, drawing);
         notices.push(...drawing.notices.map((n) => `${drawing.title}: ${n}`));
         ok++;
       }
