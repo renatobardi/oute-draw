@@ -297,17 +297,11 @@ func TestWhoSignsInIsAMemberOnlyWhereSignupIsClosed(t *testing.T) {
 func TestThePersonCreatedIsNotAMemberByTheDatabase(t *testing.T) {
 	e := setup(t)
 	conn := testConn(t)
-	e.sql(`INSERT INTO users (id, email, name, role) VALUES (gen_random_uuid(), 'direto@exemplo.test', 'Direto', 'admin')`)
+	e.sql(`INSERT INTO users (id, email, name) VALUES (gen_random_uuid(), 'direto@exemplo.test', 'Direto')`)
 	if n := countRows(t, conn, "memberships", "WHERE user_id = (SELECT id FROM users WHERE email = 'direto@exemplo.test')"); n != 0 {
 		t.Errorf("a person written straight into the table has %d memberships, want none", n)
 	}
-	// Nor does it copy users.role, which nobody reads any more (#274, step 3).
 	e.want(e.do("GET", "/api/me", "membro@oute.pro", nil), 200)
-	e.sql(`UPDATE users SET role = 'admin' WHERE email = 'membro@oute.pro'`)
-	if n := countRows(t, conn, "memberships", "WHERE role = 'editor' AND user_id = (SELECT id FROM users WHERE email = 'membro@oute.pro')"); n != 1 {
-		t.Error("a change of users.role changed the membership")
-	}
-	e.srv.forgetUsers()
 	e.want(e.do("PATCH", "/api/users/"+store.NewID(), "membro@oute.pro", map[string]string{"role": "viewer"}), 403)
 }
 

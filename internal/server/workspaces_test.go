@@ -201,7 +201,7 @@ func TestWorkspaceTableRefusesHostileRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	user = store.NewID()
-	if _, err := conn.Exec(ctx, `INSERT INTO users (id, email, name, role) VALUES ($1, 'ana@exemplo.test', 'Ana', 'editor')`, user); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO users (id, email, name) VALUES ($1, 'ana@exemplo.test', 'Ana')`, user); err != nil {
 		t.Fatal(err)
 	}
 	member := func(role string) error {
@@ -306,7 +306,7 @@ func seedScopedTables(t *testing.T, conn *pgx.Conn, n int, role string, style bo
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users (id, email, name, role) VALUES ($1, $2, 'Ana', $3)`, []any{user, "p" + tag + "@exemplo.test", role}},
+		{`INSERT INTO users (id, email, name) VALUES ($1, $2, 'Ana')`, []any{user, "p" + tag + "@exemplo.test"}},
 		{`INSERT INTO collections (id, name, owner_id) VALUES ($1, 'Coleção', $2)`, []any{col, user}},
 		{`INSERT INTO scenes (id, title, collection_id, owner_id) VALUES ($1, 'Desenho', $2, $3)`, []any{scene, col, user}},
 		{`INSERT INTO scene_files (scene_id, file_id, mime_type, data) VALUES ($1, 'f1', 'image/png', '\x89504e47')`, []any{scene}},
@@ -321,6 +321,11 @@ func seedScopedTables(t *testing.T, conn *pgx.Conn, n int, role string, style bo
 		{`INSERT INTO team_style (style) SELECT '{}' WHERE NOT EXISTS (SELECT 1 FROM team_style)`, nil}, // one row per workspace at most, in every shape the table had
 		{`INSERT INTO api_tokens (id, user_id, name, hash, hint, scopes, expires_at) VALUES ($1, $2, 't', $3, 'abcd', '{read}', now() + interval '1 day')`, []any{token, user, []byte(tag)}},
 		{`INSERT INTO api_calls (token_id, method, route, status, duration_ms) VALUES ($1, 'GET', '/api/v1/scenes', 200, 1)`, []any{token}},
+	}
+	// The role was a column of users, with no default, until migrations 0028 and 0032.
+	if countRows(t, conn, "pg_attribute", `WHERE attrelid = 'users'::regclass AND attname = 'role' AND NOT attisdropped`) == 1 {
+		seed[0].sql = `INSERT INTO users (id, email, name, role) VALUES ($1, $2, 'Ana', $3)`
+		seed[0].args = append(seed[0].args, role)
 	}
 	if len(seed)-1 != len(scopedTables) {
 		t.Fatalf("the seed covers %d tables and scopedTables has %d", len(seed)-1, len(scopedTables))

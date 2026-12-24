@@ -530,6 +530,8 @@ docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -l
 - Espere `"clear":0` e `"unreadable":0` na saída do `clear`. `sealed` é o total de links e tokens de imagem.
 - O app não precisa parar, e os links continuam abrindo durante o comando. É uma transação só: se falhar, nada muda.
   Rodar de novo não faz mal.
+- **A coluna `token` e este comando ficam.** Uma cópia do banco de antes do `clear` volta com os tokens em claro; depois de
+  restaurá-la, rode o `clear` de novo.
 - **O `clear` não alcança os backups de antes.** Quem quiser fechar também esses revoga o link e cria outro.
 
 **Rollback:** com a imagem anterior,
@@ -692,10 +694,9 @@ um dono. Olhe as linhas (de que desenho são, de quando, quem criou) e decida:
 **Voltar atrás:** a imagem anterior funciona com o schema novo (ensaiado: criar, editar, compartilhar, comentar,
 convidar, excluir desenho, conta e workspace). Uma referência a algo de outro workspace responde 404 nela também.
 
-**O que ainda sai:** `users.role` não é mais lida nem gravada; o papel é o de `memberships`, e quem está em
-`DRAW_ADMIN_EMAILS` vira admin do primeiro workspace a cada login, se for membro dele. A coluna fica, com o padrão
-`viewer`, porque a imagem anterior a cita. Depois que a imagem desta migração for a anterior, uma migração futura pode
-fazer `ALTER TABLE users DROP COLUMN role`.
+**`users.role` saiu** na migração `0032_drop_users_role.sql`: o papel é o de `memberships`, e quem está em
+`DRAW_ADMIN_EMAILS` vira admin do primeiro workspace a cada login, se for membro dele. A volta atrás de uma versão continua
+funcionando. Uma imagem de antes da migração 0028 cita a coluna e não funciona mais com este banco.
 
 ## 24. Prova de que o pedido passou pelo login (#297)
 
