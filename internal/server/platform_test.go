@@ -575,7 +575,7 @@ func TestMeasureThePlatformList(t *testing.T) {
 		t.Skip("DRAW_MEASURE not set")
 	}
 	e, _, _ := withChief(t)
-	e.sql(`INSERT INTO users (id, email, name, role) SELECT gen_random_uuid(), 'dono' || i || '@exemplo.test', 'Dono ' || i, '' || 'viewer' FROM generate_series(1, 10000) i`)
+	e.sql(`INSERT INTO users (id, email, name) SELECT gen_random_uuid(), 'dono' || i || '@exemplo.test', 'Dono ' || i FROM generate_series(1, 10000) i`)
 	e.sql(`INSERT INTO workspaces (id, slug, name) SELECT gen_random_uuid(), 'muitos-' || i, 'Muitos ' || i FROM generate_series(1, 10000) i`)
 	e.sql(`INSERT INTO memberships (workspace_id, user_id, role) SELECT w.id, u.id, 'owner' FROM workspaces w JOIN users u ON u.email = 'dono' || substr(w.slug, 8) || '@exemplo.test' ON CONFLICT DO NOTHING`)
 	e.sql(`ANALYZE`)

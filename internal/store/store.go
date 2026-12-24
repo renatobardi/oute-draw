@@ -209,7 +209,6 @@ type User struct {
 
 // EnsureUser returns the user for email, creating it on first sight. The name the login
 // sends is kept in login_name; it is the shown name only while the person has no alias.
-// The column users.role is no longer read nor written (migration 0028).
 func (s *Store) EnsureUser(ctx context.Context, email, name string) (User, error) {
 	var u User
 	// xmax is zero on a row this statement inserted, and not on one it updated.
