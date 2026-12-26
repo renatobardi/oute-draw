@@ -1,0 +1,123 @@
+# Teste de ponta a ponta na produção
+
+Um roteiro que usa o Draw pela interface, como uma pessoa, do login até a exclusão do que criou. Roda à mão, pelo
+workflow **E2E produção**, e entrega um relatório em HTML. O código está em `e2e/prod/`.
+
+## Como ele não toca no que é seu
+
+- **Workspace descartável.** O roteiro cria um workspace `e2e-<data>-<hora>`, faz tudo dentro dele e o exclui no fim.
+  Os outros workspaces da conta só são lidos.
+- **Guarda.** Todo pedido que escreve passa por `forbidden`, em `e2e/prod/lib/harness.mjs`, e só sai se estiver na
+  lista: o workspace descartável, o perfil da conta (devolvido ao que era), a prévia de convite, os links e os tokens
+  que o próprio roteiro criou. Excluir a conta, aceitar os termos, aceitar convite e as ações de admin da plataforma
+  são barradas, mesmo que uma jornada peça. A guarda tem teste (`e2e/prod/test/guarda.test.mjs`), e o workflow o roda
+  antes de abrir o navegador.
+- **Sessão conferida.** Antes de escrever, o roteiro lê `/api/me`. Com `E2E_EXPECT_EMAIL` definido, ele para se a
+  sessão for de outra conta.
+- **Capturas.** O nome e o e-mail de quem fez login são cobertos nas capturas e trocados no texto do relatório. Nas
+  telas que podem mostrar outro workspace (o menu de troca, a volta de "Manter") o roteiro não tira captura, nem na
+  falha.
+
+## O que ele percorre
+
+| Suíte | Jornadas |
+|---|---|
+| `01-sem-login` | Home nos dois temas e larguras, "Entrar" até o Google, privacidade, termos, `security.txt`, API e endereços recusados sem sessão, link que não existe |
+| `02-workspace` | A sessão abre o app, criar o workspace do teste, menu de troca, endereços que não existem |
+| `03-desenhos` | Novo desenho (em branco, os seis modelos, colando código), renomear, duplicar, grade e lista, busca por título e por texto, 390 px |
+| `04-colecoes` | Criar, renomear, mover desenho para dentro e para fora, criar de dentro, excluir com desenho |
+| `05-lixeira` | Mandar, restaurar, excluir de vez com confirmação, esvaziar |
+| `06-arquivos` | Exportar nos seis formatos, importar `.draw`, `.excalidraw`, `.drawio` e PlantUML, arquivo que não é desenho |
+| `07-editor` | Cada ferramenta, salvar e recarregar; mover e redimensionar com seta presa, texto preso e grupo; propriedades; desfazer; zoom; menu de contexto; limpar; tema; 390 px |
+| `08-paineis` | Código do diagrama, estilo do diagrama, slides e apresentação (PDF e PPTX), documento, biblioteca, ícone do time (com SVG hostil), exportar imagem (PNG, SVG, PDF, teclado com a janela aberta), menu do editor |
+| `09-historico` | Salvar versão com nome, prévia, restaurar, excluir |
+| `10-comentarios` | Criar, responder, resolver, reabrir, excluir; comentar a partir de um elemento; marcação como texto |
+| `11-compartilhar` | Link de leitura e de edição, senha curta recusada, validade, copiar, revogar; incorporação como imagem |
+| `12-convidado` | Sem login: link de leitura (não escreve, nem pela API), link de edição com senha, desenho ao vivo com o membro, comentário de convidado com marcação, link revogado, expirado e de desenho na lixeira |
+| `13-membros` | Lista, o último dono não sai, convite (criar, link, página do convite, cancelar) |
+| `14-tokens` | Criar token, API de agentes (ler, escrever, comentar, exportar), token só de leitura, chamadas, revogar |
+| `15-configuracoes` | Nome do workspace, uso e limites, estilo do time, presets de IA, interruptor da IA, auditoria |
+| `16-perfil` | Perfil, avatar, tema, avisos de menção, sino, a janela de excluir a conta (sem confirmar) |
+| `17-dados` | Exportar o workspace (`.zip`) e os dados da conta (JSON) |
+| `99-limpeza` | Conferir que nada ficou, excluir o workspace pela tela, voltar atrás ("Manter") e excluir de novo |
+
+Cada janela é fechada pelo botão e por Esc. O clique fora é conferido nos dois sentidos: fecha nas janelas que o app
+marca para isso (Compartilhar, prévia de versão) e **não** fecha nas que têm formulário.
+
+## O que fica depois
+
+- **O workspace em exclusão.** O app não apaga um workspace na hora: ele fica 7 dias em "Workspaces em exclusão", nas
+  Configurações dos seus outros workspaces, com o botão "Manter", e depois o servidor o apaga de vez
+  ([retenção](retencao.md)). O roteiro esvazia o workspace antes de excluí-lo.
+- **A marca de crédito de IA** (`ai_grant_accounts`), que por desenho do app não sai.
+- **O log do processo**, com ids e sem conteúdo.
+
+Uma execução interrompida pode deixar um workspace `e2e-…` ativo: a execução seguinte o exclui ao começar e diz isso
+no relatório. Se a conta já tiver o máximo de workspaces, ou o servidor não deixar criar (`DRAW_SIGNUP=closed`), o
+roteiro para na suíte 02 e não escreve nada.
+
+## O que ele não cobre
+
+- **Segunda conta:** aceitar convite, trocar papel, remover membro, sair do workspace, menção e o e-mail de menção.
+- **IA paga:** texto para diagrama, imagem para diagrama, edição e revisão gastam crédito real.
+- **Chamada de voz e de tela.**
+- **Admin da plataforma** e **excluir a conta**: barrados pela guarda.
+- **"Sair":** encerraria a sessão que o roteiro usa; só o endereço do link é conferido.
+- **Convite com e-mail ligado:** criar o convite manda um e-mail de verdade. O endereço convidado é o de
+  `E2E_INVITE_EMAIL`; sem ele, o da própria conta com `+e2e`. O convite é cancelado em seguida.
+
+## Preparar (uma vez, e de novo quando a sessão vencer)
+
+O login é do Google, e o roteiro não digita senha: ele usa uma sessão sua, guardada como segredo do ambiente
+`e2e-producao` do GitHub. A sessão vale 7 dias (`OAUTH2_PROXY_COOKIE_EXPIRE`).
+
+1. No navegador, com o Draw aberto e a sua sessão, abra as ferramentas de desenvolvedor, aba **Rede**, recarregue e
+   clique no pedido `me`. Em **Cabeçalhos do pedido**, copie o valor inteiro de `Cookie`.
+2. No terminal, grave o segredo. O comando pede o valor e não o mostra; cole e tecle Enter:
+
+    ```sh
+    gh secret set E2E_SESSION_COOKIE --env e2e-producao --repo renatobardi/oute-draw
+    ```
+
+3. Opcional, do mesmo jeito: `E2E_EXPECT_EMAIL` (o e-mail da conta; o roteiro para se a sessão for de outra) e
+   `E2E_INVITE_EMAIL` (o endereço que recebe o convite de teste).
+
+O valor é uma credencial: não vai para conversa, issue, arquivo nem linha de comando. Se vazar, saia do Draw em todos
+os navegadores e troque o `OAUTH2_PROXY_COOKIE_SECRET` ([deploy](deploy.md)), o que derruba todas as sessões.
+
+No ambiente `e2e-producao` (Settings › Environments) dá para exigir a sua aprovação antes de cada execução.
+
+## Rodar
+
+Em **Actions › E2E produção › Run workflow**. Os campos:
+
+- **suítes**: vazio roda todas; `03,07` roda só essas (a 02 e a 99 entram sempre).
+- **navegador**: `chromium` é o conferido. `webkit` e `firefox` estão disponíveis e ainda não foram conferidos.
+
+O resumo aparece na página da execução. O relatório é o artefato `relatorio-e2e`: um arquivo
+`relatorio-e2e-<data>T<hora>Z.html`, sem nada de fora, com cada jornada, os passos, as capturas e a tabela de limpeza
+(o que foi criado e como saiu). O artefato fica 7 dias. **O repositório é público:** quem tem conta no GitHub baixa o
+artefato. Por isso o relatório não leva o seu nome, o seu e-mail nem a sessão.
+
+A execução falha quando uma jornada falha, quando sobra algo que não foi apagado, ou quando a sessão não vale.
+
+## Rodar contra o app local
+
+Com o app em modo `dev` e `DRAW_SIGNUP=open` (README, "Desenvolvimento"):
+
+```sh
+cd e2e/prod
+npm ci && npx playwright install chromium
+npm test                                   # a guarda
+E2E_BASE_URL=http://127.0.0.1:8099 node run.mjs
+```
+
+A suíte `01-sem-login` é pulada no modo `dev`, em que todo pedido já chega com sessão. Variáveis: `E2E_SUITES`,
+`E2E_BROWSER`, `E2E_OUT` (pasta do relatório), `E2E_TIMEOUT_MS`.
+
+## Jornada nova
+
+Uma suíte é um arquivo em `e2e/prod/suites/`, com `id`, `title` e `tests`. Cada teste recebe `t` (página, passos,
+capturas) e `run` (API de apoio, registro do que foi criado). O que o teste cria entra em `run.created(...)` com a
+forma de apagar; o que ele apaga, em `run.deleted(...)`. Rota nova que escreve fora de `/api/w/<workspace>/` precisa
+entrar na guarda, com teste.

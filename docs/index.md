@@ -11,3 +11,4 @@ comentários, apresentações, chamadas, diagrama como código e API para agente
 - **Operação e segurança**: [limites](limites.md), [cabeçalhos](cabecalhos.md), [auditoria](auditoria.md),
   [retenção e exclusão](retencao.md), [privacidade e termos](privacidade-e-termos.md) e [esperas na requisição](esperas-na-requisicao.md).
 - **Diagramas gerados**: o [diagrama do repo](diagrama-repo.md) e o [mapa vivo do host](mapa-vivo.md).
+- **Teste pela interface, na produção**: [teste de ponta a ponta](teste-e2e-producao.md).

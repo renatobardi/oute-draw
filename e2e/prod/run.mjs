@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+// Roteiro de ponta a ponta do Draw, pela interface, num workspace descartável (docs/teste-e2e-producao.md).
+// Uso: node run.mjs            (variáveis: lib/harness.mjs, função config)
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Run, SLUG_RE, Skip, T, config } from "./lib/harness.mjs";
+import { render, stamp } from "./lib/report.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const run = new Run(config());
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a.map((x) => run.mask(x)));
+
+async function preflight() {
+  if (!run.cfg.local && !run.cfg.cookie) throw new Error("E2E_SESSION_COOKIE está vazio: sem sessão o roteiro não entra.");
+  if (run.cfg.cookie) for (const part of run.cfg.cookie.split(/;\s*/)) run.secret(part.includes("=") ? part.slice(part.indexOf("=") + 1) : part);
+  const r = await run.api("GET", "/api/me");
+  if (r.status !== 200 || !r.json?.user?.email) throw new Error(`A sessão não vale mais: GET /api/me respondeu ${r.status}. Renove o segredo E2E_SESSION_COOKIE (docs/teste-e2e-producao.md).`);
+  run.me = r.json;
+  if (run.cfg.expectEmail && r.json.user.email.toLowerCase() !== run.cfg.expectEmail) throw new Error("A sessão é de outra conta, e não da que o roteiro espera (E2E_EXPECT_EMAIL).");
+  log(`sessão válida; ${r.json.workspaces.length} workspace(s) na conta`);
+  // O que uma execução interrompida deixou para trás.
+  for (const w of r.json.workspaces.filter((w) => SLUG_RE.test(w.slug) && w.role === "owner")) {
+    const before = run.slug;
+    run.slug = w.slug;
+    const d = await run.api("DELETE", run.w("/api/workspace"), { confirm: w.slug });
+    run.slug = before;
+    run.note(`Workspace ${w.slug}, de uma execução anterior, ${d.status === 202 ? "foi excluído agora" : `não saiu (status ${d.status})`}.`);
+  }
+}
+
+async function cleanup() {
+  for (const e of [...run.ledger].reverse()) {
+    if (e.state !== "criado" || !e.undo) continue;
+    try {
+      await e.undo();
+      e.state = "apagado na limpeza final";
+    } catch (err) {
+      e.state = `FICOU: ${String(err.message).slice(0, 160)}`;
+    }
+  }
+  if (!run.me) return;
+  const me = await run.api("GET", "/api/me");
+  const left = (me.json?.workspaces ?? []).filter((w) => SLUG_RE.test(w.slug));
+  for (const w of left) run.ledger.push({ kind: "workspace", label: w.slug, at: new Date(), state: "FICOU: ainda aparece na conta depois da limpeza" });
+}
+
+async function main() {
+  const files = readdirSync(join(here, "suites")).filter((f) => f.endsWith(".mjs")).sort();
+  const suites = [];
+  for (const f of files) suites.push({ file: f, ...(await import(pathToFileURL(join(here, "suites", f)).href)).default });
+  const wanted = (s) => !run.cfg.suites.length || s.always || run.cfg.suites.some((w) => s.id === w || s.id.startsWith(`${w}-`) || s.id.split("-")[0] === w);
+  await run.launch();
+  try {
+    await preflight().catch((e) => {
+      run.fatal = e.message;
+      log("✗", e.message);
+    });
+    for (const suite of suites.filter(wanted)) {
+      log(`▸ ${suite.id} · ${suite.title}`);
+      for (const [name, fn] of Object.entries(suite.tests)) {
+        const t = new T(run, suite, name);
+        const res = { suite: suite.id, suiteTitle: suite.title, name, status: "ok", ms: 0, steps: t.steps, shots: t.shots };
+        run.results.push(res);
+        const t0 = Date.now();
+        if (suite.needsSession !== false && !run.me) {
+          res.status = "bloqueado";
+          res.reason = "Sem sessão válida.";
+        } else if (suite.needsWorkspace !== false && !run.slug) {
+          res.status = "bloqueado";
+          res.reason = "O workspace descartável não foi criado; sem ele nada é escrito.";
+        } else {
+          try {
+            await fn(t, run);
+          } catch (e) {
+            if (e instanceof Skip) {
+              res.status = "pulado";
+              res.reason = e.message;
+            } else {
+              res.status = "falhou";
+              res.error = `${e.message}${e.cause ? `\n${String(e.cause.message).split("\n").slice(0, 6).join("\n")}` : ""}`;
+              for (const p of t.pages) if (!p.isClosed()) await t.shot(p, "no momento da falha");
+            }
+          }
+        }
+        await t.close();
+        res.ms = Date.now() - t0;
+        log(`  ${res.status === "ok" ? "✓" : res.status === "falhou" ? "✗" : "–"} ${name} (${res.ms} ms)${res.error ? `\n    ${res.error.split("\n")[0]}` : ""}${res.reason ? `: ${res.reason}` : ""}`);
+      }
+    }
+  } catch (e) {
+    run.fatal = e.message;
+    log("✗", e.message);
+  } finally {
+    await cleanup().catch((e) => (run.fatal = `${run.fatal ? `${run.fatal}\n` : ""}A limpeza final falhou: ${e.message}`));
+    await run.browser?.close().catch(() => {});
+  }
+  const finished = new Date();
+  mkdirSync(run.cfg.out, { recursive: true });
+  const file = join(run.cfg.out, `relatorio-e2e-${stamp(run.startedAt)}.html`);
+  writeFileSync(file, render(run, finished));
+  const failed = run.results.filter((r) => r.status === "falhou").length;
+  const left = run.ledger.filter((e) => e.state === "criado" || e.state.startsWith("FICOU")).length;
+  const summary = { relatorio: file, jornadas: run.results.length, passaram: run.results.filter((r) => r.status === "ok").length, falharam: failed, puladas: run.results.filter((r) => r.status === "pulado" || r.status === "bloqueado").length, ficaram: left, barrados: run.blocked.length, fatal: run.fatal ? run.mask(run.fatal) : "" };
+  writeFileSync(join(run.cfg.out, "resumo.json"), `${JSON.stringify(summary, null, 2)}\n`);
+  log(JSON.stringify(summary));
+  process.exitCode = failed || left || run.fatal ? 1 : 0;
+}
+
+await main();

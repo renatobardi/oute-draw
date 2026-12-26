@@ -1,0 +1,13 @@
+{
+  "name": "oute-draw-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Roteiro de ponta a ponta do Draw, pela interface (docs/teste-e2e-producao.md)",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "e2e": "node run.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}
