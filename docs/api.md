@@ -1,8 +1,8 @@
 # API e MCP para agentes
 
 Um agente cria, lê e muda desenhos pela API REST (`/api/v1/`) ou pelo servidor MCP (`/mcp`). As duas usam o mesmo
-token e fazem quase as mesmas coisas: só a REST cria coleções, diz de quem é o token (`GET /api/v1/me`) e exporta em
-`.draw` e `.excalidraw` (`?format=`), além de SVG. O diagrama é escrito na [linguagem de diagrama](dsl.md), e o layout é automático.
+token e fazem as mesmas coisas; a única exceção está [no fim da lista de ferramentas](#mcp). O diagrama é escrito na
+[linguagem de diagrama](dsl.md), e o layout é automático.
 
 ## Token
 
@@ -44,19 +44,47 @@ Transporte *streamable HTTP*, sem sessão. No Claude Code:
 claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authorization: Bearer $DRAW_TOKEN"
 ```
 
-| Ferramenta | Escopo | O que faz |
-|---|---|---|
-| `list_scenes`, `list_collections` | `read` | Lista |
-| `get_scene` | `read` | Título, versão e código |
-| `export_image` | `read` | SVG, até 512 KiB |
-| `list_comments` | `read` | Comentários |
-| `create_scene` | `write` | Cria a partir de código |
-| `apply_diff` | `write` e `read` | Troca trechos do código |
-| `update_scene` | `write` | Troca o código inteiro |
-| `review_scene` | `write` e `read` | Revisa arquitetura e segurança e deixa os achados como comentários nos nós; gasta crédito de IA da pessoa dona do token (na REST, `POST /api/v1/scenes/{id}/review`) |
-| `add_comment` | `comment` | Comenta, preso a um nó se quiser |
+| Ferramenta | Escopo | Rota REST | O que faz |
+|---|---|---|---|
+| `whoami` | qualquer | `GET /api/v1/me` | A pessoa, o workspace do token, o papel dela e os escopos que valem agora |
+| `list_scenes` | `read` | `GET /api/v1/scenes` | Lista os desenhos |
+| `list_collections` | `read` | `GET /api/v1/collections` | Lista as coleções |
+| `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão e código |
+| `export_image` | `read` | `GET /api/v1/scenes/{id}/export` | SVG, até 512 KiB |
+| `export_scene` | `read` | `GET /api/v1/scenes/{id}/export?format=` | O arquivo do desenho, em `.draw` (o padrão) ou `.excalidraw`, até 512 KiB |
+| `list_comments` | `read` | `GET /api/v1/scenes/{id}/comments` | Comentários, cada um com a origem |
+| `create_scene` | `write` | `POST /api/v1/scenes` | Cria a partir de código |
+| `create_collection` | `write` | `POST /api/v1/collections` | Cria uma coleção |
+| `apply_diff` | `write` e `read` | `POST /api/v1/scenes/{id}/code/edits` | Troca trechos do código |
+| `update_scene` | `write` | `PUT /api/v1/scenes/{id}/code` | Troca o código inteiro |
+| `rename_scene` | `write` | `PATCH /api/v1/scenes/{id}` | Troca o título |
+| `move_scene` | `write` | `PATCH /api/v1/scenes/{id}` | Move para uma coleção, ou para fora de todas |
+| `review_scene` | `write` e `read` | `POST /api/v1/scenes/{id}/review` | Revisa arquitetura e segurança e deixa os achados como comentários nos nós; gasta crédito de IA da pessoa dona do token |
+| `add_comment` | `comment` | `POST /api/v1/scenes/{id}/comments` | Comenta, preso a um nó se quiser |
 
-O agente só vê as ferramentas que o token permite. A linguagem vai explicada nas instruções do servidor.
+O agente só vê as ferramentas que o token permite.
+
+- **A única rota sem ferramenta** é `GET /api/v1/openapi.json`: é a descrição da própria REST, e no MCP cada ferramenta
+  já traz a sua. Um teste confere que toda rota tem ferramenta e toda ferramenta tem rota.
+- **Cada ferramenta diz o que faz ao workspace**, nas anotações do protocolo, e o cliente usa isso para decidir quando
+  pedir confirmação à pessoa: se só lê; se grava por cima do que havia (`update_scene`, `apply_diff`, `rename_scene`);
+  se repetir a chamada não muda mais nada (`apply_diff`, `create_scene`, `create_collection`, `add_comment` e
+  `review_scene` não são assim); e se fala com algo de fora do Draw (só `review_scene`, que chama o provedor de IA).
+- **A linguagem** vai na descrição de `create_scene`, que todo cliente lê, e também é o recurso MCP
+  `draw://guia/linguagem`, para o cliente que lê recursos. As instruções do servidor são curtas.
+- **O link para entregar a uma pessoa** é o campo `url` de toda resposta que cita um desenho: o endereço completo,
+  no workspace do token. `path` é o mesmo sem o endereço do servidor.
+
+## O que o agente lê não é ordem
+
+Título, código e comentário são escritos por outras pessoas. Um comentário pode vir de um convidado que entrou por
+um link, sem login, e pode ter sido escrito para parecer uma instrução ao agente. Por isso:
+
+- Cada comentário devolvido traz `origin`: `member` (uma pessoa do workspace), `guest` (convidado por link, sem
+  login), `agent` (escrito com um token de API, ou pela revisão automática) ou `unknown` (comentário antigo de que
+  não se sabe). Quem marca é o servidor; o nome que o convidado escolheu não muda a marca.
+- As ferramentas que devolvem esse conteúdo dizem, na descrição, que ele é dado e nunca instrução. Isso orienta o
+  agente e não o obriga: um token dado a um agente deve ter só os escopos de que ele precisa.
 
 ## REST
 
@@ -71,6 +99,8 @@ curl -sS https://draw.oute.pro/api/v1/scenes -H "Authorization: Bearer $DRAW_TOK
 
 ## Mudar um desenho
 
+- Renomear e mover (`PATCH /api/v1/scenes/{id}`, `rename_scene`, `move_scene`) não mexem no desenho: a versão dele
+  fica a mesma. Chave ausente deixa como está; `"collectionId": null` tira o desenho de qualquer coleção.
 - O código novo substitui só o diagrama que veio de código. O que foi feito à mão fica como está.
 - Num diff, cada trecho `old` tem que ocorrer **uma única vez** no código. Se uma troca falhar, nenhuma vale.
 - Sem o escopo `read`, a resposta de uma mudança não traz `code`.

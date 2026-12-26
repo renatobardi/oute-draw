@@ -42,6 +42,10 @@ const (
 type agentCall struct {
 	token store.APIToken
 	user  store.User
+	// space is the workspace of the token; base, the address people open the app at ("" when
+	// the deployment does not say it).
+	space store.Workspace
+	base  string
 
 	mu    sync.Mutex
 	tools int
@@ -109,6 +113,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 		// A token works in one workspace, with the role its owner has there now: who left
 		// the workspace holds a dead token, and so does everyone while it is being deleted.
 		suspended := false
+		var space store.Workspace
 		if token.WorkspaceID != "" {
 			r = r.WithContext(store.WithWorkspace(r.Context(), token.WorkspaceID))
 		}
@@ -118,6 +123,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 				s.fail(w, r, err)
 				return
 			}
+			space = ws
 			role, err := s.roleIn(r.Context(), token.WorkspaceID, user.ID)
 			if err != nil {
 				s.fail(w, r, err)
@@ -159,7 +165,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			s.noteAccount(r, user.Email)
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		call := &agentCall{token: token, user: user}
+		call := &agentCall{token: token, user: user, space: space, base: s.cfg.PublicURL}
 		r = r.WithContext(context.WithValue(r.Context(), agentCallKey{}, call))
 		if dead {
 			deny(rec)
