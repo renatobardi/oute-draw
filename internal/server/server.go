@@ -23,6 +23,7 @@ import (
 	"github.com/renatobardi/oute-draw/internal/hub"
 	"github.com/renatobardi/oute-draw/internal/lru"
 	"github.com/renatobardi/oute-draw/internal/mailer"
+	"github.com/renatobardi/oute-draw/internal/raster"
 	"github.com/renatobardi/oute-draw/internal/store"
 	"github.com/renatobardi/oute-draw/internal/svgicon"
 	"github.com/renatobardi/oute-draw/web"
@@ -77,6 +78,8 @@ type Server struct {
 	embedDrawn  atomic.Int64
 	// painter turns an uploaded SVG icon into a PNG (icons.go).
 	painter *svgicon.Painter
+	// pictures paints a drawing as a PNG, for the agents that look at what they made (agent_ops.go).
+	pictures *raster.Painter
 	// avatars fetches a person's picture from Gravatar or GitHub (profile.go).
 	avatars *avatar.Fetcher
 
@@ -188,6 +191,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		embedTooBig:        lru.New[string](embedRefusedBytes),
 		mentionMail:        newLimiter(1, mentionMailBurst),
 		painter:            svgicon.NewPainter(),
+		pictures:           raster.NewPainter(),
 		avatars:            &avatar.Fetcher{},
 		mailKick:           make(chan struct{}, 1),
 		exportLimit:        newHourlyLimiter(exportsPerHour, exportsBurst),

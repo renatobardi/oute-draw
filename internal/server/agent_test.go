@@ -668,7 +668,8 @@ func TestAgentExportCommentsAndTrash(t *testing.T) {
 	if _, err := scene.Import(e.want(e.agent("GET", base+"/export?format=excalidraw", tok.Secret, nil), 200).body); err != nil {
 		t.Fatal(err)
 	}
-	e.want(e.agent("GET", base+"/export?format=png", tok.Secret, nil), 400)
+	// A format the server does not make; the PNG has its own test (agent_png_test.go).
+	e.want(e.agent("GET", base+"/export?format=jpeg", tok.Secret, nil), 400)
 
 	var first, reply store.Comment
 	e.want(e.agent("POST", base+"/comments", tok.Secret, map[string]any{"body": "oi"}), 201).json(t, &first)

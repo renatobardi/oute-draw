@@ -205,7 +205,11 @@ func (s *Server) rewrite(w http.ResponseWriter, r *http.Request, c *agentCall, v
 }
 
 func (s *Server) v1Export(w http.ResponseWriter, r *http.Request, _ *agentCall) error {
-	out, title, err := s.agentExport(r.Context(), r.PathValue("id"), r.URL.Query().Get("format"))
+	width, err := exportWidth(r.URL.Query().Get("width"))
+	if err != nil {
+		return err
+	}
+	out, title, err := s.agentExport(r.Context(), r.PathValue("id"), r.URL.Query().Get("format"), width)
 	if err != nil {
 		return err
 	}

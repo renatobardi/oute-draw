@@ -10,11 +10,21 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/renatobardi/oute-draw/internal/raster"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
 // maxToolSVG keeps an exported image from flooding an agent's context.
 const maxToolSVG = 512 << 10
+
+// A picture goes to the model as an image, not as text: what bounds it is what a client
+// takes in one answer.
+const (
+	maxToolPNG = 2 << 20
+	// toolWidth is how wide a picture is when the agent does not say: enough to read a
+	// diagram, and cheap to look at.
+	toolWidth = 1200
+)
 
 // mcpGuide is all an agent needs to write a diagram without being helped. It goes in the
 // description of create_scene, which every client reads, and is a resource (guideURI) for
@@ -85,6 +95,11 @@ type (
 		ID      string     `json:"id" jsonschema:"id do desenho"`
 		Edits   []codeEdit `json:"edits" jsonschema:"trocas aplicadas em ordem; se uma falhar, nenhuma vale"`
 		Version *int64     `json:"version,omitempty" jsonschema:"versão lida: recusa a mudança se o desenho mudou desde então"`
+	}
+	exportImageIn struct {
+		ID     string `json:"id" jsonschema:"id do desenho"`
+		Format string `json:"format,omitempty" jsonschema:"svg (o padrão: o texto do SVG) ou png (a imagem, para um modelo que vê imagens conferir o desenho)"`
+		Width  int    `json:"width,omitempty" jsonschema:"só para png: a largura máxima em pixels, de 64 a 2400; o padrão é 1200. Menor custa menos para olhar"`
 	}
 	commentIn struct {
 		ID string `json:"id" jsonschema:"id do desenho"`
@@ -184,7 +199,7 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			out, err := s.agentGet(ctx, c, in.ID)
 			return out, in.ID, err
 		})
-	tool(s, m, c, scopeWrite, "create_scene", "Cria um desenho a partir do código de um diagrama. A resposta traz url, o endereço para entregar a uma pessoa.\n\n"+mcpGuide,
+	tool(s, m, c, scopeWrite, "create_scene", "Cria um desenho a partir do código de um diagrama. A resposta traz url, o endereço para entregar a uma pessoa. Para conferir como ficou, peça export_image com format=png.\n\n"+mcpGuide,
 		func(ctx context.Context, in createSceneIn) (sceneDetail, string, error) {
 			out, err := s.agentCreate(ctx, c, in.Title, in.CollectionID, in.Code)
 			return out, out.ID, err
@@ -194,14 +209,14 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			out, err := s.agentCreateCollection(ctx, c, in.Name)
 			return out, "", err
 		})
-	tool(s, m, c, scopeWrite, "update_scene", "Troca o código inteiro do diagrama de um desenho. O que foi desenhado à mão fica.",
+	tool(s, m, c, scopeWrite, "update_scene", "Troca o código inteiro do diagrama de um desenho. O que foi desenhado à mão fica. Para conferir como ficou, peça export_image com format=png.",
 		func(ctx context.Context, in updateSceneIn) (sceneDetail, string, error) {
 			out, err := s.agentRewrite(ctx, c, in.ID, in.Version, replaceCode(in.Code))
 			return out, in.ID, err
 		})
 	// A diff needs both: what it answers, even when refused, tells what the code says.
 	if c.can(scopeRead) {
-		tool(s, m, c, scopeWrite, "apply_diff", "Muda trechos do código do diagrama de um desenho. Cada trecho antigo tem que ocorrer uma única vez no código devolvido por get_scene.",
+		tool(s, m, c, scopeWrite, "apply_diff", "Muda trechos do código do diagrama de um desenho. Cada trecho antigo tem que ocorrer uma única vez no código devolvido por get_scene. Para conferir como ficou, peça export_image com format=png.",
 			func(ctx context.Context, in applyDiffIn) (sceneDetail, string, error) {
 				out, err := s.agentRewrite(ctx, c, in.ID, in.Version, editCode(in.Edits))
 				return out, in.ID, err
@@ -217,13 +232,33 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			out, err := s.agentPatch(ctx, c, in.ID, scenePatch{Move: true, CollectionID: in.CollectionID, Version: in.Version})
 			return out, in.ID, err
 		})
-	tool(s, m, c, scopeRead, "export_image", "Exporta o desenho como imagem SVG simplificada (texto do SVG).",
-		func(ctx context.Context, in sceneIn) (any, string, error) {
-			out, _, err := s.agentExport(ctx, in.ID, "svg")
-			if err == nil && len(out.data) > maxToolSVG {
-				err = refuse(http.StatusRequestEntityTooLarge, "this image is too large for a tool answer: download GET /api/v1/scenes/%s/export", in.ID)
+	tool(s, m, c, scopeRead, "export_image", "Exporta o desenho como imagem. format=png devolve a imagem em si: peça-a depois de criar ou mudar um desenho, olhe o resultado (rótulos sobrepostos, grupos apertados, setas cruzadas) e corrija o código. Sem format, devolve o texto de um SVG simplificado.",
+		func(ctx context.Context, in exportImageIn) (any, string, error) {
+			switch in.Format {
+			case "", "svg":
+				if in.Width != 0 {
+					return plainText(""), in.ID, refuse(http.StatusBadRequest, "width is for format=png")
+				}
+				out, _, err := s.agentExport(ctx, in.ID, "svg", 0)
+				if err == nil && len(out.data) > maxToolSVG {
+					err = refuse(http.StatusRequestEntityTooLarge, "this image is too large for a tool answer: download GET /api/v1/scenes/%s/export", in.ID)
+				}
+				return plainText(out.data), in.ID, err
+			case "png":
+				width := in.Width
+				if width == 0 {
+					width = toolWidth
+				}
+				if width < raster.MinWidth || width > raster.MaxWidth {
+					return toolImage{}, in.ID, refuse(http.StatusBadRequest, "width is a number of pixels from %d to %d", raster.MinWidth, raster.MaxWidth)
+				}
+				out, _, err := s.agentExport(ctx, in.ID, "png", width)
+				if err == nil && len(out.data) > maxToolPNG {
+					err = refuse(http.StatusRequestEntityTooLarge, "this picture is too large for a tool answer: ask for a smaller width, or download GET /api/v1/scenes/%s/export?format=png", in.ID)
+				}
+				return toolImage{mime: out.mime, data: out.data}, in.ID, err
 			}
-			return plainText(out.data), in.ID, err
+			return plainText(""), in.ID, refuse(http.StatusBadRequest, "format must be svg or png")
 		})
 	tool(s, m, c, scopeRead, "export_scene", "Exporta o desenho inteiro como arquivo (texto JSON): draw, o formato do Draw, que ele abre de volta com tudo; ou excalidraw. "+untrusted,
 		func(ctx context.Context, in exportSceneIn) (any, string, error) {
@@ -234,7 +269,7 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			if format != "draw" && format != "excalidraw" {
 				return plainText(""), in.ID, refuse(http.StatusBadRequest, "format must be draw or excalidraw; for a picture, use export_image")
 			}
-			out, _, err := s.agentExport(ctx, in.ID, format)
+			out, _, err := s.agentExport(ctx, in.ID, format, 0)
 			if err == nil && len(out.data) > maxToolSVG {
 				err = refuse(http.StatusRequestEntityTooLarge, "this file is too large for a tool answer: download GET /api/v1/scenes/%s/export?format=%s", in.ID, format)
 			}
@@ -267,6 +302,12 @@ type commentsOut struct {
 
 // plainText is a tool answer that is not JSON.
 type plainText string
+
+// toolImage is a tool answer that is an image: the client hands it to the model as one.
+type toolImage struct {
+	mime string
+	data []byte
+}
 
 // tool registers one tool if the call has the scope ("" is any token). Each use is recorded
 // on its own, and a request that batches several pays for each.
@@ -312,6 +353,10 @@ func tool[In, Out any](s *Server, m *mcp.Server, c *agentCall, scope, name, desc
 			if text, ok := any(out).(plainText); ok {
 				var none Out
 				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}, none, nil
+			}
+			if pic, ok := any(out).(toolImage); ok {
+				var none Out
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: pic.data, MIMEType: pic.mime}}}, none, nil
 			}
 			return nil, out, nil
 		})

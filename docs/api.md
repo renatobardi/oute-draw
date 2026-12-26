@@ -80,7 +80,7 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `list_scenes` | `read` | `GET /api/v1/scenes` | Lista os desenhos |
 | `list_collections` | `read` | `GET /api/v1/collections` | Lista as coleções |
 | `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão e código |
-| `export_image` | `read` | `GET /api/v1/scenes/{id}/export` | SVG, até 512 KiB |
+| `export_image` | `read` | `GET /api/v1/scenes/{id}/export?format=` | A imagem do desenho. Com `format: "png"`, a imagem em si, para o agente que vê imagens conferir o que fez (`width` de 64 a 2400, 1200 por padrão, até 2 MiB). Sem `format`, o texto de um SVG, até 512 KiB |
 | `export_scene` | `read` | `GET /api/v1/scenes/{id}/export?format=` | O arquivo do desenho, em `.draw` (o padrão) ou `.excalidraw`, até 512 KiB |
 | `list_comments` | `read` | `GET /api/v1/scenes/{id}/comments` | Comentários, cada um com a origem |
 | `create_scene` | `write` | `POST /api/v1/scenes` | Cria a partir de código |
@@ -156,4 +156,27 @@ curl -sS https://draw.oute.pro/api/v1/scenes -H "Authorization: Bearer $DRAW_TOK
 | Imagens numa exportação | 20 MiB |
 
 A exportação em SVG é simplificada: formas limpas (sem o traço de esboço), preenchimento sólido e as fontes de quem
-abre. PNG não é gerado no servidor. Desenhos na lixeira não aparecem para agentes, e a API não apaga nada.
+abre. Desenhos na lixeira não aparecem para agentes, e a API não apaga nada.
+
+## Ver o desenho
+
+Um agente que vê imagens confere o próprio resultado: cria ou muda o desenho, pede a imagem, olha e corrige o que
+ficou ruim (rótulo sobreposto, grupo apertado, seta cruzada).
+
+```sh
+curl -sS "https://draw.oute.pro/api/v1/scenes/$ID/export?format=png&width=1200" \
+  -H "Authorization: Bearer $DRAW_TOKEN" -o desenho.png
+```
+
+No MCP, `export_image` com `format: "png"` responde com a imagem, que o cliente entrega ao modelo como imagem.
+
+| | |
+|---|---|
+| O que mostra | O mesmo que o SVG: formas, textos, imagens e ícones, na ordem do desenho |
+| Fonte do texto | Go Regular e Go Mono, que vão dentro do binário. Não são as fontes do editor: uma linha mais larga que a caixa medida no editor é reduzida, até a metade, para caber |
+| `width` | A largura máxima em pixels, de 64 a 2400. Padrão: 1600 na REST, 1200 no MCP. Menor custa menos para o modelo olhar |
+| Tamanho | Um desenho pequeno é ampliado até 2 vezes. A imagem nunca passa de 4 milhões de pixels |
+| Tempo | 15 segundos por imagem, uma de cada vez; sem vaga em 5 segundos, `503` com `Retry-After` |
+| Desenho pesado demais | `422`, dizendo para pedir uma largura menor ou o SVG |
+| Desenho vazio | `422`: não há imagem. O SVG de um desenho vazio continua saindo |
+| Imagem que o servidor não lê | Fica de fora, como uma que falta: AVIF, ICO e arquivo corrompido. Um SVG embutido passa pela mesma limpeza de um ícone enviado |

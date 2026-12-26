@@ -19,6 +19,7 @@ import (
 
 	"github.com/renatobardi/oute-draw/internal/config"
 	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/internal/raster"
 	"github.com/renatobardi/oute-draw/internal/server"
 	"github.com/renatobardi/oute-draw/internal/store"
 	"github.com/renatobardi/oute-draw/internal/svgicon"
@@ -33,6 +34,10 @@ func main() {
 	// An uploaded icon is painted by the binary running itself (internal/svgicon).
 	if len(os.Args) > 1 && os.Args[1] == svgicon.ChildArg {
 		os.Exit(svgicon.RunChild(os.Args[2:], os.Stdin, os.Stdout))
+	}
+	// So is the picture of a drawing (internal/raster).
+	if len(os.Args) > 1 && os.Args[1] == raster.ChildArg {
+		os.Exit(raster.RunChild(os.Args[2:], os.Stdin, os.Stdout))
 	}
 	// So is the diagram language (internal/dsl).
 	if len(os.Args) > 1 && os.Args[1] == dsl.ChildArg {

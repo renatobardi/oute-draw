@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/internal/raster"
 	"github.com/renatobardi/oute-draw/internal/store"
 	"github.com/renatobardi/oute-draw/internal/svgicon"
 )
@@ -27,6 +28,9 @@ func TestMain(m *testing.M) {
 	}
 	if len(os.Args) > 1 && os.Args[1] == dsl.ChildArg {
 		os.Exit(dsl.RunChild(os.Args[2:], os.Stdin, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == raster.ChildArg {
+		os.Exit(raster.RunChild(os.Args[2:], os.Stdin, os.Stdout))
 	}
 	os.Exit(m.Run())
 }

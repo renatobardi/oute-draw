@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/internal/raster"
 	"github.com/renatobardi/oute-draw/internal/render"
 	"github.com/renatobardi/oute-draw/internal/scene"
 	"github.com/renatobardi/oute-draw/internal/store"
@@ -69,6 +71,12 @@ func (s *Server) agentErr(err error) *agentError {
 		return &agentError{status: http.StatusBadRequest, msg: err.Error()}
 	case errors.Is(err, store.ErrConflict):
 		return &agentError{status: http.StatusConflict, msg: "the drawing changed meanwhile: read it again"}
+	case errors.Is(err, raster.ErrBusy):
+		return &agentError{status: http.StatusServiceUnavailable, msg: "busy painting other pictures: try again in a few seconds"}
+	case errors.Is(err, raster.ErrTooHeavy):
+		return &agentError{status: http.StatusUnprocessableEntity, msg: "the drawing took too much to paint as a picture: ask for a smaller width, or for format=svg"}
+	case errors.Is(err, raster.ErrEmpty):
+		return &agentError{status: http.StatusUnprocessableEntity, msg: "the drawing is empty: there is no picture of it"}
 	case errors.Is(err, dsl.ErrBusy):
 		return &agentError{status: http.StatusServiceUnavailable, msg: "busy laying out other diagrams: try again in a few seconds"}
 	case errors.Is(err, dsl.ErrTooHeavy):
@@ -485,12 +493,29 @@ type export struct {
 	data      []byte
 }
 
-func (s *Server) agentExport(ctx context.Context, id, format string) (export, string, error) {
+// exportWidth reads the width asked for a picture: "" is the default.
+func exportWidth(raw string) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	w, err := strconv.Atoi(raw)
+	if err != nil || w < raster.MinWidth || w > raster.MaxWidth {
+		return 0, refuse(http.StatusBadRequest, "width is a number of pixels from %d to %d", raster.MinWidth, raster.MaxWidth)
+	}
+	return w, nil
+}
+
+// agentExport is the drawing in one of the formats an agent may ask for. width counts
+// for png only: the most pixels across, 0 for the default.
+func (s *Server) agentExport(ctx context.Context, id, format string, width int) (export, string, error) {
 	if format == "" {
 		format = "svg"
 	}
-	if format != "svg" && format != "draw" && format != "excalidraw" {
-		return export{}, "", refuse(http.StatusBadRequest, "format must be svg, draw or excalidraw")
+	if format != "svg" && format != "png" && format != "draw" && format != "excalidraw" {
+		return export{}, "", refuse(http.StatusBadRequest, "format must be svg, png, draw or excalidraw")
+	}
+	if width != 0 && format != "png" {
+		return export{}, "", refuse(http.StatusBadRequest, "width is for format=png")
 	}
 	sc, err := s.liveScene(ctx, id)
 	if err != nil {
@@ -501,12 +526,17 @@ func (s *Server) agentExport(ctx context.Context, id, format string) (export, st
 	if err != nil {
 		return export{}, "", err
 	}
-	if format == "svg" {
-		var app struct {
-			Background string `json:"viewBackgroundColor"`
-		}
-		_ = json.Unmarshal(sc.AppState, &app)
+	var app struct {
+		Background string `json:"viewBackgroundColor"`
+	}
+	_ = json.Unmarshal(sc.AppState, &app)
+	switch format {
+	case "svg":
 		return export{"image/svg+xml", "svg", render.SVG(elements, files, app.Background)}, sc.Title, nil
+	case "png":
+		// The picture of what the SVG shows, painted in a process of its own (internal/raster).
+		data, err := s.pictures.PNG(ctx, raster.Request{Elements: sc.Elements, Files: files, Background: app.Background, Width: width})
+		return export{"image/png", "png", data}, sc.Title, err
 	}
 	doc := document(sc, files)
 	if format == "draw" {

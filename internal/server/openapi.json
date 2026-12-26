@@ -566,7 +566,7 @@
         "description": "Escopo: `read`.",
         "responses": {
           "200": {
-            "description": "O arquivo. O SVG é simplificado: formas limpas, preenchimento sólido e fontes do leitor.",
+            "description": "O arquivo. O SVG é simplificado: formas limpas, preenchimento sólido e fontes do leitor. O PNG é a imagem do que o SVG mostra, com o texto numa fonte do servidor.",
             "content": {
               "image/svg+xml": {
                 "schema": {
@@ -576,6 +576,12 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -597,6 +603,12 @@
           },
           "429": {
             "$ref": "#/components/responses/E429"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
           }
         },
         "parameters": [
@@ -607,12 +619,24 @@
               "type": "string",
               "enum": [
                 "svg",
+                "png",
                 "draw",
                 "excalidraw"
               ],
               "default": "svg"
             },
             "description": "Formato do arquivo."
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 2400,
+              "default": 1600
+            },
+            "description": "Só para `png`: a largura máxima, em pixels. Um desenho pequeno é ampliado até 2 vezes, e a imagem nunca passa de 4 milhões de pixels."
           }
         ]
       }

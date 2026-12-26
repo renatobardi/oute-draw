@@ -907,8 +907,10 @@ para depois. Ligar o TLS no servidor é trabalho do repositório do banco.
 ### Teto de memória do app
 
 O app não tem teto porque o consumo no LXC não foi medido. O que se sabe: o interpretador de diagramas roda num processo
-filho, dentro do **mesmo container**, que pode chegar a 672 MiB sozinho ([limites](limites.md)). O LXC inteiro tem 512 MiB. Um
-teto abaixo de 672 MiB mais o do servidor recusa diagramas grandes que hoje passariam, e um teto acima do LXC não protege nada.
+filho, dentro do **mesmo container**, que pode chegar a 672 MiB sozinho ([limites](limites.md)). A imagem PNG de um desenho
+(#367) é pintada por outro processo filho, um de cada vez, que pode chegar a 320 MiB; os dois ao mesmo tempo somam 992 MiB. O LXC
+inteiro tem 512 MiB. Um teto abaixo de 992 MiB mais o do servidor recusa diagramas e imagens grandes que hoje passariam, e um teto
+acima do LXC não protege nada. Cada filho se oferece ao kernel como o primeiro a sair quando falta memória, antes do servidor.
 
 1. Meça por uma semana, uma vez por dia e logo depois de gerar um diagrama grande, no LXC:
 
@@ -921,12 +923,12 @@ teto abaixo de 672 MiB mais o do servidor recusa diagramas grandes que hoje pass
 
    O caminho do `memory.peak` é o do Docker com systemd; se não existir, `find /sys/fs/cgroup -name "docker-$C*"` acha a pasta.
    O `memory.peak`, em bytes, é o pico desde que o container subiu, e inclui os filhos. Anote também o uso sem ninguém: é a base.
-2. Escolha: **base + 672 MiB + 10%**, arredondado para cima em 64 MiB. Com base de 100 MiB, `896m`. O LXC precisa do teto,
-   dos 192 MiB do proxy e de uns 150 MiB para o sistema e o Docker: nesse exemplo, `1280MiB`.
+2. Escolha: **base + 992 MiB + 10%**, arredondado para cima em 64 MiB. Com base de 100 MiB, `1216m`. O LXC precisa do teto,
+   dos 192 MiB do proxy e de uns 150 MiB para o sistema e o Docker: nesse exemplo, `1600MiB`.
 3. **Pare** se o host não tem essa folga: `./ops/provision_lxc.sh --check` mostra a memória disponível.
-4. Suba o LXC primeiro, do Mac, sem reiniciar: `ssh "$OUTE_HOST" "lxc config set $LXC_NAME limits.memory=1280MiB"`. No mesmo dia, ponha
-   `LXC_MEM=1280MiB` em `ops/local.env`; sem isso, a próxima execução completa do script volta para 512 MiB.
-5. No `.env`, `DRAW_MEM_LIMIT=896m`, e suba. Confira: `docker inspect -f '{{.HostConfig.Memory}}' draw-draw-1` diz `939524096`.
+4. Suba o LXC primeiro, do Mac, sem reiniciar: `ssh "$OUTE_HOST" "lxc config set $LXC_NAME limits.memory=1600MiB"`. No mesmo dia, ponha
+   `LXC_MEM=1600MiB` em `ops/local.env`; sem isso, a próxima execução completa do script volta para 512 MiB.
+5. No `.env`, `DRAW_MEM_LIMIT=1216m`, e suba. Confira: `docker inspect -f '{{.HostConfig.Memory}}' draw-draw-1` diz `1275068416`.
 6. Gere o maior diagrama do passo 1. **Volte atrás** se ele for recusado por memória, ou se
    `docker inspect -f '{{.RestartCount}}' draw-draw-1` passar de `0`.
 
