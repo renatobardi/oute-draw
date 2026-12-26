@@ -143,6 +143,34 @@ func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 			t.Errorf("%s: the neighbour's rows changed", table)
 		}
 	}
+
+	// The neighbour's drawing in its own trash: restoring it, deleting it for good and sending
+	// it there again answer as for an id nobody has, by route and by tool, and it stays as it was.
+	e.sql(`UPDATE scenes SET deleted_at = now() WHERE id = $1`, seedID(2, 3))
+	e.sql(`UPDATE scenes SET deleted_at = now() WHERE id = $1`, seedID(nobody, 3)) // no row: keeps the call the same
+	e.srv.agentLimit = newLimiter(agentPerMinute, agentBurst)
+	trashed := snapshot(t, conn, b)
+	for _, call := range [][2]string{{"DELETE", "/api/v1/scenes/%s"}, {"POST", "/api/v1/scenes/%s/restore"}, {"DELETE", "/api/v1/trash/%s"}} {
+		theirs := e.agent(call[0], fmt.Sprintf(call[1], seedID(2, 3)), tok.Secret, nil)
+		none := e.agent(call[0], fmt.Sprintf(call[1], seedID(nobody, 3)), tok.Secret, nil)
+		if theirs.status != http.StatusNotFound {
+			t.Errorf("%s %s of a trashed drawing of the neighbour = %d, want 404", call[0], call[1], theirs.status)
+		}
+		same(call[0]+" "+call[1]+" (neighbour's trash)", fmt.Sprint(theirs.status, string(theirs.body)), fmt.Sprint(none.status, string(none.body)))
+	}
+	for _, name := range []string{"trash_scene", "restore_scene", "delete_scene"} {
+		theirs, failed := e.call(s, name, map[string]any{"id": seedID(2, 3)}, nil)
+		none, _ := e.call(s, name, map[string]any{"id": seedID(nobody, 3)}, nil)
+		if !failed {
+			t.Errorf("%s worked on a trashed drawing of the neighbour: %.200s", name, theirs)
+		}
+		same(name+" (neighbour's trash)", theirs, none)
+	}
+	for _, table := range scopedTables {
+		if trashed[table] != snapshot(t, conn, b)[table] {
+			t.Errorf("%s: the neighbour's rows changed after the calls on its trash", table)
+		}
+	}
 }
 
 // The review with the AI on: the drawing of another workspace is not found, the model is not
