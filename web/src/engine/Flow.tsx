@@ -34,17 +34,40 @@ const out = (dir: Direction): [number, number] => {
   return { up: [0, -gap], right: [gap, 0], down: [0, gap], left: [-gap, 0] }[dir] as [number, number];
 };
 
+/** Onde estão os painéis e as folhas do app: muda quando um abre, fecha ou cresce. */
+const panels = () =>
+  [...document.querySelectorAll("aside, [data-fit-cover]")]
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height].map(Math.round).join(",");
+    })
+    .join(";");
+
 export const FlowLayer = ({ scene, onNext }: { scene: FlowScene; onNext: (dir: Direction) => void }) => {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => scene.subscribe(redraw), [scene]);
   useEffect(() => {
     window.addEventListener("resize", redraw);
-    return () => window.removeEventListener("resize", redraw);
+    // Um painel que abre ou fecha com a forma selecionada não passa pela cena: o que muda no documento, fora desta camada, pede a conta de novo.
+    let frame = 0;
+    const watch = new MutationObserver((changes) => {
+      if (frame || changes.every((c) => (c.target as Element).closest?.("[data-flow-layer]"))) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        redraw();
+      });
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      window.removeEventListener("resize", redraw);
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, []);
   const view = scene.view();
   const shape = scene.shape();
   const layer = useRef<HTMLDivElement>(null);
-  const sig = [view.scrollX, view.scrollY, view.zoom, shape?.x, shape?.y, shape?.width, shape?.height, shape?.taken.join(), innerWidth, innerHeight].join("|");
+  const sig = [view.scrollX, view.scrollY, view.zoom, shape?.x, shape?.y, shape?.width, shape?.height, shape?.taken.join(), innerWidth, innerHeight, panels()].join("|");
   // Os lados cujo `+` ficaria sobre um controle do app (painel de propriedades, barra, dock): ali ele não aparece.
   const [covered, setCovered] = useState<readonly string[]>([]);
   useLayoutEffect(() => {

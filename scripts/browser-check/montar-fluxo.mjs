@@ -285,10 +285,19 @@ for (const width of [1280, 390]) await secao(async () => {
   await s.ctx.close();
 });
 
+const selecionaEAjusta = async (page) => {
+  await page.evaluate(() => document.querySelector(".engine-canvas .excalidraw")?.focus());
+  await page.keyboard.press("Control+KeyA");
+  await page.waitForTimeout(500);
+  await page.keyboard.press("Shift+Digit1");
+  await page.waitForTimeout(900);
+};
+
 // 7. O `+` não cobre outros controles: 390, 768 a 1100 e 1280 px, com o painel de propriedades aberto e fechado.
-for (const width of [1280, 1100, 900, 768, 390]) for (const painel of ["aberto", "fechado"]) await secao(async () => {
+for (const width of [1280, 1100, 900, 768, 390]) for (const painel of ["aberto", "fechado", "aberto-depois"]) await secao(async () => {
   const s = await open({ width, elements: [rect("p1", 0, 0)] });
-  if (painel === "aberto") {
+  if (painel === "aberto" || painel === "aberto-depois") {
+    if (painel === "aberto-depois") await selecionaEAjusta(s.page);
     // O painel lateral do app: Histórico a partir de 1024 px; abaixo, Comentários.
     if (width >= 768) await s.page.getByRole("button", { name: width >= 1024 ? "Histórico" : /^Comentários/ }).first().click();
     else {
@@ -297,11 +306,8 @@ for (const width of [1280, 1100, 900, 768, 390]) for (const painel of ["aberto",
     }
     await s.page.waitForTimeout(700);
   }
-  await s.page.evaluate(() => document.querySelector(".engine-canvas .excalidraw")?.focus());
-  await s.page.keyboard.press("Control+KeyA");
-  await s.page.waitForTimeout(500);
-  await s.page.keyboard.press("Shift+Digit1");
-  await s.page.waitForTimeout(900);
+  if (painel !== "aberto-depois") await selecionaEAjusta(s.page);
+  else await s.page.waitForTimeout(900);
   const r = await s.page.evaluate(() => {
     const todos = [...document.querySelectorAll("[data-flow-next]")];
     const escondidos = todos.filter((el) => getComputedStyle(el).visibility === "hidden").length;
@@ -313,7 +319,7 @@ for (const width of [1280, 1100, 900, 768, 390]) for (const painel of ["aberto",
     for (const { dir, r: c } of boxes) for (const o of outros) { const q = o.getBoundingClientRect(); if (q.width && q.height && q.left < c.right && q.right > c.left && q.top < c.bottom && q.bottom > c.top) sobre.push(`${dir}×${o.getAttribute("aria-label") ?? o.tagName}`); }
     return { n: boxes.length, escondidos, livres: todos.filter((el) => getComputedStyle(el).visibility !== "hidden").map(hit), dentro: boxes.map((x) => dentro(x.r)), sobre: [...new Set(sobre)], alvo: boxes.map((x) => `${Math.round(x.r.width)}x${Math.round(x.r.height)}`)[0] };
   });
-  confere(r.n + r.escondidos === 4 && r.n >= (width === 768 && painel === "aberto" ? 0 : 2) && r.livres.every(Boolean) && r.dentro.every(Boolean) && !r.sobre.length, `${width} px, painel lateral ${painel}: ${r.n} botões \`+\` à vista, ${r.escondidos} escondido(s) por cobrir um controle; nenhum à vista coberto nem fora da tela, nenhum sobre outro controle`, `${r.alvo}; ${r.sobre.join(", ")}`);
+  confere(r.n + r.escondidos === 4 && r.n >= (width <= 900 && painel.startsWith("aberto") ? 0 : 2) && r.livres.every(Boolean) && r.dentro.every(Boolean) && !r.sobre.length, `${width} px, painel lateral ${painel}: ${r.n} botões \`+\` à vista, ${r.escondidos} escondido(s) por cobrir um controle; nenhum à vista coberto nem fora da tela, nenhum sobre outro controle`, `${r.alvo}; ${r.sobre.join(", ")}`);
   await shot(s.page, `05-editor-fluxo-mais-${painel}-${FASE}-${width}`);
   await s.ctx.close();
 });
