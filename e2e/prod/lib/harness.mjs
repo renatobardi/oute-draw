@@ -135,6 +135,17 @@ export class Run {
     if (keep) return SLUG_RE.test(keep[1]) ? "" : "só um workspace do roteiro é mantido";
     const inWorkspace = /^\/api\/w\/([^/]*)\//.exec(path);
     if (inWorkspace) return inWorkspace[1] === this.slug && SLUG_RE.test(inWorkspace[1]) ? "" : "escrita fora do workspace descartável";
+    // Autorizar um aplicativo dá acesso a um workspace: só ao descartável. Recusar não dá nada.
+    if (path === "/api/oauth/consent") {
+      let ask = {};
+      try {
+        ask = JSON.parse(typeof body === "string" ? body : JSON.stringify(body ?? {})) ?? {};
+      } catch {
+        return "resposta de autorização que não é JSON";
+      }
+      if (ask.allow === false) return "";
+      return ask.workspace === this.slug && SLUG_RE.test(ask.workspace ?? "") ? "" : "o roteiro só autoriza aplicativo no workspace descartável";
+    }
     // Da conta, e devolvido ao que era no fim: o perfil. Só leitura, apesar do POST: a prévia do convite.
     if (path === "/api/profile" || path === "/api/profile/avatar" || path === "/api/invites/preview") return "";
     // Pelo link ou pelo token que o próprio roteiro criou, dentro do workspace descartável.
@@ -250,6 +261,11 @@ export class T {
    */
   noShots() {
     this.private = true;
+  }
+
+  /** A tela voltou a mostrar só o workspace descartável. */
+  allowShots() {
+    this.private = false;
   }
 
   /** O que merece ser visto mas não derruba a jornada: vai para o relatório como aviso. */
