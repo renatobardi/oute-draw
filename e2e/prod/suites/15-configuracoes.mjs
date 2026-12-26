@@ -179,7 +179,8 @@ export default {
         await t.see(describe);
         await list.waitForTimeout(1500);
         await t.shot(list, "novo desenho com a IA do workspace desligada");
-        if (!(await describe.isDisabled())) t.warn("Com a IA do workspace desligada, “Descrever para a IA” continua ligado em “Novo desenho” (veja a captura).");
+        assert.ok(await describe.isDisabled(), "com a IA do workspace desligada, “Descrever para a IA” continua ligado em “Novo desenho”");
+        assert.match(await describe.innerText(), /desligada neste workspace/);
       });
       await t.step("ligar de novo", async () => {
         await on.click();

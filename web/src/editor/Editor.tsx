@@ -68,6 +68,7 @@ import { PAPER, type Theme } from "./style";
 import { measureFitRoom } from "./fitRoom";
 import { SceneSync, type SaveState } from "./sync";
 import { ViewTabs, type View } from "./ViewTabs";
+import { aiWorks } from "../workspace";
 import { Call, type CallState } from "./voice";
 import { CallNotice, callNoticeSeen } from "./CallNotice";
 import { GUEST_AVATAR, peerLabel } from "./labels";
@@ -173,6 +174,10 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const [selected, setSelected] = useState<EngineElement[]>([]);
   const [tool, setTool] = useState<EngineTool>("selection");
   const [toolLocked, setToolLocked] = useState(false);
+  // A barra aparece antes de o canvas carregar, e ao carregar a cena a biblioteca volta para a seleção: a
+  // ferramenta escolhida nesse meio-tempo é posta depois da primeira mudança, que só vem com a cena pronta.
+  const wantedTool = useRef<EngineTool | null>(null);
+  const [sceneReady, setSceneReady] = useState(false);
   const [frameKey, setFrameKey] = useState("");
   const [codeKey, setCodeKey] = useState("");
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
@@ -217,6 +222,12 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
 
   const access = loaded?.access;
   const canEdit = !!access?.canEdit;
+  const ai = aiWorks(me);
+  useEffect(() => {
+    if (!engine || !sceneReady || !wantedTool.current) return;
+    engine.setTool(wantedTool.current);
+    wantedTool.current = null;
+  }, [engine, sceneReady]);
   const isMember = door.memberSceneId !== null;
   // Workspace suspenso: o servidor recusa toda escrita e a conexão ao vivo. Quem abre o desenho o remonta quando isso muda.
   const suspended = !!me?.workspace && me.workspace.status !== "active";
@@ -473,6 +484,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
 
   const onChange = useCallback((elements: readonly EngineElement[], appState: EngineAppState, files: EngineFiles) => {
     syncRef.current?.onChange(elements, appState, files);
+    setSceneReady(true);
     setBlank(isBlank(elements));
     for (const listener of sceneListeners.current) listener();
 
@@ -481,7 +493,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       viewportRef.current = { scrollX: v.scrollX, scrollY: v.scrollY, zoom: v.zoom, offsetLeft: v.offsetLeft, offsetTop: v.offsetTop };
       setViewport(viewportRef.current);
     }
-    setTool(v.activeTool.type);
+    setTool(wantedTool.current ?? v.activeTool.type);
     setToolLocked(v.activeTool.locked);
 
     // The properties panel follows the selection and every change to what is selected.
@@ -902,9 +914,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
     { label: "Salvar em arquivo", onSelect: () => saveFile(), disabled: !engine },
     { label: "Buscar no desenho", onSelect: () => openPanel("search") },
-    ...(canEdit && me?.features.ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => setAiOpen(true), disabled: !engine }] : []),
+    ...(canEdit && ai ? [{ label: "Texto para diagrama (IA)", onSelect: () => setAiOpen(true), disabled: !engine }] : []),
     // Fora da barra de ferramentas (#202): com o botão lá, a barra passava da altura a 1280 x 800 e a Biblioteca saía da vista.
-    ...(canEdit && me?.features.ai ? [{ label: reviewing ? "Revisando…" : "Revisar arquitetura e segurança", onSelect: review, disabled: reviewing }] : []),
+    ...(canEdit && ai ? [{ label: reviewing ? "Revisando…" : "Revisar arquitetura e segurança", onSelect: review, disabled: reviewing }] : []),
     { label: "Exportar imagem…", onSelect: () => setExportOpen(true), disabled: !engine },
     { label: "Outros formatos…", onSelect: () => setFormatsOpen(true), disabled: !engine },
     ...(canEdit ? [{ label: "Destravar tudo", onSelect: () => engine?.unlockAll(), disabled: !engine }] : []),
@@ -983,7 +995,11 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const saved = worstSave(saveState, doc.save);
   const onDocument = view === "document" && !bare;
   const zoom = viewport.zoom.value;
-  const onTool = (t: EngineTool) => engine?.setTool(t, toolLocked);
+  const onTool = (t: EngineTool) => {
+    if (engine && sceneReady) return engine.setTool(t, toolLocked);
+    wantedTool.current = t;
+    setTool(t);
+  };
   const dark = theme === "dark";
 
   return (
@@ -1162,7 +1178,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
           />
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
           {canEdit && !bare && <div aria-hidden="true" className="paper-grid" style={gridStyle(viewport)} />}
-          {showStartCard({ canEdit, bare, ai: !!me?.features.ai, engineReady: !!engine, blank, closed: startClosed, panelOpen: panel !== null, aiOpen }) && engine && (
+          {showStartCard({ canEdit, bare, ai, engineReady: !!engine, blank, closed: startClosed, panelOpen: panel !== null, aiOpen }) && engine && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 pl-16 max-sm:items-start max-sm:pt-16">
               <StartCard
                 onCode={insertAiCode}
@@ -1209,7 +1225,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                     canEdit={canEdit}
                     onTool={onTool}
                     onLock={() => engine?.setTool(tool, !toolLocked)}
-                    onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
+                    onAi={ai && canEdit ? () => setAiOpen(true) : undefined}
                     onLibrary={isMember && canEdit ? () => toggle("library") : undefined}
                     libraryOpen={panel === "library"}
                   />
@@ -1343,7 +1359,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                   onInitialUsed={dropPasted}
                   draft={codeDraft.current}
                   onDraft={keepDraft}
-                  onAi={me?.features.ai && canEdit ? () => setAiOpen(true) : undefined}
+                  onAi={ai && canEdit ? () => setAiOpen(true) : undefined}
                 />
               )}
               </PanelBody>
@@ -1482,7 +1498,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         />
       )}
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
-      {me?.features.ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onCode={insertAiCode} onEdit={insertAiCode} hasUnappliedEdit={aiWouldReplaceEdit} onClose={() => setAiOpen(false)} />}
+      {ai && canEdit && engine && <AiDialog open={aiOpen} engine={engine} onCode={insertAiCode} onEdit={insertAiCode} hasUnappliedEdit={aiWouldReplaceEdit} onClose={() => setAiOpen(false)} />}
     </div>
   );
 };

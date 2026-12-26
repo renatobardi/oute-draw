@@ -43,6 +43,7 @@ import { allowedType, hasForeign, safeElements, safeLibrary } from "./safe";
 import { IS_MAC, arrowReleasedElsewhere, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
+import { followArrowLabels, type ArrowLabels } from "./arrowLabels";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
 import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
 import { createPresenceStore, enginePresence, type PresenceStore } from "./presence";
@@ -164,6 +165,7 @@ export const createEngine = (
   api: ExcalidrawImperativeAPI,
   root: () => HTMLElement | null = () => null,
   presence: PresenceStore = createPresenceStore(),
+  labels: ArrowLabels = followArrowLabels(),
 ): CanvasEngine => {
   for (const cmd of ["alignCenterX", "alignCenterY"] as const) api.registerAction(centerAction(cmd) as never);
   api.registerAction(rebindAction(() => rebinding) as never);
@@ -410,6 +412,7 @@ export const createEngine = (
 
     applyRemote(raw) {
       const remote = restore(raw);
+      labels.accept(remote);
       const merged = reconcileElements(
         api.getSceneElementsIncludingDeleted() as readonly OrderedExcalidrawElement[],
         remote as RemoteExcalidrawElement[],
@@ -670,13 +673,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   const typing = useRef<{ id: string; sizes: Map<string, string> } | null>(null);
   const engineRef = useRef<CanvasEngine | null>(null);
   const [presence] = useState(createPresenceStore);
+  const [labels] = useState(followArrowLabels);
   const scene = useMemo(() => (api ? presenceScene(api) : null), [api]);
   const engine = useMemo(
     () =>
       api
-        ? createEngine(api, () => box.current, presence)
+        ? createEngine(api, () => box.current, presence, labels)
         : null,
-    [api, presence],
+    [api, presence, labels],
   );
   engineRef.current = engine;
   useEffect(() => {
@@ -751,6 +755,23 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     const id = editing?.containerId ?? null;
     if (!id) typing.current = null;
     else if (now?.id !== id) typing.current = { id, sizes: containerSizes(elements.filter((el) => el.id === id) as never) };
+  };
+
+  // Arrastar uma forma leva a seta presa e deixa a posição gravada do rótulo dela para trás: ele é acertado
+  // quando a mão solta. Sem passo próprio no desfazer.
+  const settleLabels = (elements: readonly EngineElement[], state: { cursorButton?: string; editingTextElement?: unknown; newElement?: unknown }) => {
+    if (latest.current.readOnly || state.cursorButton === "down" || state.editingTextElement || state.newElement) return;
+    const moves = labels.behind(elements);
+    if (!moves.size) return;
+    queueMicrotask(() =>
+      api?.updateScene({
+        elements: api.getSceneElementsIncludingDeleted().map((el) => {
+          const to = moves.get(el.id);
+          return to ? newElementWith(el, to) : el;
+        }),
+        captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      }),
+    );
   };
 
   // Abre o menu do app. `buttons` diz se o botão (ou o dedo) ainda está apertado.
@@ -866,6 +887,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           }
           followLibraryMenu(state.contextMenu);
           followTyping(asElements(els), (state as unknown as { editingTextElement: { containerId?: string | null } | null }).editingTextElement);
+          settleLabels(asElements(els), state as never);
           latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
         }}
         onPointerUpdate={(payload) =>

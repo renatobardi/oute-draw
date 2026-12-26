@@ -127,7 +127,7 @@ export default {
         const mid = { x: (start(b.arrow).x + end(b.arrow).x) / 2, y: (start(b.arrow).y + end(b.arrow).y) / 2 };
         const labelMid = { x: b.label.x + b.label.width / 2, y: b.label.y + b.label.height / 2 };
         const off = Math.round(Math.hypot(labelMid.x - mid.x, labelMid.y - mid.y));
-        if (off > 40) t.warn(`No desenho salvo, o rótulo da seta está a ${off} px do meio dela depois de mover a forma (na tela ele acompanha; veja a captura).`);
+        assert.ok(off <= 3, `no desenho salvo, o rótulo da seta está a ${off} px do meio dela depois de mover a forma`);
         a = b;
         await t.shot(page, "depois de mover o retângulo");
       });

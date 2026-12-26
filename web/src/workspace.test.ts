@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  aiWorks,
   apiPath,
   appPath,
   bytesLabel,
@@ -133,15 +134,15 @@ test("/api/me: `workspaces` ausente, vazio ou com item malformado não quebra ne
     { slug: "sem-papel", name: "x" },
     { slug: "papel-estranho", name: "x", role: "root" },
     { slug: 7, name: "x", role: "owner" },
-    { id: "1", slug: "time-a", name: "Time A", status: "active", role: "owner" },
+    { id: "1", slug: "time-a", name: "Time A", status: "active", role: "owner", aiEnabled: false },
     { id: "9", slug: "time-a", name: "repetido", status: "active", role: "viewer" },
     { slug: "sem-nome", role: "viewer" },
     { id: 5, slug: "nome-estranho", name: { toString: () => "<b>x</b>" }, status: null, role: "admin" },
   ]);
   assert.deepEqual(read, [
-    { id: "1", slug: "time-a", name: "Time A", status: "active", role: "owner" },
-    { id: "", slug: "sem-nome", name: "sem-nome", status: "active", role: "viewer" },
-    { id: "", slug: "nome-estranho", name: "nome-estranho", status: "active", role: "admin" },
+    { id: "1", slug: "time-a", name: "Time A", status: "active", role: "owner", aiEnabled: false },
+    { id: "", slug: "sem-nome", name: "sem-nome", status: "active", role: "viewer", aiEnabled: true },
+    { id: "", slug: "nome-estranho", name: "nome-estranho", status: "active", role: "admin", aiEnabled: true },
   ]);
 });
 
@@ -244,4 +245,13 @@ test("bytes em texto", () => {
 test("o que fica no navegador é separado por workspace", () => {
   assert.notEqual(layoutKey("time-a"), layoutKey("time-b"));
   assert.match(layoutKey("time-a"), /time-a$/);
+});
+
+test("a IA só serve configurada no servidor e ligada no workspace aberto", () => {
+  const me = (ai: boolean, aiEnabled?: boolean) => ({ features: { ai }, workspace: aiEnabled === undefined ? undefined : { aiEnabled } });
+  assert.equal(aiWorks(me(true, true)), true);
+  assert.equal(aiWorks(me(true, false)), false);
+  assert.equal(aiWorks(me(false, true)), false);
+  assert.equal(aiWorks(me(true)), true);
+  for (const nobody of [null, undefined]) assert.equal(aiWorks(nobody), false);
 });
