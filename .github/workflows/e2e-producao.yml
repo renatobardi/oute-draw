@@ -1,0 +1,93 @@
+name: E2E produção
+
+# Roteiro de ponta a ponta pela interface, contra a produção, num workspace descartável que ele mesmo
+# cria e exclui (docs/teste-e2e-producao.md). Só roda à mão.
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: "Suítes, separadas por vírgula (ex.: 03,07,11). Vazio roda todas."
+        required: false
+        default: ""
+      navegador:
+        description: "Navegador"
+        type: choice
+        options: [chromium, webkit, firefox]
+        default: chromium
+
+# Uma execução por vez: duas ao mesmo tempo disputariam a cota de criação de workspace.
+concurrency:
+  group: e2e-producao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: roteiro pela interface
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # O ambiente guarda os segredos da sessão; nele dá para exigir aprovação antes de cada execução.
+    environment: e2e-producao
+    defaults:
+      run:
+        working-directory: e2e/prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22 # a versão em que o roteiro foi conferido
+          cache: npm
+          cache-dependency-path: e2e/prod/package-lock.json
+      - name: Dependências e navegador
+        env:
+          NAVEGADOR: ${{ inputs.navegador }}
+        run: |
+          npm ci
+          npx playwright install --with-deps "$NAVEGADOR"
+      - name: A guarda do roteiro (nada é escrito fora do workspace descartável)
+        run: npm test
+      - name: Roteiro
+        id: roteiro
+        env:
+          # O endereço não é um campo da execução: a sessão só é mandada para o Draw.
+          E2E_BASE_URL: ${{ vars.E2E_BASE_URL || 'https://draw.oute.pro' }}
+          E2E_SUITES: ${{ inputs.suites }}
+          E2E_BROWSER: ${{ inputs.navegador }}
+          E2E_SESSION_COOKIE: ${{ secrets.E2E_SESSION_COOKIE }}
+          E2E_EXPECT_EMAIL: ${{ secrets.E2E_EXPECT_EMAIL }}
+          E2E_INVITE_EMAIL: ${{ secrets.E2E_INVITE_EMAIL }}
+          E2E_OUT: ${{ runner.temp }}/e2e-relatorio
+        run: node run.mjs
+      - name: Resumo
+        if: always()
+        env:
+          OUT: ${{ runner.temp }}/e2e-relatorio
+        run: |
+          if [ -f "$OUT/resumo.json" ]; then
+            node -e '
+              const r = JSON.parse(require("fs").readFileSync(process.argv[1] + "/resumo.json", "utf8"));
+              const linhas = [
+                "## Draw · teste de ponta a ponta",
+                "",
+                "| Jornadas | Passaram | Falharam | Puladas | Itens que ficaram | Pedidos barrados |",
+                "|---|---|---|---|---|---|",
+                `| ${r.jornadas} | ${r.passaram} | ${r.falharam} | ${r.puladas} | ${r.ficaram} | ${r.barrados} |`,
+                "",
+                r.fatal ? `**Interrompido:** ${r.fatal}` : "",
+                "O relatório completo está no artefato `relatorio-e2e` desta execução.",
+              ];
+              console.log(linhas.join("\n"));
+            ' "$OUT" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "O roteiro não chegou a gerar o relatório." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Relatório (HTML autocontido)
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: relatorio-e2e
+          path: ${{ runner.temp }}/e2e-relatorio/
+          if-no-files-found: warn
+          retention-days: 7
