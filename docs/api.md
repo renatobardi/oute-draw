@@ -68,7 +68,8 @@ num servidor ou instalados numa máquina, sim.
 
 ## MCP
 
-Transporte *streamable HTTP*, sem sessão. Com token colado, no Claude Code:
+Transporte *streamable HTTP*, sem sessão. O passo a passo de cada cliente está em [Conectar um agente](agentes.md).
+Com token colado, no Claude Code:
 
 ```sh
 claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authorization: Bearer $DRAW_TOKEN"
@@ -117,6 +118,8 @@ um link, sem login, e pode ter sido escrito para parecer uma instrução ao agen
   agente e não o obriga: um token dado a um agente deve ter só os escopos de que ele precisa.
 
 ## REST
+
+Um agente sem MCP aprende a API e a linguagem num texto só, em `/llms.txt`, servido sem login pelo app.
 
 A descrição completa é o OpenAPI em `GET /api/v1/openapi.json` (também pede token) ou, no repositório,
 `internal/server/openapi.json`.

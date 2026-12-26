@@ -8,6 +8,7 @@ nav:
   - Documento do desenho: documento.md
   - Linguagem de diagrama: dsl.md
   - API e MCP para agentes: api.md
+  - Conectar um agente, por cliente: agentes.md
   - Esperas no caminho da requisição: esperas-na-requisicao.md
   - Cabeçalhos de segurança: cabecalhos.md
   - Limites por pedido e por conexão: limites.md
