@@ -5,9 +5,12 @@ on:
   push:
     branches: [main]
 
+# Num PR, o commit novo cancela o CI do anterior. Na main não: é este workflow que publica a imagem, e merges
+# seguidos deixavam a produção sem versão nova. A execução em curso termina, e das que esperam fica só a mais nova;
+# uma por vez, então a `latest` não anda para trás.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
