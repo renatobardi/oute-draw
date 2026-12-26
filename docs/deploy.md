@@ -974,3 +974,12 @@ curl -si -X POST https://draw.oute.pro/mcp | grep -i www-authenticate         # 
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://draw.oute.pro/api/public/oauth/token   # 400
 curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' "https://draw.oute.pro/api/oauth/request"  # 401
 ```
+
+## 27. Texto para agentes sem MCP (mudança do proxy, #370)
+
+`OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha `GET=^/llms\.txt$`: um texto fixo, o mesmo para todos, com o endereço de `DRAW_PUBLIC_URL`.
+Não lê a sessão nem devolve nada do pedido. **Ordem:** com o compose novo e a imagem antiga, responde `404 page not found`.
+
+```sh
+curl -s https://draw.oute.pro/llms.txt | head -1   # "# Draw"
+```

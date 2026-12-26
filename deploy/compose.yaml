@@ -132,7 +132,8 @@ services:
       # conexão, e /api/public/oauth/ é onde ele se registra e troca o código pelo token (só POST, só estes três
       # endereços). Nenhum lê a sessão; o app limita a taxa e o tamanho (internal/server/oauth.go). A tela em que
       # a pessoa autoriza, /oauth/authorize, NÃO entra aqui: ela pede login.
-      OAUTH2_PROXY_SKIP_AUTH_ROUTES: "GET=^/$$,GET=^/login$$,GET=^/convite$$,GET=^/privacidade$$,GET=^/termos$$,GET=^/\\.well-known/security\\.txt$$,GET=^/s/[A-Za-z0-9_-]+$$,^/api/public/s/,POST=^/api/public/csp-report$$,GET=^/assets/,GET=^/fonts/,GET=^/favicon\\.svg$$,^/api/v1/,^/mcp$$,GET=^/\\.well-known/oauth-protected-resource(/mcp)?$$,GET=^/\\.well-known/oauth-authorization-server$$,POST=^/api/public/oauth/(register|token|revoke)$$"
+      # /llms.txt (#370) é o texto que um agente sem MCP lê para usar a API: fixo, o mesmo para todos.
+      OAUTH2_PROXY_SKIP_AUTH_ROUTES: "GET=^/$$,GET=^/login$$,GET=^/convite$$,GET=^/privacidade$$,GET=^/termos$$,GET=^/\\.well-known/security\\.txt$$,GET=^/s/[A-Za-z0-9_-]+$$,^/api/public/s/,POST=^/api/public/csp-report$$,GET=^/assets/,GET=^/fonts/,GET=^/favicon\\.svg$$,^/api/v1/,^/mcp$$,GET=^/\\.well-known/oauth-protected-resource(/mcp)?$$,GET=^/\\.well-known/oauth-authorization-server$$,POST=^/api/public/oauth/(register|token|revoke)$$,GET=^/llms\\.txt$$"
     volumes:
       - ../emails.txt:/etc/oauth2-proxy/emails.txt:ro
     ports:
