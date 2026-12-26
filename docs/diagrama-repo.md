@@ -31,13 +31,14 @@ monitorados:
 - `monitorados`: caminhos, com `**/` para qualquer pasta. Só o que casa entra no diagrama. Um
   `go.mod` monitorado liga a fonte Go daquele módulo.
 
-O workflow dispara nos mesmos caminhos. Eles ficam em dois lugares (`diagrama.yml` e o `paths` do
-workflow); o teste `internal/repodiagram/workflow_test.go` confere que são iguais.
+O workflow dispara nos mesmos caminhos. Eles ficam em três lugares: `diagrama.yml`,
+`docs/ci/diagrama.yml` e `.github/workflows/diagrama.yml`. O teste `internal/repodiagram/workflow_test.go` confere os dois
+primeiros; o terceiro se confere à mão (`diff docs/ci/diagrama.yml .github/workflows/diagrama.yml` não mostra nada).
 
 ## Ativação
 
-O workflow só liga depois do merge deste PR, e os passos são do Bardi, nesta ordem (cada um
-depende do anterior):
+O workflow já está ligado neste repo (`.github/workflows/diagrama.yml`). Para ligar em outro, ou refazer a
+ativação, os passos são do Bardi, nesta ordem (cada um depende do anterior):
 
 1. **O desenho da main.** Em draw.oute.pro, crie o desenho que representa o repo e abra-o. O id é
    o trecho depois de `/scene/` na URL (`https://draw.oute.pro/scene/<id>`). Em *Settings →
@@ -50,15 +51,15 @@ depende do anterior):
    uma pessoa com papel de editor, e guarde no cofre. Salve-o como segredo `DRAW_TOKEN`
    **do environment `diagrama`** (em *Environments → diagrama → Environment secrets*), não do repo.
 4. **O workflow.** Copie `docs/ci/diagrama.yml` para `.github/workflows/diagrama.yml` pela
-   interface web (o token das sessões não tem o escopo `workflow`).
+   interface web (o token das sessões não tem o escopo `workflow`). Mudou um, mude o outro: os dois ficam iguais.
 
 Para conferir: um PR que muda `deploy/compose.yaml` ganha o comentário com o antes e o depois
 depois da aprovação, e o merge dele atualiza o desenho de `DRAW_SCENE_ID` com outra aprovação.
 
 ## Workflow
 
-O arquivo é `docs/ci/diagrama.yml`. Para ligar, copie para `.github/workflows/diagrama.yml`. Ele
-tem quatro partes:
+O arquivo que roda é `.github/workflows/diagrama.yml`; `docs/ci/diagrama.yml` é a cópia que o teste confere,
+igual a ele. Ele tem três jobs:
 
 - **`gerar`** (sem segredo): checa o commit, compila a ferramenta e gera o código. Em PR, a
   ferramenta sai da base do PR quando ela já tem `cmd/repo-diagram`; o PR que traz a ferramenta
@@ -71,7 +72,9 @@ tem quatro partes:
   de outra pessoa com o mesmo título nunca é trocado (o job avisa e cria um novo).
 - **`publicar-main`** (com segredo): no push na `main` e em execução manual (`workflow_dispatch`),
   troca o código no desenho de `DRAW_SCENE_ID`. Variável vazia: avisa e termina sem erro.
-- O workflow **não é check obrigatório**: a branch `main` não tem proteção de check.
+
+O workflow **não é check obrigatório**: a regra da branch `main` exige os testes, a imagem, o `govulncheck` e o
+`npm audit`, e não este.
 
 Toda chamada ao Draw (`curl`) tem limite de **30 s** (`DRAW_MAX_TIME` muda, só para teste). Um
 `429` ou `503` ganha **uma** nova tentativa, depois de esperar o `Retry-After` (segundos, no
@@ -92,7 +95,7 @@ falha na publicação até um novo ser gravado no segredo.
 
 ### Limite de confiança
 
-- **PR de fork:** não recebe o segredo, e os jobs que o usam ficam pulados. O workflow usa
+- **PR de fork:** não recebe o segredo, e todos os jobs ficam pulados. O workflow usa
   `pull_request` (não `pull_request_target`).
 - **Quem pode editar o workflow lê o segredo.** Quem tem escopo `workflow` ou push que altere
   `.github/workflows/` pode mudar o job e imprimir o token. Esse limite não é coberto pelo código

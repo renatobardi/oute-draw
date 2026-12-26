@@ -30,14 +30,18 @@ O timer do host faz a mesma conferência antes de subir uma versão nova, desde 
 nova não fica saudável, o timer já volta sozinho para a de antes. **Se o serviço de assinaturas estiver fora do ar** e houver
 pressa, a exigência se desliga no `oute-infra-ops`, esvaziando `backstage_deploy_signer` em `playbooks/draw-deploy.yml`.
 
+**Até onde dá para voltar:** a migração `0032` tirou a coluna `users.role`, e uma imagem de antes da migração `0028` cita essa
+coluna: ela não funciona mais com este banco. As voltas atrás das seções 13 a 23 que falam de imagens mais antigas que essa
+ficam como registro; para voltar além dela é preciso restaurar também uma cópia do banco de antes da `0032`.
+
 O repositório é público, mas o **pacote do GHCR costuma nascer privado** (confira): em
 `https://github.com/users/renatobardi/packages/container/oute-draw/settings`, deixe a
 visibilidade **Public**, ou faça `docker login ghcr.io` no LXC com um token de leitura de pacotes.
 
 ## 2. O que o Ansible faz e o que não faz
 
-O `oute-infra-ops` só **renderiza** o nginx (`vhosts.yml`), o deploy por pull (`draw-deploy.yml`) e o
-monitor (`monitoring.yml`). Ele **não cria o LXC** nem **emite o certificado**:
+O `oute-infra-ops` só **renderiza** o nginx (`vhosts.yml`), o deploy por pull (`draw-deploy.yml`), o
+monitor (`monitoring.yml`), o DNS interno (`dns.yml`) e o backup (`backup.yml`). Ele **não cria o LXC** nem **emite o certificado**:
 
 | Etapa | Quem faz |
 |---|---|
@@ -46,7 +50,7 @@ monitor (`monitoring.yml`). Ele **não cria o LXC** nem **emite o certificado**:
 | Liberar o IP do LXC no firewall do banco | no repositório do banco (passo 4) |
 | Criar o LXC, Docker, firewall do LXC, checkout e `.env` | `./ops/provision_lxc.sh` **deste** repositório (passo 6) |
 | DNS público e certificado | você, com `certbot` no host (passos 5 e 7) |
-| vhost, deploy por pull, monitor | Ansible (passos 8 e 10) |
+| vhost, deploy por pull, monitor, DNS interno e backup | Ansible (passos 8 e 10) |
 
 ## 3. Schema no Postgres
 
@@ -137,6 +141,9 @@ ansible-playbook playbooks/draw-deploy.yml -K
 ansible-playbook playbooks/monitoring.yml -K
 ```
 
+App novo ou mudança de rota pede também `dns.yml` (inclui o `/etc/hosts` das LXCs) e `backup.yml`, e a conferência é
+`site.yml --check` dando `changed=0` (`AGENTS.md`, "App novo ou mudança de rota").
+
 Monitores, sem rota nova sem login: `https://draw.oute.pro/ping` (nginx, certificado e
 proxy) e `GET /healthz` de dentro do LXC (o app e o banco).
 
@@ -214,15 +221,15 @@ mostra o card com o aviso de acesso. Os casos ficam no código (`web/src/session
    muda: em 22/12/2026, depois do merge do #268, que só acrescentou
    `OAUTH2_PROXY_APPROVAL_PROMPT: auto`, o redirecionamento de `/oauth2/start` passou de
    `approval_prompt=force` para `auto` sem nenhum comando no LXC, medido de fora. Para conferir
-   uma mudança de rota, use `docker compose ps` e `docker compose config | grep SKIP_AUTH_ROUTES`
-   (imprime só as rotas, sem segredos).
+   uma mudança de rota, use, em `/opt/app`, `docker compose -f deploy/compose.yaml --env-file .env ps` e
+   `docker compose -f deploy/compose.yaml --env-file .env config | grep SKIP_AUTH_ROUTES` (imprime só as rotas, sem segredos).
 4. Conferência, sem cookie e numa janela anônima:
    - `curl -s -o /dev/null -w '%{http_code}\n' https://draw.oute.pro/login` → `200`.
    - `curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' https://draw.oute.pro/api/me` → `401`.
    - Abrir `https://draw.oute.pro`: aparece a home; "Entrar com Google" leva ao login Google.
    - Com sessão, `https://draw.oute.pro` abre o workspace.
-5. Rollback: volte o `compose.yaml` ao commit anterior no `/opt/app` e rode o `docker compose up -d`
-   no LXC. Sem mudança de dado; o banco não é tocado.
+5. Rollback: reverta o PR na `main` (seção 1); o timer atualiza o `deploy/compose.yaml` e recria o proxy.
+   Sem mudança de dado; o banco não é tocado.
 
 ### Página do convite (#279)
 
@@ -260,7 +267,7 @@ docker compose -f deploy/compose.yaml --env-file .env run --rm --no-deps draw -f
 
 - Todos os comandos imprimem `model` (se o banco está no modelo novo). Só `check`, `up` e `down` imprimem as
   contagens de cenas, versões e elementos lidos. O `status` retorna antes de contar
-  (`internal/store/format.go:111@06cd2c1`) e sempre mostra zero nas contagens.
+  (`Format`, em `internal/store/format.go`) e sempre mostra zero nas contagens.
 - A conversão é uma transação só. Se algum elemento não voltaria igual, o comando falha com o id da linha
   e nada é gravado. Nesse caso, pare.
 - Enquanto a conversão roda, quem está salvando espera; o app não precisa parar.
@@ -310,8 +317,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' https://d
 
 Para distinguir quem respondeu: o 401 do app traz `a valid API token is required` no corpo.
 
-**Rollback:** tire as duas rotas do `compose.yaml` e recrie o `oauth2-proxy`. Os agentes perdem o acesso e o
-resto do app não muda.
+**Rollback:** tire as duas rotas do `deploy/compose.yaml` por PR; o timer recria o `oauth2-proxy` depois do merge.
+Os agentes perdem o acesso e o resto do app não muda.
 
 ## 15. IA: crédito por workspace e chave própria (#146, #162, #281)
 
@@ -329,7 +336,6 @@ pela tabela de preço; fora da tabela, debita o teto reservado. A ordem é: chav
 | `DRAW_SECRET_KEY` | Cifra as chaves próprias no banco (AES-256-GCM). 64 caracteres hexadecimais: `openssl rand -hex 32`. | O campo de chave própria some. Só vale o crédito. |
 | `DRAW_AI_DATA_POLICY` | Quem pode atender uma chamada que passa pelo OpenRouter: `deny` (só provedores que não coletam o conteúdo) ou `zdr` (só os de retenção zero). Vale para a chave da casa e para a chave própria do OpenRouter; os outros provedores são chamados direto e não recebem isso. | `allow`, o padrão do OpenRouter: qualquer provedor do modelo, inclusive os que guardam o conteúdo e treinam com ele. |
 | `DRAW_AI_PROVIDERS` | Lista fechada de provedores do OpenRouter que podem atender, por slug, separados por vírgula. | Qualquer um que a política acima permita. |
-
 | `DRAW_AI_DAILY_LIMIT_USD` | Teto do que a chave da casa paga por dia (UTC), somando todos os workspaces, em dólares: `5` ou `2.50`. Valor inválido, ou zero, impede a subida. | Sem teto diário: só o crédito de cada workspace. |
 
 Antes de ligar `DRAW_AI_DATA_POLICY`, confira no painel do OpenRouter que `DRAW_AI_MODEL` e `DRAW_AI_VISION_MODEL` têm
@@ -691,8 +697,9 @@ um dono. Olhe as linhas (de que desenho são, de quando, quem criou) e decida:
   imagem assim se apaga. Antes de apagar, anote quem criou e quando, e trate como incidente.
 - **Desenho numa coleção de outro workspace:** tire-o da coleção (`collection_id = NULL`).
 
-**Voltar atrás:** a imagem anterior funciona com o schema novo (ensaiado: criar, editar, compartilhar, comentar,
-convidar, excluir desenho, conta e workspace). Uma referência a algo de outro workspace responde 404 nela também.
+**Voltar atrás:** quando a `0028` saiu, a imagem anterior a ela funcionava com o schema novo (ensaiado: criar, editar, compartilhar, comentar,
+convidar, excluir desenho, conta e workspace), e uma referência a algo de outro workspace respondia 404 nela também.
+Desde a `0032` essa imagem não funciona mais (ver abaixo).
 
 **`users.role` saiu** na migração `0032_drop_users_role.sql`: o papel é o de `memberships`, e quem está em
 `DRAW_ADMIN_EMAILS` vira admin do primeiro workspace a cada login, se for membro dele. A volta atrás de uma versão continua
@@ -770,7 +777,7 @@ Quatro mudanças independentes, todas desligadas até você ligar. Uma por dia, 
 |---|---|---|
 | Porta do app | só o host e o monitor, em IPv4 | igual, e nada novo entra por IPv6 |
 | Entrada no LXC | tudo | SSH vindo do host, ping do host e do monitor, DHCP e RA; o resto cai |
-| Saída, do LXC e dos containers | tudo | rede interna: só o banco e o DNS do host. Internet: DNS, HTTPS (443) e SMTP (465 e 587); a porta 80 só para o LXC, pelos pacotes do sistema |
+| Saída, do LXC e dos containers | tudo | rede interna: só o banco e o DNS do host. Internet: DNS, HTTPS (443), SMTP (465 e 587) e ping; a porta 80 só para o LXC, pelos pacotes do sistema |
 
 - "Rede interna" são as faixas privadas, a da VPN, a de metadados e as de multicast, em IPv4 e IPv6.
 - `observe` barra só o que o `ports` já barra. O que o `strict` barraria passa, mas fica numa lista, por um dia.
@@ -778,8 +785,8 @@ Quatro mudanças independentes, todas desligadas até você ligar. Uma por dia, 
 - Uma conexão aberta antes da mudança continua até fechar. A regra vale para as novas.
 - `--firewall` mexe só no firewall. Antes e depois ele confere, no LXC, DNS, o registro de imagens e o banco, e, do host, o
   `/ping` do app. Se algo respondia e deixou de responder, ele volta sozinho ao firewall anterior e termina com `[ERROR]`.
-- O endereço IPv6 do DNS do host é descoberto no LXC. O SMTP em outra porta entra com `EGRESS_TCP=443, 465, 587, 2525`
-  em `ops/local.env`.
+- O endereço IPv6 do DNS do host é descoberto no LXC. O SMTP em outra porta entra com `EGRESS_TCP=443,465,587,2525`
+  (sem espaços) em `ops/local.env`.
 - Ensaio, sem tocar em servidor: `sudo ./ops/firewall_rehearsal.sh`, num Linux com `iproute2`, `nftables` e `python3`. Rodado
   em 23/12/2026, em IPv4 e IPv6, e à parte com um Docker de verdade, em IPv4. Num LXC, ainda não.
 
@@ -917,7 +924,7 @@ teto abaixo de 672 MiB mais o do servidor recusa diagramas grandes que hoje pass
 2. Escolha: **base + 672 MiB + 10%**, arredondado para cima em 64 MiB. Com base de 100 MiB, `896m`. O LXC precisa do teto,
    dos 192 MiB do proxy e de uns 150 MiB para o sistema e o Docker: nesse exemplo, `1280MiB`.
 3. **Pare** se o host não tem essa folga: `./ops/provision_lxc.sh --check` mostra a memória disponível.
-4. Suba o LXC primeiro, no host, sem reiniciar: `lxc config set $LXC_NAME limits.memory=1280MiB`. No mesmo dia, ponha
+4. Suba o LXC primeiro, do Mac, sem reiniciar: `ssh "$OUTE_HOST" "lxc config set $LXC_NAME limits.memory=1280MiB"`. No mesmo dia, ponha
    `LXC_MEM=1280MiB` em `ops/local.env`; sem isso, a próxima execução completa do script volta para 512 MiB.
 5. No `.env`, `DRAW_MEM_LIMIT=896m`, e suba. Confira: `docker inspect -f '{{.HostConfig.Memory}}' draw-draw-1` diz `939524096`.
 6. Gere o maior diagrama do passo 1. **Volte atrás** se ele for recusado por memória, ou se

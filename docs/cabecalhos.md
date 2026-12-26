@@ -52,7 +52,11 @@ Onde cada política vai:
 
 - **Páginas e arquivos do app** (`/`, `/login`, `/scene/…`, `/s/…`, `/assets/`, `/fonts/`): a política acima. Um
   worker herda a política da resposta do próprio arquivo, por isso `/assets/` leva a mesma.
-- **API** (`/api/`, `/mcp`, `/healthz`): `default-src 'none'; frame-ancestors 'none'`.
+- **API** (`/api/`, `/mcp`, `/healthz`): com `DRAW_CSP=enforce`, `default-src 'none'; frame-ancestors 'none'`. Em `report` e
+  em `off`, só `frame-ancestors 'none'`, sem `Report-Only`.
+- **`/privacidade` e `/termos`**, quando ligadas: uma política própria, imposta em qualquer valor de `DRAW_CSP`
+  (`internal/legal/legal.go`): `default-src 'none'`, só o estilo da própria página (por hash), fonte e imagem da própria
+  origem, e `frame-ancestors 'none'`.
 - **Rotas que servem arquivo** (imagem do desenho, exportação da API de agentes, figura pública de incorporação,
   avatar): continuam com a política que o handler define, mais dura (`sandbox`).
 
@@ -63,7 +67,7 @@ Onde cada política vai:
 - `/s/<token>?embed=1`: qualquer site (`*`). Vale só com exatamente um `embed=1`, escrito assim. `embed=true`,
   `EMBED=1`, `embed=1&embed=0` e um caminho que não seja exatamente `/s/<token>` deixam a página fechada.
 - Todo o resto do app, inclusive `/s/<token>` sem `embed=1`: só a própria origem (`'self'`).
-- API: ninguém (`'none'`).
+- API, `/privacidade` e `/termos`: ninguém (`'none'`).
 
 O nginx do host manda `X-Frame-Options: DENY` no vhost do Draw ([deploy](deploy.md#8-vhost-ansible)). Com ele, o
 navegador recusa também a moldura de `?embed=1`: vale a regra mais dura das duas.
@@ -110,5 +114,5 @@ mandar o cabeçalho: dois valores para o mesmo cabeçalho confundem a conferênc
 ## Conferência no navegador
 
 Os scripts de `scripts/browser-check/politica/` pedem um app local em `DRAW_AUTH_MODE=dev` com
-`DRAW_CSP=enforce` e exercitam editor, exportações, Mermaid, código, documento, chamada, link e moldura de outra
+`DRAW_CSP=enforce` (o `8-tema.cjs` pede dois apps em modo `proxy`) e exercitam editor, exportações, Mermaid, código, documento, chamada, link e moldura de outra
 origem, contando as violações da política. O `README.md` de lá diz como rodar.

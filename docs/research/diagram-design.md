@@ -5,6 +5,9 @@ uma *skill* para agentes de IA (Claude Code, Codex, Cursor…) que desenha diagr
 "editoriais" como **um arquivo HTML com SVG inline**, no estilo visual da sua marca.
 Cópia fixada em `third_party/diagram-design/` (commit `8007a1d`).
 
+> Estudo feito antes da linguagem de diagramas, da importação de draw.io e PlantUML e do servidor MCP, que já existem;
+> fica como registro.
+
 ## O que ele é, e o que não é
 
 Não é um editor, nem uma biblioteca de renderização: não há motor de layout. É um

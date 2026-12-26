@@ -14,6 +14,7 @@ nav:
   - Auditoria e registro de acesso: auditoria.md
   - Retenção e exclusão de dados: retencao.md
   - Privacidade, termos e security.txt: privacidade-e-termos.md
+  - Vulnerabilidades em dependências: seguranca-dependencias.md
   - Teste de ponta a ponta na produção: teste-e2e-producao.md
   - Diagrama do repo: diagrama-repo.md
   - Mapa vivo do host: mapa-vivo.md

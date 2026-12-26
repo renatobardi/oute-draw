@@ -52,7 +52,7 @@ Tudo em `web/src/ui/theme.css`, fora dos arquivos de token do Kubo.
 | Borda de controle | `--control-border`: a borda de campo de texto, área de texto, seletor e botão contornado | `--input` e `--border` davam 1,26:1 no claro e 1,25:1 a 1,48:1 no escuro; o mínimo é 3:1 ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/240#issuecomment-7961375634)). Os dois tokens do modelo continuam nas divisórias e superfícies | Extensão do Draw |
 | Seletor em pílula | `Segmented` e `SegmentedItem`: duas ou mais opções lado a lado, uma marcada (Abertos/Resolvidos, Desenho/Documento, Grade/Lista, abas de "Gerar diagrama") | O padrão se repetia em cinco telas, cada uma com as classes escritas à mão e alturas diferentes. O item cresce quando o rótulo quebra em duas linhas | Extensão do Draw |
 | Opção de painel | `OptionChip`: opção de um grupo que quebra em linhas (estilo, espessura, papel); só a marcada tem fundo, borda e `shadow-sm` | O padrão estava escrito à mão em quatro lugares do editor, com alturas e recuos diferentes | Extensão do Draw |
-| Menu | `MENU_SURFACE` e `MenuItem`: superfície de canto 16 px com borda e sombra; item de 36 px, canto 12 px, com ícone e atalho opcionais; item destrutivo com fundo vermelho claro no hover | O modelo não define menu. Os três menus do app (cartão do desenho, menu do editor, menu de contexto) tinham duas aparências; valem as do editor ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/236#issuecomment-7965233957)) | Extensão do Draw |
+| Menu | `MENU_SURFACE` e `MenuItem`: superfície de canto 14,4 px com borda e sombra; item de 36 px, canto 12 px, com ícone e atalho opcionais; item destrutivo com fundo vermelho claro no hover | O modelo não define menu. Os três menus do app (cartão do desenho, menu do editor, menu de contexto) tinham duas aparências; valem as do editor ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/236#issuecomment-7965233957)) | Extensão do Draw |
 | Barra de rolagem no escuro | `scrollbar-color` explícito em `.dark` | O Firefox desenha a barra clara mesmo com `color-scheme: dark` | Extensão do Draw |
 
 ## Cor fora da stone
@@ -88,7 +88,7 @@ Situação: **Extensão do Draw**, por [decisão do Bardi de 22/12/2026](https:/
 | Button | 4 tamanhos, 4 de ícone, 6 variantes | os mesmos | — | Igual |
 | Badge, Switch, Skeleton, Tooltip | receitas da `v3` | as mesmas medidas | — | Igual |
 | Card, cabeçalho | título, descrição em 12 px e `CardAction` à direita | os mesmos | — | Igual |
-| Card, raiz | coluna com `gap` e `py` de 24 px; o conteúdo só traz o recuo lateral | só a superfície (anel, raio, fundo); cada tela põe o próprio recuo | As 14 telas que usam `Card` passam `p-5`, `p-6` ou `overflow-hidden` direto na raiz | Desvio decidido: tabelas e miniaturas precisam do conteúdo encostado na borda ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/236#issuecomment-7965720912)) |
+| Card, raiz | coluna com `gap` e `py` de 24 px; o conteúdo só traz o recuo lateral | só a superfície (anel, raio, fundo); cada tela põe o próprio recuo | As telas que usam `Card` passam `p-5`, `p-6`, `overflow-hidden` ou, nas tabelas, `overflow-x-auto` direto na raiz | Desvio decidido: tabelas e miniaturas precisam do conteúdo encostado na borda ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/236#issuecomment-7965720912)) |
 | Textarea, medidas | mínimo de 64 px, recuo de 12 px, raio `--radius-xl` | os mesmos | — | Igual |
 | Textarea, alça de redimensionar | não tem | alça vertical | No Kubo o campo é de conversa; no Draw ele recebe código e descrições longas, e a alça deixa ver mais linhas | Desvio decidido ([decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/234#issuecomment-7958666592)) |
 
@@ -116,10 +116,11 @@ Por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/i
 | `text-base` | 16 px | Título de card e de janela |
 | `text-xl` | 20 px | Título de página |
 
-Dois lugares ficam fora da escala, de propósito:
+Três lugares ficam fora da escala, de propósito:
 
 - **Dentro do diagrama:** nome do nó em 13, 15 ou 17 px, legenda em 11 px e etiquetas em 10 px. São do desenho, não da interface ([`draw-v1/README.md`](draw-v1/README.md), seção 5).
 - **Home pública:** o título principal (44 px, 64 px em tela larga) e os títulos de seção (32 e 40 px). É a escala da página de entrada.
+- **Marca, cartão de início e cabeçalho do Perfil:** `text-lg` (18 px) na palavra "Draw" e no nome da pessoa; `text-2xl` (24 px) no título do cartão de início e nas iniciais do avatar grande.
 
 ## Classes em conflito
 
@@ -207,4 +208,4 @@ Situação: **Extensão do Draw**.
 
 ## Uso nas telas
 
-Botão cru, tamanho de fonte fora da escala, sombra e raio arbitrários não são desvio do DS: são telas que não usam o DS. Estão na [#236](https://github.com/renatobardi/oute-draw/issues/236). As regras de sombra e de raio por tipo de superfície entram neste documento quando ela for feita.
+Botão cru, tamanho de fonte fora da escala, sombra e raio arbitrários não são desvio do DS: são telas que não usam o DS ([#236](https://github.com/renatobardi/oute-draw/issues/236)). As regras estão nas seções acima, e três testes falham quando uma tela sai delas: `raw-buttons.test.mjs`, `font-scale.test.mjs` e `surface-scale.test.mjs`, em `web/test/`.

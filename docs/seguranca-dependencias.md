@@ -8,7 +8,7 @@ O que o CI procura, o que faz o PR cair e onde fica a triagem. Origem: [issue #2
 | --- | --- | --- |
 | workflow Vulnerabilidades, job `govulncheck` | `bash scripts/govulncheck.sh --docker`: `govulncheck ./...` dentro da imagem `golang:` do estágio de build do `Dockerfile` | há vulnerabilidade alcançável pelo código, nos módulos ou na biblioteca padrão |
 | workflow Vulnerabilidades, job `npm-audit` | `node scripts/npm-audit.mjs`: `npm audit --omit=dev` contra `web/audit-excecoes.json` | há aviso alto ou crítico fora da triagem, ou uma exceção que não casa mais com nenhum aviso |
-| workflow CI, job `image-pr` | Trivy na imagem construída | há vulnerabilidade alta ou crítica com correção publicada |
+| workflow CI, jobs `image-pr` (PR) e `image` (`main`, antes de promover a `latest`) | Trivy na imagem construída | há vulnerabilidade alta ou crítica com correção publicada |
 
 O workflow Vulnerabilidades roda em todo PR, em todo push na `main` e toda segunda-feira. Na máquina, `make vuln` roda os dois primeiros; o `govulncheck` exige a mesma linha de Go do `Dockerfile` e recusa outra (`make vuln GOVULNCHECK_ARGS=--docker` usa a imagem).
 
