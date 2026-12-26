@@ -10,7 +10,7 @@ Por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/oute-draw/i
 
 | Assunto | Regra |
 | --- | --- |
-| Marca | Só "Draw". Nada de "Oute" nem "oute draw" num texto de tela |
+| Marca | Só "Draw". Nada de "Oute" nem "oute draw" num texto de tela. A exceção é o rodapé da home pública, "Draw by Oute" ([#231](https://github.com/renatobardi/oute-draw/issues/231)) |
 | Estilo de fábrica | "Padrão do Draw". O valor `oute` gravado no documento dos desenhos não muda |
 | Arquivo do motor de canvas | Aparece só numa lista de formatos, como "Outros quadros (.excalidraw)". Nunca como item de menu próprio, nunca pelo nome do motor |
 
@@ -32,7 +32,7 @@ Confirmado por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/
 | Tirar o acesso de um link ou token | **Revogar** | Excluir, Apagar | — |
 | O conjunto de pessoas e desenhos | **workspace** | — | — |
 | O que é compartilhado por essas pessoas | **do time** ("Estilo do time", "Ícones do time") | do workspace | — |
-| Papel da pessoa | **admin**, **editor**, **leitor**, em minúsculas no meio da frase | Admin (no meio da frase) | — |
+| Papel da pessoa | **dono**, **admin**, **editor**, **leitor**, em minúsculas no meio da frase | Admin (no meio da frase) | — |
 
 "Workspace" e "time" ficam os dois, com papéis diferentes: o workspace é o lugar, o time é quem está nele.
 
@@ -47,7 +47,7 @@ Confirmado por [decisão do Bardi de 22/12/2026](https://github.com/renatobardi/
 | "Quadro vazio." (Novo desenho) | "Papel vazio." |
 | "Inserir no canvas" (IA) | "Inserir no desenho" |
 | "Seleção do canvas", "Figura do canvas" (documento) | "Seleção do desenho", "Figura do desenho" |
-| "Apagar a chave?" | "Excluir a chave?" |
+| "Apagar a chave?" | "Excluir a chave de {provedor}?" |
 | título da home, "…no mesmo quadro." | "…no mesmo lugar." ([decisão de 22/12/2026](https://github.com/renatobardi/oute-draw/issues/238#issuecomment-7959486253)) |
 
 ### O que fica, e por quê

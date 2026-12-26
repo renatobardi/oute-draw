@@ -15,7 +15,7 @@ Sem falha e sem motor ocupado, nenhuma das duas espera: a primeira tentativa pas
 
 - **Menção:** a pausa roda dentro do tratador de "criar comentário" (`internal/server/scenes.go:463@b512421`) e do de "editar comentário" (`:523@b512421`). O comentário já está salvo; quem espera é a resposta ao autor. A espera acaba cedo se o cliente cancela a requisição (`ctx.Done()`, `mentions.go:74-77`).
 - **IA:** a conferência roda depois da chamada ao modelo, que já dura bem mais que 1 s (tempo da chamada: não medido). O laço do tratador tenta o modelo até 2 vezes (`ai.go:90`). Se o motor estiver ocupado na 1ª conferência e livre na 2ª, e de novo na 2ª rodada, a requisição soma até **2 s** de espera (2 conferências × 1 s). Esse total é conta do código, não medição. Se o motor continua ocupado nas 3 tentativas de uma conferência, a resposta é 503 sem nova chamada ao modelo (teste `TestAnEngineThatStaysBusyAnswers503WithoutAskingTheModelAgain`).
-- **Custo da espera:** cada requisição em espera segura uma conexão e uma goroutine. `git grep -n "WriteTimeout\|ReadTimeout" -- cmd internal` não acha limite de tempo de escrita no servidor, então nada corta essas requisições além do cancelamento do cliente.
+- **Custo da espera:** cada requisição em espera segura uma conexão e uma goroutine. O servidor não tem `WriteTimeout`, de propósito (`NewHTTPServer`, em `internal/server/limits.go`), e o `ReadTimeout` de 5 min vale para o pedido chegar, não para a resposta: nada corta essas requisições além do cancelamento do cliente ([limites](limites.md)).
 - **Por que existem:** sem a pausa, uma falha curta do banco perderia a menção de vez, e um motor ocupado jogaria fora uma resposta de IA já paga.
 
 ## Para decidir

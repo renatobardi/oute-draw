@@ -1,7 +1,7 @@
 # Documento do desenho
 
 Cada desenho tem um documento: texto rico com figuras que saem do próprio canvas. A troca fica no
-cabeçalho do editor, em **Canvas | Documento**.
+cabeçalho do editor, em **Desenho | Documento**.
 
 ## Texto
 
@@ -39,7 +39,7 @@ no documento. O arquivo `.draw` também não leva o documento. Duplicar o desenh
 ## Como é guardado
 
 A tabela `scene_doc_updates` (migração `0004_documents.sql`, aplicada na subida) é um registro que só
-cresce, com as mudanças em binário. O servidor não as interpreta. Quem abre um documento com 100
+cresce, com as mudanças em binário. O servidor não as interpreta. Quem abre, podendo editar, um documento com 100
 registros ou mais os troca por um só, equivalente. O limite é 16 MiB por documento. Uma imagem
 anterior ignora a tabela.
 

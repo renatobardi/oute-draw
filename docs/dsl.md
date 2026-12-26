@@ -81,7 +81,7 @@ no suave, como no ícone do time). Os arquivos não estão no repositório: o bu
 pacotes oficiais e confere o SHA-256 de cada um. Origem, versão e termos: [`NOTICE`](https://github.com/renatobardi/oute-draw/blob/main/NOTICE).
 
 **Ícones do time.** `icone` aceita também o nome ou o slug de um ícone enviado em Biblioteca →
-"Enviar SVG" (editor ou admin). Quando o nome é genérico ou marca, `time-nome` (`team-`) escolhe o
+"Enviar SVG" (editor ou admin). Quando o nome é genérico, de marca ou de nuvem, `time-nome` (`team-`) escolhe o
 do time. O slug vem do nome do arquivo: `Gateway Interno.svg` vira `gateway-interno`. Excluir o
 ícone não mexe nos desenhos que o usam, mas reaplicar o código deles passa a dar "Ícone
 desconhecido".
@@ -114,6 +114,8 @@ nome alcançar o vizinho. Desenho aplicado antes disso ganha o espaço no próxi
 No editor, **Gerar diagrama** → "Texto para diagrama" faz a IA escrever o código desta página, que entra
 pelo painel de código, como o código colado. O Mermaid colado à mão continua entrando direto, sem IA.
 
+- **Foto, print ou PDF.** Com `DRAW_AI_VISION_MODEL` configurado, a mesma aba aceita um anexo (PNG, JPEG ou WebP até
+  5 MiB; PDF até 10 MiB e 10 páginas). O texto vira uma dica opcional, e o arquivo não é guardado.
 - **Tipo.** A IA escolhe o tipo pelo conteúdo e o diz na primeira linha, `// tipo: <tipo>`: `arquitetura`,
   `fluxo`, `sequencia`, `estados`, `implantacao`, `arvore` ou `dependencias`. A tabela "se você está
   mostrando… use…" é a de [`third_party/diagram-design/SKILL.md`](https://github.com/renatobardi/oute-draw/blob/main/third_party/diagram-design/SKILL.md),
@@ -141,10 +143,10 @@ serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit
   | `update_node` | `id`, e só o que muda: `label`, `icon`, `caption`, `role`, `group` (`null` limpa ou tira do grupo) |
   | `remove_node` | `id` (as ligações do nó saem com ele) |
   | `add_edge` | `from`, `to`, `async`, `label` |
-  | `update_edge` | `from`, `to`, e `async` e/ou `label` |
+  | `update_edge` | `from`, `to`, e `async` e/ou `label` (`null` limpa o rótulo) |
   | `remove_edge` | `from`, `to` |
   | `add_group` | `id` (novo), `name`, `role`, `parent` |
-  | `update_group` | `id`, e `name`, `role`, `parent` |
+  | `update_group` | `id`, e `name`, `role`, `parent` (`null` limpa o papel ou tira do grupo de cima) |
   | `remove_group` | `id` (o que havia dentro sobe um nível) |
 
 - **O que o servidor confere**, com o mesmo código da linguagem (`web/src/dsl/ops.ts`): operação desconhecida,

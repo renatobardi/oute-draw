@@ -103,6 +103,9 @@ o teste até entrar na lista, ou até alguém dizer por que ele não é contatad
 O `deploy/compose.yaml` libera sem login `GET /privacidade`, `GET /termos` e `GET /.well-known/security.txt`: só esses
 endereços exatos e só `GET`. O proxy pode mudar antes do app. O binário anterior responde:
 
+Isto fica como registro: desde a migração `0032`, uma imagem de antes da `0028`, e portanto de antes das páginas, não
+funciona mais com este banco ([até onde dá para voltar](deploy.md)).
+
 | Rota | Binário anterior | Expõe algo? |
 |---|---|---|
 | `/privacidade`, `/termos` | `200` com a casca do app, a mesma de `/`, que sem sessão mostra a home | Não: é o arquivo que `/` já entrega sem login |

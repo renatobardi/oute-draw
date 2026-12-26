@@ -18,6 +18,9 @@ O que o Draw guarda, por quanto tempo e como sai (#284). Vale para o banco do ap
 | Convite | `invites` | ser aceito, cancelado ou vencer (7 dias): os vencidos saem uma vez por dia |
 | Token de API | `api_tokens` | a pessoa excluir a conta, ou o workspace ser excluído. Sair do workspace revoga o token; revogado ou vencido, a linha (sem o segredo) fica |
 | Chamadas da API | `api_calls` | 90 dias |
+| Auditoria do workspace | `audit_events` | 6 meses, ou o workspace ser excluído ([auditoria](auditoria.md)) |
+| Registro de acesso: conta (HMAC do e-mail) ou link, IP, data e hora | `access_log` | 6 meses, mesmo depois de a conta sair |
+| Registro da plataforma: o que os admins da plataforma fazem | `platform_events` | **não sai** |
 | Ícones e estilo do time | `team_icons`, `team_style` | alguém excluir, ou o workspace ser excluído |
 | Crédito e uso de IA | `workspace_ai_*` | o workspace ser excluído. O texto dos pedidos não é guardado |
 | Conta, perfil, avatar, biblioteca pessoal e preferências | `users`, `user_avatars`, `notification_prefs` | a pessoa excluir a conta |
@@ -36,7 +39,7 @@ O log do processo cita ids, nunca e-mail nem conteúdo, nos eventos de exclusão
 
 ## Expurgo por idade
 
-Uma tarefa do próprio app roda ao subir e a cada 24 h. Convites vencidos, chamadas da API e workspaces em exclusão
+Uma tarefa do próprio app roda ao subir e a cada 24 h. Convites vencidos, chamadas da API, auditoria e registro de acesso com mais de 6 meses e workspaces em exclusão
 saem sempre. Os quatro prazos abaixo **nascem desligados** (`0` = nunca), porque ligá-los apaga dado que já existe:
 
 | Variável | O que apaga | Sugerido |
