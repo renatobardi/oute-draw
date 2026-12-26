@@ -110,3 +110,24 @@ func TestAnnotationsWithinTheTimeLimit(t *testing.T) {
 	layOut(t, "hub", annotated(hub(50)), ceiling{1, 3}, directions, 30*3+10*3+1)
 	layOut(t, "300 nodes", annotated(scattered(300, 0)), ceiling{1, 3}, []string{"direita"}, 2*300+30*3+10*3+1)
 }
+
+// shaped gives every node of a generated diagram the form: the diagram is the same, with the
+// space the form reserves (a diamond is the biggest) and the lines that meet its border (#383).
+func shaped(source, form string) string {
+	return regexp.MustCompile(`(?m)^(\w+)$`).ReplaceAllString(source, "$1 [forma: "+form+"]")
+}
+
+// A diagram of the limits (300 nodes, 600 connections) where every node is a diamond, and a hub of
+// them with a way back for each: the layout reserves more room for the forms, and the ways back are
+// routed around bigger boxes. The same diagram of boxes takes 7s to 15s here, so the ceiling is twice
+// DefaultTimeout (a ceiling right at the limit failed on a loaded machine, boxes included): it
+// catches the forms making the layout several times slower, not the machine having a bad minute.
+func TestShapedWithinTheTimeLimit(t *testing.T) {
+	source := shaped(scattered(300, 600), "decisao")
+	if n := strings.Count(source, "[forma: decisao]"); n != 300 {
+		t.Fatalf("%d diamonds, want 300", n)
+	}
+	layOut(t, "300 diamonds", source, ceiling{2, 3}, directions, 2*300+600)
+	layOut(t, "100 back to a diamond", shaped(hub(100), "decisao"), ceiling{2, 3}, directions, 0)
+	layOut(t, "300 ellipses", shaped(scattered(300, 600), "terminal"), ceiling{2, 3}, []string{"direita", "baixo"}, 2*300+600)
+}

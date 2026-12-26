@@ -27,7 +27,7 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 		t.Fatalf("no time left for the time limit tests before the deadline at %s", deadline)
 	}
 	cmd := exec.Command(bin, "-test.v", "-test.count=1", "-test.timeout="+timeout.String(),
-		"-test.run=^Test(BackEdges|Hub|Scattered|ScatteredWithLabels|Annotations)WithinTheTimeLimit$")
+		"-test.run=^Test(BackEdges|Hub|Scattered|ScatteredWithLabels|Annotations|Shaped)WithinTheTimeLimit$")
 	cmd.Env = append(os.Environ(), sharedRunnerEnv+"=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -44,6 +44,12 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 		"TestScatteredWithinTheTimeLimit/esquerda",
 		"TestScatteredWithinTheTimeLimit/baixo",
 		"TestScatteredWithinTheTimeLimit/cima",
+		"TestShapedWithinTheTimeLimit/300_diamonds_direita",
+		"TestShapedWithinTheTimeLimit/300_diamonds_esquerda",
+		"TestShapedWithinTheTimeLimit/300_diamonds_baixo",
+		"TestShapedWithinTheTimeLimit/300_diamonds_cima",
+		"TestShapedWithinTheTimeLimit/100_back_to_a_diamond_direita",
+		"TestShapedWithinTheTimeLimit/300_ellipses_baixo",
 		"TestScatteredWithLabelsWithinTheTimeLimit/direita",
 		"TestScatteredWithLabelsWithinTheTimeLimit/esquerda",
 		"TestScatteredWithLabelsWithinTheTimeLimit/baixo",
