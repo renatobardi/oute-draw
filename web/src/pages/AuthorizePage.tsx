@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { ApiError, api, type ConnectionAsk, type Scope } from "../api";
 import { navigate } from "../nav";
-import { SCOPES } from "../scopes";
+import { SCOPES, preChecked } from "../scopes";
 import { loginPath, useSession } from "../session";
 import { Button, Label, Select, Skeleton } from "../ui/components";
 import { Loading } from "../ui/Loading";
@@ -49,7 +49,7 @@ export const AuthorizePage = () => {
         setAsk(a);
         const first = a.workspaces.find((w) => w.scopes.length) ?? a.workspaces[0];
         setSlug(first?.slug ?? "");
-        setScopes(first?.scopes ?? []);
+        setScopes(preChecked(first?.scopes ?? []));
       })
       .catch((e: unknown) => {
         if (!alive) return;
@@ -91,7 +91,7 @@ export const AuthorizePage = () => {
   const workspace = ask.workspaces.find((w) => w.slug === slug);
   const choose = (next: string) => {
     setSlug(next);
-    setScopes(ask.workspaces.find((w) => w.slug === next)?.scopes ?? []);
+    setScopes(preChecked(ask.workspaces.find((w) => w.slug === next)?.scopes ?? []));
   };
   const answer = async (allow: boolean) => {
     if (busy) return;

@@ -285,7 +285,7 @@ export interface NoticePrefs {
   email: boolean;
 }
 
-export type Scope = "read" | "write" | "comment";
+export type Scope = "read" | "write" | "comment" | "delete";
 
 export interface ApiToken {
   id: string;

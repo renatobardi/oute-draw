@@ -29,12 +29,12 @@ const HowItWorks = ({ me }: { me: Me }) => {
     <Section title="Como funciona">
       <Card className="flex flex-col gap-3 p-4">
         <ul className="flex list-disc flex-col gap-1.5 pl-5">
-          <li>Um agente cria, lê, muda e exporta desenhos, comenta e pede a revisão de arquitetura. Ele remove formas de um desenho, mas não apaga desenhos.</li>
+          <li>Um agente cria, lê, muda e exporta desenhos, comenta e pede a revisão de arquitetura. Ele remove formas de um desenho e manda desenhos para a lixeira e os restaura. Apagar de vez o que está na lixeira só com o escopo Apagar de vez, que você marca de propósito.</li>
           <li>Ele age em seu nome, só neste workspace, e nunca faz mais do que o seu papel permite.</li>
           <li>Cada chamada fica registrada por 90 dias, com a hora, a ferramenta e a resposta.</li>
           <li>Você revoga o acesso quando quiser, e vale na hora.</li>
         </ul>
-        <dl className="grid gap-2 sm:grid-cols-3">
+        <dl className="grid gap-2 sm:grid-cols-2">
           {SCOPES.map((s) => (
             <div key={s.id} className="rounded-xl bg-muted px-3 py-2">
               <dt className="font-medium">
