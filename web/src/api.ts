@@ -297,6 +297,21 @@ export interface ApiToken {
   expiresAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  /** Conexão feita por OAuth: o nome que o aplicativo deu a si mesmo. Ausente num token criado aqui. */
+  client?: string;
+}
+
+/** O que um aplicativo pede em `/oauth/authorize`, como veio no endereço. */
+export type ConnectionRequest = Record<"client_id" | "redirect_uri" | "response_type" | "state" | "code_challenge" | "code_challenge_method" | "scope" | "resource", string>;
+
+/** O que a tela de autorização mostra: quem pede, para onde vai a resposta e o que a pessoa pode dar. */
+export interface ConnectionAsk {
+  /** O nome foi escrito pelo aplicativo: é texto de fora. */
+  client: { name: string };
+  redirectTo: string;
+  scopes: Scope[];
+  workspaces: { slug: string; name: string; role: string; scopes: Scope[] }[];
+  days: number;
 }
 
 /** `secret` só vem nesta resposta. */
@@ -352,6 +367,8 @@ export class ApiError extends Error {
     public quota?: string,
     /** O workspace de que o erro fala: o que impede a pessoa de excluir a conta. */
     public workspace?: { slug: string; name: string },
+    /** Pedido de conexão recusado (`/oauth/authorize`): o endereço do aplicativo, já com o motivo, quando é ele quem deve saber. */
+    public redirect?: string,
   ) {
     super(message);
   }
@@ -420,6 +437,7 @@ export async function request<T>(
     let code: string | undefined;
     let quota: string | undefined;
     let about: { slug: string; name: string } | undefined;
+    let redirect: string | undefined;
     try {
       const answer = await res.json();
       quota = typeof answer.quota === "string" ? answer.quota : undefined;
@@ -427,12 +445,13 @@ export async function request<T>(
       if (validSlug(answer.workspace)) about = { slug: answer.workspace, name: typeof answer.name === "string" && answer.name ? answer.name : answer.workspace };
       reason = answer.reason;
       code = typeof answer.code === "string" ? answer.code : undefined;
+      redirect = typeof answer.redirect === "string" ? answer.redirect : undefined;
       problems = Array.isArray(answer.problems) ? answer.problems.filter((p: unknown) => typeof p === "string") : undefined;
     } catch {
       /* not JSON: the proxy answered, not the app */
     }
     if (code === NEEDS_ACCEPTANCE) askAcceptance();
-    throw new ApiError(res.status, errorMessage(res.status, detail, quota), reason, problems, code, detail, quota, about);
+    throw new ApiError(res.status, errorMessage(res.status, detail, quota), reason, problems, code, detail, quota, about, redirect);
   }
   if (res.status === 204) {
     return undefined as T;
@@ -574,6 +593,9 @@ export const api = {
   tokenCalls: (all: boolean) => get<ApiCall[]>(w(`/api/tokens/calls${all ? "?all=1" : ""}`)),
   createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", w("/api/tokens"), t),
   revokeToken: (id: string) => request<void>("DELETE", w(`/api/tokens/${id}`)),
+  connectionAsk: (q: ConnectionRequest) => get<ConnectionAsk>(`/api/oauth/request?${new URLSearchParams(q)}`),
+  /** A resposta da pessoa; devolve o endereço do aplicativo para onde a tela vai. */
+  answerConnection: (q: ConnectionRequest, answer: { allow: boolean; workspace?: string; scopes?: Scope[] }) => request<{ redirect: string }>("POST", "/api/oauth/consent", { ...q, ...answer }),
 
   teamStyle: () => get<TeamStyleView>(w("/api/team-style")),
   saveTeamStyle: (style: TeamStyle) => request<TeamStyleView>("PUT", w("/api/team-style"), style),

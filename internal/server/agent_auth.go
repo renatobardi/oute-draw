@@ -42,6 +42,10 @@ const (
 type agentCall struct {
 	token store.APIToken
 	user  store.User
+	// space is the workspace of the token; base, the address people open the app at ("" when
+	// the deployment does not say it).
+	space store.Workspace
+	base  string
 
 	mu    sync.Mutex
 	tools int
@@ -90,8 +94,10 @@ func bearer(r *http.Request) string {
 // agentGate admits only calls with a live token of someone still listed, within the rate and size limits, and
 // records each one. The identity headers of the login proxy mean nothing here.
 func (s *Server) agentGate(next http.Handler) http.Handler {
-	deny := func(w http.ResponseWriter) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="oute-draw"`)
+	// known: a token came and does not serve (revoked, expired, or its owner left). For a
+	// connection made by OAuth that is what tells the client to renew it.
+	deny := func(w http.ResponseWriter, r *http.Request, known bool) {
+		w.Header().Set("WWW-Authenticate", s.challenge(r, known))
 		writeError(w, http.StatusUnauthorized, "a valid API token is required")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +106,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 		dead := errors.Is(err, store.ErrTokenRevoked) || errors.Is(err, store.ErrTokenExpired)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			deny(w)
+			deny(w, r, false)
 			return
 		case err != nil && !dead:
 			s.fail(w, r, err)
@@ -109,6 +115,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 		// A token works in one workspace, with the role its owner has there now: who left
 		// the workspace holds a dead token, and so does everyone while it is being deleted.
 		suspended := false
+		var space store.Workspace
 		if token.WorkspaceID != "" {
 			r = r.WithContext(store.WithWorkspace(r.Context(), token.WorkspaceID))
 		}
@@ -118,6 +125,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 				s.fail(w, r, err)
 				return
 			}
+			space = ws
 			role, err := s.roleIn(r.Context(), token.WorkspaceID, user.ID)
 			if err != nil {
 				s.fail(w, r, err)
@@ -148,7 +156,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 		if !allowed {
 			s.log.Warn("agent over the rate limit", "token", token.ID)
 			if dead {
-				deny(w)
+				deny(w, r, true)
 				return
 			}
 			w.Header().Set("Retry-After", "1")
@@ -159,10 +167,10 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			s.noteAccount(r, user.Email)
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		call := &agentCall{token: token, user: user}
+		call := &agentCall{token: token, user: user, space: space, base: s.cfg.PublicURL}
 		r = r.WithContext(context.WithValue(r.Context(), agentCallKey{}, call))
 		if dead {
-			deny(rec)
+			deny(rec, r, true)
 		} else if suspended {
 			writeError(rec, http.StatusForbidden, suspendedMessage)
 		} else if s.mayProceed(rec, r, user) {

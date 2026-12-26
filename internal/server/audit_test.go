@@ -224,6 +224,19 @@ func TestEachActionLeavesALine(t *testing.T) {
 	last("token.created", first, ed.ID, "token", tok.Token.ID, `{"scopes": \["read"\]}`)
 	do("DELETE", "/api/tokens/"+tok.Token.ID, editor, nil, 204)
 	last("token.revoked", first, ed.ID, "token", tok.Token.ID, `{}`)
+	// The yes to a client (OAuth): the line is of the workspace the person chose. A no, and a
+	// request that is not taken, leave none.
+	client := e.register("Agente secreto", callback)
+	answer := map[string]any{"client_id": client, "redirect_uri": callback, "response_type": "code", "code_challenge": pkce(verifier),
+		"code_challenge_method": "S256", "allow": true, "workspace": "oute", "scopes": []string{"read"}}
+	do("POST", "/api/oauth/consent", editor, answer, 200)
+	last("oauth.authorized", first, ed.ID, "client", client, `{"scopes": \["read"\]}`)
+	answer["allow"] = false
+	do("POST", "/api/oauth/consent", editor, answer, 200)
+	none("saying no to a client")
+	answer["allow"], answer["redirect_uri"] = true, "https://evil.test/cb"
+	do("POST", "/api/oauth/consent", editor, answer, 400)
+	none("a request for a connection that is not taken")
 	const key = "sk-or-v1-chave-secreta-da-pessoa-1234567890"
 	do("PUT", "/api/ai/key", editor, map[string]string{"key": key}, 200)
 	last("ai_key.saved", first, ed.ID, "", "", `{"provider": "openrouter"}`)

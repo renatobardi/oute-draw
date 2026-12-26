@@ -49,6 +49,10 @@ type Server struct {
 	spaceLimit *limiter
 	// spaceIPLimit does the same for one address, whatever the accounts (auth.go).
 	spaceIPLimit *limiter
+	// oauthRegisterLimit paces the clients one address registers; oauthConsentLimit, the
+	// answers of one person at the consent screen (oauth.go).
+	oauthRegisterLimit *limiter
+	oauthConsentLimit  *limiter
 	// iconLimit paces the SVG files one person sends to be painted (icons.go).
 	iconLimit *limiter
 	// inviteLimit paces the invitations of one workspace; acceptLimit, the attempts of one
@@ -169,29 +173,31 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		accepted: map[string]string{},
 		first:    first,
 
-		dsl:             dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
-		agentLimit:      newLimiter(agentPerMinute, agentBurst),
-		agentSpaceLimit: newLimiter(agentSpacePerMinute, agentSpaceBurst),
-		spaceLimit:      newLimiter(workspacesPerMinute, workspacesBurst),
-		spaceIPLimit:    newHourlyLimiter(workspacesPerIPHour, workspacesPerIPBurst),
-		iconLimit:       newLimiter(iconsPerMinute, iconsBurst),
-		inviteLimit:     newLimiter(invitesPerMinute, invitesBurst),
-		aiLimit:         newLimiter(aiPerMinute, aiBurst),
-		acceptLimit:     newLimiter(6, 12),
-		unprovedLog:     newLimiter(1, 1),
-		embedLimit:      newLimiter(embedPerMinute, embedBurst),
-		embedSlot:       make(chan struct{}, embedSlots),
-		embedPics:       lru.New[string](embedCacheBytes),
-		embedTooBig:     lru.New[string](embedRefusedBytes),
-		mentionMail:     newLimiter(1, mentionMailBurst),
-		painter:         svgicon.NewPainter(),
-		pictures:        raster.NewPainter(),
-		avatars:         &avatar.Fetcher{},
-		mailKick:        make(chan struct{}, 1),
-		exportLimit:     newHourlyLimiter(exportsPerHour, exportsBurst),
-		exportSlot:      make(chan struct{}, exportSlots),
-		exporting:       newRunning(),
-		docs:            dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
+		dsl:                dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
+		agentLimit:         newLimiter(agentPerMinute, agentBurst),
+		agentSpaceLimit:    newLimiter(agentSpacePerMinute, agentSpaceBurst),
+		spaceLimit:         newLimiter(workspacesPerMinute, workspacesBurst),
+		spaceIPLimit:       newHourlyLimiter(workspacesPerIPHour, workspacesPerIPBurst),
+		iconLimit:          newLimiter(iconsPerMinute, iconsBurst),
+		oauthRegisterLimit: newHourlyLimiter(30, 10),
+		oauthConsentLimit:  newLimiter(20, 10),
+		inviteLimit:        newLimiter(invitesPerMinute, invitesBurst),
+		aiLimit:            newLimiter(aiPerMinute, aiBurst),
+		acceptLimit:        newLimiter(6, 12),
+		unprovedLog:        newLimiter(1, 1),
+		embedLimit:         newLimiter(embedPerMinute, embedBurst),
+		embedSlot:          make(chan struct{}, embedSlots),
+		embedPics:          lru.New[string](embedCacheBytes),
+		embedTooBig:        lru.New[string](embedRefusedBytes),
+		mentionMail:        newLimiter(1, mentionMailBurst),
+		painter:            svgicon.NewPainter(),
+		pictures:           raster.NewPainter(),
+		avatars:            &avatar.Fetcher{},
+		mailKick:           make(chan struct{}, 1),
+		exportLimit:        newHourlyLimiter(exportsPerHour, exportsBurst),
+		exportSlot:         make(chan struct{}, exportSlots),
+		exporting:          newRunning(),
+		docs:               dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
 	}
 	s.csp = newCSPReports(log)
 	s.setLimits(defaultLimits())
@@ -338,6 +344,8 @@ func (s *Server) Handler() http.Handler {
 	// Agents come in by token, through one gate for everything under these two paths.
 	mux.Handle("/api/v1/", s.agentGate(s.agentREST()))
 	mux.Handle("/mcp", s.agentGate(s.agentMCP()))
+	// How a client gets a token without the person pasting one (oauth.go).
+	s.oauthRoutes(mux, account)
 
 	// The editing surface exists twice: for members by scene id, and for anyone
 	// holding a share link by its token. Same handlers, different door.

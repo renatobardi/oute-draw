@@ -2,6 +2,7 @@ package server
 
 import (
 	_ "embed"
+	"encoding/json"
 	"mime"
 	"net/http"
 	"strings"
@@ -17,27 +18,33 @@ var openAPI []byte
 type agentRoute struct {
 	method, path, scope string
 	handle              func(http.ResponseWriter, *http.Request, *agentCall) error
+	// tools are the MCP tools that do the same; only says why there is none. A test keeps
+	// the two doors in step: every route has one or the other, and every tool has a route.
+	tools []string
+	only  string
 }
 
 func (s *Server) agentRoutes() []agentRoute {
 	return []agentRoute{
-		{"GET", "/api/v1/openapi.json", "", func(w http.ResponseWriter, _ *http.Request, _ *agentCall) error {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(openAPI)
-			return nil
-		}},
-		{"GET", "/api/v1/me", "", s.v1Me},
-		{"GET", "/api/v1/collections", scopeRead, s.v1Collections},
-		{"POST", "/api/v1/collections", scopeWrite, s.v1CreateCollection},
-		{"GET", "/api/v1/scenes", scopeRead, s.v1Scenes},
-		{"POST", "/api/v1/scenes", scopeWrite, s.v1CreateScene},
-		{"GET", "/api/v1/scenes/{id}", scopeRead, s.v1Scene},
-		{"PUT", "/api/v1/scenes/{id}/code", scopeWrite, s.v1PutCode},
-		{"POST", "/api/v1/scenes/{id}/code/edits", scopeWrite, s.v1EditCode},
-		{"GET", "/api/v1/scenes/{id}/export", scopeRead, s.v1Export},
-		{"GET", "/api/v1/scenes/{id}/comments", scopeRead, s.v1Comments},
-		{"POST", "/api/v1/scenes/{id}/comments", scopeComment, s.v1Comment},
-		{"POST", "/api/v1/scenes/{id}/review", scopeWrite, s.v1Review},
+		{method: "GET", path: "/api/v1/openapi.json", only: "é a descrição da própria REST; no MCP, cada ferramenta já traz a sua",
+			handle: func(w http.ResponseWriter, _ *http.Request, _ *agentCall) error {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(openAPI)
+				return nil
+			}},
+		{method: "GET", path: "/api/v1/me", handle: s.v1Me, tools: []string{"whoami"}},
+		{method: "GET", path: "/api/v1/collections", scope: scopeRead, handle: s.v1Collections, tools: []string{"list_collections"}},
+		{method: "POST", path: "/api/v1/collections", scope: scopeWrite, handle: s.v1CreateCollection, tools: []string{"create_collection"}},
+		{method: "GET", path: "/api/v1/scenes", scope: scopeRead, handle: s.v1Scenes, tools: []string{"list_scenes"}},
+		{method: "POST", path: "/api/v1/scenes", scope: scopeWrite, handle: s.v1CreateScene, tools: []string{"create_scene"}},
+		{method: "GET", path: "/api/v1/scenes/{id}", scope: scopeRead, handle: s.v1Scene, tools: []string{"get_scene"}},
+		{method: "PATCH", path: "/api/v1/scenes/{id}", scope: scopeWrite, handle: s.v1PatchScene, tools: []string{"rename_scene", "move_scene"}},
+		{method: "PUT", path: "/api/v1/scenes/{id}/code", scope: scopeWrite, handle: s.v1PutCode, tools: []string{"update_scene"}},
+		{method: "POST", path: "/api/v1/scenes/{id}/code/edits", scope: scopeWrite, handle: s.v1EditCode, tools: []string{"apply_diff"}},
+		{method: "GET", path: "/api/v1/scenes/{id}/export", scope: scopeRead, handle: s.v1Export, tools: []string{"export_image", "export_scene"}},
+		{method: "GET", path: "/api/v1/scenes/{id}/comments", scope: scopeRead, handle: s.v1Comments, tools: []string{"list_comments"}},
+		{method: "POST", path: "/api/v1/scenes/{id}/comments", scope: scopeComment, handle: s.v1Comment, tools: []string{"add_comment"}},
+		{method: "POST", path: "/api/v1/scenes/{id}/review", scope: scopeWrite, handle: s.v1Review, tools: []string{"review_scene"}},
 	}
 }
 
@@ -70,16 +77,7 @@ func (s *Server) agentREST() http.Handler {
 }
 
 func (s *Server) v1Me(w http.ResponseWriter, _ *http.Request, c *agentCall) error {
-	scopes := []string{}
-	for _, sc := range c.token.Scopes {
-		if c.can(sc) {
-			scopes = append(scopes, sc)
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"user":  map[string]string{"name": c.user.Name, "email": c.user.Email, "role": c.user.Role},
-		"token": map[string]any{"name": c.token.Name, "scopes": scopes, "expiresAt": c.token.ExpiresAt},
-	})
+	writeJSON(w, http.StatusOK, c.me())
 	return nil
 }
 
@@ -98,16 +96,16 @@ func (s *Server) v1CreateCollection(w http.ResponseWriter, r *http.Request, c *a
 	if !readJSON(w, r, &body) {
 		return nil
 	}
-	col, err := s.store.CreateCollection(r.Context(), cleanTitle(body.Name, "Nova coleção"), c.user.ID)
+	col, err := s.agentCreateCollection(r.Context(), c, body.Name)
 	if err == nil {
 		writeJSON(w, http.StatusCreated, col)
 	}
 	return err
 }
 
-func (s *Server) v1Scenes(w http.ResponseWriter, r *http.Request, _ *agentCall) error {
+func (s *Server) v1Scenes(w http.ResponseWriter, r *http.Request, c *agentCall) error {
 	q := r.URL.Query()
-	list, err := s.agentList(r.Context(), q.Get("q"), q.Get("collection"))
+	list, err := s.agentList(r.Context(), c, q.Get("q"), q.Get("collection"))
 	if err == nil {
 		writeJSON(w, http.StatusOK, list)
 	}
@@ -130,8 +128,39 @@ func (s *Server) v1CreateScene(w http.ResponseWriter, r *http.Request, c *agentC
 	return err
 }
 
-func (s *Server) v1Scene(w http.ResponseWriter, r *http.Request, _ *agentCall) error {
-	sc, err := s.agentGet(r.Context(), r.PathValue("id"))
+func (s *Server) v1Scene(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	sc, err := s.agentGet(r.Context(), c, r.PathValue("id"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, sc)
+	}
+	return err
+}
+
+// v1PatchScene renames a drawing, moves it to a collection or out of them, or both. A key
+// that is absent leaves that as it is; "collectionId": null takes the drawing out.
+func (s *Server) v1PatchScene(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	var raw map[string]json.RawMessage
+	if !readJSON(w, r, &raw) {
+		return nil
+	}
+	var in scenePatch
+	if v, ok := raw["title"]; ok {
+		if json.Unmarshal(v, &in.Title) != nil || in.Title == nil {
+			return refuse(http.StatusBadRequest, "title is a string")
+		}
+	}
+	if v, ok := raw["collectionId"]; ok {
+		in.Move = true
+		if json.Unmarshal(v, &in.CollectionID) != nil {
+			return refuse(http.StatusBadRequest, "collectionId is the id of a collection, or null")
+		}
+	}
+	if v, ok := raw["version"]; ok {
+		if json.Unmarshal(v, &in.Version) != nil {
+			return refuse(http.StatusBadRequest, "version is a number")
+		}
+	}
+	sc, err := s.agentPatch(r.Context(), c, r.PathValue("id"), in)
 	if err == nil {
 		writeJSON(w, http.StatusOK, sc)
 	}
@@ -201,11 +230,7 @@ func (s *Server) v1Export(w http.ResponseWriter, r *http.Request, _ *agentCall) 
 }
 
 func (s *Server) v1Comments(w http.ResponseWriter, r *http.Request, _ *agentCall) error {
-	id := r.PathValue("id")
-	if _, err := s.liveScene(r.Context(), id); err != nil {
-		return err
-	}
-	list, err := s.store.ListComments(r.Context(), id)
+	list, err := s.agentComments(r.Context(), r.PathValue("id"))
 	if err == nil {
 		writeJSON(w, http.StatusOK, list)
 	}

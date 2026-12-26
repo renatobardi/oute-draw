@@ -933,3 +933,44 @@ acima do LXC não protege nada. Cada filho se oferece ao kernel como o primeiro 
    `docker inspect -f '{{.RestartCount}}' draw-draw-1` passar de `0`.
 
 **Volta atrás:** apague a linha `DRAW_MEM_LIMIT` do `.env` e suba. Vazia vale o mesmo que ausente.
+
+## 26. Conectar por OAuth (mudança do proxy, #366)
+
+> **O merge abre estas rotas em produção sem outro passo**, como na seção 14: o timer atualiza o compose e a
+> imagem, e recria o `oauth2-proxy` quando o compose muda.
+
+`OAUTH2_PROXY_SKIP_AUTH_ROUTES` ganha:
+
+| Rota | Método | O que responde sem login |
+|---|---|---|
+| `/.well-known/oauth-protected-resource` e `…/mcp` | GET | Um documento fixo: o endereço de `/mcp` e o do servidor de autorização |
+| `/.well-known/oauth-authorization-server` | GET | Um documento fixo: os endereços abaixo e o que o servidor aceita |
+| `/api/public/oauth/register` | POST | Registra um cliente: guarda o nome e os endereços de retorno que ele informou |
+| `/api/public/oauth/token` | POST | Troca um código ou um token de renovação por um token; sem um deles, `400` |
+| `/api/public/oauth/revoke` | POST | Encerra a conexão do token apresentado; responde `200` sempre |
+
+`/oauth/authorize`, a tela em que a pessoa autoriza, e `/api/oauth/…`, o que ela chama, **pedem login** e não
+entram na lista. `/oauth/` não é `/oauth2/`, que é do proxy.
+
+- **Ordem:** com o compose novo e a imagem antiga, os dois documentos devolvem a casca pública do app (HTML, `200`),
+  e os três `POST` respondem `404` com `{"error":"not found"}`. Nenhum dado fica exposto, e um cliente só deixa de
+  conseguir conectar. Com a imagem nova e o compose antigo, o proxy manda o cliente para o login: também não conecta.
+- **`DRAW_PUBLIC_URL` é o endereço que os documentos anunciam.** O compose já o exige. Se o vhost muda, muda junto.
+- **Migração:** `0033_oauth.sql` cria `oauth_clients` e `oauth_codes` e acrescenta quatro colunas vazias a
+  `api_tokens`. Uma imagem anterior ignora as tabelas e as colunas. **Volta atrás:** a imagem anterior não conhece
+  o vencimento do token de acesso, então um token emitido por OAuth passaria a valer, nela, até a conexão vencer
+  (90 dias). Antes de voltar a imagem, revogue as conexões:
+  `UPDATE api_tokens SET revoked_at = now() WHERE client_id IS NOT NULL AND revoked_at IS NULL;`
+- **Limpeza:** o mesmo laço diário das outras apaga os códigos vencidos e os clientes que ninguém usa.
+- **O vhost** tem de entregar ao app os caminhos `/.well-known/oauth-…` e `/oauth/authorize` como entrega os
+  outros. Se o nginx do host responde `/.well-known/` por conta própria (ACME), confira.
+
+Conferência, de fora e sem cookie:
+
+```sh
+curl -s https://draw.oute.pro/.well-known/oauth-protected-resource            # JSON com "resource"
+curl -s https://draw.oute.pro/.well-known/oauth-authorization-server          # JSON com "issuer"
+curl -si -X POST https://draw.oute.pro/mcp | grep -i www-authenticate         # traz resource_metadata=
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://draw.oute.pro/api/public/oauth/token   # 400
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: application/json' "https://draw.oute.pro/api/oauth/request"  # 401
+```

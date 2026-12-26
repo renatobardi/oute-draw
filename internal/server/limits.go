@@ -171,7 +171,7 @@ func tooMany429(w http.ResponseWriter, wait time.Duration) {
 // the answer to be taken.
 func (s *Server) publicGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/public/") {
+		if !strings.HasPrefix(r.URL.Path, "/api/public/") && !strings.HasPrefix(r.URL.Path, oauthMetaPrefix) {
 			next.ServeHTTP(w, r)
 			return
 		}

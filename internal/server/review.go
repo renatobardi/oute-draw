@@ -148,7 +148,7 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 			out.Skipped++
 			continue
 		}
-		n := store.NewComment{SceneID: sceneID, AuthorID: &userID, AuthorName: author, Body: review.Body(f, review.Mark(s.cfg.Secret, sceneID, userID, review.Key(f.Rule, f.Node)))}
+		n := store.NewComment{SceneID: sceneID, AuthorID: &userID, AuthorName: author, Body: review.Body(f, review.Mark(s.cfg.Secret, sceneID, userID, review.Key(f.Rule, f.Node))), Agent: true}
 		if f.Node != "" {
 			if el, ok := findNode(sc.Elements, f.Node); ok {
 				n.X, n.Y = el.X+el.Width, el.Y

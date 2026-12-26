@@ -18,12 +18,13 @@ const NotFound = lazy(() => import("./pages/WorkspaceRoute").then((module) => ({
 const NewWorkspace = lazy(() => import("./pages/NewWorkspace"));
 const Admin = lazy(() => import("./pages/Admin"));
 const InvitePage = lazy(() => import("./pages/InvitePage"));
+const AuthorizePage = lazy(() => import("./pages/AuthorizePage"));
 // "/" decides between the public home and the workspace; "/login" is the sign-in card.
 const Entry = lazy(() => import("./pages/Entry"));
 const Login = lazy(() => import("./pages/Login"));
 
 // As telas que pedem login: nelas o aceite dos termos vem antes (LegalGate).
-const SIGNED_IN = new Set(["workspace", "legacy", "newWorkspace", "invite", "admin"]);
+const SIGNED_IN = new Set(["workspace", "legacy", "newWorkspace", "invite", "admin", "authorize"]);
 
 // O endereço inteiro: `?view=` também escolhe a tela.
 const useLocation = () => {
@@ -59,6 +60,8 @@ const App = () => {
           <Admin />
         ) : route.kind === "invite" ? (
           <InvitePage />
+        ) : route.kind === "authorize" ? (
+          <AuthorizePage />
         ) : route.kind === "notFound" ? (
           <NotFound title="Endereço não encontrado" lead="Este endereço não existe no Draw. Confira o link, ou volte aos seus desenhos." />
         ) : (

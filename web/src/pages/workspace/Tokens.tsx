@@ -3,14 +3,9 @@ import { Copy, KeyRound, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { ApiError, api, timeAgo, type ApiCall, type ApiToken, type Me, type NewToken, type Scope } from "../../api";
+import { SCOPES, scopeLabel } from "../../scopes";
 import { Badge, Button, Card, Icon, Input, Label, Select, Skeleton } from "../../ui/components";
 import { ConfirmDialog, Modal } from "./dialogs";
-
-const SCOPES: { id: Scope; label: string; hint: string }[] = [
-  { id: "read", label: "Ler", hint: "Listar, ler o código e exportar." },
-  { id: "write", label: "Escrever", hint: "Criar desenhos e coleções e mudar o código." },
-  { id: "comment", label: "Comentar", hint: "Escrever comentários nos desenhos." },
-];
 
 const DAYS = [
   [7, "7 dias"],
@@ -19,7 +14,6 @@ const DAYS = [
   [365, "1 ano"],
 ] as const;
 
-const scopeLabel = (s: Scope) => SCOPES.find((x) => x.id === s)?.label ?? s;
 const date = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Não foi possível atualizar os tokens. Tente de novo.");
 
@@ -177,7 +171,7 @@ export const Tokens = ({ me }: { me: Me | null }) => {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-2.5 rounded-xl bg-muted px-3.5 py-2.5 text-muted-foreground">
         <Icon icon={KeyRound} />
-        <span className="grow basis-60">Com um token, um agente cria e muda desenhos pela API ou pelo MCP, sem passar pelo login. Revogar vale na hora.</span>
+        <span className="grow basis-60">Com um token, um agente cria e muda desenhos pela API ou pelo MCP, sem passar pelo login. Um aplicativo que você autorizou a se conectar também aparece aqui. Revogar vale na hora.</span>
         {isAdmin && (
           <label className="flex min-h-6 items-center gap-2">
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
@@ -218,7 +212,7 @@ export const Tokens = ({ me }: { me: Me | null }) => {
                     <span className="flex flex-col leading-tight">
                       <span className="[overflow-wrap:anywhere]">{t.name}</span>
                       <span className="text-xs text-muted-foreground">
-                        …{t.hint}
+                        {t.client ? "conexão de aplicativo, sem token colado" : `…${t.hint}`}
                         {all && ` · ${t.userEmail}`}
                       </span>
                     </span>
@@ -276,8 +270,8 @@ export const Tokens = ({ me }: { me: Me | null }) => {
       {revoking && (
         <ConfirmDialog
           title={`Revogar "${revoking.name}"?`}
-          description="O agente que usa este token perde o acesso na hora. Isso não pode ser desfeito."
-          confirm="Revogar token"
+          description={revoking.client ? "O aplicativo perde o acesso na hora. Para voltar, ele precisa pedir a conexão de novo." : "O agente que usa este token perde o acesso na hora. Isso não pode ser desfeito."}
+          confirm={revoking.client ? "Revogar conexão" : "Revogar token"}
           onConfirm={() => void revoke(revoking)}
           onClose={() => setRevoking(null)}
         />

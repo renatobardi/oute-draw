@@ -125,8 +125,8 @@ func TestAgentOverMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(s.InitializeResult().Instructions, "grupo") {
-		t.Fatal("the agent is not told how to write a diagram")
+	if !strings.Contains(s.InitializeResult().Instructions, "create_scene") {
+		t.Fatal("the agent is not told where to learn how to write a diagram")
 	}
 	var made sceneRead
 	if text, failed := e.call(s, "create_scene", map[string]any{"title": "Arquitetura", "code": diagram}, &made); failed {
@@ -277,7 +277,7 @@ func TestScopesAndRole(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"export_image", "get_scene", "list_collections", "list_comments", "list_scenes"}; !slices.Equal(names, want) {
+	if want := []string{"export_image", "export_scene", "get_scene", "list_collections", "list_comments", "list_scenes", "whoami"}; !slices.Equal(names, want) {
 		t.Fatalf("a read token sees %v", names)
 	}
 	if res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_scene", Arguments: map[string]any{"title": "x", "code": "a"}}); err == nil && !res.IsError {
@@ -436,6 +436,8 @@ func TestWriteWithoutReadDoesNotSeeTheCode(t *testing.T) {
 	}
 	noCode("POST scenes", e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"code": "a\n"}), 201).body)
 	noCode("PUT code", e.want(e.agent("PUT", base+"/code", tok.Secret, map[string]any{"code": "a\n"}), 200).body)
+	// Renaming and moving say what the drawing is called and where it is, never what it says.
+	noCode("PATCH scene", e.want(e.agent("PATCH", base, tok.Secret, map[string]any{"title": "Outro nome"}), 200).body)
 
 	s, err := e.mcp(tok.Secret)
 	if err != nil {
@@ -446,7 +448,7 @@ func TestWriteWithoutReadDoesNotSeeTheCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tl := range tools.Tools {
-		if tl.Name != "create_scene" && tl.Name != "update_scene" {
+		if !slices.Contains([]string{"create_scene", "update_scene", "create_collection", "rename_scene", "move_scene", "whoami"}, tl.Name) {
 			t.Errorf("a write token sees %s", tl.Name)
 		}
 	}
