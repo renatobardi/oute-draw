@@ -776,9 +776,15 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKeyUp, true);
+    // A janela perdeu o foco com Ctrl apertado: o soltar não chega, e o próximo nó em curso não pode ficar preso.
+    const onBlur = () => {
+      flow.current = null;
+    };
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", onBlur);
     };
   }, []);
 

@@ -73,6 +73,13 @@ test("dividir mantém estilo e pontas nas duas metades e o rótulo fica na seta 
   assert.ok(onEdge(end(first)) && end(first)[0] >= 200 && end(first)[0] <= 300 && end(first)[1] >= 100 && end(first)[1] <= 160, `fim da primeira ${end(first)}`);
   assert.ok(onEdge([second.x, second.y]) && second.x >= 200 && second.x <= 300 && second.y >= 100 && second.y <= 160, `começo da segunda ${[second.x, second.y]}`);
   assert.deepEqual(end(second), [400, 30]);
+  // Largura e altura acompanham os pontos novos, não os da seta original (300 x 0).
+  for (const half of [first, second]) {
+    const xs = half.points!.map((q) => q[0]), ys = half.points!.map((q) => q[1]);
+    assert.equal(half.width, Math.max(...xs) - Math.min(...xs));
+    assert.equal(half.height, Math.max(...ys) - Math.min(...ys));
+  }
+  assert.notEqual(first.width, seta.width);
   // A ordem: a nova seta vem logo depois da original; nada some.
   assert.deepEqual(out.elements.map((el) => el.id), ["a", "b", "s", "s2", "rotulo", "n"]);
 });

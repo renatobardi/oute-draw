@@ -41,7 +41,10 @@ export const FlowLayer = ({ scene, onNext }: { scene: FlowScene; onNext: (dir: D
     window.addEventListener("resize", redraw);
     return () => window.removeEventListener("resize", redraw);
   }, []);
+  const view = scene.view();
+  const shape = scene.shape();
   const layer = useRef<HTMLDivElement>(null);
+  const sig = [view.scrollX, view.scrollY, view.zoom, shape?.x, shape?.y, shape?.width, shape?.height, shape?.taken.join(), innerWidth, innerHeight].join("|");
   // Os lados cujo `+` ficaria sobre um controle do app (painel de propriedades, barra, dock): ali ele não aparece.
   const [covered, setCovered] = useState<readonly string[]>([]);
   useLayoutEffect(() => {
@@ -57,9 +60,9 @@ export const FlowLayer = ({ scene, onNext }: { scene: FlowScene; onNext: (dir: D
       })
       .map((button) => button.dataset.flowNext as string);
     if (now.join() !== covered.join()) setCovered(now);
-  });
-  const view = scene.view();
-  const shape = scene.shape();
+    // Só quando o que decide a posição dos botões muda: rolagem, zoom, a forma e a janela. Digitar ou arrastar outra coisa não refaz a conta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig]);
   const hint = scene.hint();
   const place = ([x, y]: readonly [number, number]) => [(x + view.scrollX) * view.zoom, (y + view.scrollY) * view.zoom] as const;
 

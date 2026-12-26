@@ -164,6 +164,12 @@ export interface Split {
   rebind: string[];
 }
 
+/** Largura e altura que a biblioteca grava numa seta: a caixa dos pontos. */
+export const extent = (points: readonly Point[]) => ({
+  width: Math.max(...points.map((p) => p[0])) - Math.min(...points.map((p) => p[0])),
+  height: Math.max(...points.map((p) => p[1])) - Math.min(...points.map((p) => p[1])),
+});
+
 /** Onde a reta do ponto `from` ao centro da forma toca o contorno dela (retângulo, elipse ou losango). */
 export const edgePoint = (shape: FlowItem, from: Point): Point => {
   const cx = shape.x + shape.width / 2;
@@ -199,13 +205,16 @@ export const splitArrow = (arrow: FlowItem, shape: FlowItem, elements: readonly 
   const tail = path[path.length - 1];
   const entry = edgePoint(shape, head);
   const exit = edgePoint(shape, tail);
-  const first: FlowItem = { ...arrow, endBinding: bindTo(shape, head, !!arrow.elbowed), points: [[0, 0] as Point, sub(entry, head)], version: (arrow.version as number ?? 0) + 1, versionNonce: nonce };
+  const toEntry: Point[] = [[0, 0], sub(entry, head)];
+  const toTarget: Point[] = [[0, 0], sub(tail, exit)];
+  const first: FlowItem = { ...arrow, endBinding: bindTo(shape, head, !!arrow.elbowed), points: toEntry, ...extent(toEntry), version: (arrow.version as number ?? 0) + 1, versionNonce: nonce };
   const second: FlowItem = {
     ...arrow,
     id: newId,
     x: exit[0],
     y: exit[1],
-    points: [[0, 0] as Point, sub(tail, exit)],
+    points: toTarget,
+    ...extent(toTarget),
     startBinding: bindTo(shape, tail, !!arrow.elbowed),
     endBinding: to,
     boundElements: null,
