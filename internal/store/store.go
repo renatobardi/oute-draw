@@ -179,9 +179,9 @@ func notFound(err error) error {
 	}
 	// A malformed uuid in a URL, or a reference to a row that is not there (a file
 	// for an unknown scene, a scene in an unknown collection), is a miss, not a
-	// server error.
+	// server error. So is an id with a NUL byte in it (22021): the database refuses the text.
 	var pg *pgconn.PgError
-	if errors.As(err, &pg) && (pg.Code == "22P02" || pg.Code == "23503") {
+	if errors.As(err, &pg) && (pg.Code == "22P02" || pg.Code == "22021" || pg.Code == "23503") {
 		return ErrNotFound
 	}
 	return err

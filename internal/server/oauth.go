@@ -48,7 +48,7 @@ const (
 )
 
 // oauthScopes are the scopes of a token, in the order the screens show them.
-var oauthScopes = []string{scopeRead, scopeWrite, scopeComment}
+var oauthScopes = []string{scopeRead, scopeWrite, scopeComment, scopeDelete}
 
 // origin is the address the app is opened at. Without DRAW_PUBLIC_URL (development and the
 // tests) it is the one the request came to, when that is a plain host.

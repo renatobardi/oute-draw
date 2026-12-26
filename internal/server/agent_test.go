@@ -457,7 +457,7 @@ func TestWriteWithoutReadDoesNotSeeTheCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tl := range tools.Tools {
-		if !slices.Contains([]string{"create_scene", "update_scene", "create_collection", "rename_scene", "move_scene", "whoami", "add_elements", "update_elements", "remove_elements"}, tl.Name) {
+		if !slices.Contains([]string{"create_scene", "update_scene", "create_collection", "rename_scene", "move_scene", "whoami", "add_elements", "update_elements", "remove_elements", "trash_scene", "restore_scene"}, tl.Name) {
 			t.Errorf("a write token sees %s", tl.Name)
 		}
 	}
@@ -469,6 +469,14 @@ func TestWriteWithoutReadDoesNotSeeTheCode(t *testing.T) {
 		"create_scene": {"title": "x", "code": "a\n"}, "update_scene": {"id": id, "code": "b\n"},
 	} {
 		text, failed := e.call(s, name, args, nil)
+		if failed {
+			t.Fatalf("%s: %s", name, text)
+		}
+		noCode(name, []byte(text))
+	}
+	// The trash answers with the summary of the drawing, never its code.
+	for _, name := range []string{"trash_scene", "restore_scene"} {
+		text, failed := e.call(s, name, map[string]any{"id": id}, nil)
 		if failed {
 			t.Fatalf("%s: %s", name, text)
 		}

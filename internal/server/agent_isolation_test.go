@@ -16,13 +16,13 @@ func TestATokenReachesNothingOfAnotherWorkspace(t *testing.T) {
 	e, _, b := twoTenants(t)
 	t.Run("pasted", func(t *testing.T) {
 		e.t = t
-		neighbourIsOutOfReach(t, e, b, e.token(alice, "read", "write", "comment"))
+		neighbourIsOutOfReach(t, e, b, e.token(alice, "read", "write", "comment", "delete"))
 	})
 	// A connection made by OAuth (#366) is one more credential of the same door.
 	t.Run("oauth", func(t *testing.T) {
 		e.t = t
 		e.srv.agentLimit = newLimiter(agentPerMinute, agentBurst) // the walk above spent alice's
-		neighbourIsOutOfReach(t, e, b, tokenResp{Secret: e.connect(alice, "oute", "read", "write", "comment").Access})
+		neighbourIsOutOfReach(t, e, b, tokenResp{Secret: e.connect(alice, "oute", "read", "write", "comment", "delete").Access})
 	})
 }
 

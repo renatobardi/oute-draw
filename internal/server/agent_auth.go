@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -22,10 +23,13 @@ const (
 	scopeRead    = "read"
 	scopeWrite   = "write"
 	scopeComment = "comment"
+	// scopeDelete is only for deleting for good what is already in the trash (#394). It is
+	// handed out on purpose: no screen has it ticked, and a token made before it never held it.
+	scopeDelete = "delete"
 )
 
 // scopeRole is the role a user needs, at the time of the call, for a scope to count.
-var scopeRole = map[string]string{scopeRead: "viewer", scopeComment: "viewer", scopeWrite: "editor"}
+var scopeRole = map[string]string{scopeRead: "viewer", scopeComment: "viewer", scopeWrite: "editor", scopeDelete: "editor"}
 
 const (
 	// maxAgentBody holds any diagram code or comment many times over.
@@ -46,6 +50,8 @@ type agentCall struct {
 	// the deployment does not say it).
 	space store.Workspace
 	base  string
+	// ip is where the request came from, for the lines of the trail this call writes.
+	ip netip.Addr
 
 	mu    sync.Mutex
 	tools int
@@ -167,7 +173,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			s.noteAccount(r, user.Email)
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		call := &agentCall{token: token, user: user, space: space, base: s.cfg.PublicURL}
+		call := &agentCall{token: token, user: user, space: space, base: s.cfg.PublicURL, ip: s.sourceIP(r)}
 		r = r.WithContext(context.WithValue(r.Context(), agentCallKey{}, call))
 		if dead {
 			deny(rec, r, true)

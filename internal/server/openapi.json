@@ -157,7 +157,7 @@
       "get": {
         "operationId": "listScenes",
         "summary": "Lista os desenhos, do mais recente ao mais antigo (até 500)",
-        "description": "Escopo: `read`.",
+        "description": "Escopo: `read`. Os desenhos da lixeira só aparecem com `trash=1`.",
         "responses": {
           "200": {
             "description": "Desenhos",
@@ -198,6 +198,17 @@
               "type": "string"
             },
             "description": "Id de uma coleção, ou `none`."
+          },
+          {
+            "name": "trash",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "`1` lista só os desenhos da lixeira (cada um com `trashedAt`), para restaurar ou apagar de vez; sem ele, a lista é a dos que não estão nela."
           }
         ]
       },
@@ -362,6 +373,38 @@
           },
           "400": {
             "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "trashScene",
+        "summary": "Manda um desenho para a lixeira",
+        "description": "Tem volta: `POST /api/v1/scenes/{id}/restore` o traz de novo, com o mesmo conteúdo, até o prazo da lixeira do workspace passar. O desenho que já está na lixeira responde 409. Escopo: `write`.",
+        "responses": {
+          "200": {
+            "description": "Na lixeira",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/E401"
@@ -1114,6 +1157,111 @@
           }
         }
       }
+    },
+    "/api/v1/scenes/{id}/restore": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Id do desenho."
+        }
+      ],
+      "post": {
+        "operationId": "restoreScene",
+        "summary": "Tira um desenho da lixeira",
+        "description": "O conteúdo e a versão são os de antes de ir para a lixeira. O desenho que não está nela responde 409. Escopo: `write`.",
+        "responses": {
+          "200": {
+            "description": "Restaurado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          }
+        }
+      }
+    },
+    "/api/v1/trash/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Id do desenho."
+        }
+      ],
+      "delete": {
+        "operationId": "deleteScene",
+        "summary": "Apaga de vez um desenho que já está na lixeira",
+        "description": "NÃO TEM VOLTA: o desenho, as versões, os comentários e as imagens dele se perdem. Só apaga o que já está na lixeira (fora dela, 409; mande-o para lá antes) e só quem criou o desenho ou administra o workspace (outro papel, 403). Escopo próprio: `delete`, que o token só tem se a pessoa o marcou ao criá-lo ou ao autorizar a conexão; `write` não basta.",
+        "responses": {
+          "200": {
+            "description": "Apagado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1376,6 +1524,11 @@
             "type": "string",
             "format": "uri",
             "description": "O endereço completo do desenho, para entregar a uma pessoa do workspace. Ausente quando o servidor não sabe o próprio endereço."
+          },
+          "trashedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Quando o desenho foi para a lixeira. Só aparece em desenho que está nela."
           }
         },
         "required": [

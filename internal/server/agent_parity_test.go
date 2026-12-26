@@ -36,7 +36,7 @@ func (e *env) tools(secret string) (*mcp.ClientSession, map[string]*mcp.Tool) {
 // side has to say what the other does.
 func TestEveryRouteHasItsToolAndEveryToolItsRoute(t *testing.T) {
 	e := setup(t)
-	_, offered := e.tools(e.token(editor, "read", "write", "comment").Secret)
+	_, offered := e.tools(e.token(editor, "read", "write", "comment", "delete").Secret)
 	named := map[string]string{}
 	for _, rt := range e.srv.agentRoutes() {
 		what := rt.method + " " + rt.path
@@ -74,7 +74,7 @@ func TestEveryRouteHasItsToolAndEveryToolItsRoute(t *testing.T) {
 // first: a title, and whether it only reads, overwrites, can be repeated, reaches outside.
 func TestEveryToolSaysWhatItDoes(t *testing.T) {
 	e := setup(t)
-	_, offered := e.tools(e.token(editor, "read", "write", "comment").Secret)
+	_, offered := e.tools(e.token(editor, "read", "write", "comment", "delete").Secret)
 	if len(offered) != len(toolKinds) {
 		t.Errorf("%d tools offered, %d described in toolKinds", len(offered), len(toolKinds))
 	}
@@ -99,6 +99,8 @@ func TestEveryToolSaysWhatItDoes(t *testing.T) {
 		"apply_diff":   {overwrites: true},
 		"rename_scene": {overwrites: true, repeatable: true},
 		"move_scene":   {repeatable: true},
+		// Both are destructive to a client, which asks the person; only the trash has a way back.
+		"trash_scene": {overwrites: true}, "restore_scene": {}, "delete_scene": {overwrites: true},
 		"add_elements": {}, "update_elements": {overwrites: true, repeatable: true}, "remove_elements": {overwrites: true},
 		"review_scene": {reaches: true},
 	} {
@@ -107,6 +109,18 @@ func TestEveryToolSaysWhatItDoes(t *testing.T) {
 		if got != want {
 			t.Errorf("%s is %+v, want %+v", name, got, want)
 		}
+	}
+	// Deleting for good has a scope of its own, and says in the tool itself that it has no way back.
+	_, writes := e.tools(e.token(editor, "read", "write", "comment").Secret)
+	if writes["delete_scene"] != nil || writes["trash_scene"] == nil || writes["restore_scene"] == nil {
+		t.Errorf("a token without delete is offered %v", keys(writes))
+	}
+	del := offered["delete_scene"]
+	if del == nil || !strings.Contains(del.Description, "NÃO TEM VOLTA") || !strings.Contains(del.Title, "sem volta") || !*del.Annotations.DestructiveHint {
+		t.Errorf("delete_scene does not say it cannot be undone: %+v", del)
+	}
+	if trash := offered["trash_scene"]; trash == nil || !*trash.Annotations.DestructiveHint || trash.Annotations.ReadOnlyHint {
+		t.Errorf("trash_scene is not marked destructive: %+v", trash)
 	}
 	// A token that only reads is offered only what only reads.
 	_, reads := e.tools(e.token(editor, "read").Secret)

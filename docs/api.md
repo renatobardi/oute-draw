@@ -17,8 +17,13 @@ Authorization: Bearer draw_…
 | Escopo | Permite |
 |---|---|
 | `read` | Listar, ler o código, ler comentários e exportar |
-| `write` | Criar desenhos e coleções, trocar o código. Aplicar diff e pedir a revisão exigem também `read` |
+| `write` | Criar desenhos e coleções, trocar o código, mandar um desenho para a lixeira e restaurá-lo. Aplicar diff e pedir a revisão exigem também `read` |
 | `comment` | Comentar |
+| `delete` | Apagar de vez um desenho que já está na lixeira. **Não tem volta.** Só quem criou o desenho ou administra o workspace |
+
+O escopo `delete` se concede de propósito: aparece desmarcado ao criar um token e na tela de autorização do OAuth, e
+`write` não o inclui, nem para um admin. Um token ou uma conexão feitos antes dele não o ganham; para ter `delete`, crie outro.
+Quem pede os escopos por OAuth e não diz quais recebe a oferta de todos, e a pessoa decide na tela.
 
 - **O token pertence a um workspace:** o de onde foi criado (`/w/<endereço>/tokens`). Ele só vê e só muda o que é desse
   workspace; o id de um desenho de outro responde `404`, como um que não existe. O endereço da API é o mesmo para
@@ -79,7 +84,7 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | Ferramenta | Escopo | Rota REST | O que faz |
 |---|---|---|---|
 | `whoami` | qualquer | `GET /api/v1/me` | A pessoa, o workspace do token, o papel dela e os escopos que valem agora |
-| `list_scenes` | `read` | `GET /api/v1/scenes` | Lista os desenhos |
+| `list_scenes` | `read` | `GET /api/v1/scenes` | Lista os desenhos. Com `trash: true` (REST: `?trash=1`), só os da lixeira, para achar o que restaurar ou apagar de vez |
 | `list_collections` | `read` | `GET /api/v1/collections` | Lista as coleções |
 | `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão e código |
 | `export_image` | `read` | `GET /api/v1/scenes/{id}/export?format=` | A imagem do desenho. Com `format: "png"`, a imagem em si, para o agente que vê imagens conferir o que fez (`width` de 64 a 2400, 1200 por padrão, até 2 MiB). Sem `format`, o texto de um SVG, até 512 KiB |
@@ -95,6 +100,9 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `remove_elements` | `write` | `POST /api/v1/scenes/{id}/elements/remove` | Remove formas |
 | `rename_scene` | `write` | `PATCH /api/v1/scenes/{id}` | Troca o título |
 | `move_scene` | `write` | `PATCH /api/v1/scenes/{id}` | Move para uma coleção, ou para fora de todas |
+| `trash_scene` | `write` | `DELETE /api/v1/scenes/{id}` | Manda o desenho para a lixeira. Tem volta |
+| `restore_scene` | `write` | `POST /api/v1/scenes/{id}/restore` | Tira da lixeira, com o mesmo conteúdo e a mesma versão |
+| `delete_scene` | `delete` | `DELETE /api/v1/trash/{id}` | Apaga de vez, **sem volta**, um desenho que já está na lixeira. Fora dela, 409; sem ser quem o criou nem admin, 403 |
 | `review_scene` | `write` e `read` | `POST /api/v1/scenes/{id}/review` | Revisa arquitetura e segurança e deixa os achados como comentários nos nós; gasta crédito de IA da pessoa dona do token |
 | `add_comment` | `comment` | `POST /api/v1/scenes/{id}/comments` | Comenta, preso a um nó se quiser |
 
@@ -103,9 +111,9 @@ O agente só vê as ferramentas que o token permite.
 - **A única rota sem ferramenta** é `GET /api/v1/openapi.json`: é a descrição da própria REST, e no MCP cada ferramenta
   já traz a sua. Um teste confere que toda rota tem ferramenta e toda ferramenta tem rota.
 - **Cada ferramenta diz o que faz ao workspace**, nas anotações do protocolo, e o cliente usa isso para decidir quando
-  pedir confirmação à pessoa: se só lê; se grava por cima do que havia (`update_scene`, `apply_diff`, `rename_scene`, `update_elements`, `remove_elements`);
-  se repetir a chamada não muda mais nada (`apply_diff`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment` e
-  `review_scene` não são assim); e se fala com algo de fora do Draw (só `review_scene`, que chama o provedor de IA).
+  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `apply_diff`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
+  se repetir a chamada não muda mais nada (`apply_diff`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment`,
+  `trash_scene`, `restore_scene`, `delete_scene` e `review_scene` não são assim); e se fala com algo de fora do Draw (só `review_scene`, que chama o provedor de IA).
 - **A linguagem** vai na descrição de `create_scene`, que todo cliente lê, e também é o recurso MCP
   `draw://guia/linguagem`, para o cliente que lê recursos. As instruções do servidor são curtas.
 - **O link para entregar a uma pessoa** é o campo `url` de toda resposta que cita um desenho: o endereço completo,
@@ -188,7 +196,21 @@ curl -sS https://draw.oute.pro/api/v1/scenes/$ID/elements -H "Authorization: Bea
 | Imagens numa exportação | 20 MiB |
 
 A exportação em SVG é simplificada: formas limpas (sem o traço de esboço), preenchimento sólido e as fontes de quem
-abre. Desenhos na lixeira não aparecem para agentes, e a API não apaga desenhos: ela remove formas de um desenho, e o estado anterior fica no histórico de versões.
+abre. Desenhos na lixeira não aparecem para agentes, a não ser em `list_scenes` com `trash` e nas rotas da lixeira (ler, exportar, comentar e mudar um deles responde `404`).
+
+## Apagar
+
+Três passos, e só o último não tem volta:
+
+1. **Lixeira** (`trash_scene`, `DELETE /api/v1/scenes/{id}`, escopo `write`): o desenho sai da lista e some para quem o abre. Fica na lixeira até alguém apagá-lo de vez ou, se o expurgo estiver ligado, até o prazo de `DRAW_RETENTION_TRASH_DAYS` ([retenção](retencao.md)).
+2. **Restaurar** (`restore_scene`, `POST /api/v1/scenes/{id}/restore`, escopo `write`): o desenho volta com o conteúdo e a versão de antes.
+3. **Apagar de vez** (`delete_scene`, `DELETE /api/v1/trash/{id}`, escopo `delete`): o desenho, as versões, os comentários e as imagens se perdem.
+   Só apaga o que **já está na lixeira** (fora dela, `409`: mande-o para lá antes, com `trash_scene`) e só quem criou o desenho ou administra o
+   workspace (`403` para outro papel), as mesmas regras da tela. Um agente que não tem o escopo `delete` nem vê a ferramenta.
+
+As três ficam na [trilha do workspace](auditoria.md) com as mesmas ações da tela (`scene.trashed`, `scene.restored`, `scene.purged`), com a pessoa dona do token
+como autora e o id do token no detalhe, e no registro de chamadas do token. `trash_scene` e `delete_scene` são anotadas como destrutivas: é o que leva o cliente a pedir confirmação.
+
 
 ## Ver o desenho
 
