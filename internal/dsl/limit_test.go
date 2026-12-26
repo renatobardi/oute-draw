@@ -119,15 +119,15 @@ func shaped(source, form string) string {
 
 // A diagram of the limits (300 nodes, 600 connections) where every node is a diamond, and a hub of
 // them with a way back for each: the layout reserves more room for the forms, and the ways back are
-// routed around bigger boxes. The same diagram of boxes takes 7s to 15s here, so the ceiling is twice
-// DefaultTimeout (a ceiling right at the limit failed on a loaded machine, boxes included): it
-// catches the forms making the layout several times slower, not the machine having a bad minute.
+// routed around bigger boxes. The ceiling is DefaultTimeout itself, like the sibling tests: the diagram
+// fits in the server's limit. On a loaded machine even the same diagram of boxes can pass it (#383),
+// so CI keeps 3 times.
 func TestShapedWithinTheTimeLimit(t *testing.T) {
 	source := shaped(scattered(300, 600), "decisao")
 	if n := strings.Count(source, "[forma: decisao]"); n != 300 {
 		t.Fatalf("%d diamonds, want 300", n)
 	}
-	layOut(t, "300 diamonds", source, ceiling{2, 3}, directions, 2*300+600)
-	layOut(t, "100 back to a diamond", shaped(hub(100), "decisao"), ceiling{2, 3}, directions, 0)
-	layOut(t, "300 ellipses", shaped(scattered(300, 600), "terminal"), ceiling{2, 3}, []string{"direita", "baixo"}, 2*300+600)
+	layOut(t, "300 diamonds", source, ceiling{1, 3}, directions, 2*300+600)
+	layOut(t, "100 back to a diamond", shaped(hub(100), "decisao"), ceiling{1, 3}, directions, 0)
+	layOut(t, "300 ellipses", shaped(scattered(300, 600), "terminal"), ceiling{1, 3}, []string{"direita", "baixo"}, 2*300+600)
 }
