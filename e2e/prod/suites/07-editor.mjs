@@ -1,6 +1,6 @@
 // O editor: desenhar, mover, propriedades, desfazer, zoom, menu de contexto e teclado.
 import { assert } from "../lib/harness.mjs";
-import { EMPTY, RECT, RECT_EDGE, blank, byType, drag, drawPair, header, mainMenu, near, purge, saved, tool } from "../lib/app.mjs";
+import { EMPTY, RECT, RECT_EDGE, blank, byType, closeStartCard, drag, drawPair, header, mainMenu, near, purge, saved, startCard, tool } from "../lib/app.mjs";
 
 const props = (page) => page.getByRole("complementary", { name: "Propriedades do elemento" });
 const done = async (run, s) => {
@@ -12,6 +12,34 @@ export default {
   id: "07-editor",
   title: "Editor: desenhar, alterar, mover e excluir elementos",
   tests: {
+    "Cartão “Comece seu desenho” no canvas vazio: aparece com a IA ligada e fecha": async (t, run) => {
+      const s = await blank(t, "E2E cartão de início", { keepStartCard: true });
+      const { page } = s;
+      const ai = (await run.api("GET", "/api/me")).json.features?.ai;
+      if (!ai) {
+        await page.waitForTimeout(1500);
+        assert.equal(await startCard(page).count(), 0, "o cartão de início apareceu sem a IA ligada");
+        await done(run, s);
+        t.skip("A IA não está ligada neste servidor: o cartão de início não aparece.");
+      }
+      await t.step("o cartão aparece sobre o canvas vazio", async () => {
+        await t.see(startCard(page));
+        await t.shot(page, "cartão de início no canvas vazio");
+      });
+      await t.step("“Fechar e desenhar direto” fecha, e o canvas fica livre", async () => {
+        assert.ok(await closeStartCard(page));
+        await tool(page, "Retângulo").click();
+        await drag(page, ...RECT);
+        assert.equal((await saved(t, page, s.id)).length, 1);
+      });
+      await t.step("com um elemento no desenho, o cartão não volta ao recarregar", async () => {
+        await page.reload();
+        await t.see(page.getByRole("navigation", { name: "Ferramentas" }));
+        await page.waitForTimeout(1500);
+        assert.equal(await startCard(page).count(), 0);
+      });
+      await done(run, s);
+    },
     "Desenhar com cada ferramenta, salvar e recarregar": async (t, run) => {
       const s = await blank(t, "E2E ferramentas");
       const { page } = s;
