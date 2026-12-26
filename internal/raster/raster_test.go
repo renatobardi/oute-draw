@@ -445,7 +445,7 @@ func TestThePainterProcess(t *testing.T) {
 	if _, err := p.PNG(ctx, Request{Elements: []json.RawMessage{frame(400, 300)}}); !errors.Is(err, context.Canceled) {
 		t.Errorf("a cancelled call: %v", err)
 	}
-	for _, args := range [][]string{nil, {"muito"}, {"1", "2"}} {
+	for _, args := range [][]string{nil, {"muito"}, {"1", "2"}, {"18446744073709551615"}} {
 		if code := RunChild(args, strings.NewReader(""), &bytes.Buffer{}); code != 2 {
 			t.Errorf("RunChild(%v) = %d, want 2", args, code)
 		}
