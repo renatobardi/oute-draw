@@ -95,3 +95,40 @@ func TestNothingIsInjected(t *testing.T) {
 	}
 	has(t, out, "&lt;script&gt;")
 }
+
+// The label of an arrow is read, not struck through: the line opens around it (#390).
+func TestAnArrowOpensUnderItsLabel(t *testing.T) {
+	arrow := func(points, more string) json.RawMessage {
+		return json.RawMessage(`{"id":"a","type":"arrow","x":0,"y":0,"width":100,"height":0,"points":` + points + more + `}`)
+	}
+	label := json.RawMessage(`{"id":"t","type":"text","x":40,"y":-10,"width":20,"height":20,"text":"ok","fontSize":16,"containerId":"a"}`)
+	draw := func(els ...json.RawMessage) string { return string(SVG(Elements(els), nil, "")) }
+	if got := draw(arrow(`[[0,0],[100,0]]`, ""), label); !strings.Contains(got, `d="M0 0L36 0M64 0L100 0"`) {
+		t.Errorf("straight: %s", got)
+	}
+	// A corner inside the label, and a curve.
+	if got := draw(arrow(`[[0,0],[50,0],[50,100]]`, ""), label); !strings.Contains(got, `d="M0 0L36 0M50 14L50 100"`) {
+		t.Errorf("corner: %s", got)
+	}
+	if got := draw(arrow(`[[0,0],[50,0],[100,0]]`, `,"roundness":{"type":2}`), label); strings.Count(got, "M") < 2 || strings.Contains(got, "C") {
+		t.Errorf("curve: %s", got)
+	}
+	// Away from the label the curve stays a curve.
+	if got := draw(arrow(`[[0,0],[50,0],[100,0],[200,90],[300,0],[400,9]]`, `,"roundness":{"type":2}`), label); strings.Count(got, "C") != 3 {
+		t.Errorf("long curve: %s", got)
+	}
+	// Without a label, or with one that is gone, the line is whole.
+	gone := json.RawMessage(strings.Replace(string(label), `"id":"t"`, `"id":"t","isDeleted":true`, 1))
+	for _, els := range [][]json.RawMessage{{arrow(`[[0,0],[100,0]]`, "")}, {arrow(`[[0,0],[100,0]]`, ""), gone}} {
+		if got := draw(els...); !strings.Contains(got, `d="M0 0L100 0"`) {
+			t.Errorf("no label: %s", got)
+		}
+	}
+	// From any file: numbers out of all proportion do not break the picture.
+	for _, bad := range []string{`"x":1e308,"y":-1e308,"width":1e308,"height":1e308`, `"x":0,"y":0,"width":-5,"height":-5`} {
+		l := json.RawMessage(`{"id":"t","type":"text",` + bad + `,"text":"ok","containerId":"a"}`)
+		if got := draw(arrow(`[[0,0],[1e308,0],[-1e308,1e308]]`, ""), l); strings.Contains(got, "NaN") || strings.Contains(got, "Inf") {
+			t.Errorf("%s: %s", bad, got)
+		}
+	}
+}

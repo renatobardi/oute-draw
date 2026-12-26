@@ -35,7 +35,8 @@ func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 		return map[string]any{
 			"id": seedID(n, 3), "collectionId": seedID(n, 2), "collection": seedID(n, 2), "threadId": seedID(n, 6), "nodeId": "a",
 			"title": "intruso", "name": "intruso", "code": "a\n", "body": "intruso", "text": "intruso", "format": "svg",
-			"edits": []codeEdit{{"a", "b"}},
+			"edits":    []codeEdit{{"a", "b"}},
+			"elements": []any{map[string]any{"id": "intruso", "type": "text", "x": 1, "y": 1, "text": "intruso"}}, "ids": []string{"a"},
 		}
 	}
 	const nobody = 77
@@ -61,7 +62,13 @@ func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 			if rt.method == "GET" {
 				return e.agent(rt.method, path, tok.Secret, nil)
 			}
-			return e.agent(rt.method, path, tok.Secret, args(n))
+			body := args(n)
+			if strings.Contains(rt.path, "/elements") {
+				// These refuse a key they do not know before looking for the drawing.
+				key := map[bool]string{true: "ids", false: "elements"}[strings.HasSuffix(rt.path, "/remove")]
+				body = map[string]any{key: body[key]}
+			}
+			return e.agent(rt.method, path, tok.Secret, body)
 		}
 		theirs, none := ask(2), ask(nobody)
 		// 501 is the server saying it has no AI configured, before it looks at anything.
@@ -74,6 +81,7 @@ func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 	if walked < 7 {
 		t.Errorf("walked %d routes: it proves little", walked)
 	}
+	e.srv.agentLimit = newLimiter(agentPerMinute, agentBurst) // two calls a route spent it
 
 	s, err := e.mcp(tok.Secret)
 	if err != nil {

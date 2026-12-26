@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/renatobardi/oute-draw/internal/raster"
+	"github.com/renatobardi/oute-draw/internal/shapes"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
@@ -62,6 +64,7 @@ version é opcional nas mudanças: mande a que você leu (a primeira é 0) para 
 const mcpInstructions = `O Draw guarda desenhos feitos por código: você escreve o diagrama e o layout é automático.
 A linguagem está na descrição de create_scene e no recurso ` + guideURI + `.
 Para mudar um desenho, leia o código com get_scene e use apply_diff (ou update_scene para trocar tudo).
+Para wireframe, esboço ou uma forma num ponto escolhido, use add_elements, update_elements e remove_elements.
 whoami diz de quem é o token, em que workspace ele vale e o que ele pode fazer agora.
 Para entregar um desenho a uma pessoa, use o campo url da resposta.
 ` + untrusted
@@ -88,7 +91,7 @@ type (
 	}
 	createSceneIn struct {
 		Title        string  `json:"title" jsonschema:"título do desenho"`
-		Code         string  `json:"code" jsonschema:"código do diagrama"`
+		Code         string  `json:"code" jsonschema:"código do diagrama; vazio para um desenho só de formas, com add_elements"`
 		CollectionID *string `json:"collectionId,omitempty" jsonschema:"coleção em que o desenho entra"`
 	}
 	updateSceneIn struct {
@@ -123,6 +126,21 @@ type (
 		CollectionID *string `json:"collectionId" jsonschema:"id da coleção de destino; null tira o desenho de qualquer coleção"`
 		Version      *int64  `json:"version,omitempty" jsonschema:"versão lida: recusa a mudança se o desenho mudou desde então"`
 	}
+	addShapesIn struct {
+		ID       string         `json:"id" jsonschema:"id do desenho"`
+		Elements []shapes.Shape `json:"elements" jsonschema:"as formas, da de baixo para a de cima"`
+		Version  *int64         `json:"version,omitempty" jsonschema:"versão lida: recusa a mudança se o desenho mudou desde então"`
+	}
+	updateShapesIn struct {
+		ID       string         `json:"id" jsonschema:"id do desenho"`
+		Elements []shapes.Shape `json:"elements" jsonschema:"o id de cada forma e só os campos que mudam"`
+		Version  *int64         `json:"version,omitempty" jsonschema:"versão lida: recusa a mudança se o desenho mudou desde então"`
+	}
+	removeShapesIn struct {
+		ID      string   `json:"id" jsonschema:"id do desenho"`
+		IDs     []string `json:"ids" jsonschema:"os ids das formas que saem"`
+		Version *int64   `json:"version,omitempty" jsonschema:"versão lida: recusa a mudança se o desenho mudou desde então"`
+	}
 	exportSceneIn struct {
 		ID     string `json:"id" jsonschema:"id do desenho"`
 		Format string `json:"format,omitempty" jsonschema:"draw (o padrão: o arquivo do Draw, com as imagens) ou excalidraw"`
@@ -155,8 +173,13 @@ var toolKinds = map[string]toolKind{
 	"create_collection": {title: "Criar uma coleção"},
 	"update_scene":      {title: "Trocar o código inteiro", overwrites: true, repeatable: true},
 	// A second run of the same diff finds nothing to replace, and fails.
-	"apply_diff":   {title: "Mudar trechos do código", overwrites: true},
-	"rename_scene": {title: "Renomear um desenho", overwrites: true, repeatable: true},
+	"apply_diff":      {title: "Mudar trechos do código", overwrites: true},
+	"list_elements":   {title: "Listar as formas", reads: true, repeatable: true},
+	"add_elements":    {title: "Desenhar formas"},
+	"update_elements": {title: "Mudar formas", overwrites: true, repeatable: true},
+	// A second run finds nothing to remove, and fails.
+	"remove_elements": {title: "Remover formas", overwrites: true},
+	"rename_scene":    {title: "Renomear um desenho", overwrites: true, repeatable: true},
 	// Moving loses nothing: the drawing is the same, somewhere else.
 	"move_scene":   {title: "Mover para uma coleção", repeatable: true},
 	"add_comment":  {title: "Comentar"},
@@ -227,6 +250,29 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 				return out, in.ID, err
 			})
 	}
+	tool(s, m, c, scopeRead, "list_elements", "Lista as formas de um desenho, da de baixo para a de cima, com id, posição e texto: use antes de mudar, remover ou desenhar em volta. Do diagrama feito por código vêm só os nós e os grupos (code: true). "+untrusted,
+		func(ctx context.Context, in sceneIn) (shapeList, string, error) {
+			out, err := s.agentShapes(ctx, in.ID)
+			if raw, _ := json.Marshal(out); err == nil && len(raw) > maxToolSVG {
+				return shapeList{}, in.ID, refuse(http.StatusRequestEntityTooLarge, "this list is too large for a tool answer: read GET /api/v1/scenes/%s/elements", in.ID)
+			}
+			return out, in.ID, err
+		})
+	tool(s, m, c, scopeWrite, "add_elements", "Desenha formas num desenho, por cima do que já existe. Para conferir como ficou, peça export_image com format=png.\n\n"+shapesGuide,
+		func(ctx context.Context, in addShapesIn) (shapesChanged, string, error) {
+			out, err := s.agentReshape(ctx, c, in.ID, in.Version, addShapes(in.Elements))
+			return out, in.ID, err
+		})
+	tool(s, m, c, scopeWrite, "update_elements", "Muda formas de um desenho: mande o id e só os campos que mudam; o resto fica. O rótulo e as setas presas acompanham a forma que se move ou muda de tamanho. Uma forma de um grupo se move sozinha: para mover o grupo, cite todas. O que é do diagrama por código se muda com apply_diff. Para conferir como ficou, peça export_image com format=png.",
+		func(ctx context.Context, in updateShapesIn) (shapesChanged, string, error) {
+			out, err := s.agentReshape(ctx, c, in.ID, in.Version, updateShapes(in.Elements))
+			return out, in.ID, err
+		})
+	tool(s, m, c, scopeWrite, "remove_elements", "Remove formas de um desenho, com o rótulo delas. A seta que estava presa fica, solta. Só remova o que a pessoa pediu ou o que você mesmo desenhou.",
+		func(ctx context.Context, in removeShapesIn) (shapesChanged, string, error) {
+			out, err := s.agentReshape(ctx, c, in.ID, in.Version, removeShapes(in.IDs))
+			return out, in.ID, err
+		})
 	tool(s, m, c, scopeWrite, "rename_scene", "Troca o título de um desenho. O desenho em si não muda, e a versão dele fica a mesma.",
 		func(ctx context.Context, in renameSceneIn) (sceneSummary, string, error) {
 			out, err := s.agentPatch(ctx, c, in.ID, scenePatch{Title: &in.Title, Version: in.Version})

@@ -108,10 +108,12 @@ func lots(raw []json.RawMessage, each func([]scene.Element)) {
 func Paint(req Request) (*image.RGBA, error) {
 	// First what the picture shows: the view of the whole drawing, as internal/render has it.
 	view, any := render.Box{}, false
+	labels := map[string][4]float64{}
 	lots(req.Elements, func(els []scene.Element) {
 		if _, ok := render.Bounds(els); !ok {
 			return
 		}
+		render.Labels(els, labels)
 		v := render.View(els)
 		if !any {
 			view, any = v, true
@@ -146,6 +148,7 @@ func Paint(req Request) (*image.RGBA, error) {
 	// Then the drawing, in its order. Shapes go to the painter in runs, so that a text or
 	// an image between two of them lands between them.
 	lots(req.Elements, func(els []scene.Element) {
+		render.Gaps(els, labels)
 		var run []scene.Element
 		flush := func() {
 			if len(run) > 0 {

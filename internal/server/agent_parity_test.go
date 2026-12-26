@@ -99,6 +99,7 @@ func TestEveryToolSaysWhatItDoes(t *testing.T) {
 		"apply_diff":   {overwrites: true},
 		"rename_scene": {overwrites: true, repeatable: true},
 		"move_scene":   {repeatable: true},
+		"add_elements": {}, "update_elements": {overwrites: true, repeatable: true}, "remove_elements": {overwrites: true},
 		"review_scene": {reaches: true},
 	} {
 		got := toolKinds[name]
@@ -114,7 +115,7 @@ func TestEveryToolSaysWhatItDoes(t *testing.T) {
 			t.Errorf("a read token is offered %s", name)
 		}
 	}
-	if reads["whoami"] == nil || reads["export_scene"] == nil || len(reads) != 7 {
+	if reads["whoami"] == nil || reads["export_scene"] == nil || len(reads) != 8 {
 		t.Errorf("a read token is offered %v", keys(reads))
 	}
 	// One that only comments still learns who it is.

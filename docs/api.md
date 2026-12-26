@@ -89,6 +89,10 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `create_collection` | `write` | `POST /api/v1/collections` | Cria uma coleção |
 | `apply_diff` | `write` e `read` | `POST /api/v1/scenes/{id}/code/edits` | Troca trechos do código |
 | `update_scene` | `write` | `PUT /api/v1/scenes/{id}/code` | Troca o código inteiro |
+| `list_elements` | `read` | `GET /api/v1/scenes/{id}/elements` | Lista as formas, com id, posição e texto. Do diagrama por código, só nós e grupos |
+| `add_elements` | `write` | `POST /api/v1/scenes/{id}/elements` | Desenha formas onde o agente diz (wireframe, esboço) |
+| `update_elements` | `write` | `PATCH /api/v1/scenes/{id}/elements` | Muda formas, só nos campos que vêm |
+| `remove_elements` | `write` | `POST /api/v1/scenes/{id}/elements/remove` | Remove formas |
 | `rename_scene` | `write` | `PATCH /api/v1/scenes/{id}` | Troca o título |
 | `move_scene` | `write` | `PATCH /api/v1/scenes/{id}` | Move para uma coleção, ou para fora de todas |
 | `review_scene` | `write` e `read` | `POST /api/v1/scenes/{id}/review` | Revisa arquitetura e segurança e deixa os achados como comentários nos nós; gasta crédito de IA da pessoa dona do token |
@@ -99,8 +103,8 @@ O agente só vê as ferramentas que o token permite.
 - **A única rota sem ferramenta** é `GET /api/v1/openapi.json`: é a descrição da própria REST, e no MCP cada ferramenta
   já traz a sua. Um teste confere que toda rota tem ferramenta e toda ferramenta tem rota.
 - **Cada ferramenta diz o que faz ao workspace**, nas anotações do protocolo, e o cliente usa isso para decidir quando
-  pedir confirmação à pessoa: se só lê; se grava por cima do que havia (`update_scene`, `apply_diff`, `rename_scene`);
-  se repetir a chamada não muda mais nada (`apply_diff`, `create_scene`, `create_collection`, `add_comment` e
+  pedir confirmação à pessoa: se só lê; se grava por cima do que havia (`update_scene`, `apply_diff`, `rename_scene`, `update_elements`, `remove_elements`);
+  se repetir a chamada não muda mais nada (`apply_diff`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment` e
   `review_scene` não são assim); e se fala com algo de fora do Draw (só `review_scene`, que chama o provedor de IA).
 - **A linguagem** vai na descrição de `create_scene`, que todo cliente lê, e também é o recurso MCP
   `draw://guia/linguagem`, para o cliente que lê recursos. As instruções do servidor são curtas.
@@ -131,6 +135,30 @@ curl -sS https://draw.oute.pro/api/v1/scenes -H "Authorization: Bearer $DRAW_TOK
   -d '{"title": "Arquitetura", "code": "web \"Site\"\napi \"API\"\nweb > api : HTTPS"}'
 ```
 
+## Desenho livre
+
+Para wireframe, esboço ou uma forma num ponto escolhido, o agente usa as ferramentas de elemento. Quem calcula posição
+e tamanho é o modelo do agente; a IA do Draw não é chamada. Para arquitetura e fluxo, o diagrama por código continua
+sendo o melhor caminho: ele se arruma sozinho.
+
+```sh
+curl -sS https://draw.oute.pro/api/v1/scenes/$ID/elements -H "Authorization: Bearer $DRAW_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"elements": [
+    {"id": "botao", "type": "rectangle", "x": 40, "y": 100, "width": 280, "height": 48, "text": "Entrar", "rounded": true},
+    {"id": "home", "type": "ellipse", "x": 480, "y": 84, "width": 160, "height": 80, "text": "Home"},
+    {"type": "arrow", "from": "botao", "to": "home", "text": "clique"}]}'
+```
+
+- **Tipos:** `rectangle`, `ellipse`, `diamond`, `text`, `arrow` e `line`. A lista de campos é fechada e está no OpenAPI;
+  tipo, campo, cor ou link fora dela é recusado.
+- **Vale inteiro ou não vale:** um erro diz qual elemento, e nada é gravado.
+- **O que acompanha:** mover ou redimensionar uma forma leva o rótulo e as setas presas a ela. Uma forma de um grupo
+  se move sozinha: para mover o grupo, cite todas.
+- **O que não muda por aqui:** o que é do diagrama por código (mude o código), o que uma pessoa travou no editor e os
+  slides. Uma seta pode sair de um nó do diagrama, pelo id dele no código, mas a ligação entre dois nós é do código.
+- **Limites:** 200 elementos por chamada, 5.000 elementos no desenho para incluir mais, 5.000 caracteres por texto e
+  200 pontos por linha.
+
 ## Mudar um desenho
 
 - Renomear e mover (`PATCH /api/v1/scenes/{id}`, `rename_scene`, `move_scene`) não mexem no desenho: a versão dele
@@ -160,7 +188,7 @@ curl -sS https://draw.oute.pro/api/v1/scenes -H "Authorization: Bearer $DRAW_TOK
 | Imagens numa exportação | 20 MiB |
 
 A exportação em SVG é simplificada: formas limpas (sem o traço de esboço), preenchimento sólido e as fontes de quem
-abre. Desenhos na lixeira não aparecem para agentes, e a API não apaga nada.
+abre. Desenhos na lixeira não aparecem para agentes, e a API não apaga desenhos: ela remove formas de um desenho, e o estado anterior fica no histórico de versões.
 
 ## Ver o desenho
 

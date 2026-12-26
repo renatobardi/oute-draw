@@ -25,5 +25,5 @@ func (s *Server) handleAgentText(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/plain; charset=utf-8")
 	h.Set("Cache-Control", "no-cache")
-	_, _ = io.WriteString(w, strings.NewReplacer("{{base}}", s.origin(r), "{{language}}", languageGuide()).Replace(llmsText))
+	_, _ = io.WriteString(w, strings.NewReplacer("{{base}}", s.origin(r), "{{language}}", languageGuide(), "{{shapes}}", shapesGuide).Replace(llmsText))
 }

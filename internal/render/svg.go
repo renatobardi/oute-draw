@@ -110,6 +110,9 @@ func n(v float64) string {
 func SVG(elements []scene.Element, files map[string]File, background string) []byte {
 	var s strings.Builder
 	open(&s, elements, background)
+	labels := map[string][4]float64{}
+	Labels(elements, labels)
+	Gaps(elements, labels)
 	for _, el := range elements {
 		draw(&s, el, files)
 	}
@@ -292,6 +295,95 @@ func radius(el scene.Element) float64 {
 	return min(value, min(math.Abs(el.Width), math.Abs(el.Height))/4)
 }
 
+// Labels adds to boxes where the texts tied to another element are, by that element's id.
+func Labels(elements []scene.Element, boxes map[string][4]float64) {
+	for _, el := range elements {
+		if el.Kind == "text" && el.Text != nil && el.Text.Container != nil && el.Text.Value != "" {
+			boxes[*el.Text.Container] = [4]float64{el.X, el.Y, el.Width, el.Height}
+		}
+	}
+}
+
+// Gaps opens each arrow under its label, as the editor does.
+func Gaps(elements []scene.Element, boxes map[string][4]float64) {
+	for i := range elements {
+		if b, ok := boxes[elements[i].ID]; ok && elements[i].Kind == "arrow" && elements[i].Angle == 0 {
+			elements[i].Gap = &b
+		}
+	}
+}
+
+// opened writes the path of an arrow without what falls in the gap for its label.
+type opened struct {
+	d      strings.Builder
+	lo, hi [2]float64
+	down   bool // the pen is at the end of the last stretch
+}
+
+func at(p [2]float64) string { return n(p[0]) + " " + n(p[1]) }
+
+// to draws a straight stretch.
+func (o *opened) to(a, b [2]float64) {
+	in, out := 0.0, 1.0 // the part of it inside the gap
+	for k := range 2 {
+		by := b[k] - a[k]
+		if by == 0 {
+			if a[k] < o.lo[k] || a[k] > o.hi[k] {
+				in, out = 1, 0
+			}
+			continue
+		}
+		t, u := (o.lo[k]-a[k])/by, (o.hi[k]-a[k])/by
+		in, out = max(in, min(t, u)), min(out, max(t, u))
+	}
+	on := func(t float64) [2]float64 { return [2]float64{a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t} }
+	whole := !(in < out)
+	if !o.down && (whole || in > 0) {
+		o.d.WriteString("M" + at(a))
+	}
+	if whole {
+		o.d.WriteString("L" + at(b))
+		o.down = true
+		return
+	}
+	if o.down || in > 0 {
+		o.d.WriteString("L" + at(on(in)))
+	}
+	if o.down = out < 1; o.down {
+		o.d.WriteString("M" + at(on(out)) + "L" + at(b))
+	}
+}
+
+// curve draws a cubic: whole when it does not come near the gap, else in short stretches.
+func (o *opened) curve(a, c1, c2, b [2]float64) {
+	near := true
+	for k := range 2 {
+		near = near && min(a[k], c1[k], c2[k], b[k]) <= o.hi[k] && max(a[k], c1[k], c2[k], b[k]) >= o.lo[k]
+	}
+	if !near {
+		if !o.down {
+			o.d.WriteString("M" + at(a))
+		}
+		o.down = true
+		o.d.WriteString("C" + at(c1) + " " + at(c2) + " " + at(b))
+		return
+	}
+	const steps = 12
+	last := a
+	for s := 1; s <= steps; s++ {
+		t := float64(s) / steps
+		u := 1 - t
+		p := b
+		if s < steps {
+			for k := range 2 {
+				p[k] = u*u*u*a[k] + 3*u*u*t*c1[k] + 3*u*t*t*c2[k] + t*t*t*b[k]
+			}
+		}
+		o.to(last, p)
+		last = p
+	}
+}
+
 func line(el scene.Element) string {
 	pts := points(el)
 	if len(pts) < 2 {
@@ -300,20 +392,37 @@ func line(el scene.Element) string {
 	_, smooth := rounded(el)
 	smooth = (smooth || el.Kind == "freedraw") && len(pts) > 2 && (el.Connection == nil || !el.Connection.Elbowed)
 	closed := el.Kind == "line" && pts[0] == pts[len(pts)-1]
+	var gap *opened
+	if g := el.Gap; g != nil {
+		const pad = 4
+		gap = &opened{lo: [2]float64{g[0] - pad, g[1] - pad}, hi: [2]float64{g[0] + g[2] + pad, g[1] + g[3] + pad}}
+	}
 	var d strings.Builder
-	fmt.Fprintf(&d, "M%s %s", n(pts[0][0]), n(pts[0][1]))
+	d.WriteString("M" + at(pts[0]))
 	for i := 1; i < len(pts); i++ {
 		if !smooth {
-			fmt.Fprintf(&d, "L%s %s", n(pts[i][0]), n(pts[i][1]))
+			if gap != nil {
+				gap.to(pts[i-1], pts[i])
+			} else {
+				d.WriteString("L" + at(pts[i]))
+			}
 			continue
 		}
 		// Catmull-Rom as a cubic: the curve goes through every point.
 		before, a, b, after := pts[max(i-2, 0)], pts[i-1], pts[i], pts[min(i+1, len(pts)-1)]
-		fmt.Fprintf(&d, "C%s %s %s %s %s %s",
-			n(a[0]+(b[0]-before[0])/6), n(a[1]+(b[1]-before[1])/6),
-			n(b[0]-(after[0]-a[0])/6), n(b[1]-(after[1]-a[1])/6), n(b[0]), n(b[1]))
+		c1 := [2]float64{a[0] + (b[0]-before[0])/6, a[1] + (b[1]-before[1])/6}
+		c2 := [2]float64{b[0] - (after[0]-a[0])/6, b[1] - (after[1]-a[1])/6}
+		if gap != nil {
+			gap.curve(a, c1, c2, b)
+		} else {
+			d.WriteString("C" + at(c1) + " " + at(c2) + " " + at(b))
+		}
 	}
-	out := fmt.Sprintf(`<path d="%s" stroke-linejoin="round"%s/>`, d.String(), paint(el, closed))
+	path := d.String()
+	if gap != nil {
+		path = gap.d.String()
+	}
+	out := fmt.Sprintf(`<path d="%s" stroke-linejoin="round"%s/>`, path, paint(el, closed))
 	if el.Kind == "arrow" && el.Connection != nil {
 		out += head(el, el.Connection.EndHead, pts[len(pts)-2], pts[len(pts)-1])
 		out += head(el, el.Connection.StartHead, pts[1], pts[0])

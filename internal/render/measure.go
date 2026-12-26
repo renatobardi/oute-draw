@@ -147,3 +147,13 @@ func cutText(el scene.Element, area Box) (kept []Cut, whole bool) {
 	}
 	return kept, whole
 }
+
+// TextWidth is how wide one line of text is, in the font of the editor with that id.
+func TextWidth(line string, size, font float64) float64 {
+	w := 0.0
+	for _, r := range line {
+		g, _ := glyph(r, font)
+		w += g * size
+	}
+	return w
+}

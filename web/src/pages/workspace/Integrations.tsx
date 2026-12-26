@@ -29,7 +29,7 @@ const HowItWorks = ({ me }: { me: Me }) => {
     <Section title="Como funciona">
       <Card className="flex flex-col gap-3 p-4">
         <ul className="flex list-disc flex-col gap-1.5 pl-5">
-          <li>Um agente cria, lê, muda e exporta desenhos, comenta e pede a revisão de arquitetura. Ele não apaga nada.</li>
+          <li>Um agente cria, lê, muda e exporta desenhos, comenta e pede a revisão de arquitetura. Ele remove formas de um desenho, mas não apaga desenhos.</li>
           <li>Ele age em seu nome, só neste workspace, e nunca faz mais do que o seu papel permite.</li>
           <li>Cada chamada fica registrada por 90 dias, com a hora, a ferramenta e a resposta.</li>
           <li>Você revoga o acesso quando quiser, e vale na hora.</li>
