@@ -67,13 +67,24 @@ export const sidebar = (page, name) => page.getByRole("complementary", { name: "
 /** O número ao lado de um item da barra lateral ("Lixeira 2"). */
 export const sidebarCount = async (page, name) => Number(/(\d+)\s*$/.exec((await sidebar(page, name).first().innerText()).trim())?.[1] ?? NaN);
 
+/** O mesmo número, depois de carregado: a barra lateral aparece antes dos contadores. */
+export const loadedCount = async (t, page, name) => {
+  let n;
+  await t.until(async () => Number.isInteger((n = await sidebarCount(page, name))), `o contador de “${name}” não carregou`);
+  return n;
+};
+
 /** Abre o editor de um desenho e espera a tela de desenho. */
 export async function openEditor(t, id, opts) {
   const page = await t.open(`/scene/${id}`, opts);
   await t.see(page.getByRole("textbox", { name: "Título do desenho" }));
   await t.see(page.getByRole("navigation", { name: "Ferramentas" }));
+  await canvasReady(t, page);
   return page;
 }
+
+/** A barra de ferramentas aparece antes de o canvas carregar, e o clique dado nesse intervalo se perde. */
+export const canvasReady = (t, page) => t.see(page.locator("canvas"), "o canvas não carregou");
 
 /**
  * Como a janela fecha, uma forma de cada vez: `open` abre, e o botão e o Esc têm de fechar. O clique

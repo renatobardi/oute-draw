@@ -14,6 +14,8 @@ export default {
   tests: {
     "Perfil: mudar apelido, cargo, time e sobre, e devolver": async (t, run) => {
       const original = await profile(run);
+      // O apelido é único no servidor inteiro: um por execução, para não esbarrar no de outra conta.
+      const alias = `Apelido ${run.slug}`;
       const restore = run.created("perfil da conta", "texto do perfil (devolver ao que era)", async () => {
         const r = await run.api("PUT", "/api/profile", text(original));
         assert.ok(r.status < 300, `devolver o perfil respondeu ${r.status}`);
@@ -25,7 +27,7 @@ export default {
         assert.ok(await save.isDisabled());
       });
       await t.step("preencher e salvar", async () => {
-        await page.getByRole("textbox", { name: "Apelido" }).fill("Apelido E2E");
+        await page.getByRole("textbox", { name: "Apelido" }).fill(alias);
         await page.getByRole("textbox", { name: "Cargo" }).fill("Cargo E2E");
         await page.getByRole("textbox", { name: "Time" }).fill("Time E2E");
         await page.getByRole("textbox", { name: "Sobre" }).fill("Sobre do teste <b>sem</b> marcação.");
@@ -34,15 +36,15 @@ export default {
         await save.click();
         await t.see(page.getByRole("status").filter({ hasText: "Perfil salvo." }));
         const now = await profile(run);
-        assert.equal(now.alias, "Apelido E2E");
+        assert.equal(now.alias, alias);
         assert.equal(now.title, "Cargo E2E");
         assert.equal(now.team, "Time E2E");
         assert.equal(await page.locator("b", { hasText: /^sem$/ }).count(), 0, "a marcação do “Sobre” virou HTML");
       });
       await t.step("o apelido aparece na barra lateral e em Membros", async () => {
-        await t.see(page.getByRole("button", { name: "Perfil de Apelido E2E" }));
+        await t.see(page.getByRole("button", { name: `Perfil de ${alias}` }));
         await page.getByRole("complementary", { name: "Navegação" }).getByRole("button", { name: /^Membros/ }).click();
-        await t.see(page.getByRole("row").filter({ hasText: "você" }).getByText("Apelido E2E"));
+        await t.see(page.getByRole("row").filter({ hasText: "você" }).getByText(alias));
       });
       await t.step("“Sobre” não passa de 280 caracteres", async () => {
         await page.goto(run.app("/perfil"));

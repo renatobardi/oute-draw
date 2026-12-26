@@ -107,6 +107,11 @@ O resumo aparece na página da execução. O relatório é o artefato `relatorio
 (o que foi criado e como saiu). O artefato fica 7 dias. **O repositório é público:** quem tem conta no GitHub baixa o
 artefato. Por isso o relatório não leva o seu nome, o seu e-mail nem a sessão.
 
+**Evite rodar logo depois de um merge.** O deploy por pull troca os containers em até 5 minutos depois de a imagem ou o
+`compose.yaml` mudar, e nesse intervalo o site responde 502 por alguns segundos. Quando uma jornada falha com 502, 503 ou
+504 no meio, o roteiro espera o Draw voltar, apaga o que ela deixou e a repete uma vez; o relatório diz que ela foi
+repetida e qual foi o primeiro erro. As suítes 02 e 99, que criam e excluem o workspace, não se repetem.
+
 A execução falha quando uma jornada falha, quando sobra algo que não foi apagado, ou quando a sessão não vale.
 
 ## Rodar contra o app local

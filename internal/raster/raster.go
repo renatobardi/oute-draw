@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"time"
 
@@ -103,7 +104,7 @@ func NewPainterFor(timeout, wait time.Duration, slots int) *Painter {
 func (p *Painter) PNG(ctx context.Context, req Request) ([]byte, error) {
 	req.Width = min(max(req.Width, 0), MaxWidth)
 	var in bytes.Buffer
-	if err := gob.NewEncoder(&in).Encode(req); err != nil {
+	if err := send(&in, req); err != nil {
 		return nil, fmt.Errorf("scene painter: %w", err)
 	}
 	wait := time.NewTimer(p.wait)
@@ -157,6 +158,66 @@ func (p *Painter) PNG(ctx context.Context, req Request) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// send writes the request in parts: the elements a lot at a time and each file by itself.
+// Sent whole, the painter would hold the message, what was read of it and the leftovers of
+// growing the buffer, all at once: several times the drawing, out of the memory it paints with.
+func send(w io.Writer, req Request) error {
+	enc := gob.NewEncoder(w)
+	head := Request{Background: req.Background, Width: req.Width}
+	if err := enc.Encode(part{Head: head, Elements: len(req.Elements), Files: len(req.Files)}); err != nil {
+		return err
+	}
+	for lot := range slices.Chunk(req.Elements, maxRun) {
+		if err := enc.Encode(lot); err != nil {
+			return err
+		}
+	}
+	for id, f := range req.Files {
+		if err := enc.Encode(id); err != nil {
+			return err
+		}
+		if err := enc.Encode(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// part opens a request: what is small in it, and how much of the rest follows.
+type part struct {
+	Head            Request
+	Elements, Files int
+}
+
+func receive(r io.Reader) (Request, error) {
+	dec := gob.NewDecoder(r)
+	var p part
+	if err := dec.Decode(&p); err != nil {
+		return Request{}, err
+	}
+	req := p.Head
+	req.Files = map[string]render.File{}
+	for len(req.Elements) < p.Elements {
+		var lot []json.RawMessage
+		if err := dec.Decode(&lot); err != nil {
+			return req, err
+		}
+		if len(lot) == 0 {
+			return req, io.ErrUnexpectedEOF
+		}
+		req.Elements = append(req.Elements, lot...)
+	}
+	for range p.Files {
+		var id string
+		var f render.File
+		if err := errors.Join(dec.Decode(&id), dec.Decode(&f)); err != nil {
+			return req, err
+		}
+		req.Files[id] = f
+	}
+	return req, nil
+}
+
 type limited struct {
 	bytes.Buffer
 	left int
@@ -181,11 +242,12 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 		return 2
 	}
 	child.Limit(ceiling, dataSlack)
-	// The collector works harder as the ceiling comes near, instead of the process dying of
-	// garbage it could have let go.
-	debug.SetMemoryLimit(int64(ceiling / 4 * 3))
-	var req Request
-	if err := gob.NewDecoder(in).Decode(&req); err != nil {
+	// What the painter holds is small next to what it throws away while reading elements, so
+	// the collector runs before the garbage doubles the heap, and harder from half the ceiling on.
+	debug.SetGCPercent(30)
+	debug.SetMemoryLimit(int64(ceiling / 2))
+	req, err := receive(in)
+	if err != nil {
 		return 1
 	}
 	img, err := Paint(req)

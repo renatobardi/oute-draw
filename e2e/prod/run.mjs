@@ -29,6 +29,25 @@ async function preflight() {
   }
 }
 
+/** Uma tentativa de uma jornada; o resultado (passos, capturas, erro) fica em `res`. */
+async function attempt(suite, name, fn, res) {
+  const t = new T(run, suite, name);
+  Object.assign(res, { status: "ok", error: undefined, reason: undefined, steps: t.steps, shots: t.shots });
+  try {
+    await fn(t, run);
+  } catch (e) {
+    if (e instanceof Skip) {
+      res.status = "pulado";
+      res.reason = e.message;
+    } else {
+      res.status = "falhou";
+      res.error = `${e.message}${e.cause ? `\n${String(e.cause.message).split("\n").slice(0, 6).join("\n")}` : ""}`;
+      for (const p of t.pages) if (!p.isClosed()) await t.shot(p, "no momento da falha");
+    }
+  }
+  await t.close();
+}
+
 async function cleanup() {
   for (const e of [...run.ledger].reverse()) {
     if (e.state !== "criado" || !e.undo) continue;
@@ -59,8 +78,7 @@ async function main() {
     for (const suite of suites.filter(wanted)) {
       log(`▸ ${suite.id} · ${suite.title}`);
       for (const [name, fn] of Object.entries(suite.tests)) {
-        const t = new T(run, suite, name);
-        const res = { suite: suite.id, suiteTitle: suite.title, name, status: "ok", ms: 0, steps: t.steps, shots: t.shots };
+        const res = { suite: suite.id, suiteTitle: suite.title, name, status: "ok", ms: 0, steps: [], shots: [] };
         run.results.push(res);
         const t0 = Date.now();
         if (suite.needsSession !== false && !run.me) {
@@ -70,20 +88,24 @@ async function main() {
           res.status = "bloqueado";
           res.reason = "O workspace descartável não foi criado; sem ele nada é escrito.";
         } else {
-          try {
-            await fn(t, run);
-          } catch (e) {
-            if (e instanceof Skip) {
-              res.status = "pulado";
-              res.reason = e.message;
-            } else {
-              res.status = "falhou";
-              res.error = `${e.message}${e.cause ? `\n${String(e.cause.message).split("\n").slice(0, 6).join("\n")}` : ""}`;
-              for (const p of t.pages) if (!p.isClosed()) await t.shot(p, "no momento da falha");
+          const ledger = run.ledger.length;
+          const errors = run.gatewayErrors;
+          await attempt(suite, name, fn, res);
+          // Só um erro da frente do app (deploy no meio do roteiro) dá direito a repetir, e uma vez só.
+          // As suítes 02 e 99 criam e excluem o workspace: não se repetem.
+          if (res.status === "falhou" && run.gatewayErrors > errors && !suite.always) {
+            const first = res.error.split("\n")[0];
+            log(`  ↻ ${name}: o servidor respondeu 502, 503 ou 504; esperando ele voltar para repetir`);
+            if (await run.backOnline()) {
+              // O que não sair aqui continua no registro, e a limpeza final tenta de novo.
+              await run.undoSince(ledger).catch((e) => log(`    a tentativa anterior não saiu inteira: ${e.message}`));
+              await attempt(suite, name, fn, res);
+              const text = `O servidor respondeu 502, 503 ou 504 durante a jornada, que foi repetida uma vez. Primeira tentativa: ${first}`;
+              res.steps.unshift({ name: text, status: "aviso", ms: 0 });
+              run.note(`${suite.id} · ${name}: ${text}`);
             }
           }
         }
-        await t.close();
         res.ms = Date.now() - t0;
         log(`  ${res.status === "ok" ? "✓" : res.status === "falhou" ? "✗" : "–"} ${name} (${res.ms} ms)${res.error ? `\n    ${res.error.split("\n")[0]}` : ""}${res.reason ? `: ${res.reason}` : ""}`);
       }
