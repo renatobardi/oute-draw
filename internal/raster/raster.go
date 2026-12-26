@@ -22,6 +22,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"runtime/debug"
@@ -176,13 +177,13 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 		return 2
 	}
 	ceiling, err := strconv.ParseUint(args[0], 10, 64)
-	if err != nil {
+	if err != nil || ceiling > math.MaxInt64 {
 		return 2
 	}
 	child.Limit(ceiling, dataSlack)
 	// The collector works harder as the ceiling comes near, instead of the process dying of
 	// garbage it could have let go.
-	debug.SetMemoryLimit(int64(ceiling) * 3 / 4)
+	debug.SetMemoryLimit(int64(ceiling / 4 * 3))
 	var req Request
 	if err := gob.NewDecoder(in).Decode(&req); err != nil {
 		return 1
