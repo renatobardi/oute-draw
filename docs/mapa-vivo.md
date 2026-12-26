@@ -29,6 +29,7 @@ inventario sincronizar -catalogo <entities/> -nginx /etc/nginx/sites-enabled -es
 - `-estado` é a pasta do `estado.json` (a coleta anterior) e do `historico.jsonl` (todas as mudanças). Só uma coleta por vez usa a
   pasta (ver [Coletas simultâneas](#coletas-simultâneas)).
 - `-url` é a origem do Draw; padrão `https://draw.oute.pro`.
+- `-host` é o nome do host no mapa; padrão `host`.
 
 Compilar e instalar (fora do `Dockerfile`, que só gera `oute-draw`):
 
@@ -87,7 +88,7 @@ histórico. A coleta seguinte roda normalmente.
 - `pct list` ou a pasta do nginx falharem: a coleta para. Sem essas leituras o mapa sairia vazio e a
   próxima coleta mostraria o ambiente inteiro como removido.
 - `docker ps` falhar num LXC: vira aviso (`aviso: LXC … containers não lidos`) e a coleta segue.
-- Catálogo com pasta faltando, entidade num tipo que não casa com a pasta, nome duplicado ou YAML
+- Catálogo com pasta faltando, entidade num tipo que não casa com a pasta, LXC com nome duplicado ou YAML
   inválido: a coleta para.
 - Estado anterior ilegível: a coleta para (comparar com estado ruim daria mudanças falsas).
 - Desenho alterado entre a leitura da versão e a troca do código (409): nada é gravado.

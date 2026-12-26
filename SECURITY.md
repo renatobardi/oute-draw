@@ -22,7 +22,8 @@ O projeto é mantido por uma equipe pequena e não tem programa de recompensa.
 
 ## Versões cobertas
 
-Só a `main`, que é o que está em produção. Não há versões antigas mantidas.
+Só a versão mais recente: a `main`, que é o que está em produção, e a última release publicada a partir dela.
+Correções entram na `main`; não há versões antigas mantidas.
 
 ## Ao testar
 

@@ -58,7 +58,7 @@ Em **Compartilhar → Incorporar como imagem**, um editor cria um token e copia 
 - O token só entrega a imagem: não abre o editor, o documento, os comentários nem os arquivos.
 - **Revogar** vale no próximo pedido. Desenho na lixeira deixa de ser servido. Uma cópia que outro site já tenha
   guardado não é alcançada.
-- Até 20 tokens por desenho; 120 pedidos por minuto por token; desenho de até 8 MiB de elementos.
+- Até 20 tokens por desenho (10 no plano `free`); 120 pedidos por minuto por token; desenho de até 8 MiB de elementos.
 - A imagem é um SVG desenhado no servidor: formas limpas, sem o traço de esboço.
 
 Quem baixa a imagem tem o código dela, então ela leva o que o editor mostra:
@@ -91,9 +91,9 @@ Quem baixa a imagem tem o código dela, então ela leva o que o editor mostra:
   EXIF vai como matriz no SVG. JPEG com perfil de cor que muda as cores (o Display P3 do iPhone, por exemplo),
   que o decodificador recusa (aritmético, sem fim, mais de 8 bits) ou que não sai em cinza, YCbCr ou RGB (CMYK)
   volta ao caminho do PNG, ou não sai.
-- Imagem com mais de 12 milhões de pixels vira um retângulo vazio.
+- Imagem com mais de 12,5 milhões de pixels (12 × 2²⁰) vira um retângulo vazio.
 - **O que está coberto por outra forma continua no código da imagem.** Para esconder um dado, apague o elemento.
 - Desenho cuja imagem passaria de 32 MiB, 200 mil pontos, 20 mil linhas de texto ou 1 MiB de texto é recusado.
-  O mesmo vale para mais de 24 milhões de pixels de imagem ou mais de 64 imagens.
+  O mesmo vale para mais de 25 milhões de pixels (24 × 2²⁰) de imagem ou mais de 64 imagens.
 - Uma versão do desenho é desenhada uma vez e a imagem pronta é reaproveitada. Se desenhar levar mais de 8 s, a
   resposta é `503`.

@@ -13,7 +13,7 @@ As regras valem para todos os repositórios do parque e estão em `oute-infra-op
 
 - **Uma ação numerada por vez.** O dono roda os comandos no Mac dele; o agente não alcança o host. Diga qual saída esperar e o que significa "pare".
 - **Segredos** (`DRAW_SECRET`, senha do banco, `OPENROUTER_API_KEY`) vêm do cofre e entram por `read -rs` + stdin. Nunca no chat, numa linha de comando ou num arquivo do repo. Um segredo que vazou é rotacionado.
-- **Rodar o `ops/provision_lxc.sh` de novo é uma mudança em produção:** avise antes. Ele só toca o host por `lxc info/list/config/start`; todo o resto roda dentro do LXC.
+- **Rodar o `ops/provision_lxc.sh` de novo é uma mudança em produção:** avise antes. Ele só muda o host por `lxc init/config/start`; no host, o resto é leitura (`lxc info/list`, `free`, `curl` no `/ping`, teste da porta do banco), e tudo mais roda dentro do LXC por `lxc exec`.
 - **O repositório é público e não diz onde a instalação mora:** IP, nome de máquina e caminho no cofre não entram em documento, script, teste nem corpo de PR. Os valores ficam em `ops/local.env`, que o Git ignora (`ops/local.env.example`).
 - **Edição manual no LXC vai para este repo no mesmo dia.** O firewall do LXC (`/etc/nftables.conf`, tabela `inet oute_draw`) é gerado pelo `ops/provision_lxc.sh`: mude o script, não o arquivo.
 
