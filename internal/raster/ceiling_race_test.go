@@ -31,11 +31,14 @@ func TestTimeLimitWithoutRace(t *testing.T) {
 		t.Fatalf("no time left for the ceiling test: %s", timeout)
 	}
 	out, err := exec.Command(bin, "-test.v", "-test.count=1", "-test.timeout="+timeout.String(),
-		"-test.run=^TestHostileDrawingsWithinTheTimeLimit$").CombinedOutput()
+		"-test.run=^(TestHostileDrawingsWithinTheTimeLimit|TestMappedMemoryIsNotTheCeiling)$").CombinedOutput()
 	if err != nil {
 		t.Fatalf("the ceiling test without -race (-test.timeout=%s): %v\n%s", timeout, err, out)
 	}
 	// -test.run succeeds when nothing matches: a renamed case must not pass unseen.
+	if !strings.Contains(string(out), "--- PASS: TestMappedMemoryIsNotTheCeiling (") {
+		t.Errorf("TestMappedMemoryIsNotTheCeiling did not run\n%s", out)
+	}
 	for _, name := range []string{
 		"the_most_elements", "the_most_ellipses,_dashed", "a_diagram_at_the_limits", "every_element_the_whole_picture", "every_element_a_large_photo",
 		"every_element_a_heavy_icon", "the_most_text", "text_turned,_the_whole_picture", "photos_that_do_not_fit_in_memory",

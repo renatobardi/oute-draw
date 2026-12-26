@@ -49,8 +49,10 @@ const (
 	// MaxPNG is the largest file the painter may hand back.
 	MaxPNG = 16 << 20
 
-	// dataSlack is what the kernel limit leaves above the sampled ceiling (see svgicon).
-	dataSlack = 16 << 20
+	// dataSlack is what the kernel counts and the runtime does not hold: the heap grows by
+	// 64 MB at a time, and memory given back still counts (see dsl). The most text holds
+	// up to some 205 MB and has the kernel count 331, measured on a busy machine.
+	dataSlack = 96 << 20
 	// exitEmpty is how the painter says there was nothing to draw.
 	exitEmpty = 4
 )

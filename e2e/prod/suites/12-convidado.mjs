@@ -170,14 +170,16 @@ export default {
     },
     "Link expirado": async (t, run) => {
       const s = await blank(t, "E2E link expirado");
-      const l = await link(run, s.id, { mode: "view", expiresAt: new Date(Date.now() + 4000).toISOString() });
+      // Folga para a página abrir numa rede lenta: com 4 s, o link às vezes vencia antes de ela carregar.
       const ctx = await t.guest();
+      const expiresAt = Date.now() + 15000;
+      const l = await link(run, s.id, { mode: "view", expiresAt: new Date(expiresAt).toISOString() });
       const page = await t.open(`/s/${l.token}`, { ctx, absolute: true });
       await t.step("abre enquanto vale", async () => {
         await t.see(page.getByText("Somente leitura").first());
       });
       await t.step("depois da validade, diz que expirou", async () => {
-        await page.waitForTimeout(5000);
+        await page.waitForTimeout(Math.max(0, expiresAt - Date.now()) + 1500);
         await page.reload();
         await t.see(page.getByRole("heading", { level: 1, name: "Este link expirou" }));
         await t.shot(page, "link expirado");
