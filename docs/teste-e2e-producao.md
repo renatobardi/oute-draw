@@ -10,7 +10,7 @@ workflow **E2E produção**, e entrega um relatório em HTML. O código está em
 - **Guarda.** Todo pedido que escreve passa por `forbidden`, em `e2e/prod/lib/harness.mjs`, e só sai se estiver na
   lista: o workspace descartável, o perfil da conta (devolvido ao que era), a prévia de convite, os links e os tokens
   que o próprio roteiro criou. Excluir a conta, aceitar os termos, aceitar convite e as ações de admin da plataforma
-  são barradas, mesmo que uma jornada peça. A guarda tem teste (`e2e/prod/test/guarda.test.mjs`), e o workflow o roda
+  são barradas, mesmo que uma jornada peça. Autorizar um aplicativo só passa para o workspace descartável. A guarda tem teste (`e2e/prod/test/guarda.test.mjs`), e o workflow o roda
   antes de abrir o navegador.
 - **Sessão conferida.** Antes de escrever, o roteiro lê `/api/me`. Com `E2E_EXPECT_EMAIL` definido, ele para se a
   sessão for de outra conta.
@@ -39,6 +39,7 @@ workflow **E2E produção**, e entrega um relatório em HTML. O código está em
 | `15-configuracoes` | Nome do workspace, uso e limites, estilo do time, presets de IA, ligar e desligar a IA do workspace, auditoria |
 | `16-perfil` | Perfil, avatar, tema, avisos de menção, sino, a janela de excluir a conta (sem confirmar) |
 | `17-dados` | Exportar o workspace (`.zip`) e os dados da conta (JSON) |
+| `18-integracoes` | Página Integrações: o passo a passo de cada agente, criar o token, o teste de conexão (sem chamada e com uma chamada pelo MCP) e revogar. Autorizar um aplicativo por OAuth: endereço de volta não registrado, recusar, permitir só a leitura, prova errada, renovar, auditoria e revogar |
 | `99-limpeza` | Conferir que nada ficou, excluir o workspace pela tela, voltar atrás ("Manter") e excluir de novo |
 
 Cada janela é fechada pelo botão e por Esc. O clique fora é conferido nos dois sentidos: fecha nas janelas que o app
@@ -50,6 +51,8 @@ marca para isso (Compartilhar, prévia de versão) e **não** fecha nas que têm
   Configurações dos seus outros workspaces, com o botão "Manter", e depois o servidor o apaga de vez
   ([retenção](retencao.md)). O roteiro esvazia o workspace antes de excluí-lo.
 - **A marca de crédito de IA** (`ai_grant_accounts`), que por desenho do app não sai.
+- **O registro do aplicativo de teste** (`oauth_clients`): o nome e o endereço de volta, sem acesso nenhum. Não há como
+  apagá-lo pela tela; o servidor o remove 30 dias depois de a última conexão dele sair ([retenção](retencao.md)).
 - **O log do processo**, com ids e sem conteúdo.
 
 Uma execução interrompida pode deixar um workspace `e2e-…` ativo: a execução seguinte o exclui ao começar e diz isso

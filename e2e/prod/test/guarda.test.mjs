@@ -60,6 +60,17 @@ test("o perfil, a prévia do convite, o link público e a API de agentes passam"
   for (const [method, path] of [["PUT", "/api/profile"], ["POST", "/api/profile/avatar"], ["POST", "/api/invites/preview"], ["POST", "/api/public/s/token/unlock"], ["POST", "/api/v1/scenes"]]) assert.equal(r.forbidden(method, path), "");
 });
 
+test("só autoriza aplicativo no workspace descartável", () => {
+  const r = run();
+  const consent = (body) => r.forbidden("POST", "/api/oauth/consent", body);
+  assert.equal(consent(JSON.stringify({ allow: true, workspace: "e2e-20261226-013000", scopes: ["read"] })), "");
+  assert.equal(consent({ allow: true, workspace: "e2e-20261226-013000" }), "");
+  assert.equal(consent(JSON.stringify({ allow: false })), "");
+  for (const body of [JSON.stringify({ allow: true, workspace: "workspace-real" }), JSON.stringify({ allow: true }), JSON.stringify({ workspace: "workspace-real" }), JSON.stringify({ allow: "false", workspace: "workspace-real" }), "null", "isto não é JSON", undefined]) assert.notEqual(consent(body), "", `${body} devia ser barrado`);
+  r.slug = "workspace-real";
+  assert.notEqual(consent(JSON.stringify({ allow: true, workspace: "workspace-real" })), "");
+});
+
 test("só cria e só mantém workspace com o nome do roteiro", () => {
   const r = run();
   assert.equal(r.forbidden("POST", "/api/workspaces", JSON.stringify({ name: "x", slug: "e2e-20261226-013000" })), "");
