@@ -92,8 +92,18 @@ for (const width of widths) {
     log(`${FASE} ${width}px ${conector}: ${tipos.join(" ")}`);
     if (FASE !== "antes") log(`  pontas de seta em nó com forma: ${JSON.stringify(pontas(elements))}`);
     await shot(page, PR, `05-editor-forma-${conector}-${FASE}-${width}`);
+    // O mesmo pelo painel "Estilo do diagrama" (a 1280 px ele fica aberto): troca o conector com o clique, sem mexer no código.
+    if (width === 1280 && conector === "cotovelo") {
+      for (const nome of ["Reto", "Arco", "Cotovelo"]) {
+        await page.getByText(nome, { exact: true }).first().click();
+        await page.waitForTimeout(800);
+        const feitos = await salvo(page, id);
+        log(`${FASE} ${width}px painel, "${nome}": distância das pontas ao contorno (px) ${FASE === "antes" ? "n/a" : JSON.stringify(pontas(feitos).map((p) => p.px))}`);
+        await shot(page, PR, `05-editor-forma-painel-${nome.toLowerCase()}-${FASE}-${width}`);
+      }
+    }
   }
-  await api(page, "DELETE", `/api/scenes/${id}`);
+    await api(page, "DELETE", `/api/scenes/${id}`);
   await ctx.close();
 }
 await b.close();
