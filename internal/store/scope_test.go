@@ -278,6 +278,7 @@ func TestWhoCrossesWorkspaces(t *testing.T) {
 		"linktokens.go": {2, "LinkTokens and ClearLinkTokens: the tokens of before leave the clear in the whole database at once"},
 		"ai.go":         {2, "houseToday: the daily limit of the house key adds up what every workspace spent"},
 		"audit.go":      {1, "PruneTrails: the trail of every workspace ages alike"},
+		"oauth.go":      {5, "RedeemCode, RefreshGrant and RevokeGrant: a code and a token of a connection name their workspace; PruneClients (2): the codes and the clients of every workspace age alike"},
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

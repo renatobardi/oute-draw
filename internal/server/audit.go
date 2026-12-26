@@ -45,6 +45,7 @@ var auditRules = map[string]auditRule{
 	"POST /api/leave":                              {action: "member.left"},
 	"POST /api/tokens":                             {action: "token.created", kind: "token"},
 	"DELETE /api/tokens/{id}":                      {action: "token.revoked", kind: "token", param: "id"},
+	"POST /api/oauth/consent":                      {action: "oauth.authorized", kind: "client"},
 	"PUT /api/ai/key":                              {action: "ai_key.saved"},
 	"DELETE /api/ai/key":                           {action: "ai_key.deleted"},
 	"PUT /api/ai/enabled":                          {action: "ai.switched"},

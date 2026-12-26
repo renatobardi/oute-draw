@@ -285,6 +285,11 @@ func prune(ctx context.Context, st *store.Store, keep store.Retention, log *slog
 		} else if n > 0 {
 			log.Info("pruned expired invites", "rows", n)
 		}
+		if n, err := st.PruneClients(ctx, server.OAuthUnapproved, server.OAuthIdle); err != nil && ctx.Err() == nil {
+			log.Error("prune oauth clients", "err", err)
+		} else if n > 0 {
+			log.Info("pruned oauth clients nobody uses", "rows", n)
+		}
 		if events, accesses, err := st.PruneTrails(ctx); err != nil && ctx.Err() == nil {
 			log.Error("prune audit and access log", "err", err)
 		} else if events+accesses > 0 {

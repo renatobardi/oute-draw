@@ -17,6 +17,8 @@ O que o Draw guarda, por quanto tempo e como sai (#284). Vale para o banco do ap
 | Registro de link revogado | `revoked_links` | o desenho sair, ou o prazo, **se ligado** |
 | Convite | `invites` | ser aceito, cancelado ou vencer (7 dias): os vencidos saem uma vez por dia |
 | Token de API | `api_tokens` | a pessoa excluir a conta, ou o workspace ser excluído. Sair do workspace revoga o token; revogado ou vencido, a linha (sem o segredo) fica |
+| Cliente OAuth (nome e endereços de retorno que o próprio cliente informou) | `oauth_clients` | 1 dia sem ninguém autorizar; 30 dias sem nenhuma conexão. Enquanto houver linha de conexão dele, mesmo revogada, fica |
+| Código de autorização OAuth (só o hash) | `oauth_codes` | 1 hora depois de vencer; vale 2 minutos |
 | Chamadas da API | `api_calls` | 90 dias |
 | Auditoria do workspace | `audit_events` | 6 meses, ou o workspace ser excluído ([auditoria](auditoria.md)) |
 | Registro de acesso: conta (HMAC do e-mail) ou link, IP, data e hora | `access_log` | 6 meses, mesmo depois de a conta sair |

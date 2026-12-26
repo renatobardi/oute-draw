@@ -101,7 +101,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 }
 
 func isAPI(p string) bool {
-	return strings.HasPrefix(p, "/api/") || p == "/mcp" || p == "/healthz"
+	return strings.HasPrefix(p, "/api/") || p == "/mcp" || p == "/healthz" || strings.HasPrefix(p, oauthMetaPrefix)
 }
 
 // frameAncestors says who may frame the page: any site for a share page asked for with

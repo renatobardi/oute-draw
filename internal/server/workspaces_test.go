@@ -25,6 +25,7 @@ var globalTables = map[string]bool{
 	"ai_grant_accounts": true, // a keyed hash of an account, kept to bound its credits (0022)
 	"access_log":        true, // accesses by account, not by workspace (0025)
 	"legal_acceptances": true, // who accepted which version of the terms, by person (0027)
+	"oauth_clients":     true, // a client registers before anybody chooses a workspace (0033)
 	"platform_events":   true, // what the platform's admins did; it outlives the workspace (0026)
 	"workspace_usage":   true, // one row per workspace, kept by the database itself (0019)
 }
@@ -236,7 +237,7 @@ var scopedTables = []string{"collections", "scenes", "scene_files", "scene_versi
 
 // laterTables belong to a workspace too, and were born after the fourteen: with the column
 // and under the policy from their first day. Each has its own test of who reaches what.
-var laterTables = []string{"invites", "workspace_ai_balances", "workspace_ai_entries", "workspace_ai_holds", "audit_events"}
+var laterTables = []string{"invites", "workspace_ai_balances", "workspace_ai_entries", "workspace_ai_holds", "audit_events", "oauth_codes"}
 
 // applyMigration runs one migration file, whole or not at all.
 func applyMigration(conn *pgx.Conn, name string) error {

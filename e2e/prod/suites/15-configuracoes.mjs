@@ -149,21 +149,43 @@ export default {
       const page = await t.open("/configuracoes");
       await t.see(page.getByRole("heading", { level: 2, name: "IA" }));
       await t.see(page.getByText(/provedor de IA fora do Brasil/));
-      const off = page.getByRole("status").filter({ hasText: "A IA não está configurada neste servidor." });
-      if (await off.count()) {
+      const notConfigured = page.getByRole("status").filter({ hasText: "A IA não está configurada neste servidor." });
+      if (await notConfigured.count()) {
         await t.shot(page, "IA não configurada");
         t.skip("A IA não está configurada neste servidor: não há interruptor para exercitar.");
       }
-      const toggle = page.getByRole("main").getByRole("switch").first();
-      if (!(await toggle.count())) t.skip("A seção de IA não tem interruptor nesta instalação.");
+      const off = page.getByRole("button", { name: "Desligar a IA no workspace" });
+      const on = page.getByRole("button", { name: "Ligar a IA no workspace" });
+      if (!(await off.count()) && !(await on.count())) t.skip("A seção de IA não tem o botão de ligar e desligar nesta instalação.");
       const enabled = async () => (await run.api("GET", "/api/me")).json.workspaces.find((w) => w.slug === run.slug)?.aiEnabled;
-      const was = await enabled();
-      await t.step("desligar e ligar a IA do workspace descartável", async () => {
-        await toggle.click();
-        await t.until(async () => (await enabled()) !== was, "o interruptor não mudou a IA do workspace");
-        await t.shot(page, "IA do workspace trocada");
-        await toggle.click();
-        await t.until(async () => (await enabled()) === was, "a IA do workspace não voltou ao que era");
+      const confirm = async () => {
+        const yes = page.getByRole("dialog").getByRole("button", { name: /^(Desligar|Ligar)/ });
+        await page.waitForTimeout(400);
+        if (await yes.count()) await yes.click();
+      };
+      await t.shot(page, "seção de IA do workspace");
+      await t.step("desligar a IA do workspace descartável", async () => {
+        if (!(await off.count())) return t.warn("A IA do workspace já estava desligada.");
+        await off.click();
+        await confirm();
+        await t.see(on);
+        await t.until(async () => (await enabled()) === false, "a IA do workspace continua ligada no servidor");
+        await t.shot(page, "IA do workspace desligada");
+      });
+      await t.step("o desenho novo, com a IA do workspace desligada", async () => {
+        const list = await t.open();
+        await list.getByRole("main").getByRole("button", { name: "Novo desenho" }).first().click();
+        const describe = list.getByRole("dialog", { name: "Novo desenho" }).getByRole("button", { name: /^Descrever para a IA/ });
+        await t.see(describe);
+        await list.waitForTimeout(1500);
+        await t.shot(list, "novo desenho com a IA do workspace desligada");
+        if (!(await describe.isDisabled())) t.warn("Com a IA do workspace desligada, “Descrever para a IA” continua ligado em “Novo desenho” (veja a captura).");
+      });
+      await t.step("ligar de novo", async () => {
+        await on.click();
+        await confirm();
+        await t.see(off);
+        await t.until(async () => (await enabled()) === true, "a IA do workspace não voltou a ligar");
       });
       run.note("As chamadas pagas de IA (texto para diagrama, imagem, edição e revisão) não fazem parte do roteiro: gastam crédito real.");
     },
