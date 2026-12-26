@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "draw": {
+      "type": "http",
+      "url": "https://draw.oute.pro/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DRAW_TOKEN}"
+      }
+    }
+  }
+}
