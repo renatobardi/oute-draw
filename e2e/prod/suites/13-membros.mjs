@@ -1,6 +1,6 @@
 // Membros e convites: listar, convidar, ver o convite, cancelar. Aceitar pede uma segunda conta e fica fora.
 import { assert } from "../lib/harness.mjs";
-import { closes, sidebarCount } from "../lib/app.mjs";
+import { closes, loadedCount } from "../lib/app.mjs";
 
 const invites = async (run) => (await run.api("GET", run.w("/api/invites"))).json ?? [];
 const dropInvite = async (run, id) => {
@@ -25,7 +25,7 @@ export default {
       const row = page.getByRole("row").filter({ hasText: "você" });
       await t.see(row.getByRole("cell", { name: "Dono", exact: true }));
       assert.equal(await page.getByRole("table").first().getByRole("row").count(), 2, "o workspace descartável tem mais de um membro");
-      assert.equal(await sidebarCount(page, "Membros"), 1);
+      assert.equal(await loadedCount(t, page, "Membros"), 1);
       const users = (await run.api("GET", run.w("/api/users"))).json;
       assert.equal(users.length, 1);
       assert.equal(users[0].role, "owner");

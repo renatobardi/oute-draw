@@ -1,6 +1,6 @@
 // Lixeira: mandar, restaurar, excluir de vez e esvaziar.
 import { assert } from "../lib/harness.mjs";
-import { card, cardMenu, closes, purge, scene, sidebar, sidebarCount } from "../lib/app.mjs";
+import { card, cardMenu, closes, loadedCount, purge, scene, sidebar, sidebarCount } from "../lib/app.mjs";
 
 const exists = async (run, id) => (await run.api("GET", run.w(`/api/scenes/${id}`))).status === 200;
 const inTrash = async (run, id) => ((await run.api("GET", run.w("/api/scenes?trash=1"))).json ?? []).some((s) => s.id === id);
@@ -12,7 +12,7 @@ export default {
     "Mandar para a lixeira e restaurar": async (t, run) => {
       const s = await scene(run, "E2E vai e volta");
       const page = await t.open();
-      const before = await sidebarCount(page, "Lixeira");
+      const before = await loadedCount(t, page, "Lixeira");
       await t.step("mover para a lixeira tira o cartão da lista", async () => {
         await cardMenu(page, s.title, "Mover para a lixeira");
         await t.gone(card(page, s.title));
@@ -79,7 +79,7 @@ export default {
           await t.until(async () => !(await exists(run, s.id)), `"${s.title}" continua no servidor`);
           run.deleted(s.entry);
         }
-        assert.equal(await sidebarCount(page, "Lixeira"), 0);
+        await t.until(async () => (await sidebarCount(page, "Lixeira")) === 0, "o contador da lixeira não zerou");
       });
       await t.step("“Ver todos os desenhos” sai da lixeira vazia", async () => {
         await page.getByRole("button", { name: "Ver todos os desenhos" }).click();

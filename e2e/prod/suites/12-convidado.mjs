@@ -1,6 +1,6 @@
 // O convidado de um link, sem login: ler, editar, comentar, senha e os fins de linha (revogado, expirado, lixeira).
 import { assert } from "../lib/harness.mjs";
-import { blank, byType, content, drag, drawPair, purge, saved, tool } from "../lib/app.mjs";
+import { blank, byType, canvasReady, content, drag, drawPair, purge, saved, tool } from "../lib/app.mjs";
 
 const link = async (run, id, body) => {
   const r = await run.api("POST", run.w(`/api/scenes/${id}/shares`), body);
@@ -117,7 +117,11 @@ export default {
         await t.shot(page, "link pode editar");
       });
       await t.step("o convidado desenha, e o servidor guarda", async () => {
-        await guestTool("Retângulo").click();
+        await canvasReady(t, page);
+        await t.until(async () => {
+          await guestTool("Retângulo").click();
+          return (await guestTool("Retângulo").getAttribute("aria-pressed")) === "true";
+        }, "a ferramenta Retângulo não ficou ativa para o convidado");
         await drag(page, 600, 520, 740, 600);
         await t.until(async () => byType((await content(run, s.id)).elements, "rectangle").filter((e) => !e.isDeleted).length === 2, "o retângulo do convidado não chegou ao servidor");
       });

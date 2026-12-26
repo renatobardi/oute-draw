@@ -1,6 +1,6 @@
 // A lista de desenhos: criar, abrir, renomear, duplicar, buscar e trocar de visualização.
 import { assert } from "../lib/harness.mjs";
-import { boxes, card, cardMenu, closes, content, purge, scene, sidebarCount, track } from "../lib/app.mjs";
+import { boxes, card, cardMenu, closes, content, loadedCount, purge, scene, sidebarCount, track } from "../lib/app.mjs";
 
 const newDrawing = (page) => page.getByRole("main").getByRole("button", { name: "Novo desenho" }).first();
 
@@ -119,7 +119,7 @@ export default {
     "Duplicar pelo menu do cartão": async (t, run) => {
       const s = await scene(run, "E2E duplicar");
       const page = await t.open();
-      const before = await sidebarCount(page, "Todos os desenhos");
+      const before = await loadedCount(t, page, "Todos os desenhos");
       let copy;
       await t.step("duplicar cria a cópia com os mesmos elementos", async () => {
         await cardMenu(page, s.title, "Duplicar");
