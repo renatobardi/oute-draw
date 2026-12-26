@@ -277,7 +277,7 @@ func TestScopesAndRole(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"export_image", "export_scene", "get_scene", "list_collections", "list_comments", "list_scenes", "whoami"}; !slices.Equal(names, want) {
+	if want := []string{"export_image", "export_scene", "get_scene", "list_collections", "list_comments", "list_elements", "list_scenes", "whoami"}; !slices.Equal(names, want) {
 		t.Fatalf("a read token sees %v", names)
 	}
 	if res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_scene", Arguments: map[string]any{"title": "x", "code": "a"}}); err == nil && !res.IsError {
@@ -439,6 +439,15 @@ func TestWriteWithoutReadDoesNotSeeTheCode(t *testing.T) {
 	// Renaming and moving say what the drawing is called and where it is, never what it says.
 	noCode("PATCH scene", e.want(e.agent("PATCH", base, tok.Secret, map[string]any{"title": "Outro nome"}), 200).body)
 
+	// Neither does drawing on it, nor a refusal.
+	noCode("POST elements", e.want(e.agent("POST", base+"/elements", tok.Secret, map[string]any{"elements": []any{
+		map[string]any{"id": "nota", "type": "text", "x": 0, "y": 0, "text": "segredo-escrito"}}}), 201).body)
+	for _, body := range []map[string]any{{"id": "nota", "type": "ellipse"}, {"id": "a", "x": 1}, {"id": "nota", "text": ""}} {
+		if r := e.want(e.agent("PATCH", base+"/elements", tok.Secret, map[string]any{"elements": []any{body}}), 422); strings.Contains(string(r.body), "segredo") {
+			t.Errorf("the refusal tells what the shape says: %s", r.body)
+		}
+	}
+
 	s, err := e.mcp(tok.Secret)
 	if err != nil {
 		t.Fatal(err)
@@ -448,7 +457,7 @@ func TestWriteWithoutReadDoesNotSeeTheCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tl := range tools.Tools {
-		if !slices.Contains([]string{"create_scene", "update_scene", "create_collection", "rename_scene", "move_scene", "whoami"}, tl.Name) {
+		if !slices.Contains([]string{"create_scene", "update_scene", "create_collection", "rename_scene", "move_scene", "whoami", "add_elements", "update_elements", "remove_elements"}, tl.Name) {
 			t.Errorf("a write token sees %s", tl.Name)
 		}
 	}

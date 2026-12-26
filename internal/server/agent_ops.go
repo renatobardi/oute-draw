@@ -16,6 +16,7 @@ import (
 	"github.com/renatobardi/oute-draw/internal/raster"
 	"github.com/renatobardi/oute-draw/internal/render"
 	"github.com/renatobardi/oute-draw/internal/scene"
+	"github.com/renatobardi/oute-draw/internal/shapes"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
 
@@ -58,9 +59,12 @@ func refuse(status int, format string, a ...any) error {
 func (s *Server) agentErr(err error) *agentError {
 	var known *agentError
 	var invalid *dsl.InvalidError
+	var shape *shapes.Error
 	switch {
 	case errors.As(err, &known):
 		return known
+	case errors.As(err, &shape):
+		return &agentError{status: http.StatusUnprocessableEntity, msg: shape.Error()}
 	case errors.As(err, &invalid):
 		return &agentError{http.StatusUnprocessableEntity, "invalid diagram code", invalid.Problems}
 	case errors.Is(err, store.ErrNotFound):
@@ -336,39 +340,47 @@ func (s *Server) agentCreate(ctx context.Context, c *agentCall, title string, co
 }
 
 // agentRewrite replaces the code of a drawing by what change makes of it. Shapes drawn
-// by hand stay. version, when given, must be the drawing's current one; without it the
-// change is redone on top of whatever was saved meanwhile.
+// by hand stay.
 func (s *Server) agentRewrite(ctx context.Context, c *agentCall, id string, version *int64, change codeChange) (sceneDetail, error) {
+	var res dsl.Result
+	after, err := s.agentSave(ctx, c, id, version, func(sc store.Scene) (store.ContentSave, error) {
+		code, err := change(func() (string, error) { return s.sceneCode(ctx, sc) })
+		if err != nil {
+			return store.ContentSave{}, err
+		}
+		if res, err = s.applyCode(ctx, code, sc.Elements); err != nil {
+			return store.ContentSave{}, err
+		}
+		files, err := sceneFiles(res.Files)
+		return store.ContentSave{Elements: res.Elements, Files: files}, err
+	})
+	if err != nil {
+		return sceneDetail{}, err
+	}
+	return c.detail(after, res), nil
+}
+
+// agentSave stores what change makes of a drawing, in the name of the agent, and tells who has
+// it open. version, when given, must be the drawing's current one; without it the change is
+// redone on top of whatever was saved meanwhile.
+func (s *Server) agentSave(ctx context.Context, c *agentCall, id string, version *int64, change func(store.Scene) (store.ContentSave, error)) (store.Scene, error) {
 	for attempt := 1; ; attempt++ {
 		sc, err := s.liveScene(ctx, id)
 		if err != nil {
-			return sceneDetail{}, err
+			return store.Scene{}, err
 		}
 		if version != nil && *version != sc.Version {
-			return sceneDetail{}, store.ErrConflict
+			return store.Scene{}, store.ErrConflict
 		}
-		size := 0
-		for _, el := range sc.Elements {
-			size += len(el)
+		if elementBytes(sc.Elements) > maxCodeInput {
+			return store.Scene{}, refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to be changed here")
 		}
-		if size > maxCodeInput {
-			return sceneDetail{}, refuse(http.StatusRequestEntityTooLarge, "this drawing is too large to be changed by code")
-		}
-		code, err := change(func() (string, error) { return s.sceneCode(ctx, sc) })
+		content, err := change(sc)
 		if err != nil {
-			return sceneDetail{}, err
+			return store.Scene{}, err
 		}
-		res, err := s.applyCode(ctx, code, sc.Elements)
-		if err != nil {
-			return sceneDetail{}, err
-		}
-		files, err := sceneFiles(res.Files)
-		if err != nil {
-			return sceneDetail{}, err
-		}
-		saved, err := s.store.SaveContent(ctx, id, store.ContentSave{
-			Elements: res.Elements, AuthorName: c.author(), Files: files, IfVersion: &sc.Version,
-		})
+		content.AuthorName, content.IfVersion = c.author(), &sc.Version
+		saved, err := s.store.SaveContent(ctx, id, content)
 		if err == nil && saved.Rejected > 0 {
 			// The elements here are made by the server from the stored ones, so this
 			// only happens when a stored version is already out of range.
@@ -378,12 +390,11 @@ func (s *Server) agentRewrite(ctx context.Context, c *agentCall, id string, vers
 			continue
 		}
 		if err != nil {
-			return sceneDetail{}, err
+			return store.Scene{}, err
 		}
 		// Whoever has the drawing open pulls the new state.
 		s.hub.Notify(id, "reload", nil)
-		after, err := s.store.GetScene(ctx, id)
-		return c.detail(after, res), err
+		return s.store.GetScene(ctx, id)
 	}
 }
 

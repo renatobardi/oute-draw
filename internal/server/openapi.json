@@ -547,6 +547,300 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/elements": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Id do desenho."
+        }
+      ],
+      "get": {
+        "operationId": "listElements",
+        "summary": "Lista as formas",
+        "description": "Da de baixo para a de cima. Do diagrama feito por código vêm só os nós e os grupos. Escopo: `read`.",
+        "responses": {
+          "200": {
+            "description": "Lista as formas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer"
+                    },
+                    "elements": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ListedShape"
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "elements"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          }
+        }
+      },
+      "post": {
+        "operationId": "addElements",
+        "summary": "Desenha formas",
+        "description": "Entram por cima do que existe, na ordem da lista. Vale inteiro ou não vale. Escopo: `write`.",
+        "responses": {
+          "201": {
+            "description": "Desenha formas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShapesChanged"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "elements"
+                ],
+                "properties": {
+                  "elements": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "$ref": "#/components/schemas/Shape"
+                    }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "A versão lida: recusa com 409 se o desenho mudou desde então."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateElements",
+        "summary": "Muda formas",
+        "description": "Cada item traz o `id` e só os campos que mudam. O rótulo e as setas presas acompanham a forma. Vale inteiro ou não vale. Escopo: `write`.",
+        "responses": {
+          "200": {
+            "description": "Muda formas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShapesChanged"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "elements"
+                ],
+                "properties": {
+                  "elements": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "$ref": "#/components/schemas/Shape"
+                    }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "A versão lida: recusa com 409 se o desenho mudou desde então."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scenes/{id}/elements/remove": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Id do desenho."
+        }
+      ],
+      "post": {
+        "operationId": "removeElements",
+        "summary": "Remove formas",
+        "description": "Saem com o rótulo; a seta que estava presa fica, solta. Escopo: `write`.",
+        "responses": {
+          "200": {
+            "description": "Remove formas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShapesChanged"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "A versão lida: recusa com 409 se o desenho mudou desde então."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/export": {
       "parameters": [
         {
@@ -1327,6 +1621,320 @@
             "description": "Achados que já eram um comentário em aberto."
           }
         }
+      },
+      "Shape": {
+        "type": "object",
+        "description": "Uma forma. Numa mudança, o campo ausente fica como está.",
+        "properties": {
+          "align": {
+            "description": "left, center ou right",
+            "type": "string"
+          },
+          "curved": {
+            "description": "arrow e line: curva suave pelos pontos, em vez de trechos retos",
+            "type": "boolean"
+          },
+          "endHead": {
+            "description": "só arrow, a ponta do fim: arrow (o padrão), none, triangle, circle, bar ou diamond",
+            "type": "string"
+          },
+          "fill": {
+            "description": "cor do fundo: #rrggbb ou transparent (o padrão)",
+            "type": "string"
+          },
+          "font": {
+            "description": "inter (o padrão), mono ou handwritten",
+            "type": "string"
+          },
+          "fontSize": {
+            "description": "tamanho do texto, de 6 a 200; o padrão é 16",
+            "type": "number"
+          },
+          "from": {
+            "description": "só arrow: id da forma, ou do nó do diagrama, de onde ela sai. Fica presa: acompanha a forma. Vazio solta",
+            "type": "string"
+          },
+          "group": {
+            "description": "nome de um grupo: formas do mesmo grupo são selecionadas juntas no editor. Vazio tira do grupo",
+            "type": "string"
+          },
+          "height": {
+            "description": "altura. Num text ela sai do texto",
+            "type": "number"
+          },
+          "id": {
+            "description": "id da forma: letras, números, _ e -, até 64. Ao criar é opcional; dê um quando uma seta da mesma chamada precisar dele",
+            "type": "string"
+          },
+          "link": {
+            "description": "endereço http, https ou mailto que a forma abre. Vazio tira",
+            "type": "string"
+          },
+          "opacity": {
+            "description": "de 0 a 100; o padrão é 100",
+            "type": "number"
+          },
+          "points": {
+            "description": "só arrow e line: os pontos [x, y] do caminho, nas mesmas coordenadas do desenho (de 2 a 200)",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "rounded": {
+            "description": "cantos arredondados, em rectangle e diamond",
+            "type": "boolean"
+          },
+          "sketch": {
+            "description": "traço de esboço, como feito à mão",
+            "type": "boolean"
+          },
+          "startHead": {
+            "description": "só arrow, a ponta do começo: none (o padrão), arrow, triangle, circle, bar ou diamond",
+            "type": "string"
+          },
+          "stroke": {
+            "description": "cor do traço (num text, do texto): #rrggbb ou transparent",
+            "type": "string"
+          },
+          "strokeStyle": {
+            "description": "solid (o padrão), dashed ou dotted",
+            "type": "string"
+          },
+          "strokeWidth": {
+            "description": "espessura do traço, de 0.5 a 20; o padrão é 1",
+            "type": "number"
+          },
+          "text": {
+            "description": "o texto de um text; ou o rótulo dentro de um rectangle, ellipse ou diamond, ou no meio de uma arrow. Vazio tira o rótulo",
+            "type": "string"
+          },
+          "textColor": {
+            "description": "cor do rótulo dentro da forma ou da seta, #rrggbb. Num text, use stroke",
+            "type": "string"
+          },
+          "to": {
+            "description": "só arrow: id da forma, ou do nó do diagrama, aonde ela chega. Vazio solta",
+            "type": "string"
+          },
+          "type": {
+            "description": "rectangle, ellipse, diamond, text, arrow ou line. Só ao criar",
+            "type": "string"
+          },
+          "valign": {
+            "description": "do rótulo dentro da forma: top, middle ou bottom",
+            "type": "string"
+          },
+          "width": {
+            "description": "largura. Num text é opcional: com ela, o texto quebra em linhas",
+            "type": "number"
+          },
+          "x": {
+            "description": "canto esquerdo, em pixels; cresce para a direita",
+            "type": "number"
+          },
+          "y": {
+            "description": "topo, em pixels; cresce para baixo",
+            "type": "number"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ListedShape": {
+        "description": "Uma forma como o desenho a tem. `type` pode ser também `image`, `freedraw` ou `frame` (um slide).",
+        "type": "object",
+        "properties": {
+          "align": {
+            "description": "left, center ou right",
+            "type": "string"
+          },
+          "curved": {
+            "description": "arrow e line: curva suave pelos pontos, em vez de trechos retos",
+            "type": "boolean"
+          },
+          "endHead": {
+            "description": "só arrow, a ponta do fim: arrow (o padrão), none, triangle, circle, bar ou diamond",
+            "type": "string"
+          },
+          "fill": {
+            "description": "cor do fundo: #rrggbb ou transparent (o padrão)",
+            "type": "string"
+          },
+          "font": {
+            "description": "inter (o padrão), mono ou handwritten",
+            "type": "string"
+          },
+          "fontSize": {
+            "description": "tamanho do texto, de 6 a 200; o padrão é 16",
+            "type": "number"
+          },
+          "from": {
+            "description": "só arrow: id da forma, ou do nó do diagrama, de onde ela sai. Fica presa: acompanha a forma. Vazio solta",
+            "type": "string"
+          },
+          "group": {
+            "description": "nome de um grupo: formas do mesmo grupo são selecionadas juntas no editor. Vazio tira do grupo",
+            "type": "string"
+          },
+          "height": {
+            "description": "altura. Num text ela sai do texto",
+            "type": "number"
+          },
+          "id": {
+            "description": "id da forma: letras, números, _ e -, até 64. Ao criar é opcional; dê um quando uma seta da mesma chamada precisar dele",
+            "type": "string"
+          },
+          "link": {
+            "description": "endereço http, https ou mailto que a forma abre. Vazio tira",
+            "type": "string"
+          },
+          "opacity": {
+            "description": "de 0 a 100; o padrão é 100",
+            "type": "number"
+          },
+          "points": {
+            "description": "só arrow e line: os pontos [x, y] do caminho, nas mesmas coordenadas do desenho (de 2 a 200)",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "rounded": {
+            "description": "cantos arredondados, em rectangle e diamond",
+            "type": "boolean"
+          },
+          "sketch": {
+            "description": "traço de esboço, como feito à mão",
+            "type": "boolean"
+          },
+          "startHead": {
+            "description": "só arrow, a ponta do começo: none (o padrão), arrow, triangle, circle, bar ou diamond",
+            "type": "string"
+          },
+          "stroke": {
+            "description": "cor do traço (num text, do texto): #rrggbb ou transparent",
+            "type": "string"
+          },
+          "strokeStyle": {
+            "description": "solid (o padrão), dashed ou dotted",
+            "type": "string"
+          },
+          "strokeWidth": {
+            "description": "espessura do traço, de 0.5 a 20; o padrão é 1",
+            "type": "number"
+          },
+          "text": {
+            "description": "o texto de um text; ou o rótulo dentro de um rectangle, ellipse ou diamond, ou no meio de uma arrow. Vazio tira o rótulo",
+            "type": "string"
+          },
+          "textColor": {
+            "description": "cor do rótulo dentro da forma ou da seta, #rrggbb. Num text, use stroke",
+            "type": "string"
+          },
+          "to": {
+            "description": "só arrow: id da forma, ou do nó do diagrama, aonde ela chega. Vazio solta",
+            "type": "string"
+          },
+          "type": {
+            "description": "rectangle, ellipse, diamond, text, arrow ou line. Só ao criar",
+            "type": "string"
+          },
+          "valign": {
+            "description": "do rótulo dentro da forma: top, middle ou bottom",
+            "type": "string"
+          },
+          "width": {
+            "description": "largura. Num text é opcional: com ela, o texto quebra em linhas",
+            "type": "number"
+          },
+          "x": {
+            "description": "canto esquerdo, em pixels; cresce para a direita",
+            "type": "number"
+          },
+          "y": {
+            "description": "topo, em pixels; cresce para baixo",
+            "type": "number"
+          },
+          "node": {
+            "description": "id do nó no código do diagrama",
+            "type": "string"
+          },
+          "code": {
+            "description": "faz parte do diagrama feito por código: mude pelo código, não por aqui",
+            "type": "boolean"
+          },
+          "locked": {
+            "description": "travada por uma pessoa no editor: não pode ser mudada",
+            "type": "boolean"
+          }
+        }
+      },
+      "ShapesChanged": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "collectionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "path": {
+            "type": "string",
+            "description": "Onde uma pessoa abre o desenho, neste servidor."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Os ids das formas, na ordem do pedido."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "collectionId",
+          "ownerName",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "path",
+          "ids"
+        ]
       }
     }
   }

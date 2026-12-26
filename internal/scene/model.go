@@ -53,6 +53,10 @@ type Element struct {
 	// Custom and Ext carry what the model has no name for.
 	Custom json.RawMessage            `json:"custom"`
 	Ext    map[string]json.RawMessage `json:"ext"`
+
+	// Gap is where a picture leaves an arrow undrawn, for the label on it (x, y, width,
+	// height). It is worked out when painting (internal/render), never stored.
+	Gap *[4]float64 `json:"-"`
 }
 
 // Style is how an element is painted.
