@@ -142,7 +142,9 @@ func (p *Painter) PNG(ctx context.Context, req Request) ([]byte, error) {
 	case errors.As(err, &exit) && exit.ExitCode() == exitEmpty:
 		return nil, ErrEmpty
 	case child.OutOfMemory(err, said.Bytes()):
-		return nil, ErrTooHeavy
+		// Which of the two limits it was, for whoever reads the log: the time is the bare error.
+		why, _, _ := bytes.Cut(said.Bytes(), []byte("\n"))
+		return nil, fmt.Errorf("%w: out of memory (%s, %v)", ErrTooHeavy, why, exit)
 	case errors.As(err, &exit):
 		// A crash of the painter on this drawing: nothing the caller can mend but the drawing.
 		return nil, fmt.Errorf("%w: the painter stopped (%s)", ErrTooHeavy, bytes.TrimSpace(said.Bytes()))

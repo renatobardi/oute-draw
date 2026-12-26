@@ -1,8 +1,9 @@
-//go:build !race
+//go:build !race && !cgo
 
 // The race detector slows the painter several times over, so a ceiling of time means
-// nothing under it: these run with `make test`, without -race, and in CI through
-// TestTimeLimitWithoutRace (ceiling_race_test.go).
+// nothing under it; and a cgo binary spends the ceiling of memory on the stacks of its
+// threads, which the server's binary does not have. These run through
+// TestTimeLimitWithoutRace (ceiling_race_test.go), or by themselves with CGO_ENABLED=0.
 
 package raster
 
@@ -140,7 +141,7 @@ func TestHostileDrawingsWithinTheTimeLimit(t *testing.T) {
 	}
 }
 
-// With RASTER_MEASURE=1 it paints each hostile drawing and says how long it took.
+// With CGO_ENABLED=0 and RASTER_MEASURE=1 it paints each hostile drawing and says how long it took.
 func TestMeasure(t *testing.T) {
 	if os.Getenv("RASTER_MEASURE") == "" {
 		t.Skip("set RASTER_MEASURE=1 to measure")
