@@ -3,6 +3,7 @@
 package raster
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,11 @@ import (
 // compiled. This runs it in a process of its own, without it.
 func TestTimeLimitWithoutRace(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "raster.test")
-	if out, err := exec.Command("go", "test", "-race=false", "-c", "-o", bin, ".").CombinedOutput(); err != nil {
+	build := exec.Command("go", "test", "-race=false", "-c", "-o", bin, ".")
+	// Like the image (Dockerfile). With cgo the whole stack of every thread counts in the kernel's
+	// limit, and where stacks are 16 MB the largest drawings did not fit, or did now and then.
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building the ceiling test without -race: %v\n%s", err, out)
 	}
 	// Each of the nine drawings has 25 s; the deadline of the outer test is what bounds it all.
