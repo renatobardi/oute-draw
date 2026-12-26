@@ -76,6 +76,7 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) ([]Audi
 				WHEN 'scene' THEN (SELECT title FROM scenes WHERE id = p.target_id)
 				WHEN 'collection' THEN (SELECT name FROM collections WHERE id = p.target_id)
 				WHEN 'token' THEN (SELECT name FROM api_tokens WHERE id = p.target_id)
+				WHEN 'client' THEN (SELECT name FROM oauth_clients WHERE id = p.target_id)
 				WHEN 'user' THEN (SELECT name FROM users WHERE id = p.target_id)
 			END, ''), p.detail, coalesce(host(p.ip), '')
 		FROM page p LEFT JOIN users a ON a.id = p.actor_id ORDER BY p.created_at DESC, p.id DESC`, at, id, limit+1, GoneName, PlatformName)

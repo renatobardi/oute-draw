@@ -1,7 +1,8 @@
 # API e MCP para agentes
 
 Um agente cria, lê e muda desenhos pela API REST (`/api/v1/`) ou pelo servidor MCP (`/mcp`). As duas usam o mesmo
-token e fazem quase as mesmas coisas: só a REST cria coleções, diz de quem é o token (`GET /api/v1/me`) e exporta em
+token, que a pessoa cria e cola no agente ou que o agente obtém sozinho [por OAuth](#conectar-por-oauth), e fazem
+quase as mesmas coisas: só a REST cria coleções, diz de quem é o token (`GET /api/v1/me`) e exporta em
 `.draw` e `.excalidraw` (`?format=`), além de SVG. O diagrama é escrito na [linguagem de diagrama](dsl.md), e o layout é automático.
 
 ## Token
@@ -22,7 +23,8 @@ Authorization: Bearer draw_…
   workspace; o id de um desenho de outro responde `404`, como um que não existe. O endereço da API é o mesmo para
   todos: quem diz o workspace é o token. Para agir em dois workspaces, crie um token em cada um.
 - O token age em nome da pessoa e nunca passa do papel **atual** dela: se ela virar leitora, `write` deixa de valer.
-- Vale de 1 a 365 dias (90 por padrão). Cada pessoa tem até 20 tokens ativos em cada workspace.
+- Vale de 1 a 365 dias (90 por padrão). Cada pessoa tem até 20 tokens ativos em cada workspace, somando as
+  conexões por OAuth.
 - **Revogar vale na chamada seguinte**, inclusive numa conexão MCP já aberta. Um admin revoga o de qualquer pessoa.
 - **Quem sai do workspace**, ou é removido, perde os tokens dele: `401`.
 - **Com o workspace suspenso**, toda chamada responde `403` com `"error":"this workspace is suspended"`, inclusive as que
@@ -36,9 +38,37 @@ Authorization: Bearer draw_…
   resposta. O registro é do workspace do token, e a tela mostra as 100 últimas dos seus tokens (um admin pode ver as de todos). O que foi recusado por excesso (429), também dentro de um lote no MCP, ou com token desconhecido não
   entra nesse registro.
 
+## Conectar por OAuth
+
+Um cliente MCP que fala OAuth só precisa do endereço `https://draw.oute.pro/mcp`. O resto ele descobre:
+
+1. Chama `/mcp` sem token e recebe `401` com `WWW-Authenticate: Bearer … resource_metadata="…"`.
+2. Lê `/.well-known/oauth-protected-resource` e `/.well-known/oauth-authorization-server`.
+3. Registra-se em `POST /api/public/oauth/register` (registro dinâmico, RFC 7591). Não há segredo de cliente.
+4. Abre `/oauth/authorize` no navegador. A pessoa entra com a conta dela, escolhe **o workspace** e **os escopos**
+   e autoriza. Nada é emitido sem esse clique.
+5. Troca o código em `POST /api/public/oauth/token`, com PKCE (`S256`), e passa a chamar `/mcp`.
+
+O que sai é uma conexão: aparece em **Tokens de API** com o nome do cliente, e vale para ela tudo o que vale para
+um token colado (um workspace, o teto do papel atual, os limites, a trilha, a revogação na chamada seguinte).
+
+| | |
+|---|---|
+| Token de acesso | Vale 1 hora. Vencido, `/mcp` responde `401` com `error="invalid_token"` |
+| Token de renovação | Troca a cada uso. O anterior, apresentado de novo, **encerra a conexão**: é sinal de cópia |
+| Conexão | Vale enquanto é renovada; parada por 90 dias, vence. Conta entre os 20 tokens da pessoa no workspace |
+| Código de autorização | 2 minutos e uso único. Apresentado duas vezes, encerra a conexão que saiu dele |
+| Endereço de retorno | `https`, `http` só em `localhost`/`127.0.0.1`/`[::1]` (a porta pode mudar), ou o esquema próprio de um aplicativo instalado. Comparado por igualdade com o registrado |
+| Revogar | Em **Tokens de API**, pela pessoa ou por um admin; ou pelo cliente, em `POST /api/public/oauth/revoke` |
+| Registro de cliente | 30 por hora por endereço, rajada de 10; 5.000 ao todo. Um cliente que ninguém autorizou sai em 1 dia; um sem conexão, em 30 |
+
+O que não há: segredo de cliente, o fluxo implícito, PKCE `plain`, documento de metadados do cliente por URL
+(o cliente se registra), e CORS. Um cliente que roda dentro de uma página de outro site não conecta; os que rodam
+num servidor ou instalados numa máquina, sim.
+
 ## MCP
 
-Transporte *streamable HTTP*, sem sessão. No Claude Code:
+Transporte *streamable HTTP*, sem sessão. Com token colado, no Claude Code:
 
 ```sh
 claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authorization: Bearer $DRAW_TOKEN"

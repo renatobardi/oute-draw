@@ -43,6 +43,7 @@ const ACTIONS: Record<string, string> = {
   "member.left": "Saiu do workspace",
   "token.created": "Criou um token de API",
   "token.revoked": "Revogou um token de API",
+  "oauth.authorized": "Autorizou a conexão de um aplicativo",
   "ai_key.saved": "Salvou a própria chave de IA",
   "ai_key.deleted": "Excluiu a própria chave de IA",
   "ai.switched": "Ligou ou desligou a IA",
@@ -78,6 +79,7 @@ export const detailText = (e: AuditEvent): string => {
     case "member.role_changed":
       return text(d.from) && text(d.to) ? `de ${lookup(ROLE_LABEL, text(d.from))} para ${lookup(ROLE_LABEL, text(d.to))}` : "";
     case "token.created":
+    case "oauth.authorized":
       return Array.isArray(d.scopes) ? `escopos: ${d.scopes.filter((s) => typeof s === "string").join(", ")}` : "";
     case "ai_key.saved":
     case "ai_key.deleted":
@@ -87,7 +89,7 @@ export const detailText = (e: AuditEvent): string => {
   }
 };
 
-const KINDS: Record<string, string> = { scene: "Desenho", collection: "Coleção", token: "Token", user: "Pessoa", icon: "Ícone", invite: "Convite" };
+const KINDS: Record<string, string> = { scene: "Desenho", collection: "Coleção", token: "Token", user: "Pessoa", icon: "Ícone", invite: "Convite", client: "Aplicativo" };
 
 /** Em que alvo: o nome de hoje. O registro não guarda nomes, então o que já saiu aparece pelo começo do id. */
 export const targetText = (e: AuditEvent): string => {
