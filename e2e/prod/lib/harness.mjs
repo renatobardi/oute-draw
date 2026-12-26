@@ -53,6 +53,33 @@ export class Run {
     this.notes = [];
     this.blocked = [];
     this.secrets = new Set();
+    this.gatewayErrors = 0;
+  }
+
+  /** 502, 503 e 504 vêm da frente do app: é o que se vê quando um deploy recria um container no meio do roteiro. */
+  noteStatus(status) {
+    if ([502, 503, 504].includes(status)) this.gatewayErrors++;
+  }
+
+  /** Espera o Draw responder de novo, várias vezes seguidas; falso se não voltar no prazo. */
+  async backOnline(ms = 90000) {
+    const end = Date.now() + ms;
+    for (let good = 0; Date.now() < end; ) {
+      const r = await this.api("GET", "/api/me").catch(() => null);
+      good = r?.status === 200 ? good + 1 : 0;
+      if (good >= 3) return true;
+      await new Promise((ok) => setTimeout(ok, 2000));
+    }
+    return false;
+  }
+
+  /** Apaga o que uma tentativa deixou pela metade, para a segunda começar do zero. */
+  async undoSince(index) {
+    for (const e of this.ledger.slice(index).reverse()) {
+      if (e.state !== "criado" || !e.undo) continue;
+      await e.undo();
+      e.state = "apagado antes de repetir a jornada";
+    }
   }
 
   async launch() {
@@ -74,6 +101,7 @@ export class Run {
     });
     ctx.setDefaultTimeout(this.cfg.timeout);
     if (member && this.cfg.cookie) await ctx.addCookies(parseCookies(this.cfg.cookie, this.cfg.cookieName, this.cfg.base));
+    ctx.on("response", (r) => this.noteStatus(r.status()));
     await ctx.route(/\/api\//, (route) => {
       const why = this.forbidden(route.request().method(), new URL(route.request().url()).pathname, route.request().postData());
       if (!why) return route.fallback();
@@ -137,6 +165,7 @@ export class Run {
       maxRedirects: 0,
       failOnStatusCode: false,
     });
+    this.noteStatus(r.status());
     const text = await r.text();
     let json = null;
     try {
