@@ -119,6 +119,12 @@ const Preview = ({ elements }: { elements: object[] }) => {
   );
 };
 
+const AI_HINT = {
+  on: "Abre um desenho em branco; descreva ou anexe foto, print ou PDF no botão de IA do editor.",
+  off: "A IA está desligada neste workspace. Quem administra pode ligá-la nas Configurações.",
+  missing: "A IA não está configurada neste servidor.",
+};
+
 /**
  * A IA é o diálogo que já existe dentro do editor (só com a chave configurada no servidor): aqui
  * abre um quadro em branco e diz onde clicar. O código colado é desenhado no navegador, sem IA.
@@ -131,7 +137,8 @@ export const NewDrawingDialog = ({
   onCode,
   onClose,
 }: {
-  ai: boolean;
+  /** Por que a IA não serve aqui: não configurada no servidor, ou desligada no workspace. */
+  ai: "on" | "off" | "missing";
   busy: boolean;
   onBlank: () => void;
   onTemplate: (t: Template) => void;
@@ -150,8 +157,8 @@ export const NewDrawingDialog = ({
         <Start
           icon={Sparkles}
           title="Descrever para a IA"
-          hint={ai ? "Abre um desenho em branco; descreva ou anexe foto, print ou PDF no botão de IA do editor." : "A IA não está configurada neste servidor."}
-          disabled={waiting || !ai}
+          hint={AI_HINT[ai]}
+          disabled={waiting || ai !== "on"}
           onClick={onBlank}
         />
         <Start icon={Code} title="Colar código" hint="Linguagem do Draw, Mermaid ou PlantUML." disabled={waiting} expanded={pasting} onClick={() => setPasting((v) => !v)} />

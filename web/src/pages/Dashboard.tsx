@@ -7,7 +7,7 @@ import { pendingCode } from "../dsl/pending";
 import { navigate, pagePath, scenePath } from "../nav";
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
-import { ADMIN_PATH, NEW_WORKSPACE_PATH, administers, appPath, daysLabel, layoutKey } from "../workspace";
+import { ADMIN_PATH, NEW_WORKSPACE_PATH, administers, aiWorks, appPath, daysLabel, layoutKey } from "../workspace";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
 import { Audit } from "./workspace/Audit";
@@ -499,7 +499,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
       </div>
 
       {modal?.kind === "new" && (
-        <NewDrawingDialog ai={me.features.ai} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t) => void createScene(t)} onCode={(code) => void createScene(undefined, code)} onClose={close} />
+        <NewDrawingDialog ai={!me.features.ai ? "missing" : aiWorks(me) ? "on" : "off"} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t) => void createScene(t)} onCode={(code) => void createScene(undefined, code)} onClose={close} />
       )}
       {modal?.kind === "import" && (
         <ImportDialog

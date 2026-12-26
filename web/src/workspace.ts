@@ -11,6 +11,8 @@ export interface WorkspaceRef {
   /** `active` ou `suspended` (só leitura). */
   status: string;
   role: MemberRole;
+  /** `false`: quem administra desligou a IA no workspace. */
+  aiEnabled: boolean;
 }
 
 // A mesma regra de `internal/store/workspaces.go` (`ValidSlug`): minúsculas, dígitos e hífen, de 3 a 40,
@@ -168,6 +170,7 @@ export const readWorkspaces = (raw: unknown): WorkspaceRef[] => {
       name: typeof w.name === "string" && w.name.trim() ? w.name : w.slug,
       status: typeof w.status === "string" ? w.status : "active",
       role: w.role as MemberRole,
+      aiEnabled: w.aiEnabled !== false,
     });
   }
   return out;
@@ -218,6 +221,9 @@ export const legacyRole = (role: MemberRole): "admin" | "editor" | "viewer" => (
 
 /** Quem administra o workspace, também com ele suspenso (quando `user.role` vira o de quem só lê). */
 export const administers = (w: WorkspaceRef | undefined): boolean => w?.role === "owner" || w?.role === "admin";
+
+/** Se a IA serve para algo aqui: configurada no servidor, e ligada no workspace aberto. */
+export const aiWorks = (me: { features: { ai: boolean }; workspace?: Pick<WorkspaceRef, "aiEnabled"> } | null | undefined): boolean => !!me?.features.ai && me.workspace?.aiEnabled !== false;
 
 export const ROLE_LABEL: Record<MemberRole, string> = { owner: "Dono", admin: "Admin", editor: "Editor", viewer: "Leitor" };
 

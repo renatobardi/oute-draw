@@ -117,11 +117,11 @@ export default {
         await t.shot(page, "link pode editar");
       });
       await t.step("o convidado desenha, e o servidor guarda", async () => {
+        // Escolhida assim que a barra aparece, às vezes antes de o canvas carregar: tem de valer do mesmo jeito.
+        await guestTool("Retângulo").click();
         await canvasReady(t, page);
-        await t.until(async () => {
-          await guestTool("Retângulo").click();
-          return (await guestTool("Retângulo").getAttribute("aria-pressed")) === "true";
-        }, "a ferramenta Retângulo não ficou ativa para o convidado");
+        await page.waitForTimeout(1000);
+        assert.equal(await guestTool("Retângulo").getAttribute("aria-pressed"), "true", "a ferramenta escolhida antes de o canvas carregar se perdeu");
         await drag(page, 600, 520, 740, 600);
         await t.until(async () => byType((await content(run, s.id)).elements, "rectangle").filter((e) => !e.isDeleted).length === 2, "o retângulo do convidado não chegou ao servidor");
       });

@@ -100,6 +100,8 @@ export const Settings = ({ me, onLeft, onAccount }: { me: Me; onLeft: () => void
     try {
       await api.setAiEnabled(on);
       setStatus(await api.aiStatus());
+      // As outras telas leem da conta se a IA está ligada.
+      onAccount();
     } catch (e) {
       setAiError(e instanceof ApiError ? e.message : "Não foi possível mudar a IA do workspace.");
     } finally {

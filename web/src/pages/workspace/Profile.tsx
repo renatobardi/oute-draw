@@ -159,7 +159,7 @@ export const Profile = ({ me, onChanged }: { me: Me | null; onChanged: () => voi
       setSaved(true);
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError && err.code === "name_taken" ? "Este nome já é de outra pessoa do workspace. Escolha outro apelido." : err instanceof ApiError && [0, 401, 403].includes(err.status) ? err.message : "Não foi possível salvar o perfil. Tente de novo.");
+      setError(err instanceof ApiError && err.code === "name_taken" ? "Este nome já é de outra pessoa no Draw. Escolha outro apelido." : err instanceof ApiError && [0, 401, 403].includes(err.status) ? err.message : "Não foi possível salvar o perfil. Tente de novo.");
     }
     setBusy(false);
   };
