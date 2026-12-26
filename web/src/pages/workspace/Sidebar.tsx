@@ -48,7 +48,8 @@ export const Sidebar = ({
   const dark = useTheme() === "dark";
 
   const item = (v: View, label: string, count?: number, folder = false) => {
-    const active = viewKey(v) === viewKey(view);
+    // "Tokens de API" se abre por Integrações, e é parte dela na barra.
+    const active = viewKey(v) === viewKey(view.kind === "tokens" ? { kind: "integrations" } : view);
     return (
       <button
         type="button"
@@ -118,7 +119,7 @@ export const Sidebar = ({
       <div className="min-h-4 grow" />
       {/* Os dois itens da conta ficam no pé da barra, junto do bloco da pessoa. */}
       {administers(me?.workspace) && item({ kind: "audit" }, "Auditoria")}
-      {item({ kind: "tokens" }, "Tokens de API")}
+      {item({ kind: "integrations" }, "Integrações")}
       {item({ kind: "settings" }, "Configurações")}
       <div className="h-2 shrink-0" />
       <div className="flex items-center gap-2 border-t border-sidebar-border px-1 pt-3">

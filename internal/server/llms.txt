@@ -7,7 +7,7 @@ Este texto basta para um agente criar, ler, conferir e mudar desenhos pela API R
 
 - Se você fala MCP, prefira: {{base}}/mcp (streamable HTTP). Com OAuth, só o endereço basta.
 - Sem MCP, use a API REST em {{base}}/api/v1 com um token.
-- O token começa com draw_ e quem o cria é a pessoa, no Draw: abra o workspace, "Tokens de API", "Novo token".
+- O token começa com draw_ e quem o cria é a pessoa, no Draw: abra o workspace, "Integrações", "Agente sem MCP".
   Leia-o de uma variável de ambiente (aqui, DRAW_TOKEN). Não o escreva em arquivo do projeto, desenho, commit nem resposta.
 - Escopos: read (listar, ler, exportar), write (criar e mudar), comment (comentar). Falta de escopo responde 403.
 

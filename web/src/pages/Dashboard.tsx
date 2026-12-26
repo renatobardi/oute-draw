@@ -21,6 +21,7 @@ import { Sidebar } from "./workspace/Sidebar";
 import { Trail } from "./workspace/Trail";
 import { Profile } from "./workspace/Profile";
 import { Settings } from "./workspace/Settings";
+import { Integrations } from "./workspace/Integrations";
 import { Tokens } from "./workspace/Tokens";
 import type { Template } from "./workspace/templates";
 
@@ -102,7 +103,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     api.scenes({ trash: true }).then(setTrashed).catch(fail);
   }, [fail]);
   const loadScenes = useCallback(() => {
-    if (view.kind === "members" || view.kind === "tokens" || view.kind === "settings" || view.kind === "profile" || view.kind === "audit") return;
+    if (view.kind === "members" || view.kind === "integrations" || view.kind === "tokens" || view.kind === "settings" || view.kind === "profile" || view.kind === "audit") return;
     const collection = view.kind === "collection" ? view.id : view.kind === "none" ? "none" : "";
     // A resposta de um filtro antigo que chega atrasada é ignorada.
     const mine = ++request.current;
@@ -274,6 +275,8 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
           ? "Lixeira"
           : view.kind === "members"
             ? "Membros"
+            : view.kind === "integrations"
+              ? "Integrações"
             : view.kind === "tokens"
               ? "Tokens de API"
               : view.kind === "settings"
@@ -288,6 +291,8 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
   const subtitle =
     view.kind === "members"
       ? "Pessoas com acesso ao workspace, o papel de cada uma e os convites à espera."
+      : view.kind === "integrations"
+        ? "Conecte um agente ao Draw, passo a passo, e confira se deu certo."
       : view.kind === "tokens"
         ? "Chaves com que agentes usam o Draw em seu nome."
         : view.kind === "settings"
@@ -304,7 +309,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
             ? " "
             : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
 
-  const scenesView = view.kind !== "members" && view.kind !== "tokens" && view.kind !== "settings" && view.kind !== "profile" && view.kind !== "audit";
+  const scenesView = view.kind !== "members" && view.kind !== "integrations" && view.kind !== "tokens" && view.kind !== "settings" && view.kind !== "profile" && view.kind !== "audit";
   const sceneTools = scenesView && view.kind !== "trash";
 
   return (
@@ -448,8 +453,10 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
               }}
               onLeft={() => navigate("/")}
             />
+          ) : view.kind === "integrations" ? (
+            <Integrations me={me} onTokens={() => go({ kind: "tokens" })} />
           ) : view.kind === "tokens" ? (
-            <Tokens me={me} />
+            <Tokens me={me} onGuide={() => go({ kind: "integrations" })} />
           ) : view.kind === "settings" ? (
             <Settings me={me} onLeft={() => navigate("/")} onAccount={onAccount} />
           ) : view.kind === "profile" ? (

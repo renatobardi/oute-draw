@@ -105,7 +105,7 @@ const fs = require('fs');
       return `desenhos: ${before} → ${s.scenes?.length ?? s.length}; depois: ${where}; diálogo: ${text}`;
     });
   }
-  for (const nome of ['Membros', 'Tokens de API', 'Configurações', 'Menções', 'Lixeira', 'Perfil de dev']) {
+  for (const nome of ['Membros', 'Integrações', 'Configurações', 'Menções', 'Lixeira', 'Perfil de dev']) {
     await T(`workspace: ${nome}`, async () => {
       await page.getByRole('button', { name: new RegExp('^' + nome) }).first().click();
       await page.waitForTimeout(1500);
@@ -128,7 +128,8 @@ const fs = require('fs');
     return `opções: ${kinds}; avatar no servidor: ${p.avatarKind} v${p.avatarVersion}; imagens do avatar na tela: ${JSON.stringify(imgs.slice(0, 3))}`;
   });
   await T('tokens de API: criar token', async () => {
-    await page.getByRole('button', { name: /^Tokens de API/ }).first().click();
+    await page.getByRole('button', { name: /^Integrações/ }).first().click();
+    await page.getByRole('button', { name: 'Ver tokens, chamadas e revogar' }).click();
     await page.waitForTimeout(800);
     const btns = (await names(page, 'button')).join('|');
     const criar = page.getByRole('button', { name: /Criar token|Novo token/ }).first();

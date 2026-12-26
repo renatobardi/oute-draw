@@ -17,7 +17,7 @@ const DAYS = [
 const date = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Não foi possível atualizar os tokens. Tente de novo.");
 
-const Copyable = ({ label, value }: { label: string; value: string }) => {
+export const Copyable = ({ label, value, hideLabel }: { label: string; value: string; /** O rótulo fica só no nome do botão. */ hideLabel?: boolean }) => {
   const [state, setState] = useState<"" | "ok" | "fail">("");
   const copy = async () => {
     try {
@@ -29,9 +29,9 @@ const Copyable = ({ label, value }: { label: string; value: string }) => {
   };
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-sm font-medium">{label}</span>
+      {!hideLabel && <span className="text-sm font-medium">{label}</span>}
       <div className="flex items-start gap-2">
-        <code className="min-w-0 grow select-all rounded-xl bg-muted px-3 py-2 font-mono text-xs [overflow-wrap:anywhere]">{value}</code>
+        <code className="min-w-0 grow select-all whitespace-pre-wrap rounded-xl bg-muted px-3 py-2 font-mono text-xs [overflow-wrap:anywhere]">{value}</code>
         <Button type="button" variant="outline" size="sm" aria-label={`Copiar: ${label}`} onClick={() => void copy()}>
           <Icon icon={Copy} />
           Copiar
@@ -44,7 +44,7 @@ const Copyable = ({ label, value }: { label: string; value: string }) => {
   );
 };
 
-const CreateDialog = ({ canEdit, onCreated, onClose }: { canEdit: boolean; onCreated: () => void; onClose: () => void }) => {
+export const CreateDialog = ({ canEdit, onCreated, onClose }: { canEdit: boolean; onCreated: (token: ApiToken) => void; onClose: () => void }) => {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<Scope[]>(["read"]);
   const [days, setDays] = useState(90);
@@ -57,8 +57,9 @@ const CreateDialog = ({ canEdit, onCreated, onClose }: { canEdit: boolean; onCre
     setBusy(true);
     setError("");
     try {
-      setMade(await api.createToken({ name, scopes, days }));
-      onCreated();
+      const token = await api.createToken({ name, scopes, days });
+      setMade(token);
+      onCreated(token.token);
     } catch (err) {
       setError(err instanceof ApiError && err.status === 409 ? "Você já tem 20 tokens ativos. Revogue um antes de criar outro." : message(err));
     }
@@ -137,7 +138,7 @@ const status = (t: ApiToken) => (t.revokedAt ? "revogado" : new Date(t.expiresAt
 const th = "px-4 py-2.5 font-medium";
 const td = "px-4 py-2.5";
 
-export const Tokens = ({ me }: { me: Me | null }) => {
+export const Tokens = ({ me, onGuide }: { me: Me | null; onGuide: () => void }) => {
   const [all, setAll] = useState(false);
   const [tokens, setTokens] = useState<ApiToken[] | null>(null);
   const [calls, setCalls] = useState<ApiCall[] | null>(null);
@@ -178,6 +179,9 @@ export const Tokens = ({ me }: { me: Me | null }) => {
             Tokens de todos
           </label>
         )}
+        <Button size="sm" variant="outline" onClick={onGuide}>
+          Como conectar
+        </Button>
         <Button size="sm" onClick={() => setCreating(true)}>
           <Icon icon={Plus} />
           Novo token

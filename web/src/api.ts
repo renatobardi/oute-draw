@@ -297,6 +297,8 @@ export interface ApiToken {
   expiresAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  /** Como a última chamada foi respondida (status HTTP). Ausente quando não há nenhuma no registro. */
+  lastStatus?: number;
   /** Conexão feita por OAuth: o nome que o aplicativo deu a si mesmo. Ausente num token criado aqui. */
   client?: string;
 }
@@ -322,6 +324,7 @@ export interface NewToken {
 
 export interface ApiCall {
   at: string;
+  tokenId: string;
   tokenName: string;
   userEmail: string;
   method: string;

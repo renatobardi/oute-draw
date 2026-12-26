@@ -169,7 +169,7 @@ export const AuthorizePage = () => {
             })}
           </fieldset>
           <p className="text-xs text-muted-foreground">
-            A conexão vale enquanto for usada, e vence depois de {ask.days} dias parada. Você a revoga quando quiser em Tokens de API, no workspace.
+            A conexão vale enquanto for usada, e vence depois de {ask.days} dias parada. Você a revoga quando quiser em Integrações, no workspace.
           </p>
         </>
       )}

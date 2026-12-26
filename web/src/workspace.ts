@@ -53,6 +53,7 @@ export type Page =
   | { kind: "collection"; id: string }
   | { kind: "trash" }
   | { kind: "members" }
+  | { kind: "integrations" }
   | { kind: "tokens" }
   | { kind: "settings" }
   | { kind: "audit" }
@@ -79,6 +80,7 @@ const PAGES: Record<string, Page["kind"]> = {
   "sem-colecao": "none",
   lixeira: "trash",
   membros: "members",
+  integracoes: "integrations",
   tokens: "tokens",
   configuracoes: "settings",
   auditoria: "audit",

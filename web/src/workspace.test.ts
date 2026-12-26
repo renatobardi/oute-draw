@@ -59,6 +59,7 @@ test("endereços do app: cada tela do workspace tem o seu, e a leitura devolve a
     [{ kind: "none" }, "/w/time-a/sem-colecao"],
     [{ kind: "trash" }, "/w/time-a/lixeira"],
     [{ kind: "members" }, "/w/time-a/membros"],
+    [{ kind: "integrations" }, "/w/time-a/integracoes"],
     [{ kind: "tokens" }, "/w/time-a/tokens"],
     [{ kind: "settings" }, "/w/time-a/configuracoes"],
     [{ kind: "profile" }, "/w/time-a/perfil"],

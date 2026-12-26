@@ -10,7 +10,8 @@ Há três caminhos:
 | **MCP com token** | O cliente deixa definir o cabeçalho `Authorization`; também serve a CLI sem navegador e a CI |
 | **API REST com token** | O agente não fala MCP. Mande-o ler `https://draw.oute.pro/llms.txt`: é um texto só, com as chamadas e a linguagem |
 
-O token se cria no workspace, em **Tokens de API** → **Novo token**, e aparece uma vez. Nos exemplos ele vem da
+O mesmo passo a passo está no app, na página **Integrações** do workspace, com um teste que diz se o agente chegou.
+O token se cria ali, no passo que o pede, e aparece uma vez. Nos exemplos ele vem da
 variável de ambiente `DRAW_TOKEN`, para não ficar escrito em arquivo:
 
 ```sh
