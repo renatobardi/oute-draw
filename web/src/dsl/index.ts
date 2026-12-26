@@ -10,7 +10,7 @@ import { ASPECTS, resolveStyle, restyle, type ResolvedStyle, type Restyled } fro
 import { STYLE_KEYS, styleWord } from "./vocab.ts";
 
 export { compileDiagram, type Compiled, type ModelElement, type ModelFile } from "./compile.ts";
-export { decompile, type Decompiled, type SceneElement } from "./decompile.ts";
+export { decompile, isAnnotation, type Decompiled, type SceneElement } from "./decompile.ts";
 export type { Diagram, Direction, ParseResult, Problem } from "./model.ts";
 export { drawParsed, type DrawTarget } from "./drawParsed.ts";
 export { applyOps, parseOps, type Op, type Preview, type PreviewItem } from "./ops.ts";

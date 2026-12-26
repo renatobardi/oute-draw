@@ -1,7 +1,7 @@
 // Parser da linguagem de diagrama. Uma instrução por linha; os erros dizem linha e coluna
 // (ambas a partir de 1) e não param a leitura: o resto do código ainda é conferido.
 
-import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramStyle, type ParseResult, type Problem, type Role } from "./model.ts";
+import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramHighlight, type DiagramNote, type DiagramStyle, type ParseResult, type Problem, type Role } from "./model.ts";
 import { KEYWORDS, fold, iconFrom, iconList, roleFrom, roleList, styleKeyFrom, styleValueFrom, STYLE_KEYS } from "./vocab.ts";
 
 const IDENT = /[\p{L}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
@@ -61,6 +61,8 @@ export const parseDsl = (source: string): ParseResult => {
   const open: { key: string | null; at: number }[] = [];
   const ids = new Map<string, number>();
   const refs: Ref[] = [];
+  /** Grupos citados pelo nome: só no fim se sabe quais existem. */
+  const named: { name: string; at: number; into: (key: string) => void }[] = [];
 
   const current = () => open[open.length - 1]?.key ?? null;
 
@@ -243,6 +245,19 @@ export const parseDsl = (source: string): ParseResult => {
     return null;
   };
 
+  /** O texto depois de ":": entre aspas, ou até o fim da linha. */
+  const restOfLine = (): string | undefined => {
+    skipSpace();
+    if (text[pos] === '"') return string();
+    const eol = text.indexOf("\n", pos);
+    const end = eol < 0 ? text.length : eol;
+    // "//" só vira comentário depois de um espaço: URLs passam inteiras.
+    const raw = text.slice(pos, end);
+    const comment = raw.search(/[ \t]\/\//);
+    pos = end;
+    return (comment < 0 ? raw : raw.slice(0, comment)).trim() || undefined;
+  };
+
   const edges = (first: Ref, firstAsync: boolean) => {
     const chain: { from: Ref; to: Ref; async: boolean }[] = [];
     let from = first;
@@ -254,25 +269,73 @@ export const parseDsl = (source: string): ParseResult => {
       chain.push({ from, to: { id, at }, async });
       from = { id, at };
     }
-    let label: string | undefined;
-    if (take(":")) {
-      skipSpace();
-      if (text[pos] === '"') label = string();
-      else {
-        const eol = text.indexOf("\n", pos);
-        const end = eol < 0 ? text.length : eol;
-        // "//" só vira comentário depois de um espaço: URLs passam inteiras.
-        const raw = text.slice(pos, end);
-        const comment = raw.search(/[ \t]\/\//);
-        label = (comment < 0 ? raw : raw.slice(0, comment)).trim() || undefined;
-        pos = end;
-      }
-    }
+    const label = take(":") ? restOfLine() : undefined;
     for (const e of chain) {
       if (diagram.edges.length >= DSL_LIMITS.edges) throw new Stop(e.to.at, `Conexões demais (máximo de ${DSL_LIMITS.edges}).`);
       refs.push(e.from, e.to);
       diagram.edges.push({ from: e.from.id, to: e.to.id, async: e.async, label });
     }
+  };
+
+  /** O texto de uma anotação, numa linha só e com teto. */
+  const note = (what: string, max: number): string | undefined => {
+    skipSpace();
+    const at = pos;
+    const flat = restOfLine()?.replace(/\s+/g, " ").trim();
+    if (flat && flat.length > max) throw new Stop(at, `${what} grande demais (máximo de ${max} caracteres).`);
+    return flat || undefined;
+  };
+
+  /** Um nó, pelo id, ou um grupo, pelo nome entre aspas. */
+  const reference = (toNode: (id: string) => void, toGroup: (key: string) => void) => {
+    skipSpace();
+    const at = pos;
+    if (text[pos] === '"') return void named.push({ name: string(), at, into: toGroup });
+    const id = read(IDENT);
+    if (id === null) throw new Stop(at, 'Falta o id de um nó, ou o nome de um grupo entre aspas.');
+    refs.push({ id, at });
+    toNode(id);
+  };
+
+  // Título, nota e destaque só valem nas formas que, como nó, seriam erro: um nó com um destes nomes, de um
+  // código já escrito, continua sendo um nó.
+  const annotation = (word: string, at: number): boolean => {
+    const kind = (["title", "note", "highlight"] as const).find((k) => word === KEYWORDS.pt[k] || word === KEYWORDS.en[k]);
+    if (!kind) return false;
+    skipSpace();
+    const rest = text.slice(pos, pos + 400);
+    const colon = rest[0] === ":";
+    const ident = /^[\p{L}_]/u.test(rest);
+    const quoted = /^"(?:\\.|[^"\\\n])*"[ \t]*(.)?/.exec(rest)?.[1];
+    if (!(colon && kind !== "highlight") && !ident && !(kind !== "title" && quoted === ":") && !(kind === "highlight" && quoted === ",")) return false;
+    if (word === KEYWORDS.en[kind]) english++;
+    else portuguese++;
+    if (kind === "title") {
+      if (!take(":")) throw new Stop(pos, `Falta ":" antes do texto do título.`);
+      if (diagram.title !== undefined) throw new Stop(at, "O diagrama já tem um título.");
+      const value = note("Título", DSL_LIMITS.title);
+      if (!value) throw new Stop(pos, "Falta o texto do título.");
+      diagram.title = value;
+    } else if (kind === "note") {
+      const made: DiagramNote = { text: "" };
+      if (!colon) reference((id) => (made.node = id), (key) => (made.group = key));
+      if (!take(":")) throw new Stop(pos, 'Falta ":" antes do texto da nota.');
+      const value = note("Nota", DSL_LIMITS.note);
+      if (!value) throw new Stop(pos, "Falta o texto da nota.");
+      made.text = value;
+      if ((diagram.notes ??= []).length >= DSL_LIMITS.notes) throw new Stop(at, `Notas demais (máximo de ${DSL_LIMITS.notes}).`);
+      diagram.notes.push(made);
+    } else {
+      const made: DiagramHighlight = { nodes: [], groups: [], line: problem(at, "").line };
+      do reference((id) => made.nodes.includes(id) || made.nodes.push(id), (key) => made.groups.includes(key) || made.groups.push(key));
+      while (take(","));
+      const label = take(":") ? note("Rótulo", DSL_LIMITS.label) : undefined;
+      if (label) made.label = label;
+      if ((diagram.highlights ??= []).length >= DSL_LIMITS.highlights) throw new Stop(at, `Destaques demais (máximo de ${DSL_LIMITS.highlights}).`);
+      diagram.highlights.push(made);
+    }
+    diagram.lang = english > portuguese ? "en" : "pt";
+    return true;
   };
 
   const statement = () => {
@@ -300,6 +363,7 @@ export const parseDsl = (source: string): ParseResult => {
       diagram.lang = english > portuguese ? "en" : "pt";
       return style();
     }
+    if (annotation(fold(id), at)) return;
     node(id, at);
   };
 
@@ -331,7 +395,23 @@ export const parseDsl = (source: string): ParseResult => {
     missing.add(ref.id);
     fail(ref.at, `Nó "${shown(ref.id)}" não foi declarado.`);
   }
+  const byName = new Map<string, string>();
+  const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+  // Dois grupos com o mesmo nome: vale o primeiro.
+  for (const g of diagram.groups) if (!byName.has(flat(g.name))) byName.set(flat(g.name), g.key);
+  for (const { name, at, into } of named) {
+    const key = byName.get(flat(name));
+    if (key) into(key);
+    else fail(at, `Grupo "${shown(name)}" não foi declarado.`);
+  }
+  // `destaque "Servidor"`, sem os dois-pontos, é um nó, como sempre foi. Com um grupo desse nome, quase sempre não é o que se quis.
+  const warnings: Problem[] = [];
+  for (const n of diagram.nodes) {
+    if (![KEYWORDS.pt.highlight, KEYWORDS.en.highlight].includes(fold(n.id) as never) || !byName.has(flat(n.label))) continue;
+    warnings.push(problem(ids.get(n.id)!, `Isto criou um nó. Para a moldura em volta do grupo, ponha dois-pontos no fim: ${n.id} "${shown(n.label)}":`));
+  }
+  if (!diagram.nodes.length && !diagram.groups.length && (diagram.title || diagram.notes || diagram.highlights)) fail(0, "O diagrama precisa de ao menos um nó.");
   errors.sort((a, b) => a.line - b.line || a.column - b.column);
   // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.
-  return { diagram, errors, warnings: [], ...(text === source ? { styleAt } : {}) };
+  return { diagram, errors, warnings, ...(text === source ? { styleAt } : {}) };
 };

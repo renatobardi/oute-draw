@@ -4,7 +4,7 @@
 
 import { generateNKeysBetween } from "fractional-indexing";
 
-import { codeFromScene, compileDiagram, decompile, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
+import { codeFromScene, compileDiagram, decompile, isAnnotation, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
 import { FRAME_BUDGET, framesOf, overBudget, type Frame } from "../dsl/frames.ts";
 import { applyOps, parseOps, type Preview } from "../dsl/ops.ts";
 import { toSceneElement } from "../engine/draw.ts";
@@ -88,9 +88,12 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
   let [dx, dy] = [0, 0];
   if (incoming.length) {
     const [minX, minY] = bounds(incoming);
-    if (before.length) {
-      const [x, y] = bounds(before);
-      [dx, dy] = [x - minX, y - minY];
+    // Os nós ficam onde estavam: um título ou uma nota a mais não os empurra.
+    const core = before.filter((el) => !isAnnotation(el));
+    if (core.length) {
+      const [x, y] = bounds(core);
+      const [ix, iy] = bounds(incoming.filter((el) => !isAnnotation(el)));
+      [dx, dy] = [x - ix, y - iy];
     } else if (live.length) {
       const [, y, x] = bounds(live);
       [dx, dy] = [x + GAP - minX, y - minY];
@@ -119,7 +122,7 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
   const removed = before
     .filter((el) => !ids.has(el.id))
     .map((el) => ({ ...el, isDeleted: true, version: num(el.version) + 1, versionNonce: nonce(), updated }));
-  return { ok: true, code: kept, warnings, elements: [...removed, ...placed], files: compiled.files };
+  return { ok: true, code: kept, warnings: [...warnings, ...(compiled.warnings ?? [])], elements: [...removed, ...placed], files: compiled.files };
 };
 
 export type Checked = { ok: false; errors: Problem[] } | { ok: true; frames: Frame[]; overBudget: string[] };

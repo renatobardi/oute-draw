@@ -20,6 +20,7 @@ export const printDsl = (d: Diagram): string => {
     return v ? [`${k[d.lang]}: ${styleWord(k, v, d.lang)}`] : [];
   });
   if (styles.length) blocks.push(`${words.style} ${styles.join(", ")}`);
+  if (d.title) blocks.push(`${words.title}: ${edgeLabel(d.title)}`);
 
   const node = (n: DiagramNode) => {
     const attrs = [
@@ -65,5 +66,16 @@ export const printDsl = (d: Diagram): string => {
   if (d.edges.length) {
     blocks.push(d.edges.map((e) => `${e.from} ${e.async ? "-->" : ">"} ${e.to}${e.label ? ` : ${edgeLabel(e.label)}` : ""}`).join("\n"));
   }
+  const groupName = (key: string) => quote(d.groups.find((g) => g.key === key)?.name ?? "");
+  const extras = [
+    ...(d.highlights ?? []).map((h) => {
+      const refs = [...h.nodes, ...h.groups.map(groupName)].join(", ");
+      // Um grupo sozinho e sem rótulo leva os dois-pontos: sem eles, a linha é a de um nó chamado "destaque".
+      const bare = !h.nodes.length && h.groups.length === 1 ? ":" : "";
+      return `${words.highlight} ${refs}${h.label ? `: ${edgeLabel(h.label)}` : bare}`;
+    }),
+    ...(d.notes ?? []).map((n) => `${words.note}${n.node !== undefined ? ` ${n.node}` : n.group !== undefined ? ` ${groupName(n.group)}` : ""}: ${edgeLabel(n.text)}`),
+  ];
+  if (extras.length) blocks.push(extras.join("\n"));
   return blocks.join("\n\n") + (blocks.length ? "\n" : "");
 };

@@ -47,6 +47,11 @@ O id de um nó é a primeira palavra da linha dele (web, api, db); é ele que as
 Declare cada nó antes de usá-lo numa conexão; conexões ligam nós, não grupos.
 Papéis: externo, servico, seguranca, dados, mensageria, destaque.
 Ícones: globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, pasta, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo. Valem também nomes de marcas (docker, PostgreSQL, "Google Cloud") e dos ícones enviados pelo time. Uma linha extra embaixo do nome: [legenda: "texto"].
+Em volta do diagrama, sem mover nada dele (até 30 notas e 30 destaques):
+  titulo: Arquitetura do site        (em cima; um por diagrama)
+  nota db: É aqui o gargalo          (presa a um nó; nota "Servidor": … a um grupo; nota: … ao diagrama)
+  destaque api, db: atrás do login   (moldura em volta de nós; rótulo opcional)
+  destaque "Servidor":               (moldura em volta de um grupo; os dois-pontos são obrigatórios)
 Também aceita Mermaid (flowchart e graph), que é convertido.
 Limites: 20.000 caracteres, 300 nós, 600 conexões.
 Um erro no código volta com linha:coluna, e nada é gravado.

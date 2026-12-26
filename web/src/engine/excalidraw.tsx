@@ -36,6 +36,7 @@ import { plainClipPaths } from "./clip";
 import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { darkColor, darkHooks } from "./dark";
 import { migrateLegacyCaptions } from "../dsl/legacyCaption";
+import { isAnnotation } from "../dsl/decompile";
 import { toDrawDocument, toSceneElement } from "./draw";
 import { createOpeners } from "./open";
 import { allowedType, hasForeign, safeElements, safeLibrary } from "./safe";
@@ -490,10 +491,13 @@ export const createEngine = (
       let dy = 0;
       if (incoming.length) {
         const [minX, minY, maxX, maxY] = getCommonBounds(incoming);
-        if (before.length) {
-          const [x, y] = getCommonBounds(before);
-          dx = x - minX;
-          dy = y - minY;
+        // Os nós ficam onde estavam: um título ou uma nota a mais não os empurra.
+        const core = before.filter((el) => !isAnnotation(el));
+        if (core.length) {
+          const [x, y] = getCommonBounds(core);
+          const [ix, iy] = getCommonBounds(incoming.filter((el) => !isAnnotation(el)));
+          dx = x - ix;
+          dy = y - iy;
         } else {
           const s = api.getAppState();
           dx = s.width / 2 / s.zoom.value - s.scrollX - (minX + maxX) / 2;

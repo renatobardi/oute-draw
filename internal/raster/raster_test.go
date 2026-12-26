@@ -451,3 +451,30 @@ func TestThePainterProcess(t *testing.T) {
 		}
 	}
 }
+
+// The drawing gets to the painter in parts, and whole; one cut short is an error, not a
+// smaller drawing.
+func TestTheRequestTravelsInParts(t *testing.T) {
+	req := Request{Background: "#102030", Width: 300, Files: map[string]render.File{"a": {MimeType: "image/png", Data: []byte{1, 2}}, "b": {MimeType: "image/svg+xml"}}}
+	for i := range 2*maxRun + 1 {
+		req.Elements = append(req.Elements, json.RawMessage(fmt.Sprintf(`{"id":"%d"}`, i)))
+	}
+	var sent bytes.Buffer
+	if err := send(&sent, req); err != nil {
+		t.Fatal(err)
+	}
+	whole := sent.Bytes()
+	got, err := receive(bytes.NewReader(whole))
+	if err != nil || got.Background != req.Background || got.Width != 300 || len(got.Elements) != len(req.Elements) || len(got.Files) != 2 ||
+		string(got.Elements[2*maxRun]) != string(req.Elements[2*maxRun]) || !bytes.Equal(got.Files["a"].Data, []byte{1, 2}) || got.Files["b"].MimeType != "image/svg+xml" {
+		t.Fatalf("received %d elements, %d files, %v", len(got.Elements), len(got.Files), err)
+	}
+	for _, n := range []int{0, 1, len(whole) / 2, len(whole) - 1} {
+		if _, err := receive(bytes.NewReader(whole[:n])); err == nil {
+			t.Errorf("a request cut at %d of %d was taken", n, len(whole))
+		}
+	}
+	if got, err := receive(bytes.NewReader(func() []byte { var b bytes.Buffer; _ = send(&b, Request{}); return b.Bytes() }())); err != nil || len(got.Elements) != 0 {
+		t.Errorf("an empty request: %v", err)
+	}
+}

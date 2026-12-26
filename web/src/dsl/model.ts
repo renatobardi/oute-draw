@@ -52,8 +52,29 @@ export interface DiagramEdge {
   label?: string;
 }
 
+/** Nota presa a um nó ou a um grupo; sem nenhum, é do diagrama. */
+export interface DiagramNote {
+  text: string;
+  node?: string;
+  /** Chave do grupo. */
+  group?: string;
+}
+
+/** Moldura em volta de nós e grupos. */
+export interface DiagramHighlight {
+  nodes: string[];
+  /** Chaves dos grupos. */
+  groups: string[];
+  label?: string;
+  /** Linha do código, para o aviso; não faz parte do diagrama. */
+  line?: number;
+}
+
 export interface Diagram {
   lang: Lang;
+  title?: string;
+  notes?: DiagramNote[];
+  highlights?: DiagramHighlight[];
   style: DiagramStyle;
   nodes: DiagramNode[];
   groups: DiagramGroup[];
@@ -71,11 +92,11 @@ export interface ParseResult {
   errors: Problem[];
   /** Trecho do código com o valor de cada chave de estilo escrita (a última vale). */
   styleAt?: Partial<Record<keyof DiagramStyle, [number, number]>>;
-  /** O que foi lido mas não entra no desenho (só Mermaid e PlantUML). */
+  /** O que foi lido mas não entra no desenho (Mermaid e PlantUML), ou entra como outra coisa. */
   warnings: Problem[];
 }
 
 /** Tetos para o layout não travar o navegador. */
-export const DSL_LIMITS = { source: 20_000, nodes: 300, edges: 600, depth: 8 };
+export const DSL_LIMITS = { source: 20_000, nodes: 300, edges: 600, depth: 8, notes: 30, highlights: 30, title: 120, note: 500, label: 80 };
 
 export const emptyDiagram = (): Diagram => ({ lang: "pt", style: {}, nodes: [], groups: [], edges: [] });

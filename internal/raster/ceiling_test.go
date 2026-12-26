@@ -115,6 +115,13 @@ func TestHostileDrawingsWithinTheTimeLimit(t *testing.T) {
 	ceiling := p.timeout + 10*time.Second
 	for name, req := range hostile() {
 		t.Run(strings.ReplaceAll(name, " ", "_"), func(t *testing.T) {
+			p := p
+			if paintable[name] {
+				// With less memory than in the server: at the ceiling itself, how the collector
+				// happens to run decided whether the picture came out.
+				p = NewPainter()
+				p.memory = 256 << 20
+			}
 			start := time.Now()
 			data, err := p.PNG(context.Background(), req)
 			took := time.Since(start)
