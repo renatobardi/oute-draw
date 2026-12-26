@@ -14,6 +14,9 @@ test("a ação, o detalhe e o alvo saem em português", () => {
   assert.equal(detailText(event({ action: "member.role_changed", detail: { from: "viewer", to: "owner" } })), "de Leitor para Dono");
   assert.equal(detailText(event({ action: "invite.created", detail: { role: "admin" } })), "como Admin");
   assert.equal(detailText(event({ action: "token.created", detail: { scopes: ["read", "write"] } })), "escopos: read, write");
+  assert.equal(actionText(event({ action: "oauth.authorized" })), "Autorizou a conexão de um aplicativo");
+  assert.equal(detailText(event({ action: "oauth.authorized", detail: { scopes: ["read", 3, "<b>"] } })), "escopos: read, <b>");
+  assert.equal(targetText(event({ targetKind: "client", target: "" })), "Aplicativo 3f2a1b9c");
   assert.equal(targetText(event({})), "Fluxo");
   assert.equal(targetText(event({ target: "" })), "Desenho 3f2a1b9c");
   assert.equal(targetText(event({ targetKind: "user", target: "" })), "Pessoa removida");

@@ -128,7 +128,11 @@ services:
       # A API para agentes (/api/v1/ e /mcp, #23) também passa sem login: quem a protege é o
       # app, que recusa com 401 qualquer pedido sem um token de API válido
       # (internal/server/agent_auth.go).
-      OAUTH2_PROXY_SKIP_AUTH_ROUTES: "GET=^/$$,GET=^/login$$,GET=^/convite$$,GET=^/privacidade$$,GET=^/termos$$,GET=^/\\.well-known/security\\.txt$$,GET=^/s/[A-Za-z0-9_-]+$$,^/api/public/s/,POST=^/api/public/csp-report$$,GET=^/assets/,GET=^/fonts/,GET=^/favicon\\.svg$$,^/api/v1/,^/mcp$$"
+      # Conectar por OAuth (#366): os dois documentos em /.well-known/ dizem a um cliente MCP onde pedir a
+      # conexão, e /api/public/oauth/ é onde ele se registra e troca o código pelo token (só POST, só estes três
+      # endereços). Nenhum lê a sessão; o app limita a taxa e o tamanho (internal/server/oauth.go). A tela em que
+      # a pessoa autoriza, /oauth/authorize, NÃO entra aqui: ela pede login.
+      OAUTH2_PROXY_SKIP_AUTH_ROUTES: "GET=^/$$,GET=^/login$$,GET=^/convite$$,GET=^/privacidade$$,GET=^/termos$$,GET=^/\\.well-known/security\\.txt$$,GET=^/s/[A-Za-z0-9_-]+$$,^/api/public/s/,POST=^/api/public/csp-report$$,GET=^/assets/,GET=^/fonts/,GET=^/favicon\\.svg$$,^/api/v1/,^/mcp$$,GET=^/\\.well-known/oauth-protected-resource(/mcp)?$$,GET=^/\\.well-known/oauth-authorization-server$$,POST=^/api/public/oauth/(register|token|revoke)$$"
     volumes:
       - ../emails.txt:/etc/oauth2-proxy/emails.txt:ro
     ports:

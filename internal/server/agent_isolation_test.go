@@ -14,8 +14,20 @@ import (
 // remembering to. The review answers here that there is no AI; the next test has one.
 func TestATokenReachesNothingOfAnotherWorkspace(t *testing.T) {
 	e, _, b := twoTenants(t)
+	t.Run("pasted", func(t *testing.T) {
+		e.t = t
+		neighbourIsOutOfReach(t, e, b, e.token(alice, "read", "write", "comment"))
+	})
+	// A connection made by OAuth (#366) is one more credential of the same door.
+	t.Run("oauth", func(t *testing.T) {
+		e.t = t
+		e.srv.agentLimit = newLimiter(agentPerMinute, agentBurst) // the walk above spent alice's
+		neighbourIsOutOfReach(t, e, b, tokenResp{Secret: e.connect(alice, "oute", "read", "write", "comment").Access})
+	})
+}
+
+func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 	conn := testConn(t)
-	tok := e.token(alice, "read", "write", "comment")
 	before := snapshot(t, conn, b)
 
 	// The same request about the neighbour's thing (n = 2) and about one that does not exist.

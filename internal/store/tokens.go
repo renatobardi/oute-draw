@@ -40,15 +40,19 @@ type APIToken struct {
 	ExpiresAt  time.Time  `json:"expiresAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 	RevokedAt  *time.Time `json:"revokedAt"`
+	// Client is the name of the client of a connection made by OAuth (oauth.go): empty for a
+	// token the person created and pasted. The client wrote it.
+	Client string `json:"client,omitempty"`
 	// WorkspaceID is the workspace the token works in; only UseToken fills it.
 	WorkspaceID string `json:"-"`
 }
 
-const tokenCols = `t.id, t.user_id, u.email, t.name, t.hint, t.scopes, t.created_at, t.expires_at, t.last_used_at, t.revoked_at`
+const tokenCols = `t.id, t.user_id, u.email, t.name, t.hint, t.scopes, t.created_at, t.expires_at, t.last_used_at, t.revoked_at,
+	coalesce((SELECT c.name FROM oauth_clients c WHERE c.id = t.client_id), '')`
 
 func scanToken(r pgx.Row, t *APIToken, extra ...any) error {
 	return r.Scan(append([]any{&t.ID, &t.UserID, &t.UserEmail, &t.Name, &t.Hint, &t.Scopes,
-		&t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt}, extra...)...)
+		&t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt, &t.Client}, extra...)...)
 }
 
 // The secret has 256 random bits, so a plain hash is enough: there is nothing to guess.
@@ -116,7 +120,8 @@ func (s *Store) RevokeToken(ctx context.Context, id, userID string) error {
 }
 
 // UseToken resolves a secret to its token and user, whose role the caller finds in the
-// workspace of the token. It always asks the database: a
+// workspace of the token. The access token of a connection (oauth.go) is one more secret:
+// it expires sooner, and the connection goes on with the next one. It always asks the database: a
 // revocation, an expiry or a change of role counts from the next call on.
 func (s *Store) UseToken(ctx context.Context, secret string) (APIToken, User, error) {
 	var t APIToken
@@ -125,7 +130,7 @@ func (s *Store) UseToken(ctx context.Context, secret string) (APIToken, User, er
 		return t, u, ErrNotFound
 	}
 	var expired bool
-	err := scanToken(s.everyWorkspace().QueryRow(ctx, `SELECT `+tokenCols+`, t.expires_at <= now(), u.name, t.workspace_id
+	err := scanToken(s.everyWorkspace().QueryRow(ctx, `SELECT `+tokenCols+`, t.expires_at <= now() OR coalesce(t.access_expires_at <= now(), false), u.name, t.workspace_id
 		FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = $1`, hashToken(secret)), &t, &expired, &u.Name, &t.WorkspaceID)
 	if err != nil {
 		return t, u, notFound(err)
