@@ -3,7 +3,7 @@
 
 import type { DslDocument, DslMeta } from "./compile.ts";
 import { isIconId } from "./icons.ts";
-import type { Diagram, DiagramEdge, DiagramNode, Role } from "./model.ts";
+import { DSL_LIMITS, type Diagram, type DiagramEdge, type DiagramHighlight, type DiagramNode, type DiagramNote, type Role } from "./model.ts";
 
 export interface SceneElement {
   id: string;
@@ -58,10 +58,24 @@ export const metaOf = (el: SceneElement): DslMeta | null => {
     case "epill":
     case "elabel":
       return str("edge") ? (m as unknown as DslMeta) : null;
+    case "title":
+      return m as unknown as DslMeta;
+    case "note":
+    case "ntext":
+    case "nline":
+    case "mark":
+    case "mpill":
+    case "mlabel":
+      return Number.isInteger(m.i) ? (m as unknown as DslMeta) : null;
     default:
       return null;
   }
 };
+
+const ANNOTATIONS = new Set(["title", "note", "ntext", "nline", "mark", "mpill", "mlabel"]);
+
+/** Título, nota ou destaque: fica em volta do diagrama e não diz onde ele começa. */
+export const isAnnotation = (el: { customData?: unknown }): boolean => ANNOTATIONS.has(metaOf(el as SceneElement)?.k ?? "");
 
 const content = (el: SceneElement) => {
   const raw = typeof el.originalText === "string" ? el.originalText : el.text;
@@ -210,6 +224,30 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
 
   if (!nodes.length && !groups.length) return null;
 
+  // Anotações: a que perdeu o alvo sai no próximo "Aplicar", como a conexão de um nó apagado.
+  const texts = (k: "ntext" | "mlabel", el: SceneElement, i: number) => {
+    const all = live.filter((t) => metaOf(t)?.k === k && (metaOf(t) as { i: number }).i === i);
+    return all.find((t) => inner(t) === inner(el)) ?? all[0];
+  };
+  const byIndex = (k: "note" | "mark") =>
+    live.flatMap((el) => (metaOf(el)?.k === k ? [{ el, m: metaOf(el) as unknown as Record<string, unknown> & { i: number } }] : [])).sort((a, b) => a.m.i - b.m.i);
+  const cut = (s: string, max: number) => s.slice(0, max).trim();
+  const listed = (v: unknown, has: (s: string) => boolean) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && has(s)) : []);
+  const titleEl = live.find((el) => metaOf(el)?.k === "title");
+  const title = titleEl ? cut(content(titleEl), DSL_LIMITS.title) : "";
+  const notes: DiagramNote[] = byIndex("note").flatMap(({ el, m }) => {
+    const textEl = texts("ntext", el, m.i);
+    const text = textEl ? cut(content(textEl), DSL_LIMITS.note) : "";
+    if (!text || (m.node !== undefined && !used.has(String(m.node))) || (m.gid !== undefined && !keys.has(String(m.gid)))) return [];
+    return [{ text, ...(m.node !== undefined ? { node: String(m.node) } : m.gid !== undefined ? { group: String(m.gid) } : {}) }];
+  });
+  const highlights: DiagramHighlight[] = byIndex("mark").flatMap(({ el, m }) => {
+    const around = { nodes: listed(m.nodes, (s) => used.has(s)), groups: listed(m.gids, (s) => keys.has(s)) };
+    const labelEl = texts("mlabel", el, m.i);
+    const label = labelEl ? cut(content(labelEl), DSL_LIMITS.label) : "";
+    return around.nodes.length || around.groups.length ? [{ ...around, ...(label ? { label } : {}) }] : [];
+  });
+
   // Sobras do diagrama (rótulo de nó apagado, etiqueta de grupo apagado) saem no próximo "Aplicar".
   for (const el of live) {
     const m = metaOf(el);
@@ -219,7 +257,11 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   }
 
   return {
-    diagram: { lang: doc?.lang === "en" ? "en" : "pt", style: doc?.style ?? {}, nodes, groups, edges },
+    diagram: { lang: doc?.lang === "en" ? "en" : "pt", style: doc?.style ?? {},
+      ...(title ? { title } : {}),
+      ...(notes.length ? { notes: notes.slice(0, DSL_LIMITS.notes) } : {}),
+      ...(highlights.length ? { highlights: highlights.slice(0, DSL_LIMITS.highlights) } : {}),
+      nodes, groups, edges },
     source: doc?.source ?? "",
     owned: [...owned],
   };

@@ -48,6 +48,8 @@ const clone = (d: Diagram): Diagram => ({
   nodes: d.nodes.map((n) => ({ ...n })),
   groups: d.groups.map((g) => ({ ...g })),
   edges: d.edges.map((e) => ({ ...e })),
+  ...(d.notes ? { notes: d.notes.map((n) => ({ ...n })) } : {}),
+  ...(d.highlights ? { highlights: d.highlights.map((h) => ({ ...h, nodes: [...h.nodes], groups: [...h.groups] })) } : {}),
 });
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -364,5 +366,11 @@ export const applyOps = (diagram: Diagram, ops: readonly Op[]): Applied => {
       .filter(({ item }) => !gone.has(`${item.kind} ${item.id}`))
       .map(({ item, what }) => ({ ...item, what: [...what] })),
   };
+  // Nota e destaque de um nó ou grupo que saiu saem com ele.
+  if (d.notes) d.notes = d.notes.filter((n) => (n.node === undefined || node(n.node)) && (n.group === undefined || group(n.group)));
+  if (d.highlights) {
+    for (const h of d.highlights) [h.nodes, h.groups] = [h.nodes.filter((id) => node(id)), h.groups.filter((k) => group(k))];
+    d.highlights = d.highlights.filter((h) => h.nodes.length || h.groups.length);
+  }
   return { ok: true, diagram: d, preview };
 };

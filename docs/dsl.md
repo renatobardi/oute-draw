@@ -37,9 +37,34 @@ Uma instrução por linha (ou separadas por `;`). Erros dizem a linha e a coluna
 
 Tetos: 20.000 caracteres, 300 nós, 600 conexões.
 
+### Título, notas e destaques
+
+```
+titulo: Arquitetura do site
+destaque "Servidor": atrás do login
+destaque web, api
+nota db: É aqui o gargalo: uma escrita por vez.
+nota "Servidor": Tudo na mesma máquina.
+nota: Revisado em dezembro.
+```
+
+| O quê | Como |
+|---|---|
+| Título | `titulo: texto`. Um por diagrama, em cima de tudo |
+| Nota | `nota id: texto`, `nota "Nome do grupo": texto` ou, sem alvo, `nota: texto` (embaixo do diagrama). Uma linha pontilhada a liga ao alvo |
+| Destaque | `destaque id, id, "Nome do grupo": rótulo`. Moldura tracejada em volta de todos. O rótulo é opcional; um grupo sozinho leva os dois-pontos mesmo sem rótulo |
+
+- Entram **depois** do layout: pôr, mudar ou tirar uma anotação não move nenhum nó, grupo ou conexão.
+- A nota procura lugar perto do alvo sem cobrir nó, nome nem outra nota; sem lugar, vai para baixo do diagrama. Movida à mão, volta ao
+  lugar calculado no próximo "Aplicar".
+- O layout é automático: um destaque de nós distantes cerca também o que há entre eles, e um aviso diz quais (na API e no MCP, em `warnings`).
+- Renomear o texto no desenho muda o código; apagar o nó ou o grupo tira a nota dele. Com dois grupos do mesmo nome, vale o primeiro.
+- Os dois-pontos (ou o alvo) é que fazem a anotação: um nó chamado `nota`, `titulo` ou `destaque`, como `nota "Nota fiscal"`, continua sendo um nó.
+- As cores não mudam com `estilo`. Tetos: 30 notas de 500 caracteres, 30 destaques com rótulo de 80, título de 120.
+
 ### Inglês
 
-`group`, `style`, `icon`, `caption`, `role` e os valores em inglês valem do mesmo jeito. Acentos são opcionais
+`group`, `style`, `icon`, `caption`, `role`, `title`, `note`, `highlight` e os valores em inglês valem do mesmo jeito. Acentos são opcionais
 (`servico` ou `serviço`).
 
 ### Papéis

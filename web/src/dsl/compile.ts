@@ -6,7 +6,8 @@ import { CAPTION, CONNECTOR, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts"
 import { ensureTeamStyle, withTeamDefaults } from "./team.ts";
 import type { SceneElement } from "./decompile.ts";
 import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, textWidth, type Box, type Layout } from "./layout.ts";
-import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Role } from "./model.ts";
+import { NOTE_TEXT, TITLE_TEXT, annotate } from "./annotate.ts";
+import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Problem, Role } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
 /** O que o diagrama inteiro guarda; vai num elemento só. */
@@ -23,7 +24,13 @@ export type DslMeta =
   | { k: "group"; gid: string; name: string; parent: string | null; order: number; declared?: Role; eff: Role; doc?: DslDocument }
   | { k: "gpill" | "gname"; gid: string }
   | ({ k: "edge"; i: number; from: string; to: string } & Partial<EdgeRoute>)
-  | { k: "epill" | "elabel"; edge: string };
+  | { k: "epill" | "elabel"; edge: string }
+  // Anotações (#369): `i` é a posição no código; o alvo da nota é um nó (`node`) ou um grupo (`gid`).
+  | { k: "title" }
+  | { k: "note"; i: number; node?: string; gid?: string }
+  | { k: "ntext" | "nline"; i: number }
+  | { k: "mark"; i: number; nodes: string[]; gids: string[] }
+  | { k: "mpill" | "mlabel"; i: number };
 
 export interface ModelFile {
   id: string;
@@ -37,6 +44,8 @@ export type ModelElement = Record<string, unknown> & { id: string; kind: string 
 export interface Compiled {
   elements: ModelElement[];
   files: ModelFile[];
+  /** O que o desenho mostra e a pessoa pode não esperar. */
+  warnings?: Problem[];
 }
 
 /** Fontes do canvas: 6 é Inter e 3 a monoespaçada (ver `engine-assets.mjs`). */
@@ -178,7 +187,38 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     }
   });
 
-  return paint(elements, d.style);
+  if (!d.title && !d.notes?.length && !d.highlights?.length) return paint(elements, d.style);
+  // Por cima do diagrama, em volta do que o layout fez.
+  const notes = annotate(d, layout);
+  const { stroke: ring, ink } = ROLE_COLORS.destaque;
+  const { stroke: border, soft: sticky } = ROLE_COLORS.mensageria;
+  const plain = (stroke: string) => ({ stroke, fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100 });
+  const leftText = (value: string, box: Box, size: number, color: string) => ({
+    box,
+    extra: { style: plain(color), text: { value, original: value, size, font: INTER, align: "left", valign: "top", lineHeight: LINE, autoResize: true } },
+  });
+  notes.marks.forEach(({ box, pill }, i) => {
+    const h = d.highlights![i];
+    const groups = [`dsl-mg-${i}`];
+    push(`dsl-m-${i}`, "rectangle", box, { k: "mark", i, nodes: h.nodes, gids: h.groups }, { style: { ...shape(ring, "transparent", 14).style, strokeWidth: 2, strokeStyle: "dashed" }, groups });
+    if (!h.label || !pill) return;
+    push(`dsl-m-${i}-pill`, "rectangle", pill, { k: "mpill", i }, { ...shape(ring, PAPER, 10), groups });
+    addText(`dsl-m-${i}-label`, { k: "mlabel", i }, groups, text(h.label, pill.x + pill.width / 2, pill.y + pill.height / 2, PILL_TEXT, ink, MONO));
+  });
+  notes.notes.forEach(({ box, lines, leader }, i) => {
+    const n = d.notes![i];
+    const groups = [`dsl-tg-${i}`];
+    if (leader) {
+      const { points: local, ...geometry } = lineGeometry(leader);
+      push(`dsl-t-${i}-line`, "line", geometry, { k: "nline", i }, { groups, style: { ...plain(border), strokeStyle: "dotted", roundness: null }, path: { points: local } });
+    }
+    const target = n.node !== undefined ? { node: n.node } : n.group !== undefined ? { gid: n.group } : {};
+    push(`dsl-t-${i}`, "rectangle", box, { k: "note", i, ...target }, { ...shape(`${border}73`, sticky, 6), groups });
+    const pad = (box.width - Math.max(...lines.map((l) => textWidth(l, NOTE_TEXT)))) / 2;
+    addText(`dsl-t-${i}-text`, { k: "ntext", i }, groups, leftText(lines.join("\n"), { x: box.x + pad, y: box.y + pad, width: box.width - 2 * pad, height: box.height - 2 * pad }, NOTE_TEXT, INK));
+  });
+  if (d.title && notes.title) addText("dsl-title", { k: "title" }, [], leftText(d.title, notes.title, TITLE_TEXT, INK));
+  return { ...paint(elements, d.style), warnings: notes.warnings };
 };
 
 export const compileDiagram = async (d: Diagram, source: string): Promise<Compiled> => {

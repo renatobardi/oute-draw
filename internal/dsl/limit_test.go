@@ -83,3 +83,30 @@ func TestScatteredWithLabelsWithinTheTimeLimit(t *testing.T) {
 	}
 	layOut(t, "", source, ceiling{1, 2}, directions, 2*300+600)
 }
+
+// Titles, notes and highlights go around what the layout did (#369), after it: at their
+// ceilings, all on the busiest node of a dense diagram, and each highlight around every
+// node, they still have to fit with it in DefaultTimeout.
+func annotated(source string) string {
+	ids := regexp.MustCompile(`(?m)^\w+`).FindAllString(source, -1)
+	var b strings.Builder
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if !seen[id] && len(seen) < 300 {
+			seen[id] = true
+			b.WriteString(", " + id)
+		}
+	}
+	all := strings.TrimPrefix(b.String(), ", ")
+	if len(all) > 400 {
+		all = all[:strings.LastIndex(all[:400], ",")]
+	}
+	return "titulo: " + strings.Repeat("W", 120) + "\n" + source + "\n" +
+		strings.Repeat("nota "+ids[0]+": "+strings.Repeat("palavra ", 30)+"\n", 30) +
+		strings.Repeat("destaque "+all+": "+strings.Repeat("r", 80)+"\n", 10)
+}
+
+func TestAnnotationsWithinTheTimeLimit(t *testing.T) {
+	layOut(t, "hub", annotated(hub(50)), ceiling{1, 3}, directions, 30*3+10*3+1)
+	layOut(t, "300 nodes", annotated(scattered(300, 0)), ceiling{1, 3}, []string{"direita"}, 2*300+30*3+10*3+1)
+}
