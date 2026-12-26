@@ -178,6 +178,9 @@ type SceneMetaPatch struct {
 	SetCollection bool
 	CollectionID  *string
 	SlideOrder    json.RawMessage
+	// Version, when set, is the version the caller read: the change is refused with
+	// ErrConflict if the drawing's content changed since.
+	Version *int64
 }
 
 func (s *Store) UpdateSceneMeta(ctx context.Context, id string, p SceneMetaPatch) error {
@@ -186,11 +189,20 @@ func (s *Store) UpdateSceneMeta(ctx context.Context, id string, p SceneMetaPatch
 			collection_id = CASE WHEN $3 THEN $4::uuid ELSE collection_id END,
 			slide_order = coalesce($5, slide_order),
 			updated_at = CASE WHEN $2::text IS NOT NULL THEN now() ELSE updated_at END
-		WHERE id = $1`, id, p.Title, p.SetCollection, p.CollectionID, nullJSON(p.SlideOrder))
+		WHERE id = $1 AND ($6::bigint IS NULL OR version = $6::bigint)`, id, p.Title, p.SetCollection, p.CollectionID, nullJSON(p.SlideOrder), p.Version)
 	if err != nil {
 		return notFound(err)
 	}
 	if tag.RowsAffected() == 0 {
+		if p.Version != nil {
+			var there bool
+			if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scenes WHERE id = $1)`, id).Scan(&there); err != nil {
+				return notFound(err)
+			}
+			if there {
+				return ErrConflict
+			}
+		}
 		return ErrNotFound
 	}
 	return nil
@@ -647,14 +659,17 @@ type Comment struct {
 	// Guest is whether who wrote it came in by a link; nil when it cannot be told (an old
 	// comment without an author, signed as a deleted account).
 	Guest *bool `json:"guest"`
+	// Agent is whether it was written through the agents' door: with an API token, or by the
+	// automatic review. Its author is still the person the agent acted for.
+	Agent bool `json:"agent"`
 	// Mentions are the people the comment points at (#150).
 	Mentions []Mention `json:"mentions"`
 }
 
-const commentCols = `id, thread_id, author_id, author_name, x, y, body, resolved_at, created_at, guest`
+const commentCols = `id, thread_id, author_id, author_name, x, y, body, resolved_at, created_at, guest, agent`
 
 func scanComment(r pgx.Row, c *Comment) error {
-	return r.Scan(&c.ID, &c.ThreadID, &c.AuthorID, &c.AuthorName, &c.X, &c.Y, &c.Body, &c.ResolvedAt, &c.CreatedAt, &c.Guest)
+	return r.Scan(&c.ID, &c.ThreadID, &c.AuthorID, &c.AuthorName, &c.X, &c.Y, &c.Body, &c.ResolvedAt, &c.CreatedAt, &c.Guest, &c.Agent)
 }
 
 func (s *Store) ListComments(ctx context.Context, sceneID string) ([]Comment, error) {
@@ -679,17 +694,19 @@ type NewComment struct {
 	AuthorName string
 	X, Y       float64
 	Body       string
+	// Agent: written through the agents' door.
+	Agent bool
 }
 
 func (s *Store) CreateComment(ctx context.Context, n NewComment) (Comment, error) {
 	var c Comment
 	// A reply must point at a thread root of the same scene.
-	err := scanComment(s.db.QueryRow(ctx, `INSERT INTO comments (id, scene_id, thread_id, author_id, author_name, x, y, body)
-		SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, $6::float8, $7::float8, $8::text
+	err := scanComment(s.db.QueryRow(ctx, `INSERT INTO comments (id, scene_id, thread_id, author_id, author_name, x, y, body, agent)
+		SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, $6::float8, $7::float8, $8::text, $9::boolean
 		WHERE EXISTS (SELECT 1 FROM scenes WHERE id = $2::uuid)
 		  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM comments WHERE id = $3::uuid AND scene_id = $2::uuid AND thread_id IS NULL))
 		RETURNING `+commentCols,
-		NewID(), n.SceneID, n.ThreadID, n.AuthorID, n.AuthorName, n.X, n.Y, n.Body), &c)
+		NewID(), n.SceneID, n.ThreadID, n.AuthorID, n.AuthorName, n.X, n.Y, n.Body, n.Agent), &c)
 	c.Mentions = []Mention{}
 	return c, notFound(err)
 }

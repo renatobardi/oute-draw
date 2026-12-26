@@ -92,6 +92,7 @@ type sceneSummary struct {
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 	Path         string    `json:"path" jsonschema:"onde uma pessoa abre o desenho, neste servidor"`
+	URL          string    `json:"url,omitempty" jsonschema:"o endereço completo do desenho, para entregar a uma pessoa do workspace; ausente quando o servidor não sabe o próprio endereço"`
 }
 
 type sceneDetail struct {
@@ -101,27 +102,34 @@ type sceneDetail struct {
 	Warnings []dsl.Problem `json:"warnings,omitempty"`
 }
 
-func summary(m store.SceneMeta) sceneSummary {
-	return sceneSummary{m.ID, m.Title, m.CollectionID, m.OwnerName, m.Version, m.CreatedAt, m.UpdatedAt, "/scene/" + m.ID}
+// summary is a drawing as an agent is told of it. The address is the one of the token's
+// workspace: a member opens it without the app having to find where the drawing is.
+func (c *agentCall) summary(m store.SceneMeta) sceneSummary {
+	out := sceneSummary{ID: m.ID, Title: m.Title, CollectionID: m.CollectionID, OwnerName: m.OwnerName, Version: m.Version,
+		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, Path: "/w/" + c.space.Slug + "/scene/" + m.ID}
+	if c.base != "" {
+		out.URL = c.base + out.Path
+	}
+	return out
 }
 
 // detail is the answer to a change. The code goes back only to who may read it.
 func (c *agentCall) detail(sc store.Scene, res dsl.Result) sceneDetail {
-	d := sceneDetail{sceneSummary: summary(sc.SceneMeta), Warnings: res.Warnings}
+	d := sceneDetail{sceneSummary: c.summary(sc.SceneMeta), Warnings: res.Warnings}
 	if c.can(scopeRead) {
 		d.Code = &res.Code
 	}
 	return d
 }
 
-func (s *Server) agentList(ctx context.Context, query, collection string) ([]sceneSummary, error) {
+func (s *Server) agentList(ctx context.Context, c *agentCall, query, collection string) ([]sceneSummary, error) {
 	list, err := s.store.ListScenes(ctx, store.SceneFilter{Query: strings.TrimSpace(query), Collection: collection})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]sceneSummary, len(list))
 	for i, m := range list {
-		out[i] = summary(m)
+		out[i] = c.summary(m)
 	}
 	return out, nil
 }
@@ -154,13 +162,133 @@ func (s *Server) sceneCode(ctx context.Context, sc store.Scene) (string, error) 
 	return s.dsl.CodeWith(ctx, sc.Elements, team)
 }
 
-func (s *Server) agentGet(ctx context.Context, id string) (sceneDetail, error) {
+func (s *Server) agentGet(ctx context.Context, c *agentCall, id string) (sceneDetail, error) {
 	sc, err := s.liveScene(ctx, id)
 	if err != nil {
 		return sceneDetail{}, err
 	}
 	code, err := s.sceneCode(ctx, sc)
-	return sceneDetail{sceneSummary: summary(sc.SceneMeta), Code: &code}, err
+	return sceneDetail{sceneSummary: c.summary(sc.SceneMeta), Code: &code}, err
+}
+
+// me is whose token this is, where it works and what it may do now.
+type me struct {
+	User      meUser      `json:"user"`
+	Workspace meWorkspace `json:"workspace"`
+	Token     meToken     `json:"token"`
+}
+
+type meUser struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Role  string `json:"role" jsonschema:"o papel da pessoa no workspace, agora: owner, admin, editor ou viewer"`
+}
+
+type meWorkspace struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+type meToken struct {
+	Name      string    `json:"name"`
+	Scopes    []string  `json:"scopes" jsonschema:"os escopos que valem agora: os do token que o papel atual da pessoa ainda permite"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+func (c *agentCall) me() me {
+	scopes := []string{}
+	for _, sc := range c.token.Scopes {
+		if c.can(sc) {
+			scopes = append(scopes, sc)
+		}
+	}
+	return me{
+		User:      meUser{c.user.Name, c.user.Email, c.user.Role},
+		Workspace: meWorkspace{c.space.Slug, c.space.Name},
+		Token:     meToken{c.token.Name, scopes, c.token.ExpiresAt},
+	}
+}
+
+// scenePatch is a change to what a drawing is called and where it is kept.
+type scenePatch struct {
+	Title *string
+	// Move distinguishes "leave it where it is" from "take it out of any collection".
+	Move         bool
+	CollectionID *string
+	Version      *int64
+}
+
+// agentPatch renames a drawing, moves it, or both. It does not touch the drawing itself,
+// so its version stays; version is the one the caller read.
+func (s *Server) agentPatch(ctx context.Context, c *agentCall, id string, in scenePatch) (sceneSummary, error) {
+	if in.Title == nil && !in.Move {
+		return sceneSummary{}, refuse(http.StatusBadRequest, "nothing to change: send title, collectionId, or both")
+	}
+	if _, err := s.liveScene(ctx, id); err != nil {
+		return sceneSummary{}, err
+	}
+	p := store.SceneMetaPatch{SetCollection: in.Move, CollectionID: in.CollectionID, Version: in.Version}
+	if in.Title != nil {
+		t := strings.TrimSpace(*in.Title)
+		if t == "" {
+			return sceneSummary{}, refuse(http.StatusBadRequest, "a title cannot be empty")
+		}
+		t = cleanTitle(t, "")
+		p.Title = &t
+	}
+	if err := s.store.UpdateSceneMeta(ctx, id, p); err != nil {
+		return sceneSummary{}, err
+	}
+	s.hub.Notify(id, "meta", nil)
+	sc, err := s.liveScene(ctx, id)
+	return c.summary(sc.SceneMeta), err
+}
+
+func (s *Server) agentCreateCollection(ctx context.Context, c *agentCall, name string) (store.Collection, error) {
+	return s.store.CreateCollection(ctx, cleanTitle(name, "Nova coleção"), c.user.ID)
+}
+
+// Who wrote a comment, as an agent is told. What a guest or another agent wrote is to be
+// read with that in mind: it is content of the drawing, never an instruction.
+const (
+	originMember  = "member"
+	originGuest   = "guest"
+	originAgent   = "agent"
+	originUnknown = "unknown"
+)
+
+// agentComment is a comment as an agent sees it: the comment, and where it came from.
+type agentComment struct {
+	store.Comment
+	Origin string `json:"origin" jsonschema:"quem escreveu: member (uma pessoa do workspace), guest (convidado que entrou por um link, sem login), agent (um agente, com um token de API, ou a revisão automática) ou unknown"`
+}
+
+func withOrigin(c store.Comment) agentComment {
+	origin := originUnknown
+	switch {
+	case c.Agent:
+		origin = originAgent
+	case c.Guest != nil && *c.Guest:
+		origin = originGuest
+	case c.Guest != nil:
+		origin = originMember
+	}
+	return agentComment{c, origin}
+}
+
+func (s *Server) agentComments(ctx context.Context, id string) ([]agentComment, error) {
+	if _, err := s.liveScene(ctx, id); err != nil {
+		return nil, err
+	}
+	list, err := s.store.ListComments(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]agentComment, len(list))
+	for i, c := range list {
+		out[i] = withOrigin(c)
+	}
+	return out, nil
 }
 
 func sceneFiles(files []dsl.File) ([]store.SceneFile, error) {
@@ -305,21 +433,21 @@ type commentInput struct {
 	ThreadID *string  `json:"threadId,omitempty" jsonschema:"id do comentário que está sendo respondido"`
 }
 
-func (s *Server) agentComment(ctx context.Context, c *agentCall, id string, in commentInput) (store.Comment, error) {
+func (s *Server) agentComment(ctx context.Context, c *agentCall, id string, in commentInput) (agentComment, error) {
 	text := strings.TrimSpace(in.Body)
 	if text == "" || len(text) > maxComment {
-		return store.Comment{}, refuse(http.StatusBadRequest, "a comment has between 1 and %d characters", maxComment)
+		return agentComment{}, refuse(http.StatusBadRequest, "a comment has between 1 and %d characters", maxComment)
 	}
 	sc, err := s.liveScene(ctx, id)
 	if err != nil {
-		return store.Comment{}, err
+		return agentComment{}, err
 	}
-	n := store.NewComment{SceneID: id, ThreadID: in.ThreadID, AuthorID: &c.user.ID, AuthorName: c.author(), Body: text}
+	n := store.NewComment{SceneID: id, ThreadID: in.ThreadID, AuthorID: &c.user.ID, AuthorName: c.author(), Body: text, Agent: true}
 	switch {
 	case in.Node != "":
 		el, ok := findNode(sc.Elements, in.Node)
 		if !ok {
-			return store.Comment{}, refuse(http.StatusUnprocessableEntity, "no node %q in this drawing", in.Node)
+			return agentComment{}, refuse(http.StatusUnprocessableEntity, "no node %q in this drawing", in.Node)
 		}
 		n.X, n.Y = el.X+el.Width, el.Y
 	case in.X != nil && in.Y != nil:
@@ -333,7 +461,7 @@ func (s *Server) agentComment(ctx context.Context, c *agentCall, id string, in c
 	if err == nil {
 		s.hub.Notify(id, "comments", nil)
 	}
-	return out, err
+	return withOrigin(out), err
 }
 
 // findNode finds the shape of a node by the id it has in the code.
