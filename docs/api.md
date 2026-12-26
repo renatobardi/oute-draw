@@ -7,7 +7,8 @@ mesmas coisas; a única exceção está [no fim da lista de ferramentas](#mcp). 
 
 ## Token
 
-No workspace, **Tokens de API** → **Novo token**. O token aparece uma única vez. Vai em toda chamada:
+No workspace, **Integrações** → **Ver tokens, chamadas e revogar** → **Novo token**. A página **Integrações** também tem o
+passo a passo de cada cliente e um teste de conexão. O token aparece uma única vez. Vai em toda chamada:
 
 ```
 Authorization: Bearer draw_…

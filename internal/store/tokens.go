@@ -44,7 +44,8 @@ type APIToken struct {
 	// token the person created and pasted. The client wrote it.
 	Client string `json:"client,omitempty"`
 	// LastStatus is how the latest call with it was answered, refused or not; nil when there
-	// is none in the trail. Only ListTokens fills it.
+	// is none in the trail. A client that asks /mcp for a stream of events is told 405, which
+	// says nothing of the connection: it does not count. Only ListTokens fills it.
 	LastStatus *int `json:"lastStatus,omitempty"`
 	// WorkspaceID is the workspace the token works in; only UseToken fills it.
 	WorkspaceID string `json:"-"`
@@ -98,7 +99,8 @@ func (s *Store) CreateToken(ctx context.Context, userID, name string, scopes []s
 
 // ListTokens lists the tokens of one user, or everybody's when userID is "".
 func (s *Store) ListTokens(ctx context.Context, userID string) ([]APIToken, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+tokenCols+`, (SELECT c.status FROM api_calls c WHERE c.token_id = t.id ORDER BY c.id DESC LIMIT 1)
+	rows, err := s.db.Query(ctx, `SELECT `+tokenCols+`, (SELECT c.status FROM api_calls c WHERE c.token_id = t.id
+			AND NOT (c.route = '/mcp' AND c.status = 405) ORDER BY c.id DESC LIMIT 1)
 		FROM api_tokens t JOIN users u ON u.id = t.user_id
 		WHERE $1 = '' OR t.user_id::text = $1 ORDER BY t.revoked_at IS NOT NULL, t.created_at DESC LIMIT 500`, userID)
 	if err != nil {
