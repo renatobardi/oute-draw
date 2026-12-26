@@ -346,6 +346,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/mcp", s.agentGate(s.agentMCP()))
 	// How a client gets a token without the person pasting one (oauth.go).
 	s.oauthRoutes(mux, account)
+	// What an agent without MCP reads to use the API; the same text for everybody.
+	mux.HandleFunc("GET /llms.txt", s.handleAgentText)
 
 	// The editing surface exists twice: for members by scene id, and for anyone
 	// holding a share link by its token. Same handlers, different door.
