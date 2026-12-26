@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { toSceneElement } from "../engine/draw.ts";
 import { compileDiagram } from "./compile.ts";
 import { decompile, type SceneElement } from "./decompile.ts";
-import { iconFile, isIconId } from "./icons.ts";
+import { ICONS, iconFile, iconSvg, isIconId } from "./icons.ts";
 import { freeSlot, iconNode, iconNodeSize, SLOT_GAP } from "./iconNode.ts";
 import { codeFromScene, parseCode, restyleScene } from "./index.ts";
 import { cloud, cloudPack as cloudPackOf, loadBrands, loadClouds } from "./packs.ts";
@@ -217,4 +217,13 @@ test("nó-ícone novo cai fora do rótulo do vizinho, de nome longo ou curto (#2
   assert.equal(freeSlot([{ x: 442, y: 331, width: 44, height: 44 }], 464 + 120, 353, "AWS"), 584);
   // Outra faixa (bem abaixo) não empurra o nó.
   assert.equal(freeSlot([{ x: 400, y: 900, width: 300, height: 20 }], 464, 353, "Azure Function Apps"), 464);
+});
+
+test("iconSvg: nenhum ícone genérico sai com currentColor, a parte que o usa vai na cor do papel", () => {
+  for (const nome of Object.keys(ICONS)) {
+    const svg = iconSvg(nome, "#102030");
+    assert.ok(svg !== null && !/currentcolor/i.test(svg), `${nome} sai com currentColor`);
+  }
+  // O ponto da chave (o `currentColor` do Lucide) fica na cor do resto do ícone.
+  assert.match(iconSvg("key", "#102030")!, /<circle [^>]*fill="#102030"/);
 });

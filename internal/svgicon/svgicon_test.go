@@ -51,6 +51,7 @@ func pixel(t *testing.T, data []byte, x, y int) [4]uint32 {
 
 func TestPaintsTheDrawing(t *testing.T) {
 	red := [4]uint32{255, 0, 0, 255}
+	black := [4]uint32{0, 0, 0, 255}
 	none := [4]uint32{}
 	for _, c := range []struct {
 		name, svg string
@@ -70,6 +71,8 @@ func TestPaintsTheDrawing(t *testing.T) {
 		{"traço acompanha a escala", icon(`<path d="M0 12H24" fill="none" stroke="#f00" stroke-width="6"/>`), 64, 53, red},
 		{"traço não passa da largura", icon(`<path d="M0 12H24" fill="none" stroke="#f00" stroke-width="6"/>`), 64, 40, none},
 		{"traço dentro de transform", icon(`<path transform="scale(2)" d="M0 6H12" fill="none" stroke="#f00" stroke-width="3"/>`), 64, 53, red},
+		{"fill currentColor", icon(`<rect width="24" height="24" fill="currentColor"/>`), 64, 64, black},
+		{"stroke currentColor", icon(`<path d="M0 12H24" fill="none" stroke="currentColor" stroke-width="6"/>`), 64, 53, black},
 		{"com BOM", "\xEF\xBB\xBF" + icon(`<rect width="24" height="24" fill="#f00"/>`), 64, 64, red},
 	} {
 		if got := pixel(t, convert(t, c.svg), c.x, c.y); got != c.want {

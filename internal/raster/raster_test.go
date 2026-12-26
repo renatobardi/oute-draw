@@ -478,3 +478,20 @@ func TestTheRequestTravelsInParts(t *testing.T) {
 		t.Errorf("an empty request: %v", err)
 	}
 }
+
+// key is the "chave" icon as the editor stored it before the colour was resolved: the dot
+// is `fill="currentColor"`, and oksvg refuses the whole file on that.
+const key = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#102030" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" stroke="none"/></svg>`
+
+func TestCurrentColorIcon(t *testing.T) {
+	img := paint(t, Request{Elements: []json.RawMessage{frame(400, 300),
+		el("image", 50, 50, 240, 240, `"fileId":"key","status":"saved"`),
+	}, Files: map[string]render.File{"key": {MimeType: "image/svg+xml", Data: []byte(key)}}, Width: 400})
+	if n := ink(img, 50, 50, 290, 290); n == 0 {
+		t.Fatal("the key icon left nothing painted")
+	}
+	// The dot (16.5, 7.5) of the 24-unit box, at 10x: black, the initial value of `color`.
+	if got := img.RGBAAt(215, 125); !near(got, 0, 0, 0) {
+		t.Errorf("the dot in currentColor: %v, want black", got)
+	}
+}
