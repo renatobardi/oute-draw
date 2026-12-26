@@ -139,11 +139,27 @@ export async function mainMenu(page, item) {
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-/** Um desenho vazio, aberto no editor. */
-export async function blank(t, title, opts) {
+/** O cartão "Comece seu desenho", que cobre o meio do canvas vazio quando a IA está ligada. */
+export const startCard = (page) => page.getByRole("button", { name: "Fechar e desenhar direto" });
+
+/** Fecha o cartão de início, se ele aparecer: as jornadas desenham onde ele fica. */
+export async function closeStartCard(page) {
+  try {
+    await startCard(page).waitFor({ state: "visible", timeout: 2500 });
+  } catch {
+    return false;
+  }
+  await startCard(page).click();
+  await startCard(page).waitFor({ state: "hidden" });
+  return true;
+}
+
+/** Um desenho vazio, aberto no editor, com o canvas livre para desenhar. */
+export async function blank(t, title, { keepStartCard = false, ...opts } = {}) {
   const s = await scene(t.run, title, { elements: [] });
   const page = await openEditor(t, s.id, opts);
-  await page.waitForTimeout(600);
+  if (!keepStartCard) await closeStartCard(page);
+  await page.waitForTimeout(400);
   return { ...s, page };
 }
 

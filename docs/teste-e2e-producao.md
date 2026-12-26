@@ -28,7 +28,7 @@ workflow **E2E produção**, e entrega um relatório em HTML. O código está em
 | `04-colecoes` | Criar, renomear, mover desenho para dentro e para fora, criar de dentro, excluir com desenho |
 | `05-lixeira` | Mandar, restaurar, excluir de vez com confirmação, esvaziar |
 | `06-arquivos` | Exportar nos seis formatos, importar `.draw`, `.excalidraw`, `.drawio` e PlantUML, arquivo que não é desenho |
-| `07-editor` | Cada ferramenta, salvar e recarregar; mover e redimensionar com seta presa, texto preso e grupo; propriedades; desfazer; zoom; menu de contexto; limpar; tema; 390 px |
+| `07-editor` | O cartão "Comece seu desenho" (com a IA ligada); cada ferramenta, salvar e recarregar; mover e redimensionar com seta presa, texto preso e grupo; propriedades; desfazer; zoom; menu de contexto; limpar; tema; 390 px |
 | `08-paineis` | Código do diagrama, estilo do diagrama, slides e apresentação (PDF e PPTX), documento, biblioteca, ícone do time (com SVG hostil), exportar imagem (PNG, SVG, PDF, teclado com a janela aberta), menu do editor |
 | `09-historico` | Salvar versão com nome, prévia, restaurar, excluir |
 | `10-comentarios` | Criar, responder, resolver, reabrir, excluir; comentar a partir de um elemento; marcação como texto |
@@ -36,7 +36,7 @@ workflow **E2E produção**, e entrega um relatório em HTML. O código está em
 | `12-convidado` | Sem login: link de leitura (não escreve, nem pela API), link de edição com senha, desenho ao vivo com o membro, comentário de convidado com marcação, link revogado, expirado e de desenho na lixeira |
 | `13-membros` | Lista, o último dono não sai, convite (criar, link, página do convite, cancelar) |
 | `14-tokens` | Criar token, API de agentes (ler, escrever, comentar, exportar), token só de leitura, chamadas, revogar |
-| `15-configuracoes` | Nome do workspace, uso e limites, estilo do time, presets de IA, interruptor da IA, auditoria |
+| `15-configuracoes` | Nome do workspace, uso e limites, estilo do time, presets de IA, ligar e desligar a IA do workspace, auditoria |
 | `16-perfil` | Perfil, avatar, tema, avisos de menção, sino, a janela de excluir a conta (sem confirmar) |
 | `17-dados` | Exportar o workspace (`.zip`) e os dados da conta (JSON) |
 | `99-limpeza` | Conferir que nada ficou, excluir o workspace pela tela, voltar atrás ("Manter") e excluir de novo |
@@ -71,15 +71,23 @@ roteiro para na suíte 02 e não escreve nada.
 O login é do Google, e o roteiro não digita senha: ele usa uma sessão sua, guardada como segredo do ambiente
 `e2e-producao` do GitHub. A sessão vale 7 dias (`OAUTH2_PROXY_COOKIE_EXPIRE`).
 
-1. No navegador, com o Draw aberto e a sua sessão, abra as ferramentas de desenvolvedor, aba **Rede**, recarregue e
-   clique no pedido `me`. Em **Cabeçalhos do pedido**, copie o valor inteiro de `Cookie`.
-2. No terminal, grave o segredo. O comando pede o valor e não o mostra; cole e tecle Enter:
+1. Crie o ambiente, se ele ainda não existir (o GitHub não o cria ao gravar o segredo):
+
+    ```sh
+    gh api -X PUT repos/renatobardi/oute-draw/environments/e2e-producao --jq .name
+    ```
+
+2. No navegador, com o Draw aberto e a sua sessão, abra as ferramentas de desenvolvedor, aba **Rede**, recarregue e
+   clique no pedido `me`. Na aba **Headers**, em **Request Headers**, clique com o botão direito na linha `Cookie` e
+   escolha **Copy value**. O valor traz os cookies da sessão de uma vez (`__Host-oute_draw=…; _oute_draw=…`).
+   A coluna "Value" da aba **Cookies** não serve: ela copia só o trecho visível de um cookie.
+3. No terminal, grave o segredo. O comando pede o valor e não o mostra; cole e tecle Enter:
 
     ```sh
     gh secret set E2E_SESSION_COOKIE --env e2e-producao --repo renatobardi/oute-draw
     ```
 
-3. Opcional, do mesmo jeito: `E2E_EXPECT_EMAIL` (o e-mail da conta; o roteiro para se a sessão for de outra) e
+4. Opcional, do mesmo jeito: `E2E_EXPECT_EMAIL` (o e-mail da conta; o roteiro para se a sessão for de outra) e
    `E2E_INVITE_EMAIL` (o endereço que recebe o convite de teste).
 
 O valor é uma credencial: não vai para conversa, issue, arquivo nem linha de comando. Se vazar, saia do Draw em todos
