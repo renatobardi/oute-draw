@@ -159,3 +159,16 @@ func TestMeasure(t *testing.T) {
 		fmt.Printf("%-34s %6.2fs  %s\n", name, time.Since(start).Seconds(), outcome)
 	}
 }
+
+// The kernel counts the memory the runtime has mapped, in steps of 64 MB and with what it
+// already gave back; the ceiling is about what the painter holds. The most text holds some
+// 160 MB and maps some 280: under a ceiling between the two it has to be painted.
+// With too little between the ceiling and the kernel's limit the painter died of memory it
+// was not using, on a busy machine and at the real ceiling.
+func TestMappedMemoryIsNotTheCeiling(t *testing.T) {
+	p := NewPainter()
+	p.memory = 256 << 20
+	if _, err := p.PNG(context.Background(), hostile()["the most text"]); err != nil {
+		t.Errorf("under %d MiB: %v", p.memory>>20, err)
+	}
+}
