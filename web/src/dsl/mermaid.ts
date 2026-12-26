@@ -1,7 +1,7 @@
 // Mermaid `flowchart`/`graph` → o mesmo diagrama da linguagem do Draw, para passar pelo mesmo
 // layout e compilador. Outros tipos de diagrama não entram por aqui.
 
-import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramNode, type Direction, type ParseResult, type Problem } from "./model.ts";
+import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramNode, type Direction, type ParseResult, type Problem, type Shape } from "./model.ts";
 
 const HEADER = /^\s*(flowchart|graph)(\s+(TB|TD|BT|LR|RL))?\s*(?:;\s*)?$/;
 const DIRECTIONS: Record<string, Direction> = { TB: "down", TD: "down", BT: "up", LR: "right", RL: "left" };
@@ -13,15 +13,16 @@ export const isMermaidFlowchart = (source: string) => {
 };
 
 // Do mais longo para o mais curto: `((` antes de `(`.
-const SHAPES: [string, string, string?][] = [
-  ["((", "))"],
+// `{…}` (decisão) e `((…))` (início e fim) têm forma própria; o cilindro, o ícone de banco; o resto, caixa.
+const SHAPES: [string, string, string?, Shape?][] = [
+  ["((", "))", undefined, "terminal"],
   ["([", "])"],
   ["[(", ")]", "database"],
   ["[[", "]]"],
   ["{{", "}}"],
   ["[", "]"],
   ["(", ")"],
-  ["{", "}"],
+  ["{", "}", undefined, "decision"],
   [">", "]"],
 ];
 
@@ -105,16 +106,21 @@ export const parseMermaid = (source: string): ParseResult => {
       }
       const shape = SHAPES.find(([start]) => text.startsWith(start, pos));
       if (shape) {
-        const [start, end, icon] = shape;
+        const [start, end, icon, form] = shape;
         const from = pos + start.length;
         const quoted = text[from] === '"' ? text.indexOf('"', from + 1) : -1;
         const to = text.indexOf(end, quoted < 0 ? from : quoted + 1);
         if (to < 0) throw new Stop(offset + pos + 1, `Falta "${end}" para fechar o rótulo.`);
         node.label = clean(text.slice(from, to)) || m[0];
+        // O nó tem forma ou ícone, nunca os dois; vale o da última vez que ele foi escrito.
         if (icon) {
           node.icon = icon;
           node.role = "dados";
-        }
+          delete node.shape;
+        } else if (form) {
+          node.shape = form;
+          delete node.icon;
+        } else delete node.shape;
         pos = to + end.length;
       }
       if (text.startsWith(":::", pos)) {

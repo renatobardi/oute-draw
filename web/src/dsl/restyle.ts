@@ -82,6 +82,7 @@ const groupColors = (role: Role, style: ResolvedStyle) => {
 const PILL_BORDER = { pastel: "73", strong: "", outline: "b3" } as const;
 
 const SHAPES = new Set(["rectangle", "diamond", "ellipse"]);
+const FORMS = new Map<string, Form>([["diamond", "diamond"], ["ellipse", "ellipse"]]);
 
 // ---------------------------------------------------------------- conectores
 
@@ -163,12 +164,48 @@ const clip = ([x1, y1]: Point, [x2, y2]: Point, b: Box): [number, number] | null
   return from < to ? [from, to] : null;
 };
 
+/** Contorno de um nó que não é retângulo: a ligação encosta nele, não na caixa em volta. */
+type Form = "diamond" | "ellipse";
+
+/** Trecho da reta `p`→`q` (de 0 a 1) dentro do contorno da forma, engordado de `by`; sem forma, da caixa. */
+const clipForm = (p: Point, q: Point, b: Box, form: Form | undefined, by: number): [number, number] | null => {
+  if (!form) return clip(p, q, grow(b, by));
+  const [cx, cy] = centre(b);
+  const rx = b.width / 2 + by;
+  const ry = b.height / 2 + by;
+  // Em unidades de raio, a forma é o círculo (elipse) ou o losango de raio 1: u = (x - cx) / rx, v = (y - cy) / ry.
+  const [u1, v1, du, dv] = [(p[0] - cx) / rx, (p[1] - cy) / ry, (q[0] - p[0]) / rx, (q[1] - p[1]) / ry];
+  if (form === "ellipse") {
+    const a = du * du + dv * dv;
+    if (a === 0) return null;
+    const half = -(u1 * du + v1 * dv) / a;
+    const disc = half * half - (u1 * u1 + v1 * v1 - 1) / a;
+    if (disc <= 0) return null;
+    const [t0, t1] = [half - Math.sqrt(disc), half + Math.sqrt(disc)];
+    return t1 <= 0 || t0 >= 1 ? null : [Math.max(0, t0), Math.min(1, t1)];
+  }
+  // Losango: quatro semiplanos ±u ± v ≤ 1.
+  let from = 0;
+  let to = 1;
+  for (const [su, sv] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const slope = su * du + sv * dv;
+    const room = 1 - (su * u1 + sv * v1);
+    if (slope === 0) {
+      if (room < 0) return null;
+    } else if (slope > 0) to = Math.min(to, room / slope);
+    else from = Math.max(from, room / slope);
+  }
+  return from < to ? [from, to] : null;
+};
+
 const grow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, width: b.width + 2 * by, height: b.height + 2 * by });
 
 /** Um nó como obstáculo: o quadrado e, embaixo dele, o nome (a caixa sem ícone já o contém). */
 interface Shape {
   tile: Box;
   name?: Box;
+  /** Losango ou elipse; sem isto, o quadrado. */
+  form?: Form;
 }
 const parts = (s: Shape) => (s.name ? [s.tile, s.name] : [s.tile]);
 
@@ -183,8 +220,9 @@ const straight = (from: Shape, to: Shape, others: Shape[], shift: number): Point
   const n: Point = [((z[1] - a[1]) / length) * shift, (-(z[0] - a[0]) / length) * shift];
   const p: Point = [a[0] + n[0], a[1] + n[1]];
   const q: Point = [z[0] + n[0], z[1] + n[1]];
-  const start = Math.max(0, ...parts(from).map((b) => clip(p, q, grow(b, 1))?.[1] ?? 0));
-  const end = Math.min(1, ...parts(to).map((b) => clip(p, q, grow(b, 1))?.[0] ?? 1));
+  const reach = (s: Shape) => parts(s).map((b) => clipForm(p, q, b, b === s.tile ? s.form : undefined, 1));
+  const start = Math.max(0, ...reach(from).map((c) => c?.[1] ?? 0));
+  const end = Math.min(1, ...reach(to).map((c) => c?.[0] ?? 1));
   if (start >= end) return null;
   const at = (t: number): Point => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
   const line = [at(start), at(end)];
@@ -476,7 +514,8 @@ const restyleWith = (
     const text = iconOf(tile)
       ? live.find((el) => el.type === "text" && (el.containerId === tile.id || (dslOf(el)?.k === "nlabel" && (dslOf(el) as { id: string }).id === id)))
       : undefined;
-    if (!text) return { tile: box(tile) };
+    const form = FORMS.get(tile.type);
+    if (!text) return { tile: box(tile), ...(form ? { form } : {}) };
     // Com as medidas que o nome terá depois desta troca, e a legenda embaixo dele.
     const name = box({ ...text, ...patches.get(text.id) });
     const caption = live.find((el) => dslOf(el)?.k === "ncaption" && (dslOf(el) as { id: string }).id === id);
