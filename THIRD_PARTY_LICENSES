@@ -1080,7 +1080,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-golang.org/x/image (usado pelo oksvg e pelo rasterx) — BSD de três cláusulas
+golang.org/x/image (usado pelo oksvg e pelo rasterx; as fontes Go Regular e Go Mono,
+de golang.org/x/image/font/gofont, são as do texto na imagem PNG de um desenho) — BSD de três cláusulas
 https://pkg.go.dev/golang.org/x/image
 ================================================================================
 

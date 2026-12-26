@@ -54,6 +54,7 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 | API de agentes (`/api/v1/`, `/mcp`), por pessoa | 120 por minuto, rajada de 40 | 429 |
 | API de agentes, por workspace, somando as pessoas | 600 por minuto, rajada de 200 | 429 |
 | Enviar ícone SVG, por pessoa | 30 por minuto, rajada de 120 | 429 |
+| Imagem PNG de um desenho (`?format=png`, `export_image`) | 15 s e 320 MiB por imagem, num processo à parte; uma de cada vez, espera de até 5 s; 4 milhões de pixels; 16 MiB de arquivo (2 MiB pelo MCP) | 422 (pesado demais) ou 503 |
 | Elementos de um ícone, contadas as referências internas | 20.000 | 400, antes de pintar |
 
 As outras rotas JSON (de membro) passam de 40 MiB para 1 MiB, menos as que levam um desenho inteiro

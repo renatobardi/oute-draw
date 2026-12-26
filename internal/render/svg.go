@@ -117,16 +117,73 @@ func SVG(elements []scene.Element, files map[string]File, background string) []b
 	return []byte(s.String())
 }
 
-// open writes the root tag, sized to the elements, and the page colour.
-func open(s *strings.Builder, elements []scene.Element, background string) {
+// View is the area a picture of the elements shows: what they take, and a margin around.
+func View(elements []scene.Element) Box {
 	b, ok := Bounds(elements)
 	if !ok {
 		b = Box{0, 0, 0, 0}
 	}
-	x, y := b.MinX-padding, b.MinY-padding
-	w, h := b.MaxX-b.MinX+2*padding, b.MaxY-b.MinY+2*padding
-	fmt.Fprintf(s, `<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">`, n(w), n(h), n(x), n(y), n(w), n(h))
+	return Box{b.MinX - padding, b.MinY - padding, b.MaxX + padding, b.MaxY + padding}
+}
+
+// Page is the colour of the page as a picture paints it: white when the drawing names
+// none it can read, and "" when the page is see-through.
+func Page(background string) string {
 	if bg := color(background, "#ffffff"); visible(bg) {
+		return bg
+	}
+	return ""
+}
+
+// Shapes draws, as an SVG of the given view, the elements that are neither text nor
+// image, with no page behind them. It is what a painter that draws those two by itself
+// (internal/raster) asks for, so a shape is traced in one place only.
+func Shapes(elements []scene.Element, view Box) []byte {
+	var s strings.Builder
+	w, h := view.MaxX-view.MinX, view.MaxY-view.MinY
+	fmt.Fprintf(&s, `<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">`, n(w), n(h), n(view.MinX), n(view.MinY), n(w), n(h))
+	for _, el := range elements {
+		if el.Kind != "text" && el.Kind != "image" {
+			draw(&s, el, nil)
+		}
+	}
+	s.WriteString(`</svg>`)
+	return []byte(plainColors(s.String()))
+}
+
+// A colour with its own transparency (#rrggbbaa, #rgba), as the attribute of that name
+// and its -opacity: the painter this is for reads only the plain forms.
+var alphaColor = regexp.MustCompile(` (fill|stroke)="#([0-9a-fA-F]{8}|[0-9a-fA-F]{4})"`)
+
+// The same painter rounds a rectangle only when told both radii.
+var rectRadius = regexp.MustCompile(`(<rect [^>]*? rx="([^"]*)")`)
+
+func plainColors(svg string) string {
+	svg = rectRadius.ReplaceAllString(svg, `$1 ry="$2"`)
+	return alphaColor.ReplaceAllStringFunc(svg, func(attr string) string {
+		m := alphaColor.FindStringSubmatch(attr)
+		hex := m[2]
+		if len(hex) == 4 {
+			hex = string([]byte{hex[0], hex[0], hex[1], hex[1], hex[2], hex[2], hex[3], hex[3]})
+		}
+		a, _ := strconv.ParseUint(hex[6:], 16, 8)
+		return fmt.Sprintf(` %s="#%s" %s-opacity="%s"`, m[1], hex[:6], m[1], n(float64(a)/255))
+	})
+}
+
+// Ink is the colour an element is traced in, and whether there is any to see.
+func Ink(el scene.Element) (string, bool) {
+	c := stroke(el)
+	return c, visible(c)
+}
+
+// open writes the root tag, sized to the elements, and the page colour.
+func open(s *strings.Builder, elements []scene.Element, background string) {
+	v := View(elements)
+	x, y := v.MinX, v.MinY
+	w, h := v.MaxX-v.MinX, v.MaxY-v.MinY
+	fmt.Fprintf(s, `<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">`, n(w), n(h), n(x), n(y), n(w), n(h))
+	if bg := Page(background); bg != "" {
 		fmt.Fprintf(s, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>`, n(x), n(y), n(w), n(h), bg)
 	}
 }
