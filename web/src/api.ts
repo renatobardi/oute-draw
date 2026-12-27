@@ -174,6 +174,25 @@ export interface TeamStyleView {
   default: TeamStyle;
 }
 
+/** Um estilo da lista do workspace: o nome, se é o padrão e quantos desenhos o escolheram. */
+export interface TeamStyleEntry {
+  id: string;
+  name: string;
+  default: boolean;
+  style: TeamStyle;
+  scenes: number;
+  updatedAt: string;
+}
+
+export interface TeamStylesView {
+  styles: TeamStyleEntry[];
+  /** "Padrão do Draw", para começar um estilo novo a partir dele. */
+  default: TeamStyle;
+  max: number;
+  /** Só na resposta de excluir: quantos desenhos usavam o estilo e voltaram a seguir o padrão. */
+  released?: number;
+}
+
 export interface Collection {
   id: string;
   name: string;
@@ -184,6 +203,8 @@ export interface SceneMeta {
   id: string;
   title: string;
   collectionId: string | null;
+  /** O estilo do time que o desenho escolheu; nulo = segue o padrão do workspace. */
+  styleId: string | null;
   ownerName: string;
   version: number;
   hasThumbnail: boolean;
@@ -567,7 +588,7 @@ export const api = {
   },
   createScene: (s: { title: string; collectionId?: string | null; elements?: unknown[]; appState?: unknown }) =>
     request<{ id: string }>("POST", w("/api/scenes"), s),
-  patchScene: (id: string, patch: { title?: string; collectionId?: string | null; slideOrder?: string[] }) =>
+  patchScene: (id: string, patch: { title?: string; collectionId?: string | null; styleId?: string | null; slideOrder?: string[] }) =>
     request<void>("PATCH", w(`/api/scenes/${id}`), patch),
   trashScene: (id: string) => request<void>("DELETE", w(`/api/scenes/${id}`)),
   purgeScene: (id: string) => request<void>("DELETE", w(`/api/scenes/${id}?permanent=1`)),
@@ -602,6 +623,11 @@ export const api = {
 
   teamStyle: () => get<TeamStyleView>(w("/api/team-style")),
   saveTeamStyle: (style: TeamStyle) => request<TeamStyleView>("PUT", w("/api/team-style"), style),
+  teamStyles: () => get<TeamStylesView>(w("/api/team-styles")),
+  createTeamStyle: (style: TeamStyle) => request<TeamStylesView>("POST", w("/api/team-styles"), style),
+  updateTeamStyle: (id: string, style: TeamStyle) => request<TeamStylesView>("PUT", w(`/api/team-styles/${id}`), style),
+  setDefaultTeamStyle: (id: string) => request<TeamStylesView>("PUT", w(`/api/team-styles/${id}/default`)),
+  deleteTeamStyle: (id: string) => request<TeamStylesView>("DELETE", w(`/api/team-styles/${id}`)),
   saveAiPresets: (presets: AiPresets) => request<TeamStyleView>("PUT", w("/api/ai/presets"), presets),
 
   aiStatus: () => get<AiStatus>(w("/api/ai/status")),
