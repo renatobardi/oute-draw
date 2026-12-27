@@ -358,7 +358,20 @@ func TestGradientsBecomeTheirAverageColour(t *testing.T) {
 // part of the gradient code: chains of hrefs that do resolve (the resolver follows 8), many
 // shapes asking for them, and one gradient with thousands of stops. Cleaning and the whole
 // way to the PNG must stay far below the time the painter is given (5 s).
+//
+// Measured on a dev machine, the slowest PNG takes 35 ms, and 1.6 s with -race (what the CI
+// runs); loaded by other sessions it took 4.1 s with -race (issue #481), and the shapes tests
+// took up to 4.5 times their quiet time on the CI (issue #404). So with -race the ceiling is
+// 12 s for the PNG (7 times the quiet time, still under the 16 s a tenfold step would take) and
+// 3 s for Clean (a tenfold step of its 0.31 s); without it 4 s and 1 s. With -race the painter
+// is also given 20 s, so a slow machine fails on the ceiling and not on the painter's own 5 s.
 func TestCleanCeilingWithGradients(t *testing.T) {
+	cleanCeiling, pngCeiling := time.Second, 4*time.Second
+	painter := NewPainter()
+	if raceOn {
+		cleanCeiling, pngCeiling = 3*time.Second, 12*time.Second
+		painter.timeout, painter.wait = 20*time.Second, 20*time.Second
+	}
 	fill := func(b *strings.Builder, ref func(i int) string) {
 		for i := 0; b.Len() < MaxSize-64; i++ {
 			fmt.Fprintf(b, `<path d="M0 0h24v24H0z" fill="url(#%s)"/>`, ref(i))
@@ -420,7 +433,7 @@ func TestCleanCeilingWithGradients(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		t.Logf("%s: %d bytes, Clean %v (%v)", name, len(in), took, err)
-		if took > time.Second {
+		if took > cleanCeiling {
 			t.Errorf("%s: Clean levou %v", name, took)
 		}
 		if err != nil {
@@ -429,13 +442,13 @@ func TestCleanCeilingWithGradients(t *testing.T) {
 		start = time.Now()
 		// A chain past 8 never reaches its stops: the shapes keep a reference nobody
 		// resolves and nothing is painted, which is refused, quickly.
-		_, err = NewPainter().PNG(context.Background(), []byte(in))
+		_, err = painter.PNG(context.Background(), []byte(in))
 		if want := strings.Contains(name, "não resolve"); want != errors.Is(err, ErrInvalid) || err != nil && !want {
 			t.Fatalf("%s: PNG: %v", name, err)
 		}
 		took = time.Since(start)
 		t.Logf("%s: até o PNG %v", name, took)
-		if took > 4*time.Second {
+		if took > pngCeiling {
 			t.Errorf("%s: até o PNG levou %v", name, took)
 		}
 	}
