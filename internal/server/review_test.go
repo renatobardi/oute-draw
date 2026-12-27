@@ -195,6 +195,55 @@ func TestTheReviewIsATool(t *testing.T) {
 	}
 }
 
+// The comments of the review are not a person's, whoever asked for it: both doors that
+// list comments to an agent (the route and the tool) mark them as an agent's.
+func TestTheCommentsOfTheReviewComeBackMarkedAsAgent(t *testing.T) {
+	e := withAI(t, true, false)
+	byPerson, byAgent := e.referenceScene(), e.referenceScene()
+	e.fake.reply(referenceFindings, referenceFindings)
+	tok := e.token(editor, "read", "write")
+
+	if n := len(e.reviewOK(editor, byPerson).Created); n != 2 {
+		t.Fatalf("review by a person created %d", n)
+	}
+	var out reviewOut
+	e.want(e.agent("POST", "/api/v1/scenes/"+byAgent+"/review", tok.Secret, nil), 200).json(t, &out)
+	if len(out.Created) != 2 {
+		t.Fatalf("review by an agent created %d", len(out.Created))
+	}
+	// A person's own comment on the same drawing stays a member's.
+	e.want(e.do("POST", "/api/scenes/"+byPerson+"/comments", editor, map[string]any{"body": "de uma pessoa"}), 201)
+
+	s, err := e.mcp(tok.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, wantReview := range map[string]int{byPerson: 2, byAgent: 2} {
+		var byRoute []agentComment
+		e.want(e.agent("GET", "/api/v1/scenes/"+id+"/comments", tok.Secret, nil), 200).json(t, &byRoute)
+		var byTool commentsOut
+		if text, failed := e.call(s, "list_comments", map[string]any{"id": id}, &byTool); failed {
+			t.Fatalf("list_comments: %s", text)
+		}
+		for door, list := range map[string][]agentComment{"route": byRoute, "tool": byTool.Comments} {
+			found := 0
+			for _, c := range list {
+				if strings.HasPrefix(c.Body, "Revisão · ") {
+					found++
+					if c.Origin != originAgent || !c.Agent {
+						t.Errorf("%s: review comment %.30q has origin %q", door, c.Body, c.Origin)
+					}
+				} else if c.Origin != originMember {
+					t.Errorf("%s: %.30q has origin %q, want member", door, c.Body, c.Origin)
+				}
+			}
+			if found != wantReview {
+				t.Errorf("%s: %d review comments, want %d", door, found, wantReview)
+			}
+		}
+	}
+}
+
 func TestTheReviewFailsWithoutLeavingComments(t *testing.T) {
 	e := withAI(t, true, false)
 	id := e.referenceScene()
