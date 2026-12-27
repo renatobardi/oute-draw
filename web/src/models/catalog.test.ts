@@ -1,9 +1,8 @@
 // Catálogo de modelos (#414): todo modelo é válido e o que tem código é lido pelo mesmo `parseCode` do código colado.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { before, test } from "node:test";
 
 import { readdirSync } from "node:fs";
-import { before } from "node:test";
 
 import { budgetOf, framesOf, overBudget } from "../dsl/frames.ts";
 import { parseCode } from "../dsl/index.ts";
