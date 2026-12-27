@@ -41,7 +41,7 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
       </button>
       <aside
         aria-label="Estilo do diagrama"
-        className={cn("flex max-h-[calc(100vh-8.5rem)] w-62 flex-col gap-3 overflow-y-auto rounded-2xl border border-border bg-card p-3.5", !open && "max-md:hidden")}
+        className={cn("flex max-h-[calc(100vh-8.5rem)] w-62 flex-col gap-3 overflow-y-auto rounded-2xl border border-border bg-card p-3.5 max-md:max-h-[calc(100vh-16rem)]", !open && "max-md:hidden")}
       >
         <div>
           <h2 className="text-sm font-medium">Estilo do diagrama</h2>
