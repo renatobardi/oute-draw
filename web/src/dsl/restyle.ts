@@ -5,7 +5,7 @@
 import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
-import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
+import { iconFile, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Diagram, DiagramStyle, Role } from "./model.ts";
 import { overlapping, segments, spatial, type Segment } from "./route.ts";
@@ -452,7 +452,8 @@ const restyleWith = (
     // A figura do time não depende da cor. E o nome pode ter outra figura hoje (o ícone foi excluído e um novo
     // entrou com o mesmo nome): o desenho antigo fica com a que ele tinha.
     if (icon.startsWith("team:") && typeof el.fileId === "string") return;
-    const file = iconFile(icon, nodeColors(role, style, false).icon);
+    // A peça tem três tons e contorno: o papel e o modo de cor do estilo escolhem todos (#451).
+    const file = isPiece(icon) ? pieceFile(icon, role, high ? "outline" : style.color) : iconFile(icon, nodeColors(role, style, false).icon);
     if (!file) return;
     files.set(file.id, file);
     set(el, { fileId: file.id });
@@ -484,7 +485,9 @@ const restyleWith = (
     if (m?.k === "node") {
       const icon = iconOf(el);
       const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(el), iconStyle(icon), !icon);
-      set(el, { ...sketch, ...(does.has("color") ? { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } : {}) });
+      // O quadrado da peça não se pinta: a peça é o desenho (#451).
+      const own = icon && isPiece(icon) ? { strokeColor: "transparent", backgroundColor: "transparent", strokeWidth: 1, strokeStyle: "solid", fillStyle: "solid" } : { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle };
+      set(el, { ...sketch, ...(does.has("color") ? own : {}) });
     } else if (m?.k === "group") {
       set(el, { ...sketch, ...(does.has("color") ? groupColors(groupRoles.get(m.gid)!, style) : {}) });
     } else if (m?.k === "gpill") {
@@ -504,6 +507,9 @@ const restyleWith = (
       // Ícone posto pela biblioteca: acompanha o papel que tiver.
       const icon = el.customData?.icon;
       if (isIconId(icon) && isRole(el.customData?.role) && does.has("color")) recolor(el, icon, el.customData.role);
+      // Peça posta pela biblioteca: `custom: { piece, role }`, e acompanha o papel e o estilo (#451).
+      const piece = el.customData?.piece;
+      if (typeof piece === "string" && isIconId(`piece:${piece}`) && isRole(el.customData?.role) && does.has("color")) recolor(el, `piece:${piece}`, el.customData.role);
     } else if (el.type === "text" && tileOfPart(el)) {
       label(el, tileOfPart(el)!);
     } else if (!m && isRole(el.customData?.role) && does.has("color")) {

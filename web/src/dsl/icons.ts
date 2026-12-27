@@ -59,7 +59,9 @@ import {
   Zap,
 } from "lucide";
 
+import type { Role } from "./model.ts";
 import { brand, cloud, teamIcon } from "./packs.ts";
+import { pieceById, pieceSvg, pieceTones, type ToneMode } from "./pieces/index.ts";
 
 type IconNode = [string, Record<string, string | number | undefined>][];
 
@@ -123,7 +125,11 @@ export const ICONS: Record<string, IconNode> = {
 };
 
 /** Forma de um id de ícone. O que vem de um arquivo de fora só passa se tiver esta. */
-export const isIconId = (v: unknown): v is string => typeof v === "string" && (Object.hasOwn(ICONS, v) || /^(si|team|cloud):[a-z0-9_-]{1,64}$/.test(v));
+export const isIconId = (v: unknown): v is string =>
+  typeof v === "string" && (Object.hasOwn(ICONS, v) || /^(si|team|cloud):[a-z0-9_-]{1,64}$/.test(v) || (v.startsWith("piece:") && !!pieceById(v.slice(6))));
+
+/** Peça isométrica (#451): três tons e contorno, que vêm do papel e do estilo, não de uma cor só. */
+export const isPiece = (icon: string) => icon.startsWith("piece:");
 
 const isTeam = (icon: string) => icon.startsWith("team:");
 
@@ -144,6 +150,7 @@ export const iconSvg = (icon: string, color: string): string | null => {
     return found ? `${open} fill="${color}"><path d="${found[1]}"/></svg>` : null;
   }
   if (icon.startsWith("cloud:")) return cloud(icon.slice(6))?.[1] ?? null;
+  if (isPiece(icon)) return pieceSvg(icon.slice(6), pieceTones("externo", "pastel"));
   if (!Object.hasOwn(ICONS, icon)) return null;
   const body = ICONS[icon]
     .map(([tag, attrs]) => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v === "currentColor" ? color : v}"`).join(" ")}/>`)
@@ -154,7 +161,14 @@ export const iconSvg = (icon: string, color: string): string | null => {
 /** `btoa` só lê Latin-1; alguns SVG oficiais têm outros caracteres. */
 export const svgDataURL = (svg: string) => `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 
+/** O arquivo da peça no papel e no modo de cor dados. `null`: não há peça com esse id. */
+export const pieceFile = (icon: string, role: Role, mode: ToneMode) => {
+  const svg = isPiece(icon) ? pieceSvg(icon.slice(6), pieceTones(role, mode)) : null;
+  return svg === null ? null : { id: `dsl-piece-${icon.slice(6)}-${role}-${mode}`, mimeType: "image/svg+xml", dataURL: `data:image/svg+xml;base64,${btoa(svg)}`, created: 1 };
+};
+
 export const iconFile = (icon: string, color: string) => {
+  if (isPiece(icon)) return pieceFile(icon, "externo", "pastel");
   if (icon.startsWith("cloud:")) {
     // O SVG vai como veio, na cor dele: o id não leva a cor do papel.
     const svg = iconSvg(icon, color);

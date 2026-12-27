@@ -164,7 +164,9 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     tiles.set(n.id, push(`dsl-n-${n.id}`, shaped ? FORMS[shaped] : "rectangle", tile, meta, { ...look, role: eff, groups, bound: [] }));
     if (n.icon) {
       // O arquivo e a cor do ícone saem do estilo, no fim.
-      push(`dsl-n-${n.id}-icon`, "image", { x: cx - 12, y: box.y + 10, width: 24, height: 24 }, { k: "icon", id: n.id }, {
+      // A peça (#451) ocupa o quadrado inteiro, que não se pinta; o ícone, 24 px no meio dele.
+      const face = n.icon.startsWith("piece:") ? { x: tile.x, y: tile.y, width: TILE, height: TILE } : { x: cx - 12, y: box.y + 10, width: 24, height: 24 };
+      push(`dsl-n-${n.id}-icon`, "image", face, { k: "icon", id: n.id }, {
         groups,
         style: { stroke: "transparent", fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100 },
         image: { status: "saved", scale: [1, 1] },
