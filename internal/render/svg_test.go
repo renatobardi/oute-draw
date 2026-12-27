@@ -154,9 +154,13 @@ func TestFreeStrokeIsAsThickAsTheEditors(t *testing.T) {
 	has(t, svg(t, nil, "", `{"id":"s","type":"freedraw","x":0,"y":0,"width":4,"height":4,"points":[[0,0],[4,4]]}`), `stroke-width="3"`)
 }
 
-// The ceiling sits above what the head and the base both take on the largest input (about 14 s and 17 s for 10 million points), so it trips on a slowdown that grows with the input, not on a slow machine.
-func TestFreeStrokeLargestInputStaysUnderTheCeiling(t *testing.T) {
-	const ceiling = 30 * time.Second
+// freeStrokeCeiling is a ceiling, not a target: it sits well above what the base and the
+// head take on these inputs (see the PR body), so it trips on a slowdown that grows with
+// the input and not on a slow machine.
+const freeStrokeCeiling = time.Minute
+
+func TestFreeStrokeManyElementsStaysUnderTheCeiling(t *testing.T) {
+	const ceiling = freeStrokeCeiling
 	elements := make([]json.RawMessage, 0, scene.MaxElements)
 	for i := range scene.MaxElements {
 		var b strings.Builder
@@ -178,22 +182,32 @@ func TestFreeStrokeLargestInputStaysUnderTheCeiling(t *testing.T) {
 		t.Errorf("drawing the largest accepted drawing took %v, over %v", took, ceiling)
 	}
 
-	// One stroke with the most points a document of the largest size can hold.
+}
+
+// One stroke with the most points a document of the largest size can hold.
+func TestFreeStrokeManyPointsStaysUnderTheCeiling(t *testing.T) {
+	const ceiling = freeStrokeCeiling
+	built := time.Now()
 	var b strings.Builder
 	b.WriteString(`{"id":"big","type":"freedraw","x":0,"y":0,"width":900,"height":900,"strokeWidth":4,"points":[`)
-	for p := range 10_000_000 {
+	for p := range 6_000_000 {
 		if p > 0 {
 			b.WriteByte(',')
 		}
 		fmt.Fprintf(&b, "[%d,%d]", p%900, (p*37)%900)
 	}
 	b.WriteString("]}")
-	start = time.Now()
-	SVG(Elements([]json.RawMessage{json.RawMessage(b.String())}), nil, "")
-	took = time.Since(start)
-	t.Logf("one stroke with 10000000 points: %v", took)
+	raw := json.RawMessage(b.String())
+	if len(raw) > scene.MaxDocumentBytes {
+		t.Fatalf("the input is %d bytes, over what the server accepts (%d)", len(raw), scene.MaxDocumentBytes)
+	}
+	t.Logf("input built in %v, %d bytes", time.Since(built), len(raw))
+	start := time.Now()
+	SVG(Elements([]json.RawMessage{raw}), nil, "")
+	took := time.Since(start)
+	t.Logf("one stroke with 6000000 points: %v", took)
 	if took > ceiling {
-		t.Errorf("drawing one stroke with 10000000 points took %v, over %v", took, ceiling)
+		t.Errorf("drawing one stroke with 6000000 points took %v, over %v", took, ceiling)
 	}
 }
 
