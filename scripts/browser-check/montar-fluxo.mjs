@@ -293,6 +293,18 @@ const selecionaEAjusta = async (page) => {
   await page.waitForTimeout(900);
 };
 
+const medirMais = () => {
+  const todos = [...document.querySelectorAll("[data-flow-next]")];
+  const escondidos = todos.filter((el) => getComputedStyle(el).visibility === "hidden").length;
+  const boxes = todos.filter((el) => getComputedStyle(el).visibility !== "hidden").map((el) => ({ dir: el.getAttribute("data-flow-next"), r: el.getBoundingClientRect() }));
+  const hit = (el) => { const c = el.getBoundingClientRect(); const top = document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2); return top === el; };
+  const dentro = (c) => c.left >= 0 && c.top >= 0 && c.right <= innerWidth && c.bottom <= innerHeight;
+  const outros = [...document.querySelectorAll("button, [role=toolbar], nav, header, aside, [role=group]")].filter((o) => !o.closest("[data-flow-layer]") && o.getClientRects().length && getComputedStyle(o).visibility !== "hidden");
+  const sobre = [];
+  for (const { dir, r: c } of boxes) for (const o of outros) { const q = o.getBoundingClientRect(); if (q.width && q.height && q.left < c.right && q.right > c.left && q.top < c.bottom && q.bottom > c.top) sobre.push(`${dir}×${o.getAttribute("aria-label") ?? o.tagName}`); }
+  return { n: boxes.length, escondidos, livres: todos.filter((el) => getComputedStyle(el).visibility !== "hidden").map(hit), dentro: boxes.map((x) => dentro(x.r)), sobre: [...new Set(sobre)], alvo: boxes.map((x) => `${Math.round(x.r.width)}x${Math.round(x.r.height)}`)[0] };
+};
+
 // 7. O `+` não cobre outros controles: 390, 768 a 1100 e 1280 px, com o painel de propriedades aberto e fechado.
 for (const width of [1280, 1100, 900, 768, 390]) for (const painel of ["aberto", "fechado", "aberto-depois"]) await secao(async () => {
   const s = await open({ width, elements: [rect("p1", 0, 0)] });
@@ -308,19 +320,22 @@ for (const width of [1280, 1100, 900, 768, 390]) for (const painel of ["aberto",
   }
   if (painel !== "aberto-depois") await selecionaEAjusta(s.page);
   else await s.page.waitForTimeout(900);
-  const r = await s.page.evaluate(() => {
-    const todos = [...document.querySelectorAll("[data-flow-next]")];
-    const escondidos = todos.filter((el) => getComputedStyle(el).visibility === "hidden").length;
-    const boxes = todos.filter((el) => getComputedStyle(el).visibility !== "hidden").map((el) => ({ dir: el.getAttribute("data-flow-next"), r: el.getBoundingClientRect() }));
-    const hit = (el) => { const c = el.getBoundingClientRect(); const top = document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2); return top === el; };
-    const dentro = (c) => c.left >= 0 && c.top >= 0 && c.right <= innerWidth && c.bottom <= innerHeight;
-    const outros = [...document.querySelectorAll("button, [role=toolbar], nav, header, aside, [role=group]")].filter((o) => !o.closest("[data-flow-layer]") && o.getClientRects().length && getComputedStyle(o).visibility !== "hidden");
-    const sobre = [];
-    for (const { dir, r: c } of boxes) for (const o of outros) { const q = o.getBoundingClientRect(); if (q.width && q.height && q.left < c.right && q.right > c.left && q.top < c.bottom && q.bottom > c.top) sobre.push(`${dir}×${o.getAttribute("aria-label") ?? o.tagName}`); }
-    return { n: boxes.length, escondidos, livres: todos.filter((el) => getComputedStyle(el).visibility !== "hidden").map(hit), dentro: boxes.map((x) => dentro(x.r)), sobre: [...new Set(sobre)], alvo: boxes.map((x) => `${Math.round(x.r.width)}x${Math.round(x.r.height)}`)[0] };
-  });
-  confere(r.n + r.escondidos === 4 && r.n >= (width <= 900 && painel.startsWith("aberto") ? 0 : 2) && r.livres.every(Boolean) && r.dentro.every(Boolean) && !r.sobre.length, `${width} px, painel lateral ${painel}: ${r.n} botões \`+\` à vista, ${r.escondidos} escondido(s) por cobrir um controle; nenhum à vista coberto nem fora da tela, nenhum sobre outro controle`, `${r.alvo}; ${r.sobre.join(", ")}`);
+  const r = await s.page.evaluate(medirMais);
+  // O piso é de 2 `+` à vista (#417). Só duas coisas o dispensam: a 768 px o painel lateral cobre o canvas inteiro, e até 900 px,
+  // com o painel aberto depois do ajuste, a forma fica sob ele (o que vem abaixo mede o mesmo desenho depois de caber na tela de novo).
+  const piso = (width <= 768 && painel.startsWith("aberto")) || (width <= 900 && painel === "aberto-depois") ? 0 : 2;
+  confere(r.n + r.escondidos === 4 && r.n >= piso && r.livres.every(Boolean) && r.dentro.every(Boolean) && !r.sobre.length, `${width} px, painel lateral ${painel}: ${r.n} botões \`+\` à vista, ${r.escondidos} escondido(s) por cobrir um controle; nenhum à vista coberto nem fora da tela, nenhum sobre outro controle`, `${r.alvo}; ${r.sobre.join(", ")}`);
+  // A captura é do estado medido acima; o que vem depois do ajuste leva `reajustado` no nome.
   await shot(s.page, `05-editor-fluxo-mais-${painel}-${FASE}-${width}`);
+  if (painel === "aberto-depois" && width > 768) {
+    // O que o usuário faz em seguida: "Caber na tela" com o painel já aberto. Os `+` voltam, no piso de 2.
+    await s.page.evaluate(() => document.querySelector(".engine-canvas .excalidraw")?.focus());
+    await s.page.keyboard.press("Shift+Digit1");
+    await s.page.waitForTimeout(900);
+    const c = await s.page.evaluate(medirMais);
+    confere(c.n + c.escondidos === 4 && c.n >= 2 && c.livres.every(Boolean) && c.dentro.every(Boolean) && !c.sobre.length, `${width} px, painel lateral aberto depois e "Caber na tela" de novo: ${c.n} botões \`+\` à vista, ${c.escondidos} escondido(s) (piso 2)`, `${c.alvo}; ${c.sobre.join(", ")}`);
+    await shot(s.page, `05-editor-fluxo-mais-${painel}-reajustado-${FASE}-${width}`);
+  }
   await s.ctx.close();
 });
 

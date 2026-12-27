@@ -182,3 +182,32 @@ test("teto de tempo: o maior desenho que o servidor aceita e a seta de pior caso
   assert.equal(splitTarget(box("alvo", 100, 0), [box("n0", -200, 0), box("n1", 400, 0), longa])?.id, "longa");
   console.log(`  splitTarget: ${each.toFixed(0)} ms por passo com ${big.length} elementos e uma seta de 1.500.000 pontos`);
 });
+
+test("a seta curva ou de vários pontos vira duas retas de dois pontos: as pontas de A e de B ficam, o desvio do meio se perde (#403)", () => {
+  // Curva de três pontos: sai de A, sobe a 80 e chega a B. O ponto do meio (150, -80) não está sob a forma solta.
+  const curva: FlowItem = { ...seta, points: [[0, 0], [150, -80], [300, 0]], width: 300, height: 80, roundness: { type: 2 } };
+  const n = box("n", 200, -80);
+  // O alvo vem do traço inteiro, não só da reta entre as pontas: a forma sobre o ramo da curva a divide, a de baixo dela não.
+  assert.equal(splitTarget(n, [a, b, curva, rotulo])?.id, "s");
+  assert.equal(splitTarget(box("n", 200, 200), [a, b, curva, rotulo]), null);
+  const out = splitArrow(curva, n, [a, b, curva, rotulo, n], "s2", 10);
+  const [first, second] = [out.elements.find((e) => e.id === "s")!, out.elements.find((e) => e.id === "s2")!];
+  // Cada metade é uma reta: dois pontos, o primeiro na origem da seta.
+  assert.equal(first.points!.length, 2);
+  assert.equal(second.points!.length, 2);
+  assert.deepEqual(first.points![0], [0, 0]);
+  assert.deepEqual(second.points![0], [0, 0]);
+  // A primeira parte da ponta de A (100, 30) e a segunda termina na de B (400, 30); a curva do meio não sobrevive.
+  assert.deepEqual([first.x, first.y], [100, 30]);
+  const tip = [second.x + second.points![1][0], second.y + second.points![1][1]];
+  assert.ok(Math.abs(tip[0] - 400) < 1e-6 && Math.abs(tip[1] - 30) < 1e-6, `ponta de B ${tip}`);
+  const reaches = (half: FlowItem) => half.points!.some(([px, py]) => half.x + px === 250 && half.y + py === -50);
+  assert.equal(reaches(first) || reaches(second), false);
+  // O estilo de curva (roundness) acompanha as duas metades, e o rótulo continua preso à primeira.
+  assert.deepEqual([first.roundness, second.roundness], [{ type: 2 }, { type: 2 }]);
+  assert.equal(out.elements.find((e) => e.id === "rotulo")!.containerId, "s");
+  // Seta de cinco pontos, a mesma coisa.
+  const quebrada: FlowItem = { ...seta, points: [[0, 0], [50, -40], [150, 40], [250, -40], [300, 0]] };
+  const dois = splitArrow(quebrada, n, [a, b, quebrada, rotulo, n], "s2", 10);
+  assert.deepEqual(dois.elements.filter((e) => e.type === "arrow").map((e) => e.points!.length), [2, 2]);
+});

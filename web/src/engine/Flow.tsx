@@ -49,15 +49,19 @@ export const FlowLayer = ({ scene, onNext }: { scene: FlowScene; onNext: (dir: D
   useEffect(() => {
     window.addEventListener("resize", redraw);
     // Um painel que abre ou fecha com a forma selecionada não passa pela cena: o que muda no documento, fora desta camada, pede a conta de novo.
+    // Entra e sai do documento (`childList`) e também o painel que só ganha uma classe, um estilo ou `hidden` (#417). Dentro do canvas o
+    // atributo muda a cada gesto (o cursor, a seleção) e não move painel nenhum: ali só conta o que entra ou sai.
     let frame = 0;
+    const inLayer = (c: MutationRecord) => !!(c.target as Element).closest?.("[data-flow-layer]");
+    const inCanvas = (c: MutationRecord) => !!(c.target as Element).closest?.(".engine-canvas");
     const watch = new MutationObserver((changes) => {
-      if (frame || changes.every((c) => (c.target as Element).closest?.("[data-flow-layer]"))) return;
+      if (frame || changes.every((c) => inLayer(c) || (c.type === "attributes" && inCanvas(c)))) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         redraw();
       });
     });
-    watch.observe(document.body, { childList: true, subtree: true });
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open"] });
     return () => {
       window.removeEventListener("resize", redraw);
       watch.disconnect();

@@ -4,6 +4,17 @@
 // Uso: DRAW_PR=<n> node forma-do-no-mover.mjs
 import { api, base, launch, log, open, shot } from "./lib.mjs";
 
+// O que o script confere e falha (#417), além de registrar: a ponta de cada seta a no máximo `LIMITE_PX` do contorno da forma, o nome
+// da forma no centro dela, o rótulo da seta ("sim") preso à seta e a no máximo `LIMITE_ROTULO_PX` do meio do traço dela, o grupo
+// movido por um deslocamento só. O vão de 1 px é o `gap` da seta presa a uma forma.
+const LIMITE_PX = Number(process.env.DRAW_LIMITE_PX ?? 2); // `DRAW_LIMITE_PX=0.1` mostra o script falhando
+const LIMITE_ROTULO_PX = 8;
+let falhas = 0;
+const confere = (ok, texto, extra = "") => {
+  if (!ok) falhas++;
+  log(`${ok ? "ok" : "FALHA"}: ${texto}${extra ? ` (${extra})` : ""}`);
+};
+
 const PR = Number(process.env.DRAW_PR ?? 0);
 // `DRAW_FASE=antes` contra um app da `main` tira o `[forma: …]` (a `main` não o lê): os mesmos gestos em caixas.
 const FASE = process.env.DRAW_FASE ?? "depois";
@@ -51,6 +62,48 @@ const resumo = (elements) => {
   return { setas, nomes: ["inicio", "ok", "seguir"].map(dentro) };
 };
 
+/** Distância de um ponto ao traço da seta (a poligonal dos pontos dela). */
+const distanciaAoTraco = (a, [px, py]) => {
+  const pts = a.points.map(([x, y]) => [a.x + x, a.y + y]);
+  let menor = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, ay] = pts[i];
+    const [dx, dy] = [pts[i + 1][0] - ax, pts[i + 1][1] - ay];
+    const len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len)) : 0;
+    menor = Math.min(menor, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+  }
+  return menor;
+};
+
+/** Depois de cada gesto: pontas no contorno, nome no centro da forma e o rótulo da seta no lugar. */
+const conferir = (elements, gesto, comRotulo = true) => {
+  const by = new Map(elements.map((e) => [e.id, e]));
+  const setas = elements.filter((e) => e.type === "arrow");
+  const pontas = [];
+  for (const a of setas) for (const [binding, i] of [[a.startBinding, 0], [a.endBinding, a.points.length - 1]]) {
+    const tile = binding && by.get(binding.elementId);
+    if (!tile) { pontas.push({ seta: a.id, px: Infinity }); continue; }
+    const px = ((depth(tile, [a.x + a.points[i][0], a.y + a.points[i][1]]) - 1) * Math.min(tile.width, tile.height)) / 2;
+    pontas.push({ seta: a.id, forma: tile.type, px: Number(px.toFixed(1)) });
+  }
+  const longe = pontas.filter((p) => !(Math.abs(p.px) <= LIMITE_PX));
+  confere(setas.length === 2 && pontas.length === 4 && !longe.length, `${gesto}: as 4 pontas das 2 setas presas e a no máximo ${LIMITE_PX} px do contorno`, longe.length ? JSON.stringify(longe) : `maior ${Math.max(...pontas.map((p) => Math.abs(p.px)))} px`);
+  const nomes = ["inicio", "ok", "seguir"].map((id) => [by.get(`dsl-n-${id}`), by.get(`dsl-n-${id}-label`)]);
+  const fora = nomes.filter(([t, l]) => !t || !l || Math.abs(l.x + l.width / 2 - t.x - t.width / 2) > 1 || Math.abs(l.y + l.height / 2 - t.y - t.height / 2) > 1);
+  confere(nomes.length === 3 && !fora.length, `${gesto}: o nome de cada uma das 3 formas no centro dela`, fora.map(([t]) => t?.id).join(","));
+  // O rótulo que o usuário põe na seta (texto preso a ela, `containerId`): a biblioteca o pinta no meio do traço, e a posição gravada
+  // tem de ir junto (`web/src/engine/arrowLabels.ts`). A conta do meio é a de lá: o ponto médio dos dois pontos do centro.
+  if (!comRotulo) return;
+  const preso = elements.filter((e) => e.type === "text" && by.get(e.containerId)?.type === "arrow");
+  const meio = (a) => { const q = a.points; const [p1, p2] = [q[Math.floor((q.length - 1) / 2)], q[Math.floor(q.length / 2)]]; return [a.x + (p1[0] + p2[0]) / 2, a.y + (p1[1] + p2[1]) / 2]; };
+  const lugar = preso.map((r) => { const a = by.get(r.containerId); const [mx, my] = meio(a); return { r, a, px: Math.hypot(r.x + r.width / 2 - mx, r.y + r.height / 2 - my) }; });
+  confere(lugar.length === 1 && lugar.every(({ r, a, px }) => r.text === "ida" && px <= LIMITE_ROTULO_PX && (a.boundElements ?? []).some((x) => x.id === r.id)), `${gesto}: o rótulo "ida" que o usuário pôs na seta continua preso a ela e a no máximo ${LIMITE_ROTULO_PX} px do meio do traço`, lugar.map((l) => `${l.r.text}: a ${l.px.toFixed(1)} px do meio, em ${l.a.id}`).join("; ") || "nenhum rótulo preso a seta");
+  // O rótulo do código ("sim") é outra coisa: uma pílula e o texto dela, soltos ao lado do traço. Só se registra onde ficam.
+  const [pilula, rotulo, seta] = ["pill", "label"].map((k) => by.get(`dsl-e-1-${k}`)).concat(by.get("dsl-e-1"));
+  if (pilula && rotulo && seta) log(`  observação (${gesto}): o rótulo "${rotulo.text}" do código, solto, está a ${distanciaAoTraco(seta, [rotulo.x + rotulo.width / 2, rotulo.y + rotulo.height / 2]).toFixed(1)} px do traço da seta dele`);
+};
+
 const b = await launch(process.env.DRAW_FIREFOX ? { executablePath: process.env.DRAW_FIREFOX } : undefined);
 const width = 1280;
 const { ctx, page } = await open(b, { width, theme: "claro" });
@@ -68,6 +121,7 @@ await page.waitForTimeout(1500);
 
 let elements = await salvo(page, id);
 log("antes de mover:", JSON.stringify(resumo(elements)));
+if (FASE !== "antes") conferir(elements, "antes de mover", false);
 const zoom = Number((await page.getByRole("button", { name: /^\d+%$/ }).textContent()).replace("%", "")) / 100;
 const box = (el) => ({ x: el.x, y: el.y, width: el.width, height: el.height });
 // "Caber na tela" põe o centro do desenho no centro da área livre do canvas, que o painel da esquerda e o
@@ -80,6 +134,20 @@ log(`canvas ${area.x},${area.y} ${area.width}×${area.height}; meio usado ${midd
 const toScreen = ([x, y]) => [middle[0] + (x - (x1 + x2) / 2) * zoom, middle[1] + (y - (y1 + y2) / 2) * zoom];
 const ok = elements.find((e) => e.id === "dsl-n-ok");
 const centro = toScreen([ok.x + ok.width / 2, ok.y + ok.height / 2]);
+
+// 0. O rótulo que o usuário põe na primeira seta (Enter com a seta selecionada): é o que o último passo de cada gesto confere.
+if (FASE !== "antes") {
+  const ida = elements.find((e) => e.id === "dsl-e-0");
+  await page.mouse.click(...toScreen([ida.x + ida.points[1][0] / 2, ida.y + ida.points[1][1] / 2]));
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(250);
+  await page.keyboard.type("ida");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+  elements = await salvo(page, id);
+  conferir(elements, "com o rótulo posto na seta");
+}
 
 // 1. Seta presa e texto preso: arrasta o losango 200 px para o lado.
 await page.mouse.click(...centro);
@@ -96,6 +164,8 @@ elements = await salvo(page, id);
 const moved = elements.find((e) => e.id === "dsl-n-ok");
 log(`losango movido ${(moved.x - ok.x).toFixed(0)} px em x (zoom ${zoom})`);
 log("depois de mover o losango:", JSON.stringify(resumo(elements)));
+confere(Math.abs(moved.x - ok.x - 200) < 2, "o losango andou os 200 px do arrasto", `${(moved.x - ok.x).toFixed(0)} px`);
+if (FASE !== "antes") conferir(elements, "depois de mover o losango");
 
 // 2. Redimensionar a elipse pela alça do canto de baixo à direita.
 const inicio = elements.find((e) => e.id === "dsl-n-inicio");
@@ -114,6 +184,8 @@ elements = await salvo(page, id);
 const grown = elements.find((e) => e.id === "dsl-n-inicio");
 log(`elipse: ${inicio.width.toFixed(0)}×${inicio.height.toFixed(0)} → ${grown.width.toFixed(0)}×${grown.height.toFixed(0)}`);
 log("depois de redimensionar a elipse:", JSON.stringify(resumo(elements)));
+confere(grown.width > inicio.width && grown.height > inicio.height, "a elipse cresceu", `${inicio.width.toFixed(0)}×${inicio.height.toFixed(0)} → ${grown.width.toFixed(0)}×${grown.height.toFixed(0)}`);
+if (FASE !== "antes") conferir(elements, "depois de redimensionar a elipse");
 
 // 3. Grupo: seleciona tudo e anda com o diagrama inteiro.
 await page.keyboard.press("Escape");
@@ -131,7 +203,11 @@ elements = await salvo(page, id);
 const deltas = new Set(elements.filter((e) => e.type !== "arrow" && antes.has(e.id)).map((e) => `${(e.x - antes.get(e.id)[0]).toFixed(0)},${(e.y - antes.get(e.id)[1]).toFixed(0)}`));
 log(`tudo selecionado e movido: deslocamentos distintos dos elementos que não são seta: ${[...deltas].join(" | ")}`);
 log("depois de mover tudo:", JSON.stringify(resumo(elements)));
+confere(deltas.size === 1 && !deltas.has("0,0"), "tudo selecionado: as formas e os nomes andaram juntos, com um deslocamento só", [...deltas].join(" | "));
+if (FASE !== "antes") conferir(elements, "depois de mover tudo");
 
 await api(page, "DELETE", `/api/scenes/${id}`);
 await ctx.close();
 await b.close();
+log(falhas ? `${falhas} falha(s)` : "tudo ok");
+process.exit(falhas ? 1 : 0);

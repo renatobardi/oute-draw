@@ -23,6 +23,7 @@ import (
 
 	"github.com/renatobardi/oute-draw/internal/config"
 	"github.com/renatobardi/oute-draw/internal/store"
+	"github.com/renatobardi/oute-draw/web"
 )
 
 // The suite runs against a real Postgres, in an existing schema whose tables it drops:
@@ -39,6 +40,11 @@ func setup(t *testing.T) *env {
 	dbURL := os.Getenv("DRAW_TEST_DATABASE_URL")
 	if dbURL == "" {
 		t.Skip("DRAW_TEST_DATABASE_URL not set")
+	}
+	// Without the built language every drawing made from code answers 500 "diagram language not built"
+	// (#417: a fresh checkout failed many server tests, none of them a server bug): say so, not the 500.
+	if web.AgentScript() == nil || web.DocumentScript() == nil {
+		t.Fatal("web/dist-agent/dsl.js or document.js is missing: run `make web` before the server tests")
 	}
 	schema := os.Getenv("DRAW_TEST_DB_SCHEMA")
 	if schema == "" {

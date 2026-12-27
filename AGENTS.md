@@ -4,7 +4,7 @@ O oute-draw é um app colaborativo de diagramas, um backend Go com o editor `@ex
 
 ## Antes de mexer
 
-- **Código:** `make check` é o que o CI roda (gofmt, vet, `bash -n` dos scripts, tipos do web, testes). `make vuln` é o que o workflow Vulnerabilidades roda (`govulncheck` com o Go do `Dockerfile` e `npm audit` contra a triagem em `web/audit-excecoes.json`); precisa de rede, e a triagem está em `docs/seguranca-dependencias.md`. Os testes do servidor precisam de um Postgres real em `DRAW_TEST_DATABASE_URL` e apagam as tabelas do schema de teste.
+- **Código:** `make check` é o que o CI roda (gofmt, vet, `bash -n` dos scripts, tipos do web, testes). `make vuln` é o que o workflow Vulnerabilidades roda (`govulncheck` com o Go do `Dockerfile` e `npm audit` contra a triagem em `web/audit-excecoes.json`); precisa de rede, e a triagem está em `docs/seguranca-dependencias.md`. Os testes do servidor precisam de um Postgres real em `DRAW_TEST_DATABASE_URL` e apagam as tabelas do schema de teste. Eles também precisam do `web/dist-agent` construído (`make web`, ou `cd web && npm ci && npm run build`): sem ele todo desenho feito de código responde 500 `diagram language not built`, e o `setup` dos testes para dizendo isso ([#417](https://github.com/renatobardi/oute-draw/issues/417): as falhas de `internal/server` num checkout novo eram só isso).
 - **O que existe** (LXC, vhost, certificado, tenant) está declarado no `oute-catalog`. **Como se aplica** (nginx, deploy por pull, monitor, DNS, backup) está no `oute-infra-ops`. Este repositório entrega a imagem, o `deploy/compose.yaml` e o `ops/provision_lxc.sh`. O passo a passo está em `docs/deploy.md`.
 
 ## Operação em produção

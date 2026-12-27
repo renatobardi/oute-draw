@@ -7,6 +7,20 @@ import { api, base, launch, log, open, shot, widths } from "./lib.mjs";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
 const FASE = process.env.DRAW_FASE ?? "depois";
+// Quanto a ponta da seta pode ficar do contorno da forma, em px (#417): o vão de 1 px que a seta reta guarda da forma (`gap: 1`) e uma
+// folga de outro tanto. Acima disso o script falha; antes só registrava. O fluxo de teste tem 6 pontas em forma de losango ou elipse.
+const LIMITE_PX = Number(process.env.DRAW_LIMITE_PX ?? 2); // `DRAW_LIMITE_PX=0.1` mostra o script falhando
+const PONTAS = 6;
+let falhas = 0;
+const confere = (ok, texto, extra = "") => {
+  if (!ok) falhas++;
+  log(`${ok ? "ok" : "FALHA"}: ${texto}${extra ? ` (${extra})` : ""}`);
+};
+/** As pontas medidas cabem no limite, e são as seis esperadas: nenhuma ponta fora da conta (seta solta, forma que não saiu). */
+const dentroDoLimite = (medidas, onde) => {
+  const longe = medidas.filter((m) => !(Math.abs(m.px) <= LIMITE_PX));
+  confere(medidas.length === PONTAS && !longe.length, `${onde}: ${medidas.length} de ${PONTAS} pontas medidas, todas a no máximo ${LIMITE_PX} px do contorno`, longe.length ? JSON.stringify(longe) : `maior ${Math.max(...medidas.map((m) => Math.abs(m.px)))} px`);
+};
 
 const fluxo = (conector) => {
   const code = `estilo direcao: baixo, conector: ${conector}
@@ -90,7 +104,10 @@ for (const width of widths) {
     const elements = await salvo(page, id);
     const tipos = elements.filter((e) => !e.isDeleted && /^dsl-n-[a-z]+$/.test(e.id)).map((e) => `${e.id.slice(6)}=${e.type}`);
     log(`${FASE} ${width}px ${conector}: ${tipos.join(" ")}`);
-    if (FASE !== "antes") log(`  pontas de seta em nó com forma: ${JSON.stringify(pontas(elements))}`);
+    if (FASE !== "antes") {
+      log(`  pontas de seta em nó com forma: ${JSON.stringify(pontas(elements))}`);
+      dentroDoLimite(pontas(elements), `${width} px, conector ${conector}`);
+    }
     await shot(page, PR, `05-editor-forma-${conector}-${FASE}-${width}`);
     // O mesmo pelo painel "Estilo do diagrama" (a 1280 px ele fica aberto): troca o conector com o clique, sem mexer no código.
     if (width === 1280 && conector === "cotovelo") {
@@ -99,11 +116,14 @@ for (const width of widths) {
         await page.waitForTimeout(800);
         const feitos = await salvo(page, id);
         log(`${FASE} ${width}px painel, "${nome}": distância das pontas ao contorno (px) ${FASE === "antes" ? "n/a" : JSON.stringify(pontas(feitos).map((p) => p.px))}`);
+        if (FASE !== "antes") dentroDoLimite(pontas(feitos), `${width} px, painel "${nome}"`);
         await shot(page, PR, `05-editor-forma-painel-${nome.toLowerCase()}-${FASE}-${width}`);
       }
     }
   }
-    await api(page, "DELETE", `/api/scenes/${id}`);
+  await api(page, "DELETE", `/api/scenes/${id}`);
   await ctx.close();
 }
 await b.close();
+log(falhas ? `${falhas} falha(s)` : "tudo ok");
+process.exit(falhas ? 1 : 0);
