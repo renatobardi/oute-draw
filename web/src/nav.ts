@@ -1,9 +1,10 @@
+import type { Origin } from "./backTarget.ts";
 import { appPath, currentWorkspace, type Page } from "./workspace.ts";
 
 /** Client-side navigation without a reload. `replace` troca o endereço sem deixar o anterior no histórico. */
-export const navigate = (to: string, replace = false) => {
-  if (replace) history.replaceState(null, "", to);
-  else history.pushState(null, "", to);
+export const navigate = (to: string, replace = false, state: unknown = null) => {
+  if (replace) history.replaceState(state, "", to);
+  else history.pushState(state, "", to);
   window.dispatchEvent(new PopStateEvent("popstate"));
 };
 
@@ -16,5 +17,8 @@ export const pagePath = (page: Page = { kind: "all" }): string => {
     return "/";
   }
 };
+
+/** Abre um desenho guardando de que tela ele foi aberto, para o editor voltar para lá (#499). */
+export const openScene = (id: string, from?: Origin) => navigate(scenePath(id), false, from ? { from } : null);
 
 export const scenePath = (id: string): string => pagePath({ kind: "scene", id });
