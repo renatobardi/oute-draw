@@ -16,6 +16,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse, type TeamStyleEntry } from "../api";
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { hasCodeNode } from "../engine/flow";
 import { freeSlot, iconNode } from "../dsl/iconNode";
 import { applyTeamStyle, aspectsOf, codeFromScene, hasUnappliedEdit, setTeamStyleSource, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
@@ -223,6 +224,18 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const viewportRef = useRef(viewport);
   const frameKeyRef = useRef("");
   const selectedKeyRef = useRef("");
+  // Até 760 px a folha Propriedades deixa o clique passar por 0,6 s depois de uma seleção que inclui um nó do código: o segundo
+  // clique de um duplo clique no nome cairia nela (#485). Temporizador, não animação CSS: o WebKit sem tela não avança animação.
+  const selectionKey = selected.map((e) => e.id).join(",");
+  const [sheetOpenFor, setSheetOpenFor] = useState("");
+  const sheetArmed = hasCodeNode(selected) && sheetOpenFor !== selectionKey;
+  // Mudou ou esvaziou a seleção: a próxima vez que este nó for selecionado arma a janela de novo.
+  useEffect(() => setSheetOpenFor((open) => (open === selectionKey ? open : "")), [selectionKey]);
+  useEffect(() => {
+    if (!sheetArmed) return;
+    const t = setTimeout(() => setSheetOpenFor(selectionKey), 600);
+    return () => clearTimeout(t);
+  }, [sheetArmed, selectionKey]);
   const lastPointer = useRef(0);
   const libraryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1297,7 +1310,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 )}
                 {canEdit && selected.length > 0 && engine && (
                   // Na tela estreita, o mapa vivo leva a um elemento selecionado: as propriedades o cobririam.
-                  <div className={cn("pointer-events-auto", panel === "map" && "max-[760px]:hidden")}>
+                  <div className={cn("pointer-events-auto", sheetArmed && "max-[760px]:pointer-events-none", panel === "map" && "max-[760px]:hidden")}>
                     <Properties
                       engine={engine}
                       selected={selected}
