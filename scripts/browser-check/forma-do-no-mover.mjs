@@ -5,10 +5,11 @@
 import { api, base, launch, log, open, shot } from "./lib.mjs";
 
 // O que o script confere e falha (#417), além de registrar: a ponta de cada seta a no máximo `LIMITE_PX` do contorno da forma, o nome
-// da forma no centro dela, o rótulo da seta ("sim") preso à seta e a no máximo `LIMITE_ROTULO_PX` do meio do traço dela, o grupo
+// da forma no centro dela, o rótulo da seta ("sim") preso à seta e a no máximo `LIMITE_ROTULO_PX` do meio do traço dela, o rótulo "sim" do código a 24 px do traço (±`LIMITE_ROTULO_PX`, #483), o grupo
 // movido por um deslocamento só. O vão de 1 px é o `gap` da seta presa a uma forma.
 const LIMITE_PX = Number(process.env.DRAW_LIMITE_PX ?? 2); // `DRAW_LIMITE_PX=0.1` mostra o script falhando
 const LIMITE_ROTULO_PX = 8;
+const NASCE_PX = 24; // onde o rótulo do código nasce, em relação ao traço da seta (a regra de nascimento do layout)
 let falhas = 0;
 const confere = (ok, texto, extra = "") => {
   if (!ok) falhas++;
@@ -99,9 +100,12 @@ const conferir = (elements, gesto, comRotulo = true) => {
   const meio = (a) => { const q = a.points; const [p1, p2] = [q[Math.floor((q.length - 1) / 2)], q[Math.floor(q.length / 2)]]; return [a.x + (p1[0] + p2[0]) / 2, a.y + (p1[1] + p2[1]) / 2]; };
   const lugar = preso.map((r) => { const a = by.get(r.containerId); const [mx, my] = meio(a); return { r, a, px: Math.hypot(r.x + r.width / 2 - mx, r.y + r.height / 2 - my) }; });
   confere(lugar.length === 1 && lugar.every(({ r, a, px }) => r.text === "ida" && px <= LIMITE_ROTULO_PX && (a.boundElements ?? []).some((x) => x.id === r.id)), `${gesto}: o rótulo "ida" que o usuário pôs na seta continua preso a ela e a no máximo ${LIMITE_ROTULO_PX} px do meio do traço`, lugar.map((l) => `${l.r.text}: a ${l.px.toFixed(1)} px do meio, em ${l.a.id}`).join("; ") || "nenhum rótulo preso a seta");
-  // O rótulo do código ("sim") é outra coisa: uma pílula e o texto dela, soltos ao lado do traço. Só se registra onde ficam.
+  // O rótulo do código ("sim", #483): uma pílula e o texto dela, sem `containerId`. Nasce a 24 px do traço; tem de andar com a seta,
+  // e a pílula e o texto ficam juntos (mesmo centro) e do mesmo lado do traço.
   const [pilula, rotulo, seta] = ["pill", "label"].map((k) => by.get(`dsl-e-1-${k}`)).concat(by.get("dsl-e-1"));
-  if (pilula && rotulo && seta) log(`  observação (${gesto}): o rótulo "${rotulo.text}" do código, solto, está a ${distanciaAoTraco(seta, [rotulo.x + rotulo.width / 2, rotulo.y + rotulo.height / 2]).toFixed(1)} px do traço da seta dele`);
+  const aoTraco = pilula && rotulo && seta ? distanciaAoTraco(seta, [rotulo.x + rotulo.width / 2, rotulo.y + rotulo.height / 2]) : Infinity;
+  const juntos = pilula && rotulo ? Math.hypot(pilula.x + pilula.width / 2 - rotulo.x - rotulo.width / 2, pilula.y + pilula.height / 2 - rotulo.y - rotulo.height / 2) : Infinity;
+  confere(Math.abs(aoTraco - NASCE_PX) <= LIMITE_ROTULO_PX && juntos <= 1, `${gesto}: o rótulo "${rotulo?.text}" do código (pílula e texto) a ${NASCE_PX} px do traço da seta dele, com no máximo ${LIMITE_ROTULO_PX} px de diferença, e a pílula e o texto com o mesmo centro`, `a ${aoTraco.toFixed(1)} px do traço, pílula e texto a ${juntos.toFixed(1)} px um do outro`);
 };
 
 const b = await launch(process.env.DRAW_FIREFOX ? { executablePath: process.env.DRAW_FIREFOX } : undefined);
@@ -166,6 +170,20 @@ log(`losango movido ${(moved.x - ok.x).toFixed(0)} px em x (zoom ${zoom})`);
 log("depois de mover o losango:", JSON.stringify(resumo(elements)));
 confere(Math.abs(moved.x - ok.x - 200) < 2, "o losango andou os 200 px do arrasto", `${(moved.x - ok.x).toFixed(0)} px`);
 if (FASE !== "antes") conferir(elements, "depois de mover o losango");
+
+// 1b. Desfazer e refazer o movimento (#483): o rótulo do código continua legível, sobre a seta.
+if (FASE !== "antes") {
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(800);
+  elements = await salvo(page, id);
+  confere(Math.abs(elements.find((e) => e.id === "dsl-n-ok").x - ok.x) < 2, "desfazer: o losango voltou ao lugar", `${(elements.find((e) => e.id === "dsl-n-ok").x - ok.x).toFixed(1)} px`);
+  conferir(elements, "depois de desfazer");
+  await page.keyboard.press("Control+Shift+z");
+  await page.waitForTimeout(800);
+  elements = await salvo(page, id);
+  confere(Math.abs(elements.find((e) => e.id === "dsl-n-ok").x - ok.x - 200) < 2, "refazer: o losango voltou aos 200 px", `${(elements.find((e) => e.id === "dsl-n-ok").x - ok.x).toFixed(1)} px`);
+  conferir(elements, "depois de refazer");
+}
 
 // 2. Redimensionar a elipse pela alça do canto de baixo à direita.
 const inicio = elements.find((e) => e.id === "dsl-n-inicio");

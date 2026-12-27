@@ -59,3 +59,55 @@ test("texto solto, texto numa forma, rótulo apagado e seta apagada ficam de for
   assert.deepEqual(behind(l, arrow({ version: 2, y: 240, isDeleted: true }), label(), ...rest), []);
   assert.deepEqual(behind(l, arrow({ version: 3, y: 240 }), label({ isDeleted: true }), ...rest), []);
 });
+
+// O rótulo de uma seta feita pelo código: a pílula e o texto soltos, sem `containerId`, ligados à seta por `customData.dsl.edge`.
+const vertical = (over = {}) => ({ id: "e", type: "arrow", x: 100, y: 0, width: 0, height: 100, version: 1, points: [[0, 0], [0, 100]], ...over });
+const part = (kind: "epill" | "elabel", over = {}) => ({ id: kind, type: kind === "epill" ? "rectangle" : "text", x: 124 - 20, y: 40, width: 40, height: 20, version: 1, customData: { dsl: { k: kind, edge: "e" } }, ...over });
+const pair = (...over: object[]) => [part("epill", ...over), part("elabel", ...over)];
+
+test("a pílula e o texto do código andam com a seta e ficam do mesmo lado, à mesma distância do traço", () => {
+  const l = followArrowLabels();
+  assert.deepEqual(behind(l, vertical(), ...pair()), []);
+  // A ponta de cima anda 200 para o lado: o traço fica na diagonal, e o rótulo continua a 24 do traço, no mesmo lado.
+  const slanted = vertical({ version: 2, x: 300, points: [[0, 0], [-200, 100]] });
+  const moves = new Map(l.behind([slanted, ...pair()]));
+  assert.deepEqual([...moves.keys()].sort(), ["elabel", "epill"]);
+  const [px, py] = [(moves.get("epill")!.x + 20), (moves.get("epill")!.y + 10)];
+  const [dx, dy] = [-200, 100];
+  const side = Math.abs((px - 300) * dy - (py - 0) * dx) / Math.hypot(dx, dy);
+  assert.ok(Math.abs(side - 24) < 0.01, `a ${side} do traço`);
+  assert.deepEqual(moves.get("epill"), moves.get("elabel"));
+});
+
+test("a peça do código que também andou (grupo, desfazer) fica como está, e abrir o desenho não muda nada", () => {
+  const l = followArrowLabels();
+  assert.deepEqual(behind(l, vertical(), ...pair({ y: 300 })), []);
+  assert.deepEqual(behind(l, vertical({ version: 2, x: 160 }), ...pair({ version: 2, x: 190, y: 300 })), []);
+});
+
+test("rótulo do código de seta apagada, ou que outra pessoa moveu, não é mexido", () => {
+  const l = followArrowLabels();
+  behind(l, vertical(), ...pair());
+  const moved = vertical({ version: 2, x: 300 });
+  l.accept([moved]);
+  assert.deepEqual(behind(l, moved, ...pair()), []);
+  assert.deepEqual(behind(l, vertical({ version: 3, x: 400, isDeleted: true }), ...pair()), []);
+});
+
+test("hostil: aresta que não existe, ponto único e medida estranha não derrubam nem criam posição inválida", () => {
+  const l = followArrowLabels();
+  const odd = (over = {}) => vertical({ points: [[0, 0]], ...over });
+  const orphan = part("elabel", { id: "orfa", customData: { dsl: { k: "elabel", edge: "nenhuma" } } });
+  behind(l, odd(), orphan, ...pair());
+  const out = new Map(l.behind([odd({ version: 2, x: 140 }), orphan, ...pair()]));
+  assert.ok(!out.has("orfa"));
+  for (const p of out.values()) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+});
+
+test("a seta que só se ajusta por menos de 1 px não leva a pílula, e o que andou aos poucos soma", () => {
+  const l = followArrowLabels();
+  behind(l, vertical(), ...pair());
+  assert.deepEqual(behind(l, vertical({ version: 2, x: 100.7 }), ...pair()), []);
+  const out = new Map(l.behind([vertical({ version: 3, x: 102 }), ...pair()]));
+  assert.deepEqual(out.get("epill"), { x: 106, y: 40 });
+});
