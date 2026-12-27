@@ -44,3 +44,24 @@ export const guardCanvas = (root: Pick<Window, "addEventListener" | "removeEvent
     for (const type of EVENTS) root.removeEventListener(type, stop, true);
   };
 };
+
+/**
+ * Tab e Shift+Tab dentro de uma janela (#476). O `<dialog>` modal deixa o foco sair da página para a
+ * barra do navegador depois do último controle (e, no Shift+Tab, antes do primeiro). Devolve o controle
+ * para onde o foco deve ir, ou `null` quando o navegador anda sozinho, dentro da janela. Sem DOM: o teste
+ * roda isto direto no Node.
+ * `items` são os controles que recebem foco, na ordem do DOM; `active` é quem tem o foco agora.
+ */
+export const wrapTab = <T>(items: readonly T[], active: T | null, shift: boolean): { to: T | "dialog" } | null => {
+  if (items.length === 0) return { to: "dialog" };
+  const at = active === null ? -1 : items.indexOf(active);
+  // Foco na própria janela ou fora da lista (um controle que sumiu): volta para a ponta de onde a tecla entra.
+  if (at < 0) return { to: shift ? items[items.length - 1] : items[0] };
+  if (!shift && at === items.length - 1) return { to: items[0] };
+  if (shift && at === 0) return { to: items[items.length - 1] };
+  return null;
+};
+
+/** O que recebe foco com Tab: o que está visível e não é desabilitado nem tirado da ordem (`tabindex="-1"`). */
+export const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';

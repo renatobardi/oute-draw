@@ -27,7 +27,10 @@ test("o Dialog barra o que nasce fora e dentro dele", () => {
   const code = read(DIALOG_HOME);
   assert.match(code, /return guardOutside\(window, dialog\)/);
   assert.match(code, /const keepInside = \(e: SyntheticEvent\) => e\.stopPropagation\(\);/);
-  for (const handler of ["onKeyDown", "onCut", "onPaste"]) assert.ok(code.includes(`${handler}={keepInside}`), handler);
+  for (const handler of ["onCut", "onPaste"]) assert.ok(code.includes(`${handler}={keepInside}`), handler);
+  // O teclado passa por `keepFocusInside`, que começa por `keepInside` e ainda prende o Tab (#476).
+  assert.ok(code.includes("onKeyDown={keepFocusInside}"));
+  assert.match(code, /const keepFocusInside = [^\n]*\n\s*keepInside\(e\);/);
 });
 
 test("nenhuma janela nativa do navegador: confirm, prompt e alert passam pelo `useAsk` (#237)", () => {
