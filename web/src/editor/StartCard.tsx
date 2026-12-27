@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { AI_DATA_NOTICE, aiNotice, aiReady, ATTACH_ACCEPT, attachmentProblem, fileSize } from "../ai";
 import { api, type AiStatus } from "../api";
-import { TEMPLATES, type Template } from "../pages/workspace/templates";
+import { MODELS, type Model } from "../models/index.ts";
 import { cn } from "../ui/cn";
 import { Icon, Sakura, Textarea } from "../ui/components";
 import { PROMPT_MAX, PROMPT_MIN, requestError } from "./AiDialog";
@@ -38,7 +38,7 @@ export const StartCard = ({
 }: {
   /** O código do Draw que a IA escreveu: entra pelo painel de código, como no diálogo. */
   onCode: (code: string) => void;
-  onTemplate: (t: Template) => void;
+  onTemplate: (t: Model) => void;
   onPasteCode: () => void;
   onClose: () => void;
 }) => {
@@ -130,7 +130,7 @@ export const StartCard = ({
 
       {mode === "model" ? (
         <div className="grid grid-cols-3 gap-2">
-          {TEMPLATES.map((t) => (
+          {MODELS.map((t) => (
             <button
               key={t.id}
               type="button"

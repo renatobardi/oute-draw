@@ -8,7 +8,7 @@ import { Button, Icon, Textarea } from "../../ui/components";
 import { cn } from "../../ui/cn";
 import { Modal } from "./dialogs";
 import { singleFlight } from "./singleFlight";
-import { TEMPLATES, type Template } from "./templates";
+import { MODELS, type Model } from "../../models/index.ts";
 
 const card =
   "rounded-2xl text-left ring-1 ring-foreground/10 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50";
@@ -141,7 +141,7 @@ export const NewDrawingDialog = ({
   ai: "on" | "off" | "missing";
   busy: boolean;
   onBlank: () => void;
-  onTemplate: (t: Template) => void;
+  onTemplate: (t: Model) => void;
   onCode: (code: string) => void;
   onClose: () => void;
 }) => {
@@ -166,10 +166,10 @@ export const NewDrawingDialog = ({
       {pasting && <PasteCode busy={busy} onDraw={onCode} onSending={setSending} />}
       <h3 className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">Modelos</h3>
       <div className="grid gap-2 sm:grid-cols-3">
-        {TEMPLATES.map((t) => (
+        {MODELS.map((t) => (
           <button key={t.id} type="button" className={`${card} overflow-hidden`} disabled={waiting} onClick={() => onTemplate(t)}>
             <div className="border-b border-border p-2">
-              <Preview elements={t.elements()} />
+              <Preview elements={t.elements?.() ?? []} />
             </div>
             <div className="px-4 py-3">
               <span className="block font-medium">{t.name}</span>
