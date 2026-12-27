@@ -15,6 +15,7 @@ export type { Diagram, Direction, ParseResult, Problem } from "./model.ts";
 export { drawParsed, type DrawTarget } from "./drawParsed.ts";
 export { applyOps, parseOps, type Op, type Preview, type PreviewItem } from "./ops.ts";
 export { type ResolvedStyle } from "./restyle.ts";
+export { STYLE_PRESETS, type StylePreset } from "./presets.ts";
 export { OUTE_STYLE, ROLES, applyPalette, applyTeamStyle, aspectsOf, setTeamStyleSource, teamStyle, type PaletteColor, type TeamStyle } from "./team.ts";
 export { printDsl } from "./print.ts";
 export { loadBrands, loadClouds, registerTeamIcons, setTeamPng, teamIcon, type TeamIcon } from "./packs.ts";

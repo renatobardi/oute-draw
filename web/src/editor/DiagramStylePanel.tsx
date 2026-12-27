@@ -3,7 +3,7 @@
 import { Palette } from "lucide-react";
 import { useState } from "react";
 
-import { OUTE_STYLE, ROLES, aspectsOf, teamStyle, type ResolvedStyle, type TeamStyle } from "../dsl";
+import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, teamStyle, type ResolvedStyle, type TeamStyle } from "../dsl";
 import { Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
 
@@ -67,6 +67,20 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
                     ))}
                   </span>
                   <span className="truncate">{preset.name}</span>
+                </OptionChip>
+              );
+            })}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-xs font-medium text-muted-foreground">Estilos prontos</h3>
+          <div role="radiogroup" aria-label="Estilos prontos" className="flex flex-wrap gap-1">
+            {STYLE_PRESETS.map((preset) => {
+              const on = sameAspects(style, preset.style);
+              // Um só pedido com as cinco chaves, sem paleta: ela continua a do desenho. Um Ctrl+Z desfaz tudo.
+              return (
+                <OptionChip key={preset.id} role="radio" selected={on} aria-checked={on} onClick={() => !on && onChange({ ...preset.style })}>
+                  {preset.name}
                 </OptionChip>
               );
             })}

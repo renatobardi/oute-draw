@@ -10,7 +10,7 @@ import { toSceneElement } from "../engine/draw.ts";
 import { INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
-import { codeFromScene, parseCode, restyleScene, styleFromScene, withStyle, type StyleChange } from "./index.ts";
+import { STYLE_PRESETS, aspectsOf, codeFromScene, parseCode, restyleScene, styleFromScene, withStyle, type StyleChange } from "./index.ts";
 import { returnEdges } from "./layout.ts";
 import { arc, resolveStyle, roundCorners } from "./restyle.ts";
 
@@ -467,4 +467,20 @@ test("com arco, o nome que muda de fonte volta a conferir o caminho", async () =
   const arced = apply(await scene(SOURCE), { style: { connector: "arc" } }).elements;
   const bigger = apply(arced, { style: { text: "l", font: "handwritten" } }).elements;
   assert.deepEqual(crossings(bigger), []);
+});
+
+test("estilos prontos (#423): trocar de estilo não move nó nem grupo, grava as cinco chaves e reabre marcado", async () => {
+  const before = await scene(SOURCE);
+  let now = before;
+  for (const preset of [...STYLE_PRESETS, STYLE_PRESETS[0]]) {
+    const out = apply(now, { style: { ...preset.style } });
+    now = out.elements;
+    assert.deepEqual(anchors(now), anchors(before), `${preset.name} moveu`);
+    // Reabrir o desenho lê o estilo da cena: as cinco chaves são as do estilo escolhido.
+    assert.deepEqual(aspectsOf(styleFromScene(now)!), preset.style, preset.name);
+    assert.deepEqual(aspectsOf(parseCode(codeFromScene(now)!).diagram.style as never), preset.style, preset.name);
+  }
+  // Os cinco são combinações distintas, e nenhuma pede a paleta.
+  assert.equal(new Set(STYLE_PRESETS.map((p) => JSON.stringify(p.style))).size, 5);
+  assert.equal(styleFromScene(now)!.palette, undefined);
 });
