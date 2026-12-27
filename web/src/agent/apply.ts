@@ -5,7 +5,7 @@
 import { generateNKeysBetween } from "fractional-indexing";
 
 import { codeFromScene, compileDiagram, decompile, isAnnotation, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
-import { FRAME_BUDGET, framesOf, overBudget, type Frame } from "../dsl/frames.ts";
+import { budgetOf, framesOf, overBudget, type Frame } from "../dsl/frames.ts";
 import { applyOps, parseOps, type Preview } from "../dsl/ops.ts";
 import { toSceneElement } from "../engine/draw.ts";
 
@@ -125,14 +125,14 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
   return { ok: true, code: kept, warnings: [...warnings, ...(compiled.warnings ?? [])], elements: [...removed, ...placed], files: compiled.files };
 };
 
-export type Checked = { ok: false; errors: Problem[] } | { ok: true; frames: Frame[]; overBudget: string[] };
+export type Checked = { ok: false; errors: Problem[] } | { ok: true; frames: Frame[]; overBudget: string[]; kind?: "sequence" };
 
 /** Lê o código sem desenhar: erros com linha e coluna, e o tamanho de cada quadro (a IA, #147). */
 export const checkCode = (source: string): Checked => {
   const { diagram, errors } = parseCode(source.replace(/\r\n?/g, "\n"));
   if (errors.length) return { ok: false, errors };
   const frames = framesOf(diagram);
-  return { ok: true, frames, overBudget: overBudget(frames) };
+  return { ok: true, frames, overBudget: overBudget(frames, budgetOf(diagram)), ...(diagram.kind ? { kind: diagram.kind } : {}) };
 };
 
 /** O que a IA enxerga do diagrama para citar por id: nós, grupos (com a chave) e ligações. */
@@ -140,8 +140,10 @@ export type Outline =
   | { ok: false; errors: Problem[] }
   | {
       ok: true;
+      kind?: "sequence";
       nodes: { id: string; label: string; group: string | null }[];
       groups: { key: string; name: string; parent: string | null }[];
+      /** Na sequência, na ordem das mensagens: a posição de uma é a ordem dela na lista, a partir de 1. */
       edges: { from: string; to: string; async: boolean; label?: string }[];
     };
 
@@ -150,6 +152,7 @@ export const outlineCode = (source: string): Outline => {
   if (errors.length) return { ok: false, errors };
   return {
     ok: true,
+    ...(diagram.kind ? { kind: diagram.kind } : {}),
     nodes: diagram.nodes.map((n) => ({ id: n.id, label: n.label, group: n.group })),
     groups: diagram.groups.map((g) => ({ key: g.key, name: g.name, parent: g.parent })),
     edges: diagram.edges.map((e) => ({ from: e.from, to: e.to, async: e.async, ...(e.label ? { label: e.label } : {}) })),
@@ -181,10 +184,11 @@ export const editCode = (source: string, opsJson: string, budget = true): Edited
   if (!budget) return { ok: true, code: printDsl(applied.diagram), preview: applied.preview };
 
   const before = new Map(framesOf(read.diagram).map((f) => [f.name, f]));
+  const limit = budgetOf(applied.diagram);
   const worse = framesOf(applied.diagram).filter((f) => {
     const was = before.get(f.name);
-    return (f.nodes > FRAME_BUDGET.nodes || f.edges > FRAME_BUDGET.edges) && (!was || f.nodes > was.nodes || f.edges > was.edges);
+    return (f.nodes > limit.nodes || f.edges > limit.edges) && (!was || f.nodes > was.nodes || f.edges > was.edges);
   });
-  if (worse.length) return { ok: false, errors: overBudget(worse) };
+  if (worse.length) return { ok: false, errors: overBudget(worse, limit) };
   return { ok: true, code: printDsl(applied.diagram), preview: applied.preview };
 };

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { framesOf, overBudget } from "../dsl/frames.ts";
+import { budgetOf, framesOf, overBudget } from "../dsl/frames.ts";
 import { parseCode } from "../dsl/index.ts";
 import { MODELS, STAGES, type Model } from "./index.ts";
 
@@ -22,7 +22,7 @@ export const problems = (m: Model): string[] => {
     for (const e of r.errors) out.push(`código, linha ${e.line}: ${e.message}`);
     if (HEX.test(m.code)) out.push("cor escrita no código");
     if (r.diagram.style?.color !== undefined) out.push("cor escrita no código (cor do estilo)");
-    for (const line of overBudget(framesOf(r.diagram))) out.push(line);
+    for (const line of overBudget(framesOf(r.diagram), budgetOf(r.diagram))) out.push(line);
   }
   return out;
 };

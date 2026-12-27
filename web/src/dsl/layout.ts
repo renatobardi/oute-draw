@@ -21,6 +21,15 @@ export interface Layout {
   groups: Record<string, Box>;
   /** Na ordem de `diagram.edges`. */
   edges: { points: [number, number][]; label?: Box }[];
+  /** Só na sequência (#382): a linha de vida de cada participante, por id. */
+  lifelines?: Record<string, Lifeline>;
+}
+
+/** Linha de vida: o x da coluna, e de onde a onde ela desce. */
+export interface Lifeline {
+  x: number;
+  top: number;
+  bottom: number;
 }
 
 export const TILE = 44;

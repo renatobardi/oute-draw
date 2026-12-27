@@ -77,6 +77,11 @@ export interface DiagramHighlight {
 
 export interface Diagram {
   lang: Lang;
+  /**
+   * `sequence` (#382): participantes (os nós) em ordem, mensagens (as conexões) em ordem, de cima para baixo.
+   * Sem grupos, título, notas nem destaques. Sem ele, o diagrama é o de sempre.
+   */
+  kind?: "sequence";
   title?: string;
   notes?: DiagramNote[];
   highlights?: DiagramHighlight[];

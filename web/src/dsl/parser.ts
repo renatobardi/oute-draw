@@ -24,6 +24,11 @@ export const shown = (raw: string | null): string => {
 /** Forma e ícone no mesmo nó: o ícone já é a figura do nó, e a forma desenharia outra por baixo. */
 export const SHAPE_AND_ICON = "Um nó tem forma ou ícone, não os dois: tire um deles.";
 
+/** Sequência (#382): o que ela não tem. */
+export const SEQUENCE_NO_GROUP = "A sequência não tem grupos: são só participantes e mensagens.";
+export const SEQUENCE_NO_NOTES = "A sequência não tem título, nota nem destaque: são só participantes e mensagens.";
+export const SEQUENCE_ONE_PER_LINE = "Na sequência, uma mensagem por linha: a > b : texto.";
+
 /** Erro de uma instrução: o parser registra e pula para a próxima linha. */
 class Stop extends Error {
   at: number;
@@ -203,6 +208,7 @@ export const parseDsl = (source: string): ParseResult => {
   };
 
   const group = (at: number) => {
+    if (diagram.kind === "sequence") throw new Stop(at, SEQUENCE_NO_GROUP);
     skipSpace();
     if (text[pos] !== '"') {
       // Sem nome entre aspas, ainda abre o grupo quando há "{": evita um erro em cascata no "}".
@@ -282,6 +288,7 @@ export const parseDsl = (source: string): ParseResult => {
       chain.push({ from, to: { id, at }, async });
       from = { id, at };
     }
+    if (diagram.kind === "sequence" && chain.length > 1) throw new Stop(chain[1].to.at, SEQUENCE_ONE_PER_LINE);
     const label = take(":") ? restOfLine() : undefined;
     for (const e of chain) {
       if (diagram.edges.length >= DSL_LIMITS.edges) throw new Stop(e.to.at, `Conexões demais (máximo de ${DSL_LIMITS.edges}).`);
@@ -321,6 +328,7 @@ export const parseDsl = (source: string): ParseResult => {
     const ident = /^[\p{L}_]/u.test(rest);
     const quoted = /^"(?:\\.|[^"\\\n])*"[ \t]*(.)?/.exec(rest)?.[1];
     if (!(colon && kind !== "highlight") && !ident && !(kind !== "title" && quoted === ":") && !(kind === "highlight" && quoted === ",")) return false;
+    if (diagram.kind === "sequence") throw new Stop(at, SEQUENCE_NO_NOTES);
     if (word === KEYWORDS.en[kind]) english++;
     else portuguese++;
     if (kind === "title") {
@@ -377,6 +385,18 @@ export const parseDsl = (source: string): ParseResult => {
       return style();
     }
     if (annotation(fold(id), at)) return;
+    // `sequencia` sozinha na linha, antes de qualquer nó, grupo, conexão ou anotação, liga o modo (#382). Depois
+    // disso, ou com mais coisa na linha, é um nó, como sempre foi.
+    if (fold(id) === KEYWORDS.pt.sequence || fold(id) === KEYWORDS.en.sequence) {
+      const eol = text[pos] === "\n" || text[pos] === ";" || pos >= text.length;
+      const empty = !diagram.nodes.length && !diagram.groups.length && !diagram.edges.length && !diagram.title && !diagram.notes && !diagram.highlights;
+      if (eol && empty && !diagram.kind) {
+        if (fold(id) === KEYWORDS.en.sequence) english++;
+        else portuguese++;
+        diagram.kind = "sequence";
+        return;
+      }
+    }
     node(id, at);
   };
 

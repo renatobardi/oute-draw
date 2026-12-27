@@ -47,7 +47,7 @@ const ARROW = /^[<|*o#x}{+^]{0,2}(?:-|\.)[-.a-z]*(?:\[[^\]]{0,60}\])?[-.a-z]*[>|
 const CLOSERS: Record<string, string> = { '"': '"', "[": "]", "(": ")", ":": ":" };
 
 /** Palavras da linha; `"a b"`, `[a b]`, `(a b)` e `:a b:` são uma só. */
-const tokens = (line: string): string[] => {
+export const tokens = (line: string): string[] => {
   const out: string[] = [];
   let i = 0;
   while (i < line.length) {

@@ -3,6 +3,7 @@
 import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { isPlantUml, parsePlantUml } from "./plantuml.ts";
+import { isMermaidSequence, isPlantUmlSequence, parseMermaidSequence, parsePlantUmlSequence } from "./sequence-import.ts";
 import { emptyDiagram, type DiagramStyle, type Direction, type ParseResult, type Role } from "./model.ts";
 import { parseDsl } from "./parser.ts";
 import { printDsl } from "./print.ts";
@@ -20,17 +21,18 @@ export { OUTE_STYLE, ROLES, applyPalette, applyTeamStyle, aspectsOf, setTeamStyl
 export { printDsl } from "./print.ts";
 export { loadBrands, loadClouds, registerTeamIcons, setTeamPng, teamIcon, type TeamIcon } from "./packs.ts";
 
-// Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui.
-const OTHER_MERMAID = /^(sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|gantt|journey|mindmap|timeline|gitGraph|quadrantChart|C4Context)(?![\p{L}\p{N}_-])/u;
+// Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui (o `sequenceDiagram` entra, em `sequence-import.ts`).
+const OTHER_MERMAID = /^(classDiagram|stateDiagram(-v2)?|erDiagram|gantt|journey|mindmap|timeline|gitGraph|quadrantChart|C4Context)(?![\p{L}\p{N}_-])/u;
 
 /** Lê o código, na linguagem do Draw, em Mermaid (flowchart) ou em PlantUML; os dois últimos saem convertidos. */
 export const parseCode = (source: string): ParseResult & { converted: boolean } => {
-  if (isPlantUml(source)) return { ...parsePlantUml(source), converted: true };
+  if (isPlantUml(source)) return { ...(isPlantUmlSequence(source) ? parsePlantUmlSequence(source) : parsePlantUml(source)), converted: true };
+  if (isMermaidSequence(source)) return { ...parseMermaidSequence(source), converted: true };
   const lines = source.split("\n");
   const first = lines.findIndex((l) => l.trim() && !l.trim().startsWith("%%"));
   const other = OTHER_MERMAID.exec(lines[first]?.trim() ?? "");
   if (other) {
-    const message = `Do Mermaid, só flowchart e graph entram aqui; "${other[1]}" não.`;
+    const message = `Do Mermaid, só flowchart, graph e sequenceDiagram entram aqui; "${other[1]}" não.`;
     return { diagram: emptyDiagram(), errors: [{ line: first + 1, column: 1, message }], warnings: [], converted: true };
   }
   const mermaid = isMermaidFlowchart(source);

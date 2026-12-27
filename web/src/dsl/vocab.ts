@@ -4,8 +4,8 @@ import type { DiagramStyle, Lang, Role, Shape } from "./model.ts";
 import { brand, brandEntries, brandPack, cloud, cloudEntries, cloudPack, teamIcon, teamIcons } from "./packs.ts";
 
 export const KEYWORDS = {
-  pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel", caption: "legenda", shape: "forma", title: "titulo", note: "nota", highlight: "destaque" },
-  en: { group: "group", style: "style", icon: "icon", role: "role", caption: "caption", shape: "shape", title: "title", note: "note", highlight: "highlight" },
+  pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel", caption: "legenda", shape: "forma", title: "titulo", note: "nota", highlight: "destaque", sequence: "sequencia" },
+  en: { group: "group", style: "style", icon: "icon", role: "role", caption: "caption", shape: "shape", title: "title", note: "note", highlight: "highlight", sequence: "sequence" },
 } as const;
 
 /** Minúsculas e sem acento, para `Serviço`, `servico` e `ícone` valerem. */

@@ -5,6 +5,18 @@ import type { Diagram } from "./model.ts";
 /** Até quanto cabe em um quadro. */
 export const FRAME_BUDGET = { nodes: 9, edges: 12 };
 
+/**
+ * O orçamento da sequência (#382): uma sequência é um quadro só, sem grupos. Cabem mais mensagens que conexões num
+ * quadro (cada uma é uma linha, de cima para baixo) e menos participantes (cada um é uma coluna).
+ */
+export const SEQUENCE_BUDGET = { nodes: 7, edges: 20 };
+
+/** O orçamento que vale para o diagrama. */
+export const budgetOf = (d: Pick<Diagram, "kind">) => (d.kind === "sequence" ? SEQUENCE_BUDGET : FRAME_BUDGET);
+
+/** Nome do quadro da sequência. */
+export const SEQUENCE_FRAME = "(sequência)";
+
 /** Nome do quadro dos nós que não estão em nenhum grupo. */
 export const ROOT_FRAME = "(fora de grupo)";
 
@@ -19,6 +31,7 @@ export interface Frame {
  * formam outro. A ligação entre dois quadros conta nos dois, porque é desenhada nos dois.
  */
 export const framesOf = (d: Diagram): Frame[] => {
+  if (d.kind === "sequence") return d.nodes.length || d.edges.length ? [{ name: SEQUENCE_FRAME, nodes: d.nodes.length, edges: d.edges.length }] : [];
   const groups = new Map(d.groups.map((g) => [g.key, g]));
   const top = (key: string | null): string => {
     let at = key;
@@ -51,10 +64,11 @@ export const framesOf = (d: Diagram): Frame[] => {
 };
 
 /** O que passa do orçamento, em português, um quadro por linha. Vazio: cabe. */
-export const overBudget = (frames: readonly Frame[]): string[] =>
+export const overBudget = (frames: readonly Frame[], budget: { nodes: number; edges: number } = FRAME_BUDGET): string[] =>
   frames.flatMap((f) => {
     const over: string[] = [];
-    if (f.nodes > FRAME_BUDGET.nodes) over.push(`${f.nodes} nós (máximo ${FRAME_BUDGET.nodes})`);
-    if (f.edges > FRAME_BUDGET.edges) over.push(`${f.edges} ligações (máximo ${FRAME_BUDGET.edges})`);
-    return over.length ? [`O quadro "${f.name}" tem ${over.join(" e ")}.`] : [];
+    const sequence = f.name === SEQUENCE_FRAME;
+    if (f.nodes > budget.nodes) over.push(`${f.nodes} ${sequence ? "participantes" : "nós"} (máximo ${budget.nodes})`);
+    if (f.edges > budget.edges) over.push(`${f.edges} ${sequence ? "mensagens" : "ligações"} (máximo ${budget.edges})`);
+    return over.length ? [`${sequence ? "A sequência" : `O quadro "${f.name}"`} tem ${over.join(" e ")}.`] : [];
   });
