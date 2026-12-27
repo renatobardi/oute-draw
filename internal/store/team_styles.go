@@ -209,7 +209,7 @@ func (s *Store) DeleteTeamStyle(ctx context.Context, id string) (int, error) {
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var isDefault bool
 	var used int
-	err = tx.QueryRow(ctx, `SELECT is_default, (SELECT count(*) FROM scenes s WHERE s.style_id = t.id) FROM team_styles t WHERE t.id = $1 FOR UPDATE`, id).Scan(&isDefault, &used)
+	err = tx.QueryRow(ctx, `SELECT is_default, (SELECT count(*) FROM scenes s WHERE s.style_id = t.id AND s.deleted_at IS NULL) FROM team_styles t WHERE t.id = $1 FOR UPDATE`, id).Scan(&isDefault, &used)
 	if err != nil {
 		return 0, notFound(err)
 	}
