@@ -134,3 +134,18 @@ test("teto: 20 mil setas com rótulo do código e 20 mil com rótulo preso, toda
   assert.ok(ms < 3000, `${ms.toFixed(0)} ms`);
   console.log(`# arrowLabels teto: ${(n * 5).toLocaleString("en")} elementos em ${ms.toFixed(0)} ms`);
 });
+
+test("hostil: seta com points vazio ou com NaN ou Infinity não derruba e não leva a pílula a posição inválida", () => {
+  for (const bad of [[], [[0, 0], [Number.NaN, 100]], [[0, 0], [0, Number.POSITIVE_INFINITY]]]) {
+    const l = followArrowLabels();
+    behind(l, vertical(), ...pair());
+    const out = new Map(l.behind([vertical({ version: 2, x: 300, points: bad }), ...pair()]));
+    assert.equal(out.size, 0);
+    // Voltando ao normal, a peça é acertada só com valores finitos.
+    const back = new Map(l.behind([vertical({ version: 3, x: 300 }), ...pair()]));
+    for (const p of back.values()) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+  }
+  const l = followArrowLabels();
+  behind(l, vertical(), ...pair());
+  assert.equal(new Map(l.behind([vertical({ version: 2, x: Number.NaN }), ...pair()])).size, 0);
+});

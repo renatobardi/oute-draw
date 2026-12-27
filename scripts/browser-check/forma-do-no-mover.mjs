@@ -9,6 +9,20 @@ import { api, base, launch, log, open, shot } from "./lib.mjs";
 // movido por um deslocamento só. O vão de 1 px é o `gap` da seta presa a uma forma.
 const LIMITE_PX = Number(process.env.DRAW_LIMITE_PX ?? 2); // `DRAW_LIMITE_PX=0.1` mostra o script falhando
 const LIMITE_ROTULO_PX = 8;
+// Quanto o losango anda no arrasto. A 390 px o desenho ocupa a largura da tela: `DRAW_ARRASTO=-50 DRAW_MEIO_X=253 DRAW_MEIO_Y=441`.
+const ARRASTO = Number(process.env.DRAW_ARRASTO ?? 200);
+// `DRAW_TECLADO=1` (390 px, onde o arrasto do mouse não pega): anda com Shift + setas (5 px cada no Firefox) e não redimensiona a elipse.
+const TECLADO = !!process.env.DRAW_TECLADO;
+// A 390 px selecionar abre a folha "Propriedades" sobre o canvas: fecha, e a seleção fica.
+const fecharFolha = async () => {
+  const f = page.locator("aside[data-panel]").getByRole("button", { name: "Fechar painel" });
+  if (await f.count()) await f.first().click();
+  await page.waitForTimeout(300);
+};
+const andar = async (dx, dy) => {
+  for (let i = 0; i < Math.abs(dx) / 5; i++) await page.keyboard.press(dx < 0 ? "Shift+ArrowLeft" : "Shift+ArrowRight");
+  for (let i = 0; i < Math.abs(dy) / 5; i++) await page.keyboard.press(dy < 0 ? "Shift+ArrowUp" : "Shift+ArrowDown");
+};
 const NASCE_PX = 24; // onde o rótulo do código nasce, em relação ao traço da seta (a regra de nascimento do layout)
 let falhas = 0;
 const confere = (ok, texto, extra = "") => {
@@ -78,7 +92,7 @@ const distanciaAoTraco = (a, [px, py]) => {
 };
 
 /** Depois de cada gesto: pontas no contorno, nome no centro da forma e o rótulo da seta no lugar. */
-const conferir = (elements, gesto, comRotulo = true) => {
+const conferir = (elements, gesto, comRotulo = !TECLADO) => {
   const by = new Map(elements.map((e) => [e.id, e]));
   const setas = elements.filter((e) => e.type === "arrow");
   const pontas = [];
@@ -95,11 +109,12 @@ const conferir = (elements, gesto, comRotulo = true) => {
   confere(nomes.length === 3 && !fora.length, `${gesto}: o nome de cada uma das 3 formas no centro dela`, fora.map(([t]) => t?.id).join(","));
   // O rótulo que o usuário põe na seta (texto preso a ela, `containerId`): a biblioteca o pinta no meio do traço, e a posição gravada
   // tem de ir junto (`web/src/engine/arrowLabels.ts`). A conta do meio é a de lá: o ponto médio dos dois pontos do centro.
-  if (!comRotulo) return;
-  const preso = elements.filter((e) => e.type === "text" && by.get(e.containerId)?.type === "arrow");
-  const meio = (a) => { const q = a.points; const [p1, p2] = [q[Math.floor((q.length - 1) / 2)], q[Math.floor(q.length / 2)]]; return [a.x + (p1[0] + p2[0]) / 2, a.y + (p1[1] + p2[1]) / 2]; };
-  const lugar = preso.map((r) => { const a = by.get(r.containerId); const [mx, my] = meio(a); return { r, a, px: Math.hypot(r.x + r.width / 2 - mx, r.y + r.height / 2 - my) }; });
-  confere(lugar.length === 1 && lugar.every(({ r, a, px }) => r.text === "ida" && px <= LIMITE_ROTULO_PX && (a.boundElements ?? []).some((x) => x.id === r.id)), `${gesto}: o rótulo "ida" que o usuário pôs na seta continua preso a ela e a no máximo ${LIMITE_ROTULO_PX} px do meio do traço`, lugar.map((l) => `${l.r.text}: a ${l.px.toFixed(1)} px do meio, em ${l.a.id}`).join("; ") || "nenhum rótulo preso a seta");
+  if (comRotulo) {
+    const preso = elements.filter((e) => e.type === "text" && by.get(e.containerId)?.type === "arrow");
+    const meio = (a) => { const q = a.points; const [p1, p2] = [q[Math.floor((q.length - 1) / 2)], q[Math.floor(q.length / 2)]]; return [a.x + (p1[0] + p2[0]) / 2, a.y + (p1[1] + p2[1]) / 2]; };
+    const lugar = preso.map((r) => { const a = by.get(r.containerId); const [mx, my] = meio(a); return { r, a, px: Math.hypot(r.x + r.width / 2 - mx, r.y + r.height / 2 - my) }; });
+    confere(lugar.length === 1 && lugar.every(({ r, a, px }) => r.text === "ida" && px <= LIMITE_ROTULO_PX && (a.boundElements ?? []).some((x) => x.id === r.id)), `${gesto}: o rótulo "ida" que o usuário pôs na seta continua preso a ela e a no máximo ${LIMITE_ROTULO_PX} px do meio do traço`, lugar.map((l) => `${l.r.text}: a ${l.px.toFixed(1)} px do meio, em ${l.a.id}`).join("; ") || "nenhum rótulo preso a seta");
+  }
   // O rótulo do código ("sim", #483): uma pílula e o texto dela, sem `containerId`. Nasce a 24 px do traço; tem de andar com a seta,
   // e a pílula e o texto ficam juntos (mesmo centro) e do mesmo lado do traço.
   const [pilula, rotulo, seta] = ["pill", "label"].map((k) => by.get(`dsl-e-1-${k}`)).concat(by.get("dsl-e-1"));
@@ -109,12 +124,17 @@ const conferir = (elements, gesto, comRotulo = true) => {
 };
 
 const b = await launch(process.env.DRAW_FIREFOX ? { executablePath: process.env.DRAW_FIREFOX } : undefined);
-const width = 1280;
+const width = Number(process.env.DRAW_LARGURA ?? 1280); // 390 para a captura de celular; o centro do desenho vem do canvas
 const { ctx, page } = await open(b, { width, theme: "claro" });
 const id = (await api(page, "POST", "/api/scenes", { title: "Forma do nó, mover", elements: [] })).body.id;
 await page.goto(`${base}/scene/${id}`);
 const abrir = page.getByRole("button", { name: "Código do diagrama" });
-await abrir.click();
+if (await abrir.isVisible()) await abrir.click();
+else {
+  // A 390 px o botão está no menu principal.
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("menuitem", { name: "Código do diagrama" }).click();
+}
 await page.getByRole("textbox", { name: "Código do diagrama" }).fill(code);
 await page.getByRole("button", { name: "Aplicar" }).click();
 await page.getByRole("button", { name: "Aplicar" }).waitFor({ timeout: 60000 });
@@ -140,7 +160,7 @@ const ok = elements.find((e) => e.id === "dsl-n-ok");
 const centro = toScreen([ok.x + ok.width / 2, ok.y + ok.height / 2]);
 
 // 0. O rótulo que o usuário põe na primeira seta (Enter com a seta selecionada): é o que o último passo de cada gesto confere.
-if (FASE !== "antes") {
+if (FASE !== "antes" && !TECLADO) {
   const ida = elements.find((e) => e.id === "dsl-e-0");
   await page.mouse.click(...toScreen([ida.x + ida.points[1][0] / 2, ida.y + ida.points[1][1] / 2]));
   await page.keyboard.press("Enter");
@@ -156,19 +176,29 @@ if (FASE !== "antes") {
 // 1. Seta presa e texto preso: arrasta o losango 200 px para o lado.
 await page.mouse.click(...centro);
 await page.waitForTimeout(500);
-await shot(page, PR, `05-editor-forma-mover-selecionado-${FASE}-1280`);
-await page.mouse.move(...centro);
-await page.mouse.down();
-await page.mouse.move(centro[0] + 100, centro[1], { steps: 8 });
-await page.mouse.move(centro[0] + 200, centro[1], { steps: 8 });
-await page.mouse.up();
+await shot(page, PR, `05-editor-forma-mover-selecionado-${FASE}-${width}`);
+if (TECLADO) {
+  await fecharFolha();
+  await andar(ARRASTO, 0);
+}
+else {
+  await page.mouse.move(...centro);
+  await page.mouse.down();
+  await page.mouse.move(centro[0] + ARRASTO / 2, centro[1], { steps: 8 });
+  await page.mouse.move(centro[0] + ARRASTO, centro[1], { steps: 8 });
+  await page.mouse.up();
+}
 await page.waitForTimeout(800);
-await shot(page, PR, `05-editor-forma-mover-losango-${FASE}-1280`);
+if (TECLADO) {
+  await page.mouse.click(width - 15, 180); // canvas vazio: tira a seleção e a folha some
+  await page.waitForTimeout(400);
+}
+await shot(page, PR, `05-editor-forma-mover-losango-${FASE}-${width}`);
 elements = await salvo(page, id);
 const moved = elements.find((e) => e.id === "dsl-n-ok");
 log(`losango movido ${(moved.x - ok.x).toFixed(0)} px em x (zoom ${zoom})`);
 log("depois de mover o losango:", JSON.stringify(resumo(elements)));
-confere(Math.abs(moved.x - ok.x - 200) < 2, "o losango andou os 200 px do arrasto", `${(moved.x - ok.x).toFixed(0)} px`);
+confere(Math.abs(moved.x - ok.x - ARRASTO) < 2, `o losango andou os ${ARRASTO} px do arrasto`, `${(moved.x - ok.x).toFixed(0)} px`);
 if (FASE !== "antes") conferir(elements, "depois de mover o losango");
 
 // 1b. Desfazer e refazer o movimento (#483): o rótulo do código continua legível, sobre a seta.
@@ -181,7 +211,7 @@ if (FASE !== "antes") {
   await page.keyboard.press("Control+Shift+z");
   await page.waitForTimeout(800);
   elements = await salvo(page, id);
-  confere(Math.abs(elements.find((e) => e.id === "dsl-n-ok").x - ok.x - 200) < 2, "refazer: o losango voltou aos 200 px", `${(elements.find((e) => e.id === "dsl-n-ok").x - ok.x).toFixed(1)} px`);
+  confere(Math.abs(elements.find((e) => e.id === "dsl-n-ok").x - ok.x - ARRASTO) < 2, `refazer: o losango voltou aos ${ARRASTO} px`, `${(elements.find((e) => e.id === "dsl-n-ok").x - ok.x).toFixed(1)} px`);
   conferir(elements, "depois de refazer");
 }
 
@@ -192,31 +222,47 @@ const aoCentro = toScreen([inicio.x + inicio.width / 2, inicio.y + inicio.height
 await page.mouse.click(...aoCentro);
 await page.waitForTimeout(400);
 const alca = toScreen([inicio.x + inicio.width, inicio.y + inicio.height]);
-await page.mouse.move(alca[0] + 6, alca[1] + 6);
-await page.mouse.down();
-await page.mouse.move(alca[0] + 46, alca[1] + 26, { steps: 8 });
-await page.mouse.up();
+if (!TECLADO) {
+  await page.mouse.move(alca[0] + 6, alca[1] + 6);
+  await page.mouse.down();
+  await page.mouse.move(alca[0] + 46, alca[1] + 26, { steps: 8 });
+  await page.mouse.up();
+}
 await page.waitForTimeout(800);
-await shot(page, PR, `05-editor-forma-redimensionar-elipse-${FASE}-1280`);
+if (TECLADO) {
+  await page.mouse.click(width - 15, 180); // canvas vazio: tira a seleção e a folha some
+  await page.waitForTimeout(400);
+}
+await shot(page, PR, `05-editor-forma-redimensionar-elipse-${FASE}-${width}`);
 elements = await salvo(page, id);
 const grown = elements.find((e) => e.id === "dsl-n-inicio");
 log(`elipse: ${inicio.width.toFixed(0)}×${inicio.height.toFixed(0)} → ${grown.width.toFixed(0)}×${grown.height.toFixed(0)}`);
 log("depois de redimensionar a elipse:", JSON.stringify(resumo(elements)));
-confere(grown.width > inicio.width && grown.height > inicio.height, "a elipse cresceu", `${inicio.width.toFixed(0)}×${inicio.height.toFixed(0)} → ${grown.width.toFixed(0)}×${grown.height.toFixed(0)}`);
+if (!TECLADO) confere(grown.width > inicio.width && grown.height > inicio.height, "a elipse cresceu", `${inicio.width.toFixed(0)}×${inicio.height.toFixed(0)} → ${grown.width.toFixed(0)}×${grown.height.toFixed(0)}`);
 if (FASE !== "antes") conferir(elements, "depois de redimensionar a elipse");
 
 // 3. Grupo: seleciona tudo e anda com o diagrama inteiro.
 await page.keyboard.press("Escape");
-await page.mouse.click(1100, 700);
+await page.mouse.click(width - 20, 700);
 await page.keyboard.press("Control+a");
 const antes = new Map(elements.map((e) => [e.id, [e.x, e.y]]));
-await page.mouse.move(...centro.map((v, i) => v + (i === 0 ? 200 : 0)));
-await page.mouse.down();
-await page.mouse.move(centro[0] + 260, centro[1] + 40, { steps: 8 });
-await page.mouse.move(centro[0] + 300, centro[1] + 80, { steps: 8 });
-await page.mouse.up();
+if (TECLADO) {
+  await fecharFolha();
+  await andar(Math.round((ARRASTO * 0.5) / 10) * 10, 80);
+}
+else {
+  await page.mouse.move(...centro.map((v, i) => v + (i === 0 ? ARRASTO : 0)));
+  await page.mouse.down();
+  await page.mouse.move(centro[0] + ARRASTO * 1.3, centro[1] + 40, { steps: 8 });
+  await page.mouse.move(centro[0] + ARRASTO * 1.5, centro[1] + 80, { steps: 8 });
+  await page.mouse.up();
+}
 await page.waitForTimeout(800);
-await shot(page, PR, `05-editor-forma-mover-grupo-${FASE}-1280`);
+if (TECLADO) {
+  await page.mouse.click(width - 15, 180); // canvas vazio: tira a seleção e a folha some
+  await page.waitForTimeout(400);
+}
+await shot(page, PR, `05-editor-forma-mover-grupo-${FASE}-${width}`);
 elements = await salvo(page, id);
 const deltas = new Set(elements.filter((e) => e.type !== "arrow" && antes.has(e.id)).map((e) => `${(e.x - antes.get(e.id)[0]).toFixed(0)},${(e.y - antes.get(e.id)[1]).toFixed(0)}`));
 log(`tudo selecionado e movido: deslocamentos distintos dos elementos que não são seta: ${[...deltas].join(" | ")}`);

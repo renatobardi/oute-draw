@@ -39,9 +39,11 @@ const middleOf = (arrow: Item): Point => {
 // de um ponto só), fica só o meio.
 type Frame = { middle: Point; tx: number; ty: number };
 
-const frameOf = (arrow: Item): Frame => {
+const frameOf = (arrow: Item): Frame | null => {
   const points = arrow.points ?? [[0, 0]];
   const n = points.length;
+  // Seta sem pontos ou com número que não é finito: não há meio nem rumo, e a peça fica onde está.
+  if (!n || !Number.isFinite(arrow.x) || !Number.isFinite(arrow.y) || !points.every((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1]))) return null;
   const [i, j] = n % 2 ? [Math.max(0, (n - 1) / 2 - 1), Math.min(n - 1, (n - 1) / 2 + 1)] : [n / 2 - 1, n / 2];
   const [dx, dy] = [points[j][0] - points[i][0], points[j][1] - points[i][1]];
   const len = Math.hypot(dx, dy);
@@ -102,6 +104,7 @@ export const followArrowLabels = (): ArrowLabels => {
         const was = parts?.get(part.id);
         const frame = frameOf(arrow);
         const center = centerOf(part);
+        if (!frame || !Number.isFinite(center.x) || !Number.isFinite(center.y)) continue;
         nextParts.set(part.id, { arrow: arrow.version, part: part.version, frame, center });
         // Só o que ficou para trás: a peça que também mudou (grupo, desfazer, refazer) já está onde deve.
         if (!parts || !was || was.arrow === arrow.version || was.part !== part.version || remote.get(arrow.id) === arrow.version) continue;
@@ -111,6 +114,7 @@ export const followArrowLabels = (): ArrowLabels => {
           x: frame.middle.x + along * frame.tx - aside * frame.ty,
           y: frame.middle.y + along * frame.ty + aside * frame.tx,
         };
+        if (!Number.isFinite(to.x) || !Number.isFinite(to.y)) continue;
         if (Math.abs(to.x - center.x) <= SLIGHT && Math.abs(to.y - center.y) <= SLIGHT) {
           // Fica a conta de antes: o que andou aos poucos soma até passar do limite, em vez de se perder.
           nextParts.set(part.id, { ...was, part: part.version });
