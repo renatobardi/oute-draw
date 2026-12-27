@@ -42,7 +42,7 @@ const partOf = (el: Item | undefined): string | undefined => {
 
 type End = "startBinding" | "endBinding";
 
-const clamp = (v: number) => Math.min(1, Math.max(0, v));
+const clamp = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 
 export interface Retargeted {
   /** A cena inteira, com só os elementos mudados trocados por cópias. */

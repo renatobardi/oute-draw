@@ -121,3 +121,22 @@ test("teto de tempo: 50 000 elementos com todas as pontas presas ao nome", () =>
   assert.equal(retargetToTiles(out.elements as never), null);
   assert.ok(performance.now() - again < 1_500, `${(performance.now() - again).toFixed(0)} ms`);
 });
+
+// Quem escreve o desenho pode ser um convidado de edição: o `customData`, as ligações e os pontos chegam como vierem.
+test("entrada hostil: dado fora do formato não derruba a varredura nem grava número inválido", () => {
+  const junk: unknown[] = [null, 7, "x", [], {}, { dsl: null }, { dsl: "x" }, { dsl: { k: 1, id: {} } }, { dsl: { k: "nlabel" } }, { dsl: { k: "nlabel", id: ["a"] } }];
+  const els: Obj[] = junk.map((customData, i) => ({ id: `j${i}`, type: i % 2 ? "text" : "rectangle", x: 0, y: 0, width: 1, height: 1, customData }));
+  els.push(
+    tile("a", "rectangle", 0, 0, []), part("a", "nlabel", ["h"]),
+    { id: "h", type: "arrow", x: Number.NaN, y: 0, points: "ab", startBinding: { elementId: "dsl-n-a-label", fixedPoint: [0, 0] }, endBinding: { elementId: { toString: () => "dsl-n-a-label" } } },
+    { id: "h2", type: "arrow", points: { length: Infinity }, startBinding: "dsl-n-a-label", endBinding: { elementId: null } },
+    { id: "h3", type: "arrow", x: 0, y: 0, points: [["a"], null], startBinding: { elementId: "dsl-n-a-label", fixedPoint: [9, 9] }, endBinding: null },
+  );
+  const out = retargetToTiles(els as never)!;
+  for (const id of ["h", "h3"]) {
+    const a = out.elements.find((e) => e.id === id) as unknown as { startBinding: { elementId: string; fixedPoint: number[] } };
+    assert.equal(a.startBinding.elementId, "dsl-n-a");
+    assert.ok(a.startBinding.fixedPoint.every((v) => Number.isFinite(v) && v >= 0 && v <= 1), JSON.stringify(a.startBinding.fixedPoint));
+  }
+  assert.equal(retargetToTiles(els.slice(0, junk.length) as never), null);
+});
