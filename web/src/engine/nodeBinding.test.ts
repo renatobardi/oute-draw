@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { retargetToTiles } from "./nodeBinding.ts";
+
+type Obj = Record<string, unknown>;
+
+const tile = (id: string, type: string, x: number, y: number, bound: string[]): Obj => ({
+  id: `dsl-n-${id}`, type, x, y, width: 120, height: 44, version: 1,
+  customData: { dsl: { k: "node", id } },
+  boundElements: bound.map((b) => ({ id: b, type: "arrow" })),
+});
+const part = (id: string, k: string, bound: string[], extra: Obj = {}): Obj => ({
+  id: `dsl-n-${id}-${k === "nlabel" ? "label" : "caption"}`, type: "text", x: 30, y: 13, width: 60, height: 17, version: 1,
+  customData: { dsl: { k, id } },
+  boundElements: bound.map((b) => ({ id: b, type: "arrow" })),
+  ...extra,
+});
+const arrow = (id: string, from: string, to: string, extra: Obj = {}): Obj => ({
+  id, type: "arrow", x: 60, y: 44, width: 0, height: 64, version: 1, points: [[0, 0], [0, 64]],
+  startBinding: { elementId: from, focus: 0, gap: 1 },
+  endBinding: { elementId: to, focus: 0, gap: 1 },
+  ...extra,
+});
+
+const scene = (shape: string) => [
+  tile("a", "rectangle", 0, 0, ["e"]), part("a", "nlabel", []),
+  tile("b", shape, 0, 108, ["e"]), part("b", "nlabel", []),
+];
+
+for (const shape of ["rectangle", "diamond", "ellipse"]) {
+  test(`${shape}: a ponta presa ao nome volta para o quadrado e a lista de setas dos dois acompanha`, () => {
+    const els = scene(shape);
+    els.push(arrow("e", "dsl-n-a-label", "dsl-n-b-label"));
+    els[1].boundElements = [{ id: "e", type: "arrow" }];
+    els[3].boundElements = [{ id: "e", type: "arrow" }];
+    const out = retargetToTiles(els as never)!;
+    const by = new Map(out.elements.map((e) => [e.id, e as unknown as Obj]));
+    assert.deepEqual(out.tiles.sort(), ["dsl-n-a", "dsl-n-b"]);
+    const e = by.get("e")!;
+    assert.deepEqual(e.startBinding, { elementId: "dsl-n-a", focus: 0, gap: 1 });
+    assert.deepEqual(e.endBinding, { elementId: "dsl-n-b", focus: 0, gap: 1 });
+    assert.deepEqual(by.get("dsl-n-a-label")!.boundElements, []);
+    assert.deepEqual(by.get("dsl-n-b-label")!.boundElements, []);
+    assert.deepEqual(by.get("dsl-n-a")!.boundElements, [{ id: "e", type: "arrow" }]);
+    assert.deepEqual(by.get("dsl-n-b")!.boundElements, [{ id: "e", type: "arrow" }]);
+    // Versão nova só no que mudou: é o que faz o desenho ser salvo e repassado.
+    assert.equal(by.get("e")!.version, 2);
+    assert.equal(by.get("dsl-n-b")!.version, 2);
+  });
+}
+
+test("só uma ponta no nome: a outra e o resto ficam como estão, e a tile não ganha seta duas vezes", () => {
+  const els = [...scene("rectangle"), arrow("e", "dsl-n-a", "dsl-n-b-label")];
+  els[2].boundElements = [{ id: "e", type: "arrow" }];
+  const out = retargetToTiles(els as never)!;
+  const by = new Map(out.elements.map((x) => [x.id, x as unknown as Obj]));
+  assert.deepEqual(by.get("e")!.startBinding, { elementId: "dsl-n-a", focus: 0, gap: 1 });
+  assert.equal((by.get("e")!.endBinding as Obj).elementId, "dsl-n-b");
+  assert.equal(by.get("dsl-n-a"), els[0], "o quadrado de origem não muda");
+  assert.equal((by.get("dsl-n-b")!.boundElements as unknown[]).length, 1);
+  assert.deepEqual(out.tiles, ["dsl-n-b"]);
+});
+
+test("legenda e ícone também voltam para o quadrado; texto de seta e texto solto, não", () => {
+  const els = [
+    ...scene("rectangle"),
+    part("a", "ncaption", []),
+    { id: "dsl-n-a-icon", type: "image", x: 0, y: 0, width: 24, height: 24, version: 1, customData: { dsl: { k: "icon", id: "a" } } },
+    { id: "solto", type: "text", x: 0, y: 300, width: 10, height: 10, version: 1 },
+    arrow("e1", "dsl-n-a-caption", "dsl-n-b"),
+    arrow("e2", "dsl-n-a-icon", "solto"),
+    arrow("e3", "dsl-n-a", "dsl-n-b", { startBinding: { elementId: "dsl-n-a", focus: 0, gap: 1 } }),
+  ];
+  const out = retargetToTiles(els as never)!;
+  const by = new Map(out.elements.map((x) => [x.id, x as unknown as Obj]));
+  assert.equal((by.get("e1")!.startBinding as Obj).elementId, "dsl-n-a");
+  assert.equal((by.get("e2")!.startBinding as Obj).elementId, "dsl-n-a");
+  assert.equal((by.get("e2")!.endBinding as Obj).elementId, "solto");
+  assert.equal(by.get("e3"), els[els.length - 1]);
+});
+
+test("nada a corrigir devolve null: o nome com texto de seta (containerId) e o desenho sem código não mudam", () => {
+  assert.equal(retargetToTiles(scene("diamond") as never), null);
+  const label = part("a", "nlabel", [], { containerId: "e" });
+  assert.equal(retargetToTiles([tile("a", "rectangle", 0, 0, ["e"]), label, arrow("e", "dsl-n-a-label", "dsl-n-a")] as never), null);
+  assert.equal(retargetToTiles([{ id: "r", type: "rectangle", x: 0, y: 0, width: 5, height: 5 }, arrow("e", "r", "r")] as never), null);
+});
+
+test("elemento apagado não é alvo: nó apagado deixa a ligação como está", () => {
+  const els = [{ ...tile("a", "rectangle", 0, 0, []), isDeleted: true }, part("a", "nlabel", ["e"]), arrow("e", "dsl-n-a-label", "dsl-n-a-label")];
+  assert.equal(retargetToTiles(els as never), null);
+});
+
+test("seta em cotovelo: o ponto fixo passa a ser a fração do quadrado", () => {
+  const els = [
+    tile("a", "rectangle", 0, 0, []), part("a", "nlabel", ["e"]),
+    arrow("e", "dsl-n-a-label", "dsl-n-a-label", { startBinding: { elementId: "dsl-n-a-label", focus: 0, gap: 1, fixedPoint: [0.5, 1] }, x: 60, y: 44, points: [[0, 0], [0, 64]], endBinding: null }),
+  ];
+  const out = retargetToTiles(els as never)!;
+  const e = out.elements.find((x) => x.id === "e") as unknown as { startBinding: { elementId: string; fixedPoint: number[] } };
+  assert.equal(e.startBinding.elementId, "dsl-n-a");
+  assert.deepEqual(e.startBinding.fixedPoint, [0.5, 1]);
+});
+
+// O tempo vem do limite que o servidor já impõe: 50 000 elementos por desenho (`LIMITS.elements`). O pior caso é o desenho
+// cheio, com todas as pontas presas ao nome. O teto tem folga para a máquina do CI e não fica no limite exato.
+test("teto de tempo: 50 000 elementos com todas as pontas presas ao nome", () => {
+  const nodes = 8_000;
+  const els: Obj[] = [];
+  for (let i = 0; i < nodes; i++) els.push(tile(`n${i}`, "rectangle", i * 10, 0, []), part(`n${i}`, "nlabel", []));
+  for (let i = 0; els.length < 50_000; i++) els.push(arrow(`e${i}`, `dsl-n-n${i % nodes}-label`, `dsl-n-n${(i * 7 + 1) % nodes}-label`));
+  assert.equal(els.length, 50_000);
+  const started = performance.now();
+  const out = retargetToTiles(els as never)!;
+  const ms = performance.now() - started;
+  assert.equal(out.tiles.length, nodes);
+  assert.ok(ms < 3_000, `${ms.toFixed(0)} ms`);
+  // O desenho já corrigido: a varredura que roda a cada mudança não acha nada e é mais curta ainda.
+  const again = performance.now();
+  assert.equal(retargetToTiles(out.elements as never), null);
+  assert.ok(performance.now() - again < 1_500, `${(performance.now() - again).toFixed(0)} ms`);
+});
+
+// Quem escreve o desenho pode ser um convidado de edição: o `customData`, as ligações e os pontos chegam como vierem.
+test("entrada hostil: dado fora do formato não derruba a varredura nem grava número inválido", () => {
+  const junk: unknown[] = [null, 7, "x", [], {}, { dsl: null }, { dsl: "x" }, { dsl: { k: 1, id: {} } }, { dsl: { k: "nlabel" } }, { dsl: { k: "nlabel", id: ["a"] } }];
+  const els: Obj[] = junk.map((customData, i) => ({ id: `j${i}`, type: i % 2 ? "text" : "rectangle", x: 0, y: 0, width: 1, height: 1, customData }));
+  els.push(
+    tile("a", "rectangle", 0, 0, []), part("a", "nlabel", ["h"]),
+    { id: "h", type: "arrow", x: Number.NaN, y: 0, points: "ab", startBinding: { elementId: "dsl-n-a-label", fixedPoint: [0, 0] }, endBinding: { elementId: { toString: () => "dsl-n-a-label" } } },
+    { id: "h2", type: "arrow", points: { length: Infinity }, startBinding: "dsl-n-a-label", endBinding: { elementId: null } },
+    { id: "h3", type: "arrow", x: 0, y: 0, points: [["a"], null], startBinding: { elementId: "dsl-n-a-label", fixedPoint: [9, 9] }, endBinding: null },
+  );
+  const out = retargetToTiles(els as never)!;
+  for (const id of ["h", "h3"]) {
+    const a = out.elements.find((e) => e.id === id) as unknown as { startBinding: { elementId: string; fixedPoint: number[] } };
+    assert.equal(a.startBinding.elementId, "dsl-n-a");
+    assert.ok(a.startBinding.fixedPoint.every((v) => Number.isFinite(v) && v >= 0 && v <= 1), JSON.stringify(a.startBinding.fixedPoint));
+  }
+  assert.equal(retargetToTiles(els.slice(0, junk.length) as never), null);
+});

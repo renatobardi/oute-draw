@@ -26,6 +26,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `tamanho-do-envio.mjs` | O tamanho do que o editor manda (#289), contra os tetos de `docs/limites.md`. Os três navegadores. |
 | `sair-sem-perder.mjs` | Recarregar, sair e fechar logo depois de uma mudança grande: nada se perde. Os três navegadores. |
 | `montar-fluxo.mjs` | Montar o fluxo à mão (#384): cinco passos só pelo teclado, o `+` de cada lado, o próximo nó com o texto em edição, a forma solta sobre a seta que a divide (destaque, estilo e pontas, rótulo, desfazer e refazer), seta presa, texto preso e grupo, quem só lê, a janela Atalhos aberta e o `+` a 390, 768 a 1100 e 1280 px com o painel lateral aberto e fechado. `BROWSER=firefox\|chromium\|webkit`. |
+| `seta-presa-ao-no.mjs` | Ctrl+A e arrastar (#402) num desenho do código com caixa, losango e elipse, a 1280 e 390 px: mede no desenho salvo a que elemento cada ponta de seta está presa e a que distância do contorno ela termina, antes e depois do gesto, depois de desfazer e de refazer, e (1280 px) depois de mover só a elipse. Precisa do Node 22.6+ (lê o compilador de `web/src`). `DRAW_FASE=antes` contra um app da `main`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
 | `politica/` | A política de conteúdo imposta (#292), no Chromium, no WebKit e no Firefox: o app inteiro, a chamada, a moldura de outra origem e o tema sem piscar. Tem `README.md` próprio. |
 
