@@ -3,6 +3,7 @@ package raster
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -10,6 +11,7 @@ import (
 	_ "image/jpeg" //
 	_ "image/png"  //
 	"math"
+	"os"
 	"strings"
 
 	"github.com/srwiley/oksvg"
@@ -67,6 +69,7 @@ type canvas struct {
 	dash  *rasterx.Dasher
 	buf   sfnt.Buffer
 	runes int
+	said  int
 	// What was read of each file, so an icon used by a hundred nodes is read once.
 	icons    map[string]*oksvg.SvgIcon
 	pictures map[string]image.Image
@@ -405,18 +408,47 @@ func decode(data []byte) image.Image {
 	return img
 }
 
+// read turns an SVG file into what oksvg paints; nil when it cannot. It never goes quiet
+// about it: a file left out, or painted without its text, clipping, masks or patterns, is
+// said on stderr, which the parent logs (raster.go). Without that, an icon the painter
+// refused was an empty square in the picture and nobody could tell why.
+func (c *canvas) read(id string, data []byte) *oksvg.SvgIcon {
+	clean, dropped, err := svgicon.CleanPartial(data)
+	if err != nil {
+		c.say("image %q left out: %v", id, err)
+		return nil
+	}
+	if len(dropped) > 0 {
+		c.say("image %q painted without its %s", id, strings.Join(dropped, ", "))
+	}
+	// currentColor has no meaning outside a page: oksvg refuses the whole file on it.
+	// Black is the initial value of `color`.
+	got, err := oksvg.ReadReplacingCurrentColor(bytes.NewReader(clean), "#000000", oksvg.IgnoreErrorMode)
+	if err != nil {
+		c.say("image %q left out: %v", id, err)
+		return nil
+	}
+	if !(got.ViewBox.W > 0) || !(got.ViewBox.H > 0) {
+		c.say("image %q left out: empty view box", id)
+		return nil
+	}
+	return got
+}
+
+// say writes one line of what happened to a file, at most 20 a picture: the parent keeps
+// the first bytes of stderr and logs them.
+func (c *canvas) say(format string, args ...any) {
+	if c.said++; c.said <= 20 {
+		fmt.Fprintf(os.Stderr, format+"\n", args...)
+	}
+}
+
 // vector paints an SVG file in its place. It goes through the same cleaning as an
 // uploaded icon: what is left has no script, no link and nothing from outside the file.
 func (c *canvas) vector(el scene.Element, id string, data []byte) {
 	icon, seen := c.icons[id]
 	if !seen {
-		if clean, err := svgicon.Clean(data); err == nil {
-			// currentColor has no meaning outside a page: oksvg refuses the whole file on it.
-			// Black is the initial value of `color`.
-			if got, err := oksvg.ReadReplacingCurrentColor(bytes.NewReader(clean), "#000000", oksvg.IgnoreErrorMode); err == nil && got.ViewBox.W > 0 && got.ViewBox.H > 0 {
-				icon = got
-			}
-		}
+		icon = c.read(id, data)
 		c.icons[id] = icon
 	}
 	if icon == nil {

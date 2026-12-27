@@ -304,3 +304,139 @@ func TestReferencesHaveACeiling(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanPartialLeavesOutWhatTheRendererGetsWrong(t *testing.T) {
+	in := icon(`<defs><clipPath id="c"><rect width="5" height="5"/></clipPath></defs><g clip-path="url(#c)"><rect width="24" height="24"/></g><text y="20">A</text><mask id="m"/><pattern id="p"/><text y="2">B</text>`)
+	if _, err := Clean([]byte(in)); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("Clean must still refuse it, for an upload: %v", err)
+	}
+	out, dropped, err := CleanPartial([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(dropped, ","); got != "clipPath,text,mask,pattern" {
+		t.Errorf("dropped = %q", got)
+	}
+	for _, bad := range []string{"<text", "<clipPath", "<mask", "<pattern", "clip-path"} {
+		if strings.Contains(string(out), bad) {
+			t.Errorf("%q survived: %s", bad, out)
+		}
+	}
+	if !strings.Contains(string(out), "<rect") {
+		t.Errorf("the drawing is gone: %s", out)
+	}
+	if _, _, err := CleanPartial([]byte(icon(`<text>A</text>`))); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a file that draws only text has nothing left: %v", err)
+	}
+}
+
+// The renderer cannot paint a gradient at the scale of the icon, and refuses one listed after
+// the shape that uses it: both are painted as the average colour of its stops.
+func TestGradientsBecomeTheirAverageColour(t *testing.T) {
+	in := icon(`<rect width="24" height="24" fill="url(#g)"/><g><defs><linearGradient id="g" x1="0" x2="24" gradientUnits="userSpaceOnUse"><stop stop-color="#f00"/><stop offset="1" style="stop-color:#00f"/></linearGradient></defs></g>`)
+	out, err := Clean([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "Gradient") || strings.Contains(string(out), "url(") || !strings.Contains(string(out), `fill="#800080"`) {
+		t.Errorf("not flat: %s", out)
+	}
+	png := convert(t, in)
+	for _, x := range []int{10, 64, 118} {
+		if got := pixel(t, png, x, 64); got != [4]uint32{128, 0, 128, 255} {
+			t.Errorf("upload painted x=%d as %v, want (128, 0, 128)", x, got)
+		}
+	}
+	// An unequal gradient weighs each stretch: black for the first half, then black to white (a quarter grey).
+	out, err = Clean([]byte(icon(`<linearGradient id="g"><stop stop-color="#000"/><stop offset="0.5" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><rect width="1" height="1" fill="url(#g)"/>`)))
+	if err != nil || !strings.Contains(string(out), `fill="#404040"`) {
+		t.Errorf("weighted: %v %s", err, out)
+	}
+}
+
+// The worst files the cleaning takes (#398), as big as MaxSize allows, each worse for one
+// part of the gradient code: chains of hrefs that do resolve (the resolver follows 8), many
+// shapes asking for them, and one gradient with thousands of stops. Cleaning and the whole
+// way to the PNG must stay far below the time the painter is given (5 s).
+func TestCleanCeilingWithGradients(t *testing.T) {
+	fill := func(b *strings.Builder, ref func(i int) string) {
+		for i := 0; b.Len() < MaxSize-64; i++ {
+			fmt.Fprintf(b, `<path d="M0 0h24v24H0z" fill="url(#%s)"/>`, ref(i))
+		}
+	}
+	cases := map[string]func() string{
+		// groups of 8 gradients: g0 has the stops, each next one reaches them by href
+		"cadeias de 8 que resolvem": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><defs>`)
+			n := 0
+			for ; b.Len() < MaxSize/2; n++ {
+				if n%8 == 0 {
+					fmt.Fprintf(&b, `<linearGradient id="g%d"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>`, n)
+				} else {
+					fmt.Fprintf(&b, `<linearGradient id="g%d" href="#g%d"/>`, n, n-1)
+				}
+			}
+			b.WriteString(`</defs>`)
+			fill(&b, func(i int) string { return fmt.Sprintf("g%d", (i%(n/8*8))/8*8+7) })
+			b.WriteString(`</svg>`)
+			return b.String()
+		},
+		"milhares de paradas": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><defs><linearGradient id="g">`)
+			for i := 0; b.Len() < MaxSize-1024; i++ {
+				fmt.Fprintf(&b, `<stop offset="%.5f" stop-color="#%06x"/>`, float64(i)/6000, i*2654435761%0xffffff)
+			}
+			b.WriteString(`</linearGradient></defs>`)
+			for i := 0; i < 20; i++ {
+				b.WriteString(`<path d="M0 0h24v24H0z" fill="url(#g)"/>`)
+			}
+			b.WriteString(`</svg>`)
+			return b.String()
+		},
+		"cadeia de 821 que não resolve": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><defs><linearGradient id="g0"><stop stop-color="#f00"/></linearGradient>`)
+			n := 0
+			for ; b.Len() < MaxSize/2; n++ {
+				fmt.Fprintf(&b, `<linearGradient id="g%d" href="#g%d"/>`, n+1, n)
+			}
+			b.WriteString(`</defs>`)
+			fill(&b, func(i int) string { return fmt.Sprintf("g%d", n-i%8) })
+			b.WriteString(`</svg>`)
+			return b.String()
+		},
+	}
+	for name, build := range cases {
+		in := build()
+		if len(in) > MaxSize {
+			t.Fatalf("%s: o arquivo tem %d bytes, acima de MaxSize", name, len(in))
+		}
+		start := time.Now()
+		_, err := Clean([]byte(in))
+		took := time.Since(start)
+		if err != nil && !errors.Is(err, ErrTooHeavy) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		t.Logf("%s: %d bytes, Clean %v (%v)", name, len(in), took, err)
+		if took > time.Second {
+			t.Errorf("%s: Clean levou %v", name, took)
+		}
+		if err != nil {
+			continue
+		}
+		start = time.Now()
+		// A chain past 8 never reaches its stops: the shapes keep a reference nobody
+		// resolves and nothing is painted, which is refused, quickly.
+		_, err = NewPainter().PNG(context.Background(), []byte(in))
+		if want := strings.Contains(name, "não resolve"); want != errors.Is(err, ErrInvalid) || err != nil && !want {
+			t.Fatalf("%s: PNG: %v", name, err)
+		}
+		took = time.Since(start)
+		t.Logf("%s: até o PNG %v", name, took)
+		if took > 4*time.Second {
+			t.Errorf("%s: até o PNG levou %v", name, took)
+		}
+	}
+}
