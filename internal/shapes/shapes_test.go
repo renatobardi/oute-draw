@@ -376,6 +376,13 @@ func TestOrderKeys(t *testing.T) {
 // Measured on a dev machine, the slowest step ("arrows") takes 0.5 s, and 3.9 s with -race (what
 // the CI runs); on the CI it took up to 17.3 s (issue #404). So the ceiling with -race is 35 s,
 // twice the worst CI time and about nine times the clean one, and without it 4 s, eight times.
+//
+// Measured for issue #404, with a step ten times worse (the "arrows" call repeated 10 times):
+// 76 s with -race, over the 35 s, so the ceiling catches it; 3.6 s without -race on an idle
+// machine, under the 4 s, so that mode does not catch it. It stays at 4 s because "arrows"
+// took 1.4 to 1.9 s without -race on the same machine under other sessions' load (0.34 s idle):
+// a lower ceiling would fail with noise. The CI runs only with -race; the check of a step
+// ten times worse is the one with -race.
 func TestTheLargestCallsWithinTheTimeLimit(t *testing.T) {
 	ceiling := 4 * time.Second
 	if raceOn {
