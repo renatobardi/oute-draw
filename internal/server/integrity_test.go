@@ -64,7 +64,7 @@ func TestEveryReferenceCarriesTheWorkspace(t *testing.T) {
 		"comments.scene_id → scenes c", "comments.thread_id → comments c",
 		"embed_tokens.scene_id → scenes c", "revoked_links.scene_id → scenes c",
 		"scene_doc_updates.scene_id → scenes c", "scene_files.scene_id → scenes c", "scene_versions.scene_id → scenes c",
-		"scenes.collection_id → collections n", "share_links.scene_id → scenes c",
+		"scenes.collection_id → collections n", "scenes.style_id → team_styles n", "share_links.scene_id → scenes c",
 	}
 	// Sorted here: the order of the database depends on its collation.
 	slices.Sort(got)
@@ -99,7 +99,7 @@ func TestTheDatabaseRefusesACrossedReference(t *testing.T) {
 	_, a, b := twoWorkspaces(t)
 	ctx := context.Background()
 	all := testConn(t)
-	theirs := map[string]string{"scenes": seedID(2, 3), "collections": seedID(2, 2), "comments": seedID(2, 6), "api_tokens": seedID(2, 7)}
+	theirs := map[string]string{"scenes": seedID(2, 3), "collections": seedID(2, 2), "comments": seedID(2, 6), "api_tokens": seedID(2, 7), "team_styles": seedID(2, 11)}
 	// Out of the way of the key (scene_id, file_id), which would refuse it first.
 	if _, err := all.Exec(ctx, `UPDATE scene_files SET file_id = 'dele' WHERE workspace_id = $1`, b); err != nil {
 		t.Fatal(err)

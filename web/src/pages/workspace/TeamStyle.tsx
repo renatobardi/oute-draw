@@ -1,10 +1,12 @@
-// Estilo do time e presets de IA (#24): todo membro vê; só admin edita (o servidor responde 403 aos outros).
+// Estilos do time (#24, #462) e presets de IA: todo membro vê; só admin edita (o servidor responde 403 aos outros).
+// O workspace tem uma lista de estilos, um deles o padrão; o desenho escolhe o seu no painel Estilo do diagrama.
 import { Palette, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { ApiError, api, type AiPresets, type Me, type TeamStyleView } from "../../api";
+import { ApiError, api, type AiPresets, type Me, type TeamStyleEntry, type TeamStylesView } from "../../api";
 import { OUTE_STYLE, ROLES, applyTeamStyle, type TeamStyle as Style } from "../../dsl";
-import { Button, Card, Icon, Input, Label, Select, Skeleton, Textarea } from "../../ui/components";
+import { Badge, Button, Card, Icon, Input, Label, Select, Skeleton, Textarea } from "../../ui/components";
+import { ConfirmDialog } from "./dialogs";
 
 const OPTIONS: { key: "color" | "finish" | "font" | "connector" | "text"; label: string; values: [string, string][] }[] = [
   { key: "color", label: "Cor", values: [["pastel", "Pastel"], ["strong", "Forte"], ["outline", "Contorno"]] },
@@ -14,42 +16,128 @@ const OPTIONS: { key: "color" | "finish" | "font" | "connector" | "text"; label:
   { key: "text", label: "Texto", values: [["s", "P"], ["m", "M"], ["l", "G"]] },
 ];
 
-const failure = (e: unknown, fallback: string) => (e instanceof ApiError && e.status === 403 ? "Só quem é admin pode alterar." : e instanceof ApiError && e.status === 400 ? `Não foi salvo: ${e.message}` : fallback);
+const failure = (e: unknown, fallback: string) =>
+  e instanceof ApiError && e.status === 403
+    ? "Só quem é admin pode alterar."
+    : e instanceof ApiError && e.status === 409
+      ? e.message.includes("default")
+        ? "O estilo padrão não se exclui. Torne outro estilo o padrão antes."
+        : "Já existe um estilo com esse nome."
+      : e instanceof ApiError && e.status === 422
+        ? "A lista está cheia. Exclua um estilo antes de criar outro."
+        : e instanceof ApiError && e.status === 400
+          ? `Não foi salvo: ${e.message}`
+          : fallback;
+
+/** `new`: o estilo que ainda não foi salvo; senão, o id do estilo da lista. */
+type Pick = "new" | string;
+
+const Dots = ({ style }: { style: Style }) => (
+  <span className="flex gap-0.5" aria-hidden="true">
+    {ROLES.map((r) => (
+      <span key={r} className="size-2.5 rounded-full" style={{ background: style.palette[r].stroke }} />
+    ))}
+  </span>
+);
+
+const drawings = (n: number) => (n === 1 ? "1 desenho" : `${n} desenhos`);
 
 export const TeamStyle = ({ me }: { me: Me | null }) => {
   const admin = me?.user.role === "admin";
-  const [view, setView] = useState<TeamStyleView | null>(null);
+  const [list, setList] = useState<TeamStylesView | null>(null);
+  const [pick, setPick] = useState<Pick>("");
   const [style, setStyle] = useState<Style | null>(null);
   const [presets, setPresets] = useState<AiPresets | null>(null);
+  const [defaultStyle, setDefaultStyle] = useState<Style | null>(null);
   const [failed, setFailed] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [msg, setMsg] = useState<{ part: "style" | "presets"; text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api
-      .teamStyle()
-      .then((v) => {
-        setView(v);
-        setStyle(v.style);
+    Promise.all([api.teamStyles(), api.teamStyle()])
+      .then(([styles, v]) => {
+        setList(styles);
+        const first = styles.styles.find((s) => s.default) ?? styles.styles[0];
+        if (first) {
+          setPick(first.id);
+          setStyle(first.style);
+        }
+        setDefaultStyle(styles.default);
         setPresets(v.presets);
       })
       .catch(() => setFailed(true));
   }, []);
 
   if (failed) return <p role="alert" className="text-destructive">Não foi possível carregar o estilo do time.</p>;
-  if (!view || !style || !presets) return <Skeleton className="h-40" />;
+  if (!list || !style || !presets || !defaultStyle) return <Skeleton className="h-40" />;
+
+  const current: TeamStyleEntry | undefined = list.styles.find((s) => s.id === pick);
+  const full = list.styles.length >= list.max;
+
+  const open = (entry: TeamStyleEntry) => {
+    setPick(entry.id);
+    setStyle(entry.style);
+    setMsg(null);
+  };
+  /** A lista que o servidor devolveu; o padrão dela é o que vale para o desenho novo neste navegador. */
+  const take = (v: TeamStylesView, keep: string) => {
+    setList(v);
+    const def = v.styles.find((s) => s.default);
+    if (def) applyTeamStyle(def.style);
+    const entry = v.styles.find((s) => s.id === keep) ?? def ?? v.styles[0];
+    if (entry) open(entry);
+  };
+
+  const startNew = () => {
+    setPick("new");
+    setStyle({ ...defaultStyle, name: "" });
+    setMsg(null);
+  };
 
   const saveStyle = async () => {
     setBusy(true);
     setMsg(null);
     try {
-      const v = await api.saveTeamStyle(style);
-      setView(v);
-      setStyle(v.style);
-      applyTeamStyle(v.style);
-      setMsg({ part: "style", text: "Estilo do time salvo. Os desenhos novos já usam.", ok: true });
+      if (pick === "new") {
+        const before = new Set(list.styles.map((s) => s.id));
+        const v = await api.createTeamStyle(style);
+        const made = v.styles.find((s) => !before.has(s.id));
+        take(v, made?.id ?? "");
+        setMsg({ part: "style", text: "Estilo criado. Escolha-o no painel Estilo do diagrama de cada desenho.", ok: true });
+      } else {
+        take(await api.updateTeamStyle(pick, style), pick);
+        setMsg({ part: "style", text: current?.default ? "Estilo salvo. Os desenhos novos já usam." : "Estilo salvo.", ok: true });
+      }
     } catch (e) {
       setMsg({ part: "style", text: failure(e, "Não foi possível salvar. Tente de novo."), ok: false });
+    }
+    setBusy(false);
+  };
+
+  const makeDefault = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      take(await api.setDefaultTeamStyle(pick), pick);
+      setMsg({ part: "style", text: "Este é o estilo padrão. Os desenhos que não escolheram um estilo passam a segui-lo.", ok: true });
+    } catch (e) {
+      setMsg({ part: "style", text: failure(e, "Não foi possível mudar o padrão. Tente de novo."), ok: false });
+    }
+    setBusy(false);
+  };
+
+  const remove = async () => {
+    setRemoving(false);
+    setBusy(true);
+    setMsg(null);
+    try {
+      const v = await api.deleteTeamStyle(pick);
+      take(v, "");
+      const n = v.released ?? 0;
+      setMsg({ part: "style", text: n ? `Estilo excluído. ${drawings(n)} que o usava${n === 1 ? "" : "m"} voltou a seguir o padrão; o conteúdo não mudou.` : "Estilo excluído.", ok: true });
+    } catch (e) {
+      setMsg({ part: "style", text: failure(e, "Não foi possível excluir. Tente de novo."), ok: false });
     }
     setBusy(false);
   };
@@ -59,7 +147,6 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
     setMsg(null);
     try {
       const v = await api.saveAiPresets(presets);
-      setView(v);
       setPresets(v.presets);
       setMsg({ part: "presets", text: "Presets salvos. Valem na próxima chamada da IA.", ok: true });
     } catch (e) {
@@ -80,12 +167,42 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
       <Card className="flex flex-col gap-3 p-5">
         <div className="flex items-center gap-2">
           <Icon icon={Palette} />
-          <h2 className="text-base font-semibold">Estilo do time</h2>
+          <h2 className="text-base font-semibold">Estilos do time</h2>
         </div>
         <p className="text-muted-foreground">
-          A paleta e os padrões que todo desenho novo e toda geração por IA usam. Cada desenho pode trocar para o “Padrão do Draw” no painel Estilo do diagrama.
+          Cada estilo tem uma paleta e os padrões de forma, conector e texto. O estilo padrão vale para todo desenho novo e toda geração por IA; cada desenho pode escolher outro no painel Estilo do diagrama.
           {!admin && " Só quem é admin edita."}
         </p>
+        <ul aria-label="Estilos do time" className="flex flex-col gap-1.5">
+          {list.styles.map((entry) => (
+            <li key={entry.id}>
+              <Button
+                type="button"
+                variant="outline"
+                aria-pressed={pick === entry.id}
+                onClick={() => open(entry)}
+                className={`h-auto w-full flex-wrap justify-start gap-2 px-3 py-2 text-left ${pick === entry.id ? "border-primary bg-accent" : ""}`}
+              >
+                <Dots style={entry.style} />
+                <span className="min-w-[7rem] flex-1 break-words font-medium">{entry.name}</span>
+                {entry.default && <Badge variant="secondary">Padrão</Badge>}
+                <span className="text-xs text-muted-foreground">{entry.scenes ? drawings(entry.scenes) : "nenhum desenho"}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {admin && (
+          <div>
+            <Button variant="outline" size="sm" disabled={busy || full || pick === "new"} onClick={startNew}>
+              <Icon icon={Plus} /> Novo estilo
+            </Button>
+            {full && <span className="ml-2 text-xs text-muted-foreground">A lista tem o máximo de {list.max} estilos.</span>}
+          </div>
+        )}
+      </Card>
+
+      <Card className="flex flex-col gap-3 p-5">
+        <h2 className="text-base font-semibold">{pick === "new" ? "Novo estilo" : `Editar: ${current?.name ?? ""}`}</h2>
         <fieldset disabled={!admin || busy} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="team-style-name">Nome do estilo</Label>
@@ -127,12 +244,34 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
         </fieldset>
         {admin && (
           <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => void saveStyle()}>Salvar estilo</Button>
-            <Button variant="outline" disabled={busy} onClick={() => setStyle(view.default)}>Voltar ao Padrão do Draw</Button>
+            <Button disabled={busy} onClick={() => void saveStyle()}>{pick === "new" ? "Criar estilo" : "Salvar estilo"}</Button>
+            <Button variant="outline" disabled={busy} onClick={() => setStyle({ ...defaultStyle, name: style.name })}>Voltar ao Padrão do Draw</Button>
+            {current && !current.default && (
+              <Button variant="outline" disabled={busy} onClick={() => void makeDefault()}>Tornar padrão</Button>
+            )}
+            {current && !current.default && (
+              <Button variant="outline" disabled={busy} onClick={() => setRemoving(true)}>
+                <Icon icon={Trash2} /> Excluir estilo
+              </Button>
+            )}
           </div>
         )}
         {note("style")}
       </Card>
+
+      {removing && current && (
+        <ConfirmDialog
+          title={`Excluir o estilo “${current.name}”?`}
+          description={
+            current.scenes
+              ? `${drawings(current.scenes)} usa${current.scenes === 1 ? "" : "m"} este estilo e vai voltar a seguir o estilo padrão. As cores já pintadas nos desenhos não mudam. Não se desfaz.`
+              : "Nenhum desenho usa este estilo. Não se desfaz."
+          }
+          confirm="Excluir estilo"
+          onConfirm={() => void remove()}
+          onClose={() => setRemoving(false)}
+        />
+      )}
 
       <Card className="flex flex-col gap-3 p-5">
         <div className="flex items-center gap-2">

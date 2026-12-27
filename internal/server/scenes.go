@@ -133,6 +133,13 @@ func (s *Server) handlePatchScene(w http.ResponseWriter, r *http.Request, _ stor
 			return
 		}
 	}
+	if v, ok := raw["styleId"]; ok {
+		p.SetStyle = true
+		if json.Unmarshal(v, &p.StyleID) != nil {
+			writeError(w, http.StatusBadRequest, "invalid styleId")
+			return
+		}
+	}
 	if v, ok := raw["slideOrder"]; ok {
 		var order []string
 		if json.Unmarshal(v, &order) != nil {

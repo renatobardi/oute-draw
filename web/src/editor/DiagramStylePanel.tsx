@@ -3,7 +3,8 @@
 import { Palette } from "lucide-react";
 import { useState } from "react";
 
-import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, teamStyle, type ResolvedStyle, type TeamStyle } from "../dsl";
+import type { TeamStyleEntry } from "../api";
+import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, type ResolvedStyle } from "../dsl";
 import { Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
 
@@ -19,12 +20,35 @@ type Patch = Partial<ResolvedStyle> & { palette?: "oute" };
 
 const sameAspects = (a: ResolvedStyle, b: ResolvedStyle) => (Object.keys(aspectsOf(b)) as (keyof ResolvedStyle)[]).every((k) => a[k] === b[k]);
 
-/** Os estilos que o desenho pode adotar de uma vez: o do time e, se for outro, o "Padrão do Draw". */
-const presetsOf = (team: TeamStyle): { id: "team" | "oute"; style: TeamStyle }[] =>
-  team.name === OUTE_STYLE.name ? [{ id: "team", style: team }] : [{ id: "team", style: team }, { id: "oute", style: OUTE_STYLE }];
+/**
+ * Os estilos que o desenho pode adotar de uma vez: a lista do time e, se nenhum deles se chama "Padrão do Draw",
+ * o próprio "Padrão do Draw". Sem a lista (ainda chegando, ou a pessoa não a lê), só o "Padrão do Draw".
+ */
+const presetsOf = (team: readonly TeamStyleEntry[]): { id: string; style: ResolvedStyle & { name: string; palette: TeamStyleEntry["style"]["palette"] }; entry?: TeamStyleEntry }[] => [
+  ...team.map((entry) => ({ id: entry.id, style: entry.style, entry })),
+  ...(team.some((e) => e.name === OUTE_STYLE.name) ? [] : [{ id: "oute", style: OUTE_STYLE }]),
+];
 
-export const DiagramStylePanel = ({ style, waiting, onChange }: { style: ResolvedStyle & { palette?: "oute" }; waiting: boolean; onChange: (patch: Patch) => void }) => {
-  const presets = presetsOf(teamStyle());
+export const DiagramStylePanel = ({
+  style,
+  waiting,
+  teamStyles,
+  styleId,
+  onPick,
+  onChange,
+}: {
+  style: ResolvedStyle & { palette?: "oute" };
+  waiting: boolean;
+  /** Os estilos do workspace. */
+  teamStyles: readonly TeamStyleEntry[];
+  /** O estilo que o desenho escolheu; vazio, ele segue o padrão. */
+  styleId: string | null;
+  /** Escolher um estilo da lista: guarda a escolha no desenho e repinta com ele. */
+  onPick: (entry: TeamStyleEntry) => void;
+  onChange: (patch: Patch) => void;
+}) => {
+  const presets = presetsOf(teamStyles);
+  const chosen = styleId ?? teamStyles.find((e) => e.default)?.id ?? null;
   // Em tela estreita o painel cobriria o desenho: abre pelo botão.
   const [open, setOpen] = useState(false);
   return (
@@ -50,8 +74,8 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
         <div className="space-y-1.5">
           <h3 className="text-xs font-medium text-muted-foreground">Estilo do time</h3>
           <div role="radiogroup" aria-label="Estilo do time" className="flex flex-col gap-1">
-            {presets.map(({ id, style: preset }) => {
-              const on = (style.palette === "oute") === (id === "oute") && sameAspects(style, preset);
+            {presets.map(({ id, style: preset, entry }) => {
+              const on = entry ? style.palette !== "oute" && entry.id === chosen && sameAspects(style, preset) : style.palette === "oute" && sameAspects(style, preset);
               return (
                 <OptionChip
                   key={id}
@@ -59,14 +83,14 @@ export const DiagramStylePanel = ({ style, waiting, onChange }: { style: Resolve
                   selected={on}
                   aria-checked={on}
                   // Um só pedido: as cinco chaves e a paleta, para o desenho inteiro mudar junto.
-                  onClick={() => !on && onChange({ ...aspectsOf(preset), palette: id === "oute" ? "oute" : undefined })}
+                  onClick={() => !on && (entry ? onPick(entry) : onChange({ ...aspectsOf(preset), palette: "oute" }))}
                 >
                   <span className="flex gap-0.5" aria-hidden="true">
                     {ROLES.map((r) => (
                       <span key={r} className="size-2.5 rounded-full" style={{ background: preset.palette[r].stroke }} />
                     ))}
                   </span>
-                  <span className="truncate">{preset.name}</span>
+                  <span className="truncate">{entry ? entry.name : preset.name}</span>
                 </OptionChip>
               );
             })}

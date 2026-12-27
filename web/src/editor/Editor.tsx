@@ -14,10 +14,10 @@ import {
 } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse } from "../api";
+import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse, type TeamStyleEntry } from "../api";
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { freeSlot, iconNode } from "../dsl/iconNode";
-import { codeFromScene, hasUnappliedEdit, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
+import { applyTeamStyle, aspectsOf, codeFromScene, hasUnappliedEdit, setTeamStyleSource, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { peekPending, settlePending } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
@@ -192,6 +192,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const [iconsReady, setIconsReady] = useState(false);
   // Trocas de estilo à espera do pacote de marcas: o painel avisa enquanto houver alguma.
   const [styleWaiting, setStyleWaiting] = useState(0);
+  // Os estilos do time e o que este desenho escolheu (vazio: segue o padrão do workspace).
+  const [teamStyles, setTeamStyles] = useState<TeamStyleEntry[]>([]);
+  const [styleId, setStyleId] = useState<string | null>(null);
   const closeCtx = useCallback(() => setCtx(null), []);
   const [pasted, setPasted] = useState<string>();
   const codeKeyRef = useRef("");
@@ -610,6 +613,46 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       );
     },
     [engine],
+  );
+
+  // O estilo em vigor é o do desenho: o que ele escolheu, ou o padrão do workspace. O compilador (desenho novo,
+  // geração por IA) e o repintor leem dele.
+  useEffect(() => {
+    if (!loaded || !isMember) return;
+    let live = true;
+    setStyleId(loaded.scene.styleId ?? null);
+    api
+      .teamStyles()
+      .then((v) => {
+        if (!live) return;
+        setTeamStyles(v.styles);
+        const mine = v.styles.find((s) => s.id === loaded.scene.styleId) ?? v.styles.find((s) => s.default);
+        if (!mine) return;
+        applyTeamStyle(mine.style);
+        setTeamStyleSource(async () => mine.style);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [loaded, isMember]);
+
+  const pickStyle = useCallback(
+    (entry: TeamStyleEntry) => {
+      if (!sceneId) return;
+      applyTeamStyle(entry.style);
+      setTeamStyleSource(async () => entry.style);
+      setStyleId(entry.id);
+      // Um só pedido ao desenho: as cinco chaves e a paleta do estilo escolhido.
+      changeStyle({ style: { ...aspectsOf(entry.style), palette: undefined } });
+      api
+        .patchScene(sceneId, { styleId: entry.id })
+        .then(() => {
+          if (loaded) loaded.scene.styleId = entry.id;
+        })
+        .catch((e) => notice(e instanceof ApiError ? e.message : "Não foi possível guardar o estilo do desenho."));
+    },
+    [sceneId, changeStyle, loaded, notice],
   );
 
   // ------------------------------------------------------------ title
@@ -1237,7 +1280,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 )}
                 {canEdit && isMember && selected.length === 0 && diagramStyle && (
                   <div className="pointer-events-auto">
-                    <DiagramStylePanel style={diagramStyle} waiting={styleWaiting > 0} onChange={(style) => changeStyle({ style })} />
+                    <DiagramStylePanel style={diagramStyle} waiting={styleWaiting > 0} teamStyles={teamStyles} styleId={styleId} onPick={pickStyle} onChange={(style) => changeStyle({ style })} />
                   </div>
                 )}
                 {canEdit && selected.length > 0 && engine && (

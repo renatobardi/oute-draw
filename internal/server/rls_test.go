@@ -49,6 +49,17 @@ func twoWorkspaces(t *testing.T) (e *env, a, b string) {
 	}
 	seedEveryScopedTable(t, wsConn(t, a), 1, "editor")
 	seedScopedTables(t, wsConn(t, b), 2, "editor", false)
+	// A style of each, and a drawing of each that picks it: the walks below must not reach the other's.
+	for n, ws := range map[int]string{1: a, 2: b} {
+		in := wsConn(t, ws)
+		if _, err := in.Exec(ctx, `INSERT INTO team_styles (id, name, style, is_default) VALUES ($1, $2, $3, false)`,
+			seedID(n, 11), fmt.Sprintf("estilo-%d", n), `{}`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.Exec(ctx, `UPDATE scenes SET style_id = $1 WHERE id = $2`, seedID(n, 11), seedID(n, 3)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// The person of seed 2 is of the neighbour only. (Until #277, whoever is created is
 	// made a member of the first workspace; here that would blur who is of where.)
 	if _, err := all.Exec(ctx, `DELETE FROM memberships WHERE user_id = $1`, seedID(2, 1)); err != nil {

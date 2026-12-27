@@ -47,7 +47,7 @@ func (s *Server) handlePutTeamStyle(w http.ResponseWriter, r *http.Request, u st
 		return
 	}
 	if err := s.store.SetTeamStyle(r.Context(), style, u.ID); err != nil {
-		s.fail(w, r, err)
+		s.styleFailure(w, r, err)
 		return
 	}
 	s.handleGetTeamStyle(w, r, u)

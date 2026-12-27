@@ -201,36 +201,44 @@ func (p *AIPresets) Validate() error {
 	return nil
 }
 
-// TeamStyle is the saved style, or "Padrão do Draw" when none was saved.
+// TeamStyle is the default style of the workspace, or "Padrão do Draw" when it has none yet. The drawings
+// that did not pick a style follow it.
 func (s *Store) TeamStyle(ctx context.Context) (TeamStyle, error) {
 	var raw []byte
-	err := s.db.QueryRow(ctx, `SELECT style FROM team_style`).Scan(&raw)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && raw == nil) {
+	var name string
+	err := s.db.QueryRow(ctx, `SELECT style, name FROM team_styles WHERE is_default`).Scan(&raw, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return DefaultTeamStyle(), nil
 	}
 	if err != nil {
 		return TeamStyle{}, err
 	}
-	var t TeamStyle
-	if err := json.Unmarshal(raw, &t); err != nil || t.Validate() != nil {
-		// A row nobody can read must not break every drawing: the default stands in.
-		return DefaultTeamStyle(), nil
-	}
+	t := readStyle(raw, name)
 	if t.Name == legacyDefaultName {
 		t.Name = DefaultStyleName
 	}
 	return t, nil
 }
 
-// SetTeamStyle saves the style; the presets of the same row are not touched.
+// SetTeamStyle saves the default style (the route from before the list); the presets are not touched.
+// ErrConflict: another style of the list already has the name.
 func (s *Store) SetTeamStyle(ctx context.Context, t TeamStyle, userID string) error {
-	raw, err := json.Marshal(t)
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO team_style (style, updated_by) VALUES ($1, $2)
-		ON CONFLICT (workspace_id) DO UPDATE SET style = EXCLUDED.style, updated_by = EXCLUDED.updated_by, updated_at = now()`, raw, userID)
-	return err
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := s.ensureDefaultStyle(ctx, tx); err != nil {
+		return err
+	}
+	var id string
+	if err := tx.QueryRow(ctx, `SELECT id FROM team_styles WHERE is_default`).Scan(&id); err != nil {
+		return err
+	}
+	if err := s.updateStyleIn(ctx, tx, id, t, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // AIPresets are the saved presets; none saved is the empty set.
