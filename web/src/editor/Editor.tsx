@@ -536,14 +536,11 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     if (!engine || !sceneId) return;
     const source = pendingCode.get(sceneId);
     if (source === undefined) return;
-    // O código só sai da fila quando é desenhado (`dropPasted`): fechar o editor antes disso o guarda para a próxima abertura.
+    pendingCode.delete(sceneId);
     setPasted(source);
     setPanel("code");
   }, [engine, sceneId]);
-  const dropPasted = useCallback(() => {
-    if (sceneId) pendingCode.delete(sceneId);
-    setPasted(undefined);
-  }, [sceneId]);
+  const dropPasted = useCallback(() => setPasted(undefined), []);
   // O código da IA entra como o colado: o painel abre e desenha. Com o painel já aberto ele é remontado, para ler o código novo.
   const [codeRun, setCodeRun] = useState(0);
   const aiWouldReplaceEdit = useCallback(
