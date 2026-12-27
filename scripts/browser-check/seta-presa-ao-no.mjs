@@ -142,6 +142,27 @@ for (const width of [1280, 390]) {
     const andou = list.find((e) => e.id === "dsl-n-seguir");
     confere(andou.x - seguir.x > 40, `${width} px: a elipse andou sozinha`, `${(andou.x - seguir.x).toFixed(0)},${(andou.y - seguir.y).toFixed(0)} px`);
     confereTodas(list, `${width} px depois de mover só a elipse`);
+    // Grupo: o nome da elipse (outro elemento, do mesmo grupo) andou com o quadrado.
+    const nome = list.find((e) => e.id === "dsl-n-seguir-label");
+    const nome0 = elements.find((e) => e.id === "dsl-n-seguir-label");
+    const nome1 = antes.get("dsl-n-seguir-label");
+    confere(Math.abs(nome.x - nome1[0] - (andou.x - antes.get("dsl-n-seguir")[0])) < 0.5 && Math.abs(nome.y - nome1[1] - (andou.y - antes.get("dsl-n-seguir")[1])) < 0.5 && nome0 !== undefined, `${width} px: o nome da elipse andou o mesmo que o quadrado`);
+    // Teclado com a janela aberta: Delete, Tab, setas e Esc não mexem no desenho que está atrás.
+    const antesTeclas = JSON.stringify(list.map((e) => [e.id, e.x, e.y, e.width, e.height]));
+    await page.getByRole("button", { name: "Compartilhar" }).click();
+    await page.waitForTimeout(600);
+    confere(await page.getByText(/Membros do workspace já têm acesso/).isVisible().catch(() => false), `${width} px: a janela Compartilhar abriu`);
+    for (const k of ["Delete", "Tab", "ArrowRight", "ArrowDown", "Backspace"]) {
+      await page.keyboard.press(k);
+      await page.waitForTimeout(150);
+    }
+    await shot(page, PR, `05-editor-seta-presa-janela-teclado-${FASE}-${width}`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(500);
+    confere(!(await page.getByText(/Membros do workspace já têm acesso/).isVisible().catch(() => false)), `${width} px: Esc fechou a janela`);
+    list = await salvo(page, id);
+    confere(JSON.stringify(list.map((e) => [e.id, e.x, e.y, e.width, e.height])) === antesTeclas, `${width} px: Delete, Tab, setas e Esc com a janela aberta não mudaram o desenho`);
+    confereTodas(list, `${width} px depois das teclas`);
   }
   await api(page, "DELETE", `/api/scenes/${id}`);
   await ctx.close();
