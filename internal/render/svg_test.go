@@ -1,9 +1,13 @@
 package render
 
 import (
+	"fmt"
+	"time"
+
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"github.com/renatobardi/oute-draw/internal/scene"
 	"io"
 	"strings"
 	"testing"
@@ -130,5 +134,66 @@ func TestAnArrowOpensUnderItsLabel(t *testing.T) {
 		if got := draw(arrow(`[[0,0],[1e308,0],[-1e308,1e308]]`, ""), l); strings.Contains(got, "NaN") || strings.Contains(got, "Inf") {
 			t.Errorf("%s: %s", bad, got)
 		}
+	}
+}
+
+func TestFreeStrokeIsAsThickAsTheEditors(t *testing.T) {
+	stroke := func(kind string, width int) string {
+		return svg(t, nil, "", fmt.Sprintf(`{"id":"s","type":%q,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#112233","strokeWidth":%d,"points":[[0,0],[10,8],[20,4],[40,20]]}`, kind, width))
+	}
+	// 3 times the nominal width, with the round ends the editor's outline has.
+	has(t, stroke("freedraw", 2), `stroke-width="6"`, `stroke-linecap="round"`)
+	has(t, stroke("freedraw", 1), `stroke-width="3"`)
+	// A plain line keeps its width and its ends.
+	out := stroke("line", 2)
+	has(t, out, `stroke-width="2"`)
+	if strings.Contains(out, "stroke-linecap") {
+		t.Errorf("a line must keep its ends: %s", out)
+	}
+	// A stroke without a width is still drawn, at the thinnest.
+	has(t, svg(t, nil, "", `{"id":"s","type":"freedraw","x":0,"y":0,"width":4,"height":4,"points":[[0,0],[4,4]]}`), `stroke-width="3"`)
+}
+
+// The ceiling is far under the server's request deadline: it only trips on a slowdown
+// that grows with the input, not on a slow machine.
+func TestFreeStrokeLargestInputStaysUnderTheCeiling(t *testing.T) {
+	const ceiling = 10 * time.Second
+	elements := make([]json.RawMessage, 0, scene.MaxElements)
+	for i := range scene.MaxElements {
+		var b strings.Builder
+		fmt.Fprintf(&b, `{"id":"s%d","type":"freedraw","x":%d,"y":0,"width":90,"height":90,"strokeWidth":4,"points":[`, i, i)
+		for p := range 20 {
+			if p > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "[%d,%d]", p*5, (p*37)%90)
+		}
+		b.WriteString("]}")
+		elements = append(elements, json.RawMessage(b.String()))
+	}
+	start := time.Now()
+	out := SVG(Elements(elements), nil, "")
+	took := time.Since(start)
+	t.Logf("%d free strokes: %v, %d bytes", len(elements), took, len(out))
+	if took > ceiling {
+		t.Errorf("drawing the largest accepted drawing took %v, over %v", took, ceiling)
+	}
+
+	// One stroke with the most points a document of the largest size can hold.
+	var b strings.Builder
+	b.WriteString(`{"id":"big","type":"freedraw","x":0,"y":0,"width":900,"height":900,"strokeWidth":4,"points":[`)
+	for p := range 1_000_000 {
+		if p > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, "[%d,%d]", p%900, (p*37)%900)
+	}
+	b.WriteString("]}")
+	start = time.Now()
+	SVG(Elements([]json.RawMessage{json.RawMessage(b.String())}), nil, "")
+	took = time.Since(start)
+	t.Logf("one stroke with 1000000 points: %v", took)
+	if took > ceiling {
+		t.Errorf("drawing one stroke with 1000000 points took %v, over %v", took, ceiling)
 	}
 }
