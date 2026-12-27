@@ -4,7 +4,7 @@ import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { isPlantUml, parsePlantUml } from "./plantuml.ts";
 import { isMermaidSequence, isPlantUmlSequence, parseMermaidSequence, parsePlantUmlSequence } from "./sequence-import.ts";
-import { emptyDiagram, type DiagramStyle, type Direction, type ParseResult, type Role } from "./model.ts";
+import { emptyDiagram, type DiagramStyle, type Direction, type PaletteName, type ParseResult, type Role } from "./model.ts";
 import { parseDsl } from "./parser.ts";
 import { printDsl } from "./print.ts";
 import { ASPECTS, resolveStyle, restyle, type ResolvedStyle, type Restyled } from "./restyle.ts";
@@ -17,7 +17,8 @@ export { drawParsed, type DrawTarget } from "./drawParsed.ts";
 export { applyOps, parseOps, type Op, type Preview, type PreviewItem } from "./ops.ts";
 export { type ResolvedStyle } from "./restyle.ts";
 export { STYLE_PRESETS, type StylePreset } from "./presets.ts";
-export { OUTE_STYLE, ROLES, applyPalette, applyTeamStyle, aspectsOf, setTeamStyleSource, teamStyle, type PaletteColor, type TeamStyle } from "./team.ts";
+export type { PaletteName } from "./model.ts";
+export { CONTRAST_PALETTE, OUTE_STYLE, ROLES, applyPalette, applyTeamStyle, aspectsOf, setTeamStyleSource, teamStyle, type PaletteColor, type TeamStyle } from "./team.ts";
 export { printDsl } from "./print.ts";
 export { loadBrands, loadClouds, registerTeamIcons, setTeamPng, teamIcon, type TeamIcon } from "./packs.ts";
 
@@ -89,15 +90,15 @@ export const withStyle = (source: string, patch: DiagramStyle, ownLine = false):
 export const withDirection = (source: string, direction: Direction): string => withStyle(source, { direction }, true);
 
 /** O estilo em vigor no diagrama do desenho. `null`: não há diagrama feito por código. */
-export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: "oute" }) | null => {
+export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: PaletteName }) | null => {
   if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return null;
   const style = readDoc(elements)?.doc.style;
-  return { ...resolveStyle(style), ...(style?.palette === "oute" ? { palette: "oute" as const } : {}) };
+  return { ...resolveStyle(style), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
 };
 
 /** O que o painel pede: chaves de estilo, ou outro papel para os elementos dados. */
 export interface StyleChange {
-  style?: Partial<ResolvedStyle> & { palette?: "oute" };
+  style?: Partial<ResolvedStyle> & { palette?: PaletteName };
   role?: { ids: readonly string[]; role: Role };
 }
 
@@ -137,7 +138,8 @@ export const restyleScene = (elements: readonly SceneElement[], change: StyleCha
   });
 
   const style = { ...holder?.doc.style, ...change.style };
-  const aspects = ASPECTS.filter((a) => change.style?.[a] !== undefined);
+  // Trocar a paleta (ou sair dela) repinta as cores, mesmo sem a chave `color` no pedido.
+  const aspects = ASPECTS.filter((a) => change.style?.[a] !== undefined || (a === "color" && change.style && "palette" in change.style));
   // Trocar o papel repinta só o escolhido; o resto do quadro fica como está.
   const out = change.role ? restyle(scene, style, ["color"], scope) : restyle(scene, style, aspects);
   for (const [id, patch] of roles) out.patches.set(id, { ...patch, ...out.patches.get(id) });

@@ -9,6 +9,9 @@ export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" 
 /** Forma do nó (#383): sem ela vale a caixa; `decision` é o losango e `terminal` a elipse (início e fim). */
 export type Shape = "decision" | "terminal";
 
+/** Paletas embutidas que o desenho pode escolher; sem uma, vale a do time. */
+export type PaletteName = "oute" | "contraste";
+
 export type Direction = "right" | "left" | "down" | "up";
 
 /**
@@ -22,8 +25,11 @@ export interface DiagramStyle {
   font?: "inter" | "mono" | "handwritten";
   connector?: "elbow" | "straight" | "arc";
   text?: "s" | "m" | "l";
-  /** Só no documento do desenho, nunca no código: "oute" pinta com a paleta do "Padrão do Draw" em vez da do time (#24). */
-  palette?: "oute";
+  /**
+   * Só no documento do desenho, nunca no código: "oute" pinta com a paleta do "Padrão do Draw" em vez da do time (#24);
+   * "contraste" pinta com a paleta embutida do Alto contraste (#425).
+   */
+  palette?: PaletteName;
 }
 
 export interface DiagramNode {

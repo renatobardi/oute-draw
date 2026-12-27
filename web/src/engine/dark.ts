@@ -5,7 +5,7 @@
 // O canvas e a imagem exportada usam esta mesma conta. Um filtro CSS não serve: há cores do design
 // que ele não produz a partir de cor nenhuma.
 
-import { ROLE_COLORS } from "../dsl/colors.ts";
+import { CONTRAST_COLORS, CONTRAST_DARK_COLORS, ROLE_COLORS } from "../dsl/colors.ts";
 import type { Role } from "../dsl/model.ts";
 
 /** Par escuro de cada papel: traço e suave, os `--role-*` do tema escuro em `ui/theme.css`. */
@@ -26,6 +26,14 @@ export const ROLE_DARK: Record<string, string> = Object.fromEntries(
   ]),
 );
 
+/** O Alto contraste (#425) tem o par escuro próprio: a inversão deixaria o tom médio da trama claro demais para o texto. */
+const CONTRAST_DARK: Record<string, string> = Object.fromEntries(
+  (Object.keys(DARK_PAIRS) as Role[]).flatMap((role) => [
+    [CONTRAST_COLORS[role].stroke, CONTRAST_DARK_COLORS[role].stroke],
+    [CONTRAST_COLORS[role].soft, CONTRAST_DARK_COLORS[role].soft],
+  ]),
+);
+
 /**
  * O mesmo para texto que não é de papel. A legenda do nó (`CAPTION` em `dsl/colors.ts`): a conta
  * abaixo não a deixa clara o bastante para dar AA sobre o grupo Destaque no modo Forte.
@@ -43,7 +51,7 @@ const hex2 = (v: number) => Math.round(Math.min(255, Math.max(0, v))).toString(1
 
 const darkRgb = (rgb: number[]): string => {
   const key = `#${rgb.map(hex2).join("")}`;
-  const paired = ROLE_DARK[key] ?? TEXT_DARK[key];
+  const paired = ROLE_DARK[key] ?? CONTRAST_DARK[key] ?? TEXT_DARK[key];
   if (paired) return paired;
   const inverted = rgb.map((c) => 0.93 * 255 - 0.86 * c);
   return `#${HUE_180.map((row) => hex2(row[0] * inverted[0] + row[1] * inverted[1] + row[2] * inverted[2])).join("")}`;
