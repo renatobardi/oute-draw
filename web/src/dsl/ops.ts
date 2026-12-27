@@ -2,8 +2,8 @@
 // e aplica sobre o modelo. O que a operação não cita não é tocado: mesmo id, rótulo, papel, ícone,
 // legenda, grupo e ligações. Sem imports de runtime: roda no Node, no navegador e no interpretador do servidor.
 
-import { DSL_LIMITS, type Diagram, type DiagramEdge, type DiagramGroup, type DiagramNode, type Role } from "./model.ts";
-import { iconFrom, roleFrom } from "./vocab.ts";
+import { DSL_LIMITS, type Diagram, type DiagramEdge, type DiagramGroup, type DiagramNode, type Role, type Shape } from "./model.ts";
+import { iconFrom, roleFrom, shapeFrom } from "./vocab.ts";
 
 /** Quantas operações um pedido pode trazer. */
 export const MAX_OPS = 50;
@@ -13,8 +13,8 @@ const MAX_TEXT = 200;
 const NEW_ID = /^[a-z][a-z0-9_]{0,39}$/;
 
 export type Op =
-  | { op: "add_node"; id: string; label?: string; icon?: string; caption?: string; role?: Role; group?: string | null }
-  | { op: "update_node"; id: string; label?: string; icon?: string | null; caption?: string | null; role?: Role | null; group?: string | null }
+  | { op: "add_node"; id: string; label?: string; icon?: string; shape?: Shape | "box"; caption?: string; role?: Role; group?: string | null }
+  | { op: "update_node"; id: string; label?: string; icon?: string | null; shape?: Shape | "box" | null; caption?: string | null; role?: Role | null; group?: string | null }
   | { op: "remove_node"; id: string }
   | { op: "add_edge"; from: string; to: string; async?: boolean; label?: string }
   | { op: "update_edge"; from: string; to: string; async?: boolean; label?: string | null }
@@ -55,8 +55,8 @@ const clone = (d: Diagram): Diagram => ({
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const FIELDS: Record<Op["op"], readonly string[]> = {
-  add_node: ["id", "label", "icon", "caption", "role", "group"],
-  update_node: ["id", "label", "icon", "caption", "role", "group"],
+  add_node: ["id", "label", "icon", "shape", "caption", "role", "group"],
+  update_node: ["id", "label", "icon", "shape", "caption", "role", "group"],
   remove_node: ["id"],
   add_edge: ["from", "to", "async", "label"],
   update_edge: ["from", "to", "async", "label"],
@@ -109,13 +109,14 @@ const problem = (name: Op["op"], o: Record<string, unknown>): string | undefined
   };
   const role = (v: unknown) => typeof v === "string" && roleFrom(v) !== undefined;
   const icon = (v: unknown) => typeof v === "string" && iconFrom(v) !== undefined;
+  const shape = (v: unknown) => typeof v === "string" && shapeFrom(v) !== undefined;
   const checks: (string | undefined)[] = [];
   switch (name) {
     case "add_node":
-      checks.push(need("id", typeof o.id === "string" && NEW_ID.test(o.id)), maybe("label", isText), maybe("icon", icon), maybe("caption", isText), maybe("role", role), maybe("group", isRef, true));
+      checks.push(need("id", typeof o.id === "string" && NEW_ID.test(o.id)), maybe("label", isText), maybe("icon", icon), maybe("shape", shape), maybe("caption", isText), maybe("role", role), maybe("group", isRef, true));
       break;
     case "update_node":
-      checks.push(need("id", isRef(o.id)), maybe("label", isText), maybe("icon", icon, true), maybe("caption", isText, true), maybe("role", role, true), maybe("group", isRef, true));
+      checks.push(need("id", isRef(o.id)), maybe("label", isText), maybe("icon", icon, true), maybe("shape", shape, true), maybe("caption", isText, true), maybe("role", role, true), maybe("group", isRef, true));
       if (Object.keys(o).length < 3) checks.push("não muda nada.");
       break;
     case "remove_node":
@@ -195,6 +196,12 @@ export const applyOps = (diagram: Diagram, ops: readonly Op[]): Applied => {
         if (errors.length > before) break;
         const n: DiagramNode = { id: o.id, label: o.label ?? o.id, group: parent ?? null, order: order++ };
         if (o.icon) n.icon = iconFrom(o.icon);
+        const form = o.shape === undefined ? undefined : shapeFrom(o.shape);
+        if (form && form !== "box") n.shape = form;
+        if (n.icon && n.shape) {
+          errors.push(`${at}: o nó "${o.id}" tem forma ou ícone, não os dois.`);
+          break;
+        }
         if (o.caption) n.caption = o.caption.trim();
         if (o.role) n.role = roleFrom(o.role);
         d.nodes.push(n);
@@ -219,6 +226,17 @@ export const applyOps = (diagram: Diagram, ops: readonly Op[]): Applied => {
           if (icon !== n.icon) change("node", n.id, n.label, icon ? `ícone: ${icon}` : "sem ícone");
           if (icon) n.icon = icon;
           else delete n.icon;
+        }
+        if ("shape" in o && o.shape !== undefined) {
+          const found = o.shape === null ? undefined : shapeFrom(o.shape);
+          const form = found === "box" ? undefined : found;
+          if (form !== n.shape) change("node", n.id, n.label, form ? `forma: ${form === "decision" ? "decisão (losango)" : "terminal (elipse)"}` : "forma: caixa");
+          if (form) n.shape = form;
+          else delete n.shape;
+        }
+        if (n.icon && n.shape) {
+          errors.push(`${at}: o nó "${o.id}" tem forma ou ícone, não os dois: tire um com null.`);
+          break;
         }
         if ("caption" in o && o.caption !== undefined) {
           const caption = o.caption === null ? undefined : o.caption.trim();

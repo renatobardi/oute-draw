@@ -48,6 +48,9 @@ export interface Compiled {
   warnings?: Problem[];
 }
 
+/** O elemento do canvas que desenha cada forma de nó. */
+const FORMS = { decision: "diamond", terminal: "ellipse" } as const;
+
 /** Fontes do canvas: 6 é Inter e 3 a monoespaçada (ver `engine-assets.mjs`). */
 const INTER = 6;
 const MONO = 3;
@@ -135,10 +138,13 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const eff = effectiveRole(d, n.role, n.group);
     const { stroke, soft } = ROLE_COLORS[eff];
     const groups = [`dsl-ng-${n.id}`];
+    const shaped = n.icon ? undefined : n.shape;
     const meta: DslMeta = { k: "node", id: n.id, group: n.group, order: n.order, declared: n.role, eff, icon: n.icon, doc: takeDoc() };
     const cx = box.x + box.width / 2;
     const tile = n.icon ? { x: cx - TILE / 2, y: box.y, width: TILE, height: TILE } : box;
-    tiles.set(n.id, push(`dsl-n-${n.id}`, "rectangle", tile, meta, { ...shape(`${stroke}40`, soft, 11), role: eff, groups, bound: [] }));
+    // Losango e elipse não têm canto para arredondar.
+    const look = shaped ? { style: { ...shape(`${stroke}40`, soft, 0).style, roundness: null } } : shape(`${stroke}40`, soft, 11);
+    tiles.set(n.id, push(`dsl-n-${n.id}`, shaped ? FORMS[shaped] : "rectangle", tile, meta, { ...look, role: eff, groups, bound: [] }));
     if (n.icon) {
       // O arquivo e a cor do ícone saem do estilo, no fim.
       push(`dsl-n-${n.id}-icon`, "image", { x: cx - 12, y: box.y + 10, width: 24, height: 24 }, { k: "icon", id: n.id }, {

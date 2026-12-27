@@ -1,11 +1,11 @@
 // Vocabulário PT/EN da linguagem: palavras-chave, papéis, ícones e chaves do bloco `estilo`.
 
-import type { DiagramStyle, Lang, Role } from "./model.ts";
+import type { DiagramStyle, Lang, Role, Shape } from "./model.ts";
 import { brand, brandEntries, brandPack, cloud, cloudEntries, cloudPack, teamIcon, teamIcons } from "./packs.ts";
 
 export const KEYWORDS = {
-  pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel", caption: "legenda", title: "titulo", note: "nota", highlight: "destaque" },
-  en: { group: "group", style: "style", icon: "icon", role: "role", caption: "caption", title: "title", note: "note", highlight: "highlight" },
+  pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel", caption: "legenda", shape: "forma", title: "titulo", note: "nota", highlight: "destaque" },
+  en: { group: "group", style: "style", icon: "icon", role: "role", caption: "caption", shape: "shape", title: "title", note: "note", highlight: "highlight" },
 } as const;
 
 /** Minúsculas e sem acento, para `Serviço`, `servico` e `ícone` valerem. */
@@ -21,6 +21,13 @@ const ROLE_WORDS: Word<Role>[] = [
   ["dados", "dados", "data"],
   ["mensageria", "mensageria", "messaging"],
   ["destaque", "destaque", "highlight"],
+];
+
+/** `caixa` é o padrão e não se grava; `decisao` é o losango e `terminal`, a elipse. */
+const SHAPE_WORDS: Word<"box" | Shape>[] = [
+  ["box", "caixa", "box"],
+  ["decision", "decisao", "decision"],
+  ["terminal", "terminal", "terminal"],
 ];
 
 /** Os nomes em inglês são os do Lucide, de onde vem o desenho (`icons.ts`). */
@@ -87,6 +94,11 @@ const word = <T extends string>(words: Word<T>[], value: string, lang: Lang) => 
 
 export const roleWord = (role: Role, lang: Lang) => word(ROLE_WORDS, role, lang);
 export const styleWord = (key: StyleKey, value: string, lang: Lang) => word(key.values, value, lang);
+
+/** `undefined`: nome desconhecido; `"box"`: a caixa, que é a ausência de forma. */
+export const shapeFrom = (text: string) => lookup(SHAPE_WORDS, text);
+export const shapeWord = (shape: Shape, lang: Lang) => word(SHAPE_WORDS, shape, lang);
+export const shapeList = (lang: Lang) => SHAPE_WORDS.map(([, pt, en]) => (lang === "pt" ? pt : en)).join(", ");
 
 export const roleList = (lang: Lang) => ROLE_WORDS.map(([, pt, en]) => (lang === "pt" ? pt : en)).join(", ");
 

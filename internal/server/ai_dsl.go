@@ -16,7 +16,7 @@ var diagramTypes = []struct{ id, shows, draw string }{
 	{"arquitetura", "components and how they connect: services, hosts, scopes",
 		"estilo direcao: direita; one group per scope or host; a role for each node; the protocol on each connection"},
 	{"fluxo", "decision logic with branches",
-		"estilo direcao: baixo; one node per step; a decision is a node whose label ends in ?, with one labelled connection per branch (sim, não)"},
+		"estilo direcao: baixo; one node per step; a decision is a node with [forma: decisao] and a label ending in ?, with one labelled connection per branch (sim, não); the start and the end are nodes with [forma: terminal]"},
 	{"sequencia", "time-ordered messages between actors",
 		"estilo direcao: direita; one node per actor, in the order they first speak; one connection per message, declared in time order, its label starting with the order (1 pede, 2 responde); --> for a reply or an async message"},
 	{"estados", "states and the transitions between them",
@@ -54,6 +54,7 @@ FIRST LINE: ` + typeHeader + ` <type>, with the type chosen by what the descript
 LANGUAGE (one statement per line, // starts a comment):
   estilo direcao: direita          direcao is direita, baixo, esquerda or cima
   id "Label" [icone: servidor, papel: servico, legenda: "text under the name"]
+  id "Label" [forma: decisao]      forma is caixa (the default), decisao (a diamond, for a decision) or terminal (an ellipse, for a start or an end); a node has forma or icone, never both
   grupo "Name" papel: servico { ...nodes and groups... }
   a > b : label                    a --> b : label is a dashed (async) connection; a > b > c chains
 - id: lowercase letters and digits, no spaces, unique; declare every node before any connection that uses it.
