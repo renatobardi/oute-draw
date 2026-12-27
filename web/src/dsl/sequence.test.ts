@@ -556,6 +556,34 @@ test("Mermaid e PlantUML hostis: linha enorme sem seta, setas repetidas e blocos
   assert.ok(Date.now() - started < 2000);
 });
 
+test("metadados de sequência malformados, de um arquivo ou de um convidado, são ignorados e não derrubam a leitura", async () => {
+  const els = await scene(EXAMPLE);
+  const hostile = [
+    { k: "msg" },
+    { k: "msg", i: "0", from: "a", to: "b" },
+    { k: "msg", i: 1.5, from: "a", to: "b" },
+    { k: "msg", i: 0, from: 7, to: { x: 1 } },
+    { k: "msg", i: 0, from: "__proto__", to: "constructor" },
+    { k: "life" },
+    { k: "life", id: 3 },
+  ].map((dsl, i) => ({ id: `j${i}`, type: i % 2 ? "arrow" : "line", customData: { dsl } }) as SceneElement);
+  // O que é malformado não vira mensagem nem participante, e o resto do desenho segue lendo igual.
+  assert.equal(codeFromScene([...els, ...hostile]), EXAMPLE);
+  assert.deepEqual(decompile([...els, ...hostile])!.diagram.edges.length, 3);
+  // Um documento que diz `kind` de outro jeito não liga o modo; um desenho sem mensagem nenhuma e sem o `kind` não é sequência.
+  const forged = els.map((e) => {
+    const m = e.customData?.dsl as { doc?: { kind?: unknown } } | undefined;
+    return m?.doc ? { ...e, customData: { ...e.customData, dsl: { ...m, doc: { ...m.doc, kind: ["sequence"] } } } } : e;
+  });
+  assert.equal(decompile(forged)!.diagram.kind, "sequence", "as mensagens do desenho já bastam");
+  const plain = await scene("a\nb\na > b\n");
+  const hand = plain.map((e) => {
+    const m = e.customData?.dsl as { doc?: unknown } | undefined;
+    return m?.doc ? { ...e, customData: { ...e.customData, dsl: { ...m, doc: { ...(m.doc as object), kind: "SEQUENCE" } } } } : e;
+  });
+  assert.equal(decompile(hand)!.diagram.kind, undefined);
+});
+
 test("os diagramas de antes não mudam: o layout de um diagrama comum não passa pela sequência", async () => {
   const d = read("a\nb\na > b\n");
   assert.equal(d.kind, undefined);
