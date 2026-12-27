@@ -111,3 +111,26 @@ test("a seta que só se ajusta por menos de 1 px não leva a pílula, e o que an
   const out = new Map(l.behind([vertical({ version: 3, x: 102 }), ...pair()]));
   assert.deepEqual(out.get("epill"), { x: 106, y: 40 });
 });
+
+test("teto: 20 mil setas com rótulo do código e 20 mil com rótulo preso, todas andando, acertadas em menos de 3 s", () => {
+  const n = 20000;
+  const build = (version: number, dx: number) => {
+    const out: unknown[] = [];
+    for (let i = 0; i < n; i++) {
+      out.push(vertical({ id: `e${i}`, version, x: 100 + dx }));
+      out.push(part("epill", { id: `p${i}`, customData: { dsl: { k: "epill", edge: `e${i}` } } }));
+      out.push(part("elabel", { id: `t${i}`, customData: { dsl: { k: "elabel", edge: `e${i}` } } }));
+      out.push(arrow({ id: `s${i}`, version, x: 100 + dx }));
+      out.push(label({ id: `r${i}`, containerId: `s${i}` }));
+    }
+    return out;
+  };
+  const l = followArrowLabels();
+  l.behind(build(1, 0));
+  const t0 = performance.now();
+  const moves = l.behind(build(2, 150));
+  const ms = performance.now() - t0;
+  assert.equal(moves.size, n * 3);
+  assert.ok(ms < 3000, `${ms.toFixed(0)} ms`);
+  console.log(`# arrowLabels teto: ${(n * 5).toLocaleString("en")} elementos em ${ms.toFixed(0)} ms`);
+});
