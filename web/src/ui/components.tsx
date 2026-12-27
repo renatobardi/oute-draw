@@ -208,7 +208,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
   }, [open]);
   return <dialog ref={dialogRef} tabIndex={-1} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} onCancel={(e) => required && e.target === e.currentTarget && e.preventDefault()} onClose={() => onOpenChange(false)} onKeyDown={keepFocusInside} onCut={keepInside} onPaste={keepInside} onPointerDown={(e) => (pressedOutside.current = onBackdrop(e))} onClick={(e) => closeOnBackdrop && pressedOutside.current && onBackdrop(e) && onOpenChange(false)} className={cn("m-auto w-[min(32rem,calc(100%-2rem))] rounded-4xl border-0 bg-popover p-0 text-popover-foreground ring-1 ring-foreground/10 backdrop:bg-black/35", className)}>
     <div className="relative">
-      <div className="space-y-1 p-6 pr-14"><h2 id={titleId} className="text-base font-medium">{title}</h2>{description && <p id={descriptionId} className="text-sm text-muted-foreground">{description}</p>}</div>
+      <div className="space-y-1 p-6 pr-14"><h2 id={titleId} className="text-base font-medium [overflow-wrap:anywhere]">{title}</h2>{description && <p id={descriptionId} className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{description}</p>}</div>
       {children != null && children !== false && <div className="px-6 pb-6">{children}</div>}
       {footer && <div className="flex justify-end gap-2 px-6 pb-6">{footer}</div>}
       {!required && <Button type="button" variant="ghost" size="icon-sm" aria-label="Fechar" title="Fechar" className="absolute right-4 top-4" onClick={() => onOpenChange(false)}><X /></Button>}

@@ -348,3 +348,46 @@ test("configurações: só um dono, com o workspace ativo, vê o nome para mudar
     await view.unmount();
   }
 });
+
+test("estilos do time (#462): nome com HTML e nome longo saem como texto e quebram linha, na lista, no título e na janela de exclusão", async () => {
+  const mk = (id, name, extra = {}) => ({ id, name, default: false, style: { ...lib.OUTE_STYLE, name }, scenes: 1, updatedAt: new Date().toISOString(), ...extra });
+  const WORD = "W".repeat(60); // sem espaço: o limite do servidor para o nome
+  const PHRASE = "Cliente com nome razoavelmente longo de um produto";
+  const entries = [mk("p", "Padrão do Draw", { default: true, scenes: 0 }), mk("h", HTML), mk("w", WORD), mk("f", PHRASE)];
+  const asked = [];
+  globalThis.fetch = async (path, init) => {
+    asked.push([init?.method ?? "GET", String(path)]);
+    if (path === "/api/w/time-teste/team-styles") return json({ styles: entries, default: lib.OUTE_STYLE, max: 20 });
+    if (path === "/api/w/time-teste/team-style") return json({ style: lib.OUTE_STYLE, default: lib.OUTE_STYLE, presets: { rules: "", examples: [], references: [] } });
+    return json({ error: "not found" }, 404);
+  };
+  const me = meWith(WORKSPACES, "time-teste", person("eu", "Eu", "admin"));
+  const view = await mount(lib.createElement(lib.TeamStyle, { me }));
+  for (let i = 0; i < 40 && !view.host.querySelector('ul[aria-label="Estilos do time"]'); i++) await lib.act(async () => new Promise((r) => setTimeout(r, 25)));
+  const rows = [...view.host.querySelectorAll('ul[aria-label="Estilos do time"] button')];
+  assert.equal(rows.length, 4);
+  // O Button não quebra linha (`whitespace-nowrap`): o nome precisa pedir quebra e aceitar quebra no meio da palavra,
+  // senão um nome de 50 caracteres alarga a página inteira em 390 px (medido no navegador: 967 px de rolagem).
+  for (const [i, name] of [[1, HTML], [2, WORD], [3, PHRASE]]) {
+    const span = rows[i].querySelector("span.font-medium");
+    assert.equal(span.textContent, name);
+    assert.match(span.className, /\bwhitespace-normal\b/, name);
+    assert.ok(span.className.includes("[overflow-wrap:anywhere]"), name);
+  }
+  assertInert(view.host);
+
+  await lib.act(async () => rows[2].click());
+  const edit = [...view.host.querySelectorAll("h2")].find((h) => h.textContent.startsWith("Editar:"));
+  assert.equal(edit.textContent, `Editar: ${WORD}`);
+  assert.ok(edit.className.includes("[overflow-wrap:anywhere]"));
+
+  const remove = [...view.host.querySelectorAll("button")].find((b) => b.textContent.trim() === "Excluir estilo");
+  await lib.act(async () => remove.click());
+  const title = view.host.querySelector("dialog h2");
+  assert.ok(title.textContent.includes(WORD));
+  assert.ok(title.className.includes("[overflow-wrap:anywhere]"), "o título da janela quebra a palavra comprida");
+  assert.ok(view.host.querySelector("dialog p").className.includes("[overflow-wrap:anywhere]"));
+  assertInert(view.host);
+  assert.deepEqual(asked.filter(([m]) => m !== "GET"), [], "abrir a pergunta não pede nada ao servidor");
+  await view.unmount();
+});

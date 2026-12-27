@@ -184,7 +184,8 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
                 className={`h-auto w-full flex-wrap justify-start gap-2 px-3 py-2 text-left ${pick === entry.id ? "border-primary bg-accent" : ""}`}
               >
                 <Dots style={entry.style} />
-                <span className="min-w-[7rem] flex-1 break-words font-medium">{entry.name}</span>
+                {/* O Button não quebra linha (whitespace-nowrap): sem isto um nome de 50 caracteres alarga a página em 390 px. */}
+                <span className="min-w-[7rem] flex-1 whitespace-normal font-medium [overflow-wrap:anywhere]">{entry.name}</span>
                 {entry.default && <Badge variant="secondary">Padrão</Badge>}
                 <span className="text-xs text-muted-foreground">{entry.scenes ? drawings(entry.scenes) : "nenhum desenho"}</span>
               </Button>
@@ -202,7 +203,7 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
       </Card>
 
       <Card className="flex flex-col gap-3 p-5">
-        <h2 className="text-base font-semibold">{pick === "new" ? "Novo estilo" : `Editar: ${current?.name ?? ""}`}</h2>
+        <h2 className="text-base font-semibold [overflow-wrap:anywhere]">{pick === "new" ? "Novo estilo" : `Editar: ${current?.name ?? ""}`}</h2>
         <fieldset disabled={!admin || busy} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="team-style-name">Nome do estilo</Label>
