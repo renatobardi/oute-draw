@@ -372,8 +372,15 @@ func TestOrderKeys(t *testing.T) {
 // The largest a call may ask of the largest drawing it may add to: everything tied to one
 // shape, texts that break at every letter. The ceiling is far over what it takes and far under
 // the time of a request; it is there to catch work that grows with the square of the drawing.
+//
+// Measured on a dev machine, the slowest step ("arrows") takes 0.5 s, and 3.9 s with -race (what
+// the CI runs); on the CI it took up to 17.3 s (issue #404). So the ceiling with -race is 35 s,
+// twice the worst CI time and about nine times the clean one, and without it 4 s, eight times.
 func TestTheLargestCallsWithinTheTimeLimit(t *testing.T) {
-	const ceiling = 10 * time.Second
+	ceiling := 4 * time.Second
+	if raceOn {
+		ceiling = 35 * time.Second
+	}
 	d := raws(t, `{"id":"hub","type":"rectangle","x":0,"y":0,"width":100,"height":100,"version":1,"index":"a0"}`)
 	var held []string
 	for i := range MaxLive - 1 {
