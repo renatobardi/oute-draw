@@ -20,13 +20,21 @@
 # Variáveis: NAV_DIR (padrão ~/.cache/oute-navegadores), NAV_PLAYWRIGHT (padrão 1.66.1),
 # NAV_MIRROR (espelho do Ubuntu; padrão ports.ubuntu.com no arm64 e archive.ubuntu.com no x86_64).
 # Idempotente: o que já está na pasta não se baixa de novo. `--so-verificar` não baixa nada: só roda o `ldd`
-# e diz o que falta. Não toca em nada fora de $NAV_DIR e do cache do Playwright (~/.cache/ms-playwright).
+# e diz o que falta. Não toca em nada fora de $NAV_DIR, do cache do Playwright (~/.cache/ms-playwright) e do cache do npm.
+# Cada .deb é conferido contra o SHA256 do índice `Packages` antes de extrair; NAV_MIRROR tem de ser https://.
 set -euo pipefail
 
 NAV_DIR="${NAV_DIR:-$HOME/.cache/oute-navegadores}"
 NAV_PLAYWRIGHT="${NAV_PLAYWRIGHT:-1.66.1}"
 so_verificar=0
-[ "${1:-}" != "--so-verificar" ] || so_verificar=1
+case "${1:-}" in
+"") ;;
+--so-verificar) so_verificar=1 ;;
+*)
+	echo "uso: navegadores.sh [--so-verificar]" >&2
+	exit 2
+	;;
+esac
 
 passo() {
 	local msg="$*"
@@ -40,7 +48,7 @@ falha() {
 	return 1
 }
 
-for cmd in node npm curl dpkg-deb gzip awk ldd; do
+for cmd in node npm curl dpkg-deb gzip awk ldd sha256sum; do
 	command -v "$cmd" >/dev/null || falha "falta o comando '$cmd'"
 done
 
@@ -58,10 +66,18 @@ x86_64 | amd64)
 *) falha "arquitetura $(uname -m) não prevista (só arm64 e x86_64)" ;;
 esac
 NAV_MIRROR="${NAV_MIRROR:-$mirror_padrao}"
+case "$NAV_MIRROR" in
+https://*) ;;
+*) falha "NAV_MIRROR tem de começar com https:// (os .deb entram no navegador; recebido: $NAV_MIRROR)" ;;
+esac
 # shellcheck disable=SC1091
 codename="${NAV_CODENAME:-$(. /etc/os-release && echo "${VERSION_CODENAME:-}")}"
 [ -n "$codename" ] || falha "sem VERSION_CODENAME em /etc/os-release; passe NAV_CODENAME"
 
+case "$NAV_DIR" in
+/*) ;;
+*) falha "NAV_DIR tem de ser um caminho absoluto (recebido: $NAV_DIR)" ;;
+esac
 mkdir -p "$NAV_DIR"
 cd "$NAV_DIR"
 root="$NAV_DIR/root"
@@ -73,7 +89,7 @@ core="$NAV_DIR/node_modules/playwright-core"
 if [ "$so_verificar" = 0 ]; then
 	passo "1/4: playwright-core $NAV_PLAYWRIGHT em $NAV_DIR"
 	if [ ! -f "$core/package.json" ] || ! grep -q "\"version\": \"$NAV_PLAYWRIGHT\"" "$core/package.json"; then
-		npm install --no-save --no-audit --no-fund --prefix "$NAV_DIR" "playwright-core@$NAV_PLAYWRIGHT" >/dev/null
+		npm install --ignore-scripts --no-save --no-audit --no-fund --prefix "$NAV_DIR" "playwright-core@$NAV_PLAYWRIGHT" >/dev/null
 	fi
 	if [ "$(id -u)" = 0 ]; then
 		passo "com root: playwright install --with-deps"
@@ -136,7 +152,7 @@ fi
 baixar() { # baixar <url> <arquivo>: só se ainda não está no cache
 	local url="$1" out="$2"
 	[ -s "$out" ] && return 0
-	curl -fsSL --retry 3 -m 600 -o "$out.tmp" "$url" || { rm -f "${out:?}.tmp"; return 1; }
+	curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -m 600 -o "$out.tmp" "$url" || { rm -f "${out:?}.tmp"; return 1; }
 	mv "$out.tmp" "$out"
 	return 0
 }
@@ -172,13 +188,15 @@ pacotes_de() {
 		    print nota, nome } }' | sort -n | awk '!v[$2]++ {print $2}'
 	return 0
 }
-# pacote -> caminho do .deb no espelho (a última versão do índice, que traz os pockets na ordem release, updates, security)
+# pacote -> "caminho-do-.deb SHA256" (a última versão do índice, que traz os pockets na ordem release, updates, security)
 arquivo_de() {
 	local pkg="$1"
 	awk -v pkg="$pkg" '
 		$1 == "Package:" { atual = ($2 == pkg) }
+		$1 == "Package:" && atual { f = ""; h = "" }
 		atual && $1 == "Filename:" { f = $2 }
-		END { print f }' "$indice"
+		atual && $1 == "SHA256:" { h = $2 }
+		END { if (f != "") print f, h }' "$indice"
 	return 0
 }
 
@@ -198,21 +216,30 @@ instalar_so() {
 }
 # instalar_pacote <nome>: baixa o .deb do espelho e extrai em $root
 instalar_pacote() {
-	local pkg="$1" rel deb
-	rel="$(arquivo_de "$pkg")"
+	local pkg="$1" rel sha deb esperado
+	read -r rel sha <<<"$(arquivo_de "$pkg")"
 	[ -n "$rel" ] || falha "pacote $pkg fora do índice de $codename/$deb_arch"
 	deb="$cache/$(basename "$rel")"
 	baixar "$NAV_MIRROR/$rel" "$deb" || falha "não baixou $NAV_MIRROR/$rel (pacote $pkg); veja 'Quando um pacote não baixa' no README"
+	[ -n "$sha" ] || falha "o índice não traz SHA256 para $pkg; não extraio sem conferir"
+	esperado="$(sha256sum "$deb" | awk '{print $1}')"
+	if [ "$esperado" != "$sha" ]; then
+		rm -f "${deb:?}"
+		falha "SHA256 de $pkg não confere com o índice (esperado $sha, veio $esperado); o arquivo foi apagado do cache"
+	fi
 	dpkg-deb -x "$deb" "$root"
 	return 0
 }
 
 # O que o ldd não vê, porque o navegador abre com dlopen: o EGL do Mesa e os drivers de software que o
 # `EGL_PLATFORM=surfaceless` do WebKit sem tela usa (sem eles: "Could not create EGL display").
-for pkg in libegl-mesa0 libgl1-mesa-dri mesa-libgallium libgles2 libgbm1; do
-	echo "  extra <- $pkg"
-	instalar_pacote "$pkg"
-done
+# Com root, o `--with-deps` já instalou o que o sistema precisa e esta lista não se aplica.
+if [ "$(id -u)" != 0 ]; then
+	for pkg in libegl-mesa0 libgl1-mesa-dri mesa-libgallium libgles2 libgbm1; do
+		echo "  extra <- $pkg"
+		instalar_pacote "$pkg"
+	done
+fi
 
 rodada=0
 while :; do
@@ -249,7 +276,6 @@ chmod 0755 "$NAV_DIR/chromium.sh" "$NAV_DIR/webkit.sh"
 cat >"$NAV_DIR/env.sh" <<SH
 # Gerado por scripts/browser-check/navegadores.sh. Uso: source este arquivo.
 export PLAYWRIGHT_CORE="$core"
-export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
 export NAV_CHROMIUM="$NAV_DIR/chromium.sh"
 export NAV_WEBKIT="$NAV_DIR/webkit.sh"
 export NAV_FIREFOX="$firefox_bin"
@@ -258,9 +284,9 @@ navegador() {
 	local qual="\$1"
 	shift
 	case "\$qual" in
-	chromium) BROWSER=chromium PLAYWRIGHT_EXECUTABLE="\$NAV_CHROMIUM" "\$@" ;;
-	webkit) BROWSER=webkit PLAYWRIGHT_EXECUTABLE="\$NAV_WEBKIT" "\$@" ;;
-	firefox) BROWSER=firefox PLAYWRIGHT_EXECUTABLE="\$NAV_FIREFOX" "\$@" ;;
+	chromium) PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 BROWSER=chromium PLAYWRIGHT_EXECUTABLE="\$NAV_CHROMIUM" "\$@" ;;
+	webkit) PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 BROWSER=webkit PLAYWRIGHT_EXECUTABLE="\$NAV_WEBKIT" "\$@" ;;
+	firefox) PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 BROWSER=firefox PLAYWRIGHT_EXECUTABLE="\$NAV_FIREFOX" "\$@" ;;
 	*) echo "navegador: use firefox, chromium ou webkit" >&2; return 2 ;;
 	esac
 	return \$?
