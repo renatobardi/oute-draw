@@ -18,7 +18,7 @@ import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type 
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { freeSlot, iconNode } from "../dsl/iconNode";
 import { applyTeamStyle, aspectsOf, codeFromScene, hasUnappliedEdit, setTeamStyleSource, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
-import { peekPending, settlePending } from "../dsl/pending";
+import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
 import { useDocument } from "../document/useDocument";
@@ -539,11 +539,16 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   useEffect(() => {
     if (!engine || !sceneId) return;
     // O código só sai da fila quando o painel o trata (`dropPasted`): fechar antes não deixa o desenho vazio.
-    const source = peekPending(sceneId);
-    if (source === undefined) return;
-    setPasted(source);
+    const claim = claimPending(sceneId, sceneStamp(engine.elements()));
+    if (claim.kind === "none") return;
+    if (claim.kind === "stale") {
+      // O desenho mudou depois de o código entrar na fila: não se troca o que a pessoa editou.
+      notice("O desenho foi editado depois de o código ser colado, então o código não foi aplicado.");
+      return;
+    }
+    setPasted(claim.code);
     setPanel("code");
-  }, [engine, sceneId]);
+  }, [engine, sceneId, notice]);
   // Também vale para o código da IA: sem entrada na fila, `settlePending` não faz nada.
   const dropPasted = useCallback(() => {
     if (sceneId) settlePending(sceneId);
@@ -632,11 +637,13 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         applyTeamStyle(mine.style);
         setTeamStyleSource(async () => mine.style);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (live) notice("Não foi possível carregar os estilos do time. O desenho segue com o estilo atual.");
+      });
     return () => {
       live = false;
     };
-  }, [loaded, isMember]);
+  }, [loaded, isMember, notice]);
 
   const pickStyle = useCallback(
     (entry: TeamStyleEntry) => {
@@ -648,12 +655,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       changeStyle({ style: { ...aspectsOf(entry.style), palette: undefined } });
       api
         .patchScene(sceneId, { styleId: entry.id })
-        .then(() => {
-          if (loaded) loaded.scene.styleId = entry.id;
-        })
         .catch((e) => notice(e instanceof ApiError ? e.message : "Não foi possível guardar o estilo do desenho."));
     },
-    [sceneId, changeStyle, loaded, notice],
+    [sceneId, changeStyle, notice],
   );
 
   // ------------------------------------------------------------ title

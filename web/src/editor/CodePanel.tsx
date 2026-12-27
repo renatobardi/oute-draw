@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 
 import { codeFromScene, drawParsed, openDraft, parseCode, printDsl, withDirection, type CodeDraft, type Direction, type Problem } from "../dsl";
 import type { CanvasEngine } from "../engine";
+import { applyStep, stepTreated } from "./applyDecision";
 import { ensureTeamPngs } from "./iconPacks";
 import { Button, Icon, Textarea } from "../ui/components";
 
@@ -88,13 +89,13 @@ export const CodePanel = ({
   const apply = useCallback(
     /** `false` quando outra aplicação está em curso e o código nem foi lido; o resto conta como tratado. */
     async (source: string): Promise<boolean> => {
-      if (running.current) return false;
-      if (!canEdit) return true;
+      const early = applyStep({ running: running.current, canEdit, hasErrors: false });
+      if (early === "busy" || early === "readonly") return stepTreated(early);
       const parsed = parseCode(source);
       setErrors(parsed.errors);
       setWarnings(parsed.warnings);
       setFailure("");
-      if (parsed.errors.length) return true;
+      if (applyStep({ running: false, canEdit, hasErrors: parsed.errors.length > 0 }) === "errors") return true;
       running.current = true;
       setBusy(true);
       // Mermaid e PlantUML entram convertidos: dali em diante o código é o do Draw.

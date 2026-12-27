@@ -51,13 +51,26 @@ after(async () => {
 const HOSTILE = '<img src=x onerror="window.pwned=1"><b class="injetado">x</b>@exemplo.test';
 let server;
 let calls;
+let inflight = 0;
 beforeEach(() => {
   screen?.unmount();
   document.head.innerHTML = "";
   document.body.innerHTML = "<div id=root></div>";
   server = { version: "2026-12-23", accepted: false };
   calls = [];
-  globalThis.fetch = async (path, { method = "GET", body } = {}) => {
+  inflight = 0;
+  globalThis.fetch = async (path, init) => {
+    inflight++;
+    try {
+      return await answer(path, init);
+    } finally {
+      inflight--;
+    }
+  };
+});
+
+const answer = async (path, { method = "GET", body } = {}) => {
+  {
     calls.push(`${method} ${path}`);
     const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
     if (path === "/api/me") return json({ user: { id: "eu", email: HOSTILE, name: HOSTILE, role: "admin" }, features: {}, workspaces: [], ...(server.version && { legal: { version: server.version, accepted: server.accepted } }) });
@@ -67,15 +80,27 @@ beforeEach(() => {
       return new Response(null, { status: 204 });
     }
     return json({ error: "x", code: "legal_acceptance_required" }, 403);
-  };
-});
+  }
+};
 
 const publish = (version) => (document.head.innerHTML = `<meta name="draw-legal" content="${version}">`);
 const mounts = { n: 0 };
 const Behind = () => {
   return lib.createElement("p", { ref: (el) => el && mounts.n++ }, "desenho aberto");
 };
-const wait = () => new Promise((r) => setTimeout(r, 40));
+// Espera a tela assentar: nenhum pedido em curso e o conteúdo igual por três verificações seguidas. Um tempo
+// fixo de 40 ms falhava com a máquina carregada: a tela ainda não tinha atualizado quando o teste conferia (#477).
+const wait = async () => {
+  let last = null;
+  let same = 0;
+  const limit = Date.now() + 10_000;
+  while (same < 3 && Date.now() < limit) {
+    await new Promise((r) => setTimeout(r, 20));
+    const now = `${inflight}|${document.body.textContent}|${document.querySelector("dialog")?.open}`;
+    same = inflight === 0 && now === last ? same + 1 : 0;
+    last = now;
+  }
+};
 const show = async (active = true) => {
   mounts.n = 0;
   screen = lib.createRoot(document.getElementById("root"));
