@@ -55,6 +55,10 @@ export const metaOf = (el: SceneElement): DslMeta | null => {
       return str("gid") ? (m as unknown as DslMeta) : null;
     case "edge":
       return m as unknown as DslMeta;
+    case "msg":
+      return Number.isInteger(m.i) && str("from") && str("to") ? (m as unknown as DslMeta) : null;
+    case "life":
+      return str("id") ? (m as unknown as DslMeta) : null;
     case "epill":
     case "elabel":
       return str("edge") ? (m as unknown as DslMeta) : null;
@@ -159,6 +163,8 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
 
   const nodes: DiagramNode[] = [];
   const used = new Set<string>();
+  /** Id no desenho (o do código) → id do nó, que só muda se dois quadrados trouxerem o mesmo. */
+  const finalId = new Map<string, string>();
   /** Id de qualquer parte de um nó → id do nó no código. */
   const partOf = new Map<string, string>();
   const parts = live.filter((el) => ["nlabel", "ncaption", "icon"].includes(metaOf(el)?.k ?? ""));
@@ -171,6 +177,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     const sameGroup = mine.filter((p) => inner(p) === inner(el));
     const own = sameGroup.length ? sameGroup : mine;
     const id = freeId(m.id, used);
+    if (!finalId.has(m.id)) finalId.set(m.id, id);
     const bound = live.find((t) => t.type === "text" && t.containerId === el.id);
     const labelEl = bound ?? own.find((p) => metaOf(p)!.k === "nlabel");
     const icon = own.find((p) => metaOf(p)!.k === "icon");
@@ -195,34 +202,39 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   /** Ids, como foram compilados, dos nós que ainda existem. */
   const codeIds = new Set(tiles.map((el) => (metaOf(el) as { id: string }).id));
   const edgeParts = live.filter((el) => ["epill", "elabel"].includes(metaOf(el)?.k ?? ""));
+  const rank = ({ el, meta }: { el: SceneElement; meta: DslMeta | null }) =>
+    meta?.k === "msg" ? Math.round((Number(el.y) || 0) * 10) : meta?.k === "edge" ? Number(meta.i) : 1e9;
   const arrows = live
     .filter((el) => el.type === "arrow")
     // As do código na ordem do código; as feitas à mão depois.
     .map((el) => ({ el, meta: metaOf(el) }))
-    .sort((a, b) => (a.meta?.k === "edge" ? Number(a.meta.i) : 1e9) - (b.meta?.k === "edge" ? Number(b.meta.i) : 1e9));
+    // A mensagem de uma sequência vale pelo lugar onde está, de cima para baixo: arrastar uma mensagem para outra
+    // altura troca a ordem no código. Na mesma altura, vale a ordem em que foi escrita.
+    .sort((a, b) => rank(a) - rank(b) || Number(a.meta?.k === "msg" ? a.meta.i : 0) - Number(b.meta?.k === "msg" ? b.meta.i : 0));
   const edges: DiagramEdge[] = [];
   const bindingTo = (b: unknown) => partOf.get(String((b as { elementId?: unknown } | null)?.elementId ?? ""));
   const loose = new Set<string>();
   for (const { el, meta } of arrows) {
-    let from = bindingTo(el.startBinding);
-    let to = bindingTo(el.endBinding);
+    // A mensagem de uma sequência diz de onde a onde pelo próprio metadado, não pelo que está preso a ela.
+    let from = meta?.k === "msg" ? finalId.get(meta.from) : bindingTo(el.startBinding);
+    let to = meta?.k === "msg" ? finalId.get(meta.to) : bindingTo(el.endBinding);
     if (!from || !to) {
       // Seta do código cujo nó foi apagado sai no próximo "Aplicar". Solta à mão (os dois nós
       // ainda existem) ou feita à mão: fica no desenho, fora do código.
-      const orphan = meta?.k === "edge" && !(codeIds.has(meta.from) && codeIds.has(meta.to));
+      const orphan = (meta?.k === "edge" || meta?.k === "msg") && !(codeIds.has(meta.from) && codeIds.has(meta.to));
       if (orphan) {
         owned.add(el.id);
         for (const p of edgeParts) if ((metaOf(p) as { edge: string }).edge === el.id) owned.add(p.id);
       } else loose.add(el.id);
       continue;
     }
-    if (el.startArrowhead && !el.endArrowhead) [from, to] = [to, from];
+    if (meta?.k !== "msg" && el.startArrowhead && !el.endArrowhead) [from, to] = [to, from];
     const mine = edgeParts.filter((p) => (metaOf(p) as { edge: string }).edge === el.id);
     const bound = live.find((t) => t.type === "text" && t.containerId === el.id);
     const labelEl = bound ?? mine.find((p) => metaOf(p)!.k === "elabel");
     const label = labelEl ? content(labelEl) : "";
     edges.push({ from, to, async: (el.strokeStyle ?? "solid") !== "solid", ...(label ? { label } : {}) });
-    if (meta?.k === "edge" || meta === null) owned.add(el.id);
+    if (meta?.k === "edge" || meta?.k === "msg" || meta === null) owned.add(el.id);
     for (const p of [...mine, ...(bound ? [bound] : [])]) owned.add(p.id);
   }
 
@@ -255,13 +267,17 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   // Sobras do diagrama (rótulo de nó apagado, etiqueta de grupo apagado) saem no próximo "Aplicar".
   for (const el of live) {
     const m = metaOf(el);
-    if (!m || owned.has(el.id) || m.k === "edge") continue;
+    if (!m || owned.has(el.id) || m.k === "edge" || m.k === "msg") continue;
     if ((m.k === "epill" || m.k === "elabel") && loose.has(m.edge)) continue;
     owned.add(el.id);
   }
 
+  // Sequência não tem grupo, título, nota nem destaque: um metadado de mensagem plantado num desenho que tem algum deles
+  // não o transforma em sequência (o código sairia com `sequencia` e `grupo`, que o leitor recusa).
+  const plainOnly = !groups.length && !title && !notes.length && !highlights.length;
+  const sequence = plainOnly && (doc?.kind === "sequence" || arrows.some((a) => a.meta?.k === "msg"));
   return {
-    diagram: { lang: doc?.lang === "en" ? "en" : "pt", style: doc?.style ?? {},
+    diagram: { lang: doc?.lang === "en" ? "en" : "pt", ...(sequence ? { kind: "sequence" as const } : {}), style: doc?.style ?? {},
       ...(title ? { title } : {}),
       ...(notes.length ? { notes: notes.slice(0, DSL_LIMITS.notes) } : {}),
       ...(highlights.length ? { highlights: highlights.slice(0, DSL_LIMITS.highlights) } : {}),

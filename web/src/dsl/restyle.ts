@@ -461,7 +461,7 @@ const restyleWith = (
       set(el, { ...sketch, ...(does.has("color") ? { strokeColor: `${ROLE_COLORS[role].stroke}${PILL_BORDER[style.color]}` } : {}) });
     } else if (m?.k === "gname") {
       if (does.has("color")) set(el, { strokeColor: ROLE_COLORS[groupRoles.get(m.gid) ?? "externo"].ink });
-    } else if (m?.k === "epill") {
+    } else if (m?.k === "epill" || m?.k === "life") {
       set(el, sketch);
     } else if (m?.k === "icon") {
       const tile = nodeOf.get(m.id);
@@ -549,7 +549,7 @@ const restyleWith = (
   const back = new Set(drawn.filter((_, i) => isBack[i]).map((a) => a.id));
 
   for (const { el, meta } of arrows) {
-    if (meta?.k === "edge" && does.has("finish")) set(el, { roughness: style.finish === "sketch" ? 1 : 0 });
+    if ((meta?.k === "edge" || meta?.k === "msg") && does.has("finish")) set(el, { roughness: style.finish === "sketch" ? 1 : 0 });
   }
 
   // Ligações a traçar, com a rota do cotovelo de cada uma e o lugar do nome nela.

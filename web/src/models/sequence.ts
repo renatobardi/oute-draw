@@ -1,13 +1,16 @@
-import { node, text, line } from "./build.ts";
+import { line, node, text } from "./build.ts";
 import type { Model } from "./types.ts";
 
+// Modelo por código (#382): o mesmo `sequencia` que se escreve no painel, então participantes, linhas de vida
+// e mensagens saem do layout de sequência e acompanham o código.
 export const sequence: Model = {
   id: "sequence",
   name: "Sequência",
   hint: "Chamadas entre participantes",
   stage: "desenhar",
   keywords: ["sequência", "chamadas", "api", "mensagens", "participantes"],
-  elements: () => [
+  // A miniatura de "Novo desenho" é um desenho fixo: o código só é lido quando o modelo é escolhido.
+  preview: () => [
     ...node("external", "Pessoa", 0, 0, 140, 48),
     ...node("service", "API", 260, 0, 140, 48),
     ...node("data", "Banco", 520, 0, 140, 48),
@@ -23,4 +26,13 @@ export const sequence: Model = {
     line(330, 290, 70, 290, true, true),
     text("resposta", 200, 272),
   ],
+  code: `sequencia
+pessoa "Pessoa" [icone: usuario]
+api "API" [icone: servidor]
+banco "Banco" [icone: banco]
+pessoa > api : pedido
+api > banco : consulta
+banco --> api : dados
+api --> pessoa : resposta
+`,
 };

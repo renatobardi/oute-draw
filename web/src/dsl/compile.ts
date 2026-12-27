@@ -6,6 +6,7 @@ import { CAPTION, CONNECTOR, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts"
 import { ensureTeamStyle, withTeamDefaults } from "./team.ts";
 import type { SceneElement } from "./decompile.ts";
 import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, textWidth, type Box, type Layout } from "./layout.ts";
+import { layoutSequence } from "./sequence.ts";
 import { NOTE_TEXT, TITLE_TEXT, annotate } from "./annotate.ts";
 import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Problem, Role } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
@@ -16,6 +17,8 @@ export interface DslDocument {
   style: DiagramStyle;
   /** O código como a pessoa escreveu (comentários e ordem inclusos). */
   source: string;
+  /** Só na sequência (#382): o desenho se lê como participantes e mensagens, não como conexões entre nós. */
+  kind?: "sequence";
 }
 
 export type DslMeta =
@@ -25,6 +28,10 @@ export type DslMeta =
   | { k: "gpill" | "gname"; gid: string }
   | ({ k: "edge"; i: number; from: string; to: string } & Partial<EdgeRoute>)
   | { k: "epill" | "elabel"; edge: string }
+  // Sequência (#382): a mensagem `i` (na ordem do código) vai de `from` a `to`, sem prender-se aos quadrados dos
+  // participantes; `life` é a linha de vida de um participante.
+  | { k: "msg"; i: number; from: string; to: string }
+  | { k: "life"; id: string }
   // Anotações (#369): `i` é a posição no código; o alvo da nota é um nó (`node`) ou um grupo (`gid`).
   | { k: "title" }
   | { k: "note"; i: number; node?: string; gid?: string }
@@ -83,7 +90,7 @@ const paint = (elements: ModelElement[], style: DiagramStyle): Compiled => {
 
 export const compileLayout = (d: Diagram, layout: Layout, source: string): Compiled => {
   const elements: ModelElement[] = [];
-  let doc: DslDocument | undefined = { lang: d.lang, style: d.style, source };
+  let doc: DslDocument | undefined = { lang: d.lang, style: d.style, source, ...(d.kind ? { kind: d.kind } : {}) };
   // Só o primeiro nó ou grupo leva o documento.
   const takeDoc = () => {
     const out = doc;
@@ -114,6 +121,16 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
   };
 
   const addText = (id: string, meta: DslMeta, groups: string[], t: ReturnType<typeof text>) => push(id, "text", t.box, meta, { ...t.extra, groups });
+
+  // Sequência: as linhas de vida ficam por baixo de tudo.
+  for (const [id, life] of Object.entries(layout.lifelines ?? {})) {
+    const { points: local, ...geometry } = lineGeometry([[life.x, life.top], [life.x, life.bottom]]);
+    push(`dsl-l-${id}`, "line", geometry, { k: "life", id }, {
+      groups: [`dsl-lg-${id}`],
+      style: { stroke: `${INK}59`, fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "dashed", roughness: 0, opacity: 100, roundness: null },
+      path: { points: local },
+    });
+  }
 
   // No canvas só andam juntas as partes de uma mesma coisa (quadrado, ícone e nome; caixa e
   // etiqueta). Se o grupo do código fosse um grupo do canvas, um clique num nó selecionaria o
@@ -170,6 +187,20 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const id = `dsl-e-${i}`;
     const groups = [`dsl-eg-${i}`];
     const { points: local, ...geometry } = lineGeometry(points);
+    if (d.kind === "sequence") {
+      // A mensagem fica na linha de vida, não presa ao quadrado do participante: quem diz de onde a onde é o código.
+      push(id, "arrow", geometry, { k: "msg", i, from: e.from, to: e.to }, {
+        groups,
+        style: { stroke: CONNECTOR, fill: "transparent", fillStyle: "solid", strokeWidth: 1.25, strokeStyle: e.async ? "dashed" : "solid", roughness: 0, opacity: 100, roundness: null },
+        connection: { startHead: null, endHead: "triangle", elbowed: false },
+        path: { points: local },
+      });
+      if (e.label && label) {
+        push(`${id}-pill`, "rectangle", label, { k: "epill", edge: id }, { ...shape(`${INK}1a`, PAPER, 10), groups });
+        addText(`${id}-label`, { k: "elabel", edge: id }, groups, text(e.label, label.x + label.width / 2, label.y + label.height / 2, EDGE_TEXT, MUTED));
+      }
+      return;
+    }
     // A rota fica guardada em relação ao quadrado de origem, para o conector poder mudar e voltar.
     const from = tiles.get(e.from)! as unknown as Box;
     const to = tiles.get(e.to)! as unknown as Box;
@@ -231,5 +262,5 @@ export const compileDiagram = async (d: Diagram, source: string): Promise<Compil
   // O desenho novo e o que a IA gera nascem no estilo do time; o que o código escreve vale mais.
   await ensureTeamStyle();
   const styled = withTeamDefaults(d);
-  return compileLayout(styled, await layoutDiagram(styled), source);
+  return compileLayout(styled, styled.kind === "sequence" ? layoutSequence(styled) : await layoutDiagram(styled), source);
 };

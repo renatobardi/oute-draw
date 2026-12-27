@@ -122,6 +122,7 @@ test("mermaid: flowchart vira o mesmo diagrama", () => {
   assert.equal(isMermaidFlowchart(source), true);
   assert.equal(isMermaidFlowchart("a > b"), false);
   assert.equal(isMermaidFlowchart("sequenceDiagram\n  a->>b: x"), false);
+  assert.equal(parseCode("sequenceDiagram\n  a->>b: x").errors.length, 0);
   const { diagram: d, errors: found } = parseMermaid(source);
   assert.deepEqual(found, []);
   assert.equal(d.style.direction, "right");
@@ -157,7 +158,7 @@ test("mermaid: listas com &, várias instruções, avisos e nomes reservados", (
 
 test("mermaid inválido", () => {
   const at = (source: string) => parseMermaid(source).errors.map((e) => `${e.line}:${e.column} ${e.message}`);
-  assert.match(at("sequenceDiagram")[0], /Só diagramas flowchart/);
+  assert.match(at("classDiagram")[0], /Só diagramas flowchart/);
   assert.match(at("")[0], /Falta a linha flowchart/);
   assert.match(at("flowchart LR\n  a[sem fim")[0], /^2:4 Falta "\]"/);
   assert.match(at("flowchart LR\n  a ~~~ b")[0], /^2:5 Trecho não reconhecido/);
@@ -176,8 +177,8 @@ test("a direção troca só o valor escrito, sem mexer no resto", () => {
 });
 
 test("outro tipo de diagrama mermaid diz por que não entra", () => {
-  const r = parseCode("%% x\nsequenceDiagram\n a->>b: oi");
-  assert.deepEqual(r.errors, [{ line: 2, column: 1, message: 'Do Mermaid, só flowchart e graph entram aqui; "sequenceDiagram" não.' }]);
+  const r = parseCode("%% x\nclassDiagram\n A <|-- B");
+  assert.deepEqual(r.errors, [{ line: 2, column: 1, message: 'Do Mermaid, só flowchart, graph e sequenceDiagram entram aqui; "classDiagram" não.' }]);
   assert.deepEqual(parseCode("gantt-chart\nb").errors, []);
 });
 

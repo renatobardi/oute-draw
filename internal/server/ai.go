@@ -202,6 +202,14 @@ func (s *Server) checkAnswer(ctx context.Context, code string) (kind string, che
 	case err != nil:
 		return kind, checked, nil, err
 	}
+	// The type and the mode go together: sequencia is the sequence mode, and only it.
+	sequence := checked.Kind == dsl.KindSequence
+	switch {
+	case ok && kind == "sequencia" && !sequence:
+		bad = append(bad, "1:1: the type sequencia needs the sequence mode: the line sequencia, alone, before any node")
+	case ok && kind != "sequencia" && sequence:
+		bad = append(bad, "1:1: code that starts with sequencia is a sequence diagram: its type must be sequencia")
+	}
 	return kind, checked, append(bad, checked.OverBudget...), nil
 }
 

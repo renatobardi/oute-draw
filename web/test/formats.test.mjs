@@ -481,7 +481,9 @@ test("PlantUML: pela API de agentes sai o desenho, e o código guardado é o do 
   assert.equal(out.ok, true);
   assert.equal(out.elements.filter((e) => e.type === "arrow").length, 1);
   assert.ok(!out.code.includes("@startuml") && out.code.includes("API > Banco"));
-  const bad = await applyCode("@startuml\nparticipant A\n@enduml", []);
+  // Um participante sem mensagem é um diagrama de sequência válido; o que não se lê continua recusado.
+  assert.equal((await applyCode("@startuml\nparticipant A\n@enduml", [])).ok, true);
+  const bad = await applyCode("@startuml\nparticipant A\n??? x\n@enduml", []);
   assert.equal(bad.ok, false);
 });
 

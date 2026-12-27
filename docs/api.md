@@ -131,9 +131,9 @@ Em vez de reescrever o código ou achar trechos nele, o agente cita o que muda p
 | `add_node` | `id` (novo), `label`, `icon`, `caption`, `role`, `group` |
 | `update_node` | `id` e só o que muda: `label`, `icon`, `caption`, `role`, `group` (`null` limpa ou tira do grupo) |
 | `remove_node` | `id` (as ligações do nó saem com ele) |
-| `add_edge` | `from`, `to`, `async`, `label` |
-| `update_edge` | `from`, `to`, e `async` e/ou `label` (`null` limpa o rótulo) |
-| `remove_edge` | `from`, `to` |
+| `add_edge` | `from`, `to`, `async`, `label`, `index` (a posição, a partir de 1, onde a ligação entra; sem ele, no fim) |
+| `update_edge` | `from`, `to`, e `async` e/ou `label` (`null` limpa o rótulo); `index` diz qual, havendo mais de uma igual |
+| `remove_edge` | `from`, `to`; `index` diz qual, havendo mais de uma igual |
 | `add_group` | `id` (novo), `name`, `role`, `parent` |
 | `update_group` | `id` e `name`, `role`, `parent` (`null` limpa o papel ou tira do grupo de cima) |
 | `remove_group` | `id` (o que havia dentro sobe um nível) |
@@ -142,7 +142,10 @@ Em vez de reescrever o código ou achar trechos nele, o agente cita o que muda p
   **entrou** (`added`), **mudou** (`changed`, com `what`) e **saiu** (`removed`).
 - **Ids de grupo.** `g1`, `g2`… são a ordem do grupo no código, não estão escritos nele: mudam quando um grupo entra
   ou sai. Um grupo criado na mesma chamada se cita pelo id que recebeu no `add_group`; depois, use os `ids` da resposta.
-  Uma ligação se cita por `from` e `to`; se há duas iguais, a operação é recusada, porque não diz qual.
+  Uma ligação se cita por `from` e `to`; se há duas iguais, a operação é recusada, porque não diz qual, e `index` (a
+  posição dela na lista `edges`, a partir de 1) resolve. Na [sequência](dsl.md#diagrama-de-sequencia) as ligações são as
+  mensagens: cada uma traz `position` em `ids.edges` (a ordem dela), e `add_edge` com `index` insere a mensagem nesse lugar,
+  empurrando as seguintes. Fora da sequência `position` não aparece.
 - **Tudo ou nada.** Uma operação inválida (desconhecida, campo que ela não tem, tipo errado, id que não existe ou
   que já existe, grupo dentro de si mesmo ou fundo demais, mais de 50 operações) recusa **todas**: 422 com a lista
   (até 10 linhas, a primeira é `Operação N (op): o motivo`), e nada é gravado. Corpo de 0 ou mais de 50 operações:

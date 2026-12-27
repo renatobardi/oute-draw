@@ -10,7 +10,7 @@ Pelo botão **Importar** do workspace ou por **Abrir arquivo…** no editor. O t
 |---|---|
 | draw.io (`.drawio`, `.xml`) | XML cru, `<diagram>` ou arquivo inteiro em deflate+base64 |
 | PNG ou SVG exportado pelo draw.io com o diagrama | o `mxfile` embutido; a imagem em si é ignorada |
-| PlantUML (`.puml`, `.plantuml`, `.pu`) | componentes, classes, casos de uso e implantação, com layout automático |
+| PlantUML (`.puml`, `.plantuml`, `.pu`) | componentes, classes, casos de uso e implantação, com layout automático; e sequência, que vira o [diagrama de sequência](dsl.md#diagrama-de-sequencia) |
 
 No draw.io, as posições são as do arquivo. No workspace cada página vira um desenho; no editor abre só a primeira.
 
@@ -22,8 +22,17 @@ O que não entra como está é avisado na tela:
 
 Negrito, itálico, sombra e degradê não aparecem no desenho.
 
-No PlantUML, sequência, atividade e estado são recusados, e o corpo de uma classe (atributos e métodos) não vai para o
-desenho. O mesmo texto pode ser colado em **Novo desenho → Colar código**, no painel de código e na
+No PlantUML, atividade e estado são recusados, e o corpo de uma classe (atributos e métodos) não vai para o
+desenho.
+
+**Sequência (PlantUML e Mermaid `sequenceDiagram`).** Entra o básico: participantes (`participant`, `actor`, `database`,
+`queue`… com `as`), mensagens (`->`, `-->`, `->>`, `<-`) e autochamada, na ordem em que aparecem; `-->` e `-->>` viram
+resposta tracejada. Duas mensagens iguais seguem sendo duas. O que não entra é avisado, uma linha por item, e não impede o
+resto: título, `autonumber`, ativações (`activate`, `+`/`-`), notas, separadores e os blocos `alt`, `opt`, `loop`, `par`…
+(as mensagens de dentro entram, na ordem), e a mensagem de ou para fora do diagrama (`[->`). O PlantUML é lido como
+sequência quando traz uma palavra que só existe nela (`participant`, `autonumber`, `activate`, `alt`, `loop`…) ou quando só
+tem mensagens entre nomes simples (`Alice -> Bob : oi`); com colchetes, parênteses, classes ou pacotes, segue lido como
+componentes. O que não é lido volta com a linha. O mesmo texto pode ser colado em **Novo desenho → Colar código**, no painel de código e na
 [API](api.md); dali em diante o código é o da [linguagem do Draw](dsl.md). Vale o teto dela: 20.000 caracteres.
 
 ### Arquivo de fora

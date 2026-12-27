@@ -39,6 +39,14 @@ const (
 	// FrameMaxNodes and FrameMaxEdges are the AI's budget for one frame (web/src/dsl/frames.ts).
 	FrameMaxNodes = 9
 	FrameMaxEdges = 12
+
+	// SequenceMaxNodes and SequenceMaxEdges are the AI's budget for a sequence diagram: participants
+	// and messages (web/src/dsl/frames.ts).
+	SequenceMaxNodes = 7
+	SequenceMaxEdges = 20
+
+	// KindSequence is Checked.Kind and Outline.Kind of a sequence diagram: the code starts with `sequencia`.
+	KindSequence = "sequence"
 )
 
 var (
@@ -168,6 +176,8 @@ type Frame struct {
 type Checked struct {
 	Frames     []Frame  `json:"frames"`
 	OverBudget []string `json:"overBudget"`
+	// Kind is KindSequence for a sequence diagram, "" for any other.
+	Kind string `json:"kind,omitempty"`
 }
 
 // Check reads the code without laying it out, which makes it cheap: the language's own
@@ -197,6 +207,9 @@ func (e *Engine) Check(ctx context.Context, source string) (Checked, error) {
 // Outline is what the model needs to name things in a diagram: the nodes, the groups (with
 // the key the operations use) and the connections.
 type Outline struct {
+	// Kind is KindSequence for a sequence diagram, "" for any other. There the connections are the
+	// messages, in order: the position of one in Edges (from 1) is the order of the message.
+	Kind  string `json:"kind,omitempty"`
 	Nodes []struct {
 		ID    string  `json:"id"`
 		Label string  `json:"label"`

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { framesOf, overBudget } from "../dsl/frames.ts";
+import { budgetOf, framesOf, overBudget } from "../dsl/frames.ts";
 import { parseCode } from "../dsl/index.ts";
 import { MODELS, STAGES, type Model } from "./index.ts";
 
@@ -22,7 +22,7 @@ export const problems = (m: Model): string[] => {
     for (const e of r.errors) out.push(`código, linha ${e.line}: ${e.message}`);
     if (HEX.test(m.code)) out.push("cor escrita no código");
     if (r.diagram.style?.color !== undefined) out.push("cor escrita no código (cor do estilo)");
-    for (const line of overBudget(framesOf(r.diagram))) out.push(line);
+    for (const line of overBudget(framesOf(r.diagram), budgetOf(r.diagram))) out.push(line);
   }
   return out;
 };
@@ -31,6 +31,16 @@ test("todo modelo tem etapa, nome e frase, e o id é único", () => {
   assert.ok(MODELS.length >= 6);
   assert.equal(new Set(MODELS.map((m) => m.id)).size, MODELS.length, "id repetido");
   for (const m of MODELS) assert.deepEqual(problems(m), [], m.id);
+});
+
+test("o modelo feito por código tem miniatura em \"Novo desenho\" e é a Sequência, lida pelo modo de sequência", () => {
+  const withCode = MODELS.filter((m) => m.code !== undefined);
+  assert.deepEqual(withCode.map((m) => m.id), ["sequence"]);
+  for (const m of withCode) {
+    // A miniatura mede texto no navegador (`build.ts`): aqui só se confere que existe.
+    assert.equal(typeof m.preview, "function", `${m.id}: a miniatura ficaria vazia`);
+    assert.equal(parseCode(m.code!).diagram.kind, "sequence");
+  }
 });
 
 test("as dez etapas existem, em ordem, com id único", () => {

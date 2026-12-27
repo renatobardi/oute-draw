@@ -18,7 +18,7 @@ var diagramTypes = []struct{ id, shows, draw string }{
 	{"fluxo", "decision logic with branches",
 		"estilo direcao: baixo; one node per step; a decision is a node with [forma: decisao] and a label ending in ?, with one labelled connection per branch (sim, não); the start and the end are nodes with [forma: terminal]"},
 	{"sequencia", "time-ordered messages between actors",
-		"estilo direcao: direita; one node per actor, in the order they first speak; one connection per message, declared in time order, its label starting with the order (1 pede, 2 responde); --> for a reply or an async message"},
+		"the sequence mode: the line sequencia right after the type line, then one node per participant in the order they first speak (no groups), then one connection per message in time order, top to bottom; --> is a reply or an async message; a > a is a message to itself; no estilo direcao, no numbers in the labels"},
 	{"estados", "states and the transitions between them",
 		"estilo direcao: direita; one node per state; one connection per transition, labelled with the event or the guard"},
 	{"implantacao", "where software runs: zones, hosts, containers, ports",
@@ -61,6 +61,7 @@ LANGUAGE (one statement per line, // starts a comment):
 - papel: externo, servico, seguranca, dados, mensageria or destaque. Without one, the node takes its group's.
 - icone: only globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo or pasta. Without a name the node is a plain box.
 - Every connection joins two declared nodes.
+- A sequence diagram (type sequencia) starts with the line sequencia (alone on its line, before any node), has no groups, title, notes or highlights, and one message per line: a > b : text. Its budget is %d participants (nodes) and %d messages (connections), in one frame.
 
 BUDGET. A frame is a top-level group with everything inside it; nodes outside any group are one frame too. A frame has at most %d nodes and %d connections. A connection between two frames counts in both, so keep connections inside each frame.
 When the description has more, draw an overview and then the details, all in this one code: a first top-level group "Visão geral" with at most %d nodes (the big pieces), then one top-level group per piece with its detail, each within the budget. Nothing outside those groups.
@@ -74,7 +75,15 @@ grupo "Servidor" papel: servico {
 }
 navegador > proxy : HTTPS
 proxy > app
-`, dsl.FrameMaxNodes, dsl.FrameMaxEdges, dsl.FrameMaxNodes, typeHeader+" arquitetura")
+Example of a sequence answer:
+%s
+sequencia
+pessoa "Pessoa" [icone: usuario]
+api "API" [icone: servidor]
+pessoa > api : POST /pedido
+api > api : valida
+api --> pessoa : 201
+`, dsl.SequenceMaxNodes, dsl.SequenceMaxEdges, dsl.FrameMaxNodes, dsl.FrameMaxEdges, dsl.FrameMaxNodes, typeHeader+" arquitetura", typeHeader+" sequencia")
 	return b.String()
 }
 

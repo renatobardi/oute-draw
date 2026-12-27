@@ -32,6 +32,7 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 		{"Scattered", []string{"direita", "esquerda", "baixo", "cima"}},
 		{"ScatteredWithLabels", []string{"direita", "esquerda", "baixo", "cima"}},
 		{"Annotations", []string{"hub_direita", "300_nodes_direita"}},
+		{"Sequence", []string{"300_participants_600_messages_direita", "longest_labels_direita"}},
 		{"Shaped", []string{"300_diamonds_direita", "300_diamonds_esquerda", "300_diamonds_baixo", "300_diamonds_cima", "100_back_to_a_diamond_direita", "300_ellipses_baixo"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

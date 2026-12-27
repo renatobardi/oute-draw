@@ -30,13 +30,14 @@ gerente > fim
 auto > fim`
 
 	sequenceReply = `// tipo: sequencia
-estilo direcao: direita
+sequencia
 navegador "Navegador" [icone: globo, papel: externo]
 proxy "oauth2-proxy" [icone: escudo, papel: seguranca]
 app "App" [icone: cubo]
-navegador > proxy : 1 pede a página
-proxy > app : 2 repassa com o login
-app --> navegador : 3 responde a página`
+navegador > proxy : pede a página
+proxy > app : repassa com o login
+app > app : confere a permissão
+app --> navegador : responde a página`
 
 	architectureReply = `// tipo: arquitetura
 estilo direcao: direita
@@ -118,7 +119,7 @@ func TestTheModelIsToldTheLanguageTheTypesAndTheBudget(t *testing.T) {
 func TestTheTypeFollowsTheContentForThreeReferenceInputs(t *testing.T) {
 	cases := []struct{ prompt, reply, want, trait string }{
 		{"fluxo de aprovação de pedido: acima de 1000 passa pelo gerente, senão é automática", flowReply, "fluxo", "valor > gerente : sim"},
-		{"mensagens, em ordem, entre navegador, oauth2-proxy e app no login", sequenceReply, "sequencia", "3 responde a página"},
+		{"mensagens, em ordem, entre navegador, oauth2-proxy e app no login", sequenceReply, "sequencia", "responde a página"},
 		{"arquitetura do draw: navegador, nginx, oauth2-proxy, app Go e Postgres", architectureReply, "arquitetura", "grupo \"Servidor\""},
 	}
 	for _, c := range cases {
@@ -136,6 +137,51 @@ func TestTheTypeFollowsTheContentForThreeReferenceInputs(t *testing.T) {
 				t.Fatalf("the model was asked %q", got)
 			}
 		})
+	}
+}
+
+// The type and the mode go together (#382): sequencia is the sequence mode, and only it. An answer that breaks that
+// is sent back once, with what is wrong, like any other bad answer.
+func TestTheSequenceTypeAndTheSequenceModeGoTogether(t *testing.T) {
+	for name, c := range map[string]struct{ bad, want string }{
+		"type without the mode":  {"// tipo: sequencia\nestilo direcao: direita\na \"A\"\nb \"B\"\na > b : 1 pede", "the type sequencia needs the sequence mode"},
+		"mode with another type": {"// tipo: fluxo\nsequencia\na\nb\na > b : pede", "its type must be sequencia"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := withAI(t, true, true)
+			e.fake.reply(c.bad, sequenceReply)
+			a := e.answer(e.ask("mensagens, em ordem, entre navegador, oauth2-proxy e app no login"), 200)
+			if a.Type != "sequencia" || a.Code != sequenceReply {
+				t.Fatalf("answer = %+v", a)
+			}
+			calls := e.fake.calls()
+			if len(calls) != 2 || !strings.Contains(calls[1].prompt, c.want) {
+				t.Fatalf("the second request does not carry %q: %+v", c.want, calls)
+			}
+		})
+	}
+}
+
+// The prompt teaches the sequence mode and its own budget, and the server enforces that same budget.
+func TestTheSequenceHasItsOwnBudgetInThePromptAndOnTheServer(t *testing.T) {
+	e := withAI(t, true, true)
+	for _, want := range []string{
+		"the line sequencia", "no groups", "a > a is a message to itself",
+		fmt.Sprintf("Its budget is %d participants (nodes) and %d messages (connections)", dsl.SequenceMaxNodes, dsl.SequenceMaxEdges),
+		"// tipo: sequencia\nsequencia\npessoa",
+	} {
+		if !strings.Contains(ttdSystem, want) {
+			t.Errorf("the prompt does not say %q", want)
+		}
+	}
+	var b strings.Builder
+	b.WriteString("// tipo: sequencia\nsequencia\na\nb\n")
+	for range dsl.SequenceMaxEdges + 1 {
+		b.WriteString("a > b : x\n")
+	}
+	checked, err := e.srv.dsl.Check(t.Context(), b.String())
+	if err != nil || checked.Kind != dsl.KindSequence || len(checked.OverBudget) != 1 || !strings.Contains(checked.OverBudget[0], "21 mensagens (máximo 20)") {
+		t.Fatalf("check = %+v, %v", checked, err)
 	}
 }
 

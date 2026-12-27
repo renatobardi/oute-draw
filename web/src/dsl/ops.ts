@@ -16,9 +16,9 @@ export type Op =
   | { op: "add_node"; id: string; label?: string; icon?: string; shape?: Shape | "box"; caption?: string; role?: Role; group?: string | null }
   | { op: "update_node"; id: string; label?: string; icon?: string | null; shape?: Shape | "box" | null; caption?: string | null; role?: Role | null; group?: string | null }
   | { op: "remove_node"; id: string }
-  | { op: "add_edge"; from: string; to: string; async?: boolean; label?: string }
-  | { op: "update_edge"; from: string; to: string; async?: boolean; label?: string | null }
-  | { op: "remove_edge"; from: string; to: string }
+  | { op: "add_edge"; from: string; to: string; async?: boolean; label?: string; index?: number }
+  | { op: "update_edge"; from: string; to: string; async?: boolean; label?: string | null; index?: number }
+  | { op: "remove_edge"; from: string; to: string; index?: number }
   | { op: "add_group"; id: string; name: string; role?: Role; parent?: string | null }
   | { op: "update_group"; id: string; name?: string; role?: Role | null; parent?: string | null }
   | { op: "remove_group"; id: string };
@@ -58,9 +58,9 @@ const FIELDS: Record<Op["op"], readonly string[]> = {
   add_node: ["id", "label", "icon", "shape", "caption", "role", "group"],
   update_node: ["id", "label", "icon", "shape", "caption", "role", "group"],
   remove_node: ["id"],
-  add_edge: ["from", "to", "async", "label"],
-  update_edge: ["from", "to", "async", "label"],
-  remove_edge: ["from", "to"],
+  add_edge: ["from", "to", "async", "label", "index"],
+  update_edge: ["from", "to", "async", "label", "index"],
+  remove_edge: ["from", "to", "index"],
   add_group: ["id", "name", "role", "parent"],
   update_group: ["id", "name", "role", "parent"],
   remove_group: ["id"],
@@ -97,6 +97,8 @@ export const parseOps = (raw: unknown): { ok: true; ops: Op[] } | { ok: false; e
 };
 
 const isText = (v: unknown) => typeof v === "string" && v.trim() !== "" && v.length <= MAX_TEXT && !/[\r\n]/.test(v);
+/** Posição de uma conexão na lista, a partir de 1. */
+const isPosition = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= DSL_LIMITS.edges;
 const isRef = (v: unknown) => typeof v === "string" && v !== "" && v.length <= 80;
 
 /** O que há de errado nos campos de uma operação, ou `undefined`. Só a forma: o que existe no diagrama é conferido ao aplicar. */
@@ -124,14 +126,14 @@ const problem = (name: Op["op"], o: Record<string, unknown>): string | undefined
       checks.push(need("id", isRef(o.id)));
       break;
     case "add_edge":
-      checks.push(need("from", isRef(o.from)), need("to", isRef(o.to)), maybe("async", (v) => typeof v === "boolean"), maybe("label", isText));
+      checks.push(need("from", isRef(o.from)), need("to", isRef(o.to)), maybe("async", (v) => typeof v === "boolean"), maybe("label", isText), maybe("index", isPosition));
       break;
     case "update_edge":
-      checks.push(need("from", isRef(o.from)), need("to", isRef(o.to)), maybe("async", (v) => typeof v === "boolean"), maybe("label", isText, true));
+      checks.push(need("from", isRef(o.from)), need("to", isRef(o.to)), maybe("async", (v) => typeof v === "boolean"), maybe("label", isText, true), maybe("index", isPosition));
       if (!("async" in o) && !("label" in o)) checks.push("não muda nada.");
       break;
     case "remove_edge":
-      checks.push(need("from", isRef(o.from)), need("to", isRef(o.to)));
+      checks.push(need("from", isRef(o.from)), need("to", isRef(o.to)), maybe("index", isPosition));
       break;
     case "add_group":
       checks.push(need("id", typeof o.id === "string" && NEW_ID.test(o.id)), need("name", isText(o.name)), maybe("role", role), maybe("parent", isRef, true));
@@ -274,19 +276,30 @@ export const applyOps = (diagram: Diagram, ops: readonly Op[]): Applied => {
         if (errors.length > before) break;
         const e: DiagramEdge = { from: o.from, to: o.to, async: o.async === true };
         if (o.label) e.label = o.label.trim();
-        d.edges.push(e);
+        // Sem posição, a conexão entra no fim; com ela, ocupa o lugar e empurra as seguintes (na sequência, é a ordem das mensagens).
+        if (o.index !== undefined && o.index > d.edges.length + 1) {
+          errors.push(`${at}: "index" ${o.index} passa do fim: há ${d.edges.length} ligações, e a nova pode ir até a posição ${d.edges.length + 1}.`);
+          break;
+        }
+        d.edges.splice(o.index === undefined ? d.edges.length : o.index - 1, 0, e);
         added.push({ kind: "edge", id: edgeName(e), text: `${node(e.from)!.label} → ${node(e.to)!.label}` });
         break;
       }
       case "update_edge":
       case "remove_edge": {
-        const found = d.edges.filter((e) => e.from === o.from && e.to === o.to);
+        // Com "index" a operação diz qual: a posição, a partir de 1, na lista de ligações (na sequência, a ordem das mensagens).
+        const at1 = o.index === undefined ? undefined : d.edges[o.index - 1];
+        if (o.index !== undefined && !(at1 && at1.from === o.from && at1.to === o.to)) {
+          errors.push(`${at}: a posição ${o.index} ${at1 ? `é a ligação de "${at1.from}" para "${at1.to}"` : `não existe (há ${d.edges.length} ligações)`}, e não a de "${o.from}" para "${o.to}".`);
+          break;
+        }
+        const found = at1 ? [at1] : d.edges.filter((e) => e.from === o.from && e.to === o.to);
         if (found.length === 0) {
           errors.push(`${at}: não há ligação de "${o.from}" para "${o.to}".`);
           break;
         }
         if (found.length > 1) {
-          errors.push(`${at}: há ${found.length} ligações de "${o.from}" para "${o.to}"; a operação não diz qual.`);
+          errors.push(`${at}: há ${found.length} ligações de "${o.from}" para "${o.to}"; diga qual com "index" (a posição, a partir de 1).`);
           break;
         }
         const e = found[0];
@@ -309,6 +322,10 @@ export const applyOps = (diagram: Diagram, ops: readonly Op[]): Applied => {
         break;
       }
       case "add_group": {
+        if (d.kind === "sequence") {
+          errors.push(`${at}: a sequência não tem grupos.`);
+          break;
+        }
         if (group(o.id)) errors.push(`${at}: o grupo "${o.id}" já existe.`);
         const parent = target(at, o.parent ?? null);
         if (errors.length > before) break;

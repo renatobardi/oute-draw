@@ -14,6 +14,7 @@ const edgeLabel = (s: string) => {
 export const printDsl = (d: Diagram): string => {
   const words = KEYWORDS[d.lang];
   const blocks: string[] = [];
+  if (d.kind === "sequence") blocks.push(words.sequence);
 
   const styles = STYLE_KEYS.flatMap((k) => {
     const v = d.style[k.key];
@@ -29,7 +30,9 @@ export const printDsl = (d: Diagram): string => {
       ...(n.caption ? [`${words.caption}: ${quote(n.caption)}`] : []),
       ...(n.role ? [`${words.role}: ${roleWord(n.role, d.lang)}`] : []),
     ];
-    const label = n.label === n.id ? "" : ` ${quote(n.label)}`;
+    // Um nó chamado `sequencia` e mais nada, sozinho na linha, seria lido como o modo (#382): o rótulo escrito evita.
+    const bare = n.label === n.id && !attrs.length && [words.sequence, KEYWORDS.pt.sequence, KEYWORDS.en.sequence].includes(n.id.toLowerCase() as never);
+    const label = n.label === n.id && !bare ? "" : ` ${quote(n.label)}`;
     return `${n.id}${label}${attrs.length ? ` [${attrs.join(", ")}]` : ""}`;
   };
 
