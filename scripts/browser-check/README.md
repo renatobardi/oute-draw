@@ -9,7 +9,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `biblioteca-pedidos.mjs` | Biblioteca antes e depois do #166, nos dois temas e larguras, pixel a pixel; pedidos de figura da grade visível e da margem do `loading="lazy"`. |
 | `biblioteca-capturas.mjs` | As capturas da Biblioteca do #168 (busca, dica, nós, caber na tela, exportar). |
 | `caber-na-tela.mjs` | "Caber na tela" a 390 e 1280 px (#194): três nós de cor viva, conferidos por pixel inteiros, fora da barra, do dock de zoom e da folha do painel. `DRAW_FASE=antes` ou `depois` dá o sufixo das capturas. |
-| `caber-na-tela-ramos.mjs` | O `Shift 1` nos ramos do #194 que só tinham sido lidos no código (folha fechada, chamada de voz, 391 a 761 px, painel Propriedades com seleção) e as ações do dock de zoom e da Biblioteca (#202). Não use Ctrl + roda: o Firefox toma como zoom da página e o grava para o site. Rode sem outra carga na máquina. |
+| `caber-na-tela-ramos.mjs` | O `Shift 1` nos ramos do #194 que só tinham sido lidos no código (folha fechada, chamada de voz, 391 a 761 px, painel Propriedades com seleção) e as ações do dock de zoom e da Biblioteca (#202). Não use Ctrl + roda: o Firefox toma como zoom da página e o grava para o site. Rode sem outra carga na máquina. **Só Firefox:** com `BROWSER=chromium` ou `webkit` o zoom da página é outro e o roteiro falha (#501, rodado nos dois). |
 | `rotulos-vizinhos.mjs` | AWS Lambda, Azure Function Apps e Google Cloud BigQuery inseridos pela Biblioteca (a 120 px) e "Caber na tela", a 390 e 1280 px nos dois temas (#204): as caixas dos rótulos vizinhos não se cruzam e o vão entre elas não tem tinta, por pixel. `DRAW_FASE=antes` contra um app da `main`. |
 | `revisar-fora-da-barra.mjs` | O botão Revisar no menu principal e a barra de ferramentas que cabe sem rolar a 1280 x 800 (#202), com a IA simulada. `DRAW_FASE=antes` contra um app da `main`. |
 | `barra-sobre-o-dock.mjs` | O fundo da barra de ferramentas acima do topo do dock de zoom a 500x800, 390x844 e 1280x800 (#202). |
@@ -47,3 +47,48 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 - Variáveis: `DRAW_URL`, `DRAW_PR` (número do PR: pasta das capturas), `DRAW_SHOTS` (padrão `docs/design/capturas`).
 
 A 390 px a janela é de 390×844 de verdade (o Playwright não tem o piso de 450 px do Firefox com Marionette).
+
+### Chromium e WebKit nas sessões (#501)
+
+Os roteiros que usam `lib.mjs` aceitam `BROWSER=firefox|chromium|webkit` (padrão `firefox`: sem a variável nada muda) e
+`PLAYWRIGHT_EXECUTABLE` (o executável do navegador, quando o do Playwright não abre). `montar-fluxo.mjs`,
+`codigo-na-fila.mjs` e `custo-observador.mjs` já liam as duas.
+
+O ambiente das sessões (arm64, sem root) não traz as bibliotecas que o Chromium e o WebKit pedem. `navegadores.sh` as
+prepara numa pasta fora do repositório (`NAV_DIR`, padrão `~/.cache/oute-navegadores`), sem root e sem mexer no sistema:
+
+```bash
+scripts/browser-check/navegadores.sh            # baixa playwright-core, os três navegadores e os .deb que o ldd pede
+source ~/.cache/oute-navegadores/env.sh         # PLAYWRIGHT_CORE, NAV_CHROMIUM, NAV_WEBKIT, NAV_FIREFOX e a função `navegador`
+navegador webkit   node scripts/browser-check/seta-presa-ao-no.mjs
+navegador chromium node scripts/browser-check/seta-presa-ao-no.mjs
+# o mesmo, sem a função:
+BROWSER=webkit PLAYWRIGHT_EXECUTABLE="$NAV_WEBKIT" node scripts/browser-check/seta-presa-ao-no.mjs
+```
+
+O que o script faz: instala `playwright-core` 1.66.1 e baixa Chromium, WebKit e Firefox (`~/.cache/ms-playwright`); roda
+`ldd` nos executáveis; para cada biblioteca que falta (`libgbm`, `libgles2`, GStreamer, WPE, `libsoup`…), acha o pacote em
+`Contents-<arq>.gz` do espelho do Ubuntu, baixa o `.deb`, confere o SHA256 do índice `Packages`, extrai em `NAV_DIR/root` e repete até o `ldd` não achar mais nada
+faltando. Escreve `chromium.sh` e `webkit.sh` (lançadores com `LD_LIBRARY_PATH`; no WebKit, o `MiniBrowser` WPE com
+`EGL_PLATFORM=surfaceless`). `navegadores.sh --so-verificar` não baixa nada: roda o `ldd` e lista o que falta (saída 2).
+Com root, o script usa `playwright install --with-deps chromium webkit firefox`, o mesmo caminho do
+`.github/workflows/e2e-producao.yml`. Variáveis: `NAV_DIR`, `NAV_PLAYWRIGHT`, `NAV_MIRROR`, `NAV_CODENAME`.
+
+**O que o WebKit sem tela não mede.** O WebKit WPE rodando sem tela (`surfaceless`) não pinta como um navegador de
+verdade: não use para fluidez. No [PR #490](https://github.com/renatobardi/oute-draw/pull/490) o quadro p50 ficou entre 25 e
+103 ms, número de quem não desenha na tela. Serve para o que o roteiro lê do DOM, do desenho salvo e do que o servidor
+devolve; tempo de quadro e de pintura se medem no Chromium ou no Firefox.
+
+**Quando um pacote não baixa.** O script para com a mensagem `não baixou <url> (pacote <nome>)`. Em ordem: (1) rode de novo, o
+cache em `NAV_DIR/cache` guarda o que já veio (se o índice ficou velho e um `.deb` deu 404, apague `NAV_DIR/cache/Packages.*`); (2) `NAV_MIRROR=<outro espelho do Ubuntu>` (só `https://`); (3) `NAV_CODENAME=<série>` se
+`/etc/os-release` não diz a certa; (4) baixe o `.deb` por outro meio, extraia com `dpkg-deb -x <arquivo> NAV_DIR/root` e rode o
+script de novo; (5) o que ainda faltar vira pedido para a imagem do worker, que é do `oute-agent` (fora do escopo deste repositório).
+
+**Versões conferidas** (Playwright 1.66.1):
+
+| Arquitetura | Chromium | WebKit (MiniBrowser WPE) | Firefox | Sistema | Resultado |
+|---|---|---|---|---|---|
+| arm64 (aarch64) | 161.0.8219.4 | 27.2 | 162.0.1 | Ubuntu 26.04 (`resolute`), Node 26.15.0 | `seta-presa-ao-no.mjs` chega a "tudo ok" nos três (53 linhas `ok` em cada), num `HOME` novo, sem root |
+| x86_64 (amd64) | não verificado | não verificado | não verificado | não verificado | o script escolhe `archive.ubuntu.com` e o triplet `x86_64-linux-gnu`, mas não rodou nessa arquitetura |
+
+O script imprime a versão de cada navegador no fim, e `lib.mjs` imprime `navegador: <motor> <versão>` na saída de erro ao abrir.
