@@ -14,6 +14,8 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `revisar-fora-da-barra.mjs` | O botão Revisar no menu principal e a barra de ferramentas que cabe sem rolar a 1280 x 800 (#202), com a IA simulada. `DRAW_FASE=antes` contra um app da `main`. |
 | `barra-sobre-o-dock.mjs` | O fundo da barra de ferramentas acima do topo do dock de zoom a 500x800, 390x844 e 1280x800 (#202). |
 | `anexo-ia.mjs` | Foto, print e PDF no diálogo de IA (#149), a 1280 e a 390 px: dica do cartão "Descrever para a IA", botão de anexo, avisos de tipo e tamanho antes do envio, recusa do servidor, servidor sem modelo de visão e o envio em multipart. A IA é simulada pelo script. `DRAW_FASE=antes` contra um app da `main`. |
+| `forma-do-no.mjs` | A forma do nó (#383): losango e elipse feitos pelo código, nos três conectores, a 1280 e a 390 px; confere no desenho salvo que cada ponta de seta toca o contorno. `DRAW_FASE=antes` contra um app da `main` tira o `[forma: …]` do código. |
+| `forma-do-no-mover.mjs` | Os três casos de mover do `AGENTS.md` com losango e elipse (#383): arrasta o losango (seta presa e texto preso), redimensiona a elipse e arrasta tudo selecionado (grupo); mede no desenho salvo onde as setas terminam. `DRAW_FASE=antes` contra um app da `main`, com caixas. |
 | `sorteio-300.mjs` | O desenho do sorteio de 300 nós e 600 ligações com nome, no app. |
 | `medicoes.mjs` | Pixels da legenda ao trocar de tema (#142), `title` (#145 e #143), tamanho do PNG e do SVG exportados (#145). Log em `medicoes.log`. |
 | `senha-de-link.mjs` | Senha de link (#289), a 1280 e a 390 px, no Chromium (`PLAYWRIGHT` aponta para o pacote `playwright`): senha curta recusada em "Compartilhar" e, na tela "Desenho protegido", "Senha incorreta" e depois "Muitas tentativas". `DRAW_FASE=antes` contra um app da `main`. |
@@ -24,6 +26,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `tamanho-do-envio.mjs` | O tamanho do que o editor manda (#289), contra os tetos de `docs/limites.md`. Os três navegadores. |
 | `sair-sem-perder.mjs` | Recarregar, sair e fechar logo depois de uma mudança grande: nada se perde. Os três navegadores. |
 | `montar-fluxo.mjs` | Montar o fluxo à mão (#384): cinco passos só pelo teclado, o `+` de cada lado, o próximo nó com o texto em edição, a forma solta sobre a seta que a divide (destaque, estilo e pontas, rótulo, desfazer e refazer), seta presa, texto preso e grupo, quem só lê, a janela Atalhos aberta e o `+` a 390, 768 a 1100 e 1280 px com o painel lateral aberto e fechado. `BROWSER=firefox\|chromium\|webkit`. |
+| `seta-presa-ao-no.mjs` | Ctrl+A e arrastar (#402) num desenho do código com caixa, losango e elipse, a 1280 e 390 px: mede no desenho salvo a que elemento cada ponta de seta está presa e a que distância do contorno ela termina, antes e depois do gesto, depois de desfazer e de refazer, e (1280 px) depois de mover só a elipse. Precisa do Node 22.6+ (lê o compilador de `web/src`). `DRAW_FASE=antes` contra um app da `main`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
 | `politica/` | A política de conteúdo imposta (#292), no Chromium, no WebKit e no Firefox: o app inteiro, a chamada, a moldura de outra origem e o tema sem piscar. Tem `README.md` próprio. |
 

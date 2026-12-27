@@ -4,7 +4,7 @@
 
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api.js";
 
-import type { Diagram, DiagramNode } from "./model.ts";
+import type { Diagram, DiagramNode, Shape } from "./model.ts";
 import { CLEAR, ROOMY, boxIndex, crosses, lineIndex, routeGrid, segments, simplify, type Meter, type Point, type Port, type RouteGrid, type Side } from "./route.ts";
 
 export interface Box {
@@ -51,6 +51,26 @@ export const textWidth = (text: string, size: number, mono = false) => {
   return Math.ceil(em * size) + 4;
 };
 
+/** Altura mínima do losango e da elipse; a do texto dentro (nome e legenda) vem por cima. */
+const DECISION_HEIGHT = 72;
+const TERMINAL_HEIGHT = TILE + 8;
+
+/**
+ * Caixa de um nó com forma. O texto é um retângulo que tem de caber dentro do contorno, não só dentro
+ * da caixa em volta: no losango, `w/W + h/H ≤ 1`; na elipse, `(w/W)² + (h/H)² ≤ 1`. A linha encosta na
+ * borda da forma porque as portas ficam no meio de cada lado da caixa, e é aí que o contorno a toca.
+ */
+const shapeSize = (shape: Shape, widest: number, caption: number) => {
+  const text = Math.max(widest, caption);
+  const lines = Math.ceil(NODE_TEXT_MAX * LINE) + (caption ? CAPTION_HEIGHT : 0);
+  if (shape === "decision") {
+    const height = Math.max(DECISION_HEIGHT, Math.ceil(lines * 2.4));
+    return { width: Math.max(140, Math.ceil(text / (1 - lines / height)) + 12), height };
+  }
+  const height = Math.max(TERMINAL_HEIGHT, Math.ceil(lines) + 26);
+  return { width: Math.max(120, Math.ceil(text / Math.sqrt(1 - (lines / height) ** 2)) + 16), height };
+};
+
 /**
  * O tamanho reservado para um nó vale para qualquer tipo e tamanho de texto do estilo, porque
  * trocar o estilo não refaz o layout: o nome nunca passa da caixa nem alcança o vizinho.
@@ -58,6 +78,7 @@ export const textWidth = (text: string, size: number, mono = false) => {
 export const nodeSize = (n: DiagramNode) => {
   const widest = Math.max(textWidth(n.label, NODE_TEXT_MAX), textWidth(n.label, NODE_TEXT_MAX, true), textWidth(n.label, HAND_TEXT_MAX));
   const caption = n.caption ? textWidth(n.caption, CAPTION_TEXT) : 0;
+  if (n.shape && !n.icon) return shapeSize(n.shape, widest, caption);
   return n.icon
     ? { width: Math.max(TILE, widest, caption), height: TILE + LABEL_GAP + Math.ceil(HAND_TEXT_MAX * LINE) + Math.ceil(n.caption ? CAPTION_HEIGHT : 0) }
     : { width: Math.max(120, textWidth(n.label, NODE_TEXT) + 32, widest + 16, caption + 24), height: TILE };

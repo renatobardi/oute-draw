@@ -4,9 +4,14 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/renatobardi/oute-draw/internal/scene"
 )
 
 func svg(t *testing.T, files map[string]File, background string, elements ...string) string {
@@ -130,5 +135,98 @@ func TestAnArrowOpensUnderItsLabel(t *testing.T) {
 		if got := draw(arrow(`[[0,0],[1e308,0],[-1e308,1e308]]`, ""), l); strings.Contains(got, "NaN") || strings.Contains(got, "Inf") {
 			t.Errorf("%s: %s", bad, got)
 		}
+	}
+}
+
+func TestFreeStrokeIsAsThickAsTheEditors(t *testing.T) {
+	stroke := func(kind string, width int) string {
+		return svg(t, nil, "", fmt.Sprintf(`{"id":"s","type":%q,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#112233","strokeWidth":%d,"points":[[0,0],[10,8],[20,4],[40,20]]}`, kind, width))
+	}
+	// 3 times the nominal width, with the round ends the editor's outline has.
+	has(t, stroke("freedraw", 2), `stroke-width="6"`, `stroke-linecap="round"`)
+	has(t, stroke("freedraw", 1), `stroke-width="3"`)
+	// A plain line keeps its width and its ends.
+	out := stroke("line", 2)
+	has(t, out, `stroke-width="2"`)
+	if strings.Contains(out, "stroke-linecap") {
+		t.Errorf("a line must keep its ends: %s", out)
+	}
+	// A stroke without a width is still drawn, at the thinnest.
+	has(t, svg(t, nil, "", `{"id":"s","type":"freedraw","x":0,"y":0,"width":4,"height":4,"points":[[0,0],[4,4]]}`), `stroke-width="3"`)
+}
+
+// freeStrokeCeiling is a ceiling, not a target: it sits well above what the base and the
+// head take on these inputs (see the PR body), so it trips on a slowdown that grows with
+// the input and not on a slow machine.
+const freeStrokeCeiling = 30 * time.Second
+
+func TestFreeStrokeManyElementsStaysUnderTheCeiling(t *testing.T) {
+	const ceiling = freeStrokeCeiling
+	// The suite runs 10 thousand strokes; DRAW_TEST_LARGEST_STROKE=1 runs the 50 thousand a document can hold.
+	count := 10_000
+	if os.Getenv("DRAW_TEST_LARGEST_STROKE") == "1" {
+		count = scene.MaxElements
+	}
+	elements := make([]json.RawMessage, 0, count)
+	for i := range count {
+		var b strings.Builder
+		fmt.Fprintf(&b, `{"id":"s%d","type":"freedraw","x":%d,"y":0,"width":90,"height":90,"strokeWidth":4,"points":[`, i, i)
+		for p := range 20 {
+			if p > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "[%d,%d]", p*5, (p*37)%90)
+		}
+		b.WriteString("]}")
+		elements = append(elements, json.RawMessage(b.String()))
+	}
+	start := time.Now()
+	out := SVG(Elements(elements), nil, "")
+	took := time.Since(start)
+	t.Logf("%d free strokes: %v, %d bytes", len(elements), took, len(out))
+	if took > ceiling {
+		t.Errorf("drawing the largest accepted drawing took %v, over %v", took, ceiling)
+	}
+
+}
+
+// One stroke with many points. The suite runs it with 500 thousand points: under -race in
+// the CI, the largest a document can hold (6 million) took 65 s and starved the other
+// packages' timing tests. DRAW_TEST_LARGEST_STROKE=1 runs the largest, for a measurement.
+func TestFreeStrokeManyPointsStaysUnderTheCeiling(t *testing.T) {
+	const ceiling = freeStrokeCeiling
+	points := 500_000
+	if os.Getenv("DRAW_TEST_LARGEST_STROKE") == "1" {
+		points = 6_000_000
+	}
+	built := time.Now()
+	var b strings.Builder
+	b.WriteString(`{"id":"big","type":"freedraw","x":0,"y":0,"width":900,"height":900,"strokeWidth":4,"points":[`)
+	for p := range points {
+		if p > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, "[%d,%d]", p%900, (p*37)%900)
+	}
+	b.WriteString("]}")
+	raw := json.RawMessage(b.String())
+	if len(raw) > scene.MaxDocumentBytes {
+		t.Fatalf("the input is %d bytes, over what the server accepts (%d)", len(raw), scene.MaxDocumentBytes)
+	}
+	t.Logf("input built in %v, %d bytes", time.Since(built), len(raw))
+	start := time.Now()
+	SVG(Elements([]json.RawMessage{raw}), nil, "")
+	took := time.Since(start)
+	t.Logf("one stroke with %d points: %v", points, took)
+	if took > ceiling {
+		t.Errorf("drawing one stroke with %d points took %v, over %v", points, took, ceiling)
+	}
+}
+
+func TestAThickFreeStrokeIsNotCutAtTheEdge(t *testing.T) {
+	el := Elements([]json.RawMessage{json.RawMessage(`{"id":"s","type":"freedraw","x":0,"y":0,"width":10,"height":10,"strokeWidth":20,"points":[[0,0],[10,10]]}`)})
+	b, ok := Bounds(el)
+	if !ok || b.MinX > -30 || b.MaxX < 40 || b.MinY > -30 || b.MaxY < 40 {
+		t.Errorf("bounds %v leave out the 60 px ink of a stroke of width 20", b)
 	}
 }

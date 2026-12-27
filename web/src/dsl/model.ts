@@ -6,6 +6,9 @@ export type Lang = "pt" | "en";
 /** Papéis semânticos; os mesmos ids que o editor grava em `customData.role`. */
 export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" | "destaque";
 
+/** Forma do nó (#383): sem ela vale a caixa; `decision` é o losango e `terminal` a elipse (início e fim). */
+export type Shape = "decision" | "terminal";
+
 export type Direction = "right" | "left" | "down" | "up";
 
 /**
@@ -27,6 +30,8 @@ export interface DiagramNode {
   id: string;
   label: string;
   icon?: string;
+  /** Forma do nó; sem ela, caixa. Não vale junto com `icon`. */
+  shape?: Shape;
   /** Linha menor embaixo do nome. */
   caption?: string;
   /** Só o papel escrito no código; sem ele vale o do grupo. */

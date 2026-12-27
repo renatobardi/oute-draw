@@ -1,8 +1,8 @@
 // Parser da linguagem de diagrama. Uma instrução por linha; os erros dizem linha e coluna
 // (ambas a partir de 1) e não param a leitura: o resto do código ainda é conferido.
 
-import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramHighlight, type DiagramNote, type DiagramStyle, type ParseResult, type Problem, type Role } from "./model.ts";
-import { KEYWORDS, fold, iconFrom, iconList, roleFrom, roleList, styleKeyFrom, styleValueFrom, STYLE_KEYS } from "./vocab.ts";
+import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramHighlight, type DiagramNote, type DiagramStyle, type ParseResult, type Problem, type Role, type Shape } from "./model.ts";
+import { KEYWORDS, fold, iconFrom, iconList, roleFrom, roleList, shapeFrom, shapeList, styleKeyFrom, styleValueFrom, STYLE_KEYS } from "./vocab.ts";
 
 const IDENT = /[\p{L}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
 const WORD = /[\p{L}\p{N}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
@@ -20,6 +20,9 @@ export const shown = (raw: string | null): string => {
   const chars = Array.from(one);
   return chars.length > SHOWN_MAX ? `${chars.slice(0, SHOWN_MAX).join("")}…` : one;
 };
+
+/** Forma e ícone no mesmo nó: o ícone já é a figura do nó, e a forma desenharia outra por baixo. */
+export const SHAPE_AND_ICON = "Um nó tem forma ou ícone, não os dois: tire um deles.";
 
 /** Erro de uma instrução: o parser registra e pula para a próxima linha. */
 class Stop extends Error {
@@ -122,7 +125,7 @@ export const parseDsl = (source: string): ParseResult => {
   };
 
   /** `chave: valor` de nó ou grupo. */
-  const attribute = (target: { icon?: string; caption?: string; role?: Role }, node: boolean) => {
+  const attribute = (target: { icon?: string; caption?: string; role?: Role; shape?: Shape }, node: boolean) => {
     skipSpace();
     const at = pos;
     const key = read(WORD);
@@ -145,7 +148,17 @@ export const parseDsl = (source: string): ParseResult => {
       else portuguese++;
       const icon = iconFrom(raw);
       if (!icon) throw new Stop(valueAt, `Ícone desconhecido "${shown(raw)}". Use: ${iconList(diagram.lang)}.`);
+      if (target.shape) throw new Stop(valueAt, SHAPE_AND_ICON);
       target.icon = icon;
+    } else if (node && (k === KEYWORDS.pt.shape || k === KEYWORDS.en.shape)) {
+      if (k === KEYWORDS.en.shape) english++;
+      else portuguese++;
+      const shape = shapeFrom(raw);
+      if (!shape) throw new Stop(valueAt, `Forma desconhecida "${shown(raw)}". Use: ${shapeList(diagram.lang)}.`);
+      if (shape !== "box" && target.icon) throw new Stop(valueAt, SHAPE_AND_ICON);
+      // `caixa` é o padrão: escrita, vale como sem forma.
+      if (shape === "box") delete target.shape;
+      else target.shape = shape;
     } else {
       throw new Stop(at, `Atributo desconhecido "${shown(key)}".`);
     }
@@ -226,7 +239,7 @@ export const parseDsl = (source: string): ParseResult => {
     let label = id;
     skipSpace();
     if (text[pos] === '"') label = string();
-    const attrs: { icon?: string; caption?: string; role?: Role } = {};
+    const attrs: { icon?: string; caption?: string; role?: Role; shape?: Shape } = {};
     if (take("[")) {
       while (!take("]")) {
         skipSpace();

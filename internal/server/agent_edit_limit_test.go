@@ -2,7 +2,7 @@
 
 // The race detector slows the interpreter several times over: a drawing of 300 nodes does not
 // even get created in the time the server gives a diagram. As the time limits of internal/dsl,
-// CI runs it in its own step without -race (.github/workflows/ci.yml).
+// CI runs it in its own step of go-servidor without -race (.github/workflows/ci.yml).
 
 package server
 

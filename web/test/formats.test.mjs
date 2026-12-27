@@ -392,6 +392,41 @@ test("Visio: pacote bem formado, com formas, textos, setas presas e imagem", () 
   assert.ok(Number(cells(link).EndX) > Number(cells(link).BeginX));
 });
 
+test("forma do nó (#383): draw.io e Visio mostram o losango e a elipse, e a caixa continua caixa", async () => {
+  const out = await applyCode('inicio "Início" [forma: terminal]\nok "Aprovado?" [forma: decisao]\nseguir "Seguir"\ninicio > ok\nok > seguir : sim\n', []);
+  assert.equal(out.ok, true);
+  const tiles = Object.fromEntries(out.elements.filter((e) => /^dsl-n-[a-z]+$/.test(e.id)).map((e) => [e.id, e]));
+  assert.deepEqual(Object.values(tiles).map((e) => e.type), ["ellipse", "diamond", "rectangle"]);
+
+  const page = (await pagesOf(writeDrawio({ elements: out.elements, files: byFiles(out.files), title: "t" })))[0];
+  const styles = (page.cells.filter((c) => c.vertex).map((c) => c.style.split(";")));
+  const [rhombus, ellipse] = ["rhombus", "ellipse"].map((word) => styles.filter((st) => st.includes(word)).length);
+  assert.deepEqual([rhombus, ellipse], [1, 1], "um losango e uma elipse no draw.io");
+  const geometry = (word) => page.cells.find((c) => c.style.split(";").includes(word));
+  // Cada um na caixa que o layout reservou.
+  assert.deepEqual([geometry("rhombus").width, geometry("rhombus").height], [tiles["dsl-n-ok"].width, tiles["dsl-n-ok"].height]);
+  assert.deepEqual([geometry("ellipse").width, geometry("ellipse").height], [tiles["dsl-n-inicio"].width, tiles["dsl-n-inicio"].height]);
+  // A caixa (rounded) não ganhou forma.
+  const box = page.cells.find((c) => c.vertex && c.value === "" && c.width === tiles["dsl-n-seguir"].width && c.height === tiles["dsl-n-seguir"].height);
+  assert.ok(box && !box.style.includes("rhombus") && !box.style.includes("ellipse"));
+
+  // Visio: cada forma tem as linhas do próprio desenho; a elipse é uma `Ellipse`, o losango sai do meio de cada
+  // lado (RelMoveTo em 0,5 × 0) e a caixa dos cantos (RelMoveTo em 0 × 0).
+  const visio = all(parseXml(unpack(writeVsdx({ elements: out.elements, files: byFiles(out.files), title: "t" }))["visio/pages/page1.xml"]), "Shape");
+  const kinds = visio.map((shape) => {
+    const rows = all(shape, "Row");
+    if (rows.some((r) => r.attrs.T === "Ellipse")) return "elipse";
+    const start = rows.find((r) => r.attrs.T === "RelMoveTo");
+    if (!start) return "outro";
+    const at = Object.fromEntries(start.children.filter((c) => c.name === "Cell").map((c) => [c.attrs.N, c.attrs.V]));
+    return at.X === "0.5" && at.Y === "0" ? "losango" : "caixa";
+  });
+  assert.equal(kinds.filter((k) => k === "elipse").length, 1, kinds.join());
+  assert.equal(kinds.filter((k) => k === "losango").length, 1, kinds.join());
+  // O nó sem forma, o nome dos nós e a etiqueta "sim" seguem caixas.
+  assert.ok(kinds.filter((k) => k === "caixa").length >= 1, kinds.join());
+});
+
 test("Visio: desenho vazio e imagem que o Visio não lê", () => {
   assert.ok(unpack(writeVsdx({ elements: [], title: "" }))["visio/pages/page1.xml"]);
   const parts = unpack(writeVsdx({ elements: [rect("i", 0, { type: "image", fileId: "f" })], files: { f: { id: "f", mimeType: "image/webp", dataURL: "data:image/webp;base64,AAAA" } }, title: "x" }));

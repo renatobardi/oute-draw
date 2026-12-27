@@ -28,7 +28,7 @@ Uma instrução por linha (ou separadas por `;`). Erros dizem a linha e a coluna
 
 | O quê | Como |
 |---|---|
-| Nó | `id "Rótulo" [icone: nome, legenda: "texto", papel: nome]`. Sem rótulo vale o id; sem ícone o nó é uma caixa; a legenda fica embaixo do nome |
+| Nó | `id "Rótulo" [icone: nome, forma: nome, legenda: "texto", papel: nome]`. Sem rótulo vale o id; sem ícone nem forma o nó é uma caixa; a legenda fica embaixo do nome |
 | Grupo | `grupo "Nome" papel: nome { … }`; grupos aninham (até 8 níveis) |
 | Conexão | `a > b : rótulo`; `-->` é assíncrona (tracejada); `a > b > c` encadeia. Os dois lados são nós declarados |
 | Rótulo da conexão | Vai até o fim da linha; com aspas pode ter ` //` |
@@ -66,6 +66,34 @@ nota: Revisado em dezembro.
 
 `group`, `style`, `icon`, `caption`, `role`, `title`, `note`, `highlight` e os valores em inglês valem do mesmo jeito. Acentos são opcionais
 (`servico` ou `serviço`).
+
+### Formas
+
+`forma` (`shape`) escolhe o desenho do nó. É a caixa, a menos que se diga outra:
+
+| `forma` | EN | Desenho | Para quê |
+|---|---|---|---|
+| `caixa` | `box` | retângulo (o padrão) | passo, componente |
+| `decisao` | `decision` | losango | decisão, com uma conexão rotulada por ramo |
+| `terminal` | `terminal` | elipse | início e fim |
+
+```
+inicio "Pedido recebido" [forma: terminal]
+ok "Aprovado?" [forma: decisao]
+inicio > ok
+ok > seguir : sim
+ok > revisar : não
+```
+
+- O texto fica dentro da forma e a seta encosta na **borda** dela, não na do retângulo em volta, nos três
+  conectores (`cotovelo`, `reto` e `arco`). O layout reserva mais espaço para o losango e para a elipse do que
+  para a caixa, porque o texto tem de caber dentro do contorno.
+- **Forma e ícone no mesmo nó são recusados**: `Um nó tem forma ou ícone, não os dois: tire um deles.` O ícone já
+  é a figura do nó, e a forma desenharia outra por baixo. Escrever `forma: caixa` vale como não escrever.
+- Ida e volta: o código guarda a forma no desenho (losango e elipse do canvas), e o desenho a devolve ao código. Quem troca
+  a figura de um nó para losango ou elipse no editor muda a linha `forma:` dele no código. Um desenho feito antes de
+  existir `forma` só tem caixas e não muda ao abrir nem ao aplicar o código de novo.
+- Exportação: o SVG do servidor, o draw.io (`rhombus`, `ellipse`) e o Visio mostram a forma.
 
 ### Papéis
 
@@ -164,8 +192,8 @@ serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit
 
   | Operação | Campos |
   |---|---|
-  | `add_node` | `id` (novo), `label`, `icon`, `caption`, `role`, `group` |
-  | `update_node` | `id`, e só o que muda: `label`, `icon`, `caption`, `role`, `group` (`null` limpa ou tira do grupo) |
+  | `add_node` | `id` (novo), `label`, `icon`, `shape`, `caption`, `role`, `group` |
+  | `update_node` | `id`, e só o que muda: `label`, `icon`, `shape`, `caption`, `role`, `group` (`null` limpa ou tira do grupo) |
   | `remove_node` | `id` (as ligações do nó saem com ele) |
   | `add_edge` | `from`, `to`, `async`, `label` |
   | `update_edge` | `from`, `to`, e `async` e/ou `label` (`null` limpa o rótulo) |
@@ -175,7 +203,7 @@ serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit
   | `remove_group` | `id` (o que havia dentro sobe um nível) |
 
 - **O que o servidor confere**, com o mesmo código da linguagem (`web/src/dsl/ops.ts`): operação desconhecida,
-  campo que a operação não tem, valor de tipo errado, id de nó ou grupo que não existe, id novo que já existe,
+  campo que a operação não tem, valor de tipo errado, nó com `shape` e `icon` ao mesmo tempo (para dar forma a um nó com ícone, mande `"icon": null` na mesma operação), id de nó ou grupo que não existe, id novo que já existe,
   ligação que não existe (ou que existe duas vezes e a operação não diz qual), grupo dentro de si mesmo, mais
   de 50 operações e quadro que passa do orçamento por causa da edição. Qualquer uma recusa **todas**: nada é
   aplicado pela metade. A recusa volta à IA **uma vez**, com o que estava errado; na segunda, o diálogo diz
@@ -216,6 +244,6 @@ linguagem acima; o que entra e o que não entra está em [Outros formatos](forma
 ## Mermaid
 
 O mesmo campo aceita `flowchart` e `graph`: o código é convertido para a linguagem acima e passa
-pelo mesmo layout. Formas viram caixas (o cilindro `[(…)]` ganha o ícone de banco), `-.->` vira
+pelo mesmo layout. `{texto}` vira `forma: decisao` (losango) e `((texto))` vira `forma: terminal` (elipse); o cilindro `[(…)]` ganha o ícone de banco e as outras formas viram caixas, `-.->` vira
 `-->`, `subgraph` vira grupo (um nó citado dentro dele entra nele, mesmo que já tenha aparecido fora); `style`, `classDef`, `click` e afins são ignorados com aviso. Ligar a
 um `subgraph` e outros tipos de diagrama não são lidos aqui.

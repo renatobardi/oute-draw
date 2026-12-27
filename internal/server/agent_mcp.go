@@ -49,6 +49,7 @@ O id de um nó é a primeira palavra da linha dele (web, api, db); é ele que as
 Declare cada nó antes de usá-lo numa conexão; conexões ligam nós, não grupos.
 Papéis: externo, servico, seguranca, dados, mensageria, destaque.
 Ícones: globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, pasta, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo. Valem também nomes de marcas (docker, PostgreSQL, "Google Cloud") e dos ícones enviados pelo time. Uma linha extra embaixo do nome: [legenda: "texto"].
+Forma do nó: [forma: decisao] é o losango (uma decisão, com uma conexão rotulada por ramo) e [forma: terminal] é a elipse (início e fim); sem forma, caixa. Um nó tem forma ou ícone, nunca os dois. No Mermaid, {texto} vira decisao e ((texto)) vira terminal.
 Em volta do diagrama, sem mover nada dele (até 30 notas e 30 destaques):
   titulo: Arquitetura do site        (em cima; um por diagrama)
   nota db: É aqui o gargalo          (presa a um nó; nota "Servidor": … a um grupo; nota: … ao diagrama)

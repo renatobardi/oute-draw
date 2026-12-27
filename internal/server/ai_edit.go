@@ -24,7 +24,9 @@ Reply with one JSON object and nothing else (no code fences, no commentary): {"o
 
 Operations, in the order they apply. Nodes and groups are cited by id, connections by from and to:
   {"op":"add_node","id":"cache","label":"Cache","icon":"banco","caption":"text","role":"dados","group":"g1"}
+  {"op":"add_node","id":"ok","label":"Approved?","shape":"decisao"}
   {"op":"update_node","id":"api","label":"New label","icon":"servidor","caption":"text","role":"servico","group":"g1"}
+  {"op":"update_node","id":"start","shape":"terminal"}
   {"op":"remove_node","id":"api"}
   {"op":"add_edge","from":"api","to":"cache","async":false,"label":"GET"}
   {"op":"update_edge","from":"api","to":"db","async":true,"label":"new label"}
@@ -37,7 +39,8 @@ Rules:
 - Cite only what the request needs. Everything you do not cite stays exactly as it is: do not repeat it, do not rename it, do not move it.
 - Ids are copied exactly as listed below. A node id that does not exist, a group id that does not exist, or a connection that is not in the list refuses the whole answer.
 - A new node id and a new group id are lowercase letters, digits and _, starting with a letter, and not yet used. Every connection joins two nodes that exist (the new ones count, if they come first).
-- In update_node and update_group only the fields you send change. "group": null takes a node out of its group; "icon", "caption" and "role" accept null to clear them. "parent" is the group a group sits in.
+- In update_node and update_group only the fields you send change. "group": null takes a node out of its group; "icon", "shape", "caption" and "role" accept null to clear them. "parent" is the group a group sits in.
+- "shape" is caixa (the default), decisao (a diamond, for a decision) or terminal (an ellipse, for a start or an end). A node has a shape or an icon, never both: to give a shape to a node that has an icon, send "icon": null in the same operation.
 - remove_node also removes the connections of that node. remove_group keeps what was inside it: it moves up one level.
 - Group a set of nodes by add_group, then update_node with its "group" for each one. To add a node to a group, give "group" in add_node.
 - Labels are short and in the language of the diagram. "role" is one of externo, servico, seguranca, dados, mensageria, destaque. "icon" is one of ` + iconNames + `.

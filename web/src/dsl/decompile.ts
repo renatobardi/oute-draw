@@ -3,7 +3,7 @@
 
 import type { DslDocument, DslMeta } from "./compile.ts";
 import { isIconId } from "./icons.ts";
-import { DSL_LIMITS, type Diagram, type DiagramEdge, type DiagramHighlight, type DiagramNode, type DiagramNote, type Role } from "./model.ts";
+import { DSL_LIMITS, type Diagram, type DiagramEdge, type DiagramHighlight, type DiagramNode, type DiagramNote, type Role, type Shape } from "./model.ts";
 
 export interface SceneElement {
   id: string;
@@ -105,6 +105,9 @@ export const readDoc = (elements: readonly SceneElement[]): { doc: DslDocument; 
   return best;
 };
 
+/** A forma de um nó vem do que está no desenho: quem troca o losango por outra figura no editor muda o código. */
+const FORM_OF = new Map<string, Shape>([["diamond", "decision"], ["ellipse", "terminal"]]);
+
 const freeId = (wanted: string, used: Set<string>) => {
   const base = /^[\p{L}_][\p{L}\p{N}_-]*$/u.test(wanted) ? wanted : "no";
   let id = base;
@@ -178,6 +181,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
       ...(caption ? { caption } : {}),
       label: (labelEl ? content(labelEl) : "") || id,
       icon: icon && isIconId(m.icon) ? m.icon : undefined,
+      ...(!(icon && isIconId(m.icon)) && FORM_OF.has(el.type) ? { shape: FORM_OF.get(el.type) } : {}),
       role: roleNow(el, m),
       group: alive(m.group),
       order: Number(m.order) || 0,

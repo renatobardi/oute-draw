@@ -1,7 +1,7 @@
 // Diagrama → código, na forma canônica. É o que o painel mostra quando o desenho mudou.
 
 import type { Diagram, DiagramNode } from "./model.ts";
-import { KEYWORDS, STYLE_KEYS, iconWord, roleWord, styleWord } from "./vocab.ts";
+import { KEYWORDS, STYLE_KEYS, iconWord, roleWord, shapeWord, styleWord } from "./vocab.ts";
 
 const quote = (s: string) => `"${s.replace(/\s+/g, " ").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
@@ -25,6 +25,7 @@ export const printDsl = (d: Diagram): string => {
   const node = (n: DiagramNode) => {
     const attrs = [
       ...(n.icon ? [`${words.icon}: ${iconWord(n.icon, d.lang)}`] : []),
+      ...(n.shape ? [`${words.shape}: ${shapeWord(n.shape, d.lang)}`] : []),
       ...(n.caption ? [`${words.caption}: ${quote(n.caption)}`] : []),
       ...(n.role ? [`${words.role}: ${roleWord(n.role, d.lang)}`] : []),
     ];

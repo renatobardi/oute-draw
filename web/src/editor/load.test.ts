@@ -75,3 +75,14 @@ test("a troca de estilo espera por afterIcons, e o painel recebe a espera", () =
   assert.match(editor, /<DiagramStylePanel [^>]*waiting=\{styleWaiting > 0\}/);
   assert.match(read("./DiagramStylePanel.tsx"), /\{waiting && /);
 });
+
+// Um Ctrl+Z desfaz a troca de estilo pronto inteira: o painel faz um só pedido e o motor aplica
+// todos os retoques numa só captura do histórico.
+test("estilo pronto: um pedido só, e uma captura só no histórico", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.match(read("./DiagramStylePanel.tsx"), /STYLE_PRESETS\.map[\s\S]*onChange\(\{ \.\.\.preset\.style \}\)/);
+  const engine = read("../engine/excalidraw.tsx");
+  const patch = engine.slice(engine.indexOf("patchElements(patches, files) {"), engine.indexOf("setTool(tool"));
+  assert.equal(patch.match(/updateScene\(/g)?.length, 1);
+  assert.match(patch, /CaptureUpdateAction\.IMMEDIATELY/);
+});
