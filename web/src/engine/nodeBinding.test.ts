@@ -102,3 +102,22 @@ test("seta em cotovelo: o ponto fixo passa a ser a fração do quadrado", () => 
   assert.equal(e.startBinding.elementId, "dsl-n-a");
   assert.deepEqual(e.startBinding.fixedPoint, [0.5, 1]);
 });
+
+// O tempo vem do limite que o servidor já impõe: 50 000 elementos por desenho (`LIMITS.elements`). O pior caso é o desenho
+// cheio, com todas as pontas presas ao nome. O teto tem folga para a máquina do CI e não fica no limite exato.
+test("teto de tempo: 50 000 elementos com todas as pontas presas ao nome", () => {
+  const nodes = 8_000;
+  const els: Obj[] = [];
+  for (let i = 0; i < nodes; i++) els.push(tile(`n${i}`, "rectangle", i * 10, 0, []), part(`n${i}`, "nlabel", []));
+  for (let i = 0; els.length < 50_000; i++) els.push(arrow(`e${i}`, `dsl-n-n${i % nodes}-label`, `dsl-n-n${(i * 7 + 1) % nodes}-label`));
+  assert.equal(els.length, 50_000);
+  const started = performance.now();
+  const out = retargetToTiles(els as never)!;
+  const ms = performance.now() - started;
+  assert.equal(out.tiles.length, nodes);
+  assert.ok(ms < 3_000, `${ms.toFixed(0)} ms`);
+  // O desenho já corrigido: a varredura que roda a cada mudança não acha nada e é mais curta ainda.
+  const again = performance.now();
+  assert.equal(retargetToTiles(out.elements as never), null);
+  assert.ok(performance.now() - again < 1_500, `${(performance.now() - again).toFixed(0)} ms`);
+});
