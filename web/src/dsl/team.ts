@@ -1,8 +1,8 @@
 // Estilo do time (#24): a paleta nomeada e os padrões do workspace, sobre o sistema de estilos da #18.
 // Sem imports de runtime além dos módulos do DSL: os testes rodam isto direto no Node.
 
-import { PAPER, ROLE_COLORS } from "./colors.ts";
-import type { Diagram, Role } from "./model.ts";
+import { CONTRAST_COLORS, PAPER, ROLE_COLORS } from "./colors.ts";
+import type { Diagram, PaletteName, Role } from "./model.ts";
 import type { ResolvedStyle } from "./restyle.ts";
 
 export const ROLES: readonly Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque"];
@@ -31,6 +31,16 @@ export const OUTE_STYLE: TeamStyle = {
   connector: "elbow",
   text: "s",
 };
+
+/** A paleta embutida "Alto contraste" (#425), no formato do estilo do time. */
+export const CONTRAST_PALETTE: Record<Role, PaletteColor> = Object.fromEntries(
+  ROLES.map((r) => [r, { name: NAMES[r], stroke: CONTRAST_COLORS[r].stroke, soft: CONTRAST_COLORS[r].soft }]),
+) as Record<Role, PaletteColor>;
+
+/** A paleta que o desenho escolheu; sem escolha (ou com um nome que esta versão não conhece), a do time. */
+export const paletteOf = (name: PaletteName | undefined): Record<Role, PaletteColor> =>
+  name === "oute" ? OUTE_STYLE.palette : name === "contraste" ? CONTRAST_PALETTE : teamStyle().palette;
+
 const OUTE_INK = Object.fromEntries(ROLES.map((r) => [r, ROLE_COLORS[r].ink])) as Record<Role, string>;
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -65,7 +75,9 @@ export const applyPalette = (palette: Partial<Record<Role, PaletteColor>>) => {
     const c = palette[role];
     if (!c || !HEX.test(c.stroke) || !HEX.test(c.soft)) continue;
     const same = c.stroke === OUTE_STYLE.palette[role].stroke && c.soft === OUTE_STYLE.palette[role].soft;
-    ROLE_COLORS[role] = { stroke: c.stroke, soft: c.soft, ink: same ? OUTE_INK[role] : inkFor(c.stroke, c.soft, PAPER) };
+    // O Alto contraste já traz o tom do texto: o traço, que dá 7:1 sobre o papel.
+    const high = c.stroke === CONTRAST_COLORS[role].stroke && c.soft === CONTRAST_COLORS[role].soft;
+    ROLE_COLORS[role] = { stroke: c.stroke, soft: c.soft, ink: same ? OUTE_INK[role] : high ? CONTRAST_COLORS[role].ink : inkFor(c.stroke, c.soft, PAPER) };
   }
 };
 
