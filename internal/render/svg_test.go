@@ -1,16 +1,16 @@
 package render
 
 import (
-	"fmt"
-	"time"
-
 	"encoding/json"
 	"encoding/xml"
 	"errors"
-	"github.com/renatobardi/oute-draw/internal/scene"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/renatobardi/oute-draw/internal/scene"
 )
 
 func svg(t *testing.T, files map[string]File, background string, elements ...string) string {
@@ -154,10 +154,9 @@ func TestFreeStrokeIsAsThickAsTheEditors(t *testing.T) {
 	has(t, svg(t, nil, "", `{"id":"s","type":"freedraw","x":0,"y":0,"width":4,"height":4,"points":[[0,0],[4,4]]}`), `stroke-width="3"`)
 }
 
-// The ceiling is far under the server's request deadline: it only trips on a slowdown
-// that grows with the input, not on a slow machine.
+// The ceiling sits above what the head and the base both take on the largest input (about 14 s and 17 s for 10 million points), so it trips on a slowdown that grows with the input, not on a slow machine.
 func TestFreeStrokeLargestInputStaysUnderTheCeiling(t *testing.T) {
-	const ceiling = 10 * time.Second
+	const ceiling = 30 * time.Second
 	elements := make([]json.RawMessage, 0, scene.MaxElements)
 	for i := range scene.MaxElements {
 		var b strings.Builder
@@ -182,7 +181,7 @@ func TestFreeStrokeLargestInputStaysUnderTheCeiling(t *testing.T) {
 	// One stroke with the most points a document of the largest size can hold.
 	var b strings.Builder
 	b.WriteString(`{"id":"big","type":"freedraw","x":0,"y":0,"width":900,"height":900,"strokeWidth":4,"points":[`)
-	for p := range 1_000_000 {
+	for p := range 10_000_000 {
 		if p > 0 {
 			b.WriteByte(',')
 		}
@@ -192,8 +191,16 @@ func TestFreeStrokeLargestInputStaysUnderTheCeiling(t *testing.T) {
 	start = time.Now()
 	SVG(Elements([]json.RawMessage{json.RawMessage(b.String())}), nil, "")
 	took = time.Since(start)
-	t.Logf("one stroke with 1000000 points: %v", took)
+	t.Logf("one stroke with 10000000 points: %v", took)
 	if took > ceiling {
-		t.Errorf("drawing one stroke with 1000000 points took %v, over %v", took, ceiling)
+		t.Errorf("drawing one stroke with 10000000 points took %v, over %v", took, ceiling)
+	}
+}
+
+func TestAThickFreeStrokeIsNotCutAtTheEdge(t *testing.T) {
+	el := Elements([]json.RawMessage{json.RawMessage(`{"id":"s","type":"freedraw","x":0,"y":0,"width":10,"height":10,"strokeWidth":20,"points":[[0,0],[10,10]]}`)})
+	b, ok := Bounds(el)
+	if !ok || b.MinX > -30 || b.MaxX < 40 || b.MinY > -30 || b.MaxY < 40 {
+		t.Errorf("bounds %v leave out the 60 px ink of a stroke of width 20", b)
 	}
 }

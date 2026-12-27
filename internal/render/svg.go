@@ -53,11 +53,16 @@ func Bounds(elements []scene.Element) (b Box, ok bool) {
 	for _, el := range elements {
 		cx, cy := el.X+el.Width/2, el.Y+el.Height/2
 		sin, cos := math.Sincos(el.Angle)
+		// A free stroke is thick: its ink reaches half its width past the points.
+		var half float64
+		if el.Kind == "freedraw" {
+			half = strokeWidth(el) / 2
+		}
 		for _, p := range corners(el) {
 			x, y := p[0]-cx, p[1]-cy
 			px, py := cx+x*cos-y*sin, cy+x*sin+y*cos
-			b.MinX, b.MinY = min(b.MinX, px), min(b.MinY, py)
-			b.MaxX, b.MaxY = max(b.MaxX, px), max(b.MaxY, py)
+			b.MinX, b.MinY = min(b.MinX, px-half), min(b.MinY, py-half)
+			b.MaxX, b.MaxY = max(b.MaxX, px+half), max(b.MaxY, py+half)
 			ok = true
 		}
 	}
