@@ -55,6 +55,8 @@ type (
 		To    string `json:"to"`
 		Async bool   `json:"async"`
 		Label string `json:"label,omitempty"`
+		// Position is only in a sequence diagram: the order of the message, from 1, which "index" cites.
+		Position int `json:"position,omitempty" jsonschema:"só na sequência: a ordem da mensagem, a partir de 1; é o que index cita"`
 	}
 
 	// sceneEdited is the answer to an edit: the drawing as every change answers (version, new
@@ -92,8 +94,12 @@ func (s *Server) idsOf(ctx context.Context, code string) (*sceneIds, error) {
 	for _, g := range o.Groups {
 		out.Groups = append(out.Groups, groupID{ID: g.Key, Name: g.Name, Parent: g.Parent})
 	}
-	for _, e := range o.Edges {
-		out.Edges = append(out.Edges, edgeID{From: e.From, To: e.To, Async: e.Async, Label: e.Label})
+	for i, e := range o.Edges {
+		position := 0
+		if o.Kind == dsl.KindSequence {
+			position = i + 1
+		}
+		out.Edges = append(out.Edges, edgeID{From: e.From, To: e.To, Async: e.Async, Label: e.Label, Position: position})
 	}
 	return out, nil
 }

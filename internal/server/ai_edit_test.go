@@ -297,3 +297,64 @@ func TestApplyEditTurnsATimeoutIntoABadAnswer(t *testing.T) {
 		t.Fatalf("bad = %v, err = %v", bad, err)
 	}
 }
+
+// A sequence diagram sent to the edit (#382): the prompt numbers the messages by their order, the model cites
+// one by "index", and the message goes in its place with the order of the others kept.
+const openSequence = `sequencia
+
+navegador "Navegador"
+app "App"
+db "Postgres"
+
+navegador > app : pede
+app > db : consulta
+db --> app : dados
+app > db : consulta
+app --> navegador : responde
+`
+
+func TestTheEditOfASequenceNumbersTheMessagesAndPutsOneInItsPlace(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.reply(`{"ops":[{"op":"add_edge","from":"app","to":"app","label":"valida","index":2}]}`)
+	a := e.editAnswer(e.edit(openSequence, "valide o pedido antes de consultar"), 200)
+	const want = "navegador > app : pede\napp > app : valida\napp > db : consulta\ndb --> app : dados\napp > db : consulta\napp --> navegador : responde\n"
+	if !strings.HasPrefix(a.Code, "sequencia\n") || !strings.Contains(a.Code, want) {
+		t.Fatalf("code:\n%s", a.Code)
+	}
+	prompt := e.fake.calls()[0].prompt
+	for _, line := range []string{"- 1. navegador > app : \"pede\"", "- 3. db --> app : \"dados\"", "- 4. app > db : \"consulta\"", "- 5. app --> navegador : \"responde\""} {
+		if !strings.Contains(prompt, line) {
+			t.Errorf("the prompt does not number the messages (%q):\n%s", line, prompt)
+		}
+	}
+	for _, want := range []string{`"index":3`, "Two equal messages", "at most 7 participants and 20 messages"} {
+		if !strings.Contains(editSystem, want) {
+			t.Errorf("the system prompt does not say %q", want)
+		}
+	}
+	// A diagram that is not a sequence is listed as before, without numbers.
+	e.fake.reply(cacheOps)
+	e.editAnswer(e.edit(openDrawing, "adicione cache"), 200)
+	if p := e.fake.calls()[1].prompt; strings.Contains(p, "- 1. ") || !strings.Contains(p, "- navegador > api : \"HTTPS\"") {
+		t.Errorf("a plain diagram was numbered:\n%s", p)
+	}
+}
+
+func TestTheEditOfASequenceRefusesAnEqualMessageWithoutItsPositionAndAsksAgainOnce(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.reply(
+		`{"ops":[{"op":"remove_edge","from":"app","to":"db"}]}`,
+		`{"ops":[{"op":"remove_edge","from":"app","to":"db","index":4}]}`,
+	)
+	a := e.editAnswer(e.edit(openSequence, "tire a segunda consulta"), 200)
+	if strings.Count(a.Code, "app > db : consulta") != 1 {
+		t.Fatalf("code:\n%s", a.Code)
+	}
+	retry := e.fake.calls()[1].prompt
+	if !strings.Contains(retry, `diga qual com "index"`) {
+		t.Errorf("the second request does not say what to do:\n%s", retry)
+	}
+	if len(a.Preview.Removed) != 1 {
+		t.Errorf("preview = %+v", a.Preview)
+	}
+}

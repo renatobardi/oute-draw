@@ -516,3 +516,57 @@ func TestEditSceneIsNotHeldToTheBudgetOfTheAI(t *testing.T) {
 		t.Fatalf("a frame over the budget of the AI: %d %.300s", status, text)
 	}
 }
+
+// A sequence on each door (#382): the ids carry the order of the messages, the operations cite a message by it, and
+// the same code is read, drawn and edited the same way through REST and MCP.
+func TestEditSceneOfASequenceByPositionOnBothDoors(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	const sequence = "sequencia\ncliente\nloja\ncliente > loja : pede\nloja --> cliente : ok\ncliente > loja : pede\n"
+	for _, d := range e.doors(tok) {
+		t.Run(d.name, func(t *testing.T) {
+			made := e.create(tok, sequence)
+			if !strings.HasPrefix(made.Code, "sequencia\n") {
+				t.Fatalf("the code of the sequence came back as %q", made.Code)
+			}
+			var read struct {
+				Ids *sceneIds `json:"ids"`
+			}
+			e.want(e.agent("GET", "/api/v1/scenes/"+made.ID, tok.Secret, nil), 200).json(t, &read)
+			if read.Ids == nil || len(read.Ids.Edges) != 3 || read.Ids.Edges[0].Position != 1 || read.Ids.Edges[2].Position != 3 || len(read.Ids.Groups) != 0 {
+				t.Fatalf("ids = %+v", read.Ids)
+			}
+
+			// Two equal messages: the operation alone is refused, with the position it is told apart by.
+			_, status, text := d.run(made.ID, ops{{"op": "update_edge", "from": "cliente", "to": "loja", "label": "x"}}, nil)
+			if status == http.StatusOK || !strings.Contains(text, "index") {
+				t.Fatalf("status %d: %s", status, text)
+			}
+			out, status, text := d.run(made.ID, ops{
+				{"op": "update_edge", "from": "cliente", "to": "loja", "label": "pede de novo", "index": 3},
+				{"op": "add_edge", "from": "loja", "to": "loja", "label": "grava", "index": 2},
+			}, nil)
+			if status != http.StatusOK {
+				t.Fatalf("%d %s", status, text)
+			}
+			const want = "cliente > loja : pede\nloja > loja : grava\nloja --> cliente : ok\ncliente > loja : pede de novo\n"
+			if !strings.Contains(out.Code, want) {
+				t.Errorf("code:\n%s", out.Code)
+			}
+			if out.Ids == nil || len(out.Ids.Edges) != 4 || out.Ids.Edges[1].Position != 2 || out.Ids.Edges[1].From != "loja" {
+				t.Errorf("ids after = %+v", out.Ids)
+			}
+		})
+	}
+	// A drawing that is not a sequence has no position in its ids.
+	plain := e.create(tok, diagram)
+	var read struct {
+		Ids *sceneIds `json:"ids"`
+	}
+	e.want(e.agent("GET", "/api/v1/scenes/"+plain.ID, tok.Secret, nil), 200).json(t, &read)
+	for _, edge := range read.Ids.Edges {
+		if edge.Position != 0 {
+			t.Errorf("a plain diagram has positions: %+v", read.Ids.Edges)
+		}
+	}
+}

@@ -29,6 +29,7 @@ Operations, in the order they apply. Nodes and groups are cited by id, connectio
   {"op":"update_node","id":"start","shape":"terminal"}
   {"op":"remove_node","id":"api"}
   {"op":"add_edge","from":"api","to":"cache","async":false,"label":"GET"}
+  {"op":"add_edge","from":"api","to":"cache","label":"GET","index":3}
   {"op":"update_edge","from":"api","to":"db","async":true,"label":"new label"}
   {"op":"remove_edge","from":"api","to":"db"}
   {"op":"add_group","id":"dados","name":"Dados","role":"dados","parent":"g1"}
@@ -45,6 +46,7 @@ Rules:
 - Group a set of nodes by add_group, then update_node with its "group" for each one. To add a node to a group, give "group" in add_node.
 - Labels are short and in the language of the diagram. "role" is one of externo, servico, seguranca, dados, mensageria, destaque. "icon" is one of ` + iconNames + `.
 - At most 9 nodes and 12 connections in a frame (a top-level group with everything inside it); do not make a frame bigger than that.
+- A sequence diagram (its code starts with the line sequencia) has participants (the nodes) and messages (the connections), in time order, top to bottom. The connections list below is numbered by that order. A new message goes at the end, unless "index" (from 1) puts it in that position and pushes the next ones down. Two equal messages between the same participants are two messages: to change or remove one, send "index" with its number, together with from and to. A sequence has no groups, and at most 7 participants and 20 messages.
 - At most 50 operations.`
 
 // iconNames are the generic icons the model may name; brand and cloud icons stay out of the prompt.
@@ -78,7 +80,7 @@ func editPrompt(code string, o dsl.Outline, request string) string {
 	if len(o.Edges) == 0 {
 		b.WriteString("- (none)\n")
 	}
-	for _, e := range o.Edges {
+	for i, e := range o.Edges {
 		kind := ">"
 		if e.Async {
 			kind = "-->"
@@ -87,7 +89,12 @@ func editPrompt(code string, o dsl.Outline, request string) string {
 		if e.Label != "" {
 			label = fmt.Sprintf(" : %q", e.Label)
 		}
-		fmt.Fprintf(&b, "- %s %s %s%s\n", e.From, kind, e.To, label)
+		// In a sequence the position is the order of the message, and the operations cite it as "index".
+		number := ""
+		if o.Kind == dsl.KindSequence {
+			number = fmt.Sprintf("%d. ", i+1)
+		}
+		fmt.Fprintf(&b, "- %s%s %s %s%s\n", number, e.From, kind, e.To, label)
 	}
 	b.WriteString("\nRequest:\n")
 	b.WriteString(request)
