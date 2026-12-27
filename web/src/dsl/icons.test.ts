@@ -7,10 +7,9 @@ import { decompile, type SceneElement } from "./decompile.ts";
 import { ICONS, iconFile, iconSvg, isIconId } from "./icons.ts";
 import { freeSlot, iconNode, iconNodeSize, SLOT_GAP } from "./iconNode.ts";
 import { codeFromScene, parseCode, restyleScene } from "./index.ts";
-import { cloud, cloudPack as cloudPackOf, loadBrands, loadClouds } from "./packs.ts";
+import { brandEntries, cloud, cloudEntries, cloudPack as cloudPackOf, loadBrands, loadClouds } from "./packs.ts";
 import { searchIcons } from "./search.ts";
 import { fold, ICON_WORDS, iconFrom, iconWord } from "./vocab.ts";
-import { brandEntries, cloudEntries } from "./packs.ts";
 
 await loadBrands();
 await loadClouds();

@@ -140,6 +140,11 @@ PNG e no SVG do servidor. Escolha o nome em português ou em inglês; `bug`, `co
 `checklist` são iguais nas duas línguas. Em português, o ícone de alvo chama `objetivo` e não
 `meta`: `meta` é a marca Meta, e código salvo com ela continua achando a marca.
 
+**Precedência.** O nome genérico vale antes de marca, de ícone de nuvem e de ícone do time. Um ícone
+do time com o nome de um genérico (por exemplo `release`, `link`, `tool`, `star`, `flag`, `robot`,
+`goal`, `bug`) deixa de ser achado por esse nome em código salvo: o nome passa a ser o do Lucide.
+Para escolher o do time, use `time-nome` (`team-`), como já vale para marca e nuvem.
+
 **Marcas.** Além dos genéricos da tabela, `icone` aceita o nome ou o slug de uma marca de
 tecnologia do [Simple Icons](https://simpleicons.org): `docker`, `PostgreSQL`, `"Google Cloud"`.
 Quando o mesmo nome é genérico e marca, vale o genérico; `marca-nome` (`brand-`) escolhe a marca.
