@@ -378,6 +378,93 @@ func above(elements []json.RawMessage, n int) []*string {
 	return out
 }
 
+// below gives n places under everything there is, lowest first. It gives none when a drawing has
+// no key, or its lowest one has no key under it: the shapes then cannot be sent to the back.
+func below(elements []json.RawMessage, n int) []*string {
+	low := ""
+	for _, raw := range elements {
+		var el struct {
+			Order *string `json:"order"`
+			Index *string `json:"index"`
+		}
+		if json.Unmarshal(raw, &el) != nil {
+			continue
+		}
+		for _, k := range []*string{el.Order, el.Index} {
+			if k != nil && *k != "" && (low == "" || *k < low) {
+				low = *k
+			}
+		}
+	}
+	out := make([]*string, n)
+	for i := n - 1; i >= 0; i-- {
+		if low = prevKey(low); low == "" {
+			return nil
+		}
+		k := low
+		out[i] = &k
+	}
+	return out
+}
+
+// prevKey is a whole key before k, the way nextKey is the one after: the digits counted down in
+// base 62, and when they run out, the group below it. It is "" when there is none, or when k is
+// not a key.
+func prevKey(k string) string {
+	size := 0
+	switch head := k; {
+	case k == "":
+	case head[0] >= 'a' && head[0] <= 'z':
+		size = int(head[0]-'a') + 2
+	case head[0] >= 'A' && head[0] <= 'Z':
+		size = int('Z'-head[0]) + 2
+	}
+	if size == 0 || len(k) < size {
+		return ""
+	}
+	if len(k) > size { // the part after the whole key only adds to it
+		return k[:size]
+	}
+	digs := []byte(k[1:size])
+	for i := len(digs) - 1; i >= 0; i-- {
+		d := strings.IndexByte(digits, digs[i])
+		if d < 0 {
+			return ""
+		}
+		if d > 0 {
+			digs[i] = digits[d-1]
+			return k[:1] + string(digs)
+		}
+		digs[i] = digits[len(digits)-1]
+	}
+	// Underflow: every digit was a zero.
+	last := string(digits[len(digits)-1])
+	switch head := k[0]; {
+	case head == 'a':
+		return "Zz"
+	case head > 'a':
+		return string(head-1) + strings.Repeat(last, len(digs)-1)
+	case head > 'A':
+		return string(head-1) + strings.Repeat(last, len(digs)+1)
+	}
+	return ""
+}
+
+// reorder gives a shape and its label two keys, the shape's below the label's: the text has to
+// paint over what it is the text of.
+func (b *board) reorder(el element, keys []*string) error {
+	if len(keys) != 2 || keys[0] == nil || keys[1] == nil {
+		return bad("the order of this drawing cannot be read")
+	}
+	b.touch(el)
+	el.set("index", *keys[0])
+	if t := b.label(el); t != nil {
+		b.touch(t)
+		t.set("index", *keys[1])
+	}
+	return nil
+}
+
 // nextKey is the next whole key after k: a letter that says how many digits follow, and the
 // digits, counted in base 62.
 func nextKey(k string) string {

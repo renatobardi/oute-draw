@@ -1,6 +1,7 @@
 package render
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -44,6 +45,29 @@ func TestLabelsOnArrowsWithinTheTimeLimit(t *testing.T) {
 		}
 		if len(out) > 20*size {
 			t.Errorf("%s: %d bytes of picture for %d of drawing", name, len(out), size)
+		}
+	}
+}
+
+// The same for the page of a link (#390): the line of every arrow opens around its label there
+// too, and the picture does not take longer than a request has. The ceiling is the request's
+// 20 s, as above; the times measured are in the pull request.
+func TestPublicLabelsOnArrowsWithinTheTimeLimit(t *testing.T) {
+	const ceiling = 20 * time.Second
+	for name, raw := range map[string][]json.RawMessage{"many": labelled(16_000, 12), "long": labelled(1, 190_000)} {
+		size := 0
+		for _, r := range raw {
+			size += len(r)
+		}
+		start := time.Now()
+		out, err := Public(context.Background(), Shows(Elements(raw), nil), nil, "")
+		took := time.Since(start)
+		t.Logf("%s: %s, %d MiB in, %d MiB out, err %v", name, took.Round(time.Millisecond), size>>20, len(out)>>20, err)
+		if err != nil { // within the limits of the picture: it has to be drawn
+			t.Errorf("%s: %v", name, err)
+		}
+		if took > ceiling {
+			t.Errorf("%s took %s, over %s", name, took, ceiling)
 		}
 	}
 }
