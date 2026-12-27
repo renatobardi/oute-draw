@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -23,16 +24,23 @@ import (
 // An uploaded icon is painted, and the diagram language runs, by the binary running itself: under `go test` that is
 // the test binary.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == svgicon.ChildArg {
-		os.Exit(svgicon.RunChild(os.Args[2:], os.Stdin, os.Stdout))
+	if len(os.Args) > 1 {
+		run := map[string]func([]string, io.Reader, io.Writer) int{
+			svgicon.ChildArg: svgicon.RunChild, dsl.ChildArg: dsl.RunChild, raster.ChildArg: raster.RunChild,
+		}[os.Args[1]]
+		if run != nil {
+			becomePlainChild()
+			os.Exit(run(os.Args[2:], os.Stdin, os.Stdout))
+		}
 	}
-	if len(os.Args) > 1 && os.Args[1] == dsl.ChildArg {
-		os.Exit(dsl.RunChild(os.Args[2:], os.Stdin, os.Stdout))
+	done, err := buildPlainChild()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	if len(os.Args) > 1 && os.Args[1] == raster.ChildArg {
-		os.Exit(raster.RunChild(os.Args[2:], os.Stdin, os.Stdout))
-	}
-	os.Exit(m.Run())
+	code := m.Run()
+	done()
+	os.Exit(code)
 }
 
 const iconEditor = "editor@oute.pro"
