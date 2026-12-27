@@ -105,19 +105,45 @@ grupo; sem nenhum, `externo`.
 
 | PT | EN | PT | EN |
 |---|---|---|---|
-| globo | globe | rede | network |
-| servidor | server | celular | phone |
-| escudo | shield | computador | monitor |
-| cubo | box | codigo | code |
-| banco | database | terminal | terminal |
-| usuario | user | relogio | clock |
-| usuarios | users | engrenagem | gear |
-| nuvem | cloud | ia | ai |
-| fila | queue | funcao | function |
-| chave | key | disco | disk |
-| cadeado | lock | conteiner | container |
-| email | mail | arquivo | file |
-| pasta | folder | | |
+| globo | globe | mesclagem | merge |
+| servidor | server | commit | commit |
+| escudo | shield | revisao | review |
+| cubo | box | lancamento | release |
+| banco | database | pacote | package |
+| usuario | user | alerta | alert |
+| usuarios | users | metrica | metric |
+| nuvem | cloud | tendencia | trend |
+| fila | queue | prazo | deadline |
+| chave | key | calendario | calendar |
+| cadeado | lock | custo | cost |
+| email | mail | aprovacao | approval |
+| arquivo | file | bloqueio | blocker |
+| pasta | folder | robo | robot |
+| rede | network | documento | document |
+| celular | phone | objetivo | goal |
+| computador | monitor | ideia | idea |
+| codigo | code | busca | search |
+| terminal | terminal | link | link |
+| relogio | clock | bandeira | flag |
+| engrenagem | gear | conversa | chat |
+| ia | ai | notificacao | notification |
+| funcao | function | espera | waiting |
+| disco | disk | checklist | checklist |
+| conteiner | container | ferramenta | tool |
+| bug | bug | ciclo | cycle |
+| teste | test | estrela | star |
+| ramo | branch |  |  |
+
+Os de processo (`bug`, `teste`, `ramo`, `lancamento`, `alerta`, `prazo`, `aprovacao`, `robo`,
+`documento`, `objetivo`, `ideia` e os outros da tabela) vêm do Lucide, como os primeiros, e saem no
+PNG e no SVG do servidor. Escolha o nome em português ou em inglês; `bug`, `commit`, `link` e
+`checklist` são iguais nas duas línguas. Em português, o ícone de alvo chama `objetivo` e não
+`meta`: `meta` é a marca Meta, e código salvo com ela continua achando a marca.
+
+**Precedência.** O nome genérico vale antes de marca, de ícone de nuvem e de ícone do time. Um ícone
+do time com o nome de um genérico (por exemplo `release`, `link`, `tool`, `star`, `flag`, `robot`,
+`goal`, `bug`) deixa de ser achado por esse nome em código salvo: o nome passa a ser o do Lucide.
+Para escolher o do time, use `time-nome` (`team-`), como já vale para marca e nuvem.
 
 **Marcas.** Além dos genéricos da tabela, `icone` aceita o nome ou o slug de uma marca de
 tecnologia do [Simple Icons](https://simpleicons.org): `docker`, `PostgreSQL`, `"Google Cloud"`.

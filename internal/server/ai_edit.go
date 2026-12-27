@@ -50,7 +50,7 @@ Rules:
 - At most 50 operations.`
 
 // iconNames are the generic icons the model may name; brand and cloud icons stay out of the prompt.
-const iconNames = "globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo, pasta"
+const iconNames = "globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo, pasta, bug, teste, ramo, mesclagem, commit, revisao, lancamento, pacote, alerta, metrica, tendencia, prazo, calendario, custo, aprovacao, bloqueio, robo, documento, objetivo, ideia, busca, link, bandeira, conversa, notificacao, espera, checklist, ferramenta, ciclo, estrela"
 
 // editPrompt is what the model is asked: the code, the ids it may cite, and the request.
 func editPrompt(code string, o dsl.Outline, request string) string {

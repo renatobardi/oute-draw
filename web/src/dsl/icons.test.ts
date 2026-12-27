@@ -7,8 +7,9 @@ import { decompile, type SceneElement } from "./decompile.ts";
 import { ICONS, iconFile, iconSvg, isIconId } from "./icons.ts";
 import { freeSlot, iconNode, iconNodeSize, SLOT_GAP } from "./iconNode.ts";
 import { codeFromScene, parseCode, restyleScene } from "./index.ts";
-import { cloud, cloudPack as cloudPackOf, loadBrands, loadClouds } from "./packs.ts";
+import { brandEntries, cloud, cloudEntries, cloudPack as cloudPackOf, loadBrands, loadClouds } from "./packs.ts";
 import { searchIcons } from "./search.ts";
+import { fold, ICON_WORDS, iconFrom, iconWord } from "./vocab.ts";
 
 await loadBrands();
 await loadClouds();
@@ -102,7 +103,7 @@ test("id de ícone vindo de um arquivo: só passa o que tem a forma de um", () =
 
 test("busca: exato antes de começo e meio; sem texto não lista as marcas", () => {
   const all = searchIcons("");
-  assert.equal(all.generic.length, 25);
+  assert.equal(all.generic.length, 55);
   assert.deepEqual([all.brands, all.more], [[], 0]);
   assert.equal(searchIcons("docker").brands[0].icon, "si:docker");
   assert.equal(searchIcons("POSTGRES").brands[0].icon, "si:postgresql");
@@ -226,4 +227,46 @@ test("iconSvg: nenhum ícone genérico sai com currentColor, a parte que o usa v
   }
   // O ponto da chave (o `currentColor` do Lucide) fica na cor do resto do ícone.
   assert.match(iconSvg("key", "#102030")!, /<circle [^>]*fill="#102030"/);
+});
+
+// Os 25 genéricos de antes dos ícones de processo (#424). Os outros são os novos.
+const ANTIGOS = new Set("globe server shield box database user users cloud queue key lock mail file folder network phone monitor code terminal clock gear ai function disk container".split(" "));
+
+test("ícones de processo: um nome por ícone, nas duas línguas, e todos desenham", () => {
+  const novos = ICON_WORDS.filter(([id]) => !ANTIGOS.has(id));
+  assert.equal(novos.length, 30);
+  assert.deepEqual(ICON_WORDS.map(([id]) => id).sort(), Object.keys(ICONS).sort());
+  for (const [id, pt, en] of novos) {
+    assert.equal(iconFrom(pt), id, pt);
+    assert.equal(iconFrom(en), id, en);
+    assert.equal(iconWord(id, "pt"), pt);
+    assert.equal(iconWord(id, "en"), en);
+    const svg = iconSvg(id, "#102030");
+    assert.ok(svg !== null && svg.includes('stroke="#102030"') && !/currentcolor/i.test(svg), `${id} sai sem a cor do papel`);
+    assert.ok(isIconId(id));
+  }
+});
+
+test("ícones de processo: nenhum nome novo toma o lugar de uma marca ou de um ícone de nuvem", () => {
+  const novos = ICON_WORDS.filter(([id]) => !ANTIGOS.has(id));
+  const marcas = new Map<string, string>();
+  for (const [slug, [titulo]] of brandEntries()) for (const n of [slug, titulo]) marcas.set(fold(n), `si:${slug}`);
+  for (const [slug, [titulo]] of cloudEntries()) for (const n of [slug, titulo]) if (!marcas.has(fold(n))) marcas.set(fold(n), `cloud:${slug}`);
+  assert.ok(marcas.size > 1000, "os pacotes de marca e de nuvem não carregaram");
+  const tomados = novos.flatMap(([id, pt, en]) => [pt, en].filter((n) => marcas.has(fold(n))).map((n) => `${n} (${id}) toma ${marcas.get(fold(n))}`));
+  assert.deepEqual(tomados, []);
+  // Código salvo que já usava a marca ou o ícone de nuvem continua achando o mesmo ícone.
+  for (const [nome, icon] of marcas) assert.ok(!novos.some(([, pt, en]) => pt === nome || en === nome), `${nome} → ${icon}`);
+  assert.equal(iconFrom("docker"), "si:docker");
+  assert.equal(iconFrom("aws-lambda"), "cloud:aws-lambda");
+  // "meta" é uma marca: o objetivo, em português, é "objetivo".
+  assert.equal(iconFrom("meta"), "si:meta");
+  assert.equal(iconFrom("objetivo"), "goal");
+});
+
+test("ícones de processo: a Biblioteca acha cada um pelo nome", () => {
+  for (const [id, pt, en] of ICON_WORDS.filter(([id]) => !ANTIGOS.has(id))) {
+    assert.ok(searchIcons(pt).generic.some((h) => h.icon === id), pt);
+    assert.ok(searchIcons(en).generic.some((h) => h.icon === id), en);
+  }
 });

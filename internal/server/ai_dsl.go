@@ -59,7 +59,7 @@ LANGUAGE (one statement per line, // starts a comment):
   a > b : label                    a --> b : label is a dashed (async) connection; a > b > c chains
 - id: lowercase letters and digits, no spaces, unique; declare every node before any connection that uses it.
 - papel: externo, servico, seguranca, dados, mensageria or destaque. Without one, the node takes its group's.
-- icone: only globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo or pasta. Without a name the node is a plain box.
+- icone: only globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo, pasta, bug, teste, ramo, mesclagem, commit, revisao, lancamento, pacote, alerta, metrica, tendencia, prazo, calendario, custo, aprovacao, bloqueio, robo, documento, objetivo, ideia, busca, link, bandeira, conversa, notificacao, espera, checklist, ferramenta, ciclo or estrela. Without a name the node is a plain box.
 - Every connection joins two declared nodes.
 - A sequence diagram (type sequencia) starts with the line sequencia (alone on its line, before any node), has no groups, title, notes or highlights, and one message per line: a > b : text. Its budget is %d participants (nodes) and %d messages (connections), in one frame.
 
