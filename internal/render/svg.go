@@ -53,11 +53,16 @@ func Bounds(elements []scene.Element) (b Box, ok bool) {
 	for _, el := range elements {
 		cx, cy := el.X+el.Width/2, el.Y+el.Height/2
 		sin, cos := math.Sincos(el.Angle)
+		// A free stroke is thick: its ink reaches half its width past the points.
+		var half float64
+		if el.Kind == "freedraw" {
+			half = strokeWidth(el) / 2
+		}
 		for _, p := range corners(el) {
 			x, y := p[0]-cx, p[1]-cy
 			px, py := cx+x*cos-y*sin, cy+x*sin+y*cos
-			b.MinX, b.MinY = min(b.MinX, px), min(b.MinY, py)
-			b.MaxX, b.MaxY = max(b.MaxX, px), max(b.MaxY, py)
+			b.MinX, b.MinY = min(b.MinX, px-half), min(b.MinY, py-half)
+			b.MaxX, b.MaxY = max(b.MaxX, px+half), max(b.MaxY, py+half)
 			ok = true
 		}
 	}
@@ -234,11 +239,21 @@ func shape(el scene.Element, files map[string]File) string {
 	return ""
 }
 
+// freedrawScale is how much thicker the editor draws a free stroke than its nominal
+// width: it fills an outline of 4.25 times the width, thinned by speed. Measured with
+// the editor's own outline on a sine stroke, the mean width is 2.6 to 2.9 times the
+// nominal width at 6 to 15 px between points; 3 is the round figure that stays close.
+const freedrawScale = 3
+
 func strokeWidth(el scene.Element) float64 {
-	if el.Style == nil || el.Style.StrokeWidth <= 0 {
-		return 1
+	w := 1.0
+	if el.Style != nil && el.Style.StrokeWidth > 0 {
+		w = el.Style.StrokeWidth
 	}
-	return el.Style.StrokeWidth
+	if el.Kind == "freedraw" {
+		w *= freedrawScale
+	}
+	return w
 }
 
 func stroke(el scene.Element) string {
@@ -259,6 +274,9 @@ func paint(el scene.Element, filled bool) string {
 	}
 	w := strokeWidth(el)
 	out := fmt.Sprintf(` fill="%s" stroke="%s" stroke-width="%s"`, fill, line, n(w))
+	if el.Kind == "freedraw" {
+		out += ` stroke-linecap="round"`
+	}
 	if el.Style != nil {
 		switch el.Style.StrokeStyle {
 		case "dashed":
