@@ -1,8 +1,9 @@
 import { node, text, line } from "./build.ts";
 import type { Model } from "./types.ts";
 
-export const roadmap: Model = {
+const model: Model = {
   id: "roadmap",
+  order: 50,
   name: "Roadmap",
   hint: "Fases, marcos e gates",
   stage: "planejar",
@@ -17,3 +18,5 @@ export const roadmap: Model = {
     text("Fase 3", 470, 240),
   ],
 };
+
+export default model;

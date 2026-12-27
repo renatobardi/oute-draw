@@ -337,7 +337,7 @@ await secao(4, async () => {
     const id = idDe(page) ?? await page.waitForURL(/\/scene\//).then(() => idDe(page));
     const els = await salvo(ctx, id, (e) => e.length > 0, 8000);
     const titulo = (JSON.parse(await lista(ctx)).find((r) => r[0] === id) ?? [])[1];
-    confere(els.length > 0 && titulo === nome && await painelCodigo(page).count() === 0, `modelo "${nome}": cria o desenho com o título e os elementos do modelo, sem abrir o painel de código`, `${els.length} elementos; título "${titulo}"`);
+    confere(els.length > 0 && titulo === nome && (await painelCodigo(page).count() === 1) === (nome === "Sequência"), `modelo "${nome}": cria o desenho com o título e os elementos do modelo; o painel de código abre só no modelo por código (Sequência, #382)`, `${els.length} elementos; título "${titulo}"`);
   }
 
   // O painel de código.
