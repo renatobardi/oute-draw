@@ -391,3 +391,45 @@ test("estilos do time (#462): nome com HTML e nome longo saem como texto e quebr
   assert.deepEqual(asked.filter(([m]) => m !== "GET"), [], "abrir a pergunta não pede nada ao servidor");
   await view.unmount();
 });
+
+test("estilos do time (#462): estilo excluído por outra pessoa (404) diz isso e a lista é relida, ao salvar, tornar padrão e excluir", async () => {
+  const mk = (id, name, extra = {}) => ({ id, name, default: false, style: { ...lib.OUTE_STYLE, name }, scenes: 0, updatedAt: new Date().toISOString(), ...extra });
+  const GONE = "Este estilo não existe mais: outra pessoa o excluiu. A lista foi atualizada.";
+  const me = meWith(WORKSPACES, "time-teste", person("eu", "Eu", "admin"));
+  const press = async (view, label, inside = view.host) => {
+    const b = [...inside.querySelectorAll("button")].find((x) => x.textContent.trim() === label);
+    assert.ok(b, `botão ${label}`);
+    await lib.act(async () => b.click());
+    await lib.act(async () => new Promise((r) => setTimeout(r, 30)));
+  };
+  for (const [label, confirm, method, suffix] of [["Salvar estilo", false, "PUT", ""], ["Tornar padrão", false, "PUT", "/default"], ["Excluir estilo", true, "DELETE", ""]]) {
+    let gone = false;
+    const asked = [];
+    globalThis.fetch = async (path, init) => {
+      asked.push([init?.method ?? "GET", String(path)]);
+      if (path === "/api/w/time-teste/team-styles") return json({ styles: gone ? [mk("p", "Padrão do Draw", { default: true })] : [mk("p", "Padrão do Draw", { default: true }), mk("b", "Cliente Beta")], default: lib.OUTE_STYLE, max: 20 });
+      if (path === "/api/w/time-teste/team-style") return json({ style: lib.OUTE_STYLE, default: lib.OUTE_STYLE, presets: { rules: "", examples: [], references: [] } });
+      if (String(path).startsWith("/api/w/time-teste/team-styles/b")) {
+        gone = true; // outra pessoa excluiu entre a leitura da lista e este pedido
+        return json({ error: "not found" }, 404);
+      }
+      return json({ error: "not found" }, 404);
+    };
+    const view = await mount(lib.createElement(lib.TeamStyle, { me }));
+    for (let i = 0; i < 40 && !view.host.querySelector('ul[aria-label="Estilos do time"]'); i++) await lib.act(async () => new Promise((r) => setTimeout(r, 25)));
+    const rows = () => [...view.host.querySelectorAll('ul[aria-label="Estilos do time"] button')];
+    assert.equal(rows().length, 2, label);
+    await lib.act(async () => rows()[1].click());
+    await press(view, label);
+    if (confirm) await press(view, "Excluir estilo", view.host.querySelector("dialog"));
+    const alert = view.host.querySelector('[role="alert"]');
+    assert.ok(alert, `${label}: o aviso aparece`);
+    assert.equal(alert.textContent, GONE, label);
+    assert.equal(rows().length, 1, `${label}: a lista foi relida e já não tem o estilo`);
+    assert.ok(rows()[0].textContent.includes("Padrão do Draw"));
+    assert.ok(asked.some(([m, p]) => m === method && p === `/api/w/time-teste/team-styles/b${suffix}`), `${label}: o pedido foi feito`);
+    assert.equal(asked.filter(([m, p]) => m === "GET" && p === "/api/w/time-teste/team-styles").length, 2, `${label}: a lista foi pedida de novo`);
+    assertInert(view.host);
+    await view.unmount();
+  }
+});

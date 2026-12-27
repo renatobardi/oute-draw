@@ -16,8 +16,13 @@ const OPTIONS: { key: "color" | "finish" | "font" | "connector" | "text"; label:
   { key: "text", label: "Texto", values: [["s", "P"], ["m", "M"], ["l", "G"]] },
 ];
 
-const failure = (e: unknown, fallback: string) =>
-  e instanceof ApiError && e.status === 403
+const GONE = "Este estilo não existe mais: outra pessoa o excluiu. A lista foi atualizada.";
+
+/** `style`: o pedido é sobre um estilo da lista; 404 ali é estilo já excluído (nos presets, 404 não tem esse sentido). */
+const failure = (e: unknown, fallback: string, style = false) =>
+  style && e instanceof ApiError && e.status === 404
+    ? GONE
+    : e instanceof ApiError && e.status === 403
     ? "Só quem é admin pode alterar."
     : e instanceof ApiError && e.status === 409
       ? e.message.includes("default")
@@ -89,6 +94,16 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
     if (entry) open(entry);
   };
 
+  /** 404 ao salvar, tornar padrão ou excluir: outra pessoa já excluiu o estilo. Relê a lista, para a tela não repetir o erro. */
+  const refreshIfGone = async (e: unknown) => {
+    if (!(e instanceof ApiError) || e.status !== 404) return;
+    try {
+      take(await api.teamStyles(), "");
+    } catch {
+      // A mensagem já diz que o estilo saiu; a lista volta no próximo carregamento.
+    }
+  };
+
   const startNew = () => {
     setPick("new");
     setStyle({ ...defaultStyle, name: "" });
@@ -110,7 +125,8 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
         setMsg({ part: "style", text: current?.default ? "Estilo salvo. Os desenhos novos já usam." : "Estilo salvo.", ok: true });
       }
     } catch (e) {
-      setMsg({ part: "style", text: failure(e, "Não foi possível salvar. Tente de novo."), ok: false });
+      await refreshIfGone(e);
+      setMsg({ part: "style", text: failure(e, "Não foi possível salvar. Tente de novo.", true), ok: false });
     }
     setBusy(false);
   };
@@ -122,7 +138,8 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
       take(await api.setDefaultTeamStyle(pick), pick);
       setMsg({ part: "style", text: "Este é o estilo padrão. Os desenhos que não escolheram um estilo passam a segui-lo.", ok: true });
     } catch (e) {
-      setMsg({ part: "style", text: failure(e, "Não foi possível mudar o padrão. Tente de novo."), ok: false });
+      await refreshIfGone(e);
+      setMsg({ part: "style", text: failure(e, "Não foi possível mudar o padrão. Tente de novo.", true), ok: false });
     }
     setBusy(false);
   };
@@ -137,7 +154,8 @@ export const TeamStyle = ({ me }: { me: Me | null }) => {
       const n = v.released ?? 0;
       setMsg({ part: "style", text: n ? `Estilo excluído. ${drawings(n)} que o usava${n === 1 ? "" : "m"} voltou a seguir o padrão; o conteúdo não mudou.` : "Estilo excluído.", ok: true });
     } catch (e) {
-      setMsg({ part: "style", text: failure(e, "Não foi possível excluir. Tente de novo."), ok: false });
+      await refreshIfGone(e);
+      setMsg({ part: "style", text: failure(e, "Não foi possível excluir. Tente de novo.", true), ok: false });
     }
     setBusy(false);
   };
