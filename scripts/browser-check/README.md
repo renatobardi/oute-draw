@@ -35,6 +35,51 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 
 ## Ambiente (fora do repositório)
 
+### Chromium e WebKit nas sessões (#501)
+
+Os roteiros que usam `lib.mjs` aceitam `BROWSER=firefox|chromium|webkit` (padrão `firefox`: sem a variável nada muda) e
+`PLAYWRIGHT_EXECUTABLE` (o executável do navegador, quando o do Playwright não abre). `montar-fluxo.mjs`,
+`codigo-na-fila.mjs` e `custo-observador.mjs` já liam as duas.
+
+O ambiente das sessões (arm64, sem root) não traz as bibliotecas que o Chromium e o WebKit pedem. `navegadores.sh` as
+prepara numa pasta fora do repositório (`NAV_DIR`, padrão `~/.cache/oute-navegadores`), sem root e sem mexer no sistema:
+
+```bash
+scripts/browser-check/navegadores.sh            # baixa playwright-core, os três navegadores e os .deb que o ldd pede
+source ~/.cache/oute-navegadores/env.sh         # PLAYWRIGHT_CORE, NAV_CHROMIUM, NAV_WEBKIT, NAV_FIREFOX e a função `navegador`
+navegador webkit   node scripts/browser-check/seta-presa-ao-no.mjs
+navegador chromium node scripts/browser-check/seta-presa-ao-no.mjs
+# o mesmo, sem a função:
+BROWSER=webkit PLAYWRIGHT_EXECUTABLE="$NAV_WEBKIT" node scripts/browser-check/seta-presa-ao-no.mjs
+```
+
+O que o script faz: instala `playwright-core` 1.66.1 e baixa Chromium, WebKit e Firefox (`~/.cache/ms-playwright`); roda
+`ldd` nos executáveis; para cada biblioteca que falta (`libgbm`, `libgles2`, GStreamer, WPE, `libsoup`…), acha o pacote em
+`Contents-<arq>.gz` do espelho do Ubuntu, baixa o `.deb`, extrai em `NAV_DIR/root` e repete até o `ldd` não achar mais nada
+faltando. Escreve `chromium.sh` e `webkit.sh` (lançadores com `LD_LIBRARY_PATH`; no WebKit, o `MiniBrowser` WPE com
+`EGL_PLATFORM=surfaceless`). `navegadores.sh --so-verificar` não baixa nada: roda o `ldd` e lista o que falta (saída 2).
+Com root, o script usa `playwright install --with-deps chromium webkit firefox`, o mesmo caminho do
+`.github/workflows/e2e-producao.yml`. Variáveis: `NAV_DIR`, `NAV_PLAYWRIGHT`, `NAV_MIRROR`, `NAV_CODENAME`.
+
+**O que o WebKit sem tela não mede.** O WebKit WPE rodando sem tela (`surfaceless`) não pinta como um navegador de
+verdade: não use para fluidez. No [PR #490](https://github.com/renatobardi/oute-draw/pull/490) o quadro p50 ficou entre 25 e
+103 ms, número de quem não desenha na tela. Serve para o que o roteiro lê do DOM, do desenho salvo e do que o servidor
+devolve; tempo de quadro e de pintura se medem no Chromium ou no Firefox.
+
+**Quando um pacote não baixa.** O script para com a mensagem `não baixou <url> (pacote <nome>)`. Em ordem: (1) rode de novo, o
+cache em `NAV_DIR/cache` guarda o que já veio; (2) `NAV_MIRROR=<outro espelho do Ubuntu>`; (3) `NAV_CODENAME=<série>` se
+`/etc/os-release` não diz a certa; (4) baixe o `.deb` por outro meio, extraia com `dpkg-deb -x <arquivo> NAV_DIR/root` e rode o
+script de novo; (5) o que ainda faltar vira pedido para a imagem do worker, que é do `oute-agent` (fora do escopo deste repositório).
+
+**Versões conferidas** (Playwright 1.66.1):
+
+| Arquitetura | Chromium | WebKit (MiniBrowser WPE) | Firefox | Sistema | Resultado |
+|---|---|---|---|---|---|
+| arm64 (aarch64) | 161.0.8219.4 | 27.2 | 162.0.1 | Ubuntu 26.04 (`resolute`), Node 26.15.0 | `seta-presa-ao-no.mjs` chega a "tudo ok" nos três (53 linhas `ok` em cada), num `HOME` novo, sem root |
+| x86_64 (amd64) | não verificado | não verificado | não verificado | não verificado | o script escolhe `archive.ubuntu.com` e o triplet `x86_64-linux-gnu`, mas não rodou nessa arquitetura |
+
+O script imprime a versão de cada navegador no fim, e `lib.mjs` imprime `navegador: <motor> <versão>` na saída de erro ao abrir.
+
 - `playwright-core` 1.66.1 numa pasta de trabalho (`npm i playwright-core@1.66.1`) e o Firefox dele (`npx playwright-core install firefox`).
   Aponte `PLAYWRIGHT_CORE` para `.../node_modules/playwright-core`. O Firefox de `/opt/oute/firefox` é o de série e não fala o protocolo do Playwright.
 - O app local: `npm ci && npm run build` em `web/`, `go build ./cmd/oute-draw`, um Postgres local e

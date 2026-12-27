@@ -1,4 +1,5 @@
-// Apoio dos scripts de conferência no navegador (issue #174): abre o Firefox, escolhe tema e largura,
+// Apoio dos scripts de conferência no navegador (issue #174): abre o navegador (Firefox, ou o que `BROWSER` pedir),
+// escolhe tema e largura,
 // guarda capturas e conta pedidos. Nada aqui toca produção: o app é local, com dados de teste.
 //
 // Precisa de `playwright-core` 1.66.1 (instalado fora do repositório: `npm i playwright-core@1.66.1` numa
@@ -6,13 +7,15 @@
 // (`npx playwright-core install firefox`). O Firefox de /opt/oute/firefox é o de série e não aceita o
 // protocolo do Playwright.
 //
-// Variáveis: DRAW_URL (padrão: a porta 8099 da máquina local), DRAW_SHOTS (pasta das capturas).
+// Variáveis: DRAW_URL (padrão: a porta 8099 da máquina local), DRAW_SHOTS (pasta das capturas),
+// BROWSER=firefox|chromium|webkit (padrão firefox, #501) e PLAYWRIGHT_EXECUTABLE (o executável do navegador, quando
+// o do Playwright não abre). `scripts/browser-check/navegadores.sh` prepara os dois sem root; ver o README.
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
 const require = createRequire(import.meta.url);
-const { firefox } = require(process.env.PLAYWRIGHT_CORE ?? "playwright-core");
+const pw = require(process.env.PLAYWRIGHT_CORE ?? "playwright-core");
 
 const scheme = "http"; // só a máquina local
 export const base = process.env.DRAW_URL ?? `${scheme}://127.0.0.1:8099`;
@@ -20,7 +23,16 @@ export const shots = process.env.DRAW_SHOTS ?? "docs/design/capturas";
 export const widths = [1280, 390];
 export const themes = ["claro", "escuro"];
 
-export const launch = (opts) => firefox.launch(opts);
+export const engine = process.env.BROWSER ?? "firefox";
+if (!["firefox", "chromium", "webkit"].includes(engine)) throw new Error(`BROWSER=${engine}: use firefox, chromium ou webkit`);
+
+/** Abre o navegador de `BROWSER`. `PLAYWRIGHT_EXECUTABLE`, quando posto, vale sobre o `executablePath` de `opts`. Diz na saída de erro qual abriu. */
+export async function launch(opts) {
+  const executablePath = process.env.PLAYWRIGHT_EXECUTABLE;
+  const b = await pw[engine].launch({ ...opts, ...(executablePath ? { executablePath } : {}) });
+  console.error(`navegador: ${engine} ${b.version()}`);
+  return b;
+}
 
 /** Uma página nova na largura e no tema pedidos (`claro` ou `escuro`). Altura: 800 px a 1280 de largura, 844 px a 390 (a de um celular). */
 export async function open(browser, { width, theme }) {
@@ -47,7 +59,7 @@ export async function api(page, method, path, body) {
 
 export const log = (...a) => console.log(...a);
 
-/** Compara duas capturas pixel a pixel no próprio Firefox (canvas): quantos pixels diferem e a caixa que os contém. */
+/** Compara duas capturas pixel a pixel no próprio navegador (canvas): quantos pixels diferem e a caixa que os contém. */
 export async function diffPNG(browser, fileA, fileB) {
   const page = await browser.newPage();
   const url = (f) => `data:image/png;base64,${readFileSync(f).toString("base64")}`;
@@ -89,7 +101,7 @@ export async function diffPNG(browser, fileA, fileB) {
   return r;
 }
 
-/** Um contexto do Firefox que entra como `email` num app em `DRAW_AUTH_MODE=proxy` (o cabeçalho que o proxy de login poria). */
+/** Um contexto do navegador que entra como `email` num app em `DRAW_AUTH_MODE=proxy` (o cabeçalho que o proxy de login poria). */
 export async function openAs(browser, { width, theme, email, name }) {
   const ctx = await browser.newContext({
     viewport: { width, height: width < 500 ? 844 : 800 },
