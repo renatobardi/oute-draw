@@ -6,4 +6,5 @@ trás, como preparar a sessão e como rodar estão em [`docs/teste-e2e-producao.
 - `run.mjs`: o executor. `lib/harness.mjs`: contextos, a guarda e o registro. `lib/app.mjs`: atalhos das telas.
   `lib/report.mjs`: o relatório.
 - `suites/`: as jornadas, na ordem do nome do arquivo.
-- `test/`: o teste da guarda (`npm test`).
+- `lib/zip.mjs`: lê o `.zip` exportado, para conferir o que está dentro.
+- `test/`: os testes da guarda, do veredito do relatório e da leitura do zip (`npm test`).
