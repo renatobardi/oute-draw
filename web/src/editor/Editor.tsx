@@ -540,6 +540,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     setPasted(source);
     setPanel("code");
   }, [engine, sceneId]);
+  // Também vale para o código da IA: sem entrada na fila, `settlePending` não faz nada.
   const dropPasted = useCallback(() => {
     if (sceneId) settlePending(sceneId);
     setPasted(undefined);

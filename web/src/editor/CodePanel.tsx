@@ -86,20 +86,22 @@ export const CodePanel = ({
   }, [revision, read]);
 
   const apply = useCallback(
-    async (source: string) => {
-      if (running.current || !canEdit) return;
+    /** `false` quando outra aplicação está em curso e o código nem foi lido; o resto conta como tratado. */
+    async (source: string): Promise<boolean> => {
+      if (running.current) return false;
+      if (!canEdit) return true;
       const parsed = parseCode(source);
       setErrors(parsed.errors);
       setWarnings(parsed.warnings);
       setFailure("");
-      if (parsed.errors.length) return;
+      if (parsed.errors.length) return true;
       running.current = true;
       setBusy(true);
       // Mermaid e PlantUML entram convertidos: dali em diante o código é o do Draw.
       const kept = parsed.converted ? printDsl(parsed.diagram) : source;
       try {
         // As figuras do time que o código cita vêm agora, só as que faltam.
-        if (!(await drawParsed(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current))) return;
+        if (!(await drawParsed(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current))) return false;
         setCode({ base: kept, text: kept, behind: false });
       } catch {
         if (alive.current) setFailure("Não foi possível montar o desenho com este código.");
@@ -107,6 +109,7 @@ export const CodePanel = ({
         running.current = false;
         if (alive.current) setBusy(false);
       }
+      return true;
     },
     [engine, canEdit],
   );
@@ -120,8 +123,8 @@ export const CodePanel = ({
       pending.current = undefined;
       if (source === undefined) return;
       // Só depois de tratar o código ele sai da fila; se o painel fechar antes, o editor ainda o tem.
-      void apply(source).then(() => {
-        if (alive.current) onInitialUsed();
+      void apply(source).then((treated) => {
+        if (treated && alive.current) onInitialUsed();
       });
     }, 100);
     return () => clearTimeout(timer);
