@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 
 import { StartCard } from "../../src/editor/StartCard.tsx";
-import { TEMPLATES } from "../../src/pages/workspace/templates.ts";
+import { MODELS } from "../../src/models/index.ts";
 import { setWorkspace } from "../../src/workspace.ts";
 
-export { setWorkspace, StartCard, TEMPLATES, act, createElement, createRoot };
+export { setWorkspace, StartCard, MODELS, act, createElement, createRoot };

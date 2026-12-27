@@ -23,7 +23,7 @@ import { Profile } from "./workspace/Profile";
 import { Settings } from "./workspace/Settings";
 import { Integrations } from "./workspace/Integrations";
 import { Tokens } from "./workspace/Tokens";
-import type { Template } from "./workspace/templates";
+import type { Model } from "../models/index.ts";
 
 type Modal =
   | { kind: "new" }
@@ -160,11 +160,13 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     }
   };
 
-  const createScene = async (template?: Template, code?: string) => {
+  const createScene = async (template?: Model, pasted?: string) => {
+    // O modelo com código segue o caminho do código colado.
+    const code = pasted ?? template?.code;
     if (busy) return;
     setBusy("create");
     try {
-      const elements = template ? (await import("../engine")).restoreScene(template.elements()) : undefined;
+      const elements = template?.elements ? (await import("../engine")).restoreScene(template.elements()) : undefined;
       const { id } = await api.createScene({
         title: template?.name ?? "Sem título",
         collectionId: view.kind === "collection" ? view.id : null,

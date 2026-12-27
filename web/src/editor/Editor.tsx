@@ -1182,7 +1182,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 pl-16 max-sm:items-start max-sm:pt-16">
               <StartCard
                 onCode={insertAiCode}
-                onTemplate={(t) => engine.addElements(t.elements())}
+                onTemplate={(t) => (t.code !== undefined ? insertAiCode(t.code) : engine.addElements(t.elements()))}
                 onPasteCode={() => setPanel("code")}
                 onClose={() => setStartClosed(true)}
               />

@@ -205,7 +205,7 @@ test("modelo, colar código e fechar chamam o editor; o modelo escolhido é o cl
   const ui = await openCard({ onTemplate: (t) => calls.push(`modelo:${t.id}`), onPasteCode: () => calls.push("codigo"), onClose: () => calls.push("fechar") });
   await lib.act(async () => ui.button("Usar um modelo").click());
   assert.equal(ui.host.querySelector("textarea"), null, "no modo modelo não há campo de descrição");
-  const second = lib.TEMPLATES[1];
+  const second = lib.MODELS[1];
   await lib.act(async () => ui.button(second.name).click());
   await lib.act(async () => ui.button("Colar código").click());
   await lib.act(async () => ui.host.querySelector('button[aria-label="Fechar e desenhar direto"]').click());
