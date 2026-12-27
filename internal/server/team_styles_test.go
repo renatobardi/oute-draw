@@ -360,6 +360,73 @@ func TestTheStyleSavedBeforeBecomesTheDefault(t *testing.T) {
 	}
 }
 
+// The legacy name, an empty name and a missing name in the style saved before the list (migration 0035, #477):
+// the legacy name becomes the built-in one (in the column and inside the JSON); an empty or missing name makes
+// no style, because the server already uses the built-in default there.
+func TestTheStyleSavedBeforeWithLegacyEmptyOrMissingName(t *testing.T) {
+	setup(t)
+	conn := testConn(t)
+	ctx := context.Background()
+	const step = "0035_team_styles.sql"
+	run := schemaUpTo(t, conn, step)
+	var first string
+	if err := conn.QueryRow(ctx, `SELECT id FROM workspaces`).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	d := store.DefaultTeamStyle()
+	palette := mustJSON(t, d.Palette)
+	cases := []struct {
+		slug, raw string
+		want      string // "" = no style row
+	}{
+		{"legado", fmt.Sprintf(`{"name":"Oute padrão","palette":%s,"color":"strong"}`, palette), "Padrão do Draw"},
+		{"vazio", fmt.Sprintf(`{"name":"","palette":%s}`, palette), ""},
+		{"branco", fmt.Sprintf(`{"name":"   ","palette":%s}`, palette), ""},
+		{"nulo", fmt.Sprintf(`{"palette":%s}`, palette), ""},
+	}
+	ids := map[string]string{}
+	for i, c := range cases {
+		id := first
+		if i > 0 {
+			id = store.NewID()
+			if _, err := conn.Exec(ctx, `INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, $2)`, id, c.slug); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ids[c.slug] = id
+		if _, err := wsConn(t, id).Exec(ctx, `INSERT INTO team_style (style) VALUES ($1) ON CONFLICT (workspace_id) DO UPDATE SET style = EXCLUDED.style`, c.raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run(step)
+
+	for _, c := range cases {
+		var n int
+		var name, inside string
+		var isDefault bool
+		err := conn.QueryRow(ctx, `SELECT count(*) FROM team_styles WHERE workspace_id = $1`, ids[c.slug]).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.want == "" {
+			if n != 0 {
+				t.Errorf("%s: %d styles from a style with no usable name, want none", c.slug, n)
+			}
+			continue
+		}
+		if n != 1 {
+			t.Fatalf("%s: %d styles, want 1", c.slug, n)
+		}
+		if err := conn.QueryRow(ctx, `SELECT name, style->>'name', is_default FROM team_styles WHERE workspace_id = $1`, ids[c.slug]).Scan(&name, &inside, &isDefault); err != nil {
+			t.Fatal(err)
+		}
+		if name != c.want || inside != c.want || !isDefault {
+			t.Errorf("%s: name %q, name in the JSON %q, default %v; want %q in both and default", c.slug, name, inside, isDefault, c.want)
+		}
+	}
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
