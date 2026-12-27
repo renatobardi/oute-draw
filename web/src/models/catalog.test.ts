@@ -118,3 +118,12 @@ test("a verificação pega o modelo ruim: sem nome, etapa errada, código invál
   assert.ok(problems({ ...base, code: `a "A"\nb "B"\n${edges}` }).some((p) => p.includes("13 ligações (máximo 12)")));
   assert.deepEqual(problems({ ...base, code: 'a "A"\nb "B"\na > b' }), []);
 });
+
+test("o fluxo de autenticação é um modelo de sequência da etapa Decidir e proteger, dentro do orçamento (#427)", () => {
+  const m = MODELS.find((x) => x.id === "auth-flow");
+  assert.ok(m, "auth-flow ausente");
+  assert.equal(m.stage, "decidir-proteger");
+  const d = parseCode(m.code!).diagram;
+  assert.equal(d.kind, "sequence");
+  assert.ok(d.nodes.length <= 7 && d.edges.length <= 20, `${d.nodes.length} participantes, ${d.edges.length} mensagens`);
+});
