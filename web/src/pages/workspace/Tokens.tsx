@@ -90,7 +90,7 @@ export const CreateDialog = ({ canEdit, onCreated, onClose }: { canEdit: boolean
         </Label>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium">O que ele pode fazer</legend>
-          {SCOPES.filter((s) => canEdit || s.id !== "write").map((s) => (
+          {SCOPES.filter((s) => canEdit || (s.id !== "write" && s.id !== "delete")).map((s) => (
             <label key={s.id} className="flex min-h-6 items-start gap-2.5">
               <input
                 type="checkbox"

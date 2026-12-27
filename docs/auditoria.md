@@ -15,7 +15,7 @@ migração `0025_audit.sql`.
 
 ## Auditoria
 
-**Ações que deixam linha:** desenho para a lixeira, restaurado e excluído de vez; versão restaurada e excluída;
+**Ações que deixam linha:** desenho para a lixeira, restaurado e excluído de vez (também quando é um agente, por token: a autora é a pessoa dona do token, e o detalhe traz `via` e o id do token); versão restaurada e excluída;
 comentário, coleção e ícone excluídos; link e incorporação criados e revogados; convite criado, cancelado e aceito;
 papel mudado, pessoa removida, saída; token de API criado e revogado; chave de IA salva e excluída; IA ligada e
 desligada; workspace criado, com o nome mudado, exportado, exclusão pedida e cancelada; conta excluída.

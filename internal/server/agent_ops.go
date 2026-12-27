@@ -96,15 +96,16 @@ func (s *Server) agentErr(err error) *agentError {
 }
 
 type sceneSummary struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	CollectionID *string   `json:"collectionId" jsonschema:"null quando o desenho está fora de coleções"`
-	OwnerName    string    `json:"ownerName"`
-	Version      int64     `json:"version"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
-	Path         string    `json:"path" jsonschema:"onde uma pessoa abre o desenho, neste servidor"`
-	URL          string    `json:"url,omitempty" jsonschema:"o endereço completo do desenho, para entregar a uma pessoa do workspace; ausente quando o servidor não sabe o próprio endereço"`
+	ID           string     `json:"id"`
+	Title        string     `json:"title"`
+	CollectionID *string    `json:"collectionId" jsonschema:"null quando o desenho está fora de coleções"`
+	OwnerName    string     `json:"ownerName"`
+	Version      int64      `json:"version"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	TrashedAt    *time.Time `json:"trashedAt,omitempty" jsonschema:"quando o desenho foi para a lixeira; só aparece em desenho que está nela"`
+	Path         string     `json:"path" jsonschema:"onde uma pessoa abre o desenho, neste servidor"`
+	URL          string     `json:"url,omitempty" jsonschema:"o endereço completo do desenho, para entregar a uma pessoa do workspace; ausente quando o servidor não sabe o próprio endereço"`
 }
 
 type sceneDetail struct {
@@ -118,7 +119,7 @@ type sceneDetail struct {
 // workspace: a member opens it without the app having to find where the drawing is.
 func (c *agentCall) summary(m store.SceneMeta) sceneSummary {
 	out := sceneSummary{ID: m.ID, Title: m.Title, CollectionID: m.CollectionID, OwnerName: m.OwnerName, Version: m.Version,
-		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, Path: "/w/" + c.space.Slug + "/scene/" + m.ID}
+		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, TrashedAt: m.DeletedAt, Path: "/w/" + c.space.Slug + "/scene/" + m.ID}
 	if c.base != "" {
 		out.URL = c.base + out.Path
 	}
@@ -134,8 +135,9 @@ func (c *agentCall) detail(sc store.Scene, res dsl.Result) sceneDetail {
 	return d
 }
 
-func (s *Server) agentList(ctx context.Context, c *agentCall, query, collection string) ([]sceneSummary, error) {
-	list, err := s.store.ListScenes(ctx, store.SceneFilter{Query: strings.TrimSpace(query), Collection: collection})
+// agentList lists the drawings, or with trash the ones in the trash and only those.
+func (s *Server) agentList(ctx context.Context, c *agentCall, query, collection string, trash bool) ([]sceneSummary, error) {
+	list, err := s.store.ListScenes(ctx, store.SceneFilter{Query: strings.TrimSpace(query), Collection: collection, Trash: trash})
 	if err != nil {
 		return nil, err
 	}
@@ -254,6 +256,88 @@ func (s *Server) agentPatch(ctx context.Context, c *agentCall, id string, in sce
 	s.hub.Notify(id, "meta", nil)
 	sc, err := s.liveScene(ctx, id)
 	return c.summary(sc.SceneMeta), err
+}
+
+// agentTrash sends a drawing to the trash, which can be undone (agentRestore).
+func (s *Server) agentTrash(ctx context.Context, c *agentCall, id string) (sceneSummary, error) {
+	sc, err := s.store.GetScene(ctx, id)
+	if err != nil {
+		return sceneSummary{}, err
+	}
+	if sc.DeletedAt != nil {
+		return sceneSummary{}, refuse(http.StatusConflict, "the drawing is already in the trash")
+	}
+	if err := s.store.SetSceneDeleted(ctx, id, true); err != nil {
+		return sceneSummary{}, err
+	}
+	s.auditAgent(ctx, c, "scene.trashed", id)
+	sc, err = s.store.GetScene(ctx, id)
+	return c.summary(sc.SceneMeta), err
+}
+
+// agentRestore takes a drawing out of the trash, as it was: the content and the version
+// are not touched.
+func (s *Server) agentRestore(ctx context.Context, c *agentCall, id string) (sceneSummary, error) {
+	sc, err := s.store.GetScene(ctx, id)
+	if err != nil {
+		return sceneSummary{}, err
+	}
+	if sc.DeletedAt == nil {
+		return sceneSummary{}, refuse(http.StatusConflict, "the drawing is not in the trash")
+	}
+	if err := s.store.SetSceneDeleted(ctx, id, false); err != nil {
+		return sceneSummary{}, err
+	}
+	s.auditAgent(ctx, c, "scene.restored", id)
+	sc, err = s.store.GetScene(ctx, id)
+	return c.summary(sc.SceneMeta), err
+}
+
+// purged is the answer to deleting for good.
+type purged struct {
+	ID      string `json:"id"`
+	Deleted bool   `json:"deleted"`
+}
+
+// agentPurge deletes for good a drawing that is already in the trash. Like the screen, only
+// who made it, or who administers the workspace, may; unlike it, a drawing that is not in the
+// trash is refused, so one call never takes a drawing from in use to gone.
+func (s *Server) agentPurge(ctx context.Context, c *agentCall, id string) (purged, error) {
+	sc, err := s.store.GetScene(ctx, id)
+	if err != nil {
+		return purged{}, err
+	}
+	if !isAdmin(c.user.Role) {
+		owner, err := s.store.SceneOwner(ctx, id)
+		if err != nil {
+			return purged{}, err
+		}
+		if owner != c.user.ID {
+			return purged{}, refuse(http.StatusForbidden, "only who made the drawing, or an admin, deletes it for good")
+		}
+	}
+	if sc.DeletedAt == nil {
+		return purged{}, refuse(http.StatusConflict, "only a drawing already in the trash is deleted for good: send it there first")
+	}
+	if err := s.store.PurgeScene(ctx, id); err != nil {
+		return purged{}, err
+	}
+	s.auditAgent(ctx, c, "scene.purged", id)
+	return purged{ID: id, Deleted: true}, nil
+}
+
+// auditAgent writes the line of the workspace trail for what an agent did to a drawing,
+// with the same action the screen writes. Who did it is the person of the token; the token
+// is in the detail. It outlives a client that hung up, and a failure to write it is logged:
+// what was done stays done.
+func (s *Server) auditAgent(ctx context.Context, c *agentCall, action, sceneID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	e := store.AuditEntry{ActorID: &c.user.ID, Action: action, TargetKind: "scene", TargetID: sceneID, IP: c.ip,
+		Detail: map[string]any{"via": "api", "token": c.token.ID}}
+	if err := s.store.RecordAudit(ctx, e); err != nil {
+		s.log.Error("audit", "action", action, "user", c.user.ID, "target", sceneID, "token", c.token.ID, "err", err)
+	}
 }
 
 func (s *Server) agentCreateCollection(ctx context.Context, c *agentCall, name string) (store.Collection, error) {

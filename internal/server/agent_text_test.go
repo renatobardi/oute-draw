@@ -18,7 +18,7 @@ func TestTheTextForAgentsMatchesTheAPI(t *testing.T) {
 		t.Fatalf("the text was not filled in:\n%.400s", text)
 	}
 	listed := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?m)^    (GET|POST|PUT|PATCH) +(/api/v1/[^ ?]+)`).FindAllStringSubmatch(text, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^    (GET|POST|PUT|PATCH|DELETE) +(/api/v1/[^ ?]+)`).FindAllStringSubmatch(text, -1) {
 		listed[m[1]+" "+m[2]] = true
 	}
 	for _, rt := range e.srv.agentRoutes() {

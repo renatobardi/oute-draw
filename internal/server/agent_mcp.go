@@ -79,6 +79,7 @@ type (
 	listScenesIn struct {
 		Query      string `json:"query,omitempty" jsonschema:"texto buscado no título e no conteúdo"`
 		Collection string `json:"collection,omitempty" jsonschema:"id de uma coleção, ou none para os que estão fora de coleções"`
+		Trash      bool   `json:"trash,omitempty" jsonschema:"true lista só os desenhos que estão na lixeira (para restaurar ou apagar de vez); o padrão lista os que não estão"`
 	}
 	listScenesOut struct {
 		Scenes []sceneSummary `json:"scenes"`
@@ -181,7 +182,13 @@ var toolKinds = map[string]toolKind{
 	"remove_elements": {title: "Remover formas", overwrites: true},
 	"rename_scene":    {title: "Renomear um desenho", overwrites: true, repeatable: true},
 	// Moving loses nothing: the drawing is the same, somewhere else.
-	"move_scene":   {title: "Mover para uma coleção", repeatable: true},
+	"move_scene": {title: "Mover para uma coleção", repeatable: true},
+	// Destructive for a client: it is what makes it ask the person. The trash has a way back,
+	// and a second run finds the drawing already there and fails.
+	"trash_scene":   {title: "Mandar para a lixeira", overwrites: true},
+	"restore_scene": {title: "Restaurar da lixeira"},
+	// No way back, and a second run finds nothing to delete, and fails.
+	"delete_scene": {title: "Apagar de vez, sem volta", overwrites: true},
 	"add_comment":  {title: "Comentar"},
 	"review_scene": {title: "Revisar arquitetura e segurança", reaches: true},
 }
@@ -212,9 +219,9 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 		func(context.Context, struct{}) (me, string, error) {
 			return c.me(), "", nil
 		})
-	tool(s, m, c, scopeRead, "list_scenes", "Lista os desenhos, do mais recente ao mais antigo (até 500). "+untrusted,
+	tool(s, m, c, scopeRead, "list_scenes", "Lista os desenhos, do mais recente ao mais antigo (até 500). Com trash=true lista os da lixeira, com a data em que foram para lá. "+untrusted,
 		func(ctx context.Context, in listScenesIn) (listScenesOut, string, error) {
-			list, err := s.agentList(ctx, c, in.Query, in.Collection)
+			list, err := s.agentList(ctx, c, in.Query, in.Collection, in.Trash)
 			return listScenesOut{list}, "", err
 		})
 	tool(s, m, c, scopeRead, "list_collections", "Lista as coleções de desenhos.",
@@ -281,6 +288,21 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 	tool(s, m, c, scopeWrite, "move_scene", "Move um desenho para uma coleção, ou para fora de todas (collectionId: null).",
 		func(ctx context.Context, in moveSceneIn) (sceneSummary, string, error) {
 			out, err := s.agentPatch(ctx, c, in.ID, scenePatch{Move: true, CollectionID: in.CollectionID, Version: in.Version})
+			return out, in.ID, err
+		})
+	tool(s, m, c, scopeWrite, "trash_scene", "Manda um desenho para a lixeira: ele sai da lista e some para quem o abre, mas tem volta, com restore_scene, até a lixeira ser esvaziada (o prazo é do workspace). Só mande o que a pessoa pediu.",
+		func(ctx context.Context, in sceneIn) (sceneSummary, string, error) {
+			out, err := s.agentTrash(ctx, c, in.ID)
+			return out, in.ID, err
+		})
+	tool(s, m, c, scopeWrite, "restore_scene", "Tira um desenho da lixeira. O conteúdo e a versão são os de antes. Para achar o que restaurar, use list_scenes com trash=true.",
+		func(ctx context.Context, in sceneIn) (sceneSummary, string, error) {
+			out, err := s.agentRestore(ctx, c, in.ID)
+			return out, in.ID, err
+		})
+	tool(s, m, c, scopeDelete, "delete_scene", "APAGA DE VEZ um desenho que já está na lixeira, com as versões, os comentários e as imagens dele. NÃO TEM VOLTA: depois disso nem restore_scene o traz. Só apaga quem criou o desenho ou administra o workspace, e só o que está na lixeira (use trash_scene antes, e list_scenes com trash=true para conferir). Só apague o que a pessoa pediu para apagar de vez.",
+		func(ctx context.Context, in sceneIn) (purged, string, error) {
+			out, err := s.agentPurge(ctx, c, in.ID)
 			return out, in.ID, err
 		})
 	tool(s, m, c, scopeRead, "export_image", "Exporta o desenho como imagem. format=png devolve a imagem em si: peça-a depois de criar ou mudar um desenho, olhe o resultado (rótulos sobrepostos, grupos apertados, setas cruzadas) e corrija o código. Sem format, devolve o texto de um SVG simplificado.",

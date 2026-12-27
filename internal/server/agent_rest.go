@@ -38,6 +38,9 @@ func (s *Server) agentRoutes() []agentRoute {
 		{method: "GET", path: "/api/v1/scenes", scope: scopeRead, handle: s.v1Scenes, tools: []string{"list_scenes"}},
 		{method: "POST", path: "/api/v1/scenes", scope: scopeWrite, handle: s.v1CreateScene, tools: []string{"create_scene"}},
 		{method: "GET", path: "/api/v1/scenes/{id}", scope: scopeRead, handle: s.v1Scene, tools: []string{"get_scene"}},
+		{method: "DELETE", path: "/api/v1/scenes/{id}", scope: scopeWrite, handle: s.v1Trash, tools: []string{"trash_scene"}},
+		{method: "POST", path: "/api/v1/scenes/{id}/restore", scope: scopeWrite, handle: s.v1Restore, tools: []string{"restore_scene"}},
+		{method: "DELETE", path: "/api/v1/trash/{id}", scope: scopeDelete, handle: s.v1Purge, tools: []string{"delete_scene"}},
 		{method: "PATCH", path: "/api/v1/scenes/{id}", scope: scopeWrite, handle: s.v1PatchScene, tools: []string{"rename_scene", "move_scene"}},
 		{method: "PUT", path: "/api/v1/scenes/{id}/code", scope: scopeWrite, handle: s.v1PutCode, tools: []string{"update_scene"}},
 		{method: "POST", path: "/api/v1/scenes/{id}/code/edits", scope: scopeWrite, handle: s.v1EditCode, tools: []string{"apply_diff"}},
@@ -109,7 +112,7 @@ func (s *Server) v1CreateCollection(w http.ResponseWriter, r *http.Request, c *a
 
 func (s *Server) v1Scenes(w http.ResponseWriter, r *http.Request, c *agentCall) error {
 	q := r.URL.Query()
-	list, err := s.agentList(r.Context(), c, q.Get("q"), q.Get("collection"))
+	list, err := s.agentList(r.Context(), c, q.Get("q"), q.Get("collection"), q.Get("trash") == "1")
 	if err == nil {
 		writeJSON(w, http.StatusOK, list)
 	}
@@ -136,6 +139,32 @@ func (s *Server) v1Scene(w http.ResponseWriter, r *http.Request, c *agentCall) e
 	sc, err := s.agentGet(r.Context(), c, r.PathValue("id"))
 	if err == nil {
 		writeJSON(w, http.StatusOK, sc)
+	}
+	return err
+}
+
+// v1Trash sends a drawing to the trash; v1Restore takes it back; v1Purge deletes for good a
+// drawing that is already there.
+func (s *Server) v1Trash(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	sc, err := s.agentTrash(r.Context(), c, r.PathValue("id"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, sc)
+	}
+	return err
+}
+
+func (s *Server) v1Restore(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	sc, err := s.agentRestore(r.Context(), c, r.PathValue("id"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, sc)
+	}
+	return err
+}
+
+func (s *Server) v1Purge(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	out, err := s.agentPurge(r.Context(), c, r.PathValue("id"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, out)
 	}
 	return err
 }
