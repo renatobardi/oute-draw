@@ -272,7 +272,10 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     owned.add(el.id);
   }
 
-  const sequence = doc?.kind === "sequence" || arrows.some((a) => a.meta?.k === "msg");
+  // Sequência não tem grupo, título, nota nem destaque: um metadado de mensagem plantado num desenho que tem algum deles
+  // não o transforma em sequência (o código sairia com `sequencia` e `grupo`, que o leitor recusa).
+  const plainOnly = !groups.length && !title && !notes.length && !highlights.length;
+  const sequence = plainOnly && (doc?.kind === "sequence" || arrows.some((a) => a.meta?.k === "msg"));
   return {
     diagram: { lang: doc?.lang === "en" ? "en" : "pt", ...(sequence ? { kind: "sequence" as const } : {}), style: doc?.style ?? {},
       ...(title ? { title } : {}),

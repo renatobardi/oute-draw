@@ -55,7 +55,7 @@ Em volta do diagrama, sem mover nada dele (até 30 notas e 30 destaques):
   nota db: É aqui o gargalo          (presa a um nó; nota "Servidor": … a um grupo; nota: … ao diagrama)
   destaque api, db: atrás do login   (moldura em volta de nós; rótulo opcional)
   destaque "Servidor":               (moldura em volta de um grupo; os dois-pontos são obrigatórios)
-Diagrama de sequência: a primeira instrução é a linha sequencia, sozinha; depois os participantes (nós, na ordem das colunas, sem grupos) e uma mensagem por linha, de cima para baixo, na ordem do código:
+Diagrama de sequência: a linha sequencia, sozinha, vem antes dos participantes (só comentário e estilo podem vir antes dela); depois os participantes (nós, na ordem das colunas, sem grupos) e uma mensagem por linha, de cima para baixo, na ordem do código:
   sequencia
   cliente "Cliente" [icone: usuario]
   loja "Loja" [icone: servidor]

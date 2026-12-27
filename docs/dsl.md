@@ -263,8 +263,8 @@ api --> pessoa : 201
 - **Entrada.** `sequenceDiagram` do Mermaid e a sequência do PlantUML entram convertidos para este modo, no básico; o que não
   é lido é avisado ([Outros formatos](formatos.md#importar)).
 - **Modelo.** "Sequência", em "Novo desenho", é feito por este código.
-- **Exportação.** O SVG do servidor, o draw.io e o Visio levam as linhas de vida, as mensagens (a resposta tracejada) e os
-  rótulos.
+- **Exportação.** O SVG do servidor leva as linhas de vida, as mensagens (a resposta tracejada) e os rótulos; o draw.io e o
+  Visio saem como linhas tracejadas e setas com ponta (conferido pelo XML, não aberto nos aplicativos).
 
 ## PlantUML
 

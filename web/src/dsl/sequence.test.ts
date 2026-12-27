@@ -584,6 +584,22 @@ test("metadados de sequência malformados, de um arquivo ou de um convidado, sã
   assert.equal(decompile(hand)!.diagram.kind, undefined);
 });
 
+test("mensagem bem formada plantada num desenho com grupo, título ou nota não o torna sequência: o código sai legível", async () => {
+  const planted = { id: "plantada", type: "arrow", customData: { dsl: { k: "msg", i: 0, from: "a", to: "b" } } } as SceneElement;
+  for (const source of ['titulo: T\na\nb\na > b\n', 'grupo "G" {\n  a\n}\nb\na > b\n', "a\nb\nnota a: x\na > b\n"]) {
+    const els = await scene(source);
+    const found = decompile([...els, planted])!;
+    assert.equal(found.diagram.kind, undefined, source);
+    assert.deepEqual(parseCode(codeFromScene([...els, planted])!).errors, [], source);
+  }
+  // Também com `kind` forjado no documento.
+  const forged = (await scene("titulo: T\na\nb\na > b\n")).map((e) => {
+    const m = e.customData?.dsl as { doc?: object } | undefined;
+    return m?.doc ? { ...e, customData: { ...e.customData, dsl: { ...m, doc: { ...m.doc, kind: "sequence" } } } } : e;
+  });
+  assert.deepEqual(parseCode(codeFromScene(forged)!).errors, []);
+});
+
 test("os diagramas de antes não mudam: o layout de um diagrama comum não passa pela sequência", async () => {
   const d = read("a\nb\na > b\n");
   assert.equal(d.kind, undefined);
