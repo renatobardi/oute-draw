@@ -46,6 +46,8 @@ import { orderKeys } from "./order";
 import { followArrowLabels, type ArrowLabels } from "./arrowLabels";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
 import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
+import { FlowLayer, type FlowScene } from "./Flow";
+import { DIRECTION_KEYS, arrowPath, isFlowShape, isNextKey, nextAllowed, nodeFrom, nodeOf, splitArrow, splitTarget, takenSides, type Direction, type FlowItem } from "./flow";
 import { createPresenceStore, enginePresence, type PresenceStore } from "./presence";
 import type {
   CanvasEngine,
@@ -94,6 +96,23 @@ const press = (cmd: ShortcutCommand) => {
 };
 
 const fire = (key: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+
+const MOD_KEY = IS_MAC ? "Meta" : "Control";
+
+/** Ctrl/Cmd + seta e a soltura da tecla: o que a biblioteca espera para criar o nó ligado ao selecionado. */
+const nextNode = (dir: Direction) => {
+  const key = DIRECTION_KEYS[dir];
+  document.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, ctrlKey: !IS_MAC, metaKey: IS_MAC, bubbles: true, cancelable: true }));
+  document.dispatchEvent(new KeyboardEvent("keyup", { key: MOD_KEY, code: IS_MAC ? "MetaLeft" : "ControlLeft", bubbles: true, cancelable: true }));
+};
+
+/** As formas selecionadas, como o motor as guarda. */
+const selectedShapes = (lib: ExcalidrawImperativeAPI) => {
+  const picked = lib.getAppState().selectedElementIds;
+  return lib.getSceneElements().filter((el) => picked[el.id]) as unknown as FlowItem[];
+};
+
+const dialogIsOpen = () => !!document.querySelector("dialog[open], [data-modal]");
 
 // O pedido de recálculo em curso: a ação registrada no motor o lê quando a tecla dela chega.
 let rebinding: { ids: readonly string[]; capture: unknown } = { ids: [], capture: CaptureUpdateAction.EVENTUALLY };
@@ -672,6 +691,10 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   // A forma do texto em digitação, com o tamanho que ela tinha na última conferida.
   const typing = useRef<{ id: string; sizes: Map<string, string> } | null>(null);
   const engineRef = useRef<CanvasEngine | null>(null);
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  apiRef.current = api;
+  // O próximo nó em criação: a forma de origem e os ids que já existiam, para achar o que a biblioteca criou.
+  const flow = useRef<{ source: FlowItem; before: Set<string> } | null>(null);
   const [presence] = useState(createPresenceStore);
   const [labels] = useState(followArrowLabels);
   const scene = useMemo(() => (api ? presenceScene(api) : null), [api]);
@@ -710,6 +733,30 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         fire(fontSizeKey(step));
         return;
       }
+      // Próximo nó: Ctrl/Cmd + seta é da biblioteca. Quem só lê, ou com uma janela aberta, não muda o desenho atrás dela.
+      if (isNextKey(e, IS_MAC)) {
+        const lib = apiRef.current;
+        const selected = lib ? selectedShapes(lib) : [];
+        if (latest.current.readOnly || dialogOpen) {
+          e.stopPropagation();
+          e.preventDefault();
+          return;
+        }
+        const node = nodeOf(selected);
+        if (!flow.current && lib && node && nextAllowed({ readOnly: false, dialogOpen, selected })) {
+          flow.current = { source: node, before: new Set(lib.getSceneElementsIncludingDeleted().map((el) => el.id)) };
+          // Um nó do código se seleciona com as partes dele (nome, ícone), e a biblioteca só liga uma forma sozinha: a seleção
+          // passa para a forma, e o atalho é refeito já com ela.
+          if (selected.length > 1) {
+            e.preventDefault();
+            e.stopPropagation();
+            lib.updateScene({ appState: { selectedElementIds: { [node.id]: true }, selectedGroupIds: {} } as never, captureUpdate: CaptureUpdateAction.NEVER });
+            const dir = (Object.keys(DIRECTION_KEYS) as Direction[]).find((d) => DIRECTION_KEYS[d] === e.key) as Direction;
+            setTimeout(() => nextNode(dir), 30);
+          }
+        }
+        return;
+      }
       const action = shortcutAction(e);
       if (!action) return;
       e.preventDefault();
@@ -718,16 +765,106 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       if (action === "help" && !e.repeat) latest.current.onHelp();
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      // Soltar Ctrl/Cmd é o que faz a biblioteca inserir o nó; depois dela, o texto do nó novo entra em edição.
+      if ((e.key === "Control" || e.key === "Meta") && flow.current) {
+        const made = flow.current;
+        flow.current = null;
+        setTimeout(() => finishNext(made), 0);
+      }
       const inField = !!(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]");
       if (arrowReleasedElsewhere(e.key, inField, !!document.querySelector("dialog[open], [data-modal]"))) e.stopPropagation();
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKeyUp, true);
+    // A janela perdeu o foco com Ctrl apertado: o soltar não chega, e o próximo nó em curso não pode ficar preso.
+    const onBlur = () => {
+      flow.current = null;
+    };
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", onBlur);
     };
   }, []);
+
+  // Depois que a biblioteca criou o nó: ele entra no código se a origem era um nó do código (`nodeFrom`) e o texto abre em edição.
+  const finishNext = (made: { source: FlowItem; before: Set<string> }) => {
+    const lib = apiRef.current;
+    if (!lib) return;
+    const scene = lib.getSceneElementsIncludingDeleted() as unknown as FlowItem[];
+    const added = scene.filter((el) => !made.before.has(el.id) && isFlowShape(el));
+    if (!added.length) return;
+    let working = scene;
+    const patches = new Map<string, Record<string, unknown>>();
+    for (const el of added) {
+      const customData = nodeFrom(made.source, working);
+      if (!customData) continue;
+      patches.set(el.id, customData);
+      working = working.map((w) => (w.id === el.id ? { ...w, customData } : w));
+    }
+    if (patches.size) {
+      lib.updateScene({
+        elements: lib.getSceneElementsIncludingDeleted().map((el) => (patches.has(el.id) ? newElementWith(el, { customData: patches.get(el.id) } as never) : el)),
+        captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      });
+    }
+    fire("Enter");
+  };
+
+  // A forma arrastada que está sobre uma seta presa a duas formas: o alvo da divisão.
+  const splitFor = (lib: ExcalidrawImperativeAPI) => {
+    const state = lib.getAppState();
+    const ids = Object.keys(state.selectedElementIds);
+    if (latest.current.readOnly || !state.selectedElementsAreBeingDragged || ids.length !== 1) return null;
+    const scene = lib.getSceneElementsIncludingDeleted() as unknown as FlowItem[];
+    const shape = scene.find((el) => el.id === ids[0]);
+    // Um grupo, uma forma travada ou a que já tem texto em edição não divide seta: só a forma solta.
+    if (!shape || !isFlowShape(shape) || (shape.groupIds as unknown[] | undefined)?.length) return null;
+    const arrow = splitTarget(shape, scene);
+    return arrow ? { shape, arrow, scene } : null;
+  };
+
+  // Soltar a forma sobre a seta: A → forma → B, no mesmo passo do desfazer que a soltura. Antes da biblioteca fechar o arrasto.
+  useEffect(() => {
+    const onUp = () => {
+      const lib = apiRef.current;
+      const found = lib && splitFor(lib);
+      if (!lib || !found) return;
+      const out = splitArrow(found.arrow, found.shape, found.scene, crypto.randomUUID(), Math.floor(Math.random() * 2 ** 31));
+      lib.updateScene({ elements: out.elements as never, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+      rebindArrows(out.rebind, CaptureUpdateAction.EVENTUALLY);
+    };
+    window.addEventListener("pointerup", onUp, true);
+    return () => window.removeEventListener("pointerup", onUp, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const flowScene = useMemo<FlowScene | null>(
+    () =>
+      api
+        ? {
+            view: () => {
+              const s = api.getAppState();
+              return { scrollX: s.scrollX, scrollY: s.scrollY, zoom: s.zoom.value };
+            },
+            shape: () => {
+              const s = api.getAppState() as unknown as Record<string, unknown> & ReturnType<typeof api.getAppState>;
+              const busy = s.selectedElementsAreBeingDragged || s.resizingElement || s.newElement || s.editingTextElement || s.editingLinearElement || s.contextMenu;
+              if (latest.current.readOnly || busy || dialogIsOpen() || s.activeTool.type !== "selection") return null;
+              const one = nodeOf(selectedShapes(api));
+              return one && !one.locked ? { x: one.x, y: one.y, width: one.width, height: one.height, taken: takenSides(one, api.getSceneElements() as unknown as FlowItem[]) } : null;
+            },
+            hint: () => {
+              const found = splitFor(api);
+              return found ? arrowPath(found.arrow) : null;
+            },
+            subscribe: (listener) => api.onChange(listener),
+          }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api],
+  );
 
   const initialData = useMemo(
     () => ({
@@ -909,6 +1046,15 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         }}
       />
       {scene && <PresenceLayer scene={scene} store={presence} />}
+      {flowScene && !props.readOnly && (
+        <FlowLayer
+          scene={flowScene}
+          onNext={(dir) => {
+            focusCanvasRoot();
+            nextNode(dir);
+          }}
+        />
+      )}
     </div>
   );
 });

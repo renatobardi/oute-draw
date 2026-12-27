@@ -23,6 +23,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `ia-no-editor.mjs` | O diálogo de IA dentro do editor (#281, #295), a 1280 e 390 px, claro e escuro, com um provedor falso: gerar, editar, recusas, como fecha e teclado. Chromium e WebKit. |
 | `tamanho-do-envio.mjs` | O tamanho do que o editor manda (#289), contra os tetos de `docs/limites.md`. Os três navegadores. |
 | `sair-sem-perder.mjs` | Recarregar, sair e fechar logo depois de uma mudança grande: nada se perde. Os três navegadores. |
+| `montar-fluxo.mjs` | Montar o fluxo à mão (#384): cinco passos só pelo teclado, o `+` de cada lado, o próximo nó com o texto em edição, a forma solta sobre a seta que a divide (destaque, estilo e pontas, rótulo, desfazer e refazer), seta presa, texto preso e grupo, quem só lê, a janela Atalhos aberta e o `+` a 390, 768 a 1100 e 1280 px com o painel lateral aberto e fechado. `BROWSER=firefox\|chromium\|webkit`. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
 | `politica/` | A política de conteúdo imposta (#292), no Chromium, no WebKit e no Firefox: o app inteiro, a chamada, a moldura de outra origem e o tema sem piscar. Tem `README.md` próprio. |
 
