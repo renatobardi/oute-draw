@@ -1,8 +1,8 @@
 // #402: Ctrl+A e arrastar não religa a ponta da seta ao nome do nó. Um desenho feito pelo código, com um nó em
-// caixa, um em losango e um em elipse (o tipo do quadrado é trocado no desenho, como a forma do nó do #383 fará),
-// é aberto no app; depois do gesto, o script mede no desenho salvo a que elemento cada ponta está presa e a que
-// distância do contorno do quadrado ela termina. Passa quando as seis pontas estão presas ao quadrado, a até 2 px
-// do contorno, e o desenho andou. Também confere que o nome e a seta de dentro do desenho seguem o quadrado.
+// caixa, um em losango e um em elipse (`forma: decisao` e `forma: terminal`, do #383), é aberto no app. Depois do
+// gesto, o script mede no desenho salvo a que elemento cada ponta de seta está presa e a que distância do
+// contorno do quadrado ela termina. Passa quando as quatro pontas estão presas ao quadrado, a até 2 px do
+// contorno, e o desenho andou. Repete a medida depois de desfazer, de refazer e (1280 px) de mover só a elipse.
 // Uso: DRAW_PR=<n> [DRAW_FASE=antes|depois] [DRAW_FIREFOX=<firefox do Playwright>] node seta-presa-ao-no.mjs
 //  - DRAW_URL: app local em DRAW_AUTH_MODE=dev. Dados de teste só: o repositório é público.
 //  - `DRAW_FASE=antes` contra um app da `main`: o esperado é falhar, e as capturas levam `antes`.
@@ -16,21 +16,16 @@ const PR = Number(process.env.DRAW_PR ?? 0);
 const FASE = process.env.DRAW_FASE ?? "depois";
 const source = `estilo direcao: baixo
 inicio "Início"
-ok "Aprovado?"
-seguir "Seguir"
+ok "Aprovado?" [forma: decisao]
+seguir "Seguir" [forma: terminal]
 inicio > ok
 ok > seguir : sim
 `;
-const SHAPES = { inicio: "rectangle", ok: "diamond", seguir: "ellipse" };
 
 const parsed = parseCode(source);
 if (parsed.errors.length) throw new Error(JSON.stringify(parsed.errors));
 const compiled = await compileDiagram(parsed.diagram, source);
-const elements = compiled.elements.map((e) => {
-  const el = toSceneElement(e);
-  const shape = SHAPES[el.id.replace("dsl-n-", "")];
-  return shape ? { ...el, type: shape, roundness: shape === "rectangle" ? el.roundness : null } : el;
-});
+const elements = compiled.elements.map((e) => toSceneElement(e));
 
 /** Quanto o ponto está dentro (+) ou fora (−) do contorno, em px: 0 é em cima da linha. */
 const depth = (el, [x, y]) => {
