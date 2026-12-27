@@ -423,3 +423,22 @@ test("IA: add_node e update_node aceitam forma, e a conferência recusa forma co
   assert.ok(!parseOps({ ops: [{ op: "add_node", id: "x", shape: null }] }).ok);
   assert.ok(!parseOps({ ops: [{ op: "add_edge", from: "a", to: "b", shape: "decisao" }] }).ok);
 });
+
+// ---------------------------------------------------------------- renomear o nó com ícone (#485)
+
+test("renomear o nome de um nó com ícone muda só a linha dele, sem nó nem ligação novos, no diagrama comum e na sequência", async () => {
+  const lines = (code: string) => code.split("\n").filter((l) => l.trim());
+  for (const [source, rename] of [
+    ['a "API" [icone: servidor]\nb "Banco" [icone: banco]\na > b : sql\n', 'a "Servidor" [icone: servidor]'],
+    ['sequencia\na "API" [icone: servidor]\nb "Banco" [icone: banco]\na > b : sql\nb > a : ok\n', 'a "Servidor" [icone: servidor]'],
+  ] as const) {
+    const elements = await scene(source);
+    const before = lines(codeFromScene(elements)!);
+    const edited = elements.map((e) => (e.id === "dsl-n-a-label" ? { ...e, text: "Servidor", originalText: "Servidor" } : e));
+    const after = lines(codeFromScene(edited)!);
+    assert.equal(after.length, before.length, "nó ou ligação novos no código");
+    assert.deepEqual(after.filter((l) => !before.includes(l)), [rename]);
+    assert.deepEqual(before.filter((l) => !after.includes(l)), [before.find((l) => l.startsWith('a "API"'))]);
+    assert.equal(decompile(edited)!.diagram.nodes.length, 2);
+  }
+});

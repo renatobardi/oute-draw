@@ -15,16 +15,16 @@ export interface FlowView {
 export interface FlowScene {
   view: () => FlowView;
   /** A forma que mostra os `+`, ou `null`: sem edição, com janela aberta, em arrasto ou texto em edição, não há. */
-  shape: () => { x: number; y: number; width: number; height: number; taken: readonly Direction[] } | null;
+  shape: () => { x: number; y: number; width: number; height: number; taken: readonly Direction[]; bottom?: number } | null;
   /** O traço da seta que a forma arrastada vai dividir, em coordenadas da cena. */
   hint: () => readonly (readonly [number, number])[] | null;
   subscribe: (listener: () => void) => () => void;
 }
 
-const SIDES: { dir: Direction; label: string; at: (b: { x: number; y: number; width: number; height: number }) => [number, number] }[] = [
+const SIDES: { dir: Direction; label: string; at: (b: { x: number; y: number; width: number; height: number; bottom?: number }) => [number, number] }[] = [
   { dir: "up", label: "acima", at: (b) => [b.x + b.width / 2, b.y] },
   { dir: "right", label: "à direita", at: (b) => [b.x + b.width, b.y + b.height / 2] },
-  { dir: "down", label: "abaixo", at: (b) => [b.x + b.width / 2, b.y + b.height] },
+  { dir: "down", label: "abaixo", at: (b) => [b.x + b.width / 2, b.bottom ?? b.y + b.height] },
   { dir: "left", label: "à esquerda", at: (b) => [b.x, b.y + b.height / 2] },
 ];
 
@@ -71,7 +71,7 @@ export const FlowLayer = ({ scene, onNext }: { scene: FlowScene; onNext: (dir: D
   const view = scene.view();
   const shape = scene.shape();
   const layer = useRef<HTMLDivElement>(null);
-  const sig = [view.scrollX, view.scrollY, view.zoom, shape?.x, shape?.y, shape?.width, shape?.height, shape?.taken.join(), innerWidth, innerHeight, panels()].join("|");
+  const sig = [view.scrollX, view.scrollY, view.zoom, shape?.x, shape?.y, shape?.width, shape?.height, shape?.taken.join(), shape?.bottom, innerWidth, innerHeight, panels()].join("|");
   // Os lados cujo `+` ficaria sobre um controle do app (painel de propriedades, barra, dock): ali ele não aparece.
   const [covered, setCovered] = useState<readonly string[]>([]);
   useLayoutEffect(() => {

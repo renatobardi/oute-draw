@@ -83,6 +83,37 @@ export const takenSides = (shape: FlowItem, elements: readonly FlowItem[]): Dire
   return [...sides];
 };
 
+/**
+ * A borda de baixo de onde o `+` de baixo se apoia. Num nó do código com ícone o nome (e a legenda) ficam fora do quadrado,
+ * logo abaixo dele: o `+` na borda do quadrado cobriria o nome, e o segundo clique de um duplo clique nele criaria um nó (#485).
+ * Então o `+` vai para baixo do que o nó escreve embaixo. Sem partes, é a borda da própria forma.
+ */
+export const bottomOf = (shape: FlowItem, elements: readonly FlowItem[]): number => {
+  const id = metaOf(shape)?.id;
+  const inner = Array.isArray(shape.groupIds) ? shape.groupIds[0] : undefined;
+  let bottom = shape.y + shape.height;
+  if (id === undefined) return bottom;
+  for (const el of elements) {
+    const m = el.customData?.dsl as { k?: unknown; id?: unknown } | undefined;
+    if (el.isDeleted || el.containerId || !["nlabel", "ncaption"].includes(String(m?.k)) || m?.id !== id) continue;
+    if (inner !== undefined && Array.isArray(el.groupIds) && el.groupIds[0] !== inner) continue;
+    bottom = Math.max(bottom, el.y + el.height);
+  }
+  return bottom;
+};
+
+/**
+ * O duplo clique no nome (ou na legenda) de um nó do código edita o texto (#485). O nome é um texto solto, agrupado com o
+ * quadrado: o primeiro duplo clique só entra no grupo, e a biblioteca abre o editor no segundo. Depois do primeiro, com o grupo
+ * aberto e o texto como única seleção, o editor abre na hora. Vale só com edição, sem janela, sem texto já em edição.
+ */
+export const opensNameEditor = (state: { readOnly: boolean; dialogOpen: boolean; editingGroupId: unknown; editingText: boolean; selected: readonly FlowItem[] }): boolean => {
+  if (state.readOnly || state.dialogOpen || state.editingText || !state.editingGroupId || state.selected.length !== 1) return false;
+  const [el] = state.selected;
+  const m = el.customData?.dsl as { k?: unknown; id?: unknown } | undefined;
+  return !el.isDeleted && !el.locked && el.type === "text" && !el.containerId && ["nlabel", "ncaption"].includes(String(m?.k)) && typeof m?.id === "string";
+};
+
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 
 /** Pontos da seta na cena. */

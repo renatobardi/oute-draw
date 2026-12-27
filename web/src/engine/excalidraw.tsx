@@ -48,7 +48,7 @@ import { retargetToTiles } from "./nodeBinding";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
 import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
 import { FlowLayer, type FlowScene } from "./Flow";
-import { DIRECTION_KEYS, arrowPath, isFlowShape, isNextKey, nextAllowed, nodeFrom, nodeOf, splitArrow, splitTarget, takenSides, type Direction, type FlowItem } from "./flow";
+import { DIRECTION_KEYS, arrowPath, bottomOf, opensNameEditor, isFlowShape, isNextKey, nextAllowed, nodeFrom, nodeOf, splitArrow, splitTarget, takenSides, type Direction, type FlowItem } from "./flow";
 import { createPresenceStore, enginePresence, type PresenceStore } from "./presence";
 import type {
   CanvasEngine,
@@ -826,6 +826,24 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     return arrow ? { shape, arrow, scene } : null;
   };
 
+  // Duplo clique no nome de um nó do código: a biblioteca entra no grupo e o texto fica selecionado; o Enter abre o editor (#485).
+  // Depois do ouvinte da biblioteca (que está na raiz do React), por isso no `window`, em fase de bolha.
+  useEffect(() => {
+    const onDouble = () => {
+      // Um tique depois: o estado da biblioteca já assentou, e um editor que o segundo duplo clique abriu não é aberto de novo.
+      setTimeout(() => {
+        const lib = apiRef.current;
+        if (!lib || document.activeElement?.closest(".excalidraw-wysiwyg")) return;
+        const state = lib.getAppState() as unknown as { editingGroupId?: unknown; editingTextElement?: unknown };
+        const picked = lib.getAppState().selectedElementIds;
+        const selected = lib.getSceneElements().filter((el) => picked[el.id]) as unknown as FlowItem[];
+        if (opensNameEditor({ readOnly: latest.current.readOnly, dialogOpen: dialogIsOpen(), editingGroupId: state.editingGroupId, editingText: !!state.editingTextElement, selected })) fire("Enter");
+      }, 0);
+    };
+    window.addEventListener("dblclick", onDouble);
+    return () => window.removeEventListener("dblclick", onDouble);
+  }, []);
+
   // Soltar a forma sobre a seta: A → forma → B, no mesmo passo do desfazer que a soltura. Antes da biblioteca fechar o arrasto.
   useEffect(() => {
     const onUp = () => {
@@ -854,7 +872,9 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
               const busy = s.selectedElementsAreBeingDragged || s.resizingElement || s.newElement || s.editingTextElement || s.editingLinearElement || s.contextMenu;
               if (latest.current.readOnly || busy || dialogIsOpen() || s.activeTool.type !== "selection") return null;
               const one = nodeOf(selectedShapes(api));
-              return one && !one.locked ? { x: one.x, y: one.y, width: one.width, height: one.height, taken: takenSides(one, api.getSceneElements() as unknown as FlowItem[]) } : null;
+              if (!one || one.locked) return null;
+              const all = api.getSceneElements() as unknown as FlowItem[];
+              return { x: one.x, y: one.y, width: one.width, height: one.height, taken: takenSides(one, all), bottom: bottomOf(one, all) };
             },
             hint: () => {
               const found = splitFor(api);
