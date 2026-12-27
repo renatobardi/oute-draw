@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_POINTS, edgePoint, isNextKey, nextAllowed, nodeFrom, nodeOf, splitArrow, splitTarget, takenSides, type FlowItem } from "./flow.ts";
+import { MAX_POINTS, bottomOf, edgePoint, isNextKey, nextAllowed, nodeFrom, nodeOf, opensNameEditor, splitArrow, splitTarget, takenSides, type FlowItem } from "./flow.ts";
 
 const box = (id: string, x: number, y: number, extra: Partial<FlowItem> = {}): FlowItem => ({ id, type: "rectangle", x, y, width: 100, height: 60, boundElements: null, ...extra });
 
@@ -210,4 +210,40 @@ test("a seta curva ou de vários pontos vira duas retas de dois pontos: as ponta
   const quebrada: FlowItem = { ...seta, points: [[0, 0], [50, -40], [150, 40], [250, -40], [300, 0]] };
   const dois = splitArrow(quebrada, n, [a, b, quebrada, rotulo, n], "s2", 10);
   assert.deepEqual(dois.elements.filter((e) => e.type === "arrow").map((e) => e.points!.length), [2, 2]);
+});
+
+test("o `+` de baixo de um nó com ícone fica abaixo do nome e da legenda, não sobre eles (#485)", () => {
+  const dsl = (k: string, id: string) => ({ dsl: { k, id, group: null, order: 0, eff: "servico" } });
+  const grupo = { groupIds: ["g-api"] };
+  const tile = box("t", 0, 0, { width: 44, height: 44, customData: dsl("node", "api"), ...grupo });
+  const nome = { id: "n", type: "text", x: 0, y: 50, width: 44, height: 17, customData: dsl("nlabel", "api"), ...grupo } as FlowItem;
+  const legenda = { id: "c", type: "text", x: 0, y: 67, width: 44, height: 14, customData: dsl("ncaption", "api"), ...grupo } as FlowItem;
+  const doBanco = { ...nome, id: "n2", y: 200, customData: dsl("nlabel", "banco"), groupIds: ["g-banco"] } as FlowItem;
+  const homonimo = { ...nome, id: "n3", y: 300, groupIds: ["g-outro"] } as FlowItem;
+  // o `+` de baixo fica a 22 px da borda: sobre o nome ele cobriria o texto, e o segundo clique do duplo clique o acionaria
+  assert.equal(bottomOf(tile, [tile, nome]), 67);
+  assert.equal(bottomOf(tile, [tile, nome, legenda]), 81);
+  assert.equal(bottomOf(tile, [tile, nome, legenda, doBanco, homonimo]), 81, "nome de outro nó não conta");
+  assert.equal(bottomOf(tile, [tile, nome, { ...legenda, isDeleted: true }]), 67);
+  assert.equal(bottomOf(tile, [tile]), 44, "sem nome fora, a borda da forma");
+  assert.equal(bottomOf(box("livre", 0, 0), [box("livre", 0, 0), nome]), 60, "forma feita à mão: a borda dela");
+});
+
+test("duplo clique no nome de um nó do código abre o editor do nome, e só nele (#485)", () => {
+  const dsl = (k: string, id: string) => ({ dsl: { k, id, group: null, order: 0, eff: "servico" } });
+  const texto = (k: string, extra: Partial<FlowItem> = {}) => ({ id: "n", type: "text", x: 0, y: 50, width: 44, height: 17, customData: dsl(k, "api"), ...extra }) as FlowItem;
+  const open = { readOnly: false, dialogOpen: false, editingGroupId: "dsl-ng-api", editingText: false };
+  assert.ok(opensNameEditor({ ...open, selected: [texto("nlabel")] }), "o nome, com o grupo aberto");
+  assert.ok(opensNameEditor({ ...open, selected: [texto("ncaption")] }), "a legenda também");
+  assert.ok(!opensNameEditor({ ...open, editingGroupId: null, selected: [texto("nlabel")] }), "com o grupo fechado a biblioteca ainda não entrou nele");
+  assert.ok(!opensNameEditor({ ...open, editingText: true, selected: [texto("nlabel")] }), "editor já aberto pelo segundo duplo clique");
+  assert.ok(!opensNameEditor({ ...open, readOnly: true, selected: [texto("nlabel")] }), "só leitura");
+  assert.ok(!opensNameEditor({ ...open, dialogOpen: true, selected: [texto("nlabel")] }), "janela aberta");
+  assert.ok(!opensNameEditor({ ...open, selected: [texto("nlabel", { locked: true })] }), "texto travado");
+  assert.ok(!opensNameEditor({ ...open, selected: [texto("nlabel", { containerId: "t" })] }), "texto preso a uma forma é da biblioteca");
+  assert.ok(!opensNameEditor({ ...open, selected: [texto("elabel")] }), "rótulo de seta não é nome de nó");
+  assert.ok(!opensNameEditor({ ...open, selected: [{ ...texto("nlabel"), type: "image" }] }), "o ícone não é texto");
+  assert.ok(!opensNameEditor({ ...open, selected: [texto("nlabel"), texto("ncaption", { id: "c" })] }), "mais de um selecionado");
+  assert.ok(!opensNameEditor({ ...open, selected: [] }), "nada selecionado");
+  assert.ok(!opensNameEditor({ ...open, selected: [{ ...texto("nlabel"), customData: undefined }] }), "texto feito à mão");
 });
