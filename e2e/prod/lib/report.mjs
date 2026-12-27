@@ -14,7 +14,10 @@ export function render(run, finishedAt) {
   const total = run.results.length;
   const failed = count("falhou");
   const leftovers = run.ledger.filter((e) => e.state === "criado" || e.state.startsWith("FICOU"));
-  const verdict = failed || leftovers.length || run.fatal ? "falhou" : "ok";
+  const notRun = count("pulado") + count("bloqueado");
+  // Jornada que não rodou não prova nada: o título não diz "tudo passou" por cima dela.
+  const verdict = failed || leftovers.length || run.fatal ? "falhou" : notRun ? "parcial" : "ok";
+  const VERDICT = { ok: "tudo passou", parcial: `passou, com ${notRun} ${notRun === 1 ? "jornada que não rodou" : "jornadas que não rodaram"}`, falhou: "há falha" };
   const local = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium", timeZone: "America/Sao_Paulo" }).format(run.startedAt);
   const suites = [];
   for (const r of run.results) {
@@ -45,7 +48,7 @@ main{max-width:1080px;margin:0 auto;padding:32px 20px 64px}
 h1{font-size:26px;margin:0 0 4px;letter-spacing:-.01em}h2{font-size:18px;margin:36px 0 12px}
 .sub{color:var(--mute);margin:0 0 24px}.sub code{font-size:13px}
 .verdict{display:inline-block;padding:2px 12px;border-radius:999px;font-weight:600;font-size:14px;vertical-align:middle;margin-left:8px}
-.verdict.ok{background:var(--okbg);color:var(--ok)}.verdict.falhou{background:var(--badbg);color:var(--bad)}
+.verdict.ok{background:var(--okbg);color:var(--ok)}.verdict.falhou{background:var(--badbg);color:var(--bad)}.verdict.parcial{background:var(--skipbg);color:var(--skip)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .card b{display:block;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}.card span{color:var(--mute);font-size:13px}
@@ -82,14 +85,14 @@ footer{color:var(--mute);font-size:13px;margin-top:40px}
 </head>
 <body>
 <main>
-<h1>Draw · teste de ponta a ponta <span class="verdict ${verdict}">${verdict === "ok" ? "tudo passou" : "há falha"}</span></h1>
+<h1>Draw · teste de ponta a ponta <span class="verdict ${verdict}">${VERDICT[verdict]}</span></h1>
 <p class="sub">Execução de <strong>${esc(local)}</strong> (horário de Brasília) · <code>${esc(run.startedAt.toISOString())}</code></p>
 ${run.fatal ? `<div class="fatal">${m(run.fatal)}</div>` : ""}
 <div class="cards">
   <div class="card"><b>${total}</b><span>jornadas</span></div>
   <div class="card ok"><b>${count("ok")}</b><span>passaram</span></div>
   <div class="card ${failed ? "bad" : ""}"><b>${failed}</b><span>falharam</span></div>
-  <div class="card ${count("pulado") + count("bloqueado") ? "skip" : ""}"><b>${count("pulado") + count("bloqueado")}</b><span>puladas ou bloqueadas</span></div>
+  <div class="card ${notRun ? "skip" : ""}"><b>${notRun}</b><span>puladas ou bloqueadas</span></div>
   <div class="card ${leftovers.length ? "bad" : "ok"}"><b>${leftovers.length}</b><span>itens que ficaram</span></div>
   <div class="card"><b>${esc(dur(finishedAt - run.startedAt))}</b><span>duração</span></div>
 </div>

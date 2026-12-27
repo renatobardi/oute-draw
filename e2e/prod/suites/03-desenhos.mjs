@@ -153,16 +153,21 @@ export default {
         await t.see(view.getByRole("button", { name: "Grade", pressed: true }));
         await t.shot(page, "desenhos em grade");
       });
-      await t.step("a miniatura do cartão responde", async () => {
-        const r = await run.api("GET", run.w(`/api/scenes/${s.id}/thumbnail`));
-        assert.ok([200, 204, 404].includes(r.status), `a miniatura respondeu ${r.status}`);
-      });
       await t.step("o cartão abre o editor, e “Abrir” do menu também", async () => {
         await card(page, s.title).click();
         await page.waitForURL(new RegExp(`/scene/${s.id}$`));
         await page.getByRole("button", { name: "Voltar aos desenhos" }).click();
         await cardMenu(page, s.title, "Abrir");
         await page.waitForURL(new RegExp(`/scene/${s.id}$`));
+      });
+      // O desenho criado pela API nasce sem miniatura: é o editor que a grava, ao sair dele.
+      await t.step("depois de abrir e sair do editor, o cartão mostra a miniatura", async () => {
+        await t.until(async () => (await run.api("GET", run.w(`/api/scenes/${s.id}/thumbnail`))).status === 200, "o editor não gravou a miniatura");
+        await page.goto(run.app());
+        const img = page.getByRole("main").getByRole("link", { name: `Abrir ${s.title}`, exact: true }).locator("img");
+        await t.see(img, "o cartão não tem miniatura");
+        await t.until(() => img.evaluate((el) => el.complete && el.naturalWidth > 0), "a miniatura não é uma imagem que abre");
+        await t.shot(page, "cartão com a miniatura");
       });
       await purge(run, s.id);
       run.deleted(s.entry);

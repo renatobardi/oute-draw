@@ -115,6 +115,9 @@ artefato. Por isso o relatório não leva o seu nome, o seu e-mail nem a sessão
 504 no meio, o roteiro espera o Draw voltar, apaga o que ela deixou e a repete uma vez; o relatório diz que ela foi
 repetida e qual foi o primeiro erro. As suítes 02 e 99, que criam e excluem o workspace, não se repetem.
 
+O título do relatório só diz "tudo passou" quando toda jornada rodou. Com jornada pulada ou bloqueada, ele diz quantas não
+rodaram; isso não muda o resultado da execução.
+
 A execução falha quando uma jornada falha, quando sobra algo que não foi apagado, ou quando a sessão não vale.
 
 ## Rodar contra o app local
@@ -124,7 +127,7 @@ Com o app em modo `dev` e `DRAW_SIGNUP=open` (README, "Desenvolvimento"):
 ```sh
 cd e2e/prod
 npm ci && npx playwright install chromium
-npm test                                   # a guarda
+npm test                                   # a guarda, o veredito do relatório e a leitura do zip
 E2E_BASE_URL=http://127.0.0.1:8099 node run.mjs
 ```
 

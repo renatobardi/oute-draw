@@ -210,8 +210,9 @@ export default {
       await t.step("cor do traço e cor de fundo livres", async () => {
         await props(page).getByRole("radiogroup", { name: "Cor do traço" }).getByRole("radio", { name: "Vermelho" }).click();
         await props(page).getByRole("radiogroup", { name: "Cor de fundo" }).getByRole("radio", { name: "Amarelo" }).click();
-        const was = (await rect())[0];
-        assert.ok(was.strokeColor && was.backgroundColor);
+        // As cores das amostras (web/src/dsl/colors.ts): o traço de Segurança e o fundo suave de Mensageria.
+        let now;
+        await t.until(async () => (now = (await rect())[0]).strokeColor === "#c13c36" && now.backgroundColor === "#fdecd1", "as cores escolhidas não chegaram ao desenho salvo");
         await t.shot(page, "elemento com as propriedades trocadas");
       });
       await t.step("duplicar cria outro retângulo igual", async () => {
@@ -224,10 +225,16 @@ export default {
         await mainMenu(page, "Destravar tudo");
         await t.until(async () => (await rect()).every((r) => !r.locked), "continua travado");
       });
-      await t.step("camadas: enviar para o fundo e trazer para o topo", async () => {
+      await t.step("camadas: cada botão troca a ordem dos dois retângulos", async () => {
         await page.mouse.click(...EMPTY);
         await page.mouse.click(...RECT_EDGE);
-        for (const name of ["Enviar para o fundo", "Trazer para frente", "Enviar para trás", "Trazer para o topo"]) await props(page).getByRole("button", { name, exact: true }).click();
+        const onTop = async () => (await rect()).at(-1).id === base.id;
+        assert.equal(await onTop(), false, "o original devia começar embaixo da cópia");
+        // Com dois elementos e o original embaixo, nesta ordem nenhum clique é sem efeito.
+        for (const [name, top] of [["Trazer para o topo", true], ["Enviar para o fundo", false], ["Trazer para frente", true], ["Enviar para trás", false]]) {
+          await props(page).getByRole("button", { name, exact: true }).click();
+          await t.until(async () => (await onTop()) === top, `“${name}” não mudou a ordem no desenho salvo`);
+        }
       });
       await t.step("excluir pelo painel", async () => {
         const n = (await rect()).length;

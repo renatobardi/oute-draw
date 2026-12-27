@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert } from "../lib/harness.mjs";
-import { purge, scene } from "../lib/app.mjs";
+import { content, purge, scene } from "../lib/app.mjs";
+import { unzip } from "../lib/zip.mjs";
 
 export default {
   id: "17-dados",
@@ -18,9 +19,15 @@ export default {
         assert.match(download.suggestedFilename(), /\.zip$/);
         const path = join(dir, "workspace.zip");
         await download.saveAs(path);
-        const bytes = readFileSync(path);
-        assert.equal(bytes.subarray(0, 2).toString("latin1"), "PK", "o arquivo não é um zip");
-        assert.ok(bytes.includes(Buffer.from("E2E vai no zip")) || bytes.length > 500, "o zip veio vazio");
+        const files = unzip(readFileSync(path));
+        assert.ok(files.has("manifesto.json"), `o zip não tem manifesto.json: ${[...files.keys()].join(", ")}`);
+        const listed = JSON.parse(files.get("manifesto.json").toString("utf8")).drawings.find((d) => d.id === s.id);
+        assert.ok(listed, "o manifesto não lista o desenho criado");
+        assert.equal(listed.title, s.title);
+        assert.ok(files.has(listed.file), `o manifesto cita ${listed.file}, que não está no zip`);
+        const drawn = JSON.parse(files.get(listed.file).toString("utf8")).elements.map((e) => e.id);
+        const stored = (await content(run, s.id)).elements.filter((e) => !e.isDeleted).map((e) => e.id);
+        assert.deepEqual(drawn.sort(), stored.sort(), "o desenho no zip não tem os elementos que o servidor guarda");
         await t.shot(page, "exportar o workspace");
       });
       await t.step("a exportação entra na auditoria", async () => {
