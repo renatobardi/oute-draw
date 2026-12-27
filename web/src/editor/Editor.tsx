@@ -16,6 +16,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type Me, type SceneResponse, type TeamStyleEntry } from "../api";
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
+import { hasCodeNode } from "../engine/flow";
 import { freeSlot, iconNode } from "../dsl/iconNode";
 import { applyTeamStyle, aspectsOf, codeFromScene, hasUnappliedEdit, setTeamStyleSource, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
 import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
@@ -1290,7 +1291,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 )}
                 {canEdit && selected.length > 0 && engine && (
                   // Na tela estreita, o mapa vivo leva a um elemento selecionado: as propriedades o cobririam.
-                  <div key={selected.map((e) => e.id).join(",")} className={cn("pointer-events-auto sheet-arm", panel === "map" && "max-[760px]:hidden")}>
+                  <div key={selected.map((e) => e.id).join(",")} className={cn("pointer-events-auto", hasCodeNode(selected) && "sheet-arm", panel === "map" && "max-[760px]:hidden")}>
                     <Properties
                       engine={engine}
                       selected={selected}

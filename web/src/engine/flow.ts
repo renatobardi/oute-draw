@@ -120,6 +120,13 @@ export const opensNameEditor = (state: { readOnly: boolean; dialogOpen: boolean;
  */
 export const liftAboveSheet = (bottom: number, sheetTop: number | null, gap = 16): number => (sheetTop === null ? 0 : Math.max(0, Math.ceil(bottom + gap - sheetTop)));
 
+/** A seleção tem parte de um nó do código (quadrado, nome ou legenda): é onde o duplo clique no nome começa (#485). */
+export const hasCodeNode = (selected: readonly { customData?: Record<string, unknown> }[]): boolean =>
+  selected.some((el) => {
+    const m = el.customData?.dsl as { k?: unknown; id?: unknown } | undefined;
+    return typeof m?.id === "string" && ["node", "nlabel", "ncaption"].includes(String(m.k));
+  });
+
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 
 /** Pontos da seta na cena. */
