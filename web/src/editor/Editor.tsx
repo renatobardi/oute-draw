@@ -229,6 +229,8 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const selectionKey = selected.map((e) => e.id).join(",");
   const [sheetOpenFor, setSheetOpenFor] = useState("");
   const sheetArmed = hasCodeNode(selected) && sheetOpenFor !== selectionKey;
+  // Mudou ou esvaziou a seleção: a próxima vez que este nó for selecionado arma a janela de novo.
+  useEffect(() => setSheetOpenFor((open) => (open === selectionKey ? open : "")), [selectionKey]);
   useEffect(() => {
     if (!sheetArmed) return;
     const t = setTimeout(() => setSheetOpenFor(selectionKey), 600);
