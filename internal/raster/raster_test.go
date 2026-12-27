@@ -546,16 +546,18 @@ func TestIconLeftOutIsLogged(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(old) })
 	files := map[string]render.File{
 		"partial": {MimeType: "image/svg+xml", Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><mask id="m"/><rect width="24" height="24"/></svg>`)},
+		"grad":    {MimeType: "image/svg+xml", Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="url(#g)"/><linearGradient id="g"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></svg>`)},
 		"empty":   {MimeType: "image/svg+xml", Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>`)},
 	}
 	_, err := NewPainter().PNG(context.Background(), Request{Elements: []json.RawMessage{frame(400, 300),
 		el("image", 50, 50, 100, 100, `"fileId":"partial","status":"saved"`),
 		el("image", 200, 50, 100, 100, `"fileId":"empty","status":"saved"`),
+		el("image", 50, 160, 100, 100, `"fileId":"grad","status":"saved"`),
 	}, Files: files, Width: 400})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`image \"partial\" painted without its mask`, `image \"empty\" left out`} {
+	for _, want := range []string{`image \"partial\" painted without its mask`, `image \"empty\" left out`, `image \"grad\" painted without its gradient`} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, logged.String())
 		}

@@ -111,7 +111,9 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 	if !affordable(root) {
 		return nil, nil, ErrTooHeavy
 	}
-	flatGradients(root)
+	if flatGradients(root) {
+		dropped = append(dropped, "gradient")
+	}
 	kept := []xml.Attr{attr("xmlns", svgSpace), attr("viewBox", box)}
 	for _, a := range root.attrs {
 		switch a.Name.Local {
@@ -134,8 +136,9 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 // own transform to a gradient: one in the file's units is laid over the first pixels of the
 // picture, whatever size the icon is painted at, and one listed after the shape that uses it
 // is refused along with the whole file (the Azure icons: #398). A flat colour is what that
-// reduces to when it is painted right; a gradient is lost, a drawing is not.
-func flatGradients(root *node) {
+// reduces to when it is painted right; a gradient is lost, a drawing is not. It says whether
+// there was any gradient, so CleanPartial can name it among what the painting lacks.
+func flatGradients(root *node) bool {
 	grads := map[string]*node{}
 	var take func(n *node)
 	take = func(n *node) {
@@ -154,7 +157,7 @@ func flatGradients(root *node) {
 	}
 	take(root)
 	if len(grads) == 0 {
-		return
+		return false
 	}
 	flat := map[string]string{}
 	for id := range grads {
@@ -183,6 +186,7 @@ func flatGradients(root *node) {
 		}
 	}
 	walk(root)
+	return true
 }
 
 // urlRef is a reference to an id of the file; the id has the form `local` lets through.
