@@ -42,7 +42,7 @@ func setup(t *testing.T) *env {
 		t.Skip("DRAW_TEST_DATABASE_URL not set")
 	}
 	// Without the built language every drawing made from code answers 500 "diagram language not built"
-	// (#417: 21 failures on a fresh checkout, none of them in the server): say so, not the 500.
+	// (#417: a fresh checkout failed many server tests, none of them a server bug): say so, not the 500.
 	if web.AgentScript() == nil || web.DocumentScript() == nil {
 		t.Fatal("web/dist-agent/dsl.js or document.js is missing: run `make web` before the server tests")
 	}
