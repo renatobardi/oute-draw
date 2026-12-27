@@ -18,7 +18,7 @@ import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type 
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { freeSlot, iconNode } from "../dsl/iconNode";
 import { codeFromScene, hasUnappliedEdit, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
-import { pendingCode } from "../dsl/pending";
+import { peekPending, settlePending } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
 import { useDocument } from "../document/useDocument";
@@ -534,13 +534,16 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   // Código colado no "Novo desenho": abre o painel e desenha.
   useEffect(() => {
     if (!engine || !sceneId) return;
-    const source = pendingCode.get(sceneId);
+    // O código só sai da fila quando o painel o trata (`dropPasted`): fechar antes não deixa o desenho vazio.
+    const source = peekPending(sceneId);
     if (source === undefined) return;
-    pendingCode.delete(sceneId);
     setPasted(source);
     setPanel("code");
   }, [engine, sceneId]);
-  const dropPasted = useCallback(() => setPasted(undefined), []);
+  const dropPasted = useCallback(() => {
+    if (sceneId) settlePending(sceneId);
+    setPasted(undefined);
+  }, [sceneId]);
   // O código da IA entra como o colado: o painel abre e desenha. Com o painel já aberto ele é remontado, para ler o código novo.
   const [codeRun, setCodeRun] = useState(0);
   const aiWouldReplaceEdit = useCallback(

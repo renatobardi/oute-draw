@@ -118,8 +118,11 @@ export const CodePanel = ({
     const timer = setTimeout(() => {
       const source = pending.current;
       pending.current = undefined;
-      onInitialUsed();
-      if (source !== undefined) void apply(source);
+      if (source === undefined) return;
+      // Só depois de tratar o código ele sai da fila; se o painel fechar antes, o editor ainda o tem.
+      void apply(source).then(() => {
+        if (alive.current) onInitialUsed();
+      });
     }, 100);
     return () => clearTimeout(timer);
   }, [apply, onInitialUsed]);
