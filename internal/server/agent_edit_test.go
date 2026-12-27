@@ -428,6 +428,59 @@ func TestEditSceneHostileInput(t *testing.T) {
 	}
 }
 
+// The same hostile operations through the MCP tool: each one fails (the tool answers with an
+// error, not with a crash), in a short text, in time, and the drawing stays as it was. The
+// shape cases of the REST test (not JSON, null) are the SDK's to refuse before the tool runs.
+func TestEditSceneHostileInputOverMCP(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	id := e.create(tok, diagram+`grupo "Dentro" {
+  dentro "D"
+}
+`).ID
+	before := e.read(tok, id)
+	mcpDoor := e.doors(tok)[1]
+	many := func(n int) ops {
+		out := ops{}
+		for i := range n {
+			out = append(out, map[string]any{"op": "add_node", "id": fmt.Sprintf("n%d", i)})
+		}
+		return out
+	}
+	huge := strings.Repeat("x", 100_000)
+	for name, o := range map[string]ops{
+		"51 operations":                 many(51),
+		"no operations":                 {},
+		"an id of 100,000 characters":   {{"op": "remove_node", "id": huge}},
+		"an id of 81 characters":        {{"op": "remove_node", "id": strings.Repeat("a", 81)}},
+		"a new id of 41 characters":     {{"op": "add_node", "id": strings.Repeat("a", 41)}},
+		"a new id with markup":          {{"op": "add_node", "id": "<img src=x onerror=alert(1)>"}},
+		"a label of 201 characters":     {{"op": "add_node", "id": "a1", "label": strings.Repeat("l", 201)}},
+		"a label of 100,000 characters": {{"op": "add_node", "id": "a1", "label": huge}},
+		"a label with a line break":     {{"op": "add_node", "id": "a1", "label": "a\nb > c"}},
+		"a field name of 15,000":        {{"op": "remove_node", "id": "api", strings.Repeat("k", 15_000): 1}},
+		"an unknown operation":          {{"op": "drop_database"}},
+		"a group inside itself":         {{"op": "update_group", "id": "g1", "parent": "g1"}},
+		"a group inside its own child":  {{"op": "add_group", "id": "filho", "name": "F", "parent": "g1"}, {"op": "update_group", "id": "g1", "parent": "g3"}},
+		"nested too deep":               nest(10),
+	} {
+		start := time.Now()
+		_, status, text := mcpDoor.run(id, o, nil)
+		if status != 0 {
+			t.Errorf("%s: the tool did not fail: %.300s", name, text)
+		}
+		if len(text) > 4000 {
+			t.Errorf("%s: the answer is %d bytes", name, len(text))
+		}
+		if took := time.Since(start); took > 10*time.Second {
+			t.Errorf("%s took %s", name, took)
+		}
+		if now := e.read(tok, id); now.Code != before.Code || now.Version != before.Version {
+			t.Errorf("%s left a mark: %+v", name, now)
+		}
+	}
+}
+
 func nest(depth int) ops {
 	out := ops{}
 	parent := any(nil)
