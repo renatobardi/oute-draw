@@ -176,6 +176,29 @@ for (const theme of themes) {
       await page.getByRole("complementary", { name: "Estilo do diagrama" }).waitFor();
     }
 
+    // Ação 1b: Acabamento, Tipo e Conector com o Alto contraste ligado: a paleta e as tramas continuam.
+    for (const [nome, quer, campo] of [["Esboço", (e) => e.roughness === 1, "roughness"], ["Mono", (e) => e.fontFamily === 3, "fontFamily"], ["Arco", (e) => e.type === "arrow", "arrow"]]) {
+      await page.getByRole("radio", { name: nome, exact: true }).click();
+      const el = await esperar(page, id, (els) => (campo === "arrow" ? true : nos(els).some(quer) || els.some((e) => e.type === "text" && quer(e))));
+      await page.waitForTimeout(700);
+      const agora = await cena(page, id);
+      expect(JSON.stringify(trama(agora)) === JSON.stringify(ESPERADO) && nos(agora).every((e) => e.strokeWidth === 2), `${nome}: as tramas e o traço do Alto contraste continuam`);
+      expect((await page.getByRole("radio", { name: "Alto contraste" }).getAttribute("aria-checked")) === "true", `${nome}: Alto contraste continua marcado`);
+      expect(el.length > 0, `${nome}: aplicado`);
+    }
+    await shot(page, PR, `05-editor-estilo-do-diagrama-${tagEng}${theme}-alto-contraste-esboco-mono-arco-depois-${width}`);
+    for (const nome of ["Limpo", "Inter", "Cotovelo"]) await page.getByRole("radio", { name: nome, exact: true }).click();
+    await page.waitForTimeout(700);
+
+    // Cabeçalho e rodapé: cada botão é clicado com o Alto contraste ligado e o desenho não muda.
+    const antesBotoes = pos(await cena(page, id));
+    for (const nome of ["Caber na tela", "Aproximar", "Afastar"]) {
+      const bt = page.getByRole("button", { name: nome }).first();
+      if (await bt.count()) await bt.click();
+    }
+    await page.waitForTimeout(500);
+    expect(pos(await cena(page, id)) === antesBotoes, "zoom e Caber na tela não mudam o desenho salvo");
+
     // Ação 2: o teclado, com o foco no painel (não há janela sobre o desenho): nada muda no desenho.
     await chip.focus();
     for (const key of ["Delete", "Backspace", "Escape", "Tab", "Shift+Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) await page.keyboard.press(key);

@@ -100,8 +100,8 @@ export const DiagramStylePanel = ({
           <h3 className="text-xs font-medium text-muted-foreground">Estilos prontos</h3>
           <div role="radiogroup" aria-label="Estilos prontos" className="flex flex-wrap gap-1">
             {STYLE_PRESETS.map((preset) => {
-              // O Alto contraste é um estilo da paleta dele; os outros só têm de estar com a paleta que não é a dele.
-              const on = sameAspects(style, preset.style) && (style.palette === "contraste") === (preset.palette === "contraste");
+              // O Alto contraste está marcado enquanto a paleta dele vale, mesmo com Acabamento, Tipo ou Conector trocados; os outros, só fora dela.
+              const on = preset.palette ? style.palette === preset.palette : sameAspects(style, preset.style) && style.palette !== "contraste";
               // Um só pedido com as cinco chaves. A paleta do desenho continua, salvo a do Alto contraste: ela entra
               // com o estilo dele e sai com qualquer outro. Um Ctrl+Z desfaz tudo.
               const palette = preset.palette ? { palette: preset.palette } : style.palette === "contraste" ? { palette: undefined } : {};
