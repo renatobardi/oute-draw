@@ -47,6 +47,19 @@ Toda forma nova, fora a palavra do modo, é erro no parser de hoje. Conferido co
 | `colunas: "A", "B"` · `linhas: "A", "B"` · `eixos: "X", "Y"` · `linha: "Especificar", R, A` · `colunas: 4` | Erro `Esperado o fim da linha.` |
 | `c1 "Cartão" [coluna: "X", linha: "Y", largura: 2]` | Erro `1:14 Atributo desconhecido "coluna".` |
 
+Como repetir, da raiz do repositório, num arquivo `hoje.mts`:
+
+```ts
+import { parseDsl } from "./web/src/dsl/parser.ts";
+for (const code of ["raia\na > b", 'usuario "Usuário" { id: uuid chave; dono: uuid ref }', "usuario\ndesenho\nusuario 1 > * desenho : cria",
+  "a\nb\na > 0..* b", 'colunas: "A", "B"', 'linha: "Especificar", R, A', 'c1 "Cartão" [coluna: "X", linha: "Y", largura: 2]', "colunas: 4"]) {
+  const r = parseDsl(code);
+  console.log(JSON.stringify(code), r.errors.map((e) => `${e.line}:${e.column} ${e.message}`), r.diagram.nodes.map((n) => n.id));
+}
+```
+
+`node --experimental-strip-types --no-warnings hoje.mts`
+
 Então:
 
 - Código que hoje desenha continua desenhando igual: nenhuma forma nova casa com código válido de hoje.
