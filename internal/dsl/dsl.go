@@ -261,12 +261,22 @@ func (e *EditError) Error() string { return "invalid edit: " + strings.Join(e.Pr
 
 // Edit applies the operations the model returned (JSON text) to the code, and returns the new
 // code and the preview. Nothing is applied halfway: the first operation that does not hold
-// refuses all of them, with an *EditError.
+// refuses all of them, with an *EditError. A frame over the AI's budget is refused too.
 func (e *Engine) Edit(ctx context.Context, source, opsJSON string) (string, Preview, error) {
+	return e.edit(ctx, "drawEdit", source, opsJSON)
+}
+
+// EditFree is Edit for an agent outside the app: the budget of a frame (9 nodes, 12
+// connections) is the AI's own rule and does not apply; the ceilings of the language do.
+func (e *Engine) EditFree(ctx context.Context, source, opsJSON string) (string, Preview, error) {
+	return e.edit(ctx, "drawEditFree", source, opsJSON)
+}
+
+func (e *Engine) edit(ctx context.Context, fn, source, opsJSON string) (string, Preview, error) {
 	if len(source) > MaxSource || len(opsJSON) > MaxSource {
 		return "", Preview{}, &EditError{[]string{"Código grande demais."}}
 	}
-	out, err := e.call(ctx, "drawEdit", source, opsJSON)
+	out, err := e.call(ctx, fn, source, opsJSON)
 	if err != nil {
 		return "", Preview{}, err
 	}

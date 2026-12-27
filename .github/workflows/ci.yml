@@ -133,6 +133,15 @@ jobs:
         env:
           DRAW_TEST_DATABASE_URL: postgres://app_draw_test:test@127.0.0.1:5432/postgres
         run: bash scripts/server-tests.sh ${{ matrix.metade }}
+      # Com -race nem criar 300 nós cabe nos 20 s do servidor: o teto de tempo da edição por operações
+      # (agent_edit_limit_test.go, `!race`) roda à parte, numa só das metades.
+      - name: Go — teto de tempo da edição por operações (sem -race)
+        if: matrix.metade == 1
+        env:
+          DRAW_TEST_DATABASE_URL: postgres://app_draw_test:test@127.0.0.1:5432/postgres
+        run: |
+          go test -count=1 -timeout 10m -run '^TestEditSceneAtTheCeilingsOfTheLanguage$' -v ./internal/server | tee teto.log
+          grep -q -- '--- PASS: TestEditSceneAtTheCeilingsOfTheLanguage' teto.log
 
   go-pacotes:
     name: Go, formatação, vet e os outros pacotes

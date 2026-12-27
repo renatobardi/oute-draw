@@ -113,6 +113,8 @@ type sceneDetail struct {
 	// Code is left out for a token that may not read.
 	Code     *string       `json:"code,omitempty" jsonschema:"código do diagrama; vazio quando o desenho não tem diagrama feito por código; ausente quando o token não tem o escopo read"`
 	Warnings []dsl.Problem `json:"warnings,omitempty"`
+	// Ids is what an operation of edit_scene may cite; only in the answer of a read and of an edit.
+	Ids *sceneIds `json:"ids,omitempty" jsonschema:"o que edit_scene pode citar: nós, grupos e ligações; ausente quando o desenho não tem código"`
 }
 
 // summary is a drawing as an agent is told of it. The address is the one of the token's
@@ -182,7 +184,11 @@ func (s *Server) agentGet(ctx context.Context, c *agentCall, id string) (sceneDe
 		return sceneDetail{}, err
 	}
 	code, err := s.sceneCode(ctx, sc)
-	return sceneDetail{sceneSummary: c.summary(sc.SceneMeta), Code: &code}, err
+	if err != nil {
+		return sceneDetail{}, err
+	}
+	ids, err := s.idsOf(ctx, code)
+	return sceneDetail{sceneSummary: c.summary(sc.SceneMeta), Code: &code, Ids: ids}, err
 }
 
 // me is whose token this is, where it works and what it may do now.

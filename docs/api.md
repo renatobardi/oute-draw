@@ -86,12 +86,13 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `whoami` | qualquer | `GET /api/v1/me` | A pessoa, o workspace do token, o papel dela e os escopos que valem agora |
 | `list_scenes` | `read` | `GET /api/v1/scenes` | Lista os desenhos. Com `trash: true` (REST: `?trash=1`), só os da lixeira, para achar o que restaurar ou apagar de vez |
 | `list_collections` | `read` | `GET /api/v1/collections` | Lista as coleções |
-| `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão e código |
+| `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão, código e `ids`: os nós, grupos e ligações que `edit_scene` pode citar |
 | `export_image` | `read` | `GET /api/v1/scenes/{id}/export?format=` | A imagem do desenho. Com `format: "png"`, a imagem em si, para o agente que vê imagens conferir o que fez (`width` de 64 a 2400, 1200 por padrão, até 2 MiB). Sem `format`, o texto de um SVG, até 512 KiB |
 | `export_scene` | `read` | `GET /api/v1/scenes/{id}/export?format=` | O arquivo do desenho, em `.draw` (o padrão) ou `.excalidraw`, até 512 KiB |
 | `list_comments` | `read` | `GET /api/v1/scenes/{id}/comments` | Comentários, cada um com a origem |
 | `create_scene` | `write` | `POST /api/v1/scenes` | Cria a partir de código |
 | `create_collection` | `write` | `POST /api/v1/collections` | Cria uma coleção |
+| `edit_scene` | `write` e `read` | `POST /api/v1/scenes/{id}/code/ops` | Muda o desenho por operações por id (as nove de [`dsl.md`](dsl.md)), sem chamar IA |
 | `apply_diff` | `write` e `read` | `POST /api/v1/scenes/{id}/code/edits` | Troca trechos do código |
 | `update_scene` | `write` | `PUT /api/v1/scenes/{id}/code` | Troca o código inteiro |
 | `list_elements` | `read` | `GET /api/v1/scenes/{id}/elements` | Lista as formas, com id, posição e texto. Do diagrama por código, só nós e grupos |
@@ -111,13 +112,51 @@ O agente só vê as ferramentas que o token permite.
 - **A única rota sem ferramenta** é `GET /api/v1/openapi.json`: é a descrição da própria REST, e no MCP cada ferramenta
   já traz a sua. Um teste confere que toda rota tem ferramenta e toda ferramenta tem rota.
 - **Cada ferramenta diz o que faz ao workspace**, nas anotações do protocolo, e o cliente usa isso para decidir quando
-  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `apply_diff`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
-  se repetir a chamada não muda mais nada (`apply_diff`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment`,
+  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `apply_diff`, `edit_scene`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
+  se repetir a chamada não muda mais nada (`apply_diff`, `edit_scene`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment`,
   `trash_scene`, `restore_scene`, `delete_scene` e `review_scene` não são assim); e se fala com algo de fora do Draw (só `review_scene`, que chama o provedor de IA).
 - **A linguagem** vai na descrição de `create_scene`, que todo cliente lê, e também é o recurso MCP
   `draw://guia/linguagem`, para o cliente que lê recursos. As instruções do servidor são curtas.
 - **O link para entregar a uma pessoa** é o campo `url` de toda resposta que cita um desenho: o endereço completo,
   no workspace do token. `path` é o mesmo sem o endereço do servidor.
+
+### Editar por operações (`edit_scene`)
+
+Em vez de reescrever o código ou achar trechos nele, o agente cita o que muda pelo id. Corpo:
+`{"ops": [...], "version": 0}` (`version` é opcional, como nas outras mudanças). Os ids vêm em `ids`, na leitura
+(`get_scene`) e na resposta de cada edição.
+
+| Operação | Campos |
+|---|---|
+| `add_node` | `id` (novo), `label`, `icon`, `caption`, `role`, `group` |
+| `update_node` | `id` e só o que muda: `label`, `icon`, `caption`, `role`, `group` (`null` limpa ou tira do grupo) |
+| `remove_node` | `id` (as ligações do nó saem com ele) |
+| `add_edge` | `from`, `to`, `async`, `label` |
+| `update_edge` | `from`, `to`, e `async` e/ou `label` (`null` limpa o rótulo) |
+| `remove_edge` | `from`, `to` |
+| `add_group` | `id` (novo), `name`, `role`, `parent` |
+| `update_group` | `id` e `name`, `role`, `parent` (`null` limpa o papel ou tira do grupo de cima) |
+| `remove_group` | `id` (o que havia dentro sobe um nível) |
+
+- **Resposta (200):** a do desenho (`version`, `code`, `url`…), mais `ids` (como ficaram) e `changes`, com o que
+  **entrou** (`added`), **mudou** (`changed`, com `what`) e **saiu** (`removed`).
+- **Ids de grupo.** `g1`, `g2`… são a ordem do grupo no código, não estão escritos nele: mudam quando um grupo entra
+  ou sai. Um grupo criado na mesma chamada se cita pelo id que recebeu no `add_group`; depois, use os `ids` da resposta.
+  Uma ligação se cita por `from` e `to`; se há duas iguais, a operação é recusada, porque não diz qual.
+- **Tudo ou nada.** Uma operação inválida (desconhecida, campo que ela não tem, tipo errado, id que não existe ou
+  que já existe, grupo dentro de si mesmo ou fundo demais, mais de 50 operações) recusa **todas**: 422 com a lista
+  (até 10 linhas, a primeira é `Operação N (op): o motivo`), e nada é gravado. Corpo de 0 ou mais de 50 operações:
+  400. `version` que não é a atual: 409.
+- **O que não é citado fica como está:** mesmo id, rótulo, ícone, legenda, papel, grupo e ligações, e o que foi
+  desenhado à mão. O código volta na forma canônica, e os comentários dele se perdem; as posições são refeitas pelo
+  layout, como em toda mudança do código.
+- **Limites.** Não vale o orçamento de 9 nós e 12 conexões por quadro: ele é regra da IA do app, para o que ela
+  desenha continuar legível. Valem os da linguagem: 300 nós, 600 conexões, 20.000 caracteres de código, grupos até
+  8 níveis; o que passar disso volta como 422 e nada é gravado. Rótulo, nome e legenda: até 200 caracteres, numa linha só (422 se passar ou
+  se tiver quebra de linha).
+- **Escopos.** Exige `write` **e** `read` (a resposta traz o código e os ids), e segue o papel que a pessoa tem agora.
+  O desenho é só do workspace do token; o de outro responde 404.
+- **Sem IA.** Não chama o provedor e não gasta crédito.
 
 ## O que o agente lê não é ordem
 

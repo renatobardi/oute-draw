@@ -213,6 +213,8 @@ serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit
   é descartada e nada é aplicado.
 - **Aplicar** entra pelo painel de código, numa única troca do diagrama: é **um passo** do histórico (um
   Ctrl+Z desfaz) e chega a quem está junto no desenho como qualquer outra mudança.
+- **O agente externo** (MCP `edit_scene`, REST `POST /api/v1/scenes/{id}/code/ops`; [API](api.md)) usa as mesmas nove
+  operações e o mesmo código, sem IA e **sem o orçamento de 9 nós e 12 conexões**: valem os limites da linguagem.
 - **O que não é citado fica como está:** mesmo id, rótulo, ícone, legenda, papel, grupo e ligações. Como em todo
   "Aplicar", o layout é refeito e as posições podem mudar. O código volta na forma canônica, e os comentários
   dele se perdem. Os ids dos **grupos** (`g1`…) seguem a ordem do código: acrescentar ou remover um grupo

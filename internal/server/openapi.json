@@ -590,6 +590,91 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/code/ops": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Id do desenho."
+        }
+      ],
+      "post": {
+        "operationId": "editScene",
+        "summary": "Muda o desenho por operações, citando nós e grupos pelo id",
+        "description": "As nove operações da linguagem (`add_node`, `update_node`, `remove_node`, `add_edge`, `update_edge`, `remove_edge`, `add_group`, `update_group`, `remove_group`), aplicadas em ordem, sem chamar IA. Os ids que se podem citar vêm em `ids`, na leitura (`GET /api/v1/scenes/{id}`) e na resposta desta rota. Uma operação inválida recusa todas (422), diz qual e por quê, e nada é gravado. O que não é citado e o que foi desenhado à mão ficam como estavam. Não vale o orçamento de 9 nós e 12 conexões por quadro, que é regra da IA do app: valem os limites da linguagem (300 nós, 600 conexões, 20.000 caracteres de código). O código volta na forma canônica, e os comentários dele se perdem. O id de um grupo (`g1`, `g2`…) é a ordem dele no código: muda quando um grupo entra ou sai. Escopos: `write` e `read`.",
+        "responses": {
+          "200": {
+            "description": "Aplicado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneEdited"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ops": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": {
+                      "$ref": "#/components/schemas/SceneOp"
+                    }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "Versão lida. Se o desenho mudou desde então, a resposta é 409. Sem ela, a mudança é refeita sobre o que foi salvo no meio."
+                  }
+                },
+                "required": [
+                  "ops"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/elements": {
       "parameters": [
         {
@@ -1579,13 +1664,16 @@
           },
           "code": {
             "type": "string",
-            "description": "Vazio quando o desenho não tem diagrama feito por código. Ausente quando o token não tem o escopo `read`."
+            "description": "Vazio quando o desenho não tem diagrama feito por código. Ausente quando o token não tem o escopo `read`. `ids` vem junto com o código, na leitura e na resposta de uma edição por operações."
           },
           "warnings": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Problem"
             }
+          },
+          "ids": {
+            "$ref": "#/components/schemas/SceneIds"
           }
         },
         "required": [
@@ -2087,6 +2175,312 @@
           "updatedAt",
           "path",
           "ids"
+        ]
+      },
+      "SceneOp": {
+        "type": "object",
+        "description": "Uma operação. `op` diz qual; os outros campos são os dela, e um campo que ela não tem recusa tudo. Em `update_*`, só o que vem muda: `null` limpa `icon`, `caption`, `role` e `label` de ligação, e tira de um grupo (`group`, `parent`).",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "add_node",
+              "update_node",
+              "remove_node",
+              "add_edge",
+              "update_edge",
+              "remove_edge",
+              "add_group",
+              "update_group",
+              "remove_group"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Nó ou grupo. Em `add_node` e `add_group` é novo: minúsculas, dígitos e `_`, começando por letra, até 40."
+          },
+          "from": {
+            "type": "string",
+            "description": "Id do nó de origem da ligação."
+          },
+          "to": {
+            "type": "string",
+            "description": "Id do nó de destino da ligação."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rótulo do nó ou da ligação, até 200 caracteres, uma linha."
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome do grupo."
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "externo",
+              "servico",
+              "seguranca",
+              "dados",
+              "mensageria",
+              "destaque",
+              null
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id do grupo em que o nó fica; `null` tira do grupo."
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id do grupo em que o grupo fica; `null` põe no nível de cima."
+          },
+          "async": {
+            "type": "boolean",
+            "description": "Ligação tracejada."
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "SceneIds": {
+        "type": "object",
+        "description": "O que uma operação pode citar. O id de um grupo é a ordem dele no código e muda quando um grupo entra ou sai: leia de novo depois de cada mudança.",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "group"
+              ]
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "parent": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "parent"
+              ]
+            }
+          },
+          "edges": {
+            "type": "array",
+            "description": "Uma ligação se cita por `from` e `to`.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "async": {
+                  "type": "boolean"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "async"
+              ]
+            }
+          }
+        },
+        "required": [
+          "nodes",
+          "groups",
+          "edges"
+        ]
+      },
+      "SceneEdited": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SceneDetail"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "changes": {
+                "type": "object",
+                "description": "O que entrou, mudou e saiu com esta chamada.",
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "node",
+                            "edge",
+                            "group"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "what": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Só em `changed`: o que mudou."
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id",
+                        "text"
+                      ]
+                    }
+                  },
+                  "changed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "node",
+                            "edge",
+                            "group"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "what": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Só em `changed`: o que mudou."
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id",
+                        "text"
+                      ]
+                    }
+                  },
+                  "removed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "node",
+                            "edge",
+                            "group"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "what": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Só em `changed`: o que mudou."
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id",
+                        "text"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "added",
+                  "changed",
+                  "removed"
+                ]
+              }
+            },
+            "required": [
+              "changes"
+            ]
+          }
         ]
       }
     }

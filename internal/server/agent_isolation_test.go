@@ -36,6 +36,7 @@ func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 			"id": seedID(n, 3), "collectionId": seedID(n, 2), "collection": seedID(n, 2), "threadId": seedID(n, 6), "nodeId": "a",
 			"title": "intruso", "name": "intruso", "code": "a\n", "body": "intruso", "text": "intruso", "format": "svg",
 			"edits":    []codeEdit{{"a", "b"}},
+			"ops":      []map[string]any{{"op": "remove_node", "id": "a"}},
 			"elements": []any{map[string]any{"id": "intruso", "type": "text", "x": 1, "y": 1, "text": "intruso"}}, "ids": []string{"a"},
 		}
 	}
