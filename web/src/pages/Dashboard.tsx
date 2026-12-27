@@ -3,14 +3,9 @@ import { ArchiveRestore, Copy, Download, FilePen, LayoutGrid, List, Lock, Menu a
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Collection, type Me, type Member, type SceneMeta } from "../api";
-<<<<<<< HEAD
 import { queuePending } from "../dsl/pending";
-import { navigate, pagePath, scenePath } from "../nav";
-=======
-import { pendingCode } from "../dsl/pending";
 import type { Origin } from "../backTarget";
 import { navigate, openScene, pagePath } from "../nav";
->>>>>>> origin/main
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
 import { ADMIN_PATH, NEW_WORKSPACE_PATH, administers, aiWorks, appPath, daysLabel, layoutKey } from "../workspace";
@@ -180,13 +175,8 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
         elements,
       });
       // O editor do desenho novo abre o painel de código e desenha.
-<<<<<<< HEAD
       if (code !== undefined) queuePending(id, code);
-      navigate(scenePath(id));
-=======
-      if (code !== undefined) pendingCode.set(id, code);
       openScene(id, origin);
->>>>>>> origin/main
     } catch (e) {
       close();
       fail(e);
