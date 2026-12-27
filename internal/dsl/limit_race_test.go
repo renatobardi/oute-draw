@@ -13,7 +13,8 @@ import (
 
 // CI runs the tests only with -race, where the time limit tests (limit_test.go)
 // are not compiled. This runs them in a process of their own, without it, with the
-// ceilings for a shared runner.
+// ceilings for a shared runner. Each test is a subtest here, one after the other: CI
+// spreads them over machines with -run and -skip (.github/workflows/ci.yml).
 func TestTimeLimitsWithoutRace(t *testing.T) {
 	// Compiled first: -test.timeout only starts counting when the binary runs, so it
 	// is worked out after the build has taken its share of the outer deadline.
@@ -21,42 +22,36 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 	if out, err := exec.Command("go", "test", "-race=false", "-c", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("building the time limit tests without -race: %v\n%s", err, out)
 	}
-	deadline, has := t.Deadline()
-	timeout, ok := innerTimeout(deadline, has, time.Now())
-	if !ok {
-		t.Fatalf("no time left for the time limit tests before the deadline at %s", deadline)
-	}
-	cmd := exec.Command(bin, "-test.v", "-test.count=1", "-test.timeout="+timeout.String(),
-		"-test.run=^Test(BackEdges|Hub|Scattered|ScatteredWithLabels|Annotations|Shaped)WithinTheTimeLimit$")
-	cmd.Env = append(os.Environ(), sharedRunnerEnv+"=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("time limit tests without -race (-test.timeout=%s): %v\n%s", timeout, err, out)
-	}
-	// -test.run succeeds when nothing matches: a renamed case must not pass unseen.
-	for _, name := range []string{
-		"TestBackEdgesWithinTheTimeLimit/30_self-loops_direita",
-		"TestHubWithinTheTimeLimit/100_back_direita",
-		"TestHubWithinTheTimeLimit/150_back_direita",
-		"TestAnnotationsWithinTheTimeLimit/hub_direita",
-		"TestAnnotationsWithinTheTimeLimit/300_nodes_direita",
-		"TestScatteredWithinTheTimeLimit/direita",
-		"TestScatteredWithinTheTimeLimit/esquerda",
-		"TestScatteredWithinTheTimeLimit/baixo",
-		"TestScatteredWithinTheTimeLimit/cima",
-		"TestShapedWithinTheTimeLimit/300_diamonds_direita",
-		"TestShapedWithinTheTimeLimit/300_diamonds_esquerda",
-		"TestShapedWithinTheTimeLimit/300_diamonds_baixo",
-		"TestShapedWithinTheTimeLimit/300_diamonds_cima",
-		"TestShapedWithinTheTimeLimit/100_back_to_a_diamond_direita",
-		"TestShapedWithinTheTimeLimit/300_ellipses_baixo",
-		"TestScatteredWithLabelsWithinTheTimeLimit/direita",
-		"TestScatteredWithLabelsWithinTheTimeLimit/esquerda",
-		"TestScatteredWithLabelsWithinTheTimeLimit/baixo",
-		"TestScatteredWithLabelsWithinTheTimeLimit/cima",
+	for _, c := range []struct {
+		name string
+		// -test.run succeeds when nothing matches: a renamed case must not pass unseen.
+		ran []string
+	}{
+		{"BackEdges", []string{"30_self-loops_direita"}},
+		{"Hub", []string{"100_back_direita", "150_back_direita"}},
+		{"Scattered", []string{"direita", "esquerda", "baixo", "cima"}},
+		{"ScatteredWithLabels", []string{"direita", "esquerda", "baixo", "cima"}},
+		{"Annotations", []string{"hub_direita", "300_nodes_direita"}},
+		{"Shaped", []string{"300_diamonds_direita", "300_diamonds_esquerda", "300_diamonds_baixo", "300_diamonds_cima", "100_back_to_a_diamond_direita", "300_ellipses_baixo"}},
 	} {
-		if !strings.Contains(string(out), "--- PASS: "+name+" (") {
-			t.Errorf("%s did not run\n%s", name, out)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			deadline, has := t.Deadline()
+			timeout, ok := innerTimeout(deadline, has, time.Now())
+			if !ok {
+				t.Fatalf("no time left for the time limit tests before the deadline at %s", deadline)
+			}
+			test := "Test" + c.name + "WithinTheTimeLimit"
+			cmd := exec.Command(bin, "-test.v", "-test.count=1", "-test.timeout="+timeout.String(), "-test.run=^"+test+"$")
+			cmd.Env = append(os.Environ(), sharedRunnerEnv+"=1")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("time limit tests without -race (-test.timeout=%s): %v\n%s", timeout, err, out)
+			}
+			for _, name := range c.ran {
+				if !strings.Contains(string(out), "--- PASS: "+test+"/"+name+" (") {
+					t.Errorf("%s/%s did not run\n%s", test, name, out)
+				}
+			}
+		})
 	}
 }

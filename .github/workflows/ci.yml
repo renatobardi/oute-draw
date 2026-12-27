@@ -15,7 +15,7 @@ concurrency:
 permissions:
   contents: read
 
-# Os testes do Go eram 90% do tempo, em série numa máquina só. Agora são quatro jobs ao mesmo tempo, sobre um
+# Os testes do Go eram 90% do tempo, em série numa máquina só. Agora são seis jobs ao mesmo tempo, sobre um
 # build do web feito uma vez. O job `checks`, no fim, é o que a regra da main exige: ele só passa se todos passarem.
 jobs:
   web:
@@ -67,13 +67,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # O teste de teto de tempo da linguagem, sozinho na máquina: outra suíte ao lado tomava dela os núcleos.
+  # O teste de teto de tempo da linguagem, um caso por vez e sozinho na máquina: outra suíte ao lado tomava dela os
+  # núcleos. As três partes levam quase o mesmo tempo, e a última é tudo o que as outras duas não rodam.
   go-teto:
-    name: Go, teto de tempo da linguagem
+    name: Go, teto de tempo da linguagem (${{ matrix.parte }})
     needs: web
     if: needs.web.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { parte: formas, filtro: "-run ^TestTimeLimitsWithoutRace$/^Shaped$" }
+          - { parte: voltas, filtro: "-run ^TestTimeLimitsWithoutRace$/^Hub$" }
+          - { parte: o resto, filtro: "-run ^TestTimeLimitsWithoutRace$ -skip ^TestTimeLimitsWithoutRace$/^(Shaped|Hub)$" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -81,7 +89,12 @@ jobs:
           name: web
           path: web
       # Go comes with the runner; go.mod's version line makes it fetch the exact toolchain.
-      - run: go test -race -timeout 20m -run '^TestTimeLimitsWithoutRace$' ./internal/dsl
+      - name: Go — teto de tempo
+        env:
+          FILTRO: ${{ matrix.filtro }}
+        run: |
+          read -ra filtro <<< "$FILTRO"
+          go test -race -v -timeout 20m "${filtro[@]}" ./internal/dsl
 
   go-servidor:
     name: Go, servidor (metade ${{ matrix.metade }})
