@@ -90,8 +90,16 @@ async function novaCena(page) {
 }
 
 async function noEditor(page, id) {
-  await page.goto(`${base}/w/${WS}/scene/${id}`);
-  await page.getByRole("button", { name: "Caber na tela" }).waitFor();
+  // O WebKit sem tela, com outras cargas na máquina, às vezes passa de 30 s: uma segunda tentativa, com mais prazo.
+  for (const prazo of [45000, 90000]) {
+    try {
+      await page.goto(`${base}/w/${WS}/scene/${id}`);
+      await page.getByRole("button", { name: "Caber na tela" }).waitFor({ timeout: prazo });
+      break;
+    } catch (e) {
+      if (prazo === 90000) throw e;
+    }
+  }
   await page.waitForTimeout(900);
 }
 
@@ -145,94 +153,99 @@ for (const tema of TEMAS) {
 
     // 1. cada janela e painel do editor: cada controle de dentro, como fecha, teclado.
     for (const s of SUPERFICIES.filter((x) => quer(x.n))) {
-      id = await novaCena(page);
-      await noEditor(page, id);
-      const raiz = raizDe(s);
       try {
-        await s.abrir(page);
-        await page.locator(raiz).first().waitFor({ timeout: 4000 });
-      } catch (e) {
-        row("Editor", s.nome, `não abriu: ${String(e).slice(0, 80)}`);
-        continue;
-      }
-      const total = await page.locator(raiz).first().locator(SEL).count();
-      row("Editor", `${s.nome}: inventário dos controles de dentro`, `${total} controles`);
-      await shot(page, PR, `05-editor-${s.n}-${tema}-aberta-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
-      for (let i = 0; i < total; i++) {
-        if (!(await page.locator(raiz).first().isVisible().catch(() => false))) {
-          await noEditor(page, id);
-          await s.abrir(page).catch(() => undefined);
-        }
-        const rz = page.locator(raiz).first();
-        const c = rz.locator(SEL).nth(i);
-        if (!(await c.isVisible().catch(() => false))) continue;
-        const nome = await rotulo(c);
-        const tipo = await c.evaluate((e) => (e.tagName === "INPUT" ? `input:${e.type}` : e.tagName.toLowerCase()));
-        if (/^Fechar/i.test(nome) || nome === "Cancelar") continue; // a seção "como fecha" os exercita
-        const antes = await estado(page, raiz);
-        let extra = "";
+        id = await novaCena(page);
+        await noEditor(page, id);
+        const raiz = raizDe(s);
         try {
-          if (await c.isDisabled()) {
-            row("Editor", `${s.nome}: ${nome} (${tipo})`, "desligado neste estado");
-            continue;
-          }
-          if (tipo === "a") {
-            extra = `link para ${await c.getAttribute("href")} (alvo ${(await c.getAttribute("target")) ?? "mesma aba"}); não foi aberto`;
-          } else if (tipo === "input:file") {
-            extra = "seletor de arquivo; não escolhido";
-          } else if (tipo === "input:text" || tipo === "input:password" || tipo === "input:search" || tipo === "textarea" || tipo === "input:number") {
-            await c.fill(tipo === "input:number" ? "3" : "texto de teste");
-            extra = `preenchido com “${await c.inputValue()}”`;
-          } else if (tipo === "select") {
-            const ops = await c.locator("option").allTextContents();
-            for (const o of ops) await c.selectOption({ label: o });
-            extra = `opções: ${ops.join(", ")}`;
-          } else if (tipo.startsWith("input:")) {
-            await c.click();
-          } else {
-            await c.click({ timeout: 2500 });
-          }
+          await s.abrir(page);
+          await page.locator(raiz).first().waitFor({ timeout: 4000 });
         } catch (e) {
-          extra = `não clicou: ${String(e).split("\n")[0].slice(0, 80)}`;
+          row("Editor", s.nome, `não abriu: ${String(e).slice(0, 80)}`);
+          continue;
         }
-        await page.waitForTimeout(350);
-        row("Editor", `${s.nome}: ${nome} (${tipo})`, diferenca(antes, await estado(page, raiz), extra));
-        if (await page.locator("dialog[open]").count() > (s.janela ? 1 : 0) || (await estado(page, raiz)).raiz === null) {
+        const total = await page.locator(raiz).first().locator(SEL).count();
+        row("Editor", `${s.nome}: inventário dos controles de dentro`, `${total} controles`);
+        await shot(page, PR, `05-editor-${s.n}-${tema}-aberta-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
+        for (let i = 0; i < total; i++) {
+          if (!(await page.locator(raiz).first().isVisible().catch(() => false))) {
+            await noEditor(page, id);
+            await s.abrir(page).catch(() => undefined);
+          }
+          const rz = page.locator(raiz).first();
+          const c = rz.locator(SEL).nth(i);
+          if (!(await c.isVisible().catch(() => false))) continue;
+          const nome = await rotulo(c);
+          const tipo = await c.evaluate((e) => (e.tagName === "INPUT" ? `input:${e.type}` : e.tagName.toLowerCase()));
+          if (/^Fechar/i.test(nome) || nome === "Cancelar") continue; // a seção "como fecha" os exercita
+          const antes = await estado(page, raiz);
+          let extra = "";
+          try {
+            if (await c.isDisabled()) {
+              row("Editor", `${s.nome}: ${nome} (${tipo})`, "desligado neste estado");
+              continue;
+            }
+            if (tipo === "a") {
+              extra = `link para ${await c.getAttribute("href")} (alvo ${(await c.getAttribute("target")) ?? "mesma aba"}); não foi aberto`;
+            } else if (tipo === "input:file") {
+              extra = "seletor de arquivo; não escolhido";
+            } else if (tipo === "input:text" || tipo === "input:password" || tipo === "input:search" || tipo === "textarea" || tipo === "input:number") {
+              await c.fill(tipo === "input:number" ? "3" : "texto de teste");
+              extra = `preenchido com “${await c.inputValue()}”`;
+            } else if (tipo === "select") {
+              const ops = await c.locator("option").allTextContents();
+              for (const o of ops) await c.selectOption({ label: o });
+              extra = `opções: ${ops.join(", ")}`;
+            } else if (tipo.startsWith("input:")) {
+              await c.click();
+            } else {
+              await c.click({ timeout: 2500 });
+            }
+          } catch (e) {
+            extra = `não clicou: ${String(e).split("\n")[0].slice(0, 80)}`;
+          }
+          await page.waitForTimeout(350);
+          row("Editor", `${s.nome}: ${nome} (${tipo})`, diferenca(antes, await estado(page, raiz), extra));
+          if (await page.locator("dialog[open]").count() > (s.janela ? 1 : 0) || (await estado(page, raiz)).raiz === null) {
+            await page.keyboard.press("Escape");
+          }
+        }
+  
+        // como a janela fecha
+        await noEditor(page, id);
+        await s.abrir(page).catch(() => undefined);
+        const fecha = [];
+        const aberta = async () => (s.janela ? (await page.locator("dialog[open]").count()) > 0 : await page.locator(raiz).first().isVisible().catch(() => false));
+        const reabre = async () => { if (!(await aberta())) { await noEditor(page, id); await s.abrir(page).catch(() => undefined); } };
+        const x = page.locator(s.janela ? "dialog[open]" : raiz).first().getByRole("button", { name: /^Fechar/ }).first();
+        if (await x.isVisible().catch(() => false)) { await x.click(); await page.waitForTimeout(250); fecha.push(`Fechar (X): ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre(); } else fecha.push("Fechar (X): não há");
+        const cancel = page.locator("dialog[open]").getByRole("button", { name: "Cancelar" });
+        if (s.janela && (await cancel.count())) { await cancel.first().click(); await page.waitForTimeout(250); fecha.push(`Cancelar: ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre(); } else fecha.push("Cancelar: a janela não tem esse botão");
+        await page.keyboard.press("Escape"); await page.waitForTimeout(250); fecha.push(`Esc: ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre();
+        if (s.janela) { await page.mouse.click(2, 2); await page.waitForTimeout(250); fecha.push(`clique fora: ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre(); }
+        row("Editor", `${s.nome}: como fecha`, fecha.join("; "));
+  
+        // teclado com a janela aberta
+        if (s.janela) {
+          await reabre();
+          const g0 = await elementosGuardados(page, id);
+          const teclas = ["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Control+a", "Tab", "Shift+Tab"];
+          const dentro = [];
+          for (const t of teclas) {
+            await page.keyboard.press(t);
+            dentro.push(`${t}→${await page.evaluate(() => (document.activeElement?.closest("dialog") ? "dentro" : `FORA (foco em ${document.activeElement?.tagName ?? "nada"})`))}`);
+          }
+          await page.waitForTimeout(500);
+          const g1 = await elementosGuardados(page, id);
+          const tela = await aberta();
           await page.keyboard.press("Escape");
+          await page.waitForTimeout(300);
+          row("Teclado (editor)", `${s.nome} aberta: Delete, Backspace, setas, Ctrl+A, Tab, Esc`, `${dentro.join(", ")}; desenho guardado igual: ${g0 === g1}; janela aberta antes do Esc: ${tela}`);
+          expect(g0 === g1, `${tag} ${s.nome}: teclado não mexeu no desenho`);
         }
-      }
-
-      // como a janela fecha
-      await noEditor(page, id);
-      await s.abrir(page).catch(() => undefined);
-      const fecha = [];
-      const aberta = async () => (s.janela ? (await page.locator("dialog[open]").count()) > 0 : await page.locator(raiz).first().isVisible().catch(() => false));
-      const reabre = async () => { if (!(await aberta())) { await noEditor(page, id); await s.abrir(page).catch(() => undefined); } };
-      const x = page.locator(s.janela ? "dialog[open]" : raiz).first().getByRole("button", { name: /^Fechar/ }).first();
-      if (await x.isVisible().catch(() => false)) { await x.click(); await page.waitForTimeout(250); fecha.push(`Fechar (X): ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre(); } else fecha.push("Fechar (X): não há");
-      const cancel = page.locator("dialog[open]").getByRole("button", { name: "Cancelar" });
-      if (s.janela && (await cancel.count())) { await cancel.first().click(); await page.waitForTimeout(250); fecha.push(`Cancelar: ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre(); } else fecha.push("Cancelar: a janela não tem esse botão");
-      await page.keyboard.press("Escape"); await page.waitForTimeout(250); fecha.push(`Esc: ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre();
-      if (s.janela) { await page.mouse.click(2, 2); await page.waitForTimeout(250); fecha.push(`clique fora: ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre(); }
-      row("Editor", `${s.nome}: como fecha`, fecha.join("; "));
-
-      // teclado com a janela aberta
-      if (s.janela) {
-        await reabre();
-        const g0 = await elementosGuardados(page, id);
-        const teclas = ["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Control+a", "Tab", "Shift+Tab"];
-        const dentro = [];
-        for (const t of teclas) {
-          await page.keyboard.press(t);
-          dentro.push(`${t}→${await page.evaluate(() => (document.activeElement?.closest("dialog") ? "dentro" : `FORA (foco em ${document.activeElement?.tagName ?? "nada"})`))}`);
-        }
-        await page.waitForTimeout(500);
-        const g1 = await elementosGuardados(page, id);
-        const tela = await aberta();
-        await page.keyboard.press("Escape");
-        await page.waitForTimeout(300);
-        row("Teclado (editor)", `${s.nome} aberta: Delete, Backspace, setas, Ctrl+A, Tab, Esc`, `${dentro.join(", ")}; desenho guardado igual: ${g0 === g1}; janela aberta antes do Esc: ${tela}`);
-        expect(g0 === g1, `${tag} ${s.nome}: teclado não mexeu no desenho`);
+      } catch (e) {
+        row("Editor", `${s.nome}: não concluiu`, String(e).split("\n")[0].slice(0, 160));
+        expect(false, `${tag} ${s.nome} concluiu: ${String(e).split("\n")[0].slice(0, 100)}`);
       }
     }
 
