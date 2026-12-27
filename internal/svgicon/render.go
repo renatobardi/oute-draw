@@ -147,7 +147,9 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 }
 
 func paint(data []byte) (image.Image, error) {
-	icon, err := oksvg.ReadIconStream(bytes.NewReader(data), oksvg.IgnoreErrorMode)
+	// currentColor has no meaning outside a page and oksvg refuses the whole file on it;
+	// black is the initial value of `color`.
+	icon, err := oksvg.ReadReplacingCurrentColor(bytes.NewReader(data), "#000000", oksvg.IgnoreErrorMode)
 	if err != nil {
 		return nil, err
 	}

@@ -411,7 +411,9 @@ func (c *canvas) vector(el scene.Element, id string, data []byte) {
 	icon, seen := c.icons[id]
 	if !seen {
 		if clean, err := svgicon.Clean(data); err == nil {
-			if got, err := oksvg.ReadIconStream(bytes.NewReader(clean), oksvg.IgnoreErrorMode); err == nil && got.ViewBox.W > 0 && got.ViewBox.H > 0 {
+			// currentColor has no meaning outside a page: oksvg refuses the whole file on it.
+			// Black is the initial value of `color`.
+			if got, err := oksvg.ReadReplacingCurrentColor(bytes.NewReader(clean), "#000000", oksvg.IgnoreErrorMode); err == nil && got.ViewBox.W > 0 && got.ViewBox.H > 0 {
 				icon = got
 			}
 		}

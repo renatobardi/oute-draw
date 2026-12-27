@@ -86,7 +86,7 @@ export const iconSvg = (icon: string, color: string): string | null => {
   if (icon.startsWith("cloud:")) return cloud(icon.slice(6))?.[1] ?? null;
   if (!Object.hasOwn(ICONS, icon)) return null;
   const body = ICONS[icon]
-    .map(([tag, attrs]) => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v}"`).join(" ")}/>`)
+    .map(([tag, attrs]) => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v === "currentColor" ? color : v}"`).join(" ")}/>`)
     .join("");
   return `${open} fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 };
