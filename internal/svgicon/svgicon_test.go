@@ -304,3 +304,83 @@ func TestReferencesHaveACeiling(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanPartialLeavesOutWhatTheRendererGetsWrong(t *testing.T) {
+	in := icon(`<defs><clipPath id="c"><rect width="5" height="5"/></clipPath></defs><g clip-path="url(#c)"><rect width="24" height="24"/></g><text y="20">A</text><mask id="m"/><pattern id="p"/><text y="2">B</text>`)
+	if _, err := Clean([]byte(in)); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("Clean must still refuse it, for an upload: %v", err)
+	}
+	out, dropped, err := CleanPartial([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(dropped, ","); got != "clipPath,text,mask,pattern" {
+		t.Errorf("dropped = %q", got)
+	}
+	for _, bad := range []string{"<text", "<clipPath", "<mask", "<pattern", "clip-path"} {
+		if strings.Contains(string(out), bad) {
+			t.Errorf("%q survived: %s", bad, out)
+		}
+	}
+	if !strings.Contains(string(out), "<rect") {
+		t.Errorf("the drawing is gone: %s", out)
+	}
+	if _, _, err := CleanPartial([]byte(icon(`<text>A</text>`))); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a file that draws only text has nothing left: %v", err)
+	}
+}
+
+// The renderer cannot paint a gradient at the scale of the icon, and refuses one listed after
+// the shape that uses it: both are painted as the average colour of its stops.
+func TestGradientsBecomeTheirAverageColour(t *testing.T) {
+	in := icon(`<rect width="24" height="24" fill="url(#g)"/><g><defs><linearGradient id="g" x1="0" x2="24" gradientUnits="userSpaceOnUse"><stop stop-color="#f00"/><stop offset="1" style="stop-color:#00f"/></linearGradient></defs></g>`)
+	out, err := Clean([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "Gradient") || strings.Contains(string(out), "url(") || !strings.Contains(string(out), `fill="#800080"`) {
+		t.Errorf("not flat: %s", out)
+	}
+	png := convert(t, in)
+	for _, x := range []int{10, 64, 118} {
+		if got := pixel(t, png, x, 64); got != [4]uint32{128, 0, 128, 255} {
+			t.Errorf("upload painted x=%d as %v, want (128, 0, 128)", x, got)
+		}
+	}
+	// An unequal gradient weighs each stretch: black for the first half, then black to white (a quarter grey).
+	out, err = Clean([]byte(icon(`<linearGradient id="g"><stop stop-color="#000"/><stop offset="0.5" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><rect width="1" height="1" fill="url(#g)"/>`)))
+	if err != nil || !strings.Contains(string(out), `fill="#404040"`) {
+		t.Errorf("weighted: %v %s", err, out)
+	}
+}
+
+// The worst file the cleaning takes (#398): as many gradients, each reaching its stops
+// through a chain of hrefs, and as many shapes asking for them, as MaxSize holds. It must
+// stay far below the time the painter is given (5 s).
+func TestCleanCeilingWithGradients(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><defs>`)
+	b.WriteString(`<linearGradient id="g0"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>`)
+	n := 0
+	for ; b.Len() < MaxSize/2; n++ {
+		fmt.Fprintf(&b, `<linearGradient id="g%d" href="#g%d"/>`, n+1, n)
+	}
+	b.WriteString(`</defs>`)
+	for i := 0; b.Len() < MaxSize-64; i++ {
+		fmt.Fprintf(&b, `<path d="M0 0h1" fill="url(#g%d)"/>`, n-i%8)
+	}
+	b.WriteString(`</svg>`)
+	if b.Len() > MaxSize {
+		t.Fatalf("the file is %d bytes, past MaxSize", b.Len())
+	}
+	start := time.Now()
+	_, err := Clean([]byte(b.String()))
+	took := time.Since(start)
+	if err != nil && !errors.Is(err, ErrTooHeavy) {
+		t.Fatal(err)
+	}
+	t.Logf("%d gradients, %d bytes: %v (%v)", n, b.Len(), took, err)
+	if took > time.Second {
+		t.Errorf("cleaning took %v", took)
+	}
+}

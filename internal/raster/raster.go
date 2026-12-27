@@ -22,6 +22,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"os/exec"
@@ -151,6 +152,10 @@ func (p *Painter) PNG(ctx context.Context, req Request) ([]byte, error) {
 		return nil, fmt.Errorf("%w: the painter stopped (%s)", ErrTooHeavy, bytes.TrimSpace(said.Bytes()))
 	case err != nil:
 		return nil, fmt.Errorf("scene painter: %w", err)
+	}
+	// What the painter said about files it left out or painted in part: logged, not hidden.
+	if said.Len() > 0 {
+		slog.Warn("scene painter", "said", string(bytes.TrimSpace(said.Bytes())))
 	}
 	// The answer is checked like any other input before it goes out.
 	cfg, err := png.DecodeConfig(bytes.NewReader(out.Bytes()))

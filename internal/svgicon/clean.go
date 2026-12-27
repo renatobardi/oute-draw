@@ -9,10 +9,16 @@ import (
 	"bytes"
 	"encoding/xml"
 	"errors"
+	"fmt"
+	"image/color"
 	"io"
 	"math"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/srwiley/oksvg"
 )
 
 const (
@@ -72,20 +78,40 @@ type node struct {
 // scripts, event handlers, foreign content, animation, links, images and references to
 // anything outside the file are left behind.
 func Clean(data []byte) ([]byte, error) {
+	out, _, err := clean(data, false)
+	return out, err
+}
+
+// CleanPartial is Clean for a file that is only painted, never stored: text, clipping,
+// masks and patterns are left out of it, and what they were is returned (each name once, in
+// the order the file has them), instead of the whole file being refused. What the file shows
+// without them is the accepted part: a clip that is the size of the icon changes nothing, a
+// mask shows the shape whole. The caller says so in its log rather than hiding it.
+func CleanPartial(data []byte) (out []byte, dropped []string, err error) {
+	return clean(data, true)
+}
+
+func clean(data []byte, partial bool) ([]byte, []string, error) {
 	if len(data) > MaxSize {
-		return nil, ErrInvalid
+		return nil, nil, ErrInvalid
 	}
-	root, err := parse(bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF}))
+	var dropped []string
+	var drop *[]string
+	if partial {
+		drop = &dropped
+	}
+	root, err := parse(bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF}), drop)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	box, ok := viewBox(root)
 	if !ok || !draws(root) {
-		return nil, ErrInvalid
+		return nil, nil, ErrInvalid
 	}
 	if !affordable(root) {
-		return nil, ErrTooHeavy
+		return nil, nil, ErrTooHeavy
 	}
+	flatGradients(root)
 	kept := []xml.Attr{attr("xmlns", svgSpace), attr("viewBox", box)}
 	for _, a := range root.attrs {
 		switch a.Name.Local {
@@ -98,9 +124,143 @@ func Clean(data []byte) ([]byte, error) {
 	var out bytes.Buffer
 	write(&out, root)
 	if out.Len() > 2*MaxSize {
-		return nil, ErrInvalid
+		return nil, nil, ErrInvalid
 	}
-	return out.Bytes(), nil
+	return out.Bytes(), dropped, nil
+}
+
+// flatGradients replaces every `url(#id)` that points at a gradient by one colour, the average
+// of the gradient's stops, and drops the gradients. The renderer (oksvg) does not carry its
+// own transform to a gradient: one in the file's units is laid over the first pixels of the
+// picture, whatever size the icon is painted at, and one listed after the shape that uses it
+// is refused along with the whole file (the Azure icons: #398). A flat colour is what that
+// reduces to when it is painted right; a gradient is lost, a drawing is not.
+func flatGradients(root *node) {
+	grads := map[string]*node{}
+	var take func(n *node)
+	take = func(n *node) {
+		kept := n.children[:0]
+		for _, c := range n.children {
+			if c.name == "linearGradient" || c.name == "radialGradient" {
+				if id := get(c, "id"); id != "" {
+					grads[id] = c
+				}
+				continue
+			}
+			take(c)
+			kept = append(kept, c)
+		}
+		n.children = kept
+	}
+	take(root)
+	if len(grads) == 0 {
+		return
+	}
+	flat := map[string]string{}
+	for id := range grads {
+		if c, ok := averageStop(grads, id, 0); ok {
+			flat[id] = c
+		}
+	}
+	swap := func(v string) string {
+		return urlRef.ReplaceAllStringFunc(v, func(ref string) string {
+			if c, ok := flat[urlRef.FindStringSubmatch(ref)[1]]; ok {
+				return c
+			}
+			return ref
+		})
+	}
+	var walk func(n *node)
+	walk = func(n *node) {
+		if n.name == "" {
+			n.text = swap(n.text)
+		}
+		for i := range n.attrs {
+			n.attrs[i].Value = swap(n.attrs[i].Value)
+		}
+		for _, c := range n.children {
+			walk(c)
+		}
+	}
+	walk(root)
+}
+
+// urlRef is a reference to an id of the file; the id has the form `local` lets through.
+var urlRef = regexp.MustCompile(`url\(\s*["']?#([A-Za-z0-9_.-]+)["']?\s*\)`)
+
+// averageStop is the colour of a gradient averaged over its length, as #rrggbb. A gradient
+// without stops of its own takes the ones of the gradient its href names.
+func averageStop(grads map[string]*node, id string, depth int) (string, bool) {
+	g := grads[id]
+	if g == nil || depth > 8 {
+		return "", false
+	}
+	type stop struct {
+		at      float64
+		r, g, b float64
+	}
+	var stops []stop
+	for _, c := range g.children {
+		if c.name != "stop" {
+			continue
+		}
+		prop := func(name string) string {
+			if v := get(c, name); v != "" {
+				return v
+			}
+			for _, decl := range strings.Split(get(c, "style"), ";") {
+				if k, v, ok := strings.Cut(decl, ":"); ok && strings.TrimSpace(k) == name {
+					return strings.TrimSpace(v)
+				}
+			}
+			return ""
+		}
+		col := prop("stop-color")
+		if col == "" {
+			col = "#000000"
+		}
+		rgba, err := oksvg.ParseSVGColor(col)
+		if err != nil || rgba == nil {
+			return "", false
+		}
+		n := color.NRGBAModel.Convert(rgba).(color.NRGBA)
+		at := 0.0
+		if v := strings.TrimSpace(prop("offset")); v != "" {
+			pct := strings.HasSuffix(v, "%")
+			f, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64)
+			if err != nil || math.IsNaN(f) {
+				return "", false
+			}
+			if pct {
+				f /= 100
+			}
+			at = f
+		}
+		if len(stops) > 0 {
+			at = math.Max(at, stops[len(stops)-1].at)
+		}
+		stops = append(stops, stop{math.Min(math.Max(at, 0), 1), float64(n.R), float64(n.G), float64(n.B)})
+	}
+	if len(stops) == 0 {
+		if href := get(g, "href"); local(href) {
+			return averageStop(grads, href[1:], depth+1)
+		}
+		return "", false
+	}
+	// The part before the first stop and after the last has their colour; between two,
+	// the mean of the two.
+	var sum [3]float64
+	add := func(w float64, a, b stop) {
+		sum[0] += w * (a.r + b.r) / 2
+		sum[1] += w * (a.g + b.g) / 2
+		sum[2] += w * (a.b + b.b) / 2
+	}
+	add(stops[0].at, stops[0], stops[0])
+	for i := 1; i < len(stops); i++ {
+		add(stops[i].at-stops[i-1].at, stops[i-1], stops[i])
+	}
+	add(1-stops[len(stops)-1].at, stops[len(stops)-1], stops[len(stops)-1])
+	return fmt.Sprintf("#%02x%02x%02x", int(math.Round(sum[0])), int(math.Round(sum[1])), int(math.Round(sum[2]))), true
 }
 
 func attr(name, value string) xml.Attr { return xml.Attr{Name: xml.Name{Local: name}, Value: value} }
@@ -110,7 +270,7 @@ func ours(space string) bool { return space == "" || space == svgSpace }
 // parse reads the file into a tree of the allowed elements and attributes. The
 // decoder is strict and knows no custom entity, so one declared in a DOCTYPE is
 // an error rather than something expanded.
-func parse(data []byte) (*node, error) {
+func parse(data []byte, drop *[]string) (*node, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var root *node
 	var open []*node
@@ -131,7 +291,16 @@ func parse(data []byte) (*node, error) {
 					return nil, ErrInvalid
 				}
 			} else if ours(t.Name.Space) && unsupported[t.Name.Local] {
-				return nil, ErrUnsupported
+				if drop == nil {
+					return nil, ErrUnsupported
+				}
+				if !slices.Contains(*drop, t.Name.Local) {
+					*drop = append(*drop, t.Name.Local)
+				}
+				if err := dec.Skip(); err != nil {
+					return nil, ErrInvalid
+				}
+				continue
 			} else if !allowed || t.Name.Local == "svg" {
 				if err := dec.Skip(); err != nil {
 					return nil, ErrInvalid

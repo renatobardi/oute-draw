@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"log/slog"
 	"math"
 	"os"
 	"strings"
@@ -493,5 +494,70 @@ func TestCurrentColorIcon(t *testing.T) {
 	// The dot (16.5, 7.5) of the 24-unit box, at 10x: black, the initial value of `color`.
 	if got := img.RGBAAt(215, 125); !near(got, 0, 0, 0) {
 		t.Errorf("the dot in currentColor: %v, want black", got)
+	}
+}
+
+// The cloud packs have 54 of 969 icons that came out as an empty square (#398). Each case
+// below is one cause, in the shape the official files have it, and must leave its colour in
+// the middle of the place: the accepted part is painted, not the whole file refused.
+func TestCloudIconsLeftEmpty(t *testing.T) {
+	const head = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">`
+	red := func(r, g, b uint8) bool { return r > 200 && g < 60 && b < 60 }
+	for _, c := range []struct {
+		name, svg string
+	}{
+		// aws-bedrock-agentcore: the whole icon in a group clipped to its own box.
+		{"recorte", head + `<g clip-path="url(#c)"><rect width="24" height="24" fill="#f00"/></g><defs><clipPath id="c"><rect width="24" height="24" fill="white"/></clipPath></defs></svg>`},
+		// azure-horizondb: a shape behind a mask.
+		{"máscara", head + `<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#e8e8e8"/></mask><g mask="url(#m)"><rect width="24" height="24" fill="#f00"/></g></svg>`},
+		{"texto", head + `<rect width="24" height="24" fill="#f00"/><text x="2" y="20">A</text></svg>`},
+		{"padrão", head + `<pattern id="p" width="4" height="4"><rect width="2" height="2"/></pattern><rect width="24" height="24" fill="#f00"/></svg>`},
+	} {
+		img := paint(t, Request{Elements: []json.RawMessage{frame(400, 300),
+			el("image", 50, 50, 240, 240, `"fileId":"i","status":"saved"`),
+		}, Files: map[string]render.File{"i": {MimeType: "image/svg+xml", Data: []byte(c.svg)}}, Width: 400})
+		if got := img.RGBAAt(170, 170); !red(got.R, got.G, got.B) {
+			t.Errorf("%s: the middle of the icon is %v, want red", c.name, got)
+		}
+	}
+}
+
+// azure-defender-dcs-controller: the gradients come after the shapes that use them, and the
+// painter, which reads top to bottom, refused the fill and the whole file with it. The
+// painter does not carry the icon's scale to a gradient either, so what is painted is the
+// gradient's average colour (red and blue: purple), the same all over the shape.
+func TestCloudIconGradient(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="url(#g)"/><path d="M0 0h2v2z" stroke="url(#h)" fill="none"/><defs><linearGradient id="g" x1="0" y1="0" x2="24" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient><linearGradient id="h" href="#g"/></defs></svg>`
+	img := paint(t, Request{Elements: []json.RawMessage{frame(400, 300),
+		el("image", 50, 50, 240, 240, `"fileId":"i","status":"saved"`),
+	}, Files: map[string]render.File{"i": {MimeType: "image/svg+xml", Data: []byte(svg)}}, Width: 400})
+	for _, x := range []int{70, 170, 270} {
+		if got := img.RGBAAt(x, 170); !near(got, 128, 0, 128) {
+			t.Errorf("the gradient at x=%d is %v, want its average (128, 0, 128)", x, got)
+		}
+	}
+}
+
+// A file left out, or painted in part, is said in the log; it was silence before.
+func TestIconLeftOutIsLogged(t *testing.T) {
+	var logged bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	files := map[string]render.File{
+		"partial": {MimeType: "image/svg+xml", Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><mask id="m"/><rect width="24" height="24"/></svg>`)},
+		"empty":   {MimeType: "image/svg+xml", Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>`)},
+	}
+	_, err := NewPainter().PNG(context.Background(), Request{Elements: []json.RawMessage{frame(400, 300),
+		el("image", 50, 50, 100, 100, `"fileId":"partial","status":"saved"`),
+		el("image", 200, 50, 100, 100, `"fileId":"empty","status":"saved"`),
+	}, Files: files, Width: 400})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`image \"partial\" painted without its mask`, `image \"empty\" left out`} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("the log lacks %q:\n%s", want, logged.String())
+		}
 	}
 }
