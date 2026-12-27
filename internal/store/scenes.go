@@ -20,9 +20,11 @@ const (
 )
 
 type SceneMeta struct {
-	ID           string     `json:"id"`
-	Title        string     `json:"title"`
-	CollectionID *string    `json:"collectionId"`
+	ID           string  `json:"id"`
+	Title        string  `json:"title"`
+	CollectionID *string `json:"collectionId"`
+	// StyleID is the style of the team the drawing picked; nil = it follows the workspace's default.
+	StyleID      *string    `json:"styleId"`
 	OwnerName    string     `json:"ownerName"`
 	Version      int64      `json:"version"`
 	HasThumbnail bool       `json:"hasThumbnail"`
@@ -39,11 +41,11 @@ type Scene struct {
 	FileIDs    []string          `json:"fileIds"`
 }
 
-const sceneMetaCols = `s.id, s.title, s.collection_id, coalesce(nullif(u.name, ''), u.email, ''), s.version,
+const sceneMetaCols = `s.id, s.title, s.collection_id, s.style_id, coalesce(nullif(u.name, ''), u.email, ''), s.version,
 	s.thumbnail IS NOT NULL, s.created_at, s.updated_at, s.deleted_at`
 
 func scanMeta(r pgx.Row, m *SceneMeta, extra ...any) error {
-	dest := append([]any{&m.ID, &m.Title, &m.CollectionID, &m.OwnerName, &m.Version,
+	dest := append([]any{&m.ID, &m.Title, &m.CollectionID, &m.StyleID, &m.OwnerName, &m.Version,
 		&m.HasThumbnail, &m.CreatedAt, &m.UpdatedAt, &m.DeletedAt}, extra...)
 	return r.Scan(dest...)
 }
@@ -177,7 +179,10 @@ type SceneMetaPatch struct {
 	// SetCollection distinguishes "leave as is" from "move out of any collection".
 	SetCollection bool
 	CollectionID  *string
-	SlideOrder    json.RawMessage
+	// SetStyle distinguishes "leave as is" from "follow the default style" (StyleID nil).
+	SetStyle   bool
+	StyleID    *string
+	SlideOrder json.RawMessage
 	// Version, when set, is the version the caller read: the change is refused with
 	// ErrConflict if the drawing's content changed since.
 	Version *int64
@@ -188,8 +193,9 @@ func (s *Store) UpdateSceneMeta(ctx context.Context, id string, p SceneMetaPatch
 			title = coalesce($2, title),
 			collection_id = CASE WHEN $3 THEN $4::uuid ELSE collection_id END,
 			slide_order = coalesce($5, slide_order),
+			style_id = CASE WHEN $7 THEN $8::uuid ELSE style_id END,
 			updated_at = CASE WHEN $2::text IS NOT NULL THEN now() ELSE updated_at END
-		WHERE id = $1 AND ($6::bigint IS NULL OR version = $6::bigint)`, id, p.Title, p.SetCollection, p.CollectionID, nullJSON(p.SlideOrder), p.Version)
+		WHERE id = $1 AND ($6::bigint IS NULL OR version = $6::bigint)`, id, p.Title, p.SetCollection, p.CollectionID, nullJSON(p.SlideOrder), p.Version, p.SetStyle, p.StyleID)
 	if err != nil {
 		return notFound(err)
 	}
@@ -361,8 +367,8 @@ func (s *Store) DuplicateScene(ctx context.Context, id, title, ownerID string) (
 		return "", err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	tag, err := tx.Exec(ctx, `INSERT INTO scenes (id, title, collection_id, owner_id, elements, app_state, slide_order, text_content, thumbnail)
-		SELECT $2::uuid, $3::text, collection_id, $4::uuid, elements, app_state, slide_order, text_content, thumbnail FROM scenes WHERE id = $1`,
+	tag, err := tx.Exec(ctx, `INSERT INTO scenes (id, title, collection_id, style_id, owner_id, elements, app_state, slide_order, text_content, thumbnail)
+		SELECT $2::uuid, $3::text, collection_id, style_id, $4::uuid, elements, app_state, slide_order, text_content, thumbnail FROM scenes WHERE id = $1`,
 		id, newID, title, ownerID)
 	if err != nil {
 		return "", notFound(err)

@@ -292,6 +292,11 @@ func (s *Server) Handler() http.Handler {
 
 	u("GET /api/team-style", "viewer", s.handleGetTeamStyle)
 	u("PUT /api/team-style", "admin", s.handlePutTeamStyle)
+	u("GET /api/team-styles", "viewer", s.handleListTeamStyles)
+	u("POST /api/team-styles", "admin", s.handleCreateTeamStyle)
+	u("PUT /api/team-styles/{id}", "admin", s.handleUpdateTeamStyle)
+	u("PUT /api/team-styles/{id}/default", "admin", s.handleDefaultTeamStyle)
+	u("DELETE /api/team-styles/{id}", "admin", s.handleDeleteTeamStyle)
 	u("PUT /api/ai/presets", "admin", s.handlePutAIPresets)
 	u("PUT /api/ai/enabled", "admin", s.handleSetAIEnabled)
 

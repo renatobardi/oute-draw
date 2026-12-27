@@ -37,7 +37,7 @@ func twoTenants(t *testing.T) (e *env, a, b string) {
 func fill(t *testing.T, pattern, slug string, n int) (method, path string) {
 	t.Helper()
 	method, path, _ = strings.Cut(pattern, " ")
-	what := map[string]int{"users": 1, "collections": 2, "scenes": 3, "trash": 3, "tokens": 7, "icons": 9, "invites": 10}
+	what := map[string]int{"users": 1, "collections": 2, "scenes": 3, "trash": 3, "tokens": 7, "icons": 9, "invites": 10, "team-styles": 11}
 	parts := strings.Split(path, "/")
 	for i, p := range parts {
 		switch p {
@@ -93,6 +93,7 @@ func neighbourMarks() []string {
 	for k := 1; k <= 9; k++ {
 		marks = append(marks, seedID(2, k))
 	}
+	marks = append(marks, seedID(2, 11), "estilo-2")
 	return marks
 }
 
@@ -100,7 +101,15 @@ func neighbourMarks() []string {
 func snapshot(t *testing.T, conn *pgx.Conn, ws string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, table := range scopedTables {
+	tables := scopedTables
+	var styles bool
+	if err := conn.QueryRow(context.Background(), `SELECT to_regclass('team_styles') IS NOT NULL`).Scan(&styles); err != nil {
+		t.Fatal(err)
+	}
+	if styles { // the table of the styles is from migration 0035; some tests run on a schema from before
+		tables = append([]string{"team_styles"}, scopedTables...)
+	}
+	for _, table := range tables {
 		var sum string
 		q := "SELECT count(*) || ':' || coalesce(md5(string_agg(md5(x::text), '' ORDER BY md5(x::text))), '') FROM " + pgx.Identifier{table}.Sanitize() + " x WHERE workspace_id = $1"
 		if err := conn.QueryRow(context.Background(), q, ws).Scan(&sum); err != nil {
@@ -142,13 +151,13 @@ func TestEveryWorkspaceRouteIsClosedToOutsiders(t *testing.T) {
 		legacy := strings.Replace(path, "/api/w/vizinho/", "/api/", 1)
 		method, _ = fill(t, pattern, "x", 1)
 		legacy = strings.NewReplacer(seedID(2, 1), seedID(1, 1), seedID(2, 2), seedID(1, 2), seedID(2, 3), seedID(1, 3), seedID(2, 4), seedID(1, 4),
-			seedID(2, 5), seedID(1, 5), seedID(2, 6), seedID(1, 6), seedID(2, 7), seedID(1, 7), seedID(2, 8), seedID(1, 8), seedID(2, 9), seedID(1, 9)).Replace(legacy)
+			seedID(2, 5), seedID(1, 5), seedID(2, 6), seedID(1, 6), seedID(2, 7), seedID(1, 7), seedID(2, 8), seedID(1, 8), seedID(2, 9), seedID(1, 9), seedID(2, 11), seedID(1, 11)).Replace(legacy)
 		if r := e.ask(method, legacy, bob, 1); r.status != http.StatusNotFound {
 			t.Errorf("%s %s as somebody who is not in the first workspace = %d, want 404; body: %.200s", method, legacy, r.status, r.body)
 		}
 	}
 	after := snapshot(t, testConn(t), b)
-	for _, table := range scopedTables {
+	for table := range before {
 		if before[table] != after[table] {
 			t.Errorf("%s: the neighbour's rows changed during the walk (%s → %s)", table, before[table], after[table])
 		}

@@ -196,6 +196,14 @@ func TestEachActionLeavesALine(t *testing.T) {
 	e.sql(`INSERT INTO team_icons (id, workspace_id, slug, name, hash, png) VALUES ($1, $2, 'icone', 'ícone', 'h', '\x89504e47')`, icon, first)
 	do("DELETE", "/api/icons/"+icon, editor, nil, 204)
 	last("icon.deleted", first, ed.ID, "icon", icon, `{}`)
+	style := store.NewID()
+	e.sql(`INSERT INTO team_styles (id, workspace_id, name, style) VALUES ($1, $2, 'Estilo secreto do cliente', '{}')`, style, first)
+	do("DELETE", "/api/team-styles/"+style, editor, nil, 403)
+	none("an editor deleting a style")
+	do("DELETE", "/api/team-styles/"+style, admin, nil, 200)
+	last("style.deleted", first, boss.ID, "style", style, `{}`)
+	do("DELETE", "/api/team-styles/"+style, admin, nil, 404)
+	none("deleting a style that is not there")
 
 	const guest = "convidada.secreta@exemplo.test"
 	var inv struct {

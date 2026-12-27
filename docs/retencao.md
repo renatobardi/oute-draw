@@ -23,7 +23,7 @@ O que o Draw guarda, por quanto tempo e como sai (#284). Vale para o banco do ap
 | Auditoria do workspace | `audit_events` | 6 meses, ou o workspace ser excluído ([auditoria](auditoria.md)) |
 | Registro de acesso: conta (HMAC do e-mail) ou link, IP, data e hora | `access_log` | 6 meses, mesmo depois de a conta sair |
 | Registro da plataforma: o que os admins da plataforma fazem | `platform_events` | **não sai** |
-| Ícones e estilo do time | `team_icons`, `team_style` | alguém excluir, ou o workspace ser excluído |
+| Ícones, estilos do time (a lista e o padrão) e presets de IA | `team_icons`, `team_styles`, `team_style` | alguém excluir, ou o workspace ser excluído. Excluir um estilo em uso não apaga desenho: ele volta a seguir o padrão |
 | Crédito e uso de IA | `workspace_ai_*` | o workspace ser excluído. O texto dos pedidos não é guardado |
 | Conta, perfil, avatar, biblioteca pessoal e preferências | `users`, `user_avatars`, `notification_prefs` | a pessoa excluir a conta |
 | Aceite dos termos: versão, data e resumo do texto | `legal_acceptances` | a pessoa excluir a conta ([por quê](privacidade-e-termos.md#o-aceite)) |
