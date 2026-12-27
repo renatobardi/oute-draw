@@ -325,6 +325,8 @@ for (const width of [1280, 1100, 900, 768, 390]) for (const painel of ["aberto",
   // com o painel aberto depois do ajuste, a forma fica sob ele (o que vem abaixo mede o mesmo desenho depois de caber na tela de novo).
   const piso = (width <= 768 && painel.startsWith("aberto")) || (width <= 900 && painel === "aberto-depois") ? 0 : 2;
   confere(r.n + r.escondidos === 4 && r.n >= piso && r.livres.every(Boolean) && r.dentro.every(Boolean) && !r.sobre.length, `${width} px, painel lateral ${painel}: ${r.n} botões \`+\` à vista, ${r.escondidos} escondido(s) por cobrir um controle; nenhum à vista coberto nem fora da tela, nenhum sobre outro controle`, `${r.alvo}; ${r.sobre.join(", ")}`);
+  // A captura é do estado medido acima; o que vem depois do ajuste leva `reajustado` no nome.
+  await shot(s.page, `05-editor-fluxo-mais-${painel}-${FASE}-${width}`);
   if (painel === "aberto-depois" && width > 768) {
     // O que o usuário faz em seguida: "Caber na tela" com o painel já aberto. Os `+` voltam, no piso de 2.
     await s.page.evaluate(() => document.querySelector(".engine-canvas .excalidraw")?.focus());
@@ -332,8 +334,8 @@ for (const width of [1280, 1100, 900, 768, 390]) for (const painel of ["aberto",
     await s.page.waitForTimeout(900);
     const c = await s.page.evaluate(medirMais);
     confere(c.n + c.escondidos === 4 && c.n >= 2 && c.livres.every(Boolean) && c.dentro.every(Boolean) && !c.sobre.length, `${width} px, painel lateral aberto depois e "Caber na tela" de novo: ${c.n} botões \`+\` à vista, ${c.escondidos} escondido(s) (piso 2)`, `${c.alvo}; ${c.sobre.join(", ")}`);
+    await shot(s.page, `05-editor-fluxo-mais-${painel}-reajustado-${FASE}-${width}`);
   }
-  await shot(s.page, `05-editor-fluxo-mais-${painel}-${FASE}-${width}`);
   await s.ctx.close();
 });
 
