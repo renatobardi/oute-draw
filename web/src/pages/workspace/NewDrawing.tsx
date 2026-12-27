@@ -169,7 +169,7 @@ export const NewDrawingDialog = ({
         {MODELS.map((t) => (
           <button key={t.id} type="button" className={`${card} overflow-hidden`} disabled={waiting} onClick={() => onTemplate(t)}>
             <div className="border-b border-border p-2">
-              <Preview elements={t.elements?.() ?? []} />
+              <Preview elements={(t.elements ?? t.preview)?.() ?? []} />
             </div>
             <div className="px-4 py-3">
               <span className="block font-medium">{t.name}</span>

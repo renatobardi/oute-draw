@@ -26,6 +26,8 @@ interface Base {
   stage: StageId;
   /** Palavras para a busca. */
   keywords: string[];
+  /** A miniatura de "Novo desenho" para um modelo com código, que não tem elementos para mostrar. */
+  preview?: () => object[];
 }
 
 export type Model = Base & ({ code: string; elements?: never } | { elements: () => object[]; code?: never });

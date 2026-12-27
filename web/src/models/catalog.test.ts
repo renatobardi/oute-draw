@@ -33,6 +33,16 @@ test("todo modelo tem etapa, nome e frase, e o id é único", () => {
   for (const m of MODELS) assert.deepEqual(problems(m), [], m.id);
 });
 
+test("o modelo feito por código tem miniatura em \"Novo desenho\" e é a Sequência, lida pelo modo de sequência", () => {
+  const withCode = MODELS.filter((m) => m.code !== undefined);
+  assert.deepEqual(withCode.map((m) => m.id), ["sequence"]);
+  for (const m of withCode) {
+    // A miniatura mede texto no navegador (`build.ts`): aqui só se confere que existe.
+    assert.equal(typeof m.preview, "function", `${m.id}: a miniatura ficaria vazia`);
+    assert.equal(parseCode(m.code!).diagram.kind, "sequence");
+  }
+});
+
 test("as dez etapas existem, em ordem, com id único", () => {
   assert.deepEqual(
     STAGES.map((s) => s.name),
