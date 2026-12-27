@@ -503,7 +503,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
       </div>
 
       {modal?.kind === "new" && (
-        <NewDrawingDialog ai={!me.features.ai ? "missing" : aiWorks(me) ? "on" : "off"} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t) => void createScene(t)} onCode={(code) => void createScene(undefined, code)} onClose={close} />
+        <NewDrawingDialog ai={!me.features.ai ? "missing" : aiWorks(me) ? "on" : "off"} busy={!!busy} onBlank={() => void createScene()} onTemplate={(t, code) => void createScene(t, code)} onCode={(code) => void createScene(undefined, code)} onClose={close} />
       )}
       {modal?.kind === "import" && (
         <ImportDialog
