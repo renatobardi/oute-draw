@@ -348,3 +348,88 @@ test("configurações: só um dono, com o workspace ativo, vê o nome para mudar
     await view.unmount();
   }
 });
+
+test("estilos do time (#462): nome com HTML e nome longo saem como texto e quebram linha, na lista, no título e na janela de exclusão", async () => {
+  const mk = (id, name, extra = {}) => ({ id, name, default: false, style: { ...lib.OUTE_STYLE, name }, scenes: 1, updatedAt: new Date().toISOString(), ...extra });
+  const WORD = "W".repeat(60); // sem espaço: o limite do servidor para o nome
+  const PHRASE = "Cliente com nome razoavelmente longo de um produto";
+  const entries = [mk("p", "Padrão do Draw", { default: true, scenes: 0 }), mk("h", HTML), mk("w", WORD), mk("f", PHRASE)];
+  const asked = [];
+  globalThis.fetch = async (path, init) => {
+    asked.push([init?.method ?? "GET", String(path)]);
+    if (path === "/api/w/time-teste/team-styles") return json({ styles: entries, default: lib.OUTE_STYLE, max: 20 });
+    if (path === "/api/w/time-teste/team-style") return json({ style: lib.OUTE_STYLE, default: lib.OUTE_STYLE, presets: { rules: "", examples: [], references: [] } });
+    return json({ error: "not found" }, 404);
+  };
+  const me = meWith(WORKSPACES, "time-teste", person("eu", "Eu", "admin"));
+  const view = await mount(lib.createElement(lib.TeamStyle, { me }));
+  for (let i = 0; i < 40 && !view.host.querySelector('ul[aria-label="Estilos do time"]'); i++) await lib.act(async () => new Promise((r) => setTimeout(r, 25)));
+  const rows = [...view.host.querySelectorAll('ul[aria-label="Estilos do time"] button')];
+  assert.equal(rows.length, 4);
+  // O Button não quebra linha (`whitespace-nowrap`): o nome precisa pedir quebra e aceitar quebra no meio da palavra,
+  // senão um nome de 50 caracteres alarga a página inteira em 390 px (medido no navegador: 967 px de rolagem).
+  for (const [i, name] of [[1, HTML], [2, WORD], [3, PHRASE]]) {
+    const span = rows[i].querySelector("span.font-medium");
+    assert.equal(span.textContent, name);
+    assert.match(span.className, /\bwhitespace-normal\b/, name);
+    assert.ok(span.className.includes("[overflow-wrap:anywhere]"), name);
+  }
+  assertInert(view.host);
+
+  await lib.act(async () => rows[2].click());
+  const edit = [...view.host.querySelectorAll("h2")].find((h) => h.textContent.startsWith("Editar:"));
+  assert.equal(edit.textContent, `Editar: ${WORD}`);
+  assert.ok(edit.className.includes("[overflow-wrap:anywhere]"));
+
+  const remove = [...view.host.querySelectorAll("button")].find((b) => b.textContent.trim() === "Excluir estilo");
+  await lib.act(async () => remove.click());
+  const title = view.host.querySelector("dialog h2");
+  assert.ok(title.textContent.includes(WORD));
+  assert.ok(title.className.includes("[overflow-wrap:anywhere]"), "o título da janela quebra a palavra comprida");
+  assert.ok(view.host.querySelector("dialog p").className.includes("[overflow-wrap:anywhere]"));
+  assertInert(view.host);
+  assert.deepEqual(asked.filter(([m]) => m !== "GET"), [], "abrir a pergunta não pede nada ao servidor");
+  await view.unmount();
+});
+
+test("estilos do time (#462): estilo excluído por outra pessoa (404) diz isso e a lista é relida, ao salvar, tornar padrão e excluir", async () => {
+  const mk = (id, name, extra = {}) => ({ id, name, default: false, style: { ...lib.OUTE_STYLE, name }, scenes: 0, updatedAt: new Date().toISOString(), ...extra });
+  const GONE = "Este estilo não existe mais: outra pessoa o excluiu. A lista foi atualizada.";
+  const me = meWith(WORKSPACES, "time-teste", person("eu", "Eu", "admin"));
+  const press = async (view, label, inside = view.host) => {
+    const b = [...inside.querySelectorAll("button")].find((x) => x.textContent.trim() === label);
+    assert.ok(b, `botão ${label}`);
+    await lib.act(async () => b.click());
+    await lib.act(async () => new Promise((r) => setTimeout(r, 30)));
+  };
+  for (const [label, confirm, method, suffix] of [["Salvar estilo", false, "PUT", ""], ["Tornar padrão", false, "PUT", "/default"], ["Excluir estilo", true, "DELETE", ""]]) {
+    let gone = false;
+    const asked = [];
+    globalThis.fetch = async (path, init) => {
+      asked.push([init?.method ?? "GET", String(path)]);
+      if (path === "/api/w/time-teste/team-styles") return json({ styles: gone ? [mk("p", "Padrão do Draw", { default: true })] : [mk("p", "Padrão do Draw", { default: true }), mk("b", "Cliente Beta")], default: lib.OUTE_STYLE, max: 20 });
+      if (path === "/api/w/time-teste/team-style") return json({ style: lib.OUTE_STYLE, default: lib.OUTE_STYLE, presets: { rules: "", examples: [], references: [] } });
+      if (String(path).startsWith("/api/w/time-teste/team-styles/b")) {
+        gone = true; // outra pessoa excluiu entre a leitura da lista e este pedido
+        return json({ error: "not found" }, 404);
+      }
+      return json({ error: "not found" }, 404);
+    };
+    const view = await mount(lib.createElement(lib.TeamStyle, { me }));
+    for (let i = 0; i < 40 && !view.host.querySelector('ul[aria-label="Estilos do time"]'); i++) await lib.act(async () => new Promise((r) => setTimeout(r, 25)));
+    const rows = () => [...view.host.querySelectorAll('ul[aria-label="Estilos do time"] button')];
+    assert.equal(rows().length, 2, label);
+    await lib.act(async () => rows()[1].click());
+    await press(view, label);
+    if (confirm) await press(view, "Excluir estilo", view.host.querySelector("dialog"));
+    const alert = view.host.querySelector('[role="alert"]');
+    assert.ok(alert, `${label}: o aviso aparece`);
+    assert.equal(alert.textContent, GONE, label);
+    assert.equal(rows().length, 1, `${label}: a lista foi relida e já não tem o estilo`);
+    assert.ok(rows()[0].textContent.includes("Padrão do Draw"));
+    assert.ok(asked.some(([m, p]) => m === method && p === `/api/w/time-teste/team-styles/b${suffix}`), `${label}: o pedido foi feito`);
+    assert.equal(asked.filter(([m, p]) => m === "GET" && p === "/api/w/time-teste/team-styles").length, 2, `${label}: a lista foi pedida de novo`);
+    assertInert(view.host);
+    await view.unmount();
+  }
+});

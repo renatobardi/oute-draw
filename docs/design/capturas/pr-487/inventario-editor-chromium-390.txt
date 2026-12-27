@@ -1,0 +1,52 @@
+button | Voltar aos desenhos
+input:text | Título do desenho
+button | Compartilhar
+button | Menu
+button | Desenho
+button | Documento
+button | Manter ferramenta ativa
+button | Seleção
+button | Mover o papel
+button | Retângulo
+button | Losango
+button | Elipse
+button | Seta
+button | Linha
+button | Traço livre
+button | Texto
+button | Imagem
+button | Borracha
+button | Slide
+button | Laser
+button | Texto para diagrama (IA)
+button | Biblioteca
+button | Estilo do diagrama
+button | Padrão do Draw
+button | Cliente Beta
+button | Cliente Gama
+button | Padrão
+button | Apresentação
+button | Quadro branco
+button | Anotação
+button | Documento
+button | Pastel
+button | Forte
+button | Contorno
+button | Limpo
+button | Esboço
+button | Inter
+button | Mono
+button | Manuscrita
+button | Cotovelo
+button | Reto
+button | Arco
+button | P
+button | M
+button | G
+button | Afastar
+button | Zoom 100%
+button | Aproximar
+button | Caber na tela
+button | Desfazer
+button | Refazer
+button | Atalhos de teclado

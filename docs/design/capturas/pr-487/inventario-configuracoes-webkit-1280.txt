@@ -1,0 +1,54 @@
+button | Workspace: Oute. Trocar de workspace
+button | Todos os desenhos2
+button | Sem coleção2
+button | Nova coleção
+button | Lixeira0
+button | Membros1
+button | Auditoria
+button | Integrações
+button | Configurações
+button | Perfil de dev
+button | Tema escuro
+a | Sair
+button | Menções
+button | Novo desenho
+input:text | Nome
+button | Salvar nome
+button | Desligar a IA no workspace
+button | Padrão do DrawPadrãonenhum desenho
+button | Cliente Alfa1 desenho
+button | Cliente Betanenhum desenho
+button | Novo estilo
+input:text | Nome do estilo
+input:text | Nome da cor do papel Externo
+input:color | Traço de Externo
+input:color | Suave de Externo
+input:text | Nome da cor do papel Serviço
+input:color | Traço de Serviço
+input:color | Suave de Serviço
+input:text | Nome da cor do papel Segurança
+input:color | Traço de Segurança
+input:color | Suave de Segurança
+input:text | Nome da cor do papel Dados
+input:color | Traço de Dados
+input:color | Suave de Dados
+input:text | Nome da cor do papel Mensageria
+input:color | Traço de Mensageria
+input:color | Suave de Mensageria
+input:text | Nome da cor do papel Destaque
+input:color | Traço de Destaque
+input:color | Suave de Destaque
+select | Cor
+select | Acabamento
+select | Tipo
+select | Conector
+select | Texto
+button | Salvar estilo
+button | Voltar ao Padrão do Draw
+textarea | Regras do time
+button | Adicionar modelo
+button | Adicionar referência
+button | Salvar presets
+button | Exportar o workspace
+button | Sair do workspace
+button | Excluir o workspace…

@@ -1,0 +1,345 @@
+{
+ "tema": "claro",
+ "janela": "Limpar o desenho?Todos os elementos saem do desenho. Dá para desfazer com Ctrl+Z.CancelarLimpar o desenho",
+ "teclas": [
+  {
+   "tecla": "Delete",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "Backspace",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "ArrowLeft",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "ArrowRight",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "ArrowUp",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "ArrowDown",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "Control+a",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "Tab",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "Tab",
+   "foco": "button[Fechar] dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "Tab",
+   "foco": "button dentro",
+   "janelaAberta": true
+  },
+  {
+   "tecla": "Shift+Tab",
+   "foco": "button[Fechar] dentro",
+   "janelaAberta": true
+  }
+ ],
+ "janelaAbertaAntesDoEsc": true,
+ "elementosIguaisNoServidor": true,
+ "quantidadeDeElementos": 23,
+ "canvasIgualAntesEDepois": true,
+ "elementosAntes": [
+  [
+   "dsl-g-g1",
+   184,
+   336,
+   0
+  ],
+  [
+   "dsl-g-g1-pill",
+   200,
+   326,
+   0
+  ],
+  [
+   "dsl-g-g1-name",
+   208,
+   329,
+   0
+  ],
+  [
+   "dsl-n-navegador",
+   -85,
+   372,
+   0
+  ],
+  [
+   "dsl-n-navegador-icon",
+   -75,
+   382,
+   0
+  ],
+  [
+   "dsl-n-navegador-label",
+   -100,
+   422,
+   0
+  ],
+  [
+   "dsl-n-proxy",
+   220,
+   372,
+   0
+  ],
+  [
+   "dsl-n-proxy-icon",
+   230,
+   382,
+   0
+  ],
+  [
+   "dsl-n-proxy-label",
+   220,
+   422,
+   0
+  ],
+  [
+   "dsl-n-app",
+   296,
+   372,
+   0
+  ],
+  [
+   "dsl-n-app-icon",
+   306,
+   382,
+   0
+  ],
+  [
+   "dsl-n-app-label",
+   303,
+   422,
+   0
+  ],
+  [
+   "dsl-n-db",
+   432,
+   372,
+   0
+  ],
+  [
+   "dsl-n-db-icon",
+   442,
+   382,
+   0
+  ],
+  [
+   "dsl-n-db-label",
+   432,
+   422,
+   0
+  ],
+  [
+   "dsl-e-0",
+   -41,
+   394,
+   0
+  ],
+  [
+   "dsl-e-0-pill",
+   60,
+   401,
+   0
+  ],
+  [
+   "dsl-e-0-label",
+   66,
+   404,
+   0
+  ],
+  [
+   "dsl-e-1",
+   264,
+   394,
+   0
+  ],
+  [
+   "dsl-e-2",
+   340,
+   394,
+   0
+  ],
+  [
+   "dsl-e-2-pill",
+   360,
+   397,
+   0
+  ],
+  [
+   "dsl-e-2-label",
+   366,
+   400,
+   0
+  ],
+  [
+   "dsl-title",
+   -121,
+   270,
+   0
+  ]
+ ],
+ "elementosDepois": [
+  [
+   "dsl-g-g1",
+   184,
+   336,
+   0
+  ],
+  [
+   "dsl-g-g1-pill",
+   200,
+   326,
+   0
+  ],
+  [
+   "dsl-g-g1-name",
+   208,
+   329,
+   0
+  ],
+  [
+   "dsl-n-navegador",
+   -85,
+   372,
+   0
+  ],
+  [
+   "dsl-n-navegador-icon",
+   -75,
+   382,
+   0
+  ],
+  [
+   "dsl-n-navegador-label",
+   -100,
+   422,
+   0
+  ],
+  [
+   "dsl-n-proxy",
+   220,
+   372,
+   0
+  ],
+  [
+   "dsl-n-proxy-icon",
+   230,
+   382,
+   0
+  ],
+  [
+   "dsl-n-proxy-label",
+   220,
+   422,
+   0
+  ],
+  [
+   "dsl-n-app",
+   296,
+   372,
+   0
+  ],
+  [
+   "dsl-n-app-icon",
+   306,
+   382,
+   0
+  ],
+  [
+   "dsl-n-app-label",
+   303,
+   422,
+   0
+  ],
+  [
+   "dsl-n-db",
+   432,
+   372,
+   0
+  ],
+  [
+   "dsl-n-db-icon",
+   442,
+   382,
+   0
+  ],
+  [
+   "dsl-n-db-label",
+   432,
+   422,
+   0
+  ],
+  [
+   "dsl-e-0",
+   -41,
+   394,
+   0
+  ],
+  [
+   "dsl-e-0-pill",
+   60,
+   401,
+   0
+  ],
+  [
+   "dsl-e-0-label",
+   66,
+   404,
+   0
+  ],
+  [
+   "dsl-e-1",
+   264,
+   394,
+   0
+  ],
+  [
+   "dsl-e-2",
+   340,
+   394,
+   0
+  ],
+  [
+   "dsl-e-2-pill",
+   360,
+   397,
+   0
+  ],
+  [
+   "dsl-e-2-label",
+   366,
+   400,
+   0
+  ],
+  [
+   "dsl-title",
+   -121,
+   270,
+   0
+  ]
+ ]
+}
