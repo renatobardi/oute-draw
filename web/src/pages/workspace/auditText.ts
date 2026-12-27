@@ -71,6 +71,8 @@ export const actionText = (e: AuditEvent): string => {
 /** O que mais se sabe da ação: o papel, o modo do link, os escopos. Vazio quando não há o que dizer. */
 export const detailText = (e: AuditEvent): string => {
   const d = e.detail ?? {};
+  // O que um agente fez com um token de API (`via: "api"`, gravado pelo servidor) aparece como do agente, não como da pessoa dona do token.
+  if (d.via === "api") return "por agente (token de API)";
   switch (e.action) {
     case "link.created":
       return [d.mode === "edit" ? "para editar" : d.mode === "view" ? "só para ver" : "", d.password === true ? "com senha" : ""].filter(Boolean).join(", ");

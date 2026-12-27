@@ -1,8 +1,13 @@
 package server
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -404,4 +409,64 @@ func TestTrashWithHostileIds(t *testing.T) {
 // escapePath keeps a hostile id one path segment, as a client would send it.
 func escapePath(id string) string {
 	return strings.NewReplacer("/", "%2F", "%00", "%00", "?", "%3F", "#", "%23", " ", "%20", "'", "%27").Replace(id)
+}
+
+// safeBuffer is a log sink the server writes to from its handlers while the test reads it.
+type safeBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (w *safeBuffer) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
+}
+
+func (w *safeBuffer) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.String()
+}
+
+// When the line of the trail cannot be written, what the agent did stays done and the
+// answer is the same as always; the failure is in the log, with the action, the token and
+// the drawing, so someone can find what the trail is missing.
+func TestAFailedTrailLineDoesNotUndoWhatTheAgentDid(t *testing.T) {
+	e := setup(t)
+	conn := testConn(t)
+	var logs safeBuffer
+	e.srv.log = slog.New(slog.NewTextHandler(io.Writer(&logs), nil))
+	tok := e.token(editor, "read", "write", "delete")
+	id := e.create(tok, diagram).ID
+
+	// The database refuses every line of the trail from here on.
+	for _, q := range []string{
+		`CREATE FUNCTION refuse_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'trail down'; END $$`,
+		`CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION refuse_audit()`,
+	} {
+		if _, err := conn.Exec(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.want(e.agent("DELETE", "/api/v1/scenes/"+id, tok.Secret, nil), 200)
+	if hasScene(e.liveList(tok.Secret), id) || !hasScene(e.inTrash(tok.Secret), id) {
+		t.Fatal("the drawing is not in the trash")
+	}
+	e.want(e.agent("POST", "/api/v1/scenes/"+id+"/restore", tok.Secret, nil), 200)
+	s, _ := e.tools(tok.Secret)
+	e.call(s, "trash_scene", map[string]any{"id": id}, nil)
+	e.call(s, "delete_scene", map[string]any{"id": id}, nil)
+	if exists(t, id) {
+		t.Fatal("the drawing is still there after delete_scene")
+	}
+	if n := countRows(t, conn, "audit_events", "WHERE target_id = $1", id); n != 0 {
+		t.Fatalf("%d lines in the trail, want none: the database refused them", n)
+	}
+	out := logs.String()
+	for _, want := range []string{"audit", "scene.trashed", "scene.restored", "scene.purged", "target=" + id, "token=" + tok.Token.ID, "trail down"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log has no %q:\n%s", want, out)
+		}
+	}
 }

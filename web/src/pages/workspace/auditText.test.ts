@@ -33,3 +33,13 @@ test("o que a tela não conhece, ou veio malformado, não quebra nem vira outra 
   assert.equal(detailText(event({ action: "invite.created", detail: { role: "constructor" } })), "como constructor");
   assert.equal(targetText(event({ targetKind: "constructor", target: "", targetId: undefined as unknown as string })), "constructor ");
 });
+
+test("a ação de um agente aparece como feita por agente, a da pessoa não", () => {
+  for (const action of ["scene.trashed", "scene.restored", "scene.purged"]) {
+    assert.equal(detailText(event({ action, detail: { via: "api", token: "t1" } })), "por agente (token de API)");
+    assert.equal(detailText(event({ action, detail: {} })), "");
+  }
+  // O valor tem de ser exatamente "api": o que vier de outro jeito não vira "por agente".
+  for (const via of ["API", "web", "", 1, null, {}, ["api"]]) assert.equal(detailText(event({ detail: { via } })), "");
+  assert.equal(detailText(event({ action: "scene.trashed", detail: { via: "<b>api</b>" } })), "");
+});

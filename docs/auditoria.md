@@ -35,7 +35,7 @@ motivo; `TestEveryWriteIsAuditedOrSaysWhyNot` percorre as rotas e falha enquanto
 - **Convite:** guarda o papel oferecido, não o e-mail convidado.
 - **O que o convidado de um link faz** não entra: não há conta. O acesso dele está no registro de acesso, com o id do
   link, que é o `link` do detalhe em "Criou um link".
-- **O que um agente faz por token** está em `api_calls` (tela Tokens de API), por 90 dias, e não se repete aqui.
+- **O que um agente faz por token** está em `api_calls` (tela Tokens de API), por 90 dias. Exceção: mandar um desenho para a lixeira, restaurá-lo e apagá-lo de vez (`scene.trashed`, `scene.restored`, `scene.purged`) também deixam linha aqui, com a pessoa dona do token como autora e `via: api` no detalhe; a tela mostra "por agente (token de API)".
 - **Exportar pelo editor** acontece no navegador, sem passar pelo servidor: não deixa linha.
 - **Só cresce:** o banco recusa `UPDATE`, `DELETE` e `TRUNCATE`. As exceções são o workspace apagado (leva as linhas
   dele), a conta excluída (a linha deixa de citá-la) e o expurgo. O papel do app é dono da tabela e poderia tirar o
