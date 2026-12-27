@@ -44,6 +44,7 @@ import { IS_MAC, arrowReleasedElsewhere, commandKey, type ShortcutCommand } from
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
 import { followArrowLabels, type ArrowLabels } from "./arrowLabels";
+import { retargetToTiles } from "./nodeBinding";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
 import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
 import { FlowLayer, type FlowScene } from "./Flow";
@@ -911,6 +912,21 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     );
   };
 
+  // Ctrl+A e arrastar: a biblioteca religa as pontas das setas ao nome do nó, que está a poucos pixels do
+  // quadrado (#402). A ligação volta para o quadrado e a ponta é recalculada. Sem passo próprio no desfazer.
+  const scanned = useRef<readonly EngineElement[] | null>(null);
+  const settleBindings = (elements: readonly EngineElement[], state: { cursorButton?: string; editingTextElement?: unknown; newElement?: unknown }) => {
+    if (latest.current.readOnly || state.cursorButton === "down" || state.editingTextElement || state.newElement || scanned.current === elements) return;
+    scanned.current = elements;
+    if (!retargetToTiles(elements as never)) return;
+    queueMicrotask(() => {
+      const now = api && retargetToTiles(api.getSceneElementsIncludingDeleted() as never);
+      if (!api || !now) return;
+      api.updateScene({ elements: now.elements as never, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+      rebindArrows(now.tiles, CaptureUpdateAction.EVENTUALLY);
+    });
+  };
+
   // Abre o menu do app. `buttons` diz se o botão (ou o dedo) ainda está apertado.
   const openMenu = (at: { x: number; y: number }, buttons: number) => {
     latest.current.onContextMenu(at);
@@ -1025,6 +1041,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           followLibraryMenu(state.contextMenu);
           followTyping(asElements(els), (state as unknown as { editingTextElement: { containerId?: string | null } | null }).editingTextElement);
           settleLabels(asElements(els), state as never);
+          settleBindings(asElements(els), state as never);
           latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
         }}
         onPointerUpdate={(payload) =>

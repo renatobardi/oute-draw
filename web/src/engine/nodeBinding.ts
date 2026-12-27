@@ -1,0 +1,110 @@
+// Seta presa ao nó, não ao texto do nó. Num diagrama feito por código o nome, a legenda e o ícone de um nó são
+// elementos soltos, por cima do quadrado (`dsl-n-<id>`). Ao soltar um arrasto com a seleção toda (Ctrl+A), a
+// biblioteca religa cada ponta de seta ao elemento que está sob ela, e o nome, que fica a poucos pixels do
+// contorno, ganha do quadrado (#402). Aqui a ligação volta para o quadrado do nó. Puro: sem DOM nem biblioteca.
+
+interface Binding {
+  elementId: string;
+  focus?: number;
+  gap?: number;
+  fixedPoint?: readonly [number, number] | null;
+  [key: string]: unknown;
+}
+
+interface Item {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  version?: number;
+  versionNonce?: number;
+  isDeleted?: boolean;
+  containerId?: string | null;
+  customData?: { dsl?: { k?: string; id?: string } } | null;
+  boundElements?: readonly { id: string; type: string }[] | null;
+  startBinding?: Binding | null;
+  endBinding?: Binding | null;
+  points?: readonly (readonly [number, number])[];
+}
+
+/** As partes de um nó que a biblioteca aceita como alvo de uma seta, mas que pertencem ao quadrado. */
+const PARTS = new Set(["nlabel", "ncaption", "icon"]);
+
+const nodeOf = (el: Item) => (el.type === "rectangle" || el.type === "diamond" || el.type === "ellipse" ? el.customData?.dsl : undefined);
+
+const partOf = (el: Item | undefined): string | undefined => {
+  const dsl = el?.customData?.dsl;
+  if (!el || el.isDeleted || el.containerId || !dsl?.k || !PARTS.has(dsl.k)) return undefined;
+  return dsl.id;
+};
+
+type End = "startBinding" | "endBinding";
+
+const clamp = (v: number) => Math.min(1, Math.max(0, v));
+
+export interface Retargeted {
+  /** A cena inteira, com só os elementos mudados trocados por cópias. */
+  elements: Item[];
+  /** Os quadrados que ganharam seta: as setas deles precisam ter a ponta recalculada. */
+  tiles: string[];
+}
+
+/**
+ * Devolve as pontas de seta presas ao nome, à legenda ou ao ícone de um nó para o quadrado do nó. `null`
+ * quando não há nada a corrigir (o caso de quase toda mudança). O recálculo da ponta fica com a biblioteca.
+ */
+export const retargetToTiles = (elements: readonly Item[]): Retargeted | null => {
+  const byId = new Map<string, Item>();
+  const tileOf = new Map<string, Item>();
+  for (const el of elements) {
+    if (el.isDeleted) continue;
+    byId.set(el.id, el);
+    const dsl = nodeOf(el);
+    if (dsl?.k === "node" && dsl.id !== undefined) tileOf.set(dsl.id, el);
+  }
+  const changed = new Map<string, Item>();
+  const tiles = new Set<string>();
+  const gained = new Map<string, Set<string>>(); // quadrado → setas que ele ganhou
+  const touched = new Set<string>(); // partes que perderam uma seta
+  for (const el of byId.values()) {
+    if (el.type !== "arrow") continue;
+    let next = el;
+    for (const end of ["startBinding", "endBinding"] as End[]) {
+      const binding = el[end];
+      const node = binding ? partOf(byId.get(binding.elementId)) : undefined;
+      const tile = node === undefined ? undefined : tileOf.get(node);
+      if (!binding || !tile) continue;
+      const rest: Binding = { ...binding, elementId: tile.id, focus: 0, gap: 1 };
+      if (binding.fixedPoint) {
+        // Seta em cotovelo: o ponto fixo é uma fração do elemento preso, e agora é a do quadrado.
+        const p = el.points?.[end === "startBinding" ? 0 : el.points.length - 1] ?? [0, 0];
+        rest.fixedPoint = [clamp((el.x + p[0] - tile.x) / (tile.width || 1)), clamp((el.y + p[1] - tile.y) / (tile.height || 1))];
+      }
+      touched.add(binding.elementId);
+      tiles.add(tile.id);
+      if (!gained.has(tile.id)) gained.set(tile.id, new Set());
+      gained.get(tile.id)!.add(el.id);
+      next = { ...next, [end]: rest };
+    }
+    if (next !== el) changed.set(el.id, next);
+  }
+  if (!changed.size) return null;
+  const bump = <T extends Item>(el: T, patch: Partial<Item>): T => ({ ...el, ...patch, version: (el.version ?? 0) + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) });
+  const stillOn = (part: string, arrow: string) => {
+    const a = changed.get(arrow) ?? byId.get(arrow);
+    return a?.startBinding?.elementId === part || a?.endBinding?.elementId === part;
+  };
+  const out = elements.map((el) => {
+    if (changed.has(el.id)) return bump(changed.get(el.id)!, {});
+    const add = gained.get(el.id);
+    if (add) {
+      const have = new Set((el.boundElements ?? []).map((b) => b.id));
+      return bump(el, { boundElements: [...(el.boundElements ?? []), ...[...add].filter((id) => !have.has(id)).map((id) => ({ id, type: "arrow" }))] });
+    }
+    if (touched.has(el.id)) return bump(el, { boundElements: (el.boundElements ?? []).filter((b) => b.type !== "arrow" || stillOn(el.id, b.id)) });
+    return el;
+  });
+  return { elements: out, tiles: [...tiles] };
+};
