@@ -224,6 +224,16 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const viewportRef = useRef(viewport);
   const frameKeyRef = useRef("");
   const selectedKeyRef = useRef("");
+  // Até 760 px a folha Propriedades deixa o clique passar por 0,6 s depois de uma seleção que inclui um nó do código: o segundo
+  // clique de um duplo clique no nome cairia nela (#485). Temporizador, não animação CSS: o WebKit sem tela não avança animação.
+  const selectionKey = selected.map((e) => e.id).join(",");
+  const [sheetOpenFor, setSheetOpenFor] = useState("");
+  const sheetArmed = hasCodeNode(selected) && sheetOpenFor !== selectionKey;
+  useEffect(() => {
+    if (!sheetArmed) return;
+    const t = setTimeout(() => setSheetOpenFor(selectionKey), 600);
+    return () => clearTimeout(t);
+  }, [sheetArmed, selectionKey]);
   const lastPointer = useRef(0);
   const libraryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1298,7 +1308,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 )}
                 {canEdit && selected.length > 0 && engine && (
                   // Na tela estreita, o mapa vivo leva a um elemento selecionado: as propriedades o cobririam.
-                  <div key={selected.map((e) => e.id).join(",")} className={cn("pointer-events-auto", hasCodeNode(selected) && "sheet-arm", panel === "map" && "max-[760px]:hidden")}>
+                  <div className={cn("pointer-events-auto", sheetArmed && "max-[760px]:pointer-events-none", panel === "map" && "max-[760px]:hidden")}>
                     <Properties
                       engine={engine}
                       selected={selected}

@@ -145,13 +145,3 @@ body:has(.ui-theme) {
   /* 3,1:1 ou mais sobre o fundo, o card, o muted e o preenchimento do campo. `--border` dava 1,25:1 e `--input`, 1,48:1. */
   --control-border: oklch(0.55 0.01 56);
 }
-
-/* Até 760 px o painel de propriedades é uma folha embaixo e aparece no primeiro clique de um duplo clique no nome de um nó:
-   por 0,6 s ela deixa o clique passar para o desenho, senão o segundo clique cai nela e o editor do nome não abre (#485). */
-@keyframes sheet-arm {
-  from { pointer-events: none; }
-  to { pointer-events: auto; }
-}
-@media (max-width: 760px) {
-  .sheet-arm { animation: sheet-arm 0.6s steps(1, end) both; }
-}
