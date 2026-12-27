@@ -44,6 +44,7 @@ func (s *Server) agentRoutes() []agentRoute {
 		{method: "PATCH", path: "/api/v1/scenes/{id}", scope: scopeWrite, handle: s.v1PatchScene, tools: []string{"rename_scene", "move_scene"}},
 		{method: "PUT", path: "/api/v1/scenes/{id}/code", scope: scopeWrite, handle: s.v1PutCode, tools: []string{"update_scene"}},
 		{method: "POST", path: "/api/v1/scenes/{id}/code/edits", scope: scopeWrite, handle: s.v1EditCode, tools: []string{"apply_diff"}},
+		{method: "POST", path: "/api/v1/scenes/{id}/code/ops", scope: scopeWrite, handle: s.v1EditScene, tools: []string{"edit_scene"}},
 		{method: "GET", path: "/api/v1/scenes/{id}/elements", scope: scopeRead, handle: s.v1Shapes, tools: []string{"list_elements"}},
 		{method: "POST", path: "/api/v1/scenes/{id}/elements", scope: scopeWrite, handle: s.v1AddShapes, tools: []string{"add_elements"}},
 		{method: "PATCH", path: "/api/v1/scenes/{id}/elements", scope: scopeWrite, handle: s.v1UpdateShapes, tools: []string{"update_elements"}},

@@ -18,6 +18,8 @@ Object.assign(globalThis, {
   drawCheck: (source: string) => JSON.stringify(checkCode(source)),
   drawOutline: (source: string) => JSON.stringify(outlineCode(source)),
   drawEdit: (source: string, ops: string) => JSON.stringify(editCode(source, ops)),
+  // Sem o orçamento de quadro da IA do app: o agente externo vale pelos tetos da linguagem.
+  drawEditFree: (source: string, ops: string) => JSON.stringify(editCode(source, ops, false)),
   drawCode: (elements: string, team: string) => {
     registerTeamIcons(JSON.parse(team) as TeamIcon[]);
     return codeOf(JSON.parse(elements));

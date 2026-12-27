@@ -161,9 +161,10 @@ export type Edited = { ok: false; errors: string[] } | { ok: true; code: string;
 /**
  * Aplica ao código as operações que a IA devolveu (JSON em texto) e devolve o código novo e a prévia.
  * Quadro que passa do orçamento da IA e piorou com a edição é recusado; quadro que já estava acima e não
- * cresceu, não. Nada é aplicado pela metade.
+ * cresceu, não. Nada é aplicado pela metade. O agente externo (`budget = false`) não tem o orçamento da IA do
+ * app: valem os tetos da linguagem (nós, conexões, tamanho do código), conferidos em `applyOps` e ao ler o código novo.
  */
-export const editCode = (source: string, opsJson: string): Edited => {
+export const editCode = (source: string, opsJson: string, budget = true): Edited => {
   const read = parseCode(source.replace(/\r\n?/g, "\n"));
   if (read.errors.length) return { ok: false, errors: read.errors.map((p) => `${p.line}:${p.column}: ${p.message}`) };
   let raw: unknown;
@@ -176,6 +177,8 @@ export const editCode = (source: string, opsJson: string): Edited => {
   if (!ops.ok) return ops;
   const applied = applyOps(read.diagram, ops.ops);
   if (!applied.ok) return applied;
+
+  if (!budget) return { ok: true, code: printDsl(applied.diagram), preview: applied.preview };
 
   const before = new Map(framesOf(read.diagram).map((f) => [f.name, f]));
   const worse = framesOf(applied.diagram).filter((f) => {
