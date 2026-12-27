@@ -1,8 +1,9 @@
 import { box, line, node, text } from "./build.ts";
 import type { Model } from "./types.ts";
 
-export const flow: Model = {
+const model: Model = {
   id: "flow",
+  order: 20,
   name: "Fluxo",
   hint: "Etapas e decisões",
   stage: "desenhar",
@@ -18,3 +19,5 @@ export const flow: Model = {
     line(340, 84, 340, 190),
   ],
 };
+
+export default model;

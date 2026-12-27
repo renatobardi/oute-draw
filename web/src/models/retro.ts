@@ -1,8 +1,9 @@
 import { box, text } from "./build.ts";
 import type { Model } from "./types.ts";
 
-export const retro: Model = {
+const model: Model = {
   id: "retro",
+  order: 60,
   name: "Retro",
   hint: "Bom, a melhorar, ações",
   stage: "operar-encerrar",
@@ -16,3 +17,5 @@ export const retro: Model = {
     text("Ações", 548, 28),
   ],
 };
+
+export default model;

@@ -9,6 +9,7 @@ import { cn } from "../../ui/cn";
 import { Modal } from "./dialogs";
 import { singleFlight } from "./singleFlight";
 import { MODELS, type Model } from "../../models/index.ts";
+import { previewOf } from "../../models/preview.ts";
 
 const card =
   "rounded-2xl text-left ring-1 ring-foreground/10 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring disabled:pointer-events-none disabled:opacity-50";
@@ -119,6 +120,24 @@ const Preview = ({ elements }: { elements: object[] }) => {
   );
 };
 
+/** A miniatura do modelo: a desenhada à mão, ou a gerada do código (#414), que sai depois de o layout rodar. */
+const ModelPreview = ({ model }: { model: Model }) => {
+  // A desenhada à mão aparece já na primeira pintura, como antes; só a gerada do código espera o layout.
+  const [elements, setElements] = useState<object[]>(() => (model.elements ?? model.preview)?.() ?? []);
+  useEffect(() => {
+    if (model.elements ?? model.preview) return;
+    let live = true;
+    previewOf(model).then(
+      (found) => live && setElements(found),
+      () => live && setElements([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [model]);
+  return <Preview elements={elements} />;
+};
+
 const AI_HINT = {
   on: "Abre um desenho em branco; descreva ou anexe foto, print ou PDF no botão de IA do editor.",
   off: "A IA está desligada neste workspace. Quem administra pode ligá-la nas Configurações.",
@@ -169,7 +188,7 @@ export const NewDrawingDialog = ({
         {MODELS.map((t) => (
           <button key={t.id} type="button" className={`${card} overflow-hidden`} disabled={waiting} onClick={() => onTemplate(t)}>
             <div className="border-b border-border p-2">
-              <Preview elements={(t.elements ?? t.preview)?.() ?? []} />
+              <ModelPreview model={t} />
             </div>
             <div className="px-4 py-3">
               <span className="block font-medium">{t.name}</span>

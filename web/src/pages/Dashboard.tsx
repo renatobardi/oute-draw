@@ -3,7 +3,7 @@ import { ArchiveRestore, Copy, Download, FilePen, LayoutGrid, List, Lock, Menu a
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Collection, type Me, type Member, type SceneMeta } from "../api";
-import { pendingCode } from "../dsl/pending";
+import { queuePending } from "../dsl/pending";
 import { navigate, pagePath, scenePath } from "../nav";
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
@@ -173,7 +173,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
         elements,
       });
       // O editor do desenho novo abre o painel de código e desenha.
-      if (code !== undefined) pendingCode.set(id, code);
+      if (code !== undefined) queuePending(id, code);
       navigate(scenePath(id));
     } catch (e) {
       close();
