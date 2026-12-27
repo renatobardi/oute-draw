@@ -170,12 +170,12 @@ pelo painel de código, como o código colado. O Mermaid colado à mão continua
 - **Foto, print ou PDF.** Com `DRAW_AI_VISION_MODEL` configurado, a mesma aba aceita um anexo (PNG, JPEG ou WebP até
   5 MiB; PDF até 10 MiB e 10 páginas). O texto vira uma dica opcional, e o arquivo não é guardado.
 - **Tipo.** A IA escolhe o tipo pelo conteúdo e o diz na primeira linha, `// tipo: <tipo>`: `arquitetura`,
-  `fluxo`, `sequencia`, `estados`, `implantacao`, `arvore` ou `dependencias`. A tabela "se você está
+  `fluxo`, `sequencia` (o [modo de sequência](#diagrama-de-sequencia)), `estados`, `implantacao`, `arvore` ou `dependencias`. A tabela "se você está
   mostrando… use…" é a de [`third_party/diagram-design/SKILL.md`](https://github.com/renatobardi/oute-draw/blob/main/third_party/diagram-design/SKILL.md),
   reduzida ao que a linguagem desenha (nós, grupos e conexões).
 - **Orçamento.** Um **quadro** é um grupo do nível de cima com tudo o que há dentro dele; os nós fora de
   grupo formam outro quadro. Cada quadro tem até **9 nós e 12 conexões**; a conexão entre dois quadros conta
-  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código.
+  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código. A sequência tem o orçamento dela (acima).
 - **Conferência.** O servidor lê o que a IA devolveu com o mesmo leitor da linguagem (sem desenhar), confere o
   tipo e o orçamento, e, se algo falha, pede **uma** nova tentativa com o código recusado e a lista de erros. Se
   a segunda também falha, o diálogo mostra o erro (422, `invalid_diagram`, com até 5 achados) e nada entra no
@@ -195,16 +195,16 @@ serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit
   | `add_node` | `id` (novo), `label`, `icon`, `shape`, `caption`, `role`, `group` |
   | `update_node` | `id`, e só o que muda: `label`, `icon`, `shape`, `caption`, `role`, `group` (`null` limpa ou tira do grupo) |
   | `remove_node` | `id` (as ligações do nó saem com ele) |
-  | `add_edge` | `from`, `to`, `async`, `label` |
-  | `update_edge` | `from`, `to`, e `async` e/ou `label` (`null` limpa o rótulo) |
-  | `remove_edge` | `from`, `to` |
+  | `add_edge` | `from`, `to`, `async`, `label`, `index` (posição, a partir de 1; sem ele, no fim) |
+  | `update_edge` | `from`, `to`, e `async` e/ou `label` (`null` limpa o rótulo); `index` diz qual, havendo mais de uma igual |
+  | `remove_edge` | `from`, `to`; `index` diz qual, havendo mais de uma igual |
   | `add_group` | `id` (novo), `name`, `role`, `parent` |
   | `update_group` | `id`, e `name`, `role`, `parent` (`null` limpa o papel ou tira do grupo de cima) |
   | `remove_group` | `id` (o que havia dentro sobe um nível) |
 
 - **O que o servidor confere**, com o mesmo código da linguagem (`web/src/dsl/ops.ts`): operação desconhecida,
   campo que a operação não tem, valor de tipo errado, nó com `shape` e `icon` ao mesmo tempo (para dar forma a um nó com ícone, mande `"icon": null` na mesma operação), id de nó ou grupo que não existe, id novo que já existe,
-  ligação que não existe (ou que existe duas vezes e a operação não diz qual), grupo dentro de si mesmo, mais
+  ligação que não existe (ou que existe duas vezes e a operação não diz qual, o que `index` resolve), grupo dentro de si mesmo, mais
   de 50 operações e quadro que passa do orçamento por causa da edição. Qualquer uma recusa **todas**: nada é
   aplicado pela metade. A recusa volta à IA **uma vez**, com o que estava errado; na segunda, o diálogo diz
   que o desenho não mudou (422, `invalid_edit`, até 5 achados). Cada chamada à IA é cobrada.
@@ -220,10 +220,57 @@ serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit
   dele se perdem. Os ids dos **grupos** (`g1`…) seguem a ordem do código: acrescentar ou remover um grupo
   renumera os que vêm depois, sem mudar nome, papel nem o que há dentro deles.
 
+## Diagrama de sequência
+
+`sequencia` (EN `sequence`), sozinha na linha e antes de qualquer nó, liga o modo de sequência: os nós são os
+**participantes**, em colunas na ordem do código, e cada conexão é uma **mensagem**, uma por linha, de cima para baixo, na
+ordem do código.
+
+```
+sequencia
+pessoa "Pessoa" [icone: usuario]
+api "API" [icone: servidor]
+pessoa > api : POST /pedido
+api > api : valida
+api --> pessoa : 201
+```
+
+| O quê | Como |
+|---|---|
+| Participante | Um nó, como sempre: `id "Rótulo" [icone: …, legenda: "…", papel: …]` |
+| Mensagem | `a > b : texto`; `-->` é a resposta (tracejada); `a > a : texto` é a autochamada, um laço ao lado da linha de vida |
+| Ordem | A das linhas. Duas mensagens iguais entre os mesmos participantes são duas mensagens |
+
+- **Layout próprio** (sem o motor de camadas): participantes no topo, uma linha de vida tracejada por participante e uma
+  mensagem por linha. O rótulo fica em cima da linha da mensagem, e a distância entre as colunas cresce para o maior rótulo
+  (o da autochamada cabe ao lado do laço, antes da coluna seguinte). `estilo direcao` não vale na sequência; `cor`,
+  `acabamento`, `tipo` e `texto` valem. O `conector` não muda a sequência: a mensagem não é refeita, é sempre uma reta (e o laço da autochamada).
+- **Sem grupos, título, nota nem destaque**, e uma mensagem por linha (`a > b > c` é erro). Cada um diz a linha e a coluna.
+  Tetos: os da linguagem (300 participantes, 600 mensagens, 20.000 caracteres).
+- **`sequencia` só liga o modo** quando está sozinha na linha, antes de qualquer nó, grupo ou conexão. Em qualquer outro
+  lugar, ou com mais coisa na linha, é um nó chamado `sequencia`, como sempre foi. Um desenho feito antes, cujo primeiro nó era
+  um `sequencia` sozinho na linha, passa a ser lido como sequência: escreva `sequencia "sequencia"` para mantê-lo nó.
+- **Desenho e código, nos dois sentidos.** Renomear um participante ou uma mensagem no desenho muda o código; tracejar ou
+  continuar uma mensagem também. A ordem vale pela altura: arrastar uma mensagem para outra altura troca a ordem no código;
+  na mesma altura vale a ordem em que foi escrita. Apagar um participante tira as mensagens dele no próximo "Aplicar".
+  Mover participante ou linha de vida não muda o código, e "Aplicar" refaz o layout.
+- **Edição por operações** (`edit_scene`, edição com IA): as mensagens são as ligações, e a posição de uma é a ordem
+  dela. `add_edge` com `index` põe a mensagem nessa posição, e `update_edge` e `remove_edge` com `index` dizem qual, entre
+  mensagens iguais. A sequência não tem grupos: `add_group` é recusada.
+- **IA.** O tipo `sequencia` usa este modo (a primeira linha de código é `sequencia`, depois da linha `// tipo:`), com
+  orçamento próprio: até **7 participantes e 20 mensagens**, num quadro só, em vez dos 9 nós e 12 conexões. O tipo e o modo
+  andam juntos: um sem o outro volta à IA como erro.
+- **Entrada.** `sequenceDiagram` do Mermaid e a sequência do PlantUML entram convertidos para este modo, no básico; o que não
+  é lido é avisado ([Outros formatos](formatos.md#importar)).
+- **Modelo.** "Sequência", em "Novo desenho", é feito por este código.
+- **Exportação.** O SVG do servidor, o draw.io e o Visio levam as linhas de vida, as mensagens (a resposta tracejada) e os
+  rótulos.
+
 ## PlantUML
 
 O mesmo campo aceita PlantUML (`@startuml`) de componentes, classes, casos de uso e implantação, convertido para a
-linguagem acima; o que entra e o que não entra está em [Outros formatos](formatos.md).
+linguagem acima, e de sequência, que vira o [diagrama de sequência](#diagrama-de-sequencia); o que entra e o que não entra
+está em [Outros formatos](formatos.md).
 
 ## Código e desenho em sincronia
 
@@ -243,7 +290,7 @@ linguagem acima; o que entra e o que não entra está em [Outros formatos](forma
 
 ## Mermaid
 
-O mesmo campo aceita `flowchart` e `graph`: o código é convertido para a linguagem acima e passa
+O mesmo campo aceita `flowchart`, `graph` e `sequenceDiagram` (este vira o [diagrama de sequência](#diagrama-de-sequencia)): o código é convertido para a linguagem acima e passa
 pelo mesmo layout. `{texto}` vira `forma: decisao` (losango) e `((texto))` vira `forma: terminal` (elipse); o cilindro `[(…)]` ganha o ícone de banco e as outras formas viram caixas, `-.->` vira
 `-->`, `subgraph` vira grupo (um nó citado dentro dele entra nele, mesmo que já tenha aparecido fora); `style`, `classDef`, `click` e afins são ignorados com aviso. Ligar a
-um `subgraph` e outros tipos de diagrama não são lidos aqui.
+um `subgraph` e outros tipos de diagrama (`classDiagram`, `stateDiagram`, `gantt`…) não são lidos aqui.
