@@ -52,6 +52,7 @@ import { Dialog } from "../ui/components";
 import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
 import { PanelBody } from "./panel";
+import { editsDrawing } from "./panelKeys";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { LinkDialog } from "./LinkDialog";
 import { ExportDialog as FormatDialog, OTHER_FORMATS } from "../pages/workspace/dialogs";
@@ -1340,7 +1341,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         </div>
 
         {panel && !bare && (
-          <aside data-panel data-fit-cover="bottom" className="my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg">
+          <aside data-panel data-fit-cover="bottom" onKeyDown={(e) => editsDrawing(e.key) && e.stopPropagation()} className="my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg">
             <div className="flex shrink-0 items-center gap-2 border-b border-border py-2.5 pl-4 pr-3">
               <h2 className="flex-1 text-base font-medium">{PANEL_TITLES[panel]}</h2>
               <IconButton label="Fechar painel" onClick={() => setPanel(null)} className="size-8">
