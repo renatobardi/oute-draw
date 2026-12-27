@@ -1,6 +1,7 @@
 // #384: montar o fluxo à mão. O próximo nó já ligado (Ctrl/Cmd + seta e o `+`), a forma solta sobre a seta que a divide, o desfazer
 // de cada ação, seta presa, texto preso e grupo, quem só lê, a janela aberta e o `+` a 390, 768 a 1100 e 1280 px.
 // Uso: PLAYWRIGHT_CORE=… DRAW_URL=… [BROWSER=firefox|chromium|webkit] [DRAW_PR=n] [DRAW_SHOTS=pasta] node montar-fluxo.mjs
+//  - PLAYWRIGHT_EXECUTABLE: o executável do navegador, quando o do Playwright não abre (o WebKit sem as bibliotecas do sistema).
 //  - DRAW_URL: app local em DRAW_AUTH_MODE=dev. Dados de teste só: o repositório é público.
 //  - DRAW_FASE=antes: o mesmo roteiro contra um app da `main`; as jornadas novas falham (é o esperado) e as capturas levam `antes`.
 import { mkdirSync } from "node:fs";
@@ -17,7 +18,7 @@ const dir = join(process.env.DRAW_SHOTS ?? "docs/design/capturas", `pr-${PR}`);
 let falhas = 0;
 const confere = (ok, t, extra = "") => { if (!ok) falhas++; console.log(`${ok ? "ok" : "FALHA"}: ${t}${extra ? ` (${extra})` : ""}`); };
 
-const b = await pw[eng].launch();
+const b = await pw[eng].launch(process.env.PLAYWRIGHT_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE } : {});
 
 const rect = (id, x, y) => ({ id, type: "rectangle", x, y, width: 140, height: 70, angle: 0, strokeColor: "#1d1b1a", backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid", roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: { type: 3 }, boundElements: null, updated: 1, link: null, locked: false, seed: 7, version: 1, versionNonce: 7, isDeleted: false, index: null });
 
