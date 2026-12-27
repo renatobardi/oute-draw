@@ -1,0 +1,134 @@
+[
+ {
+  "largura": 390,
+  "nome": "60 caracteres sem espaço",
+  "pagina": [
+   390,
+   390
+  ],
+  "linha": [
+   36,
+   354
+  ],
+  "cartao": [
+   16,
+   374
+  ],
+  "linhaExtravasa": false,
+  "tituloEditar": [
+   36,
+   354,
+   false
+  ],
+  "janela": {
+   "janela": [
+    17,
+    373
+   ],
+   "tituloExtravasa": false,
+   "pagina": [
+    390,
+    390
+   ]
+  }
+ },
+ {
+  "largura": 390,
+  "nome": "50 caracteres com espaços",
+  "pagina": [
+   390,
+   390
+  ],
+  "linha": [
+   36,
+   354
+  ],
+  "cartao": [
+   16,
+   374
+  ],
+  "linhaExtravasa": false,
+  "tituloEditar": [
+   36,
+   354,
+   false
+  ],
+  "janela": {
+   "janela": [
+    17,
+    373
+   ],
+   "tituloExtravasa": false,
+   "pagina": [
+    390,
+    390
+   ]
+  }
+ },
+ {
+  "largura": 1280,
+  "nome": "60 caracteres sem espaço",
+  "pagina": [
+   1280,
+   1280
+  ],
+  "linha": [
+   300,
+   932
+  ],
+  "cartao": [
+   280,
+   952
+  ],
+  "linhaExtravasa": false,
+  "tituloEditar": [
+   300,
+   932,
+   false
+  ],
+  "janela": {
+   "janela": [
+    384,
+    896
+   ],
+   "tituloExtravasa": false,
+   "pagina": [
+    1280,
+    1280
+   ]
+  }
+ },
+ {
+  "largura": 1280,
+  "nome": "50 caracteres com espaços",
+  "pagina": [
+   1280,
+   1280
+  ],
+  "linha": [
+   300,
+   932
+  ],
+  "cartao": [
+   280,
+   952
+  ],
+  "linhaExtravasa": false,
+  "tituloEditar": [
+   300,
+   932,
+   false
+  ],
+  "janela": {
+   "janela": [
+    384,
+    896
+   ],
+   "tituloExtravasa": false,
+   "pagina": [
+    1280,
+    1280
+   ]
+  }
+ }
+]

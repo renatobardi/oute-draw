@@ -1,0 +1,26 @@
+[
+ {
+  "acao": "Linha de estilo ilegível no banco (jsonb {\"color\":5})",
+  "visto": "o servidor devolve o estilo \"Cliente Beta\" com o padrão do Draw no lugar (cor=pastel, acabamento=clean); Configurações lista a linha e o formulário abre com pastel/clean/inter/elbow/s; erros de script: nenhum"
+ },
+ {
+  "acao": "… e Salvar estilo nessa linha",
+  "visto": "mostra \"Estilo salvo.\"; no banco o estilo agora é legível: pastel"
+ },
+ {
+  "acao": "Outra pessoa excluiu o estilo aberto; Salvar estilo",
+  "visto": "mostra \"Este estilo não existe mais: outra pessoa o excluiu. A lista foi atualizada.\"; a lista na tela não mostra mais Cliente Gama"
+ },
+ {
+  "acao": "Outra pessoa excluiu o estilo aberto; Excluir estilo → confirmar",
+  "visto": "mostra \"Este estilo não existe mais: outra pessoa o excluiu. A lista foi atualizada.\""
+ },
+ {
+  "acao": "Configurações com a lista de estilos fora do ar",
+  "visto": "mostra \"Não foi possível carregar o estilo do time.\"; as outras seções da tela (Nome, IA) continuam na tela"
+ },
+ {
+  "acao": "Editor com a lista de estilos fora do ar",
+  "visto": "o painel mostra só \"Padrão do Draw\" em Estilo do time; um estilo pronto ainda se aplica (Apresentação marcado: true); erros de script: nenhum"
+ }
+]

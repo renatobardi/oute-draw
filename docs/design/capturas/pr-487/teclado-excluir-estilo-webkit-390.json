@@ -1,0 +1,172 @@
+{
+ "antes": {
+  "rows": [
+   "Padrão do DrawPadrãonenhum desenho",
+   "Cliente Beta1 desenho [aberto]",
+   "Cliente Gamanenhum desenho"
+  ],
+  "fields": [
+   "team-style-name=Cliente Beta",
+   "team-color=pastel",
+   "team-finish=sketch",
+   "team-font=inter",
+   "team-connector=straight",
+   "team-text=s",
+   "preset-rules="
+  ],
+  "title": "Oute · Draw",
+  "url": "/w/oute/configuracoes",
+  "servidor": {
+   "estilos": [
+    "Padrão do Draw*:0",
+    "Cliente Beta:1",
+    "Cliente Gama:0"
+   ],
+   "desenhos": [
+    "Arquitetura Beta:padrão",
+    "Arquitetura Alfa:estilo"
+   ]
+  }
+ },
+ "passos": [
+  {
+   "passo": "janela aberta",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janela": "Excluir o estilo “Cliente Beta”?1 desenho usa este estilo e vai voltar a seguir o estilo padrão. As cores já pintadas nos desenhos não mudam. Não se desfaz.CancelarExcluir estilo",
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Delete",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Backspace",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "ArrowDown",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 2050
+  },
+  {
+   "tecla": "ArrowUp",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "ArrowLeft",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "ArrowRight",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Control+a",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Tab",
+   "foco": "button \"Excluir estilo\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Tab",
+   "foco": "button[Fechar] \"\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Tab",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Tab",
+   "foco": "button \"Excluir estilo\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Shift+Tab",
+   "foco": "button \"Cancelar\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Shift+Tab",
+   "foco": "button[Fechar] \"\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Shift+Tab",
+   "foco": "button \"Excluir estilo\" dentro da janela",
+   "janelaAberta": true,
+   "atrasIgual": true,
+   "rolagemDaPagina": 1961
+  },
+  {
+   "tecla": "Escape",
+   "janelaAberta": false,
+   "atrasIgual": true,
+   "foco": "button \"Excluir estilo\" FORA da janela"
+  }
+ ],
+ "depoisDoEsc": {
+  "rows": [
+   "Padrão do DrawPadrãonenhum desenho",
+   "Cliente Beta1 desenho [aberto]",
+   "Cliente Gamanenhum desenho"
+  ],
+  "fields": [
+   "team-style-name=Cliente Beta",
+   "team-color=pastel",
+   "team-finish=sketch",
+   "team-font=inter",
+   "team-connector=straight",
+   "team-text=s",
+   "preset-rules="
+  ],
+  "title": "Oute · Draw",
+  "url": "/w/oute/configuracoes",
+  "servidor": {
+   "estilos": [
+    "Padrão do Draw*:0",
+    "Cliente Beta:1",
+    "Cliente Gama:0"
+   ],
+   "desenhos": [
+    "Arquitetura Beta:padrão",
+    "Arquitetura Alfa:estilo"
+   ]
+  }
+ }
+}

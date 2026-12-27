@@ -1,0 +1,22 @@
+[
+ {
+  "acao": "Caber na tela (depois de aproximar duas vezes)",
+  "visto": "zoom 100% → 100% → 100%"
+ },
+ {
+  "acao": "Barra de ferramentas: Imagem",
+  "visto": "pressed=false; seletor de arquivo: 2 campo(s) na página; avisos: Salvo | Conferindo o crédito de IA… O que você escreve, o código do diagrama e os anexos vão para um provedor de IA fora do Brasil."
+ },
+ {
+  "acao": "Menu: Destravar tudo",
+  "visto": "avisos: Salvo | Conferindo o crédito de IA… O que você escreve, o código do diagrama e os anexos vão para um provedor de IA fora do Brasil."
+ },
+ {
+  "acao": "Menu: Revisar arquitetura e segurança (sem chave de IA no ambiente de teste)",
+  "visto": "avisos: Salvo | A IA não respondeu direito. Nada foi comentado; tente de novo. | Conferindo o crédito de IA… O que você escreve, o código do diagrama e os anexos vão para um provedor de IA fora do Brasil.; janelas: "
+ },
+ {
+  "acao": "Desfazer / Refazer num desenho recém-aberto",
+  "visto": "Desfazer desligado=false, Refazer desligado=false (o efeito de cada um está medido no passo \"Desfazer e Refazer depois de escolher o estilo do time\" da lista de ações)"
+ }
+]
