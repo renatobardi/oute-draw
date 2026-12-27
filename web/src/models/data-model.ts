@@ -1,8 +1,9 @@
 import { box, text, line } from "./build.ts";
 import type { Model } from "./types.ts";
 
-export const dataModel: Model = {
+const model: Model = {
   id: "data-model",
+  order: 40,
   name: "Modelo de dados",
   hint: "Entidades e relações",
   stage: "desenhar",
@@ -20,3 +21,5 @@ export const dataModel: Model = {
     text("1 : N", 270, 72),
   ],
 };
+
+export default model;

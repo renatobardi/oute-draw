@@ -35,3 +35,45 @@ export const PRESENCE_HEX = ["#0f68a2", "#a93b65"] as const;
 export const MUTED = "#69625d";
 /** Legenda do nó: mais escura que `MUTED`, para dar AA também sobre fundo de grupo e suave. */
 export const CAPTION = "#5f5853";
+
+/**
+ * Paleta "Alto contraste" (#425). Traço escuro e preenchimento claro, medidos no papel claro: texto ≥ 7:1 e
+ * traço ≥ 4,5:1 contra o papel e contra o preenchimento (`contrast.test.ts` confere, nos dois temas). `ink`
+ * é o traço, que já dá 7:1 sobre o papel. Os preenchimentos de hachura e de cruzado são um tom médio, para a
+ * trama aparecer sem tirar o 7:1 do texto por cima.
+ */
+export const CONTRAST_COLORS: Record<Role, { stroke: string; soft: string; ink: string }> = {
+  externo: { stroke: "#3d3a37", soft: "#f0eeec", ink: "#3d3a37" },
+  servico: { stroke: "#00396b", soft: "#cfe2f4", ink: "#00396b" },
+  dados: { stroke: "#004d33", soft: "#c6e8d8", ink: "#004d33" },
+  seguranca: { stroke: "#7a1800", soft: "#eab3a2", ink: "#7a1800" },
+  mensageria: { stroke: "#5c3800", soft: "#e6bd72", ink: "#5c3800" },
+  destaque: { stroke: "#6e1f55", soft: "#e5b6d6", ink: "#6e1f55" },
+};
+
+/** O par escuro de cada cor acima, para o tema escuro (a conta de inversão não dá 7:1 sobre o tom médio). */
+export const CONTRAST_DARK_COLORS: Record<Role, { stroke: string; soft: string }> = {
+  externo: { stroke: "#c4c0bc", soft: "#2a2826" },
+  servico: { stroke: "#9acbf6", soft: "#1c2a38" },
+  dados: { stroke: "#88cab4", soft: "#16302a" },
+  seguranca: { stroke: "#ffae95", soft: "#3d2a25" },
+  mensageria: { stroke: "#e5b878", soft: "#3a3022" },
+  destaque: { stroke: "#f3afdd", soft: "#3b2833" },
+};
+
+/**
+ * Como cada papel se distingue sem cor: o traço e a trama do preenchimento. Nenhum par se repete, então
+ * um papel se reconhece em tons de cinza e por quem não vê a cor.
+ */
+export const CONTRAST_PATTERNS: Record<Role, { strokeStyle: "solid" | "dashed" | "dotted"; fillStyle: "solid" | "hachure" | "cross-hatch" }> = {
+  externo: { strokeStyle: "solid", fillStyle: "solid" },
+  servico: { strokeStyle: "dashed", fillStyle: "solid" },
+  dados: { strokeStyle: "dotted", fillStyle: "solid" },
+  seguranca: { strokeStyle: "solid", fillStyle: "hachure" },
+  mensageria: { strokeStyle: "dashed", fillStyle: "cross-hatch" },
+  destaque: { strokeStyle: "dotted", fillStyle: "hachure" },
+};
+
+/** Espessura do traço de nó e de grupo no Alto contraste, e a da seta (o ponteado fino some). */
+export const CONTRAST_WIDTH = 2;
+export const CONTRAST_ARROW_WIDTH = 1.5;

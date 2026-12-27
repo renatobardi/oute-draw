@@ -3,8 +3,9 @@ import { ArchiveRestore, Copy, Download, FilePen, LayoutGrid, List, Lock, Menu a
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Collection, type Me, type Member, type SceneMeta } from "../api";
-import { pendingCode } from "../dsl/pending";
-import { navigate, pagePath, scenePath } from "../nav";
+import { queuePending } from "../dsl/pending";
+import type { Origin } from "../backTarget";
+import { navigate, openScene, pagePath } from "../nav";
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
 import { ADMIN_PATH, NEW_WORKSPACE_PATH, administers, aiWorks, appPath, daysLabel, layoutKey } from "../workspace";
@@ -142,6 +143,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     setNavOpen(false);
     navigate(pagePath(next));
   };
+  const origin: Origin | undefined = view.kind === "all" || view.kind === "none" || view.kind === "trash" || view.kind === "collection" ? view : undefined;
   const at = viewKey(view);
   const shown = useRef(at);
   useEffect(() => {
@@ -173,8 +175,8 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
         elements,
       });
       // O editor do desenho novo abre o painel de código e desenha.
-      if (code !== undefined) pendingCode.set(id, code);
-      navigate(scenePath(id));
+      if (code !== undefined) queuePending(id, code);
+      openScene(id, origin);
     } catch (e) {
       close();
       fail(e);
@@ -246,7 +248,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
         { label: "Excluir de vez", icon: Trash2, destructive: true, onSelect: () => setModal({ kind: "purge", scene: s }) },
       ];
     }
-    const open: MenuEntry = { label: "Abrir", icon: FilePen, onSelect: () => navigate(scenePath(s.id)) };
+    const open: MenuEntry = { label: "Abrir", icon: FilePen, onSelect: () => openScene(s.id, origin) };
     const download: MenuEntry = { label: "Exportar…", icon: Download, onSelect: () => setModal({ kind: "export", scene: s }) };
     if (!canEdit) return [open, download];
     const targets = [
@@ -493,9 +495,9 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
               />
             )
           ) : layout === "grid" ? (
-            <SceneGrid scenes={scenes} collections={collections} trash={view.kind === "trash"} menuFor={menuFor} />
+            <SceneGrid scenes={scenes} collections={collections} trash={view.kind === "trash"} from={origin} menuFor={menuFor} />
           ) : (
-            <SceneTable scenes={scenes} collections={collections} trash={view.kind === "trash"} menuFor={menuFor} />
+            <SceneTable scenes={scenes} collections={collections} trash={view.kind === "trash"} from={origin} menuFor={menuFor} />
           )}
         </main>
       </div>

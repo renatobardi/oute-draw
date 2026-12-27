@@ -1,10 +1,21 @@
 // Catálogo de modelos (#414): todo modelo é válido e o que tem código é lido pelo mesmo `parseCode` do código colado.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { before, test } from "node:test";
+
+import { readdirSync } from "node:fs";
 
 import { budgetOf, framesOf, overBudget } from "../dsl/frames.ts";
 import { parseCode } from "../dsl/index.ts";
+import { loadBrands, loadClouds } from "../dsl/packs.ts";
 import { MODELS, STAGES, type Model } from "./index.ts";
+import { previewFromCode, previewOf } from "./preview.ts";
+
+// Sem os pacotes de marca, `parseCode` responde "Ícone desconhecido" para `react`, `go`, `postgresql`, `docker`…
+// que os modelos por código usam. O de nuvem é baixado no build: sem ele (sem rede), só os modelos que o usam falhariam.
+before(async () => {
+  await loadBrands();
+  await loadClouds().catch(() => undefined);
+});
 
 const HEX = /#[0-9a-f]{3,8}\b/i;
 
@@ -33,14 +44,36 @@ test("todo modelo tem etapa, nome e frase, e o id é único", () => {
   for (const m of MODELS) assert.deepEqual(problems(m), [], m.id);
 });
 
-test("o modelo feito por código tem miniatura em \"Novo desenho\" e é a Sequência, lida pelo modo de sequência", () => {
+test("todo arquivo da pasta é um modelo do catálogo, e o id é o nome do arquivo", () => {
+  const files = readdirSync(new URL(".", import.meta.url))
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.endsWith(".gen.ts") && !["index.ts", "types.ts", "build.ts", "preview.ts"].includes(f))
+    .map((f) => f.slice(0, -3))
+    .sort();
+  assert.deepEqual(MODELS.map((m) => m.id).sort(), files);
+});
+
+test("o modelo por código é lido pelo modo do próprio código e tem miniatura gerada", async () => {
   const withCode = MODELS.filter((m) => m.code !== undefined);
-  assert.deepEqual(withCode.map((m) => m.id), ["sequence"]);
+  assert.ok(withCode.length >= 1);
   for (const m of withCode) {
-    // A miniatura mede texto no navegador (`build.ts`): aqui só se confere que existe.
-    assert.equal(typeof m.preview, "function", `${m.id}: a miniatura ficaria vazia`);
-    assert.equal(parseCode(m.code!).diagram.kind, "sequence");
+    const shapes = (await previewFromCode(m.code!)) as { x: number; y: number; width: number; height: number }[];
+    assert.ok(shapes.length >= 2, `${m.id}: a miniatura ficaria vazia`);
+    for (const s of shapes) assert.ok(s.x >= -1 && s.y >= -21 && s.x + s.width <= 661 && s.y + s.height <= 321, `${m.id}: a miniatura sai do quadro`);
   }
+  assert.equal(parseCode(MODELS.find((m) => m.id === "sequence")!.code!).diagram.kind, "sequence");
+});
+
+test("miniatura gerada do código, sem miniatura desenhada à mão: caixas com a cor do papel e ligações", async () => {
+  const shapes = (await previewFromCode('a "A" [papel: servico]\nb "B" [papel: dados]\na > b')) as { type: string; strokeColor: string; backgroundColor?: string; points?: number[][] }[];
+  assert.equal(shapes.filter((s) => s.type === "rectangle").length, 2);
+  assert.ok(shapes.some((s) => s.points));
+  for (const s of shapes.filter((x) => x.type === "rectangle")) assert.match(s.backgroundColor!, /^#/);
+  assert.deepEqual(await previewFromCode("isto não é código ))(("), []);
+});
+
+test("a miniatura desenhada à mão, quando existe, vale mais que a gerada", async () => {
+  const hand = [{ type: "rectangle" }];
+  assert.deepEqual(await previewOf({ ...base, code: 'a "A"\nb "B"\na > b', preview: () => hand }), hand);
 });
 
 test("as dez etapas existem, em ordem, com id único", () => {
@@ -66,6 +99,12 @@ test("os seis modelos de antes seguem no catálogo, com o mesmo nome e a mesma f
 });
 
 const base = { id: "x", name: "X", hint: "x", stage: "desenhar", keywords: ["x"] } as const;
+
+test("modelo novo com código, com ícone de marca e sem miniatura à mão, passa pela regra geral", () => {
+  const code = 'grupo "Serviço" papel: servico {\n  app "App" [icone: react]\n  api "API" [icone: go]\n}\ndb "Banco" [icone: postgresql, papel: dados]\napp > api : chama\napi > db : grava';
+  assert.deepEqual(problems({ ...base, code }), []);
+  assert.ok(problems({ ...base, code: 'a "A" [icone: marca-que-nao-existe-xyz]' }).some((p) => p.startsWith("código")));
+});
 
 test("a verificação pega o modelo ruim: sem nome, etapa errada, código inválido, cor escrita e quadro grande", () => {
   assert.ok(problems({ ...base, name: "", elements: () => [] }).includes("sem nome"));

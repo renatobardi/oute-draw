@@ -4,7 +4,7 @@ import { Palette } from "lucide-react";
 import { useState } from "react";
 
 import type { TeamStyleEntry } from "../api";
-import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, type ResolvedStyle } from "../dsl";
+import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, type PaletteName, type ResolvedStyle } from "../dsl";
 import { Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
 
@@ -16,7 +16,7 @@ const ROWS: { key: keyof ResolvedStyle; label: string; options: [string, string]
   { key: "text", label: "Texto", options: [["s", "P"], ["m", "M"], ["l", "G"]] },
 ];
 
-type Patch = Partial<ResolvedStyle> & { palette?: "oute" };
+type Patch = Partial<ResolvedStyle> & { palette?: PaletteName };
 
 const sameAspects = (a: ResolvedStyle, b: ResolvedStyle) => (Object.keys(aspectsOf(b)) as (keyof ResolvedStyle)[]).every((k) => a[k] === b[k]);
 
@@ -37,7 +37,7 @@ export const DiagramStylePanel = ({
   onPick,
   onChange,
 }: {
-  style: ResolvedStyle & { palette?: "oute" };
+  style: ResolvedStyle & { palette?: PaletteName };
   waiting: boolean;
   /** Os estilos do workspace. */
   teamStyles: readonly TeamStyleEntry[];
@@ -75,7 +75,7 @@ export const DiagramStylePanel = ({
           <h3 className="text-xs font-medium text-muted-foreground">Estilo do time</h3>
           <div role="radiogroup" aria-label="Estilo do time" className="flex flex-col gap-1">
             {presets.map(({ id, style: preset, entry }) => {
-              const on = entry ? style.palette !== "oute" && entry.id === chosen && sameAspects(style, preset) : style.palette === "oute" && sameAspects(style, preset);
+              const on = entry ? !style.palette && entry.id === chosen && sameAspects(style, preset) : style.palette === "oute" && sameAspects(style, preset);
               return (
                 <OptionChip
                   key={id}
@@ -100,16 +100,20 @@ export const DiagramStylePanel = ({
           <h3 className="text-xs font-medium text-muted-foreground">Estilos prontos</h3>
           <div role="radiogroup" aria-label="Estilos prontos" className="flex flex-wrap gap-1">
             {STYLE_PRESETS.map((preset) => {
-              const on = sameAspects(style, preset.style);
-              // Um só pedido com as cinco chaves, sem paleta: ela continua a do desenho. Um Ctrl+Z desfaz tudo.
+              // O Alto contraste está marcado enquanto a paleta dele vale, mesmo com Acabamento, Tipo ou Conector trocados; os outros, só fora dela.
+              const on = preset.palette ? style.palette === preset.palette : sameAspects(style, preset.style) && style.palette !== "contraste";
+              // Um só pedido com as cinco chaves. A paleta do desenho continua, salvo a do Alto contraste: ela entra
+              // com o estilo dele e sai com qualquer outro. Um Ctrl+Z desfaz tudo.
+              const palette = preset.palette ? { palette: preset.palette } : style.palette === "contraste" ? { palette: undefined } : {};
               return (
-                <OptionChip key={preset.id} role="radio" selected={on} aria-checked={on} onClick={() => !on && onChange({ ...preset.style })}>
+                <OptionChip key={preset.id} role="radio" selected={on} aria-checked={on} onClick={() => !on && onChange({ ...preset.style, ...palette })}>
                   {preset.name}
                 </OptionChip>
               );
             })}
           </div>
         </div>
+        {style.palette === "contraste" && <p className="text-xs text-muted-foreground">O Alto contraste tem as próprias cores: a escolha de Cor não vale enquanto ele estiver ligado.</p>}
         {waiting && <p role="status" className="text-xs text-muted-foreground">Carregando os ícones…</p>}
         {ROWS.map((row) => (
           <div key={row.key} className="space-y-1.5">
@@ -118,7 +122,14 @@ export const DiagramStylePanel = ({
               {row.options.map(([value, label]) => {
                 const on = style[row.key] === value;
                 return (
-                  <OptionChip key={value} role="radio" selected={on} aria-checked={on} onClick={() => !on && onChange({ [row.key]: value })}>
+                  <OptionChip
+                    key={value}
+                    role="radio"
+                    selected={on}
+                    aria-checked={on}
+                    disabled={row.key === "color" && style.palette === "contraste"}
+                    onClick={() => !on && onChange({ [row.key]: value })}
+                  >
                     {label}
                   </OptionChip>
                 );

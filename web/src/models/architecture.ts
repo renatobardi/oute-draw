@@ -1,8 +1,9 @@
 import { box, line, node, text } from "./build.ts";
 import type { Model } from "./types.ts";
 
-export const architecture: Model = {
+const model: Model = {
   id: "architecture",
+  order: 10,
   name: "Arquitetura",
   hint: "Serviços, grupos e dados",
   stage: "desenhar",
@@ -19,3 +20,5 @@ export const architecture: Model = {
     line(570, 144, 570, 280),
   ],
 };
+
+export default model;

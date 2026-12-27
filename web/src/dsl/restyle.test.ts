@@ -473,14 +473,17 @@ test("estilos prontos (#423): trocar de estilo não move nó nem grupo, grava as
   const before = await scene(SOURCE);
   let now = before;
   for (const preset of [...STYLE_PRESETS, STYLE_PRESETS[0]]) {
-    const out = apply(now, { style: { ...preset.style } });
+    // Como o painel: a paleta do Alto contraste entra com o estilo dele e sai com qualquer outro.
+    const palette = preset.palette ? { palette: preset.palette } : styleFromScene(now)?.palette === "contraste" ? { palette: undefined } : {};
+    const out = apply(now, { style: { ...preset.style, ...palette } });
     now = out.elements;
     assert.deepEqual(anchors(now), anchors(before), `${preset.name} moveu`);
     // Reabrir o desenho lê o estilo da cena: as cinco chaves são as do estilo escolhido.
     assert.deepEqual(aspectsOf(styleFromScene(now)!), preset.style, preset.name);
     assert.deepEqual(aspectsOf(parseCode(codeFromScene(now)!).diagram.style as never), preset.style, preset.name);
   }
-  // Os cinco são combinações distintas, e nenhuma pede a paleta.
-  assert.equal(new Set(STYLE_PRESETS.map((p) => JSON.stringify(p.style))).size, 5);
+  // Os seis são combinações distintas, e só o Alto contraste (#425) pede a paleta.
+  assert.equal(new Set(STYLE_PRESETS.map((p) => JSON.stringify(p.style))).size, 6);
+  assert.deepEqual(STYLE_PRESETS.filter((p) => p.palette).map((p) => p.id), ["alto-contraste"]);
   assert.equal(styleFromScene(now)!.palette, undefined);
 });

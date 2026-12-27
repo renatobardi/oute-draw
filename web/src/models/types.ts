@@ -26,7 +26,9 @@ interface Base {
   stage: StageId;
   /** Palavras para a busca. */
   keywords: string[];
-  /** A miniatura de "Novo desenho" para um modelo com código, que não tem elementos para mostrar. */
+  /** Posição na tela (menor primeiro); sem ela o modelo vem depois dos que têm, por id. */
+  order?: number;
+  /** Miniatura de "Novo desenho" desenhada à mão. Opcional: um modelo com código tem a miniatura gerada do próprio código (`preview.ts`). */
   preview?: () => object[];
 }
 

@@ -3,8 +3,9 @@ import type { Model } from "./types.ts";
 
 // Modelo por código (#382): o mesmo `sequencia` que se escreve no painel, então participantes, linhas de vida
 // e mensagens saem do layout de sequência e acompanham o código.
-export const sequence: Model = {
+const model: Model = {
   id: "sequence",
+  order: 30,
   name: "Sequência",
   hint: "Chamadas entre participantes",
   stage: "desenhar",
@@ -36,3 +37,5 @@ banco --> api : dados
 api --> pessoa : resposta
 `,
 };
+
+export default model;

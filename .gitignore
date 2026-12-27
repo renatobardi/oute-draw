@@ -17,3 +17,5 @@ web/src/dsl/brands.gen.json
 # cloud icon pack (AWS, Azure, Google Cloud), downloaded and pinned by `npm run icons`; never committed
 web/src/dsl/cloud.gen.json
 web/src/dsl/cloud.gen.stamp
+# catalog index, generated from web/src/models/*.ts by `npm run models`
+web/src/models/index.gen.ts

@@ -18,6 +18,8 @@ export interface SceneElement {
   groupIds?: unknown;
   containerId?: unknown;
   strokeStyle?: unknown;
+  strokeWidth?: unknown;
+  fillStyle?: unknown;
   strokeColor?: unknown;
   startBinding?: unknown;
   endBinding?: unknown;

@@ -23,6 +23,7 @@ import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
 import { useDocument } from "../document/useDocument";
+import { backTarget, type BackScene } from "../backTarget";
 import { navigate, pagePath } from "../nav";
 import { Button, Icon, Sakura } from "../ui/components";
 import { cn } from "../ui/cn";
@@ -136,6 +137,8 @@ const safeName = (title: string) => title.replace(/[\\/:*?"<>|]+/g, " ").trim() 
 export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props) => {
   const sceneApi = useMemo(() => makeSceneApi(door), [door]);
   const [loaded, setLoaded] = useState<SceneResponse | null>(null);
+  // Onde o desenho está agora (coleção, lixeira): decide para onde "Voltar aos desenhos" leva (#499).
+  const [place, setPlace] = useState<BackScene | null>(null);
   const [library, setLibrary] = useState<LibItem[]>([]);
   const [fatal, setFatal] = useState("");
   const [engine, setEngine] = useState<CanvasEngine | null>(null);
@@ -234,6 +237,8 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     wantedTool.current = null;
   }, [engine, sceneReady]);
   const isMember = door.memberSceneId !== null;
+  /** Os três "Voltar aos desenhos" usam esta: a tela de onde o desenho foi aberto, ou a coleção dele. */
+  const backToList = () => navigate(pagePath(backTarget(history.state, place)));
   // Workspace suspenso: o servidor recusa toda escrita e a conexão ao vivo. Quem abre o desenho o remonta quando isso muda.
   const suspended = !!me?.workspace && me.workspace.status !== "active";
   // O servidor já diz "só leitura" a quem editava, e esta tela ainda não sabe por quê: a conta é conferida de novo.
@@ -304,6 +309,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         setLibrary(lib as LibItem[]);
         setTitle(res.scene.title);
         setSlideOrder(res.scene.slideOrder ?? []);
+        setPlace({ collectionId: res.scene.collectionId, deletedAt: res.scene.deletedAt });
         setLoaded(res);
       })
       .catch((e) => {
@@ -395,6 +401,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         .then((scene) => {
           setTitle(scene.title);
           setSlideOrder(scene.slideOrder ?? []);
+          setPlace({ collectionId: scene.collectionId, deletedAt: scene.deletedAt });
         })
         .catch(() => undefined);
 
@@ -947,7 +954,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   // ------------------------------------------------------------ menu
 
   const menuItems: MenuItem[] = [
-    ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => navigate(pagePath()) }] : []),
+    ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => backToList() }] : []),
     { label: "Apresentar", onSelect: () => startPresenting(0) },
     // Below md these live only here; the header shows them on wider screens.
     ...(!canCall
@@ -1029,7 +1036,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     return (
       <Screen>
         <p>{fatal}</p>
-        {isMember && <Action onClick={() => navigate(pagePath())}>Voltar aos desenhos</Action>}
+        {isMember && <Action onClick={() => backToList()}>Voltar aos desenhos</Action>}
       </Screen>
     );
   }
@@ -1074,7 +1081,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
 
       {!bare && isMember && (
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
-          <IconButton label="Voltar aos desenhos" onClick={() => navigate(pagePath())}>
+          <IconButton label="Voltar aos desenhos" onClick={() => backToList()}>
             <Icon icon={ArrowLeft} />
           </IconButton>
           {/* A 390 px, com gente no desenho, a marca cede 32 px ao título (#99). */}
