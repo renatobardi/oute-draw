@@ -114,6 +114,12 @@ export const opensNameEditor = (state: { readOnly: boolean; dialogOpen: boolean;
   return !el.isDeleted && !el.locked && el.type === "text" && !el.containerId && ["nlabel", "ncaption"].includes(String(m?.k)) && typeof m?.id === "string";
 };
 
+/**
+ * Quanto subir o desenho, em px de tela, para a parte de baixo do nome (`bottom`) ficar acima da folha de baixo (`sheetTop`)
+ * com `gap` de folga. 0 quando já está à mostra, ou sem folha (#485: a 390 px a folha Propriedades cobria o nome).
+ */
+export const liftAboveSheet = (bottom: number, sheetTop: number | null, gap = 16): number => (sheetTop === null ? 0 : Math.max(0, Math.ceil(bottom + gap - sheetTop)));
+
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 
 /** Pontos da seta na cena. */

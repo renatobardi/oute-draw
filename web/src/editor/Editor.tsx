@@ -1290,7 +1290,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 )}
                 {canEdit && selected.length > 0 && engine && (
                   // Na tela estreita, o mapa vivo leva a um elemento selecionado: as propriedades o cobririam.
-                  <div className={cn("pointer-events-auto", panel === "map" && "max-[760px]:hidden")}>
+                  <div key={selected.map((e) => e.id).join(",")} className={cn("pointer-events-auto sheet-arm", panel === "map" && "max-[760px]:hidden")}>
                     <Properties
                       engine={engine}
                       selected={selected}
