@@ -28,6 +28,7 @@ export const SHAPE_AND_ICON = "Um nó tem forma ou ícone, não os dois: tire um
 export const SEQUENCE_NO_GROUP = "A sequência não tem grupos: são só participantes e mensagens.";
 export const SEQUENCE_NO_NOTES = "A sequência não tem título, nota nem destaque: são só participantes e mensagens.";
 export const SEQUENCE_ONE_PER_LINE = "Na sequência, uma mensagem por linha: a > b : texto.";
+export const SEQUENCE_NO_ISOMETRIC = "A vista isométrica não vale na sequência: use a vista plana.";
 
 /** Erro de uma instrução: o parser registra e pula para a próxima linha. */
 class Stop extends Error {
@@ -189,6 +190,8 @@ export const parseDsl = (source: string): ParseResult => {
     }
     styleAt[key.key] = [valueAt, pos];
     (diagram.style as Record<keyof DiagramStyle, string>)[key.key] = found;
+    // A vista plana é a de sempre: escrita, vale como não escrita (o desenho e o código canônico não a guardam).
+    if (key.key === "view" && found === "flat") delete diagram.style.view;
   };
 
   const style = () => {
@@ -443,6 +446,8 @@ export const parseDsl = (source: string): ParseResult => {
     if (![KEYWORDS.pt.highlight, KEYWORDS.en.highlight].includes(fold(n.id) as never) || !byName.has(flat(n.label))) continue;
     warnings.push(problem(ids.get(n.id)!, `Isto criou um nó. Para a moldura em volta do grupo, ponha dois-pontos no fim: ${n.id} "${shown(n.label)}":`));
   }
+  // A sequência tem layout próprio (colunas e linhas de vida): a vista isométrica é recusada, no valor escrito.
+  if (diagram.kind === "sequence" && diagram.style.view === "isometric" && styleAt.view) fail(styleAt.view[0], SEQUENCE_NO_ISOMETRIC);
   if (!diagram.nodes.length && !diagram.groups.length && (diagram.title || diagram.notes || diagram.highlights)) fail(0, "O diagrama precisa de ao menos um nó.");
   errors.sort((a, b) => a.line - b.line || a.column - b.column);
   // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.

@@ -85,3 +85,21 @@ export const CONTRAST_PATTERNS: Record<Role, { strokeStyle: "solid" | "dashed" |
 /** Espessura do traço de nó e de grupo no Alto contraste, e a da seta (o ponteado fino some). */
 export const CONTRAST_WIDTH = 2;
 export const CONTRAST_ARROW_WIDTH = 1.5;
+
+/**
+ * Escurece um `#rrggbb` (ou `#rrggbbaa`, que mantém a transparência) em direção ao preto: é como as laterais do bloco da
+ * vista isométrica (#447) saem do preenchimento do papel, com a paleta embutida ou a do time. Outro formato volta igual.
+ */
+export const shade = (color: string, amount: number): string => {
+  const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(color);
+  if (!m || !Number.isFinite(amount)) return color;
+  const n = parseInt(m[1], 16);
+  const channel = (shift: number) =>
+    Math.round(((n >> shift) & 255) * (1 - amount))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${channel(16)}${channel(8)}${channel(0)}${m[2] ?? ""}`;
+};
+
+/** Quanto cada lateral escurece, e o corpo do cilindro: a da esquerda é a mais à sombra. */
+export const SIDE_SHADE = { left: 0.22, right: 0.11, body: 0.14 } as const;

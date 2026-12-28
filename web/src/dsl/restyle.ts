@@ -2,7 +2,7 @@
 // grupos. O "Aplicar" do código e o painel passam por aqui, então os dois desenham igual.
 // Entram e saem elementos no formato do canvas; só o que a chave trocada governa é reescrito.
 
-import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
+import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, MUTED, PAPER, ROLE_COLORS, SIDE_SHADE, shade } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
@@ -412,6 +412,9 @@ const restyleWith = (
     const m = dslOf(tile) as { eff?: unknown };
     return isRole(tile.customData?.role) ? (tile.customData!.role as Role) : isRole(m.eff) ? m.eff : "externo";
   };
+  /** Bloco da vista isométrica (#447): o texto fica no losango do topo e o externo é tracejado. */
+  const isoOf = (tile: SceneElement) => !!(dslOf(tile) as { iso?: unknown }).iso;
+  const dashedIfExternal = (tile: SceneElement, look: { strokeStyle: string }) => (isoOf(tile) && !high && roleOfTile(tile) === "externo" ? { strokeStyle: "dashed" } : { strokeStyle: look.strokeStyle });
   const iconOf = (tile: SceneElement) => {
     const icon = (dslOf(tile) as { icon?: unknown }).icon;
     return isIconId(icon) ? icon : undefined;
@@ -428,7 +431,7 @@ const restyleWith = (
   const label = (el: SceneElement, tile: SceneElement) => {
     const icon = iconOf(tile);
     const patch: Patch = {};
-    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), iconStyle(icon), !icon).text;
+    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), iconStyle(icon), !icon || isoOf(tile)).text;
     if (does.has("font") || does.has("text")) {
       const size = nodeTextSize(style);
       const lines = String(el.text ?? "").split("\n");
@@ -442,7 +445,7 @@ const restyleWith = (
       // Sem arredondar: é a mesma conta do compilador, e um resto aqui deslocaria o próximo "Aplicar".
       patch.x = at.x + at.width / 2 - width / 2;
       // Embaixo do ícone o nome cresce para baixo; dentro da caixa continua no meio.
-      patch.y = icon && typeof el.containerId !== "string" ? at.y : at.y + at.height / 2 - height / 2;
+      patch.y = icon && !isoOf(tile) && typeof el.containerId !== "string" ? at.y : at.y + at.height / 2 - height / 2;
     }
     set(el, patch);
   };
@@ -483,8 +486,17 @@ const restyleWith = (
 
     if (m?.k === "node") {
       const icon = iconOf(el);
-      const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(el), iconStyle(icon), !icon);
-      set(el, { ...sketch, ...(does.has("color") ? { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } : {}) });
+      const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(el), iconStyle(icon), !icon || isoOf(el));
+      set(el, { ...sketch, ...(does.has("color") ? { strokeColor, backgroundColor, strokeWidth, fillStyle, ...dashedIfExternal(el, { strokeStyle }) } : {}) });
+    } else if (m?.k === "nside") {
+      // Lateral do bloco: o tom do papel do nó, mais escuro; assim vale também na paleta do time (#447).
+      const tile = nodeOf.get(m.id);
+      // O arquivo pode vir de fora: uma `part` que não é lateral nem corpo não ganha cor inventada.
+      const amount = SIDE_SHADE[m.part as keyof typeof SIDE_SHADE];
+      if (tile && amount !== undefined && does.has("color")) {
+        const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(tile), iconStyle(iconOf(tile)), true);
+        set(el, { ...sketch, strokeColor, backgroundColor: shade(backgroundColor, amount), strokeWidth, fillStyle, ...dashedIfExternal(tile, { strokeStyle }) });
+      } else set(el, sketch);
     } else if (m?.k === "group") {
       set(el, { ...sketch, ...(does.has("color") ? groupColors(groupRoles.get(m.gid)!, style) : {}) });
     } else if (m?.k === "gpill") {
@@ -529,9 +541,11 @@ const restyleWith = (
     if (!tile) continue;
     const name = live.find((t) => t.type === "text" && dslOf(t)?.k === "nlabel" && (dslOf(t) as { id: string }).id === m.id);
     const patch: Patch = {};
-    const filled = !high && !iconOf(tile) && style.color === "strong";
-    if (does.has("color")) patch.strokeColor = filled ? PAPER : high ? INK : CAPTION;
-    if (name && (does.has("font") || does.has("text"))) {
+    const iso = isoOf(tile);
+    // No bloco a legenda está numa lateral, que é cheia no modo forte e mais escura que o papel nos outros.
+    const filled = !high && (iso || !iconOf(tile)) && style.color === "strong";
+    if (does.has("color")) patch.strokeColor = filled ? PAPER : high || iso ? INK : CAPTION;
+    if (name && !iso && (does.has("font") || does.has("text"))) {
       const above = box({ ...name, ...patches.get(name.id) });
       patch.x = above.x + above.width / 2 - box(el).width / 2;
       patch.y = above.y + above.height;
@@ -541,7 +555,8 @@ const restyleWith = (
 
   // Conectores do código. Seta feita à mão fica com o traçado de quem a desenhou. Com o conector
   // reto ou em arco, o nome que cresce também muda por onde a linha pode passar.
-  const reroute = does.has("connector") || (style.connector !== "elbow" && (does.has("font") || does.has("text")));
+  // Na vista isométrica as linhas valem como o layout as projetou: o conector não as refaz.
+  const reroute = wanted?.view !== "isometric" && (does.has("connector") || (style.connector !== "elbow" && (does.has("font") || does.has("text"))));
   const shapeOf = (tile: SceneElement): Shape => {
     const id = (dslOf(tile) as { id: string }).id;
     const text = iconOf(tile)

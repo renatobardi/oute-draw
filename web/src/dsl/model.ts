@@ -14,12 +14,17 @@ export type PaletteName = "oute" | "contraste";
 
 export type Direction = "right" | "left" | "down" | "up";
 
+/** Vista do diagrama (#447): `flat` é o plano de sempre; `isometric` projeta nós em blocos e grupos em pisos. */
+export type View = "flat" | "isometric";
+
 /**
  * Bloco `estilo`: `direction` é do layout; o resto é só pintura (`restyle.ts`) e não move nós.
  * Os valores são os canônicos, em inglês.
  */
 export interface DiagramStyle {
   direction?: Direction;
+  /** Como `direction`, é do layout: muda a projeção, nunca o conteúdo nem a pintura. */
+  view?: View;
   color?: "pastel" | "strong" | "outline";
   finish?: "clean" | "sketch";
   font?: "inter" | "mono" | "handwritten";
