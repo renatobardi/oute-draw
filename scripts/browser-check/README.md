@@ -67,8 +67,9 @@ Os roteiros que usam `lib.mjs` aceitam `BROWSER=firefox|chromium|webkit` (padrã
 `PLAYWRIGHT_EXECUTABLE` (o executável do navegador, quando o do Playwright não abre). `montar-fluxo.mjs`,
 `codigo-na-fila.mjs` e `custo-observador.mjs` já liam as duas.
 
-O ambiente das sessões (arm64, sem root) não traz as bibliotecas que o Chromium e o WebKit pedem. `navegadores.sh` as
-prepara numa pasta fora do repositório (`NAV_DIR`, padrão `~/.cache/oute-navegadores`), sem root e sem mexer no sistema:
+Nem todo ambiente das sessões traz as bibliotecas que o Chromium e o WebKit pedem (o arm64 sem root, por exemplo, não
+traz). `navegadores.sh` as prepara numa pasta fora do repositório (`NAV_DIR`, padrão `~/.cache/oute-navegadores`), sem
+root e sem mexer no sistema:
 
 ```bash
 scripts/browser-check/navegadores.sh            # baixa playwright-core, os três navegadores e os .deb que o ldd pede
@@ -79,13 +80,32 @@ navegador chromium node scripts/browser-check/seta-presa-ao-no.mjs
 BROWSER=webkit PLAYWRIGHT_EXECUTABLE="$NAV_WEBKIT" node scripts/browser-check/seta-presa-ao-no.mjs
 ```
 
-O que o script faz: instala `playwright-core` 1.66.1 e baixa Chromium, WebKit e Firefox (`~/.cache/ms-playwright`); roda
-`ldd` nos executáveis; para cada biblioteca que falta (`libgbm`, `libgles2`, GStreamer, WPE, `libsoup`…), acha o pacote em
-`Contents-<arq>.gz` do espelho do Ubuntu, baixa o `.deb`, confere o SHA256 do índice `Packages`, extrai em `NAV_DIR/root` e repete até o `ldd` não achar mais nada
-faltando. Escreve `chromium.sh` e `webkit.sh` (lançadores com `LD_LIBRARY_PATH`; no WebKit, o `MiniBrowser` WPE com
-`EGL_PLATFORM=surfaceless`). `navegadores.sh --so-verificar` não baixa nada: roda o `ldd` e lista o que falta (saída 2).
-Com root, o script usa `playwright install --with-deps chromium webkit firefox`, o mesmo caminho do
-`.github/workflows/e2e-producao.yml`. Variáveis: `NAV_DIR`, `NAV_PLAYWRIGHT`, `NAV_MIRROR`, `NAV_CODENAME`.
+O que o script faz: instala `playwright-core` 1.66.1, baixa Chromium, WebKit e Firefox (no cache do Playwright, ou em
+`PLAYWRIGHT_BROWSERS_PATH`) e abre cada um como o Playwright abriria. O que abre sozinho não precisa de mais nada: o
+`NAV_*` dele fica vazio e os roteiros usam o navegador do Playwright. Para os outros, roda `ldd` nos executáveis; para
+cada biblioteca que falta (`libgbm`, `libgles2`, GStreamer, WPE, `libsoup`…), acha o pacote em `Contents-<arq>.gz` do
+espelho do Ubuntu, baixa o `.deb`, extrai em `NAV_DIR/root` e repete até o `ldd` não achar mais nada faltando. Escreve
+`chromium.sh` e `webkit.sh` (lançadores com `LD_LIBRARY_PATH`; no WebKit, o `MiniBrowser` WPE com
+`EGL_PLATFORM=surfaceless`). `navegadores.sh --so-verificar` não baixa nada: diz o que abre sozinho e, para o resto, roda
+o `ldd`, lista o que falta e tenta abrir pelo lançador já preparado; sai 2 se falta biblioteca ou se algum navegador não
+abre (o `ldd` não vê o que se carrega com `dlopen`). O erro de cada abertura fica em `NAV_DIR/abrir-<motor>.log`. Com root, para o que não abriu sozinho o script chama antes
+`playwright install-deps` (usa o `apt` do sistema). Variáveis: `NAV_DIR`, `NAV_PLAYWRIGHT`, `NAV_MIRROR`,
+`NAV_CODENAME` e `NAV_PREPARAR_TUDO=1` (prepara os três mesmo que abram sozinhos).
+
+**O que é conferido antes de extrair um `.deb`** (#511), em toda execução, também com o que está no cache:
+
+1. a assinatura do `InRelease` de cada pocket (`<série>`, `-updates`, `-security`), com `gpgv` e
+   `/usr/share/keyrings/ubuntu-archive-keyring.gpg`, e o campo `Suite` dele;
+2. o SHA256 de cada `Packages.gz` e do `Contents-<arq>.gz` contra o `InRelease`;
+3. o SHA256 do `.deb` contra o `Packages`.
+
+Sem `gpgv` ou sem o chaveiro, o script para com a mensagem. Arquivo que não confere é apagado do cache. A data do
+`InRelease` não é conferida: um espelho que sirva um conjunto antigo, mas assinado pelo Ubuntu, passa. O que já foi
+extraído em `NAV_DIR/root` não é conferido de novo.
+
+**x86_64.** O `MiniBrowser` do Playwright traz parte das bibliotecas em `minibrowser-wpe/sys/lib` (`libjxl.so.0.8`, por
+exemplo), que não vêm de pacote do Ubuntu `noble`; o script as põe no caminho do WebKit. Onde os três abrem sozinhos,
+nada é extraído.
 
 **O que o WebKit sem tela não mede.** O WebKit WPE rodando sem tela (`surfaceless`) não pinta como um navegador de
 verdade: não use para fluidez. No [PR #490](https://github.com/renatobardi/oute-draw/pull/490) o quadro p50 ficou entre 25 e
@@ -93,7 +113,7 @@ verdade: não use para fluidez. No [PR #490](https://github.com/renatobardi/oute
 devolve; tempo de quadro e de pintura se medem no Chromium ou no Firefox.
 
 **Quando um pacote não baixa.** O script para com a mensagem `não baixou <url> (pacote <nome>)`. Em ordem: (1) rode de novo, o
-cache em `NAV_DIR/cache` guarda o que já veio (se o índice ficou velho e um `.deb` deu 404, apague `NAV_DIR/cache/Packages.*`); (2) `NAV_MIRROR=<outro espelho do Ubuntu>` (só `https://`); (3) `NAV_CODENAME=<série>` se
+cache em `NAV_DIR/cache` guarda o que já veio (se o índice ficou velho e um `.deb` deu 404, apague `NAV_DIR/cache/InRelease.*`); (2) `NAV_MIRROR=<outro espelho do Ubuntu>` (só `https://`); (3) `NAV_CODENAME=<série>` se
 `/etc/os-release` não diz a certa; (4) baixe o `.deb` por outro meio, extraia com `dpkg-deb -x <arquivo> NAV_DIR/root` e rode o
 script de novo; (5) o que ainda faltar vira pedido para a imagem do worker, que é do `oute-agent` (fora do escopo deste repositório).
 
@@ -102,6 +122,6 @@ script de novo; (5) o que ainda faltar vira pedido para a imagem do worker, que 
 | Arquitetura | Chromium | WebKit (MiniBrowser WPE) | Firefox | Sistema | Resultado |
 |---|---|---|---|---|---|
 | arm64 (aarch64) | 161.0.8219.4 | 27.2 | 162.0.1 | Ubuntu 26.04 (`resolute`), Node 26.15.0 | `seta-presa-ao-no.mjs` chega a "tudo ok" nos três (53 linhas `ok` em cada), num `HOME` novo, sem root |
-| x86_64 (amd64) | não verificado | não verificado | não verificado | não verificado | o script escolhe `archive.ubuntu.com` e o triplet `x86_64-linux-gnu`, mas não rodou nessa arquitetura |
+| x86_64 (amd64) | 161.0.8219.4 | 27.2 | 162.0.1 | Ubuntu 24.04 (`noble`) | os três abrem sozinhos; com `NAV_PREPARAR_TUDO=1` e sem root, os índices conferem, os cinco `.deb` extras são extraídos e os três abrem pelos lançadores |
 
 O script imprime a versão de cada navegador no fim, e `lib.mjs` imprime `navegador: <motor> <versão>` na saída de erro ao abrir.
