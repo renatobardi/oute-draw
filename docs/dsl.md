@@ -209,7 +209,7 @@ site > gw > db
 | No plano | Na vista isométrica |
 |---|---|
 | Nó | Bloco: losango em cima (com o nome, e o ícone acima dele) e duas laterais. A legenda fica na lateral esquerda, inclinada como a aresta |
-| Nó com o ícone `banco` | Cilindro: elipse em cima e corpo |
+| Nó com o ícone `banco` | Cilindro: elipse em cima e corpo (só o ícone `banco`; um ícone de marca de banco, como PostgreSQL, sai como bloco comum) |
 | `forma: decisao` e `forma: terminal` | Um bloco comum: a figura da forma não existe na projeção, mas a linha `forma:` fica no código e volta ao plano |
 | Grupo | Piso: o retângulo do layout, girado, com a etiqueta sobre o canto de cima |
 | Papel `externo` | Traço tracejado, no bloco inteiro |
