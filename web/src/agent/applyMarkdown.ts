@@ -7,7 +7,7 @@ import * as Y from "yjs";
 import { MarkdownTooLarge, agentLines, losesInMarkdown, toAgentMarkdown } from "../document/markdown.ts";
 import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
 import { toBase64 } from "../document/sync.ts";
-import { keyOf, mergeChildren, type Reading } from "./mergeDocument.ts";
+import { keyOf, mergeChildren, Rewrites, type Reading } from "./mergeDocument.ts";
 import { MarkdownRefused, markdownParser } from "./parseMarkdown.ts";
 import { open } from "./records.ts";
 
@@ -30,6 +30,7 @@ export interface Applied {
 export type ApplyAnswer = Applied | { problem: string } | { unreadable: true } | { tooLarge: true };
 
 const LOST = "Um trecho alterado tinha algo que o Markdown não representa (por exemplo, célula que junta colunas): isso saiu dele.";
+const REWRITTEN = "Um trecho com o mesmo texto de antes foi escrito de novo ou trocado de lugar: o que alguém digitava nele ao mesmo tempo pode ter se perdido.";
 const DAMAGED = "Há registro do documento que não pôde ser lido: o estado junto não tem o que estava nele.";
 
 /** A mudança que leva o documento ao Markdown inteiro de um agente. Não há conversão pela metade: dá certo ou recusa. */
@@ -99,16 +100,18 @@ const apply = (updates: Uint8Array[], markdown: string): ApplyAnswer => {
     return out;
   };
 
+  const rewrites = new Rewrites();
   const changes: Uint8Array[] = [];
   doc.on("update", (u: Uint8Array) => changes.push(u));
   doc.transact(() =>
-    mergeChildren(doc, doc.getXmlFragment(DOC_FIELD), fresh, {
+    mergeChildren(doc, doc.getXmlFragment(DOC_FIELD), fresh, rewrites, {
       readingOf,
       changed: (node) => {
         if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
       },
     }),
   );
+  if (rewrites.any()) warnings.add(REWRITTEN);
   const state = Y.encodeStateAsUpdate(doc);
   if (state.length > MAX_DOCUMENT) return { tooLarge: true };
   return { update: changes.length > 1 ? Y.mergeUpdates(changes) : (changes[0] ?? new Uint8Array()), state, warnings: [...warnings] };

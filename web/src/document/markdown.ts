@@ -187,6 +187,7 @@ export const agentLines = (doc: JSONContent, limit = MAX_AGENT_MARKDOWN): { mark
 export const losesInMarkdown = (node: JSONContent): boolean => {
   const found = new Set<string>();
   losses(node, found);
+  withAddresses(node, found);
   return found.size > 0;
 };
 

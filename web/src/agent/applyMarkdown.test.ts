@@ -318,17 +318,22 @@ test("um bloco que a leitura escreve como vários continua o mesmo, com o que al
   }
 });
 
-test("ao acaso: devolver a própria leitura não muda nada, e somar um parágrafo só soma", () => {
-  let seed = 517;
+/** Documentos ao acaso, sempre os mesmos para a mesma semente. */
+const randomDocuments = (seed: number, plain = false) => {
+  // mulberry32: o período é longo, e com `Math.imul` a conta cabe num inteiro.
   const below = (n: number) => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return (seed >> 8) % n;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) % n;
   };
   const pick = <T>(list: readonly T[]): T => list[below(list.length)];
   const many = <T>(max: number, make: () => T): T[] => Array.from({ length: 1 + below(max) }, make);
-  const WORDS = ["a", " def", "fim ", "  dois", "1. x", "- y", "# z", "> q", "| c |", "---", "[ ] t", "*", "`", "<b>", "&amp;", "a\\", "**(x)**", " ", "😀", "2)", "+", "===", "```", "[r]: https://a.b", "a #", "#"];
+  const WORDS = plain ? ["a", "fim b", "dois", "😀", "x, y", "(z)"] : ["a", " def", "fim ", "  dois", "1. x", "- y", "# z", "> q", "| c |", "---", "[ ] t", "*", "`", "<b>", "&amp;", "a\\", "**(x)**", " ", "😀", "2)", "+", "===", "```", "[r]: https://a.b", "a #", "#"];
   const MARKS = [[], [], [], ["bold"], ["italic"], ["strike"], ["code"], ["bold", "italic"]];
-  const line = (): JSONContent => p(...(below(5) ? many(3, () => (below(8) ? t(pick(WORDS), ...pick(MARKS)) : { type: "hardBreak" })) : []));
+  const line = (): JSONContent => plain ? p(t(pick(WORDS), ...pick(MARKS)), ...(below(3) ? [] : [{ type: "hardBreak" }, t(pick(WORDS))])) : p(...(below(5) ? many(3, () => (below(8) ? t(pick(WORDS), ...pick(MARKS)) : { type: "hardBreak" })) : []));
+  /** `plain` é um documento sem o que a leitura escreve torto. */
+  const items = (depth: number) => many(3, () => item(plain ? p(t(pick(WORDS))) : line(), ...(below(2) ? many(2, () => (plain ? pick([bullets, numbers])(...many(2, () => item(p(t(pick(WORDS)))))) : block(depth - 1))) : [])));
   const block = (depth: number): JSONContent => {
     const inner = () => block(depth - 1);
     switch (below(depth > 0 ? 10 : 5)) {
@@ -337,27 +342,116 @@ test("ao acaso: devolver a própria leitura não muda nada, e somar um parágraf
       case 1:
         return { type: "codeBlock", attrs: { language: pick([null, "go"]) }, content: below(4) ? [t(pick(["x", "a\n\nb", "```", " y\n"]))] : [] };
       case 2:
-        return pick<JSONContent>([{ type: "horizontalRule" }, { type: "figure", attrs: { source: "slide", ids: pick([["s1"], [], ["fora do formato"]]), caption: pick(["", "a ] b", "x\ny"]) } }]);
+        return pick<JSONContent>([{ type: "horizontalRule" }, { type: "figure", attrs: { source: "slide", ids: plain ? ["s1"] : pick([["s1"], [], ["fora do formato"]]), caption: pick(["", "a ] b", "x\ny"]) } }]);
       case 5:
       case 6:
-        return bullets(...many(3, () => item(line(), ...(below(2) ? many(2, inner) : []))));
+        return bullets(...items(depth));
       case 7:
-        return { ...numbers(...many(3, () => item(line(), ...(below(2) ? many(2, inner) : [])))), attrs: { start: pick([1, 1, 3]) } };
+        return { ...numbers(...items(depth)), attrs: { start: pick([1, 1, 3]) } };
       case 8:
         return { type: "blockquote", content: many(2, inner) };
       case 9:
-        return { type: "table", content: many(2, () => ({ type: "tableRow", content: Array.from({ length: 2 }, () => ({ type: pick(["tableHeader", "tableCell"]), attrs: { colspan: pick([1, 1, 2]) }, content: many(2, () => (below(4) ? line() : inner())) })) })) };
+        return { type: "table", content: many(2, () => 0).map((_, row) => ({ type: "tableRow", content: Array.from({ length: 2 }, () => ({ type: plain ? (row ? "tableCell" : "tableHeader") : pick(["tableHeader", "tableCell"]), attrs: { colspan: plain ? 1 : pick([1, 1, 2]) }, content: plain ? [p(t(pick(WORDS)))] : many(2, () => (below(4) ? line() : inner())) })) })) };
       default:
         return line();
     }
   };
+  return { below, pick, make: () => many(5, () => block(3)) };
+};
+
+test("ao acaso: devolver a própria leitura não muda nada, e somar um parágrafo só soma", () => {
+  const { make } = randomDocuments(517);
   for (let i = 0; i < 500; i++) {
-    const nodes = many(5, () => block(3));
+    const nodes = make();
     const base = stored(...nodes);
     const markdown = readBack(base);
     assert.equal(applied([base], markdown).update.length, 0, `${i}: ${JSON.stringify(nodes)}\n${markdown}`);
     const more = content(applied([base], `${markdown}\n\nmais um\n`).state);
     same(more.filter((n) => n.content?.[0]?.text !== "mais um"), content(base), `${i}: ${JSON.stringify(nodes)}\n${markdown}`);
+  }
+});
+
+/** Cada texto do documento, na ordem. */
+const textsOf = (y: Y.XmlFragment): Y.XmlText[] => y.toArray().flatMap((c) => (c instanceof Y.XmlText ? [c] : textsOf(c as Y.XmlElement)));
+/** Uma pessoa digita ` PESSOA` no fim do texto que tem `word`. */
+const typedAt = (base: Uint8Array, word: string) => {
+  const doc = opened(base);
+  const before = Y.encodeStateVector(doc);
+  const text = textsOf(doc.getXmlFragment(DOC_FIELD)).find((x) => x.toDelta().some((d: { insert: string }) => d.insert.split(" ").includes(word)));
+  assert.ok(text, word);
+  text.insert(text.length, " PESSOA");
+  return Y.encodeStateAsUpdate(doc, before);
+};
+
+test("duas listas do mesmo tipo, juntas ou com uma linha vazia entre elas: mudar um item não toca nos outros nem nas listas", () => {
+  for (const list of [bullets, numbers])
+    for (const between of [[], [p()], [p(), p()]])
+      for (const inside of [false, true]) {
+        const two = (first: string[], second: string[]) => {
+          const pair = [list(...first.map((x) => item(p(t(x))))), ...between, list(...second.map((x) => item(p(t(x)))))];
+          // Também dentro de um item de outra lista.
+          return [p(t("t")), ...(inside ? [bullets(item(p(t("fora")), ...pair))] : pair), p(t("f"))];
+        };
+        const base = stored(...two(["a", "b"], ["c", "d"]));
+        const markdown = readBack(base);
+        const mark = (x: string) => new RegExp(`((?:-|\\d\\.) )${x}\\n`);
+        const cases: [string, string, string[], string[]][] = [
+          ["muda a", markdown.replace(mark("a"), "$1a!\n"), ["a!", "b"], ["c", "d"]],
+          ["muda d", markdown.replace(mark("d"), "$1d!\n"), ["a", "b"], ["c", "d!"]],
+          ["muda c por outro texto", markdown.replace(mark("c"), "$1outro\n"), ["a", "b"], ["outro", "d"]],
+          ["soma à primeira", markdown.replace(/( *)(-|\d\.) b\n/, "$1$2 b\n$1$2 novo\n"), ["a", "b", "novo"], ["c", "d"]],
+          ["tira o b", markdown.replace(/ *(-|\d\.) b\n/, ""), ["a"], ["c", "d"]],
+        ];
+        for (const [name, changed, first, second] of cases) {
+          assert.notEqual(changed, markdown, name);
+          const { update, warnings } = applied([base], changed);
+          const where = `${name}, ${between.length} linhas, ${inside ? "dentro" : "fora"}`;
+          assert.deepEqual(warnings, [], where);
+          same(content(base, update), content(stored(...two(first, second))), where);
+          for (const typedIn of ["b", "c", "d"]) {
+            if (name === "tira o b" && typedIn === "b") continue;
+            assert.match(JSON.stringify(content(base, update, typedAt(base, typedIn))), / PESSOA/, `${where}: digitado em ${typedIn}`);
+          }
+        }
+      }
+  // Um parágrafo no meio das duas: cada uma continua a sua.
+  const base = stored(bullets(item(p(t("a")))), p(), bullets(item(p(t("c")))));
+  const { update } = applied([base], "- a\n\nnovo\n\n- c\n");
+  for (const word of ["a", "c"]) assert.match(JSON.stringify(content(base, update, typedAt(base, word))), / PESSOA/, word);
+});
+
+test("ao acaso: o agente muda um bloco, a pessoa digita em outro, e nada se perde sem aviso", () => {
+  for (const plain of [true, false]) {
+    const { below, make } = randomDocuments(99, plain);
+    let tried = 0;
+    for (let i = 0; tried < 400; i++) {
+      // Cada texto ganha uma palavra só dele, para o agente e a pessoa acharem o seu.
+      let n = 0;
+      const mark = (node: JSONContent): JSONContent => {
+        const inner = node.content?.map(mark) ?? [];
+        const own = node.type === "codeBlock" || inner.some((c) => c.type === "text");
+        return own ? { ...node, content: [...inner, t(` w${n++}w`)] } : { ...node, ...(node.content ? { content: inner } : {}) };
+      };
+      const nodes = make().map(mark);
+      if (n < 2) continue;
+      const base = stored(...nodes);
+      const agent = below(n);
+      const person = (agent + 1 + below(n - 1)) % n;
+      const markdown = readBack(base);
+      const word = `w${agent}w`;
+      const kinds = [word + "!", `${word} mais`, "outro"];
+      const changed = below(4) ? markdown.replace(word, kinds[below(3)]) : below(2) ? `novo\n\n${markdown.replace(word, "outro")}` : `${markdown.replace(word, "outro")}\n\nnovo\n`;
+      const { update, warnings } = applied([base], changed);
+      const after = JSON.stringify(content(base, update, typedAt(base, `w${person}w`)));
+      tried++;
+      const why = `${plain} ${i}: ${JSON.stringify(nodes)}\n${markdown}\nmuda ${word}, digita em w${person}w`;
+      if (plain) {
+        assert.match(after, / PESSOA/, why);
+        assert.deepEqual(warnings, [], why);
+      } else if (!/ PESSOA/.test(after)) {
+        assert.ok(warnings.some((w) => /pode ter se perdido|não representa/.test(w)), why);
+      }
+    }
   }
 });
 

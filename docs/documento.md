@@ -63,18 +63,23 @@ registro só e os avisos do que foi convertido. Ainda não há rota nem ferramen
 O que mudou se acha comparando o Markdown novo com a leitura do documento gravado. O bloco que voltou como a leitura o
 escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mesmo tempo é preservado; dentro de uma lista
 ou tabela que mudou, vale para os itens e as linhas iguais. Devolver a própria leitura não gera mudança nenhuma, mesmo com
-algo que ela não mostra (uma célula que junta colunas, um parágrafo vazio) ou escreve torto (abaixo). O que não é preservado:
+algo que ela não mostra (uma célula que junta colunas, um parágrafo vazio) ou escreve torto (abaixo). Duas listas do mesmo
+tipo, juntas ou com uma linha vazia entre elas, são lidas como uma e continuam duas; o item novo fica na lista do item
+anterior. O que não é preservado, sempre com um aviso em `warnings`:
 
 - **Bloco trocado de lugar:** é apagado e escrito de novo, e o que alguém digitava nele se perde.
 - **Bloco mudado com algo que o Markdown não mostra:** perde esse algo, com aviso.
 - **Bloco mudado que a leitura escreve torto:** fica como a leitura o escreveu, e o que alguém digitava nele pode se perder.
-  Duas listas seguidas contam como um bloco só.
+  Vale também para o vizinho que a leitura junta a ele.
+- **Bloco que a leitura escreve torto e que aparece repetido, igual, no documento:** pode ser reescrito mesmo sem mudar.
 - **Documento cuja leitura passa de 200.000 caracteres:** ela não caberia de volta inteira. Os blocos mantidos se comparam
   com o que está gravado, e não com a leitura; os que ela não representa bem são reescritos.
 
 Casos em que a leitura escreve algo que, lido de novo, dá em outra coisa:
 
 - título que termina em ` #` perde o `#`;
+- duas quebras de linha seguidas num parágrafo começam outro;
+- texto que começa com espaço logo depois de uma lista entra no último item dela;
 - negrito encostado em letra e pontuação (`a**(x)**b`) vira asteriscos;
 - item de lista com espaço no começo do texto, ou vazio, seguido de sublista, parágrafo, tabela ou código: o que vem depois
   sai do item;
@@ -92,7 +97,7 @@ Casos em que a leitura escreve algo que, lido de novo, dá em outra coisa:
 | Link `http`, `https`, `ftp`, `ftps`, `mailto`, `tel`, `callto`, `sms`, `cid`, `xmpp`, ou relativo | link; o título do link (`"…"`) sai |
 | Link com outro esquema (`javascript:`, `data:`, `file:`…), também disfarçado com maiúsculas, espaço, entidade ou código de URL | texto, como foi escrito, com aviso |
 | Endereço solto no texto, sem `<…>` | texto |
-| Lista com marcador ou numerada | a mesma lista; duas do mesmo tipo, uma logo depois da outra, viram uma |
+| Lista com marcador ou numerada | a mesma lista; num texto novo, duas do mesmo tipo, uma logo depois da outra, viram uma |
 | Lista numerada dentro de um item, logo depois do texto dele | começa em 1 |
 | Lista de tarefas (`- [ ]`, `- [x]`) | lista comum, com `[ ]` ou `[x]` no texto |
 | Citação, régua, bloco de código | os mesmos; o bloco de código guarda só a linguagem, e o recuado vira cercado |

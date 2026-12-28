@@ -148,6 +148,56 @@ export interface Reading {
   lastLine: number;
 }
 
+/** As palavras de um texto, separadas por um espaço: ir para Markdown e voltar mexe em espaço, formatação e pontuação. */
+const wordsOf = (text: string) => ` ${text.replace(/[\s!-/:-@[-`{-~]+/g, " ").trim()} `;
+
+/** Só as letras: uma marca que a leitura escreve torto põe um asterisco no meio de uma palavra. */
+const lettersOf = (words: string) => words.replaceAll(" ", "");
+/** `text` está em `all`, os dois em palavras. Um texto muito curto precisa estar como palavra, ou estaria em qualquer lugar. */
+const contains = (all: string, letters: string, text: string) => all.includes(text) || (text.length > 5 && letters.includes(lettersOf(text)));
+
+/** As palavras de cada parágrafo, título ou bloco de código, na ordem. */
+const textblocksOf = (node: JSONContent | JSONContent[], out: string[] = []): string[] => {
+  if (Array.isArray(node)) for (const n of node) textblocksOf(n, out);
+  else if (node.type === "text") out.push(wordsOf(node.text ?? ""));
+  else if (node.content?.some((c) => c.type === "text")) out.push(wordsOf(node.content.map((c) => (c.type === "text" ? c.text : " ")).join("")));
+  else for (const n of node.content ?? []) textblocksOf(n, out);
+  return out;
+};
+
+/**
+ * O que a junção apagou e o que escreveu, para saber se algum texto foi apagado num lugar e escrito em outro: aí, o
+ * que alguém digitava nele ao mesmo tempo se perde, e quem mandou o Markdown precisa saber.
+ */
+export class Rewrites {
+  private deleted = new Set<string>();
+  private replaced = new Set<string>();
+  private written: string[] = [];
+
+  gone(node: JSONContent | JSONContent[]) {
+    for (const text of textblocksOf(node)) if (text.trim()) this.deleted.add(text);
+  }
+  came(node: PMNode) {
+    textblocksOf(node.toJSON() as JSONContent, this.written);
+  }
+  /** Um texto que virou outro no mesmo lugar guarda o que se digita nele, mas pode ter ficado com o do vizinho. */
+  turned(from: JSONContent | JSONContent[], to: PMNode) {
+    const before = textblocksOf(from);
+    const at = this.written.length;
+    this.came(to);
+    if (before.length === 1 && before[0] !== this.written[at] && before[0].trim()) this.replaced.add(before[0]);
+  }
+  /** Algum texto que saiu de um lugar está em outro. */
+  any(): boolean {
+    if (!this.deleted.size && !this.replaced.size) return false;
+    if (this.written.some((text) => this.replaced.has(text))) return true;
+    const all = this.written.join("");
+    const letters = lettersOf(all);
+    for (const text of this.deleted) if (contains(all, letters, text)) return true;
+    return false;
+  }
+}
+
 export interface MergeHooks {
   /**
    * O documento como quem mandou o Markdown o leu, na ordem. Um trecho pode ter um bloco lido como vários, ou vários
@@ -184,6 +234,60 @@ const changedSpans = (readings: readonly Reading[], oldCount: number, newKeys: r
   return out;
 };
 
+const LISTS = ["bulletList", "orderedList"];
+
+/**
+ * Reparte as listas novas entre as gravadas, item a item: a leitura escreve como uma só as listas do mesmo tipo que
+ * estão juntas, ou só com uma linha vazia entre elas. O item novo fica na lista do item anterior. Devolve os blocos
+ * novos já repartidos e os pares certos de lista gravada e nova, na ordem.
+ */
+const shareLists = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[]): { nodes: PMNode[]; anchors: [number, number][] } => {
+  /** A lista gravada de cada item novo. */
+  const owner = new Map<PMNode, number>();
+  for (const type of LISTS) {
+    const items = old.flatMap((list, i) => (!Array.isArray(list) && list.type === type ? (list.content ?? []).map((item) => ({ item, i })) : []));
+    const wanted = fresh.flatMap((list) => (list.type.name === type ? list.children : []));
+    if (!items.length || !wanted.length) continue;
+    const gaps: Span[] = [];
+    const pairs: [number, number][] = [];
+    align(items.map((x) => keyOf(x.item)), wanted.map(keyOfNode), [0, items.length, 0, wanted.length], gaps, pairs);
+    for (const [a0, a1, b0, b1] of gaps)
+      for (const [i, j] of pairUp(items.slice(a0, a1).map((x) => x.item), wanted.slice(b0, b1))) pairs.push([a0 + i, b0 + j]);
+    for (const [i, j] of pairs) owner.set(wanted[j], items[i].i);
+  }
+  const nodes: PMNode[] = [];
+  const found: [number, number][] = [];
+  const size = new Map<number, number>();
+  for (const node of fresh) {
+    const first = LISTS.includes(node.type.name) ? node.children.find((item) => owner.has(item)) : undefined;
+    if (!first) {
+      nodes.push(node);
+      continue;
+    }
+    const pieces: { list: number; items: PMNode[] }[] = [];
+    let list = owner.get(first) as number;
+    for (const item of node.children) {
+      list = owner.get(item) ?? list;
+      const last = pieces.at(-1);
+      if (last?.list === list) last.items.push(item);
+      else pieces.push({ list, items: [item] });
+    }
+    pieces.forEach((piece, i) => {
+      // O número em que começa a segunda lista não aparece na leitura: fica o dela.
+      const attrs = i ? { ...node.attrs, ...(old[piece.list] as JSONContent).attrs } : node.attrs;
+      nodes.push(pieces.length > 1 ? node.type.create(attrs, piece.items) : node);
+      // Uma lista partida em duas continua sendo a do pedaço maior.
+      const before = found.findIndex(([o]) => o === piece.list);
+      if (before >= 0 && (size.get(piece.list) ?? 0) >= piece.items.length) return;
+      if (before >= 0) found.splice(before, 1);
+      size.set(piece.list, piece.items.length);
+      found.push([piece.list, nodes.length - 1]);
+    });
+  }
+  found.sort(([a], [b]) => a - b);
+  return { nodes, anchors: increasing(found.map(([, j]) => j)).map((i) => found[i]) };
+};
+
 const meta = () => ({ mapping: new Map(), isOMark: new Map() }) as Parameters<typeof updateYFragment>[3];
 
 const setAttributes = (y: Y.XmlElement, node: PMNode) => {
@@ -196,8 +300,29 @@ const setAttributes = (y: Y.XmlElement, node: PMNode) => {
   for (const name of Object.keys(stored)) if (!(name in node.attrs)) y.removeAttribute(name);
 };
 
+/**
+ * Algum bloco gravado dos trechos que mudaram pode estar no texto novo: sem isso, não adianta ler o documento de volta.
+ * A conta só vale para um texto novo bem menor que o gravado, que é quando ler de volta custa mais que o resto.
+ */
+const mayRemain = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[], gaps: readonly Span[]) => {
+  const letters = lettersOf(wordsOf(fresh.map((n) => n.textContent).join("")));
+  if (letters.length * 4 > old.reduce((sum, node) => sum + textOf(node).length, 0)) return true;
+  const figures = fresh.some((n) => n.type.name === "figure");
+  return gaps.some(([a0, a1]) => {
+    for (let i = a0; i < a1; i++) {
+      const node = old[i];
+      const type = Array.isArray(node) ? "" : node.type;
+      if (isBlank(node) || type === "horizontalRule" || (type === "figure" && !figures)) continue;
+      // Uma parte basta: a leitura pode partir o bloco.
+      const texts = textblocksOf(node);
+      if (!texts.some((text) => text.trim()) || texts.some((text) => text.trim() && letters.includes(lettersOf(text)))) return true;
+    }
+    return false;
+  });
+};
+
 /** Troca os filhos de `parent` por `fresh`. Roda dentro de uma transação. `hooks` só vale para os blocos do documento. */
-export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly PMNode[], hooks?: MergeHooks, known?: JSONContent[]) => {
+export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly PMNode[], rewrites: Rewrites, hooks?: MergeHooks, known?: JSONContent[]) => {
   const ys = parent.toArray() as YChild[];
   // `known` é o conteúdo que quem chamou já leu, quando ele tem um nó por filho.
   const old = known?.length === ys.length ? known : childrenOf(parent);
@@ -211,7 +336,7 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
   if (hooks && gaps.length) {
     old.forEach((node, i) => isBlank(node) && unseen.add(i));
     const wanted = new Set(newKeys);
-    const readings = hooks.readingOf(old as JSONContent[]) ?? oldKeys.map((key, i) => ({ old: [i], keys: unseen.has(i) ? [] : [key], lastLine: 0 }));
+    const readings = (mayRemain(old, fresh, gaps) ? hooks.readingOf(old as JSONContent[]) : null) ?? oldKeys.map((key, i) => ({ old: [i], keys: unseen.has(i) ? [] : [key], lastLine: 0 }));
     for (const r of readings) {
       if (!r.keys.length) for (const i of r.old) unseen.add(i);
       // O bloco que a leitura não sabe escrever pode ter vindo certo assim mesmo.
@@ -222,15 +347,34 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
     gaps = changedSpans(readings, old.length, newKeys);
   }
 
+  // Dentro de um bloco, uma linha vazia ao lado de outro conteúdo também não aparece. As do começo de um item contam
+  // como mudadas: ele tem de começar por um parágrafo, e o texto novo diz qual.
+  const isItem = !hooks && (parent as Y.XmlElement).nodeName === "listItem";
+  const full = hooks ? -1 : old.findIndex((node) => !isBlank(node));
+  if (full >= 0) {
+    const from = isItem ? full : 0;
+    for (const [a0, a1] of gaps) for (let i = Math.max(a0, from); i < a1; i++) if (isBlank(old[i])) unseen.add(i);
+  }
+
   for (const [a0, a1, b0, b1] of gaps) {
     const places = Array.from({ length: a1 - a0 }, (_, k) => a0 + k).filter((i) => !unseen.has(i));
-    const nodes = fresh.slice(b0, b1);
-    const pairs = pairUp(places.map((i) => old[i]), nodes);
-    const taken = new Map([...pairs].map(([i, j]) => [j, places[i]]));
-    places.forEach((place, i) => {
+    const { nodes, anchors } = shareLists(places.map((i) => old[i]), fresh.slice(b0, b1));
+    const taken = new Map<number, number>();
+    let [i0, j0] = [0, 0];
+    for (const [i1, j1] of [...anchors, [places.length, nodes.length]]) {
+      for (const [i, j] of pairUp(places.slice(i0, i1).map((i) => old[i]), nodes.slice(j0, j1))) taken.set(j0 + j, places[i0 + i]);
+      if (i1 < places.length) taken.set(j1, places[i1]);
+      [i0, j0] = [i1 + 1, j1 + 1];
+    }
+    const kept = new Set(taken.values());
+    // Num item, nada fica antes do primeiro bloco novo.
+    if (isItem && b0 === 0) for (let i = a0; i < (nodes.length ? (taken.get(0) ?? a0) : a1); i++) if (unseen.delete(i)) places.push(i);
+    for (const place of places) {
+      if (kept.has(place)) continue;
       hooks?.changed(old[place]);
-      if (!pairs.has(i)) doc.transact((tr) => ys[place]._item?.delete(tr));
-    });
+      rewrites.gone(old[place]);
+      doc.transact((tr) => ys[place]._item?.delete(tr));
+    }
     // O que entra vai logo depois do bloco anterior, sem contar posições.
     let last: YChild | null = a0 > 0 ? ys[a0 - 1] : null;
     let waiting: PMNode[] = [];
@@ -239,6 +383,7 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
       const made = waiting.map((n) => new Y.XmlElement(n.type.name));
       parent.insertAfter(last, made);
       made.forEach((y, i) => updateYFragment(doc, y, waiting[i], meta()));
+      waiting.forEach((n) => rewrites.came(n));
       last = made[made.length - 1];
       waiting = [];
     };
@@ -247,13 +392,20 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
       if (place === undefined) return void waiting.push(node);
       insert();
       const y = ys[place] as Y.XmlElement;
-      if (node.isTextblock || node.isLeaf) updateYFragment(doc, y, node, meta());
-      else {
-        setAttributes(y, node);
-        const was = old[place];
-        mergeChildren(doc, y, node.children, undefined, Array.isArray(was) ? undefined : was.content);
-      }
+      const was = old[place];
       last = y;
+      if (keyOf(was) === keyOfNode(node)) return;
+      hooks?.changed(was);
+      if (node.isTextblock || node.isLeaf) {
+        rewrites.turned(was, node);
+        // Com quebra de linha há mais de um texto no bloco, e o que encosta numa quebra que mudou pode ser trocado.
+        const texts = node.isLeaf ? [] : y.toArray().flatMap((c) => (c instanceof Y.XmlText ? [{ c, text: (c.toDelta() as { insert: unknown }[]).map((d) => d.insert).join("") }] : []));
+        updateYFragment(doc, y, node, meta());
+        for (const { c, text } of texts) if (c._item?.deleted) rewrites.gone({ type: "text", text });
+      } else {
+        setAttributes(y, node);
+        mergeChildren(doc, y, node.children, rewrites, undefined, Array.isArray(was) ? undefined : was.content);
+      }
     });
     insert();
   }
