@@ -7,6 +7,8 @@ const KNOWN: Record<string, string> = {
   "comment must have between 1 and 10000 characters": "O comentário precisa ter de 1 a 10.000 caracteres.",
   "mentions must be at most 20 member ids": "Dá para mencionar até 20 pessoas por comentário.",
   "prompt must have between 3 and 4000 characters": "A descrição precisa ter de 3 a 4.000 caracteres.",
+  "message must have between 1 and 2000 characters": "A fala precisa ter de 1 a 2.000 caracteres.",
+  "drawing not found": "Este desenho não aceita mais mudanças: ele foi para a lixeira ou excluído.",
   "the hint must have at most 4000 characters": "A dica pode ter até 4.000 caracteres.",
   "upload interrupted": "O envio foi interrompido. Tente de novo.",
   "unsupported file": "Esse tipo de arquivo não é aceito.",

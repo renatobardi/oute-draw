@@ -90,6 +90,7 @@ var notAudited = map[string]string{
 	"POST /api/ai/text-to-diagram":          "cada chamada paga pelo crédito já está em workspace_ai_entries",
 	"POST /api/ai/image-to-diagram":         "cada chamada paga pelo crédito já está em workspace_ai_entries",
 	"POST /api/ai/edit-diagram":             "cada chamada paga pelo crédito já está em workspace_ai_entries",
+	"POST /api/scenes/{id}/chat":            "cada chamada paga pelo crédito já está em workspace_ai_entries; o texto da conversa não é guardado",
 	"POST /api/scenes/{id}/review":          "cada chamada paga pelo crédito já está em workspace_ai_entries",
 	"PUT /api/scenes/{id}/content":          "edição do desenho: as versões contam a história dele",
 	"PUT /api/scenes/{id}/files/{fileId}":   "edição do desenho",
