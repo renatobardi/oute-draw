@@ -317,8 +317,9 @@ for (const tema of TEMAS) {
       await conf.click();
       await page.waitForTimeout(800);
       const depois = await estado(page, "dialog[open]");
-      const w = (await api(page, "GET", "/api/workspaces")).body;
-      row("Configurações", "Sair do workspace → confirmar (único dono)", `janela: “${texto}”; depois de confirmar: endereço ${depois.url}, janela “${depois.dlg}”, aviso “${depois.avisos}”; o workspace ainda existe para o usuário: ${JSON.stringify(w).includes(slug)}`);
+      const me1 = (await api(page, "GET", "/api/me")).body;
+      const seguiu = me1.workspaces.some((x) => x.slug === slug && x.status === "active");
+      row("Configurações", "Sair do workspace → confirmar (único dono)", `janela: “${texto}”; depois de confirmar: endereço ${depois.url}, janela “${depois.dlg}”, aviso “${depois.avisos}”; o workspace segue ativo para o usuário (a saída foi recusada): ${seguiu}`);
       // Excluir: digitar o endereço, confirmar
       if (!page.url().includes(slug)) await page.goto(`${base}/w/${slug}/configuracoes`);
       await page.getByRole("button", { name: /Excluir o workspace…/ }).click();
@@ -333,9 +334,13 @@ for (const tema of TEMAS) {
       await shot(page, PR, `configuracoes-excluir-workspace-digitado-${tema}-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
       await confirma.click();
       await page.waitForTimeout(1200);
-      const w2 = (await api(page, "GET", "/api/workspaces")).body;
-      row("Configurações", "Excluir o workspace → digitar o endereço → confirmar", `confirmar desligado: sem digitar ${antesDigitar}, endereço errado ${errado}, endereço certo ${certo}; depois: endereço ${new URL(page.url()).pathname}, workspace na lista de ativos: ${JSON.stringify(w2).includes(`"slug":"${slug}","name":"Descartável ${largura}","status":"active"`)}`);
+      const me2 = (await api(page, "GET", "/api/me")).body;
+      const ativo = me2.workspaces.some((x) => x.slug === slug && x.status === "active");
+      const apagando = me2.deleting.find((x) => x.slug === slug);
+      row("Configurações", "Excluir o workspace → digitar o endereço → confirmar", `confirmar desligado: sem digitar ${antesDigitar}, endereço errado ${errado}, endereço certo ${certo}; depois: endereço ${new URL(page.url()).pathname}, no servidor: ativo ${ativo}, em exclusão ${apagando ? `sim (guardado até ${apagando.keepUntil.slice(0, 10)})` : "não"}`);
       expect(antesDigitar && errado && !certo, `${tag} Excluir o workspace só liga com o endereço certo`);
+      expect(!ativo && !!apagando, `${tag} confirmar tira o workspace dos ativos e o põe em exclusão`);
+      expect(seguiu, `${tag} Sair do único dono é recusado`);
     }
 
     expect(erros.length === 0, `${tag} sem erro de script na página (${erros.join(" / ") || "nenhum"})`);
