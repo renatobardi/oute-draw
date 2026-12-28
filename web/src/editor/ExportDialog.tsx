@@ -21,8 +21,7 @@ import {
 } from "./exportImage";
 import { useCalm } from "../motion/calm";
 import { calmSvg } from "../motion/svg";
-import { flowRefusal } from "../motion/start";
-import { onSlide } from "../motion/path";
+import { exportRefusal } from "../motion/start";
 import { slideName, slidesOf } from "./Presentation";
 import { rasterPng, renderArea, svgDataURL } from "./renderArea";
 
@@ -121,8 +120,7 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
   const refusal = useMemo(() => {
     if (format !== "svg") return "";
     const slide = area.kind === "slide" ? slides.find((f) => f.id === area.id) : undefined;
-    const picked = pickElements(source.elements, area);
-    return flowRefusal(slide ? onSlide(picked, slide) : picked);
+    return exportRefusal(pickElements(source.elements, area), slide ?? null);
   }, [format, source, area, slides]);
   const moving = format === "svg" && flow && !refusal;
 

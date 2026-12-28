@@ -2,6 +2,7 @@
 // entram números, já formatados aqui; nenhum id, texto ou link dele. O servidor escreve o mesmo em `internal/render/motion.go`.
 import { PAPER, ROLE_COLORS } from "../dsl/colors.ts";
 import { flowOrder, tooMuch, type FlowElement, type Point } from "./order.ts";
+import { tooHeavy } from "./weight.ts";
 import { lengthMs, onSlide, PAUSE_MS, planOf, type Slide } from "./path.ts";
 
 const MAX = 1e9;
@@ -19,7 +20,7 @@ export const calmSvg = (svg: string) => svg.replace('<g class="fluxo"', '<g clas
  */
 export const flowSvg = (elements: readonly FlowElement[], shift: Point, slide: Slide | null = null): string => {
   const shown = slide ? onSlide(elements, slide) : elements;
-  if (tooMuch(shown)) return "";
+  if (tooMuch(shown) || tooHeavy(elements, slide)) return "";
   const order = flowOrder(shown);
   if (!order.legs.length) return "";
   const plan = planOf(order, shown);

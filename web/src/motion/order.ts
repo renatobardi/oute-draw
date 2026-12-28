@@ -19,7 +19,7 @@ export interface FlowElement {
 
 /** Acima disto não há animação, aqui e no servidor (`maxMotionArrows`, `maxMotionPoints`). */
 export const MAX_ARROWS = 1000;
-export const MAX_POINTS = 20_000;
+export const MAX_POINTS = 10_000;
 /** Coordenada maior que esta não é de um desenho de verdade. */
 const MAX_COORDINATE = 1e9;
 

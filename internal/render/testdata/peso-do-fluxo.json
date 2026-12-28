@@ -1,0 +1,1551 @@
+[
+ {
+  "name": "300 nós com nome e 600 conexões",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 3600,
+    "height": 1600
+   }
+  ],
+  "groups": [
+   {
+    "count": 300,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "#ddedff",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 100,
+     "y": 100,
+     "width": 100,
+     "height": 50
+    }
+   },
+   {
+    "count": 300,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "text",
+     "x": 100,
+     "y": 100,
+     "width": 100,
+     "height": 20,
+     "text": "API de pedidos",
+     "fontSize": 16
+    }
+   },
+   {
+    "count": 600,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "arrow",
+     "x": 100,
+     "y": 100,
+     "width": 200,
+     "height": 120,
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       100,
+       72
+      ],
+      [
+       200,
+       120
+      ]
+     ],
+     "endArrowhead": "triangle"
+    }
+   }
+  ],
+  "heavy": false
+ },
+ {
+  "name": "um diagrama pequeno, com grupo e seta tracejada",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 9,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "#ddedff",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 100,
+     "y": 100,
+     "width": 100,
+     "height": 50
+    }
+   },
+   {
+    "count": 9,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "text",
+     "x": 100,
+     "y": 100,
+     "width": 100,
+     "height": 20,
+     "text": "nome",
+     "fontSize": 16
+    }
+   },
+   {
+    "count": 12,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "dashed",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "arrow",
+     "x": 100,
+     "y": 100,
+     "width": 200,
+     "height": 120,
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       100,
+       72
+      ],
+      [
+       200,
+       120
+      ]
+     ],
+     "endArrowhead": "triangle"
+    }
+   },
+   {
+    "count": 2,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "#f1eeeb",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 0,
+     "y": 0,
+     "width": 900,
+     "height": 500
+    }
+   }
+  ],
+  "heavy": false
+ },
+ {
+  "name": "preenchimentos do tamanho da imagem",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 100,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "#ddedff",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 0,
+     "y": 0,
+     "width": 900,
+     "height": 500
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "camadas translúcidas",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 40,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 50,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "#ddedff",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 0,
+     "y": 0,
+     "width": 900,
+     "height": 500
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "contornos pontilhados",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 20,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "dotted",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 0,
+     "y": 0,
+     "width": 900,
+     "height": 500
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "contornos tracejados",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 150,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "dashed",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 0,
+     "y": 0,
+     "width": 900,
+     "height": 500
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "setas que cruzam a imagem muitas vezes",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 100,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "arrow",
+     "x": 0,
+     "y": 0,
+     "width": 200,
+     "height": 120,
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       137,
+       211
+      ],
+      [
+       274,
+       422
+      ],
+      [
+       411,
+       133
+      ],
+      [
+       548,
+       344
+      ],
+      [
+       685,
+       55
+      ],
+      [
+       822,
+       266
+      ],
+      [
+       59,
+       477
+      ],
+      [
+       196,
+       188
+      ],
+      [
+       333,
+       399
+      ],
+      [
+       470,
+       110
+      ],
+      [
+       607,
+       321
+      ],
+      [
+       744,
+       32
+      ],
+      [
+       881,
+       243
+      ],
+      [
+       118,
+       454
+      ],
+      [
+       255,
+       165
+      ],
+      [
+       392,
+       376
+      ],
+      [
+       529,
+       87
+      ],
+      [
+       666,
+       298
+      ],
+      [
+       803,
+       9
+      ]
+     ],
+     "endArrowhead": "triangle"
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "traço livre longo",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 20,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 4,
+     "strokeStyle": "solid",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "freedraw",
+     "x": 0,
+     "y": 0,
+     "width": 900,
+     "height": 500,
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       137,
+       211
+      ],
+      [
+       274,
+       422
+      ],
+      [
+       411,
+       133
+      ],
+      [
+       548,
+       344
+      ],
+      [
+       685,
+       55
+      ],
+      [
+       822,
+       266
+      ],
+      [
+       59,
+       477
+      ],
+      [
+       196,
+       188
+      ],
+      [
+       333,
+       399
+      ],
+      [
+       470,
+       110
+      ],
+      [
+       607,
+       321
+      ],
+      [
+       744,
+       32
+      ],
+      [
+       881,
+       243
+      ],
+      [
+       118,
+       454
+      ],
+      [
+       255,
+       165
+      ],
+      [
+       392,
+       376
+      ],
+      [
+       529,
+       87
+      ],
+      [
+       666,
+       298
+      ],
+      [
+       803,
+       9
+      ],
+      [
+       40,
+       220
+      ],
+      [
+       177,
+       431
+      ],
+      [
+       314,
+       142
+      ],
+      [
+       451,
+       353
+      ],
+      [
+       588,
+       64
+      ],
+      [
+       725,
+       275
+      ],
+      [
+       862,
+       486
+      ],
+      [
+       99,
+       197
+      ],
+      [
+       236,
+       408
+      ],
+      [
+       373,
+       119
+      ],
+      [
+       510,
+       330
+      ],
+      [
+       647,
+       41
+      ],
+      [
+       784,
+       252
+      ],
+      [
+       21,
+       463
+      ],
+      [
+       158,
+       174
+      ],
+      [
+       295,
+       385
+      ],
+      [
+       432,
+       96
+      ],
+      [
+       569,
+       307
+      ],
+      [
+       706,
+       18
+      ],
+      [
+       843,
+       229
+      ],
+      [
+       80,
+       440
+      ],
+      [
+       217,
+       151
+      ],
+      [
+       354,
+       362
+      ],
+      [
+       491,
+       73
+      ],
+      [
+       628,
+       284
+      ],
+      [
+       765,
+       495
+      ],
+      [
+       2,
+       206
+      ],
+      [
+       139,
+       417
+      ],
+      [
+       276,
+       128
+      ],
+      [
+       413,
+       339
+      ],
+      [
+       550,
+       50
+      ],
+      [
+       687,
+       261
+      ],
+      [
+       824,
+       472
+      ],
+      [
+       61,
+       183
+      ],
+      [
+       198,
+       394
+      ],
+      [
+       335,
+       105
+      ],
+      [
+       472,
+       316
+      ],
+      [
+       609,
+       27
+      ],
+      [
+       746,
+       238
+      ],
+      [
+       883,
+       449
+      ],
+      [
+       120,
+       160
+      ],
+      [
+       257,
+       371
+      ],
+      [
+       394,
+       82
+      ],
+      [
+       531,
+       293
+      ],
+      [
+       668,
+       4
+      ],
+      [
+       805,
+       215
+      ],
+      [
+       42,
+       426
+      ],
+      [
+       179,
+       137
+      ],
+      [
+       316,
+       348
+      ],
+      [
+       453,
+       59
+      ],
+      [
+       590,
+       270
+      ],
+      [
+       727,
+       481
+      ],
+      [
+       864,
+       192
+      ],
+      [
+       101,
+       403
+      ],
+      [
+       238,
+       114
+      ],
+      [
+       375,
+       325
+      ],
+      [
+       512,
+       36
+      ],
+      [
+       649,
+       247
+      ],
+      [
+       786,
+       458
+      ],
+      [
+       23,
+       169
+      ],
+      [
+       160,
+       380
+      ],
+      [
+       297,
+       91
+      ],
+      [
+       434,
+       302
+      ],
+      [
+       571,
+       13
+      ],
+      [
+       708,
+       224
+      ],
+      [
+       845,
+       435
+      ],
+      [
+       82,
+       146
+      ],
+      [
+       219,
+       357
+      ],
+      [
+       356,
+       68
+      ],
+      [
+       493,
+       279
+      ],
+      [
+       630,
+       490
+      ],
+      [
+       767,
+       201
+      ],
+      [
+       4,
+       412
+      ],
+      [
+       141,
+       123
+      ],
+      [
+       278,
+       334
+      ],
+      [
+       415,
+       45
+      ],
+      [
+       552,
+       256
+      ],
+      [
+       689,
+       467
+      ],
+      [
+       826,
+       178
+      ],
+      [
+       63,
+       389
+      ],
+      [
+       200,
+       100
+      ],
+      [
+       337,
+       311
+      ],
+      [
+       474,
+       22
+      ],
+      [
+       611,
+       233
+      ],
+      [
+       748,
+       444
+      ],
+      [
+       885,
+       155
+      ],
+      [
+       122,
+       366
+      ],
+      [
+       259,
+       77
+      ],
+      [
+       396,
+       288
+      ],
+      [
+       533,
+       499
+      ],
+      [
+       670,
+       210
+      ],
+      [
+       807,
+       421
+      ],
+      [
+       44,
+       132
+      ],
+      [
+       181,
+       343
+      ],
+      [
+       318,
+       54
+      ],
+      [
+       455,
+       265
+      ],
+      [
+       592,
+       476
+      ],
+      [
+       729,
+       187
+      ],
+      [
+       866,
+       398
+      ],
+      [
+       103,
+       109
+      ],
+      [
+       240,
+       320
+      ],
+      [
+       377,
+       31
+      ],
+      [
+       514,
+       242
+      ],
+      [
+       651,
+       453
+      ],
+      [
+       788,
+       164
+      ],
+      [
+       25,
+       375
+      ],
+      [
+       162,
+       86
+      ],
+      [
+       299,
+       297
+      ],
+      [
+       436,
+       8
+      ],
+      [
+       573,
+       219
+      ],
+      [
+       710,
+       430
+      ],
+      [
+       847,
+       141
+      ],
+      [
+       84,
+       352
+      ],
+      [
+       221,
+       63
+      ],
+      [
+       358,
+       274
+      ],
+      [
+       495,
+       485
+      ],
+      [
+       632,
+       196
+      ],
+      [
+       769,
+       407
+      ],
+      [
+       6,
+       118
+      ],
+      [
+       143,
+       329
+      ],
+      [
+       280,
+       40
+      ],
+      [
+       417,
+       251
+      ],
+      [
+       554,
+       462
+      ],
+      [
+       691,
+       173
+      ],
+      [
+       828,
+       384
+      ],
+      [
+       65,
+       95
+      ],
+      [
+       202,
+       306
+      ],
+      [
+       339,
+       17
+      ],
+      [
+       476,
+       228
+      ],
+      [
+       613,
+       439
+      ],
+      [
+       750,
+       150
+      ],
+      [
+       887,
+       361
+      ],
+      [
+       124,
+       72
+      ],
+      [
+       261,
+       283
+      ],
+      [
+       398,
+       494
+      ],
+      [
+       535,
+       205
+      ],
+      [
+       672,
+       416
+      ],
+      [
+       809,
+       127
+      ],
+      [
+       46,
+       338
+      ],
+      [
+       183,
+       49
+      ],
+      [
+       320,
+       260
+      ],
+      [
+       457,
+       471
+      ],
+      [
+       594,
+       182
+      ],
+      [
+       731,
+       393
+      ],
+      [
+       868,
+       104
+      ],
+      [
+       105,
+       315
+      ],
+      [
+       242,
+       26
+      ],
+      [
+       379,
+       237
+      ],
+      [
+       516,
+       448
+      ],
+      [
+       653,
+       159
+      ],
+      [
+       790,
+       370
+      ],
+      [
+       27,
+       81
+      ],
+      [
+       164,
+       292
+      ],
+      [
+       301,
+       3
+      ],
+      [
+       438,
+       214
+      ],
+      [
+       575,
+       425
+      ],
+      [
+       712,
+       136
+      ],
+      [
+       849,
+       347
+      ],
+      [
+       86,
+       58
+      ],
+      [
+       223,
+       269
+      ],
+      [
+       360,
+       480
+      ],
+      [
+       497,
+       191
+      ],
+      [
+       634,
+       402
+      ],
+      [
+       771,
+       113
+      ],
+      [
+       8,
+       324
+      ],
+      [
+       145,
+       35
+      ],
+      [
+       282,
+       246
+      ],
+      [
+       419,
+       457
+      ],
+      [
+       556,
+       168
+      ],
+      [
+       693,
+       379
+      ],
+      [
+       830,
+       90
+      ],
+      [
+       67,
+       301
+      ],
+      [
+       204,
+       12
+      ],
+      [
+       341,
+       223
+      ],
+      [
+       478,
+       434
+      ],
+      [
+       615,
+       145
+      ],
+      [
+       752,
+       356
+      ],
+      [
+       889,
+       67
+      ],
+      [
+       126,
+       278
+      ],
+      [
+       263,
+       489
+      ]
+     ]
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "traço grosso",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 5,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 5000,
+     "strokeStyle": "solid",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 0,
+     "y": 0,
+     "width": 900,
+     "height": 500
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "hachura cruzada",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 8,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "#ddedff",
+     "fillStyle": "cross-hatch",
+     "type": "rectangle",
+     "x": 0,
+     "y": 0,
+     "width": 900,
+     "height": 500
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "texto demais",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 100,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "text",
+     "x": 100,
+     "y": 100,
+     "width": 100,
+     "height": 20,
+     "text": "palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras palavras ",
+     "fontSize": 16
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "recorte pelo slide",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "s",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 30,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "#ddedff",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": -10,
+     "y": 0,
+     "width": 900,
+     "height": 500,
+     "frameId": "s"
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "elementos demais",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 3600,
+    "height": 1600
+   }
+  ],
+  "groups": [
+   {
+    "count": 4000,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "#ddedff",
+     "fillStyle": "solid",
+     "type": "rectangle",
+     "x": 100,
+     "y": 100,
+     "width": 2,
+     "height": 2
+    }
+   }
+  ],
+  "heavy": true
+ },
+ {
+  "name": "uma forma fora de qualquer escala",
+  "base": [
+   {
+    "strokeColor": "#1c1917",
+    "opacity": 100,
+    "strokeWidth": 1,
+    "strokeStyle": "solid",
+    "backgroundColor": "transparent",
+    "fillStyle": "solid",
+    "id": "papel",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 900,
+    "height": 500
+   }
+  ],
+  "groups": [
+   {
+    "count": 1,
+    "element": {
+     "strokeColor": "#1c1917",
+     "opacity": 100,
+     "strokeWidth": 1,
+     "strokeStyle": "solid",
+     "backgroundColor": "transparent",
+     "fillStyle": "solid",
+     "type": "arrow",
+     "x": 100,
+     "y": 100,
+     "width": 200,
+     "height": 120,
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       1e+300,
+       1e+300
+      ],
+      [
+       -1e+300,
+       0
+      ]
+     ],
+     "endArrowhead": "triangle"
+    }
+   }
+  ],
+  "heavy": true
+ }
+]

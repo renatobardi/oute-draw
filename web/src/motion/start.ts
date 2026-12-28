@@ -1,6 +1,9 @@
 // De onde sai o pulso (#385) e por que a animação não liga. Puro.
 import { flowOrder, MAX_ARROWS, pulseOrder, tooMuch, type FlowElement, type Point } from "./order.ts";
 
+import { onSlide, type Slide } from "./path.ts";
+import { tooHeavy } from "./weight.ts";
+
 /** Quantos elementos, no máximo, são tentados: um ponto do papel pode estar sob muitas formas. */
 const TRIES = 12;
 
@@ -29,3 +32,7 @@ export const flowRefusal = (elements: readonly FlowElement[]): string => {
   if (tooMuch(elements)) return `Este desenho tem setas demais para animar. O limite é de ${MAX_ARROWS.toLocaleString("pt-BR")} setas.`;
   return flowOrder(elements).legs.length ? "" : "Não há setas para animar.";
 };
+
+/** O mesmo para o arquivo exportado, que ainda é repintado inteiro a cada quadro por quem o abre. */
+export const exportRefusal = (elements: readonly FlowElement[], slide: Slide | null): string =>
+  flowRefusal(slide ? onSlide(elements, slide) : elements) || (tooHeavy(elements, slide) ? "Este desenho é pesado demais para sair animado." : "");

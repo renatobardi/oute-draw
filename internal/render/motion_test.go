@@ -212,11 +212,9 @@ func TestMovingPictureHostile(t *testing.T) {
 		`{"id":"t","type":"text","x":0,"y":0,"width":100,"height":20,"text":`+evil+`,"fontSize":16,"strokeColor":"#1c1917"}`,
 		arrow(evil, evil, `"t"`, `[[0,0],[100,10]]`, `,"customData":{"dsl":{"k":"msg","i":1e308,"from":`+evil+`,"to":"x"}}`),
 		arrow(`"cor"`, `"t"`, evil, `[[0,0],[100,10]]`, `,"strokeStyle":`+evil+`,"endArrowhead":`+evil),
-		arrow(`"x"`, `"a"`, `"b"`, `[[0,0],[1e308,1e308],[-1e308,5]]`, ``),
-		arrow(`"y"`, `"a"`, `"b"`, `[[0,0],[1e9,1e9]]`, `,"angle":1e300`),
+		arrow(`"y"`, `"a"`, `"b"`, `[[0,0],[90,90]]`, `,"angle":1e300`),
 		arrow(`"z"`, `"a"`, `"b"`, `[["NaN",0],[null,1]]`, ``),
 		arrow(`"w"`, `"a"`, `"b"`, `[[],[1],[2,3,4]]`, ``),
-		arrow(`"v"`, `7`, `{}`, `[[0,0],[5,5]]`, `,"x":1e308`),
 		arrow(`"u"`, `"u"`, `"u"`, `[[0,0],[5,5]]`, `,"customData":"nada"`),
 	)
 	out := moving(t, raw)
@@ -229,6 +227,16 @@ func TestMovingPictureHostile(t *testing.T) {
 	if n := strings.Count(dots, "<animateMotion "); n != 4 {
 		t.Errorf("%d dots, want 4", n)
 	}
+	// A coordinate out of any scale makes the whole picture still: nothing of it reaches a path.
+	for name, wild := range map[string]string{
+		"points": arrow(`"x"`, `"a"`, `"b"`, `[[0,0],[1e308,1e308],[-1e308,5]]`, ``),
+		"origin": arrow(`"v"`, `7`, `{}`, `[[0,0],[5,5]]`, `,"x":1e308`),
+	} {
+		all := append(rawElements(wild), raw...)
+		if a, b := still(t, all), moving(t, all); a != b {
+			t.Errorf("%s out of scale: the picture moves", name)
+		}
+	}
 }
 
 // chain, rings and mesh are graphs that would cost the most: the longest way, a cycle on every
@@ -236,10 +244,11 @@ func TestMovingPictureHostile(t *testing.T) {
 func motionGraph(kind string, arrows, points int) []json.RawMessage {
 	path := make([]string, points)
 	for i := range path {
-		path[i] = fmt.Sprintf("[%d,%d]", i*7%900, i*13%500)
+		path[i] = fmt.Sprintf("[%d,%d]", i*7%90, i*13%50)
 	}
 	d := strings.Join(path, ",")
-	out := make([]json.RawMessage, 0, arrows)
+	out := make([]json.RawMessage, 0, arrows+1)
+	out = append(out, json.RawMessage(`{"id":"papel","type":"rectangle","x":0,"y":0,"width":9000,"height":5000,"strokeColor":"#1c1917"}`))
 	for i := range arrows {
 		from, to := i, i+1
 		switch kind {
@@ -250,9 +259,54 @@ func motionGraph(kind string, arrows, points int) []json.RawMessage {
 		case "ciclo":
 			to = (i + 1) % arrows
 		}
-		out = append(out, json.RawMessage(fmt.Sprintf(`{"id":"e%d","type":"arrow","x":%d,"y":0,"width":900,"height":500,"strokeColor":"#1c1917","roundness":{"type":2},"endArrowhead":"triangle","startBinding":{"elementId":"n%d"},"endBinding":{"elementId":"n%d"},"points":[%s]}`, i, i, from, to, d)))
+		out = append(out, json.RawMessage(fmt.Sprintf(`{"id":"e%d","type":"arrow","x":%d,"y":0,"width":90,"height":50,"strokeColor":"#1c1917","roundness":{"type":2},"endArrowhead":"triangle","startBinding":{"elementId":"n%d"},"endBinding":{"elementId":"n%d"},"points":[%s]}`, i, i, from, to, d)))
 	}
 	return out
+}
+
+// What a reader's browser would paint again at every frame is weighed; the cases are the editor's too.
+func TestMovingPictureWeight(t *testing.T) {
+	data, err := os.ReadFile("testdata/peso-do-fluxo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name   string
+		Base   []json.RawMessage
+		Groups []struct {
+			Count   int
+			Element map[string]any
+		}
+		Heavy bool
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		raw := c.Base
+		for g, group := range c.Groups {
+			for i := range group.Count {
+				group.Element["id"] = fmt.Sprintf("g%d-%d", g, i)
+				el, err := json.Marshal(group.Element)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw = append(raw, el)
+			}
+		}
+		if got := tooHeavy(Shows(Elements(raw), nil)); got != c.Heavy {
+			t.Errorf("%s: heavy = %v, want %v", c.Name, got, c.Heavy)
+		}
+	}
+	// A heavy drawing with an arrow is served still.
+	raw := []json.RawMessage{json.RawMessage(`{"id":"s","type":"arrow","x":0,"y":0,"width":900,"height":500,"strokeColor":"#1c1917","points":[[0,0],[900,500]]}`)}
+	light := moving(t, raw)
+	for i := range 100 {
+		raw = append(raw, json.RawMessage(fmt.Sprintf(`{"id":"r%d","type":"rectangle","x":0,"y":0,"width":900,"height":500,"strokeColor":"#1c1917","backgroundColor":"#ddedff","opacity":50}`, i)))
+	}
+	if !strings.Contains(light, "<animateMotion ") || moving(t, raw) != still(t, raw) {
+		t.Error("a heavy drawing moves, or a light one does not")
+	}
 }
 
 func TestMovingPictureLimit(t *testing.T) {
@@ -274,10 +328,15 @@ func TestMovingPictureLimit(t *testing.T) {
 // fraction of that, so a slow machine fits and a cost that grows with the square does not.
 func TestMovingPictureTime(t *testing.T) {
 	const ceiling = 3 * time.Second
-	for _, kind := range []string{"corrente", "ciclo", "ciclos", "malha"} {
+	for _, kind := range []string{"corrente", "ciclo", "ciclos", "malha", "pesado"} {
 		raw := motionGraph(kind, maxMotionArrows, maxMotionPoints/maxMotionArrows)
-		// As many shapes as the route reads (8 MiB of elements), each with what code writes on it.
-		for i := range 30_000 {
+		// As many shapes as still move, each with what code writes on it; and, in the last round, as many
+		// as the route reads (8 MiB of elements), which come out still.
+		shapes := 1000
+		if kind == "pesado" {
+			shapes = 30_000
+		}
+		for i := range shapes {
 			raw = append(raw, json.RawMessage(fmt.Sprintf(`{"id":"n%d","type":"rectangle","x":%d,"y":0,"width":80,"height":40,"strokeColor":"#1c1917","customData":{"dsl":{"k":"node","id":"no%d","group":null,"order":%d,"eff":"servico"}}}`, i, i, i, i)))
 		}
 		shown := Shows(Elements(raw), nil)
@@ -289,8 +348,8 @@ func TestMovingPictureTime(t *testing.T) {
 		start = time.Now()
 		out, err := Moving(context.Background(), shown, nil, "")
 		took := time.Since(start)
-		if err != nil || !strings.Contains(out, "<animateMotion ") {
-			t.Fatalf("%s: err %v, or nothing moves", kind, err)
+		if err != nil || strings.Contains(out, "<animateMotion ") == (kind == "pesado") {
+			t.Fatalf("%s: err %v, or it moves when it should not", kind, err)
 		}
 		t.Logf("%s: still %v, moving %v, %d bytes", kind, before, took, len(out))
 		if took > ceiling {

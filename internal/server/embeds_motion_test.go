@@ -71,7 +71,6 @@ func TestEmbedImageAnimatedHostile(t *testing.T) {
 		`{"id":"t","type":"text","x":0,"y":0,"width":100,"height":20,"version":1,"versionNonce":1,"strokeColor":"#1c1917","fontSize":16,"text":`+raw+`}`,
 		arrow(raw, raw, `"t"`, `[[0,0],[100,10]]`, `,"customData":{"dsl":{"k":"msg","i":3,"from":`+raw+`,"to":"y"}}`),
 		arrow(`"volta"`, `"t"`, raw, `[[0,0],[100,10]]`, `,"endArrowhead":`+raw),
-		arrow(`"longe"`, raw, `"t"`, `[[0,0],[1e300,-1e300]]`, ``),
 	)
 	body := string(e.want(e.do("GET", picture(e.newEmbed(id).Token)+"?animated=1", "", nil), 200).body)
 	for _, s := range []string{"<script", "<image", `onload="`, `href="`, "NaN", "Inf", "e+"} {
@@ -82,6 +81,22 @@ func TestEmbedImageAnimatedHostile(t *testing.T) {
 	dots := body[strings.LastIndex(body, "<style>"):]
 	if strings.Contains(dots, "fora.example") || strings.Contains(dots, "alert") {
 		t.Errorf("the dots carry the drawing: %s", dots)
+	}
+
+	// A coordinate out of any scale, and a drawing that costs too much to paint at every frame, come out still.
+	veil := []string{arrow(`"s"`, `"a"`, `"b"`, `[[0,0],[900,500]]`, `,"link":null`)}
+	for i := range 200 {
+		veil = append(veil, fmt.Sprintf(`{"id":"v%d","type":"rectangle","x":0,"y":0,"width":900,"height":500,"version":1,"versionNonce":1,"strokeColor":"#1c1917","backgroundColor":"#ddedff","opacity":50}`, i))
+	}
+	for name, elements := range map[string][]string{
+		"far":   {arrow(`"longe"`, `"a"`, `"b"`, `[[0,0],[1e300,-1e300]]`, ``)},
+		"heavy": veil,
+	} {
+		address := picture(e.newEmbed(e.newScene(name, elements...)).Token)
+		still := string(e.want(e.do("GET", address, "", nil), 200).body)
+		if moving := string(e.want(e.do("GET", address+"?animated=1", "", nil), 200).body); moving != still || strings.Contains(moving, "NaN") {
+			t.Errorf("%s: the picture moves: %.300s", name, moving)
+		}
 	}
 
 	// Thousands of arrows in a cycle: the picture comes, still, well within the time of the route.

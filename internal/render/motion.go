@@ -21,7 +21,10 @@ import (
 const (
 	// A drawing with more than this is served still: the reader's browser moves every dot.
 	maxMotionArrows = 1000
-	maxMotionPoints = 20_000
+	maxMotionPoints = 10_000
+
+	// maxMotionWeight is how long, in milliseconds, one frame of the picture may take (weight).
+	maxMotionWeight = 60
 
 	// How long a dot takes on its arrow, and the pause before it all starts again. A long
 	// path runs faster, so that a round stays near motionRound.
@@ -239,9 +242,95 @@ func byLevel(all []leg) {
 	}
 }
 
+// tooHeavy tells whether the still picture costs too much to be painted over and over: a browser that
+// animates anything in an <img> paints all of it again at every frame, so what a reader pays once in the
+// still picture is paid many times a second in the moving one. The weights are milliseconds measured with
+// scripts/browser-check/fluxo-animado-pesado.mjs, without a graphics card; web/src/motion/weight.ts has
+// the same ones, and both are held to testdata/peso-do-fluxo.json.
+func tooHeavy(shown []Shown) bool {
+	els := make([]scene.Element, len(shown))
+	for i, el := range shown {
+		els[i] = el.Element
+		if el.clip != nil {
+			els[i] = *el.clip // what a slide cuts does not size the picture
+		}
+	}
+	v := View(els)
+	w, h := v.MaxX-v.MinX, v.MaxY-v.MinY
+	if !(w <= maxCoordinate && h <= maxCoordinate) {
+		return true
+	}
+	page, across := w*h, math.Hypot(w, h)
+	total := 0.0
+	for _, el := range shown {
+		total += weight(el, page, across)
+	}
+	// Written so that what is not a number is too heavy.
+	return !(total <= maxMotionWeight)
+}
+
+func weight(el Shown, page, across float64) float64 {
+	const (
+		one    = 0.02   // any element
+		length = 0.15   // a line as long as the picture is across
+		paint  = 1.5    // a fill as large as the picture
+		layer  = 2.0    // one that is see-through, or cut by its slide
+		dash   = 0.0025 // each dash
+		dot    = 0.01   // each dot
+		letter = 0.0005 // each byte of text
+	)
+	if el.Kind == "text" {
+		if el.Text == nil {
+			return one
+		}
+		return one + letter*float64(len(el.Text.Value))
+	}
+	width, height, long := math.Abs(el.Width), math.Abs(el.Height), 0.0
+	if pts := points(el.Element); el.Path != nil {
+		b, _ := Bounds([]scene.Element{el.Element})
+		width, height = b.MaxX-b.MinX, b.MaxY-b.MinY
+		for i := 1; i < len(pts); i++ {
+			long += math.Hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1])
+		}
+		if len(pts) == 0 {
+			width, height = 0, 0
+		}
+	} else {
+		long = 2 * (width + height)
+	}
+	area := min(width*height/page, 1)
+	thick := strokeWidth(el.Element)
+	total := one + length*long/across + paint*long*thick/page
+	if el.Style != nil {
+		switch el.Style.StrokeStyle {
+		case "dashed":
+			total += dash * long / (11 + 2*thick)
+		case "dotted":
+			total += dot * long / (4 + thick)
+		}
+		if visible(el.Style.Fill) || el.Kind == "image" {
+			total += paint * area
+		}
+		if ways := directions(el.Element); ways > 0 {
+			gap := max(4*thick, 4, max(width, height)/maxHatchLines)
+			total += length * float64(ways) * min(width*height, page) / gap / across
+		}
+		if el.Style.Opacity < 100 {
+			total += layer * area
+		}
+	}
+	if el.clip != nil {
+		total += layer * area
+	}
+	return total
+}
+
 // motion is what goes after the still picture for its arrows to run; "" when there is none, or
 // more than a reader's browser should move.
 func motion(shown []Shown) string {
+	if tooHeavy(shown) {
+		return ""
+	}
 	arrows, pts := 0, 0
 	for _, el := range shown {
 		if el.Kind == "arrow" && el.Path != nil {
@@ -298,5 +387,9 @@ func trail(el Shown) (d, turn string) {
 	if el.Angle != 0 {
 		turn = turnAttr(el.Element)
 	}
-	return outline(pts, smooth, nil), turn
+	// In straight stretches: some browsers measure every curve again at every frame.
+	if smooth {
+		pts = sample(pts)
+	}
+	return outline(pts, false, nil), turn
 }

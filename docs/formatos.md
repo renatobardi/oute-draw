@@ -87,7 +87,11 @@ das setas a cada vez: nada dela fica no desenho, no histórico nem na conexão a
   sempre parados.
 - **Menos movimento:** com a preferência do sistema, nada se move no app. No SVG, uma regra `prefers-reduced-motion` esconde os pontos;
   o HTML copiado da incorporação animada traz também a imagem parada, para o navegador que não leva a preferência até a imagem.
-- **Teto:** 1.000 setas e 20 mil pontos de seta. Acima disso a tela avisa e a imagem sai parada.
+- **Teto:** 1.000 setas e 10 mil pontos de seta. Acima disso a tela avisa e a imagem sai parada.
+- **Peso da imagem:** num `<img>`, o navegador repinta o SVG inteiro a cada quadro. Um desenho que custa caro repintar (muitos
+  preenchimentos grandes um sobre o outro, translúcidos ou recortados, contorno pontilhado longo, setas que cruzam a imagem dezenas de
+  vezes, mais de uns 3 mil elementos) sai parado, no arquivo e na incorporação. A conta está em `weight` (`motion.go` e `weight.ts`).
+  No editor não há esse limite: a camada é outra, e nada do desenho é repintado.
 - **Onde está:** `web/src/motion/` e `internal/render/motion.go`; os dois conferem a ordem com os mesmos casos
   (`internal/render/testdata/ordem-do-fluxo.json`). No navegador: `scripts/browser-check/fluxo-animado*.mjs`.
 

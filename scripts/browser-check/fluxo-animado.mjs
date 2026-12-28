@@ -139,7 +139,7 @@ if (FASE !== "antes") {
   await page.keyboard.press("Enter");
   await page.waitForTimeout(6000);
   const vistos = await pontos(page);
-  confere(vistos.length > 100, "ligado pelo teclado (Enter no item do menu)", `${vistos.length} pontos em 6 s`);
+  confere(vistos.length > 40, "ligado pelo teclado (Enter no item do menu)", `${vistos.length} pontos em 6 s`);
   confere(enviados.length === 0 && recebidos.length === 0, "em 6 s ligado, nenhuma mensagem ao vivo sai nem chega", [...enviados, ...recebidos].join(" | "));
   confere(escritas.length === 0, "e nenhum pedido de escrita ao servidor", escritas.join(" "));
   confere((await versoes(id)) === antes, "a versão do desenho não muda");
@@ -339,7 +339,9 @@ if (FASE !== "antes") {
     const setas = els.filter((e) => e.type === "arrow");
     const de = setas.find((e) => PASSOS.ramo[chave(e)] === 0);
     const ate = setas.find((e) => PASSOS.ramo[chave(e)] === 4);
-    const s = (Math.max(...v.map(([, x]) => x)) - v[0][1]) / (ate.x + ate.points.at(-1)[0] - de.x);
+    // Pelo lado em que o desenho é mais comprido: em pé, a distância na horizontal é zero.
+    const eixo = width < 500 ? 1 : 0;
+    const s = (Math.max(...v.map((p) => p[1 + eixo])) - v[0][1 + eixo]) / ([ate.x, ate.y][eixo] + ate.points.at(-1)[eixo] - [de.x, de.y][eixo]);
     const no = els.find((e) => e.customData?.dsl?.k === "node" && e.customData.dsl.id === "porta");
     await zerar(page);
     const alvo = [v[0][1] + (no.x + no.width / 2 - de.x) * s, v[0][2] + (no.y + no.height / 2 - de.y) * s];

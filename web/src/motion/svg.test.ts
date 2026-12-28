@@ -1,12 +1,14 @@
 // O fluxo animado no SVG exportado (#385): só marcação declarativa, e nada do desenho além de números.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { composeSvg, darkSvg } from "../editor/exportImage.ts";
 import { MAX_ARROWS, MAX_POINTS, type FlowElement } from "./order.ts";
 import { momentAt, planOf, pointAt, stepMs, trackOf, type Plan } from "./path.ts";
 import { flowOrder } from "./order.ts";
-import { flowRefusal, nodesAt, pulseStart } from "./start.ts";
+import { exportRefusal, flowRefusal, nodesAt, pulseStart } from "./start.ts";
+import { tooHeavy } from "./weight.ts";
 import { calmSvg, flowSvg } from "./svg.ts";
 
 const arrow = (id: string, from: string | null, to: string | null, points: unknown, extra = {}) =>
@@ -43,15 +45,14 @@ test("entrada hostil: ids, textos, links e números não saem do lugar", () => {
     box(evil + "n", 0, { link: evil, customData: { dsl: { k: "node", id: evil } } }),
     arrow(evil + "s", evil + "n", "x", [[0, 0], [100, 0]], { frameId: evil, link: evil, strokeColor: evil, endArrowhead: evil }),
     arrow("m", null, null, [[0, 0], [9, 9]], { customData: { dsl: { k: "msg", i: 1e308, from: evil, to: evil } } }),
-    arrow("longe", "a", "b", [[0, 0], [1e300, 1]]),
-    arrow("nan", "a", "b", [[0, 0], [NaN, 1]]),
-    arrow("texto", "a", "b", [[0, 0], ['"><script>', 1]]),
     arrow("giro", "a", "b", [[0, 0], [5, 5]], { angle: evil, roundness: evil, elbowed: evil }),
   ];
   const svg = flowSvg(scene, [Infinity, NaN]);
   declared(svg);
   assert.doesNotMatch(svg, /alert|fora\.example/);
   assert.equal(svg.match(/<animateMotion /g)?.length, 3);
+  // Um número fora de escala, ou que não é número, deixa o arquivo inteiro parado.
+  for (const points of [[[0, 0], [1e300, 1]], [[0, 0], [NaN, 1]], [[0, 0], ['"><script>', 1]]]) assert.equal(flowSvg([...scene, arrow("x", "a", "b", points)], [0, 0]), "");
 });
 
 test("acima do teto não há animação, e a recusa diz por quê", () => {
@@ -65,6 +66,24 @@ test("acima do teto não há animação, e a recusa diz por quê", () => {
   assert.match(flowRefusal([box("a", 0)]), /Não há setas/);
   assert.equal(flowRefusal(many.slice(1)), "");
   assert.ok(flowSvg(many.slice(1), [0, 0]).length > 0);
+});
+
+test("o que custa caro repintar a cada quadro sai parado; os casos são os do servidor", () => {
+  const cases = JSON.parse(readFileSync(new URL("../../../internal/render/testdata/peso-do-fluxo.json", import.meta.url), "utf8")) as { name: string; base: FlowElement[]; groups: { count: number; element: FlowElement }[]; heavy: boolean }[];
+  for (const c of cases) {
+    const scene = [...c.base, ...c.groups.flatMap((g, k) => Array.from({ length: g.count }, (_, i) => ({ ...g.element, id: `g${k}-${i}` })))];
+    assert.equal(tooHeavy(scene), c.heavy, c.name);
+  }
+  const line = arrow("a", "x", "y", [[0, 0], [900, 500]]);
+  const veil = Array.from({ length: 100 }, (_, i) => box(`v${i}`, 0, { width: 900, height: 500, backgroundColor: "#ddedff", opacity: 50 }));
+  assert.equal(flowSvg([line, ...veil], [0, 0]), "");
+  assert.match(exportRefusal([line, ...veil], null), /pesado demais/);
+  assert.equal(flowRefusal([line, ...veil]), "", "no editor a camada é outra, e nada do desenho é repintado");
+  // O slide pesa só o que mostra.
+  const slide = { id: "s", type: "frame", x: 2000, y: 0, width: 400, height: 300 } as FlowElement;
+  const inside = arrow("b", null, null, [[2010, 10], [2100, 90]], { frameId: "s" });
+  assert.equal(exportRefusal([slide, inside, ...veil], slide), "");
+  assert.notEqual(exportRefusal([slide, inside, ...veil], null), "");
 });
 
 test("seta que não se vê não corre", () => {
