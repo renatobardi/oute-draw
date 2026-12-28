@@ -25,7 +25,7 @@ export const toMarkdown = (doc: JSONContent, figures: readonly (string | null)[]
 };
 
 /** Um id que cabe no endereço da figura. */
-const FIGURE_ID = /^[A-Za-z0-9_-]+$/;
+export const FIGURE_ID = /^[A-Za-z0-9_-]+$/;
 
 const NODES = new Set(["doc", "paragraph", "text", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock", "horizontalRule", "hardBreak", "table", "tableRow", "tableCell", "tableHeader", "figure"]);
 const MARKS = new Set(["bold", "italic", "strike", "code", "link"]);
@@ -152,13 +152,26 @@ const bounded = (limit: number) => {
   return own;
 };
 
+/** O mesmo conversor para vários documentos, um atrás do outro. O teto vale para a soma deles. */
+export const agentWriter = (limit = MAX_AGENT_MARKDOWN) => {
+  const own = bounded(limit);
+  return (doc: JSONContent): { markdown: string; warnings: string[] } => {
+    const found = new Set<string>();
+    losses(doc, found);
+    const markdown = `${own.serialize(withAddresses(doc, found)).trim()}\n`;
+    if (markdown.length > limit) throw new MarkdownTooLarge(markdown.length);
+    return { markdown, warnings: [...found] };
+  };
+};
+
 /** O documento como um agente o lê: cada figura é uma imagem com o endereço `draw:figura/…`. */
-export const toAgentMarkdown = (doc: JSONContent, limit = MAX_AGENT_MARKDOWN): { markdown: string; warnings: string[] } => {
+export const toAgentMarkdown = (doc: JSONContent, limit = MAX_AGENT_MARKDOWN) => agentWriter(limit)(doc);
+
+/** O bloco tem algo que se perde quando ele vai para Markdown e volta. */
+export const losesInMarkdown = (node: JSONContent): boolean => {
   const found = new Set<string>();
-  losses(doc, found);
-  const markdown = `${bounded(limit).serialize(withAddresses(doc, found)).trim()}\n`;
-  if (markdown.length > limit) throw new MarkdownTooLarge(markdown.length);
-  return { markdown, warnings: [...found] };
+  losses(node, found);
+  return found.size > 0;
 };
 
 /** O arquivo a baixar: `.md` sem figuras, `.zip` com elas. */
