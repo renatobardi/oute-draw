@@ -153,6 +153,22 @@ func TestTheChatOverASwimlaneIsRefusedForFree(t *testing.T) {
 	}
 }
 
+// So is a table (#440), of entities or a plain one.
+func TestTheChatOverATableIsRefusedForFree(t *testing.T) {
+	e := withAI(t, true, true)
+	id := e.newScene("Tabela")
+	for _, code := range []string{entityTable, plainTable} {
+		var a editAnswer
+		e.want(e.say(id, code, "renomeie a entidade"), 422).json(t, &a)
+		if a.Reason != invalidEditCode || len(a.Problem) != 1 || a.Problem[0] != tableNoEdit {
+			t.Fatalf("answer = %+v", a)
+		}
+	}
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("the model was called %d times", n)
+	}
+}
+
 // Only who edits the workspace has the conversation.
 func TestOnlyAnEditorHasTheChat(t *testing.T) {
 	e := withAI(t, true, true)

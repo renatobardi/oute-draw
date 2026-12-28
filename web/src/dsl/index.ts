@@ -3,6 +3,7 @@
 import { PAPER, ROLE_COLORS } from "./colors.ts";
 import { ROLE_IDS, decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
+import { isMermaidEr, parseMermaidEr } from "./mermaid-er.ts";
 import { isPlantUml, parsePlantUml } from "./plantuml.ts";
 import { isMermaidSequence, isPlantUmlSequence, parseMermaidSequence, parsePlantUmlSequence } from "./sequence-import.ts";
 import { emptyDiagram, type DiagramKind, type DiagramStyle, type Direction, type PaletteName, type ParseResult, type Role, type View } from "./model.ts";
@@ -23,13 +24,14 @@ export { CONTRAST_PALETTE, OUTE_STYLE, ROLES, applyPalette, applyTeamStyle, aspe
 export { printDsl } from "./print.ts";
 export { loadBrands, loadClouds, registerTeamIcons, setTeamPng, teamIcon, type TeamIcon } from "./packs.ts";
 
-// Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui (o `sequenceDiagram` entra, em `sequence-import.ts`).
-const OTHER_MERMAID = /^(classDiagram|stateDiagram(-v2)?|erDiagram|gantt|journey|mindmap|timeline|gitGraph|quadrantChart|C4Context)(?![\p{L}\p{N}_-])/u;
+// Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui (o `sequenceDiagram` entra, em `sequence-import.ts`, e o `erDiagram`, em `mermaid-er.ts`).
+const OTHER_MERMAID = /^(classDiagram|stateDiagram(-v2)?|gantt|journey|mindmap|timeline|gitGraph|quadrantChart|C4Context)(?![\p{L}\p{N}_-])/u;
 
 /** Lê o código, na linguagem do Draw, em Mermaid (flowchart) ou em PlantUML; os dois últimos saem convertidos. */
 export const parseCode = (source: string): ParseResult & { converted: boolean } => {
   if (isPlantUml(source)) return { ...(isPlantUmlSequence(source) ? parsePlantUmlSequence(source) : parsePlantUml(source)), converted: true };
   if (isMermaidSequence(source)) return { ...parseMermaidSequence(source), converted: true };
+  if (isMermaidEr(source)) return { ...parseMermaidEr(source), converted: true };
   const lines = source.split("\n");
   const first = lines.findIndex((l) => l.trim() && !l.trim().startsWith("%%"));
   const other = OTHER_MERMAID.exec(lines[first]?.trim() ?? "");
@@ -97,7 +99,7 @@ export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyl
   if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return handStyle(elements);
   const doc = readDoc(elements)?.doc;
   const style = doc?.style;
-  return { ...resolveStyle(style), ...(doc?.kind === "sequence" || doc?.kind === "swimlane" ? { kind: doc.kind } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
+  return { ...resolveStyle(style), ...(doc?.kind === "sequence" || doc?.kind === "swimlane" || doc?.kind === "table" ? { kind: doc.kind } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
 };
 
 /**
@@ -129,7 +131,7 @@ export interface StyleChange {
 /** O nó, grupo ou conexão a que um elemento pertence; o feito à mão responde por si. */
 const ownerOf = (el: SceneElement) => {
   const m = metaOf(el);
-  if (m?.k === "node" || m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon") return `n ${m.id}`;
+  if (m?.k === "node" || m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" || m?.k === "nfield" || m?.k === "nkey" || m?.k === "nrule" || m?.k === "cell") return `n ${m.id}`;
   if (m?.k === "group" || m?.k === "gpill" || m?.k === "gname") return `g ${m.gid}`;
   return el.id;
 };

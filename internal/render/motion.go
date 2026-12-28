@@ -129,7 +129,7 @@ func legs(els []scene.Element) (out []leg, steps int) {
 				return "e:" + *t.Container
 			}
 			switch m := metaOf(els[i]); m.Kind {
-			case "nlabel", "ncaption", "icon", "nside":
+			case "nlabel", "ncaption", "icon", "nside", "nfield", "nkey", "cell":
 				if m.ID != "" {
 					return tile(m.ID)
 				}

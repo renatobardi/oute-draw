@@ -57,7 +57,7 @@ export interface EngineStyle {
   link?: string | null;
 }
 
-export type EngineArrowhead = "arrow" | "triangle" | "bar" | "circle" | null;
+export type EngineArrowhead = "arrow" | "triangle" | "bar" | "circle" | "circle_outline" | "crowfoot_one" | "crowfoot_one_or_many" | "crowfoot_many" | null;
 
 /** Fonte e alinhamento de um texto. As famílias são as do motor: Inter, manuscrita própria e mono. */
 export interface EngineTextStyle {

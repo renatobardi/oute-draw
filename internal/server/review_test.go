@@ -474,3 +474,24 @@ func TestTheReviewOfASwimlaneIsRefusedWithoutCallingTheModel(t *testing.T) {
 		t.Fatalf("%d comments", n)
 	}
 }
+
+// Nor is a table (#440).
+func TestTheReviewOfATableIsRefusedWithoutCallingTheModel(t *testing.T) {
+	e := withAI(t, true, false)
+	tok := e.token(editor, "read", "write")
+	for _, code := range []string{entityTable, plainTable} {
+		id := e.create(tok, code).ID
+		for name, r := range map[string]resp{
+			"button": e.review(editor, id),
+			"route":  e.agent("POST", "/api/v1/scenes/"+id+"/review", tok.Secret, nil),
+		} {
+			e.want(r, 422)
+			if !strings.Contains(string(r.body), "A revisão ainda não vale para a tabela") {
+				t.Errorf("%s: %s", name, r.body)
+			}
+		}
+	}
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("the model was called %d times", n)
+	}
+}

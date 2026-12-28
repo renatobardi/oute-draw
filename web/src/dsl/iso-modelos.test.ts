@@ -45,11 +45,11 @@ test("o catálogo e as duas issues trazem os 17 modelos, mais os do catálogo", 
 for (const model of all) {
   test(`${model.title}: sai nas duas vistas com o mesmo conteúdo, e o código volta igual`, async () => {
     const flat = await scene(model.code);
-    const sequence = flat.parsed.diagram.kind === "sequence";
+    const kind = flat.parsed.diagram.kind;
     const isoCode = withStyle(model.code, { view: "isometric" }, true);
-    if (sequence) {
-      // O modo de sequência tem layout próprio: a vista isométrica é recusada, com mensagem.
-      assert.match(parseCode(isoCode).errors[0]?.message ?? "", /A vista isométrica não vale na sequência/);
+    if (kind) {
+      // Sequência, raia e tabela têm layout próprio: a vista isométrica é recusada, com mensagem.
+      assert.match(parseCode(isoCode).errors[0]?.message ?? "", /A vista isométrica não vale na (sequência|raia|tabela)/);
       return;
     }
     const iso = await scene(isoCode);

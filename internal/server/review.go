@@ -81,6 +81,9 @@ type reviewResult struct {
 // swimlaneNoReview is what the review says to a swimlane; the screen shows it as it is (web/src/editor/review.ts).
 const swimlaneNoReview = "A revisão ainda não vale para a raia: ela confere arquitetura e segurança."
 
+// tableNoReview says the same to a table (#440).
+const tableNoReview = "A revisão ainda não vale para a tabela: ela confere arquitetura e segurança."
+
 // reviewScene reviews one drawing as the given person and leaves the comments in their name.
 func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string) (reviewResult, error) {
 	if !s.ai.Enabled() {
@@ -112,6 +115,9 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 	// The rules are about architecture and security, and a review spends credit (#439).
 	if outline.Kind == dsl.KindSwimlane {
 		return reviewResult{}, refuse(http.StatusUnprocessableEntity, "%s", swimlaneNoReview)
+	}
+	if outline.Kind == dsl.KindTable {
+		return reviewResult{}, refuse(http.StatusUnprocessableEntity, "%s", tableNoReview)
 	}
 	nodes := make([]review.Node, len(outline.Nodes))
 	for i, n := range outline.Nodes {

@@ -526,6 +526,19 @@ func head(el scene.Element, kind *string, from, tip [2]float64) string {
 		return fmt.Sprintf(`<circle cx="%s" cy="%s" r="%s"%s/>`, n(tip[0]), n(tip[1]), n(size/3), style)
 	case "bar":
 		return fmt.Sprintf(`<path d="M%sL%s"%s/>`, at(0, size/2), at(0, -size/2), open)
+	case "crowfoot_one", "crowfoot_many", "crowfoot_one_or_many":
+		// How many, at an end of a relation (#440), with the measures of the canvas: 20 px, less on a short
+		// stretch, opening 25° to each side of the line.
+		foot := min(20, length/2)
+		back, side := foot*math.Cos(25*math.Pi/180), foot*math.Sin(25*math.Pi/180)
+		var d string
+		if *kind != "crowfoot_one" {
+			d = "M" + at(foot-back, side) + "L" + at(foot, 0) + "L" + at(foot-back, -side)
+		}
+		if *kind != "crowfoot_many" {
+			d += "M" + at(back, side) + "L" + at(back, -side)
+		}
+		return fmt.Sprintf(`<path d="%s"%s/>`, d, open)
 	}
 	return fmt.Sprintf(`<path d="M%sL%sL%s"%s/>`, at(size, size/2), at(0, 0), at(size, -size/2), open)
 }

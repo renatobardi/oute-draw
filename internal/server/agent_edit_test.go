@@ -615,3 +615,46 @@ func TestEditSceneRefusesASwimlaneOnBothDoors(t *testing.T) {
 		t.Errorf("code = %q", got)
 	}
 }
+
+// A table (#440), of entities or a plain one, goes the same way: in as code, out as the same code, and changed by the code.
+const (
+	entityTable = "tabela\nusuario \"Usuário\" { id: uuid chave }\ndesenho \"Desenho\" { dono: uuid ref }\nusuario 1 > * desenho : cria\n"
+	plainTable  = "tabela\ncolunas: \"Atividade\", \"Ana\"\nlinha: \"Especificar\", R\n"
+)
+
+func TestEditSceneRefusesATableOnBothDoors(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	for _, d := range e.doors(tok) {
+		for name, code := range map[string]string{"entities": entityTable, "plain": plainTable} {
+			t.Run(d.name+" "+name, func(t *testing.T) {
+				made := e.create(tok, code)
+				if made.Code != code {
+					t.Fatalf("the code of the table came back as %q", made.Code)
+				}
+				before := e.read(tok, made.ID)
+				_, status, text := d.run(made.ID, ops{{"op": "add_node", "id": "x", "label": "x"}}, nil)
+				if status == http.StatusOK || !strings.Contains(text, "edit_scene ainda não vale para a tabela: use update_scene ou apply_diff com o código.") {
+					t.Fatalf("status %d: %s", status, text)
+				}
+				if after := e.read(tok, made.ID); after.Version != before.Version || after.Code != before.Code {
+					t.Errorf("the refused edit changed the drawing: version %d to %d, code %q", before.Version, after.Version, after.Code)
+				}
+			})
+		}
+	}
+	s, err := e.mcp(tok.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := e.create(tok, entityTable).ID
+	if text, failed := e.call(s, "apply_diff", map[string]any{"id": id, "edits": []map[string]any{{"old": "1 > *", "new": "0..1 > 1..*"}}}, nil); failed {
+		t.Fatalf("apply_diff: %s", text)
+	}
+	if text, failed := e.call(s, "update_scene", map[string]any{"id": id, "code": plainTable}, nil); failed {
+		t.Fatalf("update_scene: %s", text)
+	}
+	if got := e.read(tok, id).Code; got != plainTable {
+		t.Errorf("code = %q", got)
+	}
+}

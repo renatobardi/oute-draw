@@ -230,3 +230,28 @@ func TestAThickFreeStrokeIsNotCutAtTheEdge(t *testing.T) {
 		t.Errorf("bounds %v leave out the 60 px ink of a stroke of width 20", b)
 	}
 }
+
+// The crow's feet of a relation (#440), at the size of the canvas: 20 px, half of the last stretch when it is short.
+func TestCrowFeet(t *testing.T) {
+	arrow := func(width int, start, end string) string {
+		return string(SVG(Elements([]json.RawMessage{json.RawMessage(fmt.Sprintf(`{"id":"a","type":"arrow","x":0,"y":0,"width":%d,"height":0,"points":[[0,0],[%d,0]],"startArrowhead":%q,"endArrowhead":%q,"strokeColor":"#000000","strokeWidth":1}`, width, width, start, end))}), nil, ""))
+	}
+	one, many, both := "M81.87 8.45L81.87 -8.45", "M98.13 8.45L80 0L98.13 -8.45", "M98.13 8.45L80 0L98.13 -8.45M81.87 8.45L81.87 -8.45"
+	for _, c := range []struct{ start, end, want string }{
+		{"crowfoot_many", "crowfoot_one", `d="` + one + `"`},
+		{"crowfoot_one", "crowfoot_many", `d="` + many + `"`},
+		{"crowfoot_one", "crowfoot_one_or_many", `d="` + both + `"`},
+		{"crowfoot_one", "crowfoot_many", `d="M18.13 -8.45L18.13 8.45"`},
+	} {
+		if svg := arrow(100, c.start, c.end); !strings.Contains(svg, c.want) {
+			t.Errorf("%s to %s: %s, want %s", c.start, c.end, svg, c.want)
+		}
+	}
+	if svg := arrow(20, "crowfoot_one", "crowfoot_one"); !strings.Contains(svg, `d="M10.94 4.23L10.94 -4.23"`) {
+		t.Errorf("short: %s", svg)
+	}
+	// A name the canvas does not know draws the open arrow, as before.
+	if svg := arrow(100, "crowfoot_one", `x"/><script>`); strings.Contains(svg, "script") {
+		t.Errorf("hostile: %s", svg)
+	}
+}
