@@ -96,3 +96,14 @@ test("o painel de estilo aparece para os desenhados à mão, só com a Cor, e n�
   }
   assert.equal(styleFromScene([{ id: "a", type: "rectangle" } as SceneElement]), null);
 });
+
+test("elemento hostil (de convidado) não derruba o painel nem ganha cor inventada", () => {
+  // O `customData` e as cores vêm de quem escreve no desenho, inclusive convidado sem login.
+  const shape = (id: string, role: unknown, color: unknown) => ({ id, type: "rectangle", customData: { role }, strokeColor: color, backgroundColor: color }) as unknown as SceneElement;
+  const roles = ["__proto__", "constructor", "toString", "", 7, null, { toString: () => "dados" }, ["dados"]];
+  const hostile = roles.map((role, i) => shape(`h${i}`, role, "url(javascript:alert(1))"));
+  assert.equal(styleFromScene(hostile), null, "papel desconhecido não abre o painel");
+  assert.equal(restyleScene(hostile, { style: { color: "strong" } }).patches.size, 0);
+  const many = [...Array.from({ length: 20_000 }, (_, i) => shape(`n${i}`, "dados", { a: i }))];
+  assert.equal(styleFromScene(many)?.color, "pastel");
+});
