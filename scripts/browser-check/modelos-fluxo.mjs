@@ -59,6 +59,25 @@ if (so.includes("1")) {
     const nomes = await nomesDoDialogo(page);
     if (FASE === "depois") confere(NOVOS.every(([n]) => nomes.some((x) => x.startsWith(n))), `${width} px: o diálogo lista os seis modelos novos`);
     await shot(page, `01-home-novo-desenho-${FASE}-${width}`);
+    if (FASE === "depois") {
+      // Rolado até os seis cartões novos, que ficam no fim da lista; cada miniatura tem de ter desenho.
+      const cartoes = page.locator("dialog[open] button").filter({ has: page.locator("svg[viewBox='-20 -40 700 380']") });
+      for (const [nome] of NOVOS) {
+        const c = cartoes.filter({ hasText: nome }).first();
+        const formas = await c.locator("svg[viewBox='-20 -40 700 380']").evaluate((v) => v.children.length).catch(() => 0);
+        confere(formas > 0, `${width} px: a miniatura de "${nome}" tem desenho`, `${formas} elementos`);
+      }
+      await cartoes.filter({ hasText: NOVOS[NOVOS.length - 1][0] }).first().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      await shot(page, `01-home-novo-desenho-novos-depois-${width}`);
+      // E até o fim da lista, onde ficam os que o primeiro corte deixa pela metade.
+      await page.locator("dialog[open], dialog[open] *").evaluateAll((els) => els.forEach((e) => { if (e.scrollHeight > e.clientHeight + 20) e.scrollTop = e.scrollHeight; }));
+      await page.waitForTimeout(500);
+      await shot(page, `01-home-novo-desenho-novos-fim-depois-${width}`);
+      await cartoes.filter({ hasText: NOVOS[0][0] }).first().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      await shot(page, `01-home-novo-desenho-novos-arvore-depois-${width}`);
+    }
     await ctx.close();
   }
 }
@@ -108,10 +127,14 @@ if (so.includes("3")) {
     await page.waitForTimeout(1500);
     const campo = page.locator('textarea[aria-label="Código do diagrama"]');
     const aberto = await campo.isVisible().catch(() => false);
-    if (painel === "fechado" && aberto) await page.keyboard.press("Escape");
+    if (painel === "fechado" && aberto) {
+      // O X do próprio painel (o botão do cabeçalho some abaixo de 1024 px).
+      await page.locator("aside, section, div").filter({ has: campo }).getByRole("button", { name: /Fechar/ }).first().click().catch(() => undefined);
+    }
     await page.waitForTimeout(500);
     const agora = await campo.isVisible().catch(() => false);
     console.log(`visto: ${width} px, painel de código ${agora ? "aberto" : "fechado"} (pedido: ${painel})`);
+    confere(agora === (painel === "aberto"), `${width} px: o painel de código está ${painel} como pedido`);
     const sobra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     confere(sobra <= 0, `${width} px, painel ${painel}: sem rolagem lateral no editor`, `${sobra}`);
     await shot(page, `05-editor-fluxograma-painel-${painel}-depois-${width}`);
