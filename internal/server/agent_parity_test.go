@@ -129,7 +129,7 @@ func TestEveryToolSaysWhatItDoes(t *testing.T) {
 			t.Errorf("a read token is offered %s", name)
 		}
 	}
-	if reads["whoami"] == nil || reads["export_scene"] == nil || len(reads) != 8 {
+	if reads["whoami"] == nil || reads["export_scene"] == nil || len(reads) != 9 {
 		t.Errorf("a read token is offered %v", keys(reads))
 	}
 	// One that only comments still learns who it is.

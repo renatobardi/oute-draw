@@ -42,6 +42,13 @@ func (s *Store) GetDocument(ctx context.Context, sceneID string) (Document, erro
 	return d, err
 }
 
+// DocumentSize is how many bytes the scene's document holds, without reading them, and what
+// Last would be. Both are 0 for a scene without a document.
+func (s *Store) DocumentSize(ctx context.Context, sceneID string) (size, last int64, err error) {
+	err = s.db.QueryRow(ctx, `SELECT coalesce(sum(length(data)), 0), coalesce(max(id), 0) FROM scene_doc_updates WHERE scene_id = $1`, sceneID).Scan(&size, &last)
+	return size, last, notFound(err)
+}
+
 // lockDocument serialises the writers of one document. Ids are then handed out in
 // commit order, so whoever read up to an id has seen every update before it. A scene in
 // the trash is read-only.
