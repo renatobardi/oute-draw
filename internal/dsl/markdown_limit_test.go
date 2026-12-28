@@ -23,7 +23,7 @@ func TestMarkdownWithinTheTimeLimit(t *testing.T) {
 	measured := map[string]bool{}
 	for _, name := range []string{
 		"mixed emphasis", "only asterisks", "bold at the ceiling", "balanced brackets", "nested parentheses", "links at the ceiling",
-		"half definitions", "figure of many ids", "fences at the ceiling", "half tags", "entities", "one line", "joined emoji", "zeros",
+		"half definitions", "figure of many ids", "fences at the ceiling", "half tags", "entities", "half entities", "deep HTML", "combining characters", "one line", "joined emoji", "zeros",
 		"spaces", "empty lines", "lazy quote", "escapes", "paragraphs at the ceiling", "deep items at the ceiling",
 	} {
 		measured[name] = true
