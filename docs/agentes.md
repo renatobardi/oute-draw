@@ -33,6 +33,9 @@ que foi feito e visto. "Não conferido" quer dizer que ninguém tentou, não que
 | Antigravity | — | Não conferido | Não conferido | Não conferido |
 | Manus | — | Não conferido | Não conferido | Não conferido |
 | Cursor (chamado Grok Build desde 30/11/2026) | — | Não conferido | Não conferido | Não conferido |
+| Devin (CLI) | 3000.18.1 | Não conferido | Sim (o JSON da entrada do Cursor, com variável) | As cinco, com sucesso: criar, ler, mudar, exportar e comentar |
+
+A linha do Devin (CLI) é de outra conferência: feita pelo dono da instalação em **28/12/2026**, contra a produção.
 
 Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida na mesma data. O registro de cliente do
 Draw aceita os endereços de retorno que Claude, Antigravity e Cursor documentam (conferido registrando cada um).
@@ -137,6 +140,29 @@ Não conferido. Em `~/.cursor/mcp.json`, só o endereço, e ele pede a autoriza�
 ```
 
 Com token: `"headers": { "Authorization": "Bearer ${env:DRAW_TOKEN}" }`. [Documentação](https://docs.grok.com/build/agents-window/mcp).
+
+## Devin (CLI)
+
+Conferido com token, na versão 3000.18.1. O OAuth não foi conferido. Num `.devin/mcp_config.json` na raiz do projeto
+(o arquivo guarda o nome da variável, não o token):
+
+```json
+{
+  "mcpServers": {
+    "draw": {
+      "url": "https://draw.oute.pro/mcp",
+      "headers": { "Authorization": "Bearer ${env:DRAW_TOKEN}" }
+    }
+  }
+}
+```
+
+O que foi conferido é este conteúdo, o mesmo da entrada do Cursor. O nome e o lugar do arquivo abaixo vêm só da documentação
+do Devin, lida em 28/12/2026: para só você, `.devin/mcp_config.local.json`, que o Git ignora; para todos os seus projetos,
+`~/.config/devin/mcp_config.json` (no Windows, `%APPDATA%\devin\mcp_config.json`). Esses arquivos valem a partir da CLI
+v3000.3; antes disso os servidores ficavam no `config.json`. Sem `"transport"`, um endereço é tratado como HTTP.
+
+Ver o que ele leu: `devin mcp list`. [Documentação](https://docs.devin.ai/cli/extensibility/mcp/configuration).
 
 ## Agente sem MCP
 
