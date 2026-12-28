@@ -483,3 +483,13 @@ test("desfazer no teto da linguagem fica bem abaixo de um segundo de tela parada
   assert.deepEqual(look(engine), before);
   assert.ok(undone < 3000, `${undone} ms`);
 });
+
+test("tudo pintado de uma cor só continua pintado depois de uma fala", async () => {
+  const engine = fakeEngine();
+  const { chat } = start(engine, [created, redis]);
+  await chat.send("desenha");
+  const blue = { strokeColor: "#1971c2", backgroundColor: "#a5d8ff" };
+  for (const el of live(engine)) engine.touch(el.id, blue);
+  await chat.send("põe um Redis");
+  for (const id of ["dsl-n-cliente", "dsl-n-api", "dsl-n-banco"]) assert.deepEqual([engine.get(id).strokeColor, engine.get(id).backgroundColor], Object.values(blue), id);
+});

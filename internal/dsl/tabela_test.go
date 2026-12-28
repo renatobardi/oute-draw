@@ -175,4 +175,12 @@ func TestMermaidERBecomesATable(t *testing.T) {
 	if code, err := e.Code(ctx, res.Elements); err != nil || code != want {
 		t.Errorf("code = %q (%v), want %q", code, err, want)
 	}
+	// Thousands of blocks on one line are read one after the other, not one inside the other.
+	res, err = e.Apply(ctx, "erDiagram\n"+strings.Repeat("a{}", 6_600), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, err := e.Code(ctx, res.Elements); err != nil || code != "tabela\n\na\n" {
+		t.Errorf("code = %q (%v)", code, err)
+	}
 }

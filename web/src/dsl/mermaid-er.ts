@@ -87,7 +87,8 @@ export const parseMermaidEr = (source: string): ParseResult => {
     if (lost.length) found.push({ line, column, message: `Do campo "${shown(name)}" não entra: ${lost.join(", ")}.` });
   };
 
-  const statement = (text: string, line: number, column: number) => {
+  /** Devolve onde começa o que vem depois de um `{`, se a instrução abre um. */
+  const statement = (text: string, line: number, column: number): number | undefined => {
     let pos = 0;
     const read = (pattern: RegExp) => {
       pattern.lastIndex = pos;
@@ -95,7 +96,7 @@ export const parseMermaidEr = (source: string): ParseResult => {
       if (m) pos = pattern.lastIndex;
       return m;
     };
-    const lost = () => void found.push({ line, column, message: `Linha não lida: "${shown(text)}".` });
+    const lost = (): undefined => void found.push({ line, column, message: `Linha não lida: "${shown(text)}".` });
     const turn = /^direction\s+(TB|TD|BT|LR|RL)$/.exec(text);
     if (turn) return void (diagram.style.direction = DIRECTIONS[turn[1]]);
     const first = read(NAME);
@@ -117,24 +118,34 @@ export const parseMermaidEr = (source: string): ParseResult => {
     }
     // Uma entidade, com ou sem apelido, e os campos entre chaves.
     const alias = read(ALIAS);
-    const rest = text.slice(pos).trim();
-    if (rest && !rest.startsWith("{")) return lost();
+    while (/\s/.test(text[pos] ?? "")) pos++;
+    const opens = text[pos] === "{";
+    if (pos < text.length && !opens) return lost();
     const node = entity(first[0], line);
-    if (!node) return void (open = rest ? { node: { id: "", label: "", group: null, order: 0 }, line } : undefined);
-    if (alias && bare(alias[1])) node.label = bare(alias[1]);
-    if (!rest) return;
-    open = { node, line };
-    body(rest.slice(1), line, column + text.length - rest.length + 1);
+    if (node && alias && bare(alias[1])) node.label = bare(alias[1]);
+    if (!opens) return;
+    // Sem lugar para mais uma, os campos ainda são lidos, para não virarem instruções.
+    open = { node: node ?? { id: "", label: "", group: null, order: 0 }, line };
+    return pos + 1;
   };
 
-  /** Dentro das chaves: um campo por linha (ou vários numa linha só, com `;`). */
-  const body = (text: string, line: number, column: number) => {
-    const close = text.replace(/"[^"]*"/g, (s) => " ".repeat(s.length)).indexOf("}");
+  /** O primeiro `}` fora de aspas; aspas sem par não escondem nada. */
+  const closing = (text: string) => {
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === "}") return i;
+      const pair = text[i] === '"' ? text.indexOf('"', i + 1) : -1;
+      if (pair > 0) i = pair;
+    }
+    return -1;
+  };
+
+  /** Dentro das chaves: um campo por linha (ou vários numa linha só, com `;`). Devolve onde começa o que vem depois do `}`. */
+  const body = (text: string, line: number, column: number): number | undefined => {
+    const close = closing(text);
     for (const part of (close < 0 ? text : text.slice(0, close)).split(";")) if (part.trim()) field(part.trim(), line, column, open!.node);
     if (close < 0) return;
     open = undefined;
-    const after = text.slice(close + 1).trim();
-    if (after) statement(after, line, column + close + 1);
+    return close + 1;
   };
 
   source.replace(/\r\n?/g, "\n").split("\n").forEach((raw, i) => {
@@ -147,8 +158,15 @@ export const parseMermaidEr = (source: string): ParseResult => {
       text = HEADER.exec(text)?.[1] ?? "";
       if (!text) return;
     }
-    if (open) body(text, i + 1, column);
-    else statement(text, i + 1, column);
+    // Muitos blocos cabem numa linha: um laço, porque a pilha não dá para milhares.
+    let at = column;
+    while (text) {
+      const next: number | undefined = open ? body(text, i + 1, at) : statement(text, i + 1, at);
+      if (next === undefined) return;
+      const rest = text.slice(next);
+      text = rest.trimStart();
+      at += next + rest.length - text.length;
+    }
   });
   if (open) errors.push({ line: (open as { line: number }).line, column: 1, message: 'Falta "}" para fechar os campos da entidade.' });
   if (!diagram.nodes.length && !errors.length) errors.push({ line: 1, column: 1, message: "O erDiagram não tem nenhuma entidade." });

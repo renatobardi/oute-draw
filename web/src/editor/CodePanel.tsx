@@ -3,7 +3,8 @@
 import { Play, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { codeFromScene, drawParsed, openDraft, parseCode, printDsl, withDirection, withStyle, type CodeDraft, type Direction, type Problem, type View } from "../dsl";
+import { codeFromScene, openDraft, parseCode, printDsl, withDirection, withStyle, type CodeDraft, type Direction, type Problem, type View } from "../dsl";
+import { drawKeepingHand } from "../dsl/keepHand";
 import type { CanvasEngine } from "../engine";
 import { applyStep, stepTreated } from "./applyDecision";
 import { ensureTeamPngs } from "./iconPacks";
@@ -49,7 +50,8 @@ export const CodePanel = ({
   revision: string;
   /** Código vindo do "Novo desenho": é aplicado ao abrir. */
   initial?: string;
-  onInitialUsed: () => void;
+  /** `clean`: o desenho foi montado sem erro nem aviso a mostrar. */
+  onInitialUsed: (clean: boolean) => void;
   /** O campo como estava quando o painel foi fechado. */
   draft?: CodeDraft;
   onDraft: (draft: CodeDraft) => void;
@@ -69,6 +71,7 @@ export const CodePanel = ({
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   const running = useRef(false);
+  const clean = useRef(false);
   const id = useId();
 
   useEffect(() => {
@@ -100,6 +103,7 @@ export const CodePanel = ({
       setErrors(parsed.errors);
       setWarnings(parsed.warnings);
       setFailure("");
+      clean.current = false;
       if (applyStep({ running: false, canEdit, hasErrors: parsed.errors.length > 0 }) === "errors") return true;
       running.current = true;
       setBusy(true);
@@ -108,10 +112,11 @@ export const CodePanel = ({
       try {
         // As figuras do time que o código cita vêm agora, só as que faltam.
         const shown: Problem[] = [];
-        if (!(await drawParsed(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current, (w) => shown.push(...w)))) return false;
+        if (!(await drawKeepingHand(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current, (w) => shown.push(...w)))) return false;
         // Os avisos do desenho (blocos demais na vista isométrica) vêm depois dos do código.
         if (alive.current) setWarnings([...parsed.warnings, ...shown]);
         setCode({ base: kept, text: kept, behind: false });
+        clean.current = !parsed.warnings.length && !shown.length;
       } catch {
         if (alive.current) setFailure("Não foi possível montar o desenho com este código.");
       } finally {
@@ -133,7 +138,7 @@ export const CodePanel = ({
       if (source === undefined) return;
       // Só depois de tratar o código ele sai da fila; se o painel fechar antes, o editor ainda o tem.
       void apply(source).then((treated) => {
-        if (treated && alive.current) onInitialUsed();
+        if (treated && alive.current) onInitialUsed(clean.current);
       });
     }, 100);
     return () => clearTimeout(timer);

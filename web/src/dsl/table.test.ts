@@ -15,6 +15,7 @@ import { parseXml } from "../formats/xml.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
 import { SIMPLE_TABLE_BUDGET, TABLE_BUDGET, budgetOf, framesOf, overBudget } from "./frames.ts";
+import { drawKeepingHand } from "./keepHand.ts";
 import { codeFromScene, decompile, parseCode, printDsl, restyleScene, styleFromScene } from "./index.ts";
 import type { Box, Layout } from "./layout.ts";
 import { DSL_LIMITS, type Diagram } from "./model.ts";
@@ -230,16 +231,18 @@ test("com o conector reto, em cotovelo ou em arco, a relação desenhada também
     for (const direction of DIRECTIONS) {
       const els = await scene(turned(MODEL, `${direction}, conector: ${connector}`));
       const tiles = els.filter((e) => kindOf(e) === "node");
+      // As duas que ela liga: a ponta só encosta na borda.
+      const slack = 3;
       for (const a of els.filter((e) => kindOf(e) === "edge")) {
         const { from, to } = a.customData!.dsl as { from: string; to: string };
         for (const t of tiles) {
           const { id } = t.customData!.dsl as { id: string };
-          if (id === from || id === to) continue;
+          const out = id === from || id === to ? slack : 1;
           const b = boxOf(t);
           for (const [p, q] of segments(a.points.map(([x, y]: Point): Point => [a.x + x, a.y + y]))) {
             for (let k = 0; k <= 40; k++) {
               const [x, y] = [p[0] + ((q[0] - p[0]) * k) / 40, p[1] + ((q[1] - p[1]) * k) / 40];
-              assert.ok(!(x > b.x + 1 && x < b.x + b.width - 1 && y > b.y + 1 && y < b.y + b.height - 1), `${connector} ${direction}: ${a.id} sobre ${id}`);
+              assert.ok(!(x > b.x + out && x < b.x + b.width - out && y > b.y + out && y < b.y + b.height - out), `${connector} ${direction}: ${a.id} sobre ${id}`);
             }
           }
         }
@@ -417,6 +420,51 @@ test("cada relação mira a própria altura no lado da entidade", () => {
   assert.equal(focusOf({ x: 0, y: 0, width: 0, height: 0 }, [0, 0], [1, 1]), 0);
 });
 
+const reapply = async (els: El[], next: string) => {
+  let out: El[] = [];
+  const target = { elements: () => els, applyDiagram: (drawn: unknown[]) => void (out = drawn.map((m) => toSceneElement(m as never)) as unknown as El[]) };
+  assert.ok(await drawKeepingHand(target as never, read(next), next));
+  return new Map(out.map((e) => [e.id, e]));
+};
+
+test("Aplicar com um campo a mais mantém cor, link e letra postos à mão, cada um no campo dele", async () => {
+  const plain = await scene(MODEL);
+  let els = plain.map((e) => (e.groupIds?.[0] === "dsl-ng-usuario" && kindOf(e) !== "node" ? ({ ...e, link: "https://exemplo.test/" } as El) : e));
+  els = change(els, "dsl-n-usuario", { backgroundColor: "#ffeeaa", strokeColor: "#aa0000", link: "https://exemplo.test/" });
+  els = change(els, "dsl-r-usuario", { strokeColor: "#aa0000" });
+  els = change(els, "dsl-f-usuario-1", { strokeColor: "#0000aa", fontSize: 18, width: 120 });
+  els = change(els, "dsl-e-0", { strokeColor: "#00aa00" });
+  // O campo novo entra no começo e empurra os outros; o papel de outra entidade muda.
+  const next = MODEL.replace("  id: uuid chave\n  nome", "  codigo: int ref\n  id: uuid chave\n  nome").replace('desenho "Desenho" [papel: servico]', 'desenho "Desenho" [papel: dados]');
+  const got = await reapply(els, next);
+  assert.deepEqual(["backgroundColor", "strokeColor", "link"].map((k) => got.get("dsl-n-usuario")![k]), ["#ffeeaa", "#aa0000", "https://exemplo.test/"]);
+  assert.equal(got.get("dsl-r-usuario")!.strokeColor, "#aa0000");
+  const nome = got.get("dsl-f-usuario-2")!;
+  assert.deepEqual([nome.text, nome.strokeColor, nome.fontSize, nome.link], ["nome: texto", "#0000aa", 18, "https://exemplo.test/"]);
+  assert.equal(nome.x, got.get("dsl-f-usuario-1")!.x, "o campo continua alinhado à esquerda");
+  assert.equal(got.get("dsl-e-0")!.strokeColor, "#00aa00");
+  // O campo novo nasce sem nada da mão, e o resto sai como o código desenha, com a cor do papel novo nas linhas.
+  assert.ok(!got.get("dsl-f-usuario-0")!.link);
+  const fresh = new Map((await scene(next)).map((e) => [e.id, e]));
+  for (const id of ["dsl-f-usuario-0", "dsl-f-usuario-1", "dsl-n-desenho", "dsl-r-desenho", "dsl-k-desenho-0", "dsl-f-desenho-0"]) assert.equal(got.get(id)!.strokeColor, fresh.get(id)!.strokeColor, id);
+});
+
+test("trocada a paleta por fora, Aplicar não gruda a cor velha nas linhas nem nas marcas da tabela", async () => {
+  // O desenho foi pintado com outro estilo de cor, sem que o código o diga: o que destoa não foi a mão.
+  const old = await scene(MODEL.replace("titulo:", "estilo cor: contorno\ntitulo:"));
+  const doc = (await scene(MODEL)).find((e) => e.customData?.dsl?.doc)!.customData!.dsl.doc;
+  const els = old.map((e) => (e.customData?.dsl?.doc ? ({ ...e, customData: { ...e.customData, dsl: { ...e.customData.dsl, doc } } } as El) : e));
+  const next = MODEL.replace("  email\n", "  email\n  foto: arquivo\n");
+  const got = await reapply(els, next);
+  for (const e of await scene(next)) if (["node", "nrule", "nkey", "nfield"].includes(kindOf(e)!)) assert.equal(got.get(e.id)!.strokeColor, e.strokeColor, e.id);
+});
+
+test("na tabela simples, a cor de uma célula segue a linha e a coluna dela quando entra outra antes", async () => {
+  const els = change(await scene(RACI), "dsl-c-2-2", { strokeColor: "#aa0000" });
+  const got = await reapply(els, RACI.replace('linha: "Esp', 'linha: Pensar, R, A\nlinha: "Esp').replace('"Atividade", ', '"Atividade", "Zeca", ').replace(/^(linha: (?:"[^"]*"|\w+))/gm, "$1, I"));
+  assert.deepEqual([...got.values()].filter((e) => e.strokeColor === "#aa0000").map((e) => e.id), ["dsl-c-3-3"]);
+});
+
 // ------------------------------------------------------------------ erDiagram
 
 const ER = `---
@@ -484,7 +532,13 @@ test("erDiagram hostil: nomes que colidem, palavras da linguagem, aspas e chaves
   assert.equal(parseCode("erDiagram\n").errors.length, 1);
   assert.equal(parseCode(`erDiagram\na\n${"? ?\n".repeat(4000)}`).warnings.length, 31);
   assert.ok(parseCode(`erDiagram\n${"x".repeat(20_001)}`).errors[0].message.includes("grande demais"));
-  for (const bad of ["erDiagram\n" + "a ||".repeat(4900), "erDiagram\n" + " ".repeat(19_000) + "x", "erDiagram\na[" + '"'.repeat(19_000), "erDiagram\na {" + "}".repeat(19_000)]) {
+  // Milhares de blocos na mesma linha não estouram a pilha, e a coluna do que vem depois continua certa.
+  const many = `erDiagram\n${"a{}".repeat(6_600)}`;
+  assert.deepEqual(parseCode(many).errors, []);
+  assert.deepEqual(parseCode(many).diagram.nodes.map((n) => n.id), ["a"]);
+  assert.deepEqual(parseCode('erDiagram\n  a{} b {int x PK "}"} c{} ? ?').warnings.map((w) => w.column), [10, 28]);
+  assert.equal(parseCode(`erDiagram\n${Array.from({ length: 2_800 }, (_, i) => `e${i}{}`).join("")}`).errors.length, 1);
+  for (const bad of [many, "erDiagram\n" + "a{x}".repeat(4_900), "erDiagram\n" + 'a{"}'.repeat(4_900), "erDiagram\n" + "a ||".repeat(4900), "erDiagram\n" + " ".repeat(19_000) + "x", "erDiagram\na[" + '"'.repeat(19_000), "erDiagram\na {" + "}".repeat(19_000)]) {
     const started = Date.now();
     parseCode(bad);
     assert.ok(Date.now() - started < 1000, bad.slice(0, 20));

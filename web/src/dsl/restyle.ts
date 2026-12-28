@@ -610,9 +610,10 @@ const restyleWith = (
   const drawn = arrows.flatMap((a) => (a.meta?.k === "edge" ? [{ id: a.el.id, meta: a.meta }] : [])).sort((a, b) => num(a.meta.i) - num(b.meta.i));
   const isBack = returnEdges({ edges: drawn.map((a) => a.meta) } as unknown as Diagram);
   // Na raia nenhuma ligação passa sobre um passo (#439), nem na tabela sobre uma entidade (#440): todas são conferidas como as de volta, com qualquer conector.
+  const table = [...tiles.values()].some((el) => (dslOf(el) as { table?: unknown }).table === 1);
   const strict = live.some((el) => {
-    const m = dslOf(el) as { doc?: { kind?: unknown }; table?: unknown } | undefined;
-    return m?.doc?.kind === "swimlane" || m?.table === 1;
+    const m = dslOf(el) as { doc?: { kind?: unknown } } | undefined;
+    return table || m?.doc?.kind === "swimlane";
   });
   const back = new Set(drawn.filter((_, i) => strict || isBack[i]).map((a) => a.id));
 
@@ -666,7 +667,10 @@ const restyleWith = (
     // Sem nenhuma que sirva (nó movido à mão), vale o cotovelo arredondado.
     let points = roundCorners(route);
     let at: Point | null = null;
+    const ends = [box(from), box(to)].map((b) => grow(b, -2));
     for (const line of lines) {
+      // Na tabela (#440) os lados são altos, e a curva pode entrar numa das duas que ela liga: vale o cotovelo.
+      if (table && line.direct && segments(line.points).some((s) => ends.some((b) => clip(s[0], s[1], b)))) continue;
       if (e.back && avoid && !avoid.clears(line.points, el.id, [from.id, to.id])) continue;
       let spot = line.direct ? null : kept;
       if (size && !spot) {

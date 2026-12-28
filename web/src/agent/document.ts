@@ -1,31 +1,14 @@
 // Segunda entrada que o servidor Go executa (internal/dsl): o documento de um desenho em Markdown, para a
 // exportação do workspace. É o mesmo Markdown que o botão "Exportar em Markdown" baixa, sem as figuras:
-// elas são recortes do desenho, que vai no mesmo pacote.
+// elas são recortes do desenho, que vai no mesmo pacote. E o caminho de volta: o Markdown de um agente vira a
+// mudança que leva o documento gravado até ele.
 import "./documentHost.ts";
-import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
-import * as Y from "yjs";
-
 import { MarkdownTooLarge, toAgentMarkdown, toMarkdown } from "../document/markdown.ts";
-import { DOC_FIELD } from "../document/schema.ts";
+import { contentOf, open } from "./records.ts";
 
-/** `updates` são os registros do documento, do mais antigo ao mais novo. `json` é null quando não há texto. */
 const read = (updates: Uint8Array[]) => {
-  const doc = new Y.Doc();
-  let damaged = 0;
-  for (const update of updates) {
-    try {
-      Y.applyUpdate(doc, update);
-    } catch {
-      // Um registro estragado não impede de ler o resto, como no editor.
-      damaged++;
-    }
-  }
-  const fragment = doc.getXmlFragment(DOC_FIELD);
-  return {
-    unreadable: updates.length > 0 && damaged === updates.length,
-    damaged,
-    json: fragment.length === 0 ? null : yXmlFragmentToProsemirrorJSON(fragment),
-  };
+  const { doc, ...rest } = open(updates);
+  return { ...rest, json: contentOf(doc) };
 };
 
 /** "" quando não há texto. */
@@ -57,4 +40,9 @@ const bytes = (updates: ArrayBuffer[]) => updates.map((u) => new Uint8Array(u));
 Object.assign(globalThis, {
   drawDocument: (...updates: ArrayBuffer[]) => documentMarkdown(bytes(updates)),
   drawDocumentForAgent: (...updates: ArrayBuffer[]) => JSON.stringify(documentForAgent(bytes(updates))),
+  // Carregado só na hora: o script roda de novo a cada chamada, e a leitura não paga pelo que não usa.
+  drawApplyMarkdown: async (markdown: string, ...updates: ArrayBuffer[]) => {
+    const { applyMarkdownText } = await import("./applyMarkdown.ts");
+    return applyMarkdownText(bytes(updates), markdown);
+  },
 });
