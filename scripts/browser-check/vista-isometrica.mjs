@@ -48,6 +48,21 @@ const salvo = async () => {
   return elements.filter((e) => !e.isDeleted);
 };
 const kind = (e) => e.customData?.dsl?.k;
+const LIMITE_ROTULO_PX = 8;
+let nasce; // a distância do rótulo do código ao traço da seta, na primeira medida
+/** Distância de um ponto ao traço da seta (a poligonal dos pontos dela). */
+const distanciaAoTraco = (a, [px, py]) => {
+  const pts = a.points.map(([x, y]) => [a.x + x, a.y + y]);
+  let menor = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, ay] = pts[i];
+    const [dx, dy] = [pts[i + 1][0] - ax, pts[i + 1][1] - ay];
+    const len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len)) : 0;
+    menor = Math.min(menor, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+  }
+  return menor;
+};
 const por = (els) => new Map(els.map((e) => [e.id, e]));
 
 /** A que profundidade do contorno do topo (losango ou elipse) o ponto está: 0 no contorno, negativo dentro. */
@@ -68,6 +83,16 @@ const conferir = (els, gesto) => {
   }
   const longe = pontas.filter((p) => !(Math.abs(p) <= LIMITE_PX));
   confere(setas.length === 4 && pontas.length === 8 && !longe.length, `${gesto}: as 8 pontas das 4 setas presas ao topo e a no máximo ${LIMITE_PX} px do contorno`, longe.length ? JSON.stringify(pontas) : `maior ${Math.max(...pontas.map(Math.abs))} px`);
+  // O rótulo do código ("chama": pílula e texto, sem `containerId`) fica junto da seta dele: no mesmo centro um do outro e à mesma
+  // distância do traço de quando nasceu, com `LIMITE_ROTULO_PX` de folga (a regra do #483, na vista isométrica).
+  const [pilula, rotulo, seta] = ["dsl-e-1-pill", "dsl-e-1-label", "dsl-e-1"].map((i) => m.get(i));
+  if (pilula && rotulo && seta) {
+    const centro = (e) => [e.x + e.width / 2, e.y + e.height / 2];
+    const ao = distanciaAoTraco(seta, centro(pilula));
+    const juntos = Math.hypot(...centro(pilula).map((v, i) => v - centro(rotulo)[i]));
+    nasce ??= ao;
+    confere(Math.abs(ao - nasce) <= LIMITE_ROTULO_PX && juntos <= 1, `${gesto}: o rótulo "${rotulo.text}" (pílula e texto) à distância de nascença do traço da seta dele (${nasce.toFixed(1)} px, folga ${LIMITE_ROTULO_PX} px), com o mesmo centro`, `a ${ao.toFixed(1)} px do traço, pílula e texto a ${juntos.toFixed(1)} px um do outro`);
+  }
   const tiles = els.filter((e) => kind(e) === "node");
   const fora = tiles.filter((t) => {
     const l = m.get(`${t.id}-label`);
@@ -143,9 +168,10 @@ confere(iso0.find((e) => e.id === "dsl-n-db")?.type === "ellipse", "isométrica:
 confere(iso0.find((e) => e.id === "dsl-n-site-left")?.strokeStyle === "dashed", "isométrica: o externo é tracejado");
 conferir(iso0, "isométrica, recém-desenhada");
 ordem(iso0, "isométrica, recém-desenhada");
+// A 390 px o painel abre como folha por um botão: fecha antes de caber na tela, senão o canvas útil é menor e o zoom sai menor.
+if (width < 500) { const f = page.getByRole("button", { name: "Estilo do diagrama" }); if (await f.count()) await f.first().click(); await page.waitForTimeout(300); }
 await page.getByRole("button", { name: "Caber na tela" }).click();
 await page.waitForTimeout(1200);
-if (width < 500) { const f = page.getByRole("button", { name: "Estilo do diagrama" }); if (await f.count()) await f.first().click(); await page.waitForTimeout(300); }
 await shot(page, PR, `05-editor-vista-isometrica-depois-${width}`);
 
 // 2b. O código ganhou a linha `vista`.
@@ -257,8 +283,11 @@ if (width >= 500) {
   await page.mouse.up();
   await page.waitForTimeout(1200);
   els = await salvo();
-  const d2 = new Set(els.filter((e) => e.type !== "arrow" && a0.has(e.id)).map((e) => `${(e.x - a0.get(e.id)[0]).toFixed(0)},${(e.y - a0.get(e.id)[1]).toFixed(0)}`));
-  confere(d2.size === 1 && !d2.has("0,0"), "tudo selecionado: pisos, blocos e nomes andaram juntos, com um deslocamento só", [...d2].join(" | "));
+  const quem = (e) => `${(e.x - a0.get(e.id)[0]).toFixed(0)},${(e.y - a0.get(e.id)[1]).toFixed(0)}`;
+  // O rótulo da seta (pílula e texto do código) é conferido à parte, junto da seta (`conferir`): ele não anda por um deslocamento fixo.
+  const movidos = els.filter((e) => e.type !== "arrow" && a0.has(e.id) && !["epill", "elabel"].includes(kind(e)));
+  const d2 = new Set(movidos.map(quem));
+  confere(d2.size === 1 && !d2.has("0,0"), "tudo selecionado: pisos, blocos e nomes andaram juntos, com um deslocamento só", [...d2].map((d) => `${d}: ${movidos.filter((e) => quem(e) === d).length} elementos${d2.size > 1 ? ` (${movidos.filter((e) => quem(e) === d).slice(0, 4).map((e) => e.id).join(", ")})` : ""}`).join(" | "));
   conferir(els, "depois de mover tudo");
   ordem(els, "depois de mover tudo");
   await shot(page, PR, `05-editor-vista-mover-tudo-${width}`);
@@ -266,7 +295,8 @@ if (width >= 500) {
 
 // 6. Voltar para plano: o desenho de antes (mesmas peças e posições do que o código gera em plano).
 await page.keyboard.press("Escape");
-await page.mouse.click(width - 20, 700);
+await page.mouse.click(width - 30, 110);
+await page.waitForTimeout(500);
 aside = await painel();
 await vista("Plana").click();
 await page.waitForTimeout(2500);

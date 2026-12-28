@@ -24,13 +24,18 @@ const source = lines.join("\n");
 const parsed = parseCode(source);
 if (parsed.errors.length) throw new Error(JSON.stringify(parsed.errors[0]));
 
+// Relógio e tempo de CPU do processo: numa máquina com outra carga o relógio oscila e o de CPU quase não.
 const tempos = [];
+const cpus = [];
 let elementos = 0;
 for (let i = 0; i < rodadas; i++) {
+  const cpu = process.cpuUsage();
   const t = performance.now();
   const out = await compileDiagram(parsed.diagram, source);
   tempos.push(Math.round(performance.now() - t));
+  const gasto = process.cpuUsage(cpu);
+  cpus.push(Math.round((gasto.user + gasto.system) / 1000));
   elementos = out.elements.length;
 }
-const mediana = [...tempos].sort((a, b) => a - b)[Math.floor(tempos.length / 2)];
-console.log(`${repo}: vista ${vista || "plana"}, ${parsed.diagram.nodes.length} nós, ${parsed.diagram.edges.length} ligações, ${source.length} caracteres, ${elementos} elementos; ${rodadas} rodadas: ${tempos.join(" ms, ")} ms (mediana ${mediana} ms)`);
+const mediana = (l) => [...l].sort((a, b) => a - b)[Math.floor(l.length / 2)];
+console.log(`${repo}: vista ${vista || "plana"}, ${parsed.diagram.nodes.length} nós, ${parsed.diagram.edges.length} ligações, ${source.length} caracteres, ${elementos} elementos; ${rodadas} rodadas; relógio ${tempos.join(", ")} ms (mediana ${mediana(tempos)}); CPU ${cpus.join(", ")} ms (mediana ${mediana(cpus)})`);
