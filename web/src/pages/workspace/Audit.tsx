@@ -17,9 +17,12 @@ export const Audit = () => {
   const alive = useRef(true);
   /** A primeira página como chegou: é o que o ciclo manda de volta. */
   const first = useRef<AuditPage | null>(null);
+  /** Uma carga pedida pela pessoa no ar: a página seguinte vai ser colada à que está na tela. */
+  const loading = useRef(false);
 
   /** A primeira página (`before` vazio) ou a seguinte às que já estão na tela. */
   const load = useCallback(async (before: string) => {
+    loading.current = true;
     setBusy(true);
     setError("");
     try {
@@ -31,6 +34,7 @@ export const Audit = () => {
     } catch (e) {
       if (alive.current) setError(e instanceof ApiError ? e.message : "Verifique a conexão.");
     } finally {
+      loading.current = false;
       if (alive.current) setBusy(false);
     }
   }, []);
@@ -45,9 +49,11 @@ export const Audit = () => {
   // Só a primeira página se atualiza sozinha (#496): com outras carregadas, a lista fica como está.
   useAutoRefresh(async () => {
     const had = first.current;
-    if (!had || events !== had.events) return;
+    if (!had || events !== had.events || loading.current) return;
     const page = await api.audit("", had).catch(() => had);
-    if (!alive.current || page === had) return;
+    // "Carregar mais" clicado com este pedido no ar: trocar a primeira página agora deixaria um buraco
+    // entre ela e a seguinte, que sai com o cursor antigo.
+    if (!alive.current || loading.current || page === had) return;
     setEvents((current) => {
       if (current !== had.events) return current;
       first.current = page;

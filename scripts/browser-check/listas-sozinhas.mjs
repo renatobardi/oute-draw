@@ -1,8 +1,9 @@
 // As listas do workspace se atualizam sozinhas (#496): duas pessoas no app local, cada uma na sua sessão.
 // Pede o app em `DRAW_AUTH_MODE=proxy`, com `DRAW_ADMIN_EMAILS=ana@exemplo.test`, num banco vazio.
-//   node scripts/browser-check/listas-sozinhas.mjs [pedidos|capturas|sessoes]
+//   node scripts/browser-check/listas-sozinhas.mjs [pedidos|capturas|sessoes|carregar-mais]
 // `pedidos`: quantos pedidos à API uma aba parada faz em 120 s. `capturas`: as telas com dados fixos
 // (DRAW_FASE=antes|depois). `sessoes`: o que uma muda aparece na outra, e quando nada sai.
+// `carregar-mais`: só o passo da Auditoria (`DRAW_LATENCIA` em ms, `DRAW_VEZES`), que `sessoes` também faz.
 import { base, engine, launch, log, shot, widths } from "./lib.mjs";
 
 const [ANA, BIA] = ["ana@exemplo.test", "bia@exemplo.test"];
@@ -52,6 +53,43 @@ const go = async (p, path = "") => {
   await p.page.waitForLoadState("networkidle");
 };
 
+// "Carregar mais" clicado com a atualização da primeira página no ar: nenhuma linha some do meio.
+async function loadMore(other, run) {
+  const latency = Number(process.env.DRAW_LATENCIA ?? 250);
+  const times = Number(process.env.DRAW_VEZES ?? 3);
+  const seed = await other.call("GET", api("/audit"));
+  for (let i = seed.events.length; i < 60; i++) await other.call("POST", api("/tokens"), { name: `Aud ${run} ${i}`, scopes: ["read"], days: 7 }).then((r) => other.call("DELETE", api(`/tokens/${r.token.id}`)));
+  const slow = await person(ANA);
+  await go(slow, "/auditoria");
+  await slow.ctx.route("**/api/w/**", async (route) => {
+    await sleep(latency);
+    await route.continue();
+  });
+  for (let i = 0; i < times; i++) {
+    await go(slow, "/auditoria");
+    await other.call("POST", api("/invites"), { email: `mais-${i}-${run}@exemplo.test`, role: "viewer" });
+    await slow.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await sleep(80);
+    await slow.page.getByRole("button", { name: "Carregar mais" }).click();
+    await sleep(1_500);
+    const shown = await slow.page.locator("tbody tr time").evaluateAll((l) => l.map((e) => e.getAttribute("datetime")));
+    const all = [];
+    for (let before = ""; ; ) {
+      const p = await other.call("GET", api(`/audit${before ? `?before=${encodeURIComponent(before)}` : ""}`));
+      all.push(...p.events.map((e) => e.at));
+      if (!p.next || all.length > shown.length) break;
+      before = p.next;
+    }
+    // A tela pode não ter o evento novo, no topo; o que mostra tem de ser um trecho sem buraco.
+    const from = all.indexOf(shown[0]);
+    const whole = from >= 0 && shown.every((at, k) => at === all[from + k]);
+    ok(shown.length > 50 && whole, `"Carregar mais" com a atualização no ar (+${latency} ms), vez ${i + 1}: ${shown.length} linhas, ${whole ? "sem buraco" : "COM buraco"}`);
+  }
+  await slow.ctx.close();
+}
+
+if (what === "carregar-mais") await loadMore(await person(ANA), Date.now().toString(36));
+
 if (what === "pedidos") {
   await go(ana);
   ana.seen.length = 0;
@@ -71,7 +109,8 @@ if (what === "capturas") {
     await ana.call("POST", api("/invites"), { email: "caio@exemplo.test", role: "viewer" });
     await ana.call("POST", api("/tokens"), { name: "Agente de teste", scopes: ["read"], days: 90 });
   }
-  const screens = [["03-workspace-grade", ""], ["03-workspace-lixeira", "/lixeira"], ["03-workspace-membros", "/membros"], ["tokens", "/tokens"], ["auditoria", "/auditoria"]];
+  const screens = [["03-workspace-grade", ""], ["03-workspace-lixeira", "/lixeira"], ["03-workspace-membros", "/membros"], ["tokens", "/tokens"], ["auditoria", "/auditoria"], ["sem-colecao", "/sem-colecao"]];
+  screens.push(["colecao", `/colecao/${(await ana.call("GET", api("/collections")))[0].id}`]);
   for (const width of widths) {
     const p = await person(ANA, width);
     for (const [name, path] of screens) {
@@ -217,6 +256,24 @@ if (what === "sessoes") {
   await sleep(2_000);
   const now = await ana.page.locator("tbody tr").count();
   ok(now > rows, `auditoria: ${rows} → ${now} linhas`);
+
+  // Depois de trocar o papel de um membro o foco fica no `<select>`: a lista segue sem clicar fora.
+  await go(ana, "/membros");
+  const role = ana.page.getByRole("combobox", { name: `Papel de ${BIA}` });
+  await role.click();
+  await ana.page.keyboard.press("Escape");
+  await role.selectOption("viewer");
+  await sleep(2_000);
+  const held = `sel-${run}@exemplo.test`;
+  await other.call("POST", api("/invites"), { email: held, role: "viewer" });
+  const focused = await ana.page.evaluate(() => document.activeElement?.tagName);
+  t = Date.now();
+  await ana.page.getByRole("cell", { name: held, exact: true }).waitFor({ timeout: 62_000 }).then(
+    () => ok(true, `papel trocado, foco em ${focused}: o convite de outra sessão aparece em ${((Date.now() - t) / 1000).toFixed(1)} s, sem clicar fora`),
+    () => ok(false, `papel trocado, foco em ${focused}: o convite não apareceu`),
+  );
+
+  await loadMore(other, run);
 
   // Quem deixa de ser membro: o 404 segue o caminho de hoje.
   await go(bia);

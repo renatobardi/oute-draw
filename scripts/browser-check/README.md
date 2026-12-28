@@ -5,7 +5,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 
 | Script | O que confere |
 |---|---|
-| `listas-sozinhas.mjs` | As listas do workspace que se atualizam sozinhas (#496), com duas pessoas (app em `DRAW_AUTH_MODE=proxy`, `DRAW_ADMIN_EMAILS=ana@exemplo.test`, banco vazio): o que uma cria aparece na outra em até 30 s, o ciclo sem mudança recebe 304 sem refazer a tela, e nada sai com janela, menu, aba oculta ou busca em digitação. O argumento `pedidos` conta os pedidos de uma aba parada em 121 s e `capturas` guarda as telas (`DRAW_FASE`, `DRAW_PR`). `BROWSER=firefox\|chromium\|webkit`. |
+| `listas-sozinhas.mjs` | As listas do workspace que se atualizam sozinhas (#496), com duas pessoas (app em `DRAW_AUTH_MODE=proxy`, `DRAW_ADMIN_EMAILS=ana@exemplo.test`, banco vazio): o que uma cria aparece na outra em até 30 s, o ciclo sem mudança recebe 304 sem refazer a tela, e nada sai com janela, menu, aba oculta ou busca em digitação; depois de trocar um papel o `<select>` em foco não segura o ciclo, e "Carregar mais" na Auditoria com a atualização no ar não perde linha (argumento `carregar-mais`, `DRAW_LATENCIA` e `DRAW_VEZES`). O argumento `pedidos` conta os pedidos de uma aba parada em 121 s e `capturas` guarda as telas (`DRAW_FASE`, `DRAW_PR`). `BROWSER=firefox\|chromium\|webkit`. |
 | `icones-erro.mjs` | Os três ramos de erro do download da figura de um ícone do time (inserir, painel Código, trocar o estilo). |
 | `biblioteca-pedidos.mjs` | Biblioteca antes e depois do #166, nos dois temas e larguras, pixel a pixel; pedidos de figura da grade visível e da margem do `loading="lazy"`. |
 | `biblioteca-capturas.mjs` | As capturas da Biblioteca do #168 (busca, dica, nós, caber na tela, exportar). |
