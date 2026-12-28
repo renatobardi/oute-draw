@@ -10,13 +10,13 @@ const model: Model = {
   code: `titulo: Ciclo AI-DLC
 estilo direcao: direita
 grupo "Inception" papel: mensageria {
-  elab "Mob elaboration" [icone: usuarios, legenda: "IA pergunta, time valida"]
+  elab "Mob elaboration" [icone: usuarios, legenda: "IA pergunta, time valida", papel: pessoa]
   units "Unidades" [icone: arquivo]
 }
 grupo "Construction" papel: servico {
-  design "Desenho" [icone: ia]
-  code "Código" [icone: codigo, legenda: "em bolts"]
-  val "Validação" [icone: escudo, papel: seguranca]
+  design "Desenho" [icone: ia, papel: ia]
+  code "Código" [icone: codigo, legenda: "em bolts", papel: ia]
+  val "Validação" [icone: escudo, papel: pessoa]
 }
 grupo "Operations" papel: dados {
   dep "Deploy IaC" [icone: nuvem]

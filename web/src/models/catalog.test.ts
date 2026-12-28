@@ -4,6 +4,7 @@ import { before, test } from "node:test";
 
 import { readdirSync } from "node:fs";
 
+import { effectiveRole } from "../dsl/compile.ts";
 import { budgetOf, framesOf, overBudget } from "../dsl/frames.ts";
 import { parseCode } from "../dsl/index.ts";
 import { loadBrands, loadClouds } from "../dsl/packs.ts";
@@ -126,4 +127,15 @@ test("o fluxo de autenticação é um modelo de sequência da etapa Decidir e pr
   const d = parseCode(m.code!).diagram;
   assert.equal(d.kind, "sequence");
   assert.ok(d.nodes.length <= 7 && d.edges.length <= 20, `${d.nodes.length} participantes, ${d.edges.length} mensagens`);
+});
+
+test("os modelos de IA marcam com papel pessoa e ia os passos de pessoa e de agente (#428)", () => {
+  const papeis = (id: string) => {
+    const d = parseCode(MODELS.find((m) => m.id === id)!.code!).diagram;
+    return Object.fromEntries(d.nodes.map((n) => [n.id, effectiveRole(d, n.role, n.group)]));
+  };
+  const de = (id: string, role: string) => Object.entries(papeis(id)).filter(([, r]) => r === role).map(([n]) => n).sort();
+  assert.deepEqual([de("ciclo-aidlc", "pessoa"), de("ciclo-aidlc", "ia")], [["elab", "val"], ["code", "design"]]);
+  assert.deepEqual([de("spec-codigo", "pessoa"), de("spec-codigo", "ia")], [["int", "rev"], ["cod", "tst"]]);
+  assert.deepEqual([de("agente-rag", "pessoa"), de("agente-rag", "ia")], [["user"], ["orq"]]);
 });
