@@ -177,15 +177,16 @@ func Public(ctx context.Context, shown []Shown, files map[string]File, backgroun
 
 	defined := map[string]string{} // file id → symbol id, "" when its content is unusable
 	clips, spent := 0, 0
+	var hatch Hatching
 	for _, el := range shown {
 		body, drawn := "", el.Element
 		switch {
 		case el.clip != nil && (el.Kind == "line" || el.Kind == "arrow"):
-			body, drawn.Angle = trace(el.Element, *el.clip), 0
+			body, drawn.Angle = trace(el.Element, *el.clip, &hatch), 0
 		case el.cut != nil:
 			body = textCut(el.Element, el.cut)
 		case el.Kind != "image":
-			body = shape(el.Element, nil)
+			body = shape(el.Element, nil, &hatch)
 		case !el.withheld:
 			id := *el.Image.File
 			symbol, done := defined[id]
