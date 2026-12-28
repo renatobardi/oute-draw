@@ -6,6 +6,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | Script | O que confere |
 |---|---|
 | `icones-erro.mjs` | Os três ramos de erro do download da figura de um ícone do time (inserir, painel Código, trocar o estilo). |
+| `chave-no-webkit.mjs` | O ícone `chave` (#395), a 1280 px: o ponto gravado na figura tem a cor do papel e o navegador o pinta nela, com capturas do nó; e, a 1280 e 390 px, o painel "Código do diagrama" diante do clique fora (papel, cabeçalho, barra de ferramentas). `BROWSER=webkit\|chromium\|firefox`. |
 | `biblioteca-pedidos.mjs` | Biblioteca antes e depois do #166, nos dois temas e larguras, pixel a pixel; pedidos de figura da grade visível e da margem do `loading="lazy"`. |
 | `biblioteca-capturas.mjs` | As capturas da Biblioteca do #168 (busca, dica, nós, caber na tela, exportar). |
 | `caber-na-tela.mjs` | "Caber na tela" a 390 e 1280 px (#194): três nós de cor viva, conferidos por pixel inteiros, fora da barra, do dock de zoom e da folha do painel. `DRAW_FASE=antes` ou `depois` dá o sufixo das capturas. |
