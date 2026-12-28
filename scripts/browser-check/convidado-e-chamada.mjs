@@ -2,7 +2,7 @@
 // Abre o mesmo desenho em quatro contextos do Chromium, com microfone falso: dois membros (modo dev), um
 // convidado por link de leitura e um por link de edição, cujo nome é igual ao do membro. Confere:
 //  1. presença: o membro vê os dois convidados marcados; o nome igual ao do membro sai "(convidado)";
-//  2. o convidado não tem o botão "Chamada" nem a barra da chamada;
+//  2. o convidado não tem o botão "Chamada", a barra da chamada nem o "Voltar aos desenhos" (o membro tem);
 //  3. com os dois membros em chamada, cada um abre uma conexão de mídia, e a barra mostra com quem;
 //  4. os convidados mandam, pela própria conexão ao vivo, o anúncio e a oferta de mídia: nenhum membro abre
 //     outra conexão, nenhum recebe a mensagem, e nenhum convidado recebe sinalização da chamada;
@@ -122,6 +122,14 @@ for (const width of [1280, 390]) {
     const acesso = await g.page.evaluate(async (u) => (await (await fetch(u, { headers: { "X-Guest-Name": "x" } })).json()), `${base}/api/public/s/${nome === "leitura" ? view.token : edit.token}`);
     confere(botoes === 0, `convidado de ${nome}: nenhum botão de chamada (${botoes})`);
     confere(acesso.access.canCall !== true && (acesso.iceServers ?? []).length === 0, `convidado de ${nome}: canCall=${acesso.access.canCall}, iceServers=${JSON.stringify(acesso.iceServers)}`);
+  }
+  // 2b. Nem o "Voltar aos desenhos" (#499, #521): o botão do cabeçalho só tem `aria-label`, por isso o papel e o nome, não o texto.
+  // O membro, no mesmo desenho, é o controle de que a busca acha o botão.
+  const voltar = (page) => page.getByRole("button", { name: "Voltar aos desenhos" }).count();
+  confere((await voltar(m1.page)) === 1, `o membro tem o botão "Voltar aos desenhos" (${await voltar(m1.page)})`);
+  for (const [nome, g] of [["leitura", gv], ["edição", ge]]) {
+    const n = await voltar(g.page);
+    confere(n === 0, `convidado de ${nome}: nenhum botão "Voltar aos desenhos" (${n})`);
   }
   await shot(gv.page, "06-link-pode-ver", width);
   await shot(ge.page, "06-link-pode-editar", width);
