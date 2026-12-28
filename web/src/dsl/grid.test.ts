@@ -154,6 +154,8 @@ test("cada erro diz a linha e a coluna, e um erro nas colunas não acusa cada ca
     ["grade\ncolunas: 3\nc [coluna: 1, largura: 0]\n", [[3, 24, 'Largura inválida "0": use quantas colunas o cartão ocupa.']]],
     ["grade\ncolunas: 3\nc [coluna: 4]\n", [[3, 12, 'Coluna "4" não foi declarada.']]],
     ["grade\na\nb\n", [[2, 1, GRID_NO_COLUMNS]]],
+    // Uma palavra errada antes das colunas é um erro só.
+    ['grade\nitulo: X\ncolunas: 2\nlinhas: "L"\na [coluna: 1, linha: "L"]\n', [[2, 1, GRID_NO_COLUMNS]]],
     ["grade\nlinhas: 2\n", [[1, 1, 'Falta "colunas:" na grade.']]],
     ['grade\ncolunas: "A", "A"\nc [coluna: "A"]\nd [coluna: "Z"]\n', [[2, 15, 'Coluna "A" já foi declarada.']]],
     ['grade\ncolunas: "A", ""\n', [[2, 15, "Falta o nome da coluna."]]],

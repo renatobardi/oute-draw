@@ -405,7 +405,10 @@ export const parseDsl = (source: string): ParseResult => {
   const trackAt = { columns: new Map<string, number>(), rows: new Map<string, number>() };
   /** Quantos cartões há em cada célula. */
   const stacked = new Map<string, number>();
+  /** O primeiro cartão posto numa célula fecha as colunas, as linhas e os eixos. */
   let cardSeen = false;
+  /** Só o primeiro cartão antes de `colunas:` diz que ela falta: uma palavra errada ali não acusa o resto do código. */
+  let early = false;
 
   /** `colunas:`, `linhas:` ou `eixos:` da grade: nomes separados por vírgula ou, menos nos eixos, quantas são. */
   const tracks = (kind: "columns" | "rows" | "axes", word: string, at: number) => {
@@ -447,8 +450,8 @@ export const parseDsl = (source: string): ParseResult => {
   /** A célula de um cartão. `null`: as colunas ou as linhas têm erro, já dito. */
   const cellOf = (id: string, at: number, placed: Placed): DiagramCell | null => {
     if (!declared.has("columns")) {
-      declared.add("columns");
-      broken.add("columns");
+      if (early) return null;
+      early = true;
       throw new Stop(at, GRID_NO_COLUMNS);
     }
     if (broken.has("columns") || broken.has("rows")) return null;
@@ -474,6 +477,7 @@ export const parseDsl = (source: string): ParseResult => {
     const keys = Array.from({ length: span }, (_, i) => `${row} ${column + i}`);
     if (keys.some((key) => (stacked.get(key) ?? 0) >= DSL_LIMITS.cards)) throw new Stop(at, `Cartões demais na mesma célula (máximo de ${DSL_LIMITS.cards}).`);
     for (const key of keys) stacked.set(key, (stacked.get(key) ?? 0) + 1);
+    cardSeen = true;
     return { column, row, span };
   };
 
@@ -484,7 +488,6 @@ export const parseDsl = (source: string): ParseResult => {
     ids.set(id, at);
     if (diagram.kind === "swimlane" && !open.length) throw new Stop(at, swimlaneOutside(id));
     if (diagram.table) throw new Stop(at, TABLE_MIXED);
-    cardSeen = true;
     let label = id;
     skipSpace();
     if (text[pos] === '"') label = string();
@@ -738,7 +741,7 @@ export const parseDsl = (source: string): ParseResult => {
   // A sequência, a raia, a tabela e a grade têm layout próprio: a vista isométrica é recusada, no valor escrito.
   if (diagram.kind && diagram.style.view === "isometric" && styleAt.view) fail(styleAt.view[0], { sequence: SEQUENCE_NO_ISOMETRIC, swimlane: SWIMLANE_NO_ISOMETRIC, table: TABLE_NO_ISOMETRIC, grid: GRID_NO_ISOMETRIC }[diagram.kind]);
   if (!diagram.nodes.length && !diagram.groups.length && !diagram.table && !diagram.board && (diagram.title || diagram.notes || diagram.highlights)) fail(0, "O diagrama precisa de ao menos um nó.");
-  if (diagram.board && !declared.has("columns")) fail(0, 'Falta "colunas:" na grade.');
+  if (diagram.board && !declared.has("columns") && !early) fail(0, 'Falta "colunas:" na grade.');
   errors.sort((a, b) => a.line - b.line || a.column - b.column);
   // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.
   return { diagram, errors, warnings, ...(text === source ? { styleAt } : {}) };
