@@ -353,6 +353,38 @@ test("“Desfaz. Agora…”: desfaz e manda só o resto", async () => {
   assert.equal(asked.at(-1)!.message, "Agora me explica");
 });
 
+test("mudar e desfazer volta ao mesmo desenho com grupo, vista isométrica, nota, destaque e sequência", async () => {
+  const flat = 'grupo "Servidor" papel: servico {\n  api "API"\n  auth "Auth"\n}\nbanco "Banco"\n\napi > auth\napi > banco : SQL\n';
+  const group = [{ op: "add_group", id: "dados", name: "Dados" }, { op: "update_node", id: "banco", group: "dados" }, { op: "update_group", id: "g1", name: "Backend" }];
+  const cases: [string, unknown[]][] = [
+    [flat, group],
+    [`estilo vista: isometrica\n${flat}`, group],
+    [`${flat}\ndestaque banco: Aqui\nnota banco: Só leitura\n`, [{ op: "remove_node", id: "banco" }]],
+    [flat, [{ op: "remove_group", id: "g1" }]],
+    ['sequencia\na "A"\nb "B"\n\na > b : pede\nb --> a : devolve\n', [{ op: "add_edge", from: "b", to: "b", label: "valida", index: 2 }]],
+  ];
+  for (const [source, ops] of cases) {
+    const engine = fakeEngine([HAND]);
+    await drawParsed(engine as never, parseCode(source).diagram, source);
+    const before = look(engine);
+    const { chat, said } = start(engine, [{ say: "Pronto.", dsl: "x", ops }]);
+    assert.ok(await chat.send("muda"), said().text);
+    assert.notDeepEqual(look(engine), before);
+    await chat.send("desfaz");
+    assert.deepEqual(look(engine), before, source);
+    assert.equal(code(engine), source, "o código volta como a pessoa o escreveu");
+  }
+});
+
+test("a raia é recusada pelo servidor antes da IA; se uma operação chegasse, não entraria", async () => {
+  const source = 'raia\ngrupo "Cliente" {\n  pedir "Pede"\n}\n';
+  const engine = fakeEngine();
+  await drawParsed(engine as never, parseCode(source).diagram, source);
+  const { chat } = start(engine, [{ say: "Pronto.", dsl: "x", ops: [{ op: "update_node", id: "pedir", label: "x" }] }]);
+  assert.equal(await chat.send("muda"), false);
+  assert.equal(engine.steps(), 1);
+});
+
 test("a seleção é dita pelos ids do código: nó, grupo, ligação e o que é da mão", async () => {
   const engine = fakeEngine([HAND]);
   const source = 'grupo "B" {\n  b "B1"\n}\ngrupo "A" {\n  a "A1"\n}\nb > a : usa\n';
