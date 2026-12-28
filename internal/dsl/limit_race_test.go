@@ -51,6 +51,7 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 			if err != nil {
 				t.Fatalf("time limit tests without -race (-test.timeout=%s): %v\n%s", timeout, err, out)
 			}
+			t.Logf("%s", out) // the time of each case, in the log of CI (issue #552)
 			for _, name := range c.ran {
 				if !strings.Contains(string(out), "--- PASS: "+test+"/"+name+" (") {
 					t.Errorf("%s/%s did not run\n%s", test, name, out)
