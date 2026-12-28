@@ -3,18 +3,20 @@
 // desfazer nem manda mensagem ao vivo a quem está junto; que com movimento reduzido e com a aba oculta nada se move; a
 // apresentação (ligar, desligar, pulso no clique); a janela "Exportar imagem" (SVG animado, teclado, como fecha) e a "Compartilhar".
 // Uso: DRAW_PR=<n> [BROWSER=…] node fluxo-animado.mjs [largura] [claro|escuro]. `DRAW_FASE=antes` contra um app da `main` só guarda
-// as capturas. DRAW_SAIDA: pasta dos arquivos exportados.
+// as capturas (com DRAW_MENU=x,y, o que a rodada de depois escreve, também a do menu de contexto). DRAW_SAIDA: pasta dos arquivos exportados.
 import { mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { CODIGO, doCodigo, elementos, espiar, ordemVista, PASSOS, pontos, zerar } from "./fluxo-lib.mjs";
+import { CODIGO as DEITADO, doCodigo, elementos, espiar, ordemVista, PASSOS, pontos, zerar } from "./fluxo-lib.mjs";
 import { api, base, engine, launch, log, open, shot } from "./lib.mjs";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
 const FASE = process.env.DRAW_FASE ?? "depois";
 const width = Number(process.argv[2] ?? 1280);
 const theme = process.argv[3] ?? "claro";
+// Em pé na tela estreita: deitado, o ramo cairia a 10% de zoom, com nós de 4 px de altura.
+const CODIGO = { ...DEITADO, ...(width < 500 ? { ramo: `estilo direcao: baixo\n${DEITADO.ramo}`, ciclo: `estilo direcao: baixo\n${DEITADO.ciclo}` } : {}) };
 const saida = process.env.DRAW_SAIDA ?? join(tmpdir(), "draw-fluxo");
 mkdirSync(saida, { recursive: true });
 let falhas = 0;
@@ -68,6 +70,13 @@ if (FASE === "antes") {
   await page.waitForTimeout(300);
   await guarda(page, "05-editor-menu");
   await page.keyboard.press("Escape");
+  // O mesmo nó da rodada de depois, que diz onde ele está.
+  if (process.env.DRAW_MENU) {
+    await page.mouse.click(...process.env.DRAW_MENU.split(",").map(Number), { button: "right" });
+    await page.waitForTimeout(600);
+    await guarda(page, "05-editor-menu-de-contexto");
+    await page.keyboard.press("Escape");
+  }
 }
 
 const cenas = {};
@@ -192,6 +201,7 @@ if (FASE !== "antes") {
     await daqui.waitFor();
     await page.waitForTimeout(300);
     if (nome === "ramo") await guarda(page, "05-editor-menu-de-contexto");
+    if (nome === "ramo") log(`menu de contexto aberto em DRAW_MENU=${Math.round(box.x + x)},${Math.round(box.y + y)}`);
     await zerar(page);
     await daqui.click();
     const passos = Math.max(...Object.values(esperado)) + 1;

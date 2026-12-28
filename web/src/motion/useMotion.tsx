@@ -64,7 +64,8 @@ export const useMotion = ({ engine, subscribe, selected, slideId, covered, dark,
   const toggle = () => {
     if (!engine) return;
     if (flow) return setFlow(false);
-    const refusal = calm ? CALM : flowRefusal(shown());
+    // Apresentando, um slide sem setas não impede: o fluxo fica ligado para os próximos.
+    const refusal = calm ? CALM : presenting ? "" : flowRefusal(shown());
     if (refusal) return onNotice(refusal);
     setFlow(true);
   };

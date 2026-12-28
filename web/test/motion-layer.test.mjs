@@ -215,6 +215,19 @@ test("a camada acompanha a edição e dorme sem setas", async () => {
   await s.close();
 });
 
+test("na apresentação só correm as setas do slide, e um slide sem setas não impede de ligar", async () => {
+  const slide = (id, x, width) => ({ ...box(id, x), type: "frame", y: -50, width, height: 100 });
+  const elements = freeze([slide("um", -10, 400), slide("dois", 1000, 300), box("a", 0), box("b", 200), arrow("ab", "a", "b", 80, 120, { frameId: "um" }), arrow("fora", "a", "b", 80, 120, { y: 500 })]);
+  const s = await mount(elements, { slideId: "dois" });
+  await s.pick("Ligar o fluxo animado");
+  await run(500);
+  assert.deepEqual([dots.length, s.notices.length], [0, 0]);
+  await s.render({ slideId: "um" });
+  await run(500);
+  assert.ok(dots.length > 0 && dots.every(([, y]) => y === 20));
+  await s.close();
+});
+
 test("entrada hostil de quem edita pelo link: a camada não quebra nem trava, e diz por que não anima", async () => {
   const odd = freeze([
     arrow("nan", "a", "b", 0, 10, { points: [[0, 0], [NaN, 1]] }),
@@ -239,7 +252,11 @@ test("entrada hostil de quem edita pelo link: a camada não quebra nem trava, e 
     await h.pick("Pulso a partir daqui");
     const took = Number(process.hrtime.bigint() - start) / 1e6;
     assert.match(h.notices.at(-1), /demais/);
-    assert.equal(h.layer(), null);
+    // Na apresentação a camada pode ficar ligada, para os outros slides, mas dorme.
+    dots = [];
+    await run(200);
+    assert.equal(!!h.layer(), "slideId" in options);
+    assert.deepEqual([dots.length, frames.size], [0, 0]);
     assert.ok(took < 1500, `${took.toFixed(0)} ms`);
     await h.close();
   }
