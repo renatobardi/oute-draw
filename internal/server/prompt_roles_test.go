@@ -11,7 +11,7 @@ import (
 func TestPromptsAndSpecNameThePessoaAndIARoles(t *testing.T) {
 	t.Logf("tamanho: ttdSystem=%d editSystem=%d mcpGuide=%d", len(ttdSystem), len(editSystem), len(mcpGuide))
 	for name, text := range map[string]string{"ttdSystem": ttdSystem, "editSystem": editSystem, "mcpGuide": mcpGuide} {
-		if !strings.Contains(text, "pessoa") || !strings.Contains(text, ", ia") {
+		if !strings.Contains(text, "destaque, pessoa") || !(strings.Contains(text, "pessoa, ia") || strings.Contains(text, "ia (")) {
 			t.Errorf("%s does not list the roles pessoa and ia", name)
 		}
 	}
