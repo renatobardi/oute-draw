@@ -36,7 +36,7 @@ const NOVOS = [
   ["C4 nível 1 · Contexto", "c4-contexto"],
   ["C4 nível 2 · Contêineres", "c4-conteineres"],
   ["Fluxo de dados", "dados"],
-  ["Ameaças · fronteiras de confiança", "ameacas"],
+  ["Modelo de ameaças", "ameacas"],
 ];
 const ANTIGOS = ["Arquitetura", "Fluxo", "Sequência", "Modelo de dados", "Roadmap", "Retro"];
 const COR = [["Pastel", "pastel"], ["Forte", "forte"], ["Contorno", "contorno"]];
@@ -105,7 +105,7 @@ if (so.includes("1")) {
     const id = idDe(p) ?? (await p.waitForURL(/\/scene\//).then(() => idDe(p)));
     const els = await cena(p, id, desenhado);
     const titulo = (await api(p, "GET", "/api/scenes")).body.find((s) => s.id === id)?.title;
-    confere(desenhado(els) && titulo === nome.replace("Ameaças · fronteiras de confiança", "Ameaças · fronteiras de confiança"), `"${nome}" cria o desenho`, `${els.length} elementos; título "${titulo}"`);
+    confere(desenhado(els) && titulo === nome, `"${nome}" cria o desenho`, `${els.length} elementos; título "${titulo}"`);
     await c.close();
   }
 }
@@ -150,7 +150,7 @@ if (so.includes("3")) {
     if (!quem) return { rola: false };
     quem.scrollTop = quem.scrollHeight;
     await new Promise((r) => setTimeout(r, 300));
-    const ultimo = [...d.querySelectorAll("button")].filter((x) => x.textContent.trim().startsWith("Ameaças"))[0]?.getBoundingClientRect();
+    const ultimo = [...d.querySelectorAll("button")].filter((x) => x.textContent.trim().startsWith("Modelo de ameaças"))[0]?.getBoundingClientRect();
     return { rola: true, topo: quem.scrollTop, ultimoVisivel: !!ultimo && ultimo.bottom <= innerHeight + 1 && ultimo.top >= 0 };
   });
   confere(rola.rola && rola.topo > 0 && rola.ultimoVisivel, "a galeria rola a 390 px e o último modelo fica à vista", JSON.stringify(rola));

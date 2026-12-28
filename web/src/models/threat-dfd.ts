@@ -4,8 +4,8 @@ import type { Model } from "./types.ts";
 const model: Model = {
   id: "threat-dfd",
   order: 77,
-  name: "Ameaças · fronteiras de confiança",
-  hint: "Onde o dado cruza uma fronteira e o que pode dar errado",
+  name: "Modelo de ameaças",
+  hint: "DFD com fronteiras de confiança e ameaças",
   stage: "decidir-proteger",
   keywords: ["ameaças","ameaça","stride","dfd","fronteira","confiança","segurança","threat model"],
     code: `titulo: DFD com fronteiras de confiança
