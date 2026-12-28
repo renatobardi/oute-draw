@@ -56,7 +56,9 @@ func (s *Server) handleCreateTeamTemplate(w http.ResponseWriter, r *http.Request
 	if !readJSONMax(w, r, &body, maxSceneBody) || tooMany(w, body.Elements) {
 		return
 	}
-	n := store.NewTemplate{Name: body.Name, Stage: body.Stage, Phrase: body.Phrase, Code: body.Code,
+	// The same cleaning the profile gives a name (no invisible or reordering characters, one space between
+	// words); the length is judged after it, by Validate.
+	n := store.NewTemplate{Name: cleanLine(body.Name, 1000), Stage: body.Stage, Phrase: cleanLine(body.Phrase, 1000), Code: body.Code,
 		Elements: body.Elements, AppState: sent(body.AppState), FromScene: body.FromScene, CreatedBy: u.ID}
 	if err := n.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, trimInvalid(err))

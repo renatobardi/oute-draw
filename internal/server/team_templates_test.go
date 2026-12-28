@@ -279,7 +279,6 @@ func TestATemplateTakesHostileInput(t *testing.T) {
 	for name, body := range map[string]map[string]any{
 		"empty name":        templateBody("   ", nil),
 		"long name":         templateBody(strings.Repeat("n", store.MaxTemplateName+1), nil),
-		"control in name":   templateBody("a\x00b", nil),
 		"long phrase":       templateBody("Frase", map[string]any{"phrase": strings.Repeat("f", store.MaxTemplatePhrase+1)}),
 		"unknown stage":     templateBody("Etapa", map[string]any{"stage": "inventada"}),
 		"no stage":          templateBody("Etapa", map[string]any{"stage": ""}),
@@ -296,6 +295,13 @@ func TestATemplateTakesHostileInput(t *testing.T) {
 		}
 	}
 	e.want(e.do("POST", "/api/team-templates", editorEmail, []byte(`{"name": `)), 400)
+	// Invisible and reordering characters are taken out, so a name cannot hide behind them.
+	hidden := makeTemplate(e, "/api", editorEmail, templateBody("Flu\u200bxo\u202e\x00", map[string]any{"phrase": "Ponto\u200b de partida"}))
+	if hidden.Name != "Fluxo" || hidden.Phrase != "Ponto de partida" {
+		t.Errorf("name %q, phrase %q: the invisible characters stayed", hidden.Name, hidden.Phrase)
+	}
+	e.want(e.do("POST", "/api/team-templates", editorEmail, templateBody("Flu\u200bxo", nil)), 409)
+	e.want(e.do("DELETE", "/api/team-templates/"+hidden.ID, editorEmail, nil), 204)
 	// The same name, in another case, is the same name.
 	e.want(e.do("POST", "/api/team-templates", editorEmail, templateBody("HOSTIL", nil)), 409)
 	// Nothing of the refused ones is there: the first one made and the hostile one.
