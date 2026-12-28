@@ -1,0 +1,302 @@
+package render
+
+// The moving picture (#385): dots that run along the arrows, in the order of the graph. It
+// is worked out from the arrows each time and added after the still picture, so the drawing
+// holds nothing of it. The movement is declared (SMIL), with no script: an <img> plays it.
+//
+// The order is the one the editor plays (web/src/motion/order.ts); both read the cases in
+// testdata/ordem-do-fluxo.json.
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/renatobardi/oute-draw/internal/scene"
+)
+
+const (
+	// A drawing with more than this is served still: the reader's browser moves every dot.
+	maxMotionArrows = 1000
+	maxMotionPoints = 20_000
+
+	// How long a dot takes on its arrow, and the pause before it all starts again. A long
+	// path runs faster, so that a round stays near motionRound.
+	motionStep  = 0.7
+	motionQuick = 0.04
+	motionRound = 30.0
+	motionPause = 0.6
+
+	// The dot, in the highlight colour of the app (web/src/dsl/colors.ts) over a light ring.
+	motionInk  = "#b76c84"
+	motionRing = "#fbfaf8"
+)
+
+// leg is an arrow of the graph: where it is in the list, when it runs, and whether it runs
+// from its last point to its first.
+type leg struct {
+	at, step int
+	back     bool
+	from, to string
+	message  bool
+	turn     float64
+}
+
+// dslMeta is what a drawing made from code writes on its elements.
+type dslMeta struct {
+	Kind string  `json:"k"`
+	ID   string  `json:"id"`
+	Turn float64 `json:"i"`
+	From string  `json:"from"`
+	To   string  `json:"to"`
+}
+
+func metaOf(el scene.Element) (m dslMeta) {
+	if len(el.Custom) == 0 {
+		return m
+	}
+	var c struct {
+		DSL *dslMeta `json:"dsl"`
+	}
+	if json.Unmarshal(el.Custom, &c) != nil || c.DSL == nil {
+		return dslMeta{}
+	}
+	return *c.DSL
+}
+
+func boundTo(raw json.RawMessage) string {
+	var b struct {
+		ID string `json:"elementId"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &b) != nil {
+		return ""
+	}
+	return b.ID
+}
+
+func headed(kind *string) bool { return kind != nil && *kind != "" }
+
+// runs tells whether a dot can go along the element: an arrow with a length, in range.
+func runs(el scene.Element) bool {
+	if el.Kind != "arrow" {
+		return false
+	}
+	pts := points(el)
+	long := false
+	for _, p := range pts {
+		// Written so that NaN, which compares false with everything, does not pass.
+		if !(math.Abs(p[0]) <= maxCoordinate && math.Abs(p[1]) <= maxCoordinate) {
+			return false
+		}
+		long = long || p != pts[0]
+	}
+	return long
+}
+
+// legs reads the arrows as a graph and says when each runs. An arrow starts when every way to
+// where it leaves from has arrived; the arrow that closes a cycle runs once and starts nothing
+// again. The messages of a sequence run one at a time, in the order of the code.
+func legs(els []scene.Element) (out []leg, steps int) {
+	byID, tiles := make(map[string]int, len(els)), map[string]string{}
+	for i, el := range els {
+		byID[el.ID] = i
+		if m := metaOf(el); m.Kind == "node" && m.ID != "" {
+			if _, taken := tiles[m.ID]; !taken {
+				tiles[m.ID] = el.ID
+			}
+		}
+	}
+	tile := func(id string) string {
+		if t, ok := tiles[id]; ok {
+			return "e:" + t
+		}
+		return "d:" + id
+	}
+	// The node an end is on: a text inside a shape, or the name and the icon of a node made from
+	// code, stand for that shape. A loose end is a node of its own.
+	node := func(id, loose string) string {
+		if id == "" {
+			return loose
+		}
+		if i, ok := byID[id]; ok {
+			if t := els[i].Text; t != nil && t.Container != nil && *t.Container != "" {
+				return "e:" + *t.Container
+			}
+			switch m := metaOf(els[i]); m.Kind {
+			case "nlabel", "ncaption", "icon", "nside":
+				if m.ID != "" {
+					return tile(m.ID)
+				}
+			}
+		}
+		return "e:" + id
+	}
+	for i, el := range els {
+		if !runs(el) {
+			continue
+		}
+		if m := metaOf(el); m.Kind == "msg" && m.From != "" && m.To != "" {
+			out = append(out, leg{at: i, from: tile(m.From), to: tile(m.To), message: true, turn: m.Turn})
+			continue
+		}
+		l := leg{at: i, from: fmt.Sprintf("a:%d", i), to: fmt.Sprintf("b:%d", i)}
+		if c := el.Connection; c != nil {
+			l.from, l.to = node(boundTo(c.From), l.from), node(boundTo(c.To), l.to)
+			if l.back = headed(c.StartHead) && !headed(c.EndHead); l.back {
+				l.from, l.to = l.to, l.from
+			}
+		}
+		out = append(out, l)
+	}
+	inTurn(out)
+	byLevel(out)
+	for _, l := range out {
+		steps = max(steps, l.step+1)
+	}
+	return out, steps
+}
+
+// inTurn numbers the messages of a sequence.
+func inTurn(all []leg) {
+	var turns []float64
+	for _, l := range all {
+		if l.message {
+			turns = append(turns, l.turn)
+		}
+	}
+	slices.Sort(turns)
+	turns = slices.Compact(turns)
+	for i := range all {
+		if all[i].message {
+			all[i].step, _ = slices.BinarySearch(turns, all[i].turn)
+		}
+	}
+}
+
+// byLevel puts each arrow at the level of where it leaves from: the longest way there from a
+// source. The arrow back to a node still open in the search closes a cycle, and counts for no level.
+// The search goes as deep as there are arrows, which maxMotionArrows bounds.
+func byLevel(all []leg) {
+	index := map[string]int{}
+	var leaving [][]int
+	var arriving []int
+	add := func(key string) int {
+		i, ok := index[key]
+		if !ok {
+			i = len(leaving)
+			index[key] = i
+			leaving, arriving = append(leaving, nil), append(arriving, 0)
+		}
+		return i
+	}
+	to := make([]int, len(all))
+	from := make([]int, len(all))
+	for i, l := range all {
+		if l.message {
+			continue
+		}
+		from[i], to[i] = add(l.from), add(l.to)
+		leaving[from[i]] = append(leaving[from[i]], i)
+		if from[i] != to[i] {
+			arriving[to[i]]++
+		}
+	}
+	state := make([]int, len(leaving)) // 0 not seen, 1 open, 2 closed
+	closes := make([]bool, len(all))
+	var closed []int
+	var visit func(int)
+	visit = func(v int) {
+		state[v] = 1
+		for _, e := range leaving[v] {
+			switch state[to[e]] {
+			case 0:
+				visit(to[e])
+			case 1:
+				closes[e] = true
+			}
+		}
+		state[v] = 2
+		closed = append(closed, v)
+	}
+	for _, sources := range []bool{true, false} {
+		for v := range leaving {
+			if state[v] == 0 && (!sources || arriving[v] == 0) {
+				visit(v)
+			}
+		}
+	}
+	level := make([]int, len(leaving))
+	for _, v := range slices.Backward(closed) {
+		for _, e := range leaving[v] {
+			all[e].step = level[v]
+			if !closes[e] {
+				level[to[e]] = max(level[to[e]], level[v]+1)
+			}
+		}
+	}
+}
+
+// motion is what goes after the still picture for its arrows to run; "" when there is none, or
+// more than a reader's browser should move.
+func motion(shown []Shown) string {
+	arrows, pts := 0, 0
+	for _, el := range shown {
+		if el.Kind == "arrow" && el.Path != nil {
+			arrows, pts = arrows+1, pts+len(el.Path.Points)
+		}
+	}
+	if arrows == 0 || arrows > maxMotionArrows || pts > maxMotionPoints {
+		return ""
+	}
+	els := make([]scene.Element, len(shown))
+	for i := range shown {
+		els[i] = shown[i].Element
+	}
+	all, steps := legs(els)
+	if len(all) == 0 {
+		return ""
+	}
+	step := min(motionStep, max(motionQuick, motionRound/float64(steps)))
+	round := float64(steps)*step + motionPause
+	at := func(t float64) string { return strconv.FormatFloat(math.Round(t/round*1e5)/1e5, 'f', -1, 64) }
+	loop := fmt.Sprintf(` dur="%ss" repeatCount="indefinite"`, strconv.FormatFloat(round, 'f', 3, 64))
+	var s strings.Builder
+	// Whoever asks the system for less motion sees the still picture.
+	fmt.Fprintf(&s, `<style>@media (prefers-reduced-motion:reduce){.fluxo{display:none}}</style><g class="fluxo" fill="%s" stroke="%s" stroke-width="1.5">`, motionInk, motionRing)
+	for _, l := range all {
+		d, turn := trail(shown[l.at])
+		if d == "" {
+			continue
+		}
+		start, end := at(float64(l.step)*step), at(float64(l.step+1)*step)
+		seen, seenAt := "0;1;0", "0;"+start+";"+end
+		run, runAt := "0;0;1;1", "0;"+start+";"+end+";1"
+		if l.back {
+			run = "1;1;0;0"
+		}
+		if l.step == 0 {
+			seen, seenAt = "1;0", "0;"+end
+		}
+		fmt.Fprintf(&s, `<g%s><circle r="6" opacity="0"><animateMotion%s calcMode="linear" keyPoints="%s" keyTimes="%s" path="%s"/><animate attributeName="opacity"%s calcMode="discrete" values="%s" keyTimes="%s"/></circle></g>`,
+			turn, loop, run, runAt, d, loop, seen, seenAt)
+	}
+	s.WriteString(`</g>`)
+	return s.String()
+}
+
+// trail is the path a dot takes along an arrow, and the turn of the arrow as an attribute. Of one
+// its slide cuts, it is what the picture shows of it, already turned.
+func trail(el Shown) (d, turn string) {
+	pts := points(el.Element)
+	smooth := curved(el.Element, pts)
+	if el.clip != nil {
+		return within(turnedInto(el.Element, pts, smooth, *el.clip)), ""
+	}
+	if el.Angle != 0 {
+		turn = turnAttr(el.Element)
+	}
+	return outline(pts, smooth, nil), turn
+}
