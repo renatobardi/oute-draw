@@ -74,3 +74,24 @@ test("desenho que veio de fora com metadado torto, sem índice ou sem grupo: nã
   ];
   assert.equal(isoPaintOrder(odd).size, 0);
 });
+
+// O servidor aceita até 50.000 elementos por desenho (`internal/scene/document.go`, `LIMITS.elements`): a função roda a cada
+// mudança no navegador de quem abre, então o custo tem de ser linear no tamanho da cena.
+const scene = (blocks: number, group: (i: number) => string) =>
+  Array.from({ length: blocks }, (_, i) => block(`b${i}`, (blocks - i) * 10, i, 0).map((el) => ({ ...el, groupIds: [group(i)] }))).flat();
+
+test("teto: 50.000 elementos, todos peças de bloco, dentro do prazo", () => {
+  // Blocos fora de ordem (o primeiro é o mais à frente) em grupos separados, e todos no mesmo grupo do canvas (entrada hostil).
+  const cases = { "12.500 blocos de 4 peças, cada um no seu grupo": scene(12_500, (i) => `g${i}`), "12.500 blocos no mesmo grupo do canvas": scene(12_500, () => "unico") };
+  for (const [name, els] of Object.entries(cases)) {
+    // Índices distintos e crescentes na ordem da lista, como o motor os dá.
+    els.forEach((el, i) => (el.index = `a${String(i).padStart(6, "0")}`));
+    assert.equal(els.length, 50_000);
+    const start = performance.now();
+    const next = isoPaintOrder(els);
+    const ms = performance.now() - start;
+    // Folga larga para a máquina do CI: o laço é linear na cena.
+    assert.ok(ms < 3_000, `${name}: ${Math.round(ms)} ms`);
+    console.log(`${name}: ${Math.round(ms)} ms, ${next.size} índices novos`);
+  }
+});

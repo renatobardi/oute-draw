@@ -31,6 +31,20 @@ const metaOf = (el: PaintElement): { k?: unknown; iso?: unknown } | undefined =>
  */
 export const isoPaintOrder = (elements: readonly PaintElement[]): Map<string, string> => {
   const live = elements.filter((el) => !el.isDeleted);
+  // Uma passada só: peças por grupo do canvas e texto por contêiner, para o custo não crescer com blocos × elementos.
+  const push = (m: Map<string, PaintElement[]>, key: string, el: PaintElement) => {
+    const list = m.get(key);
+    if (list) list.push(el);
+    else m.set(key, [el]);
+  };
+  const byGroup = new Map<string, PaintElement[]>();
+  const byContainer = new Map<string, PaintElement[]>();
+  for (const el of live) {
+    const group = el.groupIds?.[0];
+    const k = metaOf(el)?.k;
+    if (group && typeof k === "string" && k in RANK) push(byGroup, group, el);
+    if (el.containerId) push(byContainer, el.containerId, el);
+  }
   const units: { tile: PaintElement; members: PaintElement[] }[] = [];
   const taken = new Set<string>();
   for (const tile of live) {
@@ -38,13 +52,9 @@ export const isoPaintOrder = (elements: readonly PaintElement[]): Map<string, st
     if (m?.k !== "node" || !m.iso || taken.has(tile.id)) continue;
     // O bloco é o que o canvas agrupa com o topo (cada cópia ganha um grupo novo); sem grupo, o topo e o texto preso.
     const group = tile.groupIds?.[0];
-    const members = live.filter((el) => {
-      if (el.id === tile.id) return true;
-      if (taken.has(el.id)) return false;
-      const k = metaOf(el)?.k;
-      if (el.containerId === tile.id) return true;
-      return !!group && el.groupIds?.[0] === group && typeof k === "string" && k in RANK;
-    });
+    const found = new Map<string, PaintElement>([[tile.id, tile]]);
+    for (const el of [...(group ? (byGroup.get(group) ?? []) : []), ...(byContainer.get(tile.id) ?? [])]) if (!taken.has(el.id)) found.set(el.id, el);
+    const members = [...found.values()];
     for (const el of members) taken.add(el.id);
     units.push({ tile, members });
   }
