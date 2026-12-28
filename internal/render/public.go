@@ -156,6 +156,16 @@ func seeThrough(c string) bool {
 // Public draws the picture served without a login. Each image file is written once,
 // however many elements use it, and carries its pixels only.
 func Public(ctx context.Context, shown []Shown, files map[string]File, background string) (string, error) {
+	return compose(ctx, shown, files, background, false)
+}
+
+// Moving is the same picture with dots that run along its arrows. Past what a browser should
+// move, or past the size of a picture, it is the still one.
+func Moving(ctx context.Context, shown []Shown, files map[string]File, background string) (string, error) {
+	return compose(ctx, shown, files, background, true)
+}
+
+func compose(ctx context.Context, shown []Shown, files map[string]File, background string, moving bool) (string, error) {
 	if err := affordable(shown); err != nil {
 		return "", err
 	}
@@ -237,6 +247,11 @@ func Public(ctx context.Context, shown []Shown, files map[string]File, backgroun
 		}
 		if s.Len() > maxPublicBytes {
 			return "", ErrTooLarge
+		}
+	}
+	if moving {
+		if dots := motion(shown); s.Len()+len(dots) <= maxPublicBytes {
+			s.WriteString(dots)
 		}
 	}
 	s.WriteString(`</svg>`)

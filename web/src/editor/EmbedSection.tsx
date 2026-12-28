@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, type Embed } from "../api";
 import { useAsk } from "../ui/dialogs";
 import { Action } from "./controls";
+import { Switch } from "../ui/components";
 import { embedHtml, embedMarkdown, embedUrl } from "./embed";
 
 export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boolean; copied: string; onCopy: (key: string, text: string) => void }) => {
   const ask = useAsk();
   const [embeds, setEmbeds] = useState<Embed[] | null>(null);
   const [error, setError] = useState("");
+  const [animated, setAnimated] = useState(false);
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : "Não foi possível atualizar a incorporação. Tente de novo.");
   const load = useCallback(() => api.embeds(p.sceneId).then(setEmbeds).catch(fail), [p.sceneId]);
   useEffect(() => {
@@ -30,8 +32,17 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
         A imagem carrega o que está coberto por outra forma; para esconder um dado, exclua o elemento.
       </p>
       {error && <div role="alert" className="rounded-lg bg-destructive/10 px-4 py-2 text-destructive-ink">{error}</div>}
+      {embeds?.some((e) => e.token) && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 flex-col">
+            <span>Fluxo animado</span>
+            <span className="text-xs text-muted-foreground">Pontos andam pelas setas, na ordem do fluxo. Vale para o que você copiar daqui em diante.</span>
+          </span>
+          <Switch checked={animated} onCheckedChange={setAnimated} label="Fluxo animado" />
+        </div>
+      )}
       {embeds?.map((e) => {
-        const url = embedUrl(location.origin, e.token);
+        const url = embedUrl(location.origin, e.token, animated);
         return (
           <div key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
             {e.token ? (
@@ -42,7 +53,7 @@ export const EmbedSection = (p: { sceneId: string; title: string; canEdit: boole
                 <Action variant="ghost" onClick={() => p.onCopy(`${e.id}m`, embedMarkdown(p.title, url))}>
                   {p.copied === `${e.id}m` ? "Copiado" : "Copiar Markdown"}
                 </Action>
-                <Action variant="ghost" onClick={() => p.onCopy(`${e.id}h`, embedHtml(p.title, url))}>
+                <Action variant="ghost" onClick={() => p.onCopy(`${e.id}h`, embedHtml(p.title, url, animated ? embedUrl(location.origin, e.token) : ""))}>
                   {p.copied === `${e.id}h` ? "Copiado" : "Copiar HTML"}
                 </Action>
               </>
