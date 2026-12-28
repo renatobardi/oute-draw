@@ -25,6 +25,8 @@ export interface Applied {
   update: Uint8Array;
   /** O documento inteiro num registro só. */
   state: Uint8Array;
+  /** Algum registro não pôde ser lido: `state` não tem tudo o que está gravado, e não pode ficar no lugar dele. */
+  damaged: boolean;
   warnings: string[];
 }
 export type ApplyAnswer = Applied | { problem: string } | { unreadable: true } | { tooLarge: true };
@@ -114,7 +116,7 @@ const apply = (updates: Uint8Array[], markdown: string): ApplyAnswer => {
   if (rewrites.any()) warnings.add(REWRITTEN);
   const state = Y.encodeStateAsUpdate(doc);
   if (state.length > MAX_DOCUMENT) return { tooLarge: true };
-  return { update: changes.length > 1 ? Y.mergeUpdates(changes) : (changes[0] ?? new Uint8Array()), state, warnings: [...warnings] };
+  return { update: changes.length > 1 ? Y.mergeUpdates(changes) : (changes[0] ?? new Uint8Array()), state, damaged: damaged > 0, warnings: [...warnings] };
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */

@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/renatobardi/oute-draw/internal/dsl"
+	"github.com/renatobardi/oute-draw/internal/store"
 )
 
-// Reading a drawing's document as an agent (#516).
+// Reading (#516) and writing (#518) a drawing's document as an agent.
 
 const (
 	// documentReads is how many documents agents have converted at the same time. It is one
@@ -84,9 +85,9 @@ func (t *documentTurns) yieldToExports(ctx context.Context) error {
 	return nil
 }
 
-// convert makes the conversion of a read, whose turn it is. An export that starts meanwhile
+// convertInTurn makes a conversion whose turn it is. An export that starts meanwhile
 // stops it, once: it is made again after the yield, to the end.
-func (t *documentTurns) convert(ctx context.Context, f func(context.Context) (dsl.Document, error)) (dsl.Document, error) {
+func convertInTurn[T any](ctx context.Context, t *documentTurns, f func(context.Context) (T, error)) (T, error) {
 	first, cancel := context.WithCancel(ctx)
 	defer cancel()
 	t.mu.Lock()
@@ -100,12 +101,12 @@ func (t *documentTurns) convert(ctx context.Context, f func(context.Context) (ds
 		return doc, err
 	}
 	if err := t.yieldToExports(ctx); err != nil {
-		return dsl.Document{}, err
+		return doc, err
 	}
 	return f(ctx)
 }
 
-// read waits for the turn of a workspace to convert a document. ok is false when the wait ran
+// read waits for the turn of a workspace to convert a document, to read it or to write it. ok is false when the wait ran
 // out; otherwise the caller calls done when it ends.
 func (t *documentTurns) read(ctx context.Context, workspaceID string) (done func(), ok bool, err error) {
 	v, _ := t.spaces.LoadOrStore(workspaceID, make(chan struct{}, 1))
@@ -178,7 +179,7 @@ func (s *Server) agentDocument(ctx context.Context, c *agentCall, id string) (sc
 	if err != nil {
 		return out, err
 	}
-	doc, err := s.documentTurns.convert(ctx, func(ctx context.Context) (dsl.Document, error) {
+	doc, err := convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (dsl.Document, error) {
 		return s.docs.AgentDocument(ctx, stored.Updates)
 	})
 	switch {
@@ -203,5 +204,118 @@ func (s *Server) agentDocument(ctx context.Context, c *agentCall, id string) (sc
 	}
 	out.Markdown, out.Version = doc.Markdown, stored.Last
 	out.Warnings = append(out.Warnings, doc.Warnings...)
+	return out, nil
+}
+
+type documentWritten struct {
+	ID       string   `json:"id"`
+	URL      string   `json:"url,omitempty" jsonschema:"o endereço completo do desenho; ausente quando o servidor não sabe o próprio endereço"`
+	Version  int64    `json:"version" jsonschema:"a versão nova do documento, para a próxima gravação; a mesma de antes quando o texto já era esse"`
+	Warnings []string `json:"warnings" jsonschema:"o que foi convertido em outra coisa, e o que pode ter se perdido"`
+}
+
+// agentWriteDocument puts the whole Markdown of an agent in place of a drawing's document.
+// version is the one the agent read; only a document nobody has written to goes without it.
+// The conversion takes seconds and holds no lock: what it makes is stored only if the document
+// is still the one it was made from. Every refusal leaves the document as it was.
+func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markdown string, version *int64) (documentWritten, error) {
+	sc, err := s.liveScene(ctx, id)
+	if err != nil {
+		return documentWritten{}, err
+	}
+	out := documentWritten{ID: sc.ID, URL: c.summary(sc.SceneMeta).URL}
+	changed := refuse(http.StatusConflict, "the document changed since the version you read: read it again and redo your change; nothing was written")
+	tooLarge := refuse(http.StatusRequestEntityTooLarge, "the stored document is too large to be changed here (over %d bytes stored)", dsl.MaxDocument)
+	markdownTooLarge := refuse(http.StatusRequestEntityTooLarge, "this Markdown is too large (over %d bytes); nothing was written", dsl.MaxMarkdown)
+	busy := refuse(http.StatusServiceUnavailable, "busy converting other documents: nothing was written, try again in a few seconds")
+	if len(markdown) > dsl.MaxMarkdown {
+		return out, markdownTooLarge
+	}
+	size, last, err := s.store.DocumentSize(ctx, id)
+	if err != nil {
+		return out, err
+	}
+	if version == nil {
+		if last != 0 {
+			return out, refuse(http.StatusBadRequest, "this drawing already has a document: read it and send its version; nothing was written")
+		}
+		version = &last
+	}
+	if *version != last {
+		return out, changed
+	}
+	if size > dsl.MaxDocument {
+		return out, tooLarge
+	}
+
+	applied, err := func() (dsl.Applied, error) {
+		// The turn comes before the document is in memory, and ends before the write.
+		done, ok, err := s.documentTurns.read(ctx, c.token.WorkspaceID)
+		if !ok {
+			if err == nil {
+				err = busy
+			}
+			return dsl.Applied{}, err
+		}
+		defer done()
+		stored, err := s.store.GetDocument(ctx, id)
+		if err != nil {
+			return dsl.Applied{}, err
+		}
+		if stored.Last != *version {
+			return dsl.Applied{}, changed
+		}
+		return convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (dsl.Applied, error) {
+			return s.docs.ApplyMarkdown(ctx, stored.Updates, markdown)
+		})
+	}()
+	var known *agentError
+	var refused *dsl.MarkdownError
+	switch {
+	case err == nil:
+	case errors.As(err, &known), errors.Is(err, store.ErrNotFound), errors.Is(err, dsl.ErrUnavailable), ctx.Err() != nil:
+		return out, err
+	case errors.Is(err, dsl.ErrBusy):
+		return out, busy
+	case errors.As(err, &refused):
+		return out, refuse(http.StatusUnprocessableEntity, "this Markdown was not converted, and nothing was written: %s", refused.Problem)
+	case errors.Is(err, dsl.ErrMarkdownOverLimit):
+		return out, markdownTooLarge
+	case errors.Is(err, dsl.ErrResultTooLarge): // before ErrDocumentTooLarge, which it also is
+		return out, refuse(http.StatusRequestEntityTooLarge, "the document this Markdown makes is too large to be read back: make it smaller; nothing was written")
+	case errors.Is(err, dsl.ErrDocumentTooLarge):
+		return out, tooLarge
+	case errors.Is(err, dsl.ErrDocumentUnreadable):
+		return out, refuse(http.StatusUnprocessableEntity, "the stored records of this document are damaged: it cannot be changed here; nothing was written")
+	case errors.Is(err, dsl.ErrTooHeavy): // before ErrTimeout, which it also is
+		return out, refuse(http.StatusUnprocessableEntity, "this document took too much memory to convert: make it smaller; nothing was written")
+	case errors.Is(err, dsl.ErrTimeout):
+		return out, refuse(http.StatusUnprocessableEntity, "this document took too long to convert: make it smaller; nothing was written")
+	default:
+		s.log.Warn("markdown not applied", "scene", id, "err", err)
+		return out, refuse(http.StatusUnprocessableEntity, "this document could not be converted: its stored records are damaged or too deeply nested; nothing was written")
+	}
+
+	if err := s.stillMay(ctx, c, scopeWrite); err != nil {
+		return out, err
+	}
+	write := store.DocumentWrite{Last: *version, Update: applied.Update, State: applied.State, MaxBytes: dsl.MaxDocument}
+	if applied.Damaged {
+		write.State = nil
+	}
+	out.Version, err = s.store.WriteDocument(ctx, id, write)
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		return out, changed
+	case errors.Is(err, store.ErrTooLarge):
+		return out, tooLarge
+	case err != nil:
+		return out, err
+	}
+	if len(applied.Update) > 0 {
+		// Only that it changed: whoever has it open reads it by the door they came in.
+		s.hub.Notify(id, "document", nil)
+	}
+	out.Warnings = append([]string{}, applied.Warnings...)
 	return out, nil
 }

@@ -18,6 +18,8 @@ export type ServerEvent =
   | { t: "relay"; from: string; m: { t: string; [k: string]: unknown } }
   | { t: "comments" }
   | { t: "reload" }
+  /** O documento mudou no servidor (um agente gravou). Não traz o texto: quem o tem aberto busca. */
+  | { t: "document" }
   | { t: "meta" };
 
 export class Collab {

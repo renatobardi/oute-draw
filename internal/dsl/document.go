@@ -83,6 +83,8 @@ type Applied struct {
 	Update []byte `json:"update"`
 	// State is the whole document after Update, in one record. Damaged records are not in it.
 	State []byte `json:"state"`
+	// Damaged: some record could not be read, so State is not all that is stored.
+	Damaged bool `json:"damaged"`
 	// Warnings is what became something else in the conversion.
 	Warnings []string `json:"warnings"`
 }

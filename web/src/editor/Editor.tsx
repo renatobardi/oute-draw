@@ -479,6 +479,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         case "comments":
           loadComments();
           return;
+        case "document":
+          void docRef.current?.storedChanged();
+          return;
         case "reload":
         case "meta":
           void refreshMeta();
