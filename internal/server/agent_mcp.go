@@ -50,7 +50,7 @@ Declare cada nó antes de usá-lo numa conexão; conexões ligam nós, não grup
 Papéis: externo, servico, seguranca, dados, mensageria, destaque, pessoa (quem faz o passo), ia (o agente que faz).
 Ícones: globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, pasta, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo, bug, teste, ramo, mesclagem, commit, revisao, lancamento, pacote, alerta, metrica, tendencia, prazo, calendario, custo, aprovacao, bloqueio, robo, documento, objetivo, ideia, busca, link, bandeira, conversa, notificacao, espera, checklist, ferramenta, ciclo, estrela. Valem também nomes de marcas (docker, PostgreSQL, "Google Cloud") e dos ícones enviados pelo time. Uma linha extra embaixo do nome: [legenda: "texto"].
 Forma do nó: [forma: decisao] é o losango (uma decisão, com uma conexão rotulada por ramo) e [forma: terminal] é a elipse (início e fim); sem forma, caixa. Um nó tem forma ou ícone, nunca os dois. No Mermaid, {texto} vira decisao e ((texto)) vira terminal.
-Vista: estilo vista: isometrica (plana é o padrão) desenha o mesmo diagrama em projeção isométrica, com cada nó em bloco, o banco em cilindro e cada grupo em piso. Só muda a projeção, não o conteúdo. Acima de 15 blocos o desenho sai com um aviso em warnings, e a sequência, a raia e a tabela não aceitam a vista isométrica.
+Vista: estilo vista: isometrica (plana é o padrão) desenha o mesmo diagrama em projeção isométrica, com cada nó em bloco, o banco em cilindro e cada grupo em piso. Só muda a projeção, não o conteúdo. Acima de 15 blocos o desenho sai com um aviso em warnings, e a sequência, a raia, a tabela e a grade não aceitam a vista isométrica.
 Em volta do diagrama, sem mover nada dele (até 30 notas e 30 destaques):
   titulo: Arquitetura do site        (em cima; um por diagrama)
   nota db: É aqui o gargalo          (presa a um nó; nota "Servidor": … a um grupo; nota: … ao diagrama)
@@ -85,6 +85,14 @@ ou uma tabela simples (RACI, matriz), só de texto e sem setas:
   colunas: "Atividade", "Ana", "Bruno"
   linha: "Especificar", R, A                            (uma célula por coluna; "" é a vazia)
 Em inglês, table, key, ref, columns e row. Nunca os dois tipos no mesmo código, e não há grupo. A entidade só aceita o atributo papel, e a relação liga entidades, não campos. Até 1.000 campos ou células. Como a raia, a tabela se muda com update_scene ou apply_diff: edit_scene e review_scene a recusam.
+Grade (story map, matriz de dois eixos, quadro, cronograma): a linha grade, sozinha, vem primeiro; depois as colunas, as linhas e os eixos, e os cartões, cada um na célula dele:
+  grade
+  colunas: "Descobrir", "Construir", "Entregar"         (obrigatória; colunas: 4 cria quatro sem nome, citadas pelo número)
+  linhas: "Agora", "Depois"                             (opcional; também aceita um número)
+  eixos: "Etapa", "Quando"                              (opcional: o horizontal, embaixo, e o vertical, à esquerda)
+  c1 "Login com Google" [coluna: "Descobrir", linha: "Agora"]
+  c2 "Painel" [coluna: "Construir", linha: "Agora", largura: 2, papel: servico]     (largura: quantas colunas ocupa)
+Em inglês, grid, columns, rows, axes, column, row e span. O cartão é um nó: aceita também icone, forma, legenda e papel. Os da mesma célula empilham na ordem do código, até 20. Não há conexões nem grupos; título, notas e destaques valem. Até 60 colunas e 60 linhas. Como a raia, a grade se muda com update_scene ou apply_diff: edit_scene e review_scene a recusam.
 Também aceita Mermaid (flowchart, graph, sequenceDiagram e erDiagram) e PlantUML (componentes, classes, casos de uso, implantação e sequência), que são convertidos; o que não é lido é avisado em warnings.
 Limites: 20.000 caracteres, 300 nós, 600 conexões.
 Um erro no código volta com linha:coluna, e nada é gravado.
@@ -101,7 +109,7 @@ Para entregar um desenho a uma pessoa, use o campo url da resposta.
 ` + untrusted
 
 // editSceneGuide is the description of edit_scene: the nine operations and how to cite what they change.
-const editSceneGuide = `Muda um desenho por operações, citando nós e grupos pelo id que get_scene devolve em ids (e esta ferramenta devolve de novo): não precisa reescrever nem localizar trechos do código. Não chama IA. Não vale para um desenho em raia ou em tabela (código que começa com raia ou com tabela): use update_scene ou apply_diff. Tudo o que você não cita fica como está, e o que foi desenhado à mão também.
+const editSceneGuide = `Muda um desenho por operações, citando nós e grupos pelo id que get_scene devolve em ids (e esta ferramenta devolve de novo): não precisa reescrever nem localizar trechos do código. Não chama IA. Não vale para um desenho em raia, em tabela ou em grade (código que começa com raia, com tabela ou com grade): use update_scene ou apply_diff. Tudo o que você não cita fica como está, e o que foi desenhado à mão também.
 Em ordem, cada uma com op e os campos dela:
   {"op":"add_node","id":"cache","label":"Cache","icon":"banco","caption":"texto","role":"dados","group":"g1"}   (id novo: minúsculas, dígitos e _, começando por letra)
   {"op":"update_node","id":"api","label":"…","icon":"…","caption":"…","role":"…","group":"g1"}   (só o que vem muda; null limpa icon, caption, role e tira do grupo)
@@ -424,7 +432,7 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 		})
 	// Like a diff, it needs both: the findings quote the diagram.
 	if c.can(scopeRead) {
-		tool(s, m, c, scopeWrite, "review_scene", "Revisa a arquitetura e a segurança de um desenho com as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) e deixa os achados como comentários presos aos nós. Rodar de novo não repete um achado que segue aberto. Não vale para um desenho em raia ou em tabela. Gasta crédito de IA da pessoa dona do token. Exige os escopos read e write.",
+		tool(s, m, c, scopeWrite, "review_scene", "Revisa a arquitetura e a segurança de um desenho com as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) e deixa os achados como comentários presos aos nós. Rodar de novo não repete um achado que segue aberto. Não vale para um desenho em raia, em tabela ou em grade. Gasta crédito de IA da pessoa dona do token. Exige os escopos read e write.",
 			func(ctx context.Context, in sceneIn) (reviewResult, string, error) {
 				out, err := s.reviewScene(ctx, c.user.ID, c.author(), in.ID)
 				return out, in.ID, err

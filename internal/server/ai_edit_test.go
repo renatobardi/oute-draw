@@ -384,3 +384,19 @@ func TestTheEditOfATableIsRefusedWithoutCallingTheModel(t *testing.T) {
 		t.Fatalf("the model was called %d times", n)
 	}
 }
+
+// Nor does it take a grid (#441), and neither does the conversation.
+func TestTheEditOfAGridIsRefusedWithoutCallingTheModel(t *testing.T) {
+	e := withAI(t, true, true)
+	id := e.newScene("Grade")
+	for name, r := range map[string]resp{"edit": e.edit(cardGrid, "renomeie"), "chat": e.say(id, cardGrid, "renomeie o cartão")} {
+		var a editAnswer
+		e.want(r, 422).json(t, &a)
+		if a.Reason != invalidEditCode || len(a.Problem) != 1 || a.Problem[0] != "A edição com IA ainda não vale para a grade: mude o código no painel." || a.Code != "" {
+			t.Fatalf("%s: answer = %+v", name, a)
+		}
+	}
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("the model was called %d times", n)
+	}
+}

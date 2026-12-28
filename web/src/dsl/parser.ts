@@ -1,7 +1,7 @@
 // Parser da linguagem de diagrama. Uma instrução por linha; os erros dizem linha e coluna
 // (ambas a partir de 1) e não param a leitura: o resto do código ainda é conferido.
 
-import { DSL_LIMITS, emptyDiagram, type Cardinality, type Diagram, type DiagramEdge, type DiagramField, type DiagramHighlight, type DiagramNote, type DiagramStyle, type ParseResult, type Problem, type Role, type Shape } from "./model.ts";
+import { DSL_LIMITS, emptyDiagram, trackCount, type Cardinality, type Diagram, type DiagramBoard, type DiagramCell, type DiagramEdge, type DiagramField, type DiagramHighlight, type DiagramNote, type DiagramStyle, type ParseResult, type Problem, type Role, type Shape } from "./model.ts";
 import { KEYWORDS, fold, iconFrom, iconList, roleFrom, roleList, shapeFrom, shapeList, styleKeyFrom, styleValueFrom, STYLE_KEYS } from "./vocab.ts";
 
 const IDENT = /[\p{L}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
@@ -44,6 +44,15 @@ export const TABLE_ONLY_ROLE = "Na tabela, a entidade só aceita papel: tire os 
 const TABLE_TOO_BIG = `Campos ou células demais (máximo de ${DSL_LIMITS.fields} na tabela).`;
 
 export const TABLE_NO_FIELD_END = "A relação liga entidades, não campos: escreva só o id da entidade.";
+
+/** Grade (#441): colunas, linhas e cartões, e mais nada. */
+export const GRID_NO_GROUP = "A grade não tem grupos: são colunas, linhas e cartões.";
+export const GRID_NO_ARROWS = "Na grade, os cartões não se ligam: a célula já diz a relação. Para ligar passos, use a raia.";
+export const GRID_NO_ISOMETRIC = "A vista isométrica não vale na grade: use a vista plana.";
+export const GRID_NO_COLUMNS = 'Falta "colunas:" antes do primeiro cartão.';
+
+/** Os atributos de lugar de um cartão, como escritos: só depois do `]` se sabe se valem. */
+type Placed = Partial<Record<"column" | "row" | "span", { raw: string; at: number }>>;
 
 /** A cardinalidade de uma ponta; a mais longa primeiro. */
 const CARDINALITY = /0\.\.1|0\.\.\*|1\.\.\*|1|\*/y;
@@ -101,8 +110,13 @@ export const parseDsl = (source: string): ParseResult => {
   const lineStarts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === "\n") lineStarts.push(i + 1);
   const problem = (at: number, message: string): Problem => {
-    let line = lineStarts.length - 1;
-    while (lineStarts[line] > at) line--;
+    // Busca binária: milhares de erros não percorrem o código inteiro, um por um.
+    let [line, end] = [0, lineStarts.length];
+    while (end - line > 1) {
+      const mid = (line + end) >> 1;
+      if (lineStarts[mid] > at) end = mid;
+      else line = mid;
+    }
     return { line: line + 1, column: at - lineStarts[line] + 1, message };
   };
   const fail = (at: number, message: string) => errors.push(problem(at, message));
@@ -177,7 +191,7 @@ export const parseDsl = (source: string): ParseResult => {
   };
 
   /** `chave: valor` de nó ou grupo. */
-  const attribute = (target: { icon?: string; caption?: string; role?: Role; shape?: Shape }, node: boolean) => {
+  const attribute = (target: { icon?: string; caption?: string; role?: Role; shape?: Shape; placed?: Placed }, node: boolean) => {
     skipSpace();
     const at = pos;
     const key = read(WORD);
@@ -212,6 +226,13 @@ export const parseDsl = (source: string): ParseResult => {
       if (shape === "box") delete target.shape;
       else target.shape = shape;
     } else {
+      const place = node && diagram.kind === "grid" ? (["column", "row", "span"] as const).find((p) => k === KEYWORDS.pt[p] || k === KEYWORDS.en[p]) : undefined;
+      if (place) {
+        if (k === KEYWORDS.en[place]) english++;
+        else portuguese++;
+        (target.placed ??= {})[place] = { raw: raw.replace(/\s+/g, " ").trim(), at: valueAt };
+        return;
+      }
       throw new Stop(at, `Atributo desconhecido "${shown(key)}".`);
     }
   };
@@ -258,11 +279,11 @@ export const parseDsl = (source: string): ParseResult => {
 
   const group = (at: number) => {
     if (diagram.kind === "sequence") throw new Stop(at, SEQUENCE_NO_GROUP);
-    if (diagram.kind === "table") {
+    if (diagram.kind === "table" || diagram.kind === "grid") {
       // O bloco se abre mesmo assim: o "}" dele não acusa outro erro.
       const eol = text.indexOf("\n", pos);
       if (text.slice(pos, eol < 0 ? text.length : eol).trimEnd().endsWith("{")) open.push({ key: null, at });
-      throw new Stop(at, TABLE_NO_GROUP);
+      throw new Stop(at, diagram.kind === "table" ? TABLE_NO_GROUP : GRID_NO_GROUP);
     }
     skipSpace();
     if (text[pos] !== '"') {
@@ -377,6 +398,85 @@ export const parseDsl = (source: string): ParseResult => {
     diagram.table.rows.push(list);
   };
 
+  /** Grade (#441): o que já foi escrito, e o que foi escrito com erro (o cartão não acusa de novo). */
+  const declared = new Set<string>();
+  const broken = new Set<string>();
+  /** Nome da coluna, ou da linha, → a posição dela. */
+  const trackAt = { columns: new Map<string, number>(), rows: new Map<string, number>() };
+  /** Quantos cartões há em cada célula. */
+  const stacked = new Map<string, number>();
+  let cardSeen = false;
+
+  /** `colunas:`, `linhas:` ou `eixos:` da grade: nomes separados por vírgula ou, menos nos eixos, quantas são. */
+  const tracks = (kind: "columns" | "rows" | "axes", word: string, at: number) => {
+    if (cardSeen) throw new Stop(at, `"${word}:" vem antes do primeiro cartão.`);
+    if (declared.has(kind)) throw new Stop(at, `A grade já tem "${word}:".`);
+    declared.add(kind);
+    broken.add(kind);
+    take(":");
+    skipSpace();
+    const max = kind === "axes" ? 2 : DSL_LIMITS.tracks;
+    const [many, one] = { columns: ["Colunas", "coluna"], rows: ["Linhas", "linha"], axes: ["Eixos", "eixo"] }[kind];
+    const tooMany = `${many} demais (máximo de ${max}).`;
+    const board: DiagramBoard = (diagram.board ??= { columns: [] });
+    const start = pos;
+    const amount = kind === "axes" ? null : read(/\d+(?=[ \t]*(?:[\n;]|\/\/|$))/y);
+    if (amount !== null && kind !== "axes") {
+      const n = Number(amount);
+      if (n < 1) throw new Stop(start, `A grade precisa de ao menos uma ${one}.`);
+      if (n > max) throw new Stop(start, `${tooMany} Um nome só de números vai entre aspas.`);
+      board[kind] = n;
+    } else {
+      const names: string[] = [];
+      const seen = kind === "axes" ? new Map<string, number>() : trackAt[kind];
+      do {
+        skipSpace();
+        const nameAt = pos;
+        if (names.length >= max) throw new Stop(nameAt, tooMany);
+        const name = value(`o nome ${kind === "axes" ? "do" : "da"} ${one}`).replace(/\s+/g, " ").trim();
+        if (!name) throw new Stop(nameAt, `Falta o nome ${kind === "axes" ? "do" : "da"} ${one}.`);
+        if (kind !== "axes" && seen.has(name)) throw new Stop(nameAt, `${many.slice(0, -1)} "${shown(name)}" já foi declarada.`);
+        seen.set(name, names.length);
+        names.push(name);
+      } while (take(","));
+      board[kind] = names;
+    }
+    broken.delete(kind);
+  };
+
+  /** A célula de um cartão. `null`: as colunas ou as linhas têm erro, já dito. */
+  const cellOf = (id: string, at: number, placed: Placed): DiagramCell | null => {
+    if (!declared.has("columns")) {
+      declared.add("columns");
+      broken.add("columns");
+      throw new Stop(at, GRID_NO_COLUMNS);
+    }
+    if (broken.has("columns") || broken.has("rows")) return null;
+    const board = diagram.board!;
+    const index = (kind: "columns" | "rows", one: string, ref: { raw: string; at: number }) => {
+      const names = board[kind];
+      const n = typeof names === "number" ? (/^\d{1,6}$/.test(ref.raw) && Number(ref.raw) >= 1 && Number(ref.raw) <= names ? Number(ref.raw) - 1 : undefined) : trackAt[kind].get(ref.raw);
+      if (n === undefined) throw new Stop(ref.at, `${one} "${shown(ref.raw)}" não foi declarada.`);
+      return n;
+    };
+    if (!placed.column) throw new Stop(at, `O cartão "${shown(id)}" precisa de uma coluna: [${KEYWORDS[diagram.lang].column}: …].`);
+    const column = index("columns", "Coluna", placed.column);
+    if (board.rows === undefined && placed.row) throw new Stop(placed.row.at, 'A grade não tem "linhas:": tire a linha do cartão.');
+    if (board.rows !== undefined && !placed.row) throw new Stop(at, `O cartão "${shown(id)}" precisa de uma linha: [${KEYWORDS[diagram.lang].row}: …].`);
+    const row = placed.row ? index("rows", "Linha", placed.row) : 0;
+    const wide = trackCount(board.columns);
+    let span = 1;
+    if (placed.span) {
+      if (!/^\d{1,6}$/.test(placed.span.raw) || Number(placed.span.raw) < 1) throw new Stop(placed.span.at, `Largura inválida "${shown(placed.span.raw)}": use quantas colunas o cartão ocupa.`);
+      span = Number(placed.span.raw);
+      if (column + span > wide) throw new Stop(placed.span.at, `O cartão "${shown(id)}" começa em "${shown(placed.column.raw)}" e não cabe em ${span} colunas.`);
+    }
+    const keys = Array.from({ length: span }, (_, i) => `${row} ${column + i}`);
+    if (keys.some((key) => (stacked.get(key) ?? 0) >= DSL_LIMITS.cards)) throw new Stop(at, `Cartões demais na mesma célula (máximo de ${DSL_LIMITS.cards}).`);
+    for (const key of keys) stacked.set(key, (stacked.get(key) ?? 0) + 1);
+    return { column, row, span };
+  };
+
   const node = (id: string, at: number) => {
     const first = ids.get(id);
     if (first !== undefined) throw new Stop(at, `O nó "${shown(id)}" já foi declarado na linha ${problem(first, "").line}.`);
@@ -384,17 +484,25 @@ export const parseDsl = (source: string): ParseResult => {
     ids.set(id, at);
     if (diagram.kind === "swimlane" && !open.length) throw new Stop(at, swimlaneOutside(id));
     if (diagram.table) throw new Stop(at, TABLE_MIXED);
+    cardSeen = true;
     let label = id;
     skipSpace();
     if (text[pos] === '"') label = string();
-    const attrs: { icon?: string; caption?: string; role?: Role; shape?: Shape } = {};
+    const got: { icon?: string; caption?: string; role?: Role; shape?: Shape; placed?: Placed } = {};
     if (take("[")) {
       while (!take("]")) {
         skipSpace();
         if (pos >= text.length || text[pos] === "\n") throw new Stop(pos, 'Falta "]" para fechar os atributos.');
-        attribute(attrs, true);
+        attribute(got, true);
         take(",");
       }
+    }
+    const { placed, ...attrs } = got;
+    let cell: DiagramCell | undefined;
+    if (diagram.kind === "grid") {
+      const found = cellOf(id, at, placed ?? {});
+      if (!found) return;
+      cell = found;
     }
     let list: DiagramField[] | undefined;
     if (diagram.kind === "table") {
@@ -403,7 +511,7 @@ export const parseDsl = (source: string): ParseResult => {
       if (attrs.icon || attrs.caption || attrs.shape) throw new Stop(at, TABLE_ONLY_ROLE);
     }
     if (diagram.nodes.length >= DSL_LIMITS.nodes) throw new Stop(at, `Nós demais (máximo de ${DSL_LIMITS.nodes}).`);
-    diagram.nodes.push({ id, label, ...attrs, ...(list?.length ? { fields: list } : {}), group: current(), order: order++ });
+    diagram.nodes.push({ id, label, ...attrs, ...(list?.length ? { fields: list } : {}), ...(cell ? { cell } : {}), group: current(), order: order++ });
   };
 
   const arrow = (): boolean | null => {
@@ -433,6 +541,7 @@ export const parseDsl = (source: string): ParseResult => {
   };
 
   const edges = (first: Ref, firstAsync: boolean, firstEnd?: Cardinality) => {
+    if (diagram.kind === "grid") throw new Stop(first.at, GRID_NO_ARROWS);
     const chain: { from: Ref; to: Ref; async: boolean; ends?: DiagramEdge["ends"] }[] = [];
     let from = first;
     let near = firstEnd;
@@ -558,9 +667,18 @@ export const parseDsl = (source: string): ParseResult => {
         return kind === "columns" ? columns(at) : row(at);
       }
     }
-    // `sequencia` (#382), `raia` (#439) ou `tabela` (#440), sozinha na linha, antes de qualquer nó, grupo, conexão ou anotação, liga o
+    if (diagram.kind === "grid" && text[pos] === ":") {
+      const word = fold(id);
+      const kind = (["columns", "rows", "axes"] as const).find((k) => word === KEYWORDS.pt[k] || word === KEYWORDS.en[k]);
+      if (kind) {
+        if (word === KEYWORDS.en[kind]) english++;
+        else portuguese++;
+        return tracks(kind, word, at);
+      }
+    }
+    // `sequencia` (#382), `raia` (#439), `tabela` (#440) ou `grade` (#441), sozinha na linha, antes de qualquer nó, grupo, conexão ou anotação, liga o
     // modo. Depois disso, ou com mais coisa na linha, é um nó, como sempre foi.
-    const mode = (["sequence", "swimlane", "table"] as const).find((k) => fold(id) === KEYWORDS.pt[k] || fold(id) === KEYWORDS.en[k]);
+    const mode = (["sequence", "swimlane", "table", "grid"] as const).find((k) => fold(id) === KEYWORDS.pt[k] || fold(id) === KEYWORDS.en[k]);
     if (mode) {
       const eol = text[pos] === "\n" || text[pos] === ";" || pos >= text.length;
       const empty = !diagram.nodes.length && !diagram.groups.length && !diagram.edges.length && !diagram.title && !diagram.notes && !diagram.highlights;
@@ -617,9 +735,10 @@ export const parseDsl = (source: string): ParseResult => {
     if (![KEYWORDS.pt.highlight, KEYWORDS.en.highlight].includes(fold(n.id) as never) || !byName.has(flat(n.label))) continue;
     warnings.push(problem(ids.get(n.id)!, `Isto criou um nó. Para a moldura em volta do grupo, ponha dois-pontos no fim: ${n.id} "${shown(n.label)}":`));
   }
-  // A sequência, a raia e a tabela têm layout próprio: a vista isométrica é recusada, no valor escrito.
-  if (diagram.kind && diagram.style.view === "isometric" && styleAt.view) fail(styleAt.view[0], { sequence: SEQUENCE_NO_ISOMETRIC, swimlane: SWIMLANE_NO_ISOMETRIC, table: TABLE_NO_ISOMETRIC }[diagram.kind]);
-  if (!diagram.nodes.length && !diagram.groups.length && !diagram.table && (diagram.title || diagram.notes || diagram.highlights)) fail(0, "O diagrama precisa de ao menos um nó.");
+  // A sequência, a raia, a tabela e a grade têm layout próprio: a vista isométrica é recusada, no valor escrito.
+  if (diagram.kind && diagram.style.view === "isometric" && styleAt.view) fail(styleAt.view[0], { sequence: SEQUENCE_NO_ISOMETRIC, swimlane: SWIMLANE_NO_ISOMETRIC, table: TABLE_NO_ISOMETRIC, grid: GRID_NO_ISOMETRIC }[diagram.kind]);
+  if (!diagram.nodes.length && !diagram.groups.length && !diagram.table && !diagram.board && (diagram.title || diagram.notes || diagram.highlights)) fail(0, "O diagrama precisa de ao menos um nó.");
+  if (diagram.board && !declared.has("columns")) fail(0, 'Falta "colunas:" na grade.');
   errors.sort((a, b) => a.line - b.line || a.column - b.column);
   // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.
   return { diagram, errors, warnings, ...(text === source ? { styleAt } : {}) };

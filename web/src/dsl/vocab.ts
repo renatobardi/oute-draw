@@ -5,8 +5,8 @@ import { PIECES } from "./pieces/index.ts";
 import { brand, brandEntries, brandPack, cloud, cloudEntries, cloudPack, teamIcon, teamIcons } from "./packs.ts";
 
 export const KEYWORDS = {
-  pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel", caption: "legenda", shape: "forma", title: "titulo", note: "nota", highlight: "destaque", sequence: "sequencia", swimlane: "raia", table: "tabela", columns: "colunas", row: "linha", key: "chave", ref: "ref" },
-  en: { group: "group", style: "style", icon: "icon", role: "role", caption: "caption", shape: "shape", title: "title", note: "note", highlight: "highlight", sequence: "sequence", swimlane: "swimlane", table: "table", columns: "columns", row: "row", key: "key", ref: "ref" },
+  pt: { group: "grupo", style: "estilo", icon: "icone", role: "papel", caption: "legenda", shape: "forma", title: "titulo", note: "nota", highlight: "destaque", sequence: "sequencia", swimlane: "raia", table: "tabela", columns: "colunas", row: "linha", key: "chave", ref: "ref", grid: "grade", rows: "linhas", axes: "eixos", column: "coluna", span: "largura" },
+  en: { group: "group", style: "style", icon: "icon", role: "role", caption: "caption", shape: "shape", title: "title", note: "note", highlight: "highlight", sequence: "sequence", swimlane: "swimlane", table: "table", columns: "columns", row: "row", key: "key", ref: "ref", grid: "grid", rows: "rows", axes: "axes", column: "column", span: "span" },
 } as const;
 
 /** Minúsculas e sem acento, para `Serviço`, `servico` e `ícone` valerem. */

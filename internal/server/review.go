@@ -84,6 +84,9 @@ const swimlaneNoReview = "A revisão ainda não vale para a raia: ela confere ar
 // tableNoReview says the same to a table (#440).
 const tableNoReview = "A revisão ainda não vale para a tabela: ela confere arquitetura e segurança."
 
+// gridNoReview says the same to a grid (#441).
+const gridNoReview = "A revisão ainda não vale para a grade: ela confere arquitetura e segurança."
+
 // reviewScene reviews one drawing as the given person and leaves the comments in their name.
 func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string) (reviewResult, error) {
 	if !s.ai.Enabled() {
@@ -118,6 +121,9 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 	}
 	if outline.Kind == dsl.KindTable {
 		return reviewResult{}, refuse(http.StatusUnprocessableEntity, "%s", tableNoReview)
+	}
+	if outline.Kind == dsl.KindGrid {
+		return reviewResult{}, refuse(http.StatusUnprocessableEntity, "%s", gridNoReview)
 	}
 	nodes := make([]review.Node, len(outline.Nodes))
 	for i, n := range outline.Nodes {

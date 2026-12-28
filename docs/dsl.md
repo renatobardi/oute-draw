@@ -242,7 +242,7 @@ site > gw > db
 - **Cor.** As laterais são dois tons mais escuros do preenchimento do papel (22% a esquerda e 11% a direita; 14% o corpo do cilindro), então
   seguem a paleta do time, o modo de cor e o Alto contraste.
 - **Aviso.** Acima de 15 blocos o desenho sai, e `warnings` (API, MCP e o painel de código) diz que a vista fica pesada e difícil de ler.
-- **Sequência, raia e tabela.** `sequencia`, `raia` e `tabela` recusam a vista isométrica, com a linha e a coluna do valor.
+- **Sequência, raia, tabela e grade.** `sequencia`, `raia`, `tabela` e `grade` recusam a vista isométrica, com a linha e a coluna do valor.
 - **Mover um bloco** leva as peças (laterais, topo, ícone, nome e legenda são um grupo do canvas), o texto e as setas presas ao topo.
   Depois de arrastar, colar, duplicar e desfazer, o editor reordena a pintura por `x + y` (o canvas não o faz sozinho).
 - **Peça solta.** A edição de uma lateral ou do topo é livre; "Aplicar" refaz o bloco. Apagar uma peça não muda o código: o bloco volta no
@@ -267,7 +267,7 @@ pelo painel de código, como o código colado. O Mermaid colado à mão continua
   reduzida ao que a linguagem desenha (nós, grupos e conexões).
 - **Orçamento.** Um **quadro** é um grupo do nível de cima com tudo o que há dentro dele; os nós fora de
   grupo formam outro quadro. Cada quadro tem até **9 nós e 12 conexões**; a conexão entre dois quadros conta
-  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código. A sequência, a [raia](#raia) e a [tabela](#tabela) têm o orçamento delas.
+  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código. A sequência, a [raia](#raia), a [tabela](#tabela) e a [grade](#grade) têm o orçamento delas.
 - **Conferência.** O servidor lê o que a IA devolveu com o mesmo leitor da linguagem (sem desenhar), confere o
   tipo e o orçamento, e, se algo falha, pede **uma** nova tentativa com o código recusado e a lista de erros. Se
   a segunda também falha, o diálogo mostra o erro (422, `invalid_diagram`, com até 5 achados) e nada entra no
@@ -322,7 +322,7 @@ quem edita o workspace. Quem só lê recebe 403, e o link compartilhado não tem
   cada uma até 400 caracteres e 4 KiB no total. O pedido inteiro tem teto de 64 KiB; as falas saem primeiro, e o diagrama que sozinho passa dele é recusado
   antes de a IA ser chamada (413, `ai_input_too_large`). O que foi feito à mão e os comentários não vão.
 - **O que ela devolve.** Uma frase e as mesmas operações da edição, conferidas do mesmo jeito. Pergunta sobre o desenho volta só com a
-  frase. No desenho sem diagrama, a fala segue o caminho do "Texto para diagrama". A raia e a tabela são recusadas com a mesma frase da edição, sem gastar crédito.
+  frase. No desenho sem diagrama, a fala segue o caminho do "Texto para diagrama". A raia, a tabela e a grade são recusadas com a mesma frase da edição, sem gastar crédito.
 - **Aplicar.** É um passo do histórico por fala. Os nós deslizam até o lugar novo, e o que entrou fica destacado só na tela de quem conversa.
   As operações são aplicadas ao desenho **de agora**: se alguém mudou outra coisa enquanto a IA respondia, ficam as duas mudanças; se
   mudou a mesma coisa, nada é aplicado e a fala volta ao campo.
@@ -507,6 +507,46 @@ linha: "Construir", "", R
 - **IA e agentes.** Como na raia: entra como código, e a IA, `edit_scene` e a revisão a recusam, com mensagem e sem gastar crédito.
 - **Exportação.** No SVG e no PNG as pontas são as do canvas. No draw.io saem como `ERone`, `ERmany`, `ERoneToMany` e `oval` vazio; no Visio, como
   as pontas 24, 27, 28 e 20 (conferido pelo XML, não aberto nos aplicativos).
+
+## Grade
+
+`grade` (EN `grid`), sozinha na linha e antes de qualquer nó, liga o modo de grade: **cartões** em colunas e linhas, para story map,
+matriz de dois eixos, quadro e cronograma.
+
+```
+grade
+titulo: Priorização
+colunas: "Pouco esforço", "Muito esforço"
+linhas: "Alto impacto", "Baixo impacto"
+eixos: "Esforço", "Impacto"
+p1 "Atalhos de teclado" [coluna: "Pouco esforço", linha: "Alto impacto", papel: destaque]
+p2 "Modo escuro" [coluna: "Pouco esforço", linha: "Alto impacto", icone: ideia]
+p3 "Novo ícone" [coluna: "Pouco esforço", linha: "Baixo impacto", largura: 2]
+```
+
+| O quê | Como |
+|---|---|
+| Colunas | `colunas:` (EN `columns:`), obrigatória, com os nomes separados por vírgula |
+| Linhas | `linhas:` (EN `rows:`), opcional. Sem ela, a grade tem uma linha só, sem nome |
+| Sem nome | `colunas: 4` e `linhas: 2` criam colunas e linhas sem cabeçalho, citadas pelo número: `[coluna: 1]`. Um nome só de números vai entre aspas |
+| Eixos | `eixos:` (EN `axes:`), opcional: o horizontal, embaixo, e, se houver, o vertical, à esquerda e girado |
+| Cartão | Um nó com `coluna` (EN `column`), `linha` (EN `row`, quando há `linhas:`) e, se for o caso, `largura` (EN `span`): quantas colunas ele ocupa, para a direita. Aceita também `icone`, `forma`, `legenda` e `papel` |
+
+- **Vários cartões na mesma célula** empilham na ordem do código, até **20**. O cartão largo fica abaixo do que já houver em qualquer coluna dele.
+- **Layout.** As colunas têm todas a mesma largura, a do cartão mais largo; cada linha tem a altura da pilha mais alta dela. Nenhum cartão passa
+  sobre outro. O ícone fica dentro do cartão. `estilo direcao` e `conector` não mudam nada; `cor`, `acabamento`, `tipo` e `texto` valem.
+- **Erros**, com a linha e a coluna: coluna ou linha que não foi declarada ou se repete, cartão sem coluna, cartão que não cabe na largura pedida,
+  seta (a célula já diz a relação; para ligar passos, use a [raia](#raia)), grupo e `vista: isometrica`. `titulo`, `nota` e `destaque` valem.
+- **Tetos:** 300 cartões, **60 colunas e 60 linhas**.
+- **`grade` só liga o modo** quando está sozinha na linha, antes de tudo. Um desenho feito antes, cujo primeiro nó era um `grade` (ou `grid`) sozinho
+  na linha, passa a ser lido como grade: escreva `grade "grade"` para mantê-lo nó.
+- **Desenho e código, nos dois sentidos.** Mudam o código: renomear um cartão, uma coluna, uma linha ou um eixo (o duplo clique abre o texto), trocar o
+  papel, copiar e apagar um cartão. Arrastar um cartão para outra célula **não** muda: "Aplicar" o devolve à célula escrita. Apagar o nome de uma
+  coluna, ou trocá-lo pelo de outra, também não. Uma seta feita à mão entre cartões fica no desenho e fora do código. Apagado o quadro, os cartões se
+  leem como um diagrama comum.
+- **Orçamento** (o dos modelos): até **16 cartões**.
+- **IA e agentes.** Como na raia: entra como código, e a IA, `edit_scene` e a revisão a recusam, com mensagem e sem gastar crédito.
+- **Exportação.** SVG, PNG, draw.io e Visio levam os cartões, os nomes e os eixos (os dois últimos conferidos pelo XML, não abertos nos aplicativos).
 
 ## PlantUML
 

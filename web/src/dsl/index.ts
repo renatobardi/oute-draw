@@ -96,10 +96,10 @@ export const withDirection = (source: string, direction: Direction): string => w
 
 /** O estilo em vigor no diagrama do desenho. `null`: não há diagrama feito por código. */
 export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: PaletteName; view?: View; kind?: DiagramKind; hand?: boolean; mixed?: boolean }) | null => {
-  if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return handStyle(elements);
+  if (!elements.some((el) => !el.isDeleted && ["node", "group", "board"].includes(metaOf(el)?.k ?? ""))) return handStyle(elements);
   const doc = readDoc(elements)?.doc;
   const style = doc?.style;
-  return { ...resolveStyle(style), ...(doc?.kind === "sequence" || doc?.kind === "swimlane" || doc?.kind === "table" ? { kind: doc.kind } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
+  return { ...resolveStyle(style), ...(doc?.kind === "sequence" || doc?.kind === "swimlane" || doc?.kind === "table" || doc?.kind === "grid" ? { kind: doc.kind } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
 };
 
 /**
@@ -154,7 +154,7 @@ export const restyleScene = (elements: readonly SceneElement[], change: StyleCha
   const scope = change.role ? scopeOf(elements, change.role.ids) : undefined;
   // O papel vai no escolhido e no quadrado ou caixa dele, de onde sai a cor.
   const picked = new Set(change.role?.ids);
-  const takes = (el: SceneElement) => !el.isDeleted && (picked.has(el.id) || (scope!.has(el.id) && ["node", "group"].includes(metaOf(el)?.k ?? "")));
+  const takes = (el: SceneElement) => !el.isDeleted && (picked.has(el.id) || (scope!.has(el.id) && ["node", "group", "board"].includes(metaOf(el)?.k ?? "")));
   const roles = new Map<string, Record<string, unknown>>();
   const scene = elements.map((el) => {
     if (!change.role || !takes(el)) return el;
@@ -171,7 +171,7 @@ export const restyleScene = (elements: readonly SceneElement[], change: StyleCha
   for (const [id, patch] of roles) out.patches.set(id, { ...patch, ...out.patches.get(id) });
 
   // Sem documento (parte de um diagrama colada de outro desenho), o primeiro nó ou grupo passa a guardar o estilo.
-  const el = holder?.el ?? elements.find((e) => !e.isDeleted && ["node", "group"].includes(metaOf(e)?.k ?? ""));
+  const el = holder?.el ?? elements.find((e) => !e.isDeleted && ["node", "group", "board"].includes(metaOf(e)?.k ?? ""));
   if (change.style && el) {
     const meta = el.customData!.dsl as Record<string, unknown>;
     const doc = holder ? { ...holder.doc, style, source: withStyle(holder.doc.source, change.style) } : { lang: "pt", style, source: "" };
