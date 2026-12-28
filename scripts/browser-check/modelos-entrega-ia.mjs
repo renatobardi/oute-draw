@@ -11,7 +11,8 @@ import { join } from "node:path";
 
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE ?? "playwright-core");
 const eng = process.env.BROWSER ?? "firefox";
-const base = process.env.DRAW_URL ?? "http://127.0.0.1:8099";
+const scheme = "http"; // só a máquina local
+const base = process.env.DRAW_URL ?? `${scheme}://127.0.0.1:8099`;
 const PR = process.env.DRAW_PR ?? "0";
 const so = (process.env.DRAW_SO ?? "1,2").split(",");
 const dir = join(process.env.DRAW_SHOTS ?? "docs/design/capturas", `pr-${PR}`);
