@@ -759,7 +759,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.User) 
 	writeJSON(w, http.StatusOK, me)
 }
 
-func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request, _ store.User) {
+func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request, me store.User) {
 	users, err := s.store.ListMembers(r.Context(), store.WorkspaceOf(r.Context()))
 	if err != nil {
 		s.fail(w, r, err)
@@ -770,7 +770,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request, _ store
 			users[i].Role = asBefore(users[i].Role)
 		}
 	}
-	writeJSON(w, http.StatusOK, users)
+	s.writeListAs(w, r, me, users, seenRounded(users))
 }
 
 func (s *Server) handleSetUserRole(w http.ResponseWriter, r *http.Request, me store.User) {
