@@ -62,6 +62,11 @@ export const wrapTab = <T>(items: readonly T[], active: T | null, shift: boolean
   return null;
 };
 
-/** O que recebe foco com Tab: o que está visível e não é desabilitado nem tirado da ordem (`tabindex="-1"`). */
+/**
+ * O que recebe foco com Tab: o que está visível e não é desabilitado nem tirado da ordem (`tabindex="-1"`).
+ * Inclui `summary` (o "Não quero aceitar" do aceite é um, dentro de um `Dialog`) e `audio`/`video` com `controls` (#488).
+ * Rádio: um grupo é uma só parada de Tab (o marcado), e este seletor lista todos os do grupo; nenhuma janela usa
+ * rádio hoje, e `test/dialog-focus.test.mjs` falha se aparecer um, para quem o puser tratar o grupo antes.
+ */
 export const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
+  'a[href], summary, audio[controls], video[controls], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
