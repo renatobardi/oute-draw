@@ -1,5 +1,6 @@
 // #384: montar o fluxo à mão. O próximo nó já ligado (Ctrl/Cmd + seta e o `+`), a forma solta sobre a seta que a divide, o desfazer
-// de cada ação, seta presa, texto preso e grupo, quem só lê, a janela aberta e o `+` a 390, 768 a 1100 e 1280 px.
+// de cada ação, seta presa, texto preso e grupo, quem só lê, a janela aberta e o `+` a 390, 768 a 1100 e 1280 px; em tela de toque (44 px),
+// no tema escuro e depois de redimensionar um nó.
 // Uso: PLAYWRIGHT_CORE=… DRAW_URL=… [BROWSER=firefox|chromium|webkit] [DRAW_PR=n] [DRAW_SHOTS=pasta] node montar-fluxo.mjs
 //  - PLAYWRIGHT_EXECUTABLE: o executável do navegador, quando o do Playwright não abre (o WebKit sem as bibliotecas do sistema).
 //  - DRAW_URL: app local em DRAW_AUTH_MODE=dev. Dados de teste só: o repositório é público.
@@ -22,8 +23,8 @@ const b = await pw[eng].launch(process.env.PLAYWRIGHT_EXECUTABLE ? { executableP
 
 const rect = (id, x, y) => ({ id, type: "rectangle", x, y, width: 140, height: 70, angle: 0, strokeColor: "#1d1b1a", backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid", roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: { type: 3 }, boundElements: null, updated: 1, link: null, locked: false, seed: 7, version: 1, versionNonce: 7, isDeleted: false, index: null });
 
-const open = async ({ width = 1280, theme = "claro", elements = [], url, title = "Fluxo" } = {}) => {
-  const ctx = await b.newContext({ viewport: { width, height: width < 500 ? 844 : 800 }, colorScheme: theme === "escuro" ? "dark" : "light" });
+const open = async ({ width = 1280, theme = "claro", elements = [], url, title = "Fluxo", touch = false } = {}) => {
+  const ctx = await b.newContext({ viewport: { width, height: width < 500 ? 844 : 800 }, colorScheme: theme === "escuro" ? "dark" : "light", hasTouch: touch });
   await ctx.addInitScript((t) => localStorage.setItem("oute-draw-theme", t), theme === "escuro" ? "dark" : "light");
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log("    erro na página:", e.message.slice(0, 160)));
@@ -48,9 +49,12 @@ const saved = async (s) => {
 const kinds = (els) => ({ formas: els.filter((e) => e.type === "rectangle").length, setas: els.filter((e) => e.type === "arrow").length, textos: els.filter((e) => e.type === "text").length });
 const next = async (page, key = "ArrowRight") => { await page.keyboard.down("Control"); await page.keyboard.press(key); await page.keyboard.up("Control"); await page.waitForTimeout(350); };
 const shot = async (page, name) => { if (eng !== "chromium" || process.env.DRAW_SHOTS) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: join(dir, `${name}.png`) }); } };
+// O WebKit sem tela junta movimentos de mouse seguidos (#494, item 3): cada ponto do arrasto espera dois quadros, ou o app vê só o
+// último e o gesto não acontece como arrasto. Vale nos três navegadores, o gesto é o mesmo.
+const quadros = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const drag = async (page, [x1, y1], [x2, y2], hold) => {
-  await page.mouse.move(x1, y1); await page.mouse.down();
-  await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 6 }); await page.mouse.move(x2, y2, { steps: 6 });
+  await page.mouse.move(x1, y1); await quadros(page); await page.mouse.down(); await quadros(page);
+  for (let i = 1; i <= 12; i++) { await page.mouse.move(x1 + ((x2 - x1) * i) / 12, y1 + ((y2 - y1) * i) / 12); await quadros(page); }
   if (hold) await hold();
   await page.mouse.up(); await page.waitForTimeout(400);
 };
@@ -365,6 +369,85 @@ await secao(async () => {
   confere(novo.length === 1 && novo[0].customData.dsl.id === "no_2" && novo[0].customData.dsl.eff === api.customData.dsl.eff, "o nó novo de um nó do código nasce como nó do código, com id novo e o mesmo papel", novo.map((e) => e.customData.dsl.id).join(","));
   const codigo = await area.inputValue().catch(() => "");
   confere(/api > no_2/.test(codigo) && /no_2 "Fila"/.test(codigo), "o código do painel passa a ter o nó novo e a ligação api > no_2", codigo.replace(/\n/g, " ; ").slice(0, 120));
+  await s.ctx.close();
+});
+
+// 9. Tela de toque (`hasTouch`, `(pointer: coarse)`): o `+` tem 44 px, não cobre outro controle e o toque cria o próximo nó.
+for (const width of [1280, 1100, 900, 768, 390]) await secao(async () => {
+  const s = await open({ width, elements: [rect("p1", 0, 0)], touch: true });
+  const grosso = await s.page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  confere(grosso, `${width} px, toque: o navegador responde \`(pointer: coarse)\``);
+  await selecionaEAjusta(s.page);
+  const r = await s.page.evaluate(medirMais);
+  const tamanhos = await s.page.evaluate(() => [...document.querySelectorAll("[data-flow-next]")].filter((e) => getComputedStyle(e).visibility !== "hidden").map((e) => { const c = e.getBoundingClientRect(); return `${Math.round(c.width)}x${Math.round(c.height)}`; }));
+  confere(r.n >= 2 && r.n + r.escondidos === 4 && tamanhos.every((t) => t === "44x44"), `${width} px, toque: ${r.n} botões \`+\` à vista, todos com 44 × 44 px`, tamanhos.join(" "));
+  confere(r.livres.every(Boolean) && r.dentro.every(Boolean) && !r.sobre.length, `${width} px, toque: nenhum \`+\` coberto, fora da tela ou sobre outro controle`, r.sobre.join(", "));
+  await shot(s.page, `05-editor-fluxo-claro-toque-${FASE}-${width}`);
+  const alvo = s.page.locator('[data-flow-next="bottom"], [data-flow-next="down"]').first();
+  if (await alvo.isVisible()) await alvo.tap();
+  else await s.page.locator("[data-flow-next]:visible").first().tap();
+  await s.page.waitForTimeout(600);
+  await s.page.keyboard.press("Escape");
+  const k = kinds(await saved(s));
+  confere(k.formas === 2 && k.setas === 1, `${width} px, toque: tocar o \`+\` cria a forma ligada`, JSON.stringify(k));
+  await s.ctx.close();
+});
+
+// 10. Tema escuro: o `+`, a forma solta sobre a seta e o nó redimensionado, com os `+` indo junto.
+for (const width of [1280, 390]) await secao(async () => {
+  const s = await open({ width, theme: "escuro", elements: [rect("p1", 560, 340)] });
+  await selecionaEAjusta(s.page);
+  const r = await s.page.evaluate(medirMais);
+  confere(r.n >= 2, `${width} px, escuro: o nó selecionado mostra os \`+\``, `${r.n} à vista`);
+  await shot(s.page, `05-editor-fluxo-escuro-mais-${FASE}-${width}`);
+  await s.ctx.close();
+});
+
+await secao(async () => {
+  const s = await open({ theme: "escuro", elements: [a0] });
+  await s.page.keyboard.press("Control+KeyA");
+  await next(s.page, "ArrowRight");
+  await s.page.keyboard.press("Escape");
+  await drag(s.page, [880, 393], [1130, 393]);
+  await s.page.keyboard.press("Escape");
+  await s.page.keyboard.press("r");
+  await drag(s.page, [620, 520], [760, 590]);
+  let els = await saved(s);
+  const seta = els.find((e) => e.type === "arrow");
+  const N = els.filter((e) => e.type === "rectangle").sort((p, q) => q.y - p.y)[0];
+  const off = { x: 620 - N.x, y: 520 - N.y };
+  const meioSeta = [seta.x + seta.points.at(-1)[0] / 2 + off.x, seta.y + seta.points.at(-1)[1] / 2 + off.y];
+  let destacada = false;
+  await drag(s.page, [690, 555], meioSeta, async () => { destacada = (await s.page.locator("[data-flow-split]").count()) === 1; await shot(s.page, `05-editor-fluxo-escuro-dividir-arrastando-${FASE}-1280`); });
+  confere(destacada, "escuro: a seta que será dividida fica destacada");
+  els = await saved(s);
+  confere(els.filter((e) => e.type === "arrow").length === 2, "escuro: soltar sobre a seta a divide", `${els.filter((e) => e.type === "arrow").length} setas`);
+  await shot(s.page, `05-editor-fluxo-escuro-dividir-solta-${FASE}-1280`);
+  await s.ctx.close();
+});
+
+// 11. Redimensionar o nó: os `+` acompanham o novo contorno e o próximo nó nasce com o tamanho dele.
+for (const theme of ["claro", "escuro"]) await secao(async () => {
+  const s = await open({ theme, elements: [] });
+  await s.page.keyboard.press("r");
+  await drag(s.page, [520, 300], [660, 370]);
+  await s.page.keyboard.press("Control+KeyA");
+  await s.page.waitForTimeout(400);
+  const antes = (await saved(s)).find((e) => e.type === "rectangle");
+  const off = { x: 520 - antes.x, y: 300 - antes.y };
+  const alca = [antes.x + antes.width + off.x + 6, antes.y + antes.height + off.y + 6];
+  await drag(s.page, alca, [alca[0] + 100, alca[1] + 60]);
+  const maior = (await saved(s)).find((e) => e.type === "rectangle");
+  confere(maior.width > antes.width + 50 && maior.height > antes.height + 30, `${theme}: a alça redimensiona o nó`, `${Math.round(antes.width)}×${Math.round(antes.height)} → ${Math.round(maior.width)}×${Math.round(maior.height)}`);
+  const centros = await s.page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-flow-next]")].map((e) => { const c = e.getBoundingClientRect(); return [e.getAttribute("data-flow-next"), [c.x + c.width / 2, c.y + c.height / 2]]; })));
+  const meio = [maior.x + maior.width / 2 + off.x, maior.y + maior.height / 2 + off.y];
+  const lados = Object.values(centros).map(([x, y]) => (Math.abs(x - meio[0]) < 3 ? Math.abs(y - meio[1]) - maior.height / 2 : Math.abs(y - meio[1]) < 3 ? Math.abs(x - meio[0]) - maior.width / 2 : NaN));
+  confere(lados.length === 4 && lados.every((d) => d > 0 && d < 60), `${theme}: os 4 \`+\` ficam no meio de cada lado do nó redimensionado, fora dele`, lados.map((d) => Math.round(d)).join("/"));
+  await shot(s.page, `05-editor-fluxo-${theme}-redimensionado-${FASE}-1280`);
+  await next(s.page, "ArrowRight");
+  await s.page.keyboard.press("Escape");
+  const formas = (await saved(s)).filter((e) => e.type === "rectangle");
+  confere(formas.length === 2 && formas.every((f) => Math.abs(f.width - maior.width) < 1 && Math.abs(f.height - maior.height) < 1), `${theme}: o próximo nó nasce com o tamanho do redimensionado`, formas.map((f) => `${Math.round(f.width)}×${Math.round(f.height)}`).join(" "));
   await s.ctx.close();
 });
 
