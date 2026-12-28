@@ -5,7 +5,7 @@ import { INK, PAPER, ROLE_COLORS } from "../dsl/colors.ts";
 import type { EngineElement } from "../engine";
 
 export type Theme = "light" | "dark";
-export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" | "destaque";
+export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" | "destaque" | "pessoa" | "ia";
 
 interface RoleColors {
   id: Role;
@@ -21,6 +21,8 @@ const LABELS: [Role, string][] = [
   ["dados", "Dados"],
   ["mensageria", "Mensageria"],
   ["destaque", "Destaque"],
+  ["pessoa", "Pessoa"],
+  ["ia", "IA"],
 ];
 export const ROLES: RoleColors[] = LABELS.map(([id, label]) => ({ id, label, stroke: ROLE_COLORS[id].stroke, soft: ROLE_COLORS[id].soft }));
 

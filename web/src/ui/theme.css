@@ -88,6 +88,12 @@ body:has(.ui-theme) {
   --role-highlight: oklch(0.62 0.1 0);
   --role-highlight-soft: #f4c9d4;
   --role-highlight-group: oklch(0.62 0.1 0 / 7%);
+  --role-person: #7a4fb5;
+  --role-person-soft: #eee6f8;
+  --role-person-group: color-mix(in srgb, #7a4fb5 7%, transparent);
+  --role-ai: #09707a;
+  --role-ai-soft: #d9f0f2;
+  --role-ai-group: color-mix(in srgb, #09707a 7%, transparent);
   --canvas-background: oklch(0.985 0.003 80);
   --canvas-dot: oklch(0.147 0.004 49.25 / 12%);
   --presence-blue: oklch(0.5 0.12 245);
@@ -135,6 +141,12 @@ body:has(.ui-theme) {
   --role-highlight: #f4c9d4;
   --role-highlight-soft: oklch(0.34 0.05 0);
   --role-highlight-group: color-mix(in srgb, #f4c9d4 7%, transparent);
+  --role-person: #b99be0;
+  --role-person-soft: #2e2340;
+  --role-person-group: color-mix(in srgb, #b99be0 7%, transparent);
+  --role-ai: #5cc1ca;
+  --role-ai-soft: #16313a;
+  --role-ai-group: color-mix(in srgb, #5cc1ca 7%, transparent);
   --canvas-background: oklch(0.18 0.005 50);
   --canvas-dot: oklch(0.985 0.001 106.423 / 12%);
   /* 4,8:1 ou mais sobre o tom destrutivo a 20% e a 30% (hover), no fundo e no card. O `--destructive` do tema

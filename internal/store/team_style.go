@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -67,9 +68,12 @@ func (p AIPresets) Empty() bool {
 }
 
 var (
-	roleIDs   = []string{"externo", "servico", "seguranca", "dados", "mensageria", "destaque"}
-	hexColour = regexp.MustCompile(`^#[0-9a-f]{6}$`)
-	choices   = map[string][]string{
+	// roleIDs are the roles of the palette. The first six are the ones a palette saved before #428 has;
+	// "pessoa" and "ia" came later, so a palette without them is still valid and takes the default colours.
+	roleIDs     = []string{"externo", "servico", "seguranca", "dados", "mensageria", "destaque", "pessoa", "ia"}
+	legacyRoles = 6
+	hexColour   = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+	choices     = map[string][]string{
 		"color":     {"pastel", "strong", "outline"},
 		"finish":    {"clean", "sketch"},
 		"font":      {"inter", "mono", "handwritten"},
@@ -96,6 +100,8 @@ func DefaultTeamStyle() TeamStyle {
 			"dados":      {Name: "Dados", Stroke: "#267b4c", Soft: "#daf3e1"},
 			"mensageria": {Name: "Mensageria", Stroke: "#b17000", Soft: "#fdecd1"},
 			"destaque":   {Name: "Destaque", Stroke: "#b76c84", Soft: "#f4c9d4"},
+			"pessoa":     {Name: "Pessoa", Stroke: "#7a4fb5", Soft: "#eee6f8"},
+			"ia":         {Name: "IA", Stroke: "#09707a", Soft: "#d9f0f2"},
 		},
 		Color: "pastel", Finish: "clean", Font: "inter", Connector: "elbow", Text: "s",
 	}
@@ -130,11 +136,18 @@ func (t *TeamStyle) Validate() error {
 	if n := utf8.RuneCountInString(t.Name); n < 1 || n > MaxPresetTitle || !clean(t.Name, false) {
 		return invalid("name must have between 1 and %d characters", MaxPresetTitle)
 	}
-	if len(t.Palette) != len(roleIDs) {
-		return invalid("palette must have exactly the roles %s", strings.Join(roleIDs, ", "))
+	// A palette has the six roles of before #428 and may have the two new ones; without them they take the default.
+	for id := range t.Palette {
+		if !slices.Contains(roleIDs, id) {
+			return invalid("palette has the unknown role %s; the roles are %s", id, strings.Join(roleIDs, ", "))
+		}
 	}
-	for _, id := range roleIDs {
+	for i, id := range roleIDs {
 		c, ok := t.Palette[id]
+		if !ok && i >= legacyRoles {
+			t.Palette[id] = DefaultTeamStyle().Palette[id]
+			continue
+		}
 		if !ok {
 			return invalid("palette lacks the role %s", id)
 		}
