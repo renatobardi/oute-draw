@@ -111,7 +111,8 @@ export const useMotion = ({ engine, subscribe, selected, slideId, covered, dark,
     layer,
     menuItems: [
       { label, onSelect: toggle, disabled: !engine },
-      { label: "Pulso a partir do nó selecionado", onSelect: () => pulseFrom(selected.map((el) => el.id)), disabled: !engine || !selected.length },
+      // Só com algo selecionado: o menu já é comprido, e o botão direito num nó dá o mesmo.
+      ...(selected.length ? [{ label: "Pulso a partir da seleção", onSelect: () => pulseFrom(selected.map((el) => el.id)), disabled: !engine }] : []),
     ],
     contextItems: (at: { x: number; y: number } | null) => [
       { label: "Pulso a partir daqui", disabled: !engine, separatorBefore: true, onSelect: () => pulseFrom([...(at ? pulseAt(at) : []), ...selected.map((el) => el.id)]) },
