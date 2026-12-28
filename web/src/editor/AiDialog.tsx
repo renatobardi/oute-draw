@@ -104,6 +104,11 @@ export const AiDialog = ({
   const fileInput = useRef<HTMLInputElement | null>(null);
   const running = useRef<AbortController | null>(null);
   const fieldId = useId();
+  // A prévia toma o lugar do campo que tinha o foco: sem recebê-lo, ele cai no `body` e, no WebKit, o Shift+Tab não volta à janela (#534).
+  const previewArea = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (proposal) previewArea.current?.focus();
+  }, [proposal]);
   // O saldo vem do servidor a cada abertura: outra aba ou outra geração pode tê-lo mudado.
   const [credit, setCredit] = useState<AiStatus | null>(null);
   useEffect(() => {
@@ -260,7 +265,7 @@ export const AiDialog = ({
         </Segmented>
 
         {proposal ? (
-          <section aria-label="Prévia da edição" className="flex flex-col gap-2">
+          <section ref={previewArea} tabIndex={-1} aria-label="Prévia da edição" className="flex flex-col gap-2 outline-none">
             <p role="status" className="text-sm font-medium">
               A IA propõe: {previewSummary(proposal.edit.preview)}.
             </p>

@@ -31,7 +31,7 @@ before(async () => {
   const bundled = spawnSync(process.execPath, [join(root, "test/support/bundle.mjs"), root, "test/support/dialog-focus-entry.tsx", out], { encoding: "utf8" });
   assert.equal(bundled.status, 0, bundled.stderr);
   win = new Window({ url: "http://draw.test/" });
-  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLDialogElement", "Node", "Event", "KeyboardEvent", "MouseEvent", "MutationObserver", "getComputedStyle"]) {
+  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLDialogElement", "HTMLTextAreaElement", "Node", "Event", "KeyboardEvent", "MouseEvent", "MutationObserver", "getComputedStyle"]) {
     Object.defineProperty(globalThis, name, { value: win[name], configurable: true, writable: true });
   }
   lib = await import(pathToFileURL(join(out, "entry.js")).href);
@@ -118,11 +118,49 @@ test("Gerar diagrama: Tab e Shift+Tab giram dentro da janela e nenhuma tecla che
     const [first, last] = [items[0], items.at(-1)];
     first.focus();
     assert.equal((await press(first, "Tab", true)).defaultPrevented, true, `${tab}: Shift+Tab no primeiro`);
-    assert.equal(document.activeElement, last, `${tab}: vai para o último`);
+    assert.ok(document.activeElement === last, `${tab}: vai para o último`);
     assert.equal((await press(last, "Tab")).defaultPrevented, true, `${tab}: Tab no último`);
-    assert.equal(document.activeElement, first, `${tab}: volta ao primeiro`);
+    assert.ok(document.activeElement === first, `${tab}: volta ao primeiro`);
     const field = dialog.querySelector("textarea");
     for (const key of ["Delete", "Backspace", "ArrowLeft", "Enter"]) await press(field, key);
   }
   assert.deepEqual(reached, []);
+});
+
+test("Gerar diagrama: quando a prévia toma o lugar do campo, o foco fica na janela (#534)", async (t) => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (path) => {
+    const body = String(path).endsWith("/ai/edit-diagram") ? { dsl: 'api "API"', ops: [], preview: { added: [], changed: [], removed: [] } } : { enabled: true, creditEnabled: true, balanceMicro: 5_000_000, grantedMicro: 5_000_000 };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  t.mock.method(win.HTMLElement.prototype, "getClientRects", () => [{}]);
+  t.after(() => (globalThis.fetch = realFetch));
+  lib.setWorkspace("time-teste");
+  const code = 'api "API"';
+  const scene = (await lib.compileDiagram(lib.parseCode(code).diagram, code)).elements.map(lib.toSceneElement);
+
+  await lib.act(async () => reactRoot?.unmount());
+  document.body.innerHTML = "<div id=root></div>";
+  reactRoot = lib.createRoot(document.getElementById("root"));
+  const props = { open: true, engine: { elements: () => scene }, onCode: () => {}, onEdit: () => {}, hasUnappliedEdit: () => false, onClose: () => {} };
+  await lib.act(async () => reactRoot.render(lib.createElement(lib.AiDialog, props)));
+  const dialog = document.querySelector("dialog");
+  await lib.act(async () => [...dialog.querySelectorAll('[role="tab"]')].find((b) => b.textContent === "Editar o desenho").click());
+  const field = dialog.querySelector("textarea");
+  await lib.act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, "adicione um cache");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  field.focus();
+  await lib.act(async () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })));
+  await lib.act(async () => {});
+
+  // `ok` com `===`: a diferença de dois nós do DOM, impressa por `equal`, esgota a memória.
+  const preview = dialog.querySelector('section[aria-label="Prévia da edição"]');
+  assert.ok(preview, "a prévia abre");
+  assert.ok(document.activeElement === preview, "o foco vai para a prévia");
+  const back = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+  await lib.act(async () => preview.dispatchEvent(back));
+  assert.equal(back.defaultPrevented, true);
+  assert.ok(document.activeElement === [...dialog.querySelectorAll(lib.FOCUSABLE)].at(-1), "Shift+Tab vai para o último controle");
 });
