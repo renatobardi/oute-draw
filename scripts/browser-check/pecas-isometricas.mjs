@@ -279,6 +279,19 @@ for (const width of process.env.DRAW_SO === "zoom-mover" ? [] : widths) {
   await page.keyboard.press("Escape");
   const dep = await cena(page, id2);
   confere(dep.length === n0 && dep.every((e) => e.type !== "text"), `1280: o duplo clique na peça (longe da seta) não cria texto: ${dep.length} elementos, antes ${n0}`);
+
+  // Trocar o papel pelo painel Propriedades repinta a peça (o arquivo guardado muda para o do novo papel).
+  // O "x" do passo anterior virou o atalho do traço livre (não abriu campo de texto na peça): volta à seleção.
+  await page.keyboard.press("v");
+  const [alvoPapel] = (await acharPecas(page)).slice(-1);
+  await page.mouse.click(alvoPapel.cx, alvoPapel.cy + 10);
+  await page.waitForTimeout(400);
+  const antesPapel = (await cena(page, id2)).find((e) => e.customData?.icon === "piece:silo");
+  await page.getByRole("button", { name: "Segurança", exact: true }).click();
+  const depoisPapel = (await cena(page, id2)).find((e) => e.customData?.icon === "piece:silo");
+  confere(depoisPapel?.customData.role === "seguranca" && depoisPapel.fileId !== antesPapel.fileId && depoisPapel.fileId.includes("-seguranca-"), `1280: trocar o papel no painel repinta a peça (${antesPapel.fileId} → ${depoisPapel?.fileId})`);
+  const arquivoPapel = (await arquivosDa(page, id2)).find((f) => f.id === depoisPapel?.fileId);
+  confere(!!arquivoPapel && arquivoPapel.texto.includes("#c13c36"), `1280: o arquivo novo tem o traço do papel segurança (#c13c36)`);
   await ctx.close();
 }
 await b.close();
