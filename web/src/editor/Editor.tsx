@@ -56,6 +56,7 @@ import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
 import { PanelBody } from "./panel";
 import { editsDrawing } from "./panelKeys";
+import { useSheetArm } from "./sheetArm";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { LinkDialog } from "./LinkDialog";
 import { ExportDialog as FormatDialog, OTHER_FORMATS } from "../pages/workspace/dialogs";
@@ -225,18 +226,8 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const viewportRef = useRef(viewport);
   const frameKeyRef = useRef("");
   const selectedKeyRef = useRef("");
-  // Até 760 px a folha Propriedades deixa o clique passar por 0,6 s depois de uma seleção que inclui um nó do código: o segundo
-  // clique de um duplo clique no nome cairia nela (#485). Temporizador, não animação CSS: o WebKit sem tela não avança animação.
   const selectionKey = selected.map((e) => e.id).join(",");
-  const [sheetOpenFor, setSheetOpenFor] = useState("");
-  const sheetArmed = hasCodeNode(selected) && sheetOpenFor !== selectionKey;
-  // Mudou ou esvaziou a seleção: a próxima vez que este nó for selecionado arma a janela de novo.
-  useEffect(() => setSheetOpenFor((open) => (open === selectionKey ? open : "")), [selectionKey]);
-  useEffect(() => {
-    if (!sheetArmed) return;
-    const t = setTimeout(() => setSheetOpenFor(selectionKey), 600);
-    return () => clearTimeout(t);
-  }, [sheetArmed, selectionKey]);
+  const sheetArmed = useSheetArm(selectionKey, hasCodeNode(selected));
   const lastPointer = useRef(0);
   const libraryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
