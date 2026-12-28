@@ -10,6 +10,7 @@ import { useEscape } from "./Chrome";
 import {
   ExportTooLargeError,
   fileName,
+  pickElements,
   produce,
   type Composed,
   type ExportArea,
@@ -18,6 +19,10 @@ import {
   type ExportFormat,
   type ExportScale,
 } from "./exportImage";
+import { useCalm } from "../motion/calm";
+import { calmSvg } from "../motion/svg";
+import { flowRefusal } from "../motion/start";
+import { onSlide } from "../motion/path";
 import { slideName, slidesOf } from "./Presentation";
 import { rasterPng, renderArea, svgDataURL } from "./renderArea";
 
@@ -97,6 +102,7 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
   const [background, setBackground] = useState<ExportBackground>("paper");
   const [margin, setMargin] = useState(true);
   const [footer, setFooter] = useState(true);
+  const [flow, setFlow] = useState(false);
   const [areaKey, setAreaKey] = useState(source.selected.length ? "selection" : "board");
   const [image, setImage] = useState<Composed | null>(null);
   const [error, setError] = useState("");
@@ -111,10 +117,19 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
     return { kind: "board" };
   }, [areaKey, source]);
 
+  // O fluxo animado só existe no SVG: PNG e PDF saem da composição de sempre.
+  const refusal = useMemo(() => {
+    if (format !== "svg") return "";
+    const slide = area.kind === "slide" ? slides.find((f) => f.id === area.id) : undefined;
+    const picked = pickElements(source.elements, area);
+    return flowRefusal(slide ? onSlide(picked, slide) : picked);
+  }, [format, source, area, slides]);
+  const moving = format === "svg" && flow && !refusal;
+
   const render = useCallback(async (): Promise<Composed> => {
     const stamp = footer ? { title, date: new Date().toLocaleDateString("pt-BR"), font: await loadFooterFont() } : null;
-    return renderArea(source, area, { margin, background, footer: stamp });
-  }, [source, area, margin, background, footer, title]);
+    return renderArea(source, area, { margin, background, footer: stamp, flow: moving });
+  }, [source, area, margin, background, footer, title, moving]);
 
   useEffect(() => {
     const mine = ++turn.current;
@@ -130,7 +145,8 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
       .catch(() => mine === turn.current && setError("Não foi possível gerar a prévia."));
   }, [render, source]);
 
-  const preview = useMemo(() => (image ? svgDataURL(image.svg) : ""), [image]);
+  const calm = useCalm();
+  const preview = useMemo(() => (image ? svgDataURL(calm ? calmSvg(image.svg) : image.svg) : ""), [image, calm]);
 
   const run = async (action: () => Promise<void>, fallback: string) => {
     setBusy(true);
@@ -219,6 +235,15 @@ export const ExportDialog = ({ engine, title, slideOrder, onClose }: Props) => {
             <span>Rodapé com título e data</span>
             <Switch checked={footer} onCheckedChange={setFooter} label="Rodapé com título e data" />
           </div>
+          {format === "svg" && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 flex-col">
+                <span>Fluxo animado</span>
+                <span className="text-xs text-muted-foreground">{refusal || "Pontos andam pelas setas quando o arquivo abre num navegador."}</span>
+              </span>
+              <Switch checked={flow && !refusal} disabled={!!refusal} onCheckedChange={setFlow} label="Fluxo animado" />
+            </div>
+          )}
           {error && (
             <div role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-destructive-ink">
               {error}

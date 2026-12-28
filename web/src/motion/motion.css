@@ -1,0 +1,14 @@
+/* Os pontos do fluxo animado (`MotionLayer.tsx`): acima do papel e abaixo dos botões do próximo nó e das barras. */
+.motion-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* O pulso armado na apresentação: o próximo clique escolhe o nó. */
+[data-pulse-aim] canvas {
+  cursor: crosshair !important;
+}

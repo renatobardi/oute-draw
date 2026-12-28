@@ -510,6 +510,10 @@ test("PlantUML: o que não entra diz por quê", () => {
 
 test("incorporar: Markdown e HTML apontam para a imagem, com o título escapado", () => {
   const url = embedUrl("https://draw.example", "TOKEN");
+  // Com o fluxo animado (#385), quem pede menos movimento recebe a imagem parada.
+  const moving = embedUrl("https://draw.example", "TOKEN", true);
+  assert.equal(moving, `${url}?animated=1`);
+  assert.equal(embedHtml('A "b"', moving, url), `<picture><source media="(prefers-reduced-motion: reduce)" srcset="${url}"><img src="${moving}" alt="A &quot;b&quot;" style="max-width:100%"></picture>`);
   assert.equal(url, "https://draw.example/api/public/s/TOKEN/embed.svg");
   assert.equal(embedMarkdown("A [b]\nc", url), `![A \\[b\\] c](${url})`);
   assert.equal(embedHtml('"><script>', url), `<img src="${url}" alt="&quot;&gt;&lt;script&gt;" style="max-width:100%">`);
