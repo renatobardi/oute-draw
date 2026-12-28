@@ -267,19 +267,7 @@ func trace(el scene.Element, slide scene.Element, hatch *Hatching) string {
 	closed := el.Kind == "line" && pts[0] == pts[len(pts)-1]
 	_, smooth := rounded(el)
 	smooth = smooth && len(pts) > 2 && (el.Connection == nil || !el.Connection.Elbowed)
-	if smooth {
-		pts = sample(pts)
-	}
-	if el.Angle != 0 {
-		cx, cy := el.X+el.Width/2, el.Y+el.Height/2
-		sin, cos := math.Sincos(el.Angle)
-		for i, p := range pts {
-			x, y := p[0]-cx, p[1]-cy
-			pts[i] = [2]float64{cx + x*cos - y*sin, cy + x*sin + y*cos}
-		}
-	}
-	area, _ := Bounds([]scene.Element{slide})
-	area = Box{area.MinX - frameSlack, area.MinY - frameSlack, area.MaxX + frameSlack, area.MaxY + frameSlack}
+	pts, area := turnedInto(el, pts, smooth, slide)
 
 	var out strings.Builder
 	if closed && paint(el, true) != paint(el, false) {
@@ -300,6 +288,45 @@ func trace(el scene.Element, slide scene.Element, hatch *Hatching) string {
 			}
 		}
 	}
+	d := within(pts, area)
+	if d != "" {
+		fmt.Fprintf(&out, `<path d="%s" stroke-linejoin="round"%s/>`, d, paint(el, false))
+	}
+	if el.Kind == "arrow" && el.Connection != nil {
+		shows := func(p [2]float64) bool {
+			return p[0] >= area.MinX && p[0] <= area.MaxX && p[1] >= area.MinY && p[1] <= area.MaxY
+		}
+		if tip := pts[len(pts)-1]; shows(tip) {
+			out.WriteString(head(el, el.Connection.EndHead, pts[len(pts)-2], tip))
+		}
+		if tip := pts[0]; shows(tip) {
+			out.WriteString(head(el, el.Connection.StartHead, pts[1], tip))
+		}
+	}
+	return out.String()
+}
+
+// turnedInto gives the points of a line as its slide sees them: a curve in short stretches, turned with
+// the element. The area is the slide's.
+func turnedInto(el scene.Element, pts [][2]float64, smooth bool, slide scene.Element) ([][2]float64, Box) {
+	if smooth {
+		pts = sample(pts)
+	}
+	if el.Angle != 0 {
+		cx, cy := el.X+el.Width/2, el.Y+el.Height/2
+		sin, cos := math.Sincos(el.Angle)
+		for i, p := range pts {
+			x, y := p[0]-cx, p[1]-cy
+			pts[i] = [2]float64{cx + x*cos - y*sin, cy + x*sin + y*cos}
+		}
+	}
+	area, _ := Bounds([]scene.Element{slide})
+	area = Box{area.MinX - frameSlack, area.MinY - frameSlack, area.MaxX + frameSlack, area.MaxY + frameSlack}
+	return pts, area
+}
+
+// within is the path of what the area leaves of a line: nothing outside it is written.
+func within(pts [][2]float64, area Box) string {
 	var d strings.Builder
 	var pen [2]float64
 	down := false
@@ -315,21 +342,7 @@ func trace(el scene.Element, slide scene.Element, hatch *Hatching) string {
 		fmt.Fprintf(&d, "L%s %s", n(b[0]), n(b[1]))
 		pen, down = b, true
 	}
-	if d.Len() > 0 {
-		fmt.Fprintf(&out, `<path d="%s" stroke-linejoin="round"%s/>`, d.String(), paint(el, false))
-	}
-	if el.Kind == "arrow" && el.Connection != nil {
-		within := func(p [2]float64) bool {
-			return p[0] >= area.MinX && p[0] <= area.MaxX && p[1] >= area.MinY && p[1] <= area.MaxY
-		}
-		if tip := pts[len(pts)-1]; within(tip) {
-			out.WriteString(head(el, el.Connection.EndHead, pts[len(pts)-2], tip))
-		}
-		if tip := pts[0]; within(tip) {
-			out.WriteString(head(el, el.Connection.StartHead, pts[1], tip))
-		}
-	}
-	return out.String()
+	return d.String()
 }
 
 func sample(pts [][2]float64) [][2]float64 {
