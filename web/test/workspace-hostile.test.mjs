@@ -433,3 +433,20 @@ test("estilos do time (#462): estilo excluído por outra pessoa (404) diz isso e
     await view.unmount();
   }
 });
+
+test("estilos do time (#462): no painel Estilo do diagrama do editor, o nome com HTML e o de 60 caracteres saem como texto, e escolher um estilo hostil entrega a entrada inteira", async () => {
+  const mk = (id, name, extra = {}) => ({ id, name, default: false, style: { ...lib.OUTE_STYLE, name }, scenes: 1, updatedAt: new Date().toISOString(), ...extra });
+  const WORD = "W".repeat(60);
+  const entries = [mk("p", "Padrão do Draw", { default: true }), mk("h", HTML), mk("w", WORD)];
+  const picked = [];
+  const view = await mount(lib.createElement(lib.DiagramStylePanel, { style: lib.OUTE_STYLE, waiting: false, teamStyles: entries, styleId: null, onPick: (e) => picked.push(e), onChange: () => undefined }));
+  const group = view.host.querySelector('[role="radiogroup"][aria-label="Estilo do time"]');
+  const radios = [...group.querySelectorAll('[role="radio"]')];
+  assert.deepEqual(radios.map((r) => r.textContent), ["Padrão do Draw", HTML, WORD], "cada nome é texto, sem elemento novo");
+  assertInert(view.host);
+  await lib.act(async () => radios[1].click());
+  assert.equal(picked.length, 1);
+  assert.equal(picked[0].id, "h", "a escolha leva o estilo certo, não o texto do nome");
+  assertInert(view.host);
+  await view.unmount();
+});
