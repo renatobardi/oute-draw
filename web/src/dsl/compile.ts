@@ -7,9 +7,10 @@ import { ensureTeamStyle, withTeamDefaults } from "./team.ts";
 import type { SceneElement } from "./decompile.ts";
 import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
 import { layoutSequence } from "./sequence.ts";
+import { layoutSwimlane } from "./swimlane.ts";
 import { BLOCK_H, BLOCK_WARNING, blockOf, captionSpot, floorCorners, type Point } from "./iso.ts";
 import { NOTE_TEXT, TITLE_TEXT, annotate } from "./annotate.ts";
-import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Problem, Role, Shape } from "./model.ts";
+import type { Diagram, DiagramGroup, DiagramKind, DiagramNode, DiagramStyle, Lang, Problem, Role, Shape } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
 /** O que o diagrama inteiro guarda; vai num elemento só. */
@@ -18,8 +19,8 @@ export interface DslDocument {
   style: DiagramStyle;
   /** O código como a pessoa escreveu (comentários e ordem inclusos). */
   source: string;
-  /** Só na sequência (#382): o desenho se lê como participantes e mensagens, não como conexões entre nós. */
-  kind?: "sequence";
+  /** O modo do diagrama: na sequência (#382) o desenho se lê como participantes e mensagens; na raia (#439), cada grupo é uma faixa. */
+  kind?: DiagramKind;
 }
 
 export type DslMeta =
@@ -153,7 +154,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
       const { points: local, ...geometry } = lineGeometry([...corners, corners[0]]);
       push(`dsl-g-${g.key}`, "line", geometry, meta, { style: { ...shape(`${color}73`, `${color}12`, 14).style, roundness: null }, role: eff, groups, path: { points: local } });
     } else push(`dsl-g-${g.key}`, "rectangle", box, meta, { ...shape(`${color}73`, `${color}12`, 14), role: eff, groups });
-    const pill = corners ? { x: corners[0][0] - pillWidth(g.name) / 2, y: corners[0][1] - 24, width: pillWidth(g.name), height: 20 } : groupPill(box, g.name);
+    const pill = corners ? { x: corners[0][0] - pillWidth(g.name) / 2, y: corners[0][1] - 24, width: pillWidth(g.name), height: 20 } : (layout.pills?.[g.key] ?? groupPill(box, g.name));
     push(`dsl-g-${g.key}-pill`, "rectangle", pill, { k: "gpill", gid: g.key }, { ...shape(`${color}73`, PAPER, 10), groups });
     addText(`dsl-g-${g.key}-name`, { k: "gname", gid: g.key }, groups, text(g.name.toUpperCase(), pill.x + pill.width / 2, pill.y + pill.height / 2, PILL_TEXT, color, MONO));
   }
@@ -313,9 +314,12 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
   return { ...paint(elements, d.style), warnings: [...heavy, ...notes.warnings] };
 };
 
+/** As posições do diagrama, com o layout do modo dele. */
+export const layoutFor = async (d: Diagram): Promise<Layout> => (d.kind === "sequence" ? layoutSequence(d) : d.kind === "swimlane" ? layoutSwimlane(d) : layoutDiagram(d));
+
 export const compileDiagram = async (d: Diagram, source: string): Promise<Compiled> => {
   // O desenho novo e o que a IA gera nascem no estilo do time; o que o código escreve vale mais.
   await ensureTeamStyle();
   const styled = withTeamDefaults(d);
-  return compileLayout(styled, styled.kind === "sequence" ? layoutSequence(styled) : await layoutDiagram(styled), source);
+  return compileLayout(styled, await layoutFor(styled), source);
 };

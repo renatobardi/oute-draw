@@ -13,8 +13,9 @@ test("o aviso diz quantos comentários nasceram e quantos achados já estavam em
 });
 
 test("cada recusa da revisão tem texto próprio, e o 403 diz quem pode", () => {
-  const texts = [402, 403, 422, 429, 501, 502, 500].map(reviewFailureText);
+  const texts = [402, 403, 422, 429, 501, 502, 500].map((s) => reviewFailureText(s));
   assert.equal(new Set(texts).size, texts.length);
   assert.match(reviewFailureText(403), /edita/);
+  assert.match(reviewFailureText(422, true), /não vale para a raia/);
   assert.match(reviewFailureText(0), /Não foi possível/);
 });

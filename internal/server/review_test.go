@@ -452,3 +452,25 @@ func TestACommentWithoutAuthorIsNotAnOpenFinding(t *testing.T) {
 		t.Fatalf("created %d, skipped %d", len(second.Created), second.Skipped)
 	}
 }
+
+// A swimlane is not an architecture (#439): the button and the tool refuse it, without calling the model.
+func TestTheReviewOfASwimlaneIsRefusedWithoutCallingTheModel(t *testing.T) {
+	e := withAI(t, true, false)
+	tok := e.token(editor, "read", "write")
+	id := e.create(tok, swimlane).ID
+	for name, r := range map[string]resp{
+		"button": e.review(editor, id),
+		"route":  e.agent("POST", "/api/v1/scenes/"+id+"/review", tok.Secret, nil),
+	} {
+		e.want(r, 422)
+		if !strings.Contains(string(r.body), "A revisão ainda não vale para a raia") {
+			t.Errorf("%s: %s", name, r.body)
+		}
+	}
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("the model was called %d times", n)
+	}
+	if n := len(e.comments(id)); n != 0 {
+		t.Fatalf("%d comments", n)
+	}
+}

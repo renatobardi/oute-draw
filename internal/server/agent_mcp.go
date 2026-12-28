@@ -50,7 +50,7 @@ Declare cada nó antes de usá-lo numa conexão; conexões ligam nós, não grup
 Papéis: externo, servico, seguranca, dados, mensageria, destaque, pessoa (quem faz o passo), ia (o agente que faz).
 Ícones: globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, pasta, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo, bug, teste, ramo, mesclagem, commit, revisao, lancamento, pacote, alerta, metrica, tendencia, prazo, calendario, custo, aprovacao, bloqueio, robo, documento, objetivo, ideia, busca, link, bandeira, conversa, notificacao, espera, checklist, ferramenta, ciclo, estrela. Valem também nomes de marcas (docker, PostgreSQL, "Google Cloud") e dos ícones enviados pelo time. Uma linha extra embaixo do nome: [legenda: "texto"].
 Forma do nó: [forma: decisao] é o losango (uma decisão, com uma conexão rotulada por ramo) e [forma: terminal] é a elipse (início e fim); sem forma, caixa. Um nó tem forma ou ícone, nunca os dois. No Mermaid, {texto} vira decisao e ((texto)) vira terminal.
-Vista: estilo vista: isometrica (plana é o padrão) desenha o mesmo diagrama em projeção isométrica, com cada nó em bloco, o banco em cilindro e cada grupo em piso. Só muda a projeção, não o conteúdo. Acima de 15 blocos o desenho sai com um aviso em warnings, e a sequência não aceita a vista isométrica.
+Vista: estilo vista: isometrica (plana é o padrão) desenha o mesmo diagrama em projeção isométrica, com cada nó em bloco, o banco em cilindro e cada grupo em piso. Só muda a projeção, não o conteúdo. Acima de 15 blocos o desenho sai com um aviso em warnings, e a sequência e a raia não aceitam a vista isométrica.
 Em volta do diagrama, sem mover nada dele (até 30 notas e 30 destaques):
   titulo: Arquitetura do site        (em cima; um por diagrama)
   nota db: É aqui o gargalo          (presa a um nó; nota "Servidor": … a um grupo; nota: … ao diagrama)
@@ -64,6 +64,17 @@ Diagrama de sequência: a linha sequencia, sozinha, vem antes dos participantes 
   loja > loja : valida              (autochamada)
   loja --> cliente : 201            (tracejada: resposta)
 Em inglês, sequence. Duas mensagens iguais entre os mesmos participantes são duas mensagens. Não há título, nota, destaque nem grupo na sequência, e estilo direcao não vale nela.
+Raia (processo entre áreas): a linha raia, sozinha, vem primeiro (só comentário e estilo podem vir antes dela); depois um grupo por faixa, na ordem em que aparecem, com os passos dentro, e as conexões, que dão a ordem dos passos:
+  raia
+  estilo direcao: direita            (direita e esquerda: faixas deitadas; baixo e cima: faixas em pé)
+  grupo "Cliente" {
+    pedir "Faz o pedido" [forma: terminal]
+  }
+  grupo "Vendas" {
+    conferir "Confere o pedido"
+  }
+  pedir > conferir : envia
+Em inglês, swimlane. A coluna de um passo vem das conexões: uma depois do mais à frente dos que chegam a ele; a que fecharia um ciclo é desenhada e não empurra ninguém. Todo passo fica numa faixa, e faixa não tem grupo dentro. Título, notas e destaques valem. Um desenho em raia se muda com update_scene ou apply_diff: edit_scene e review_scene o recusam.
 Também aceita Mermaid (flowchart, graph e sequenceDiagram) e PlantUML (componentes, classes, casos de uso, implantação e sequência), que são convertidos; o que não é lido é avisado em warnings.
 Limites: 20.000 caracteres, 300 nós, 600 conexões.
 Um erro no código volta com linha:coluna, e nada é gravado.
@@ -80,7 +91,7 @@ Para entregar um desenho a uma pessoa, use o campo url da resposta.
 ` + untrusted
 
 // editSceneGuide is the description of edit_scene: the nine operations and how to cite what they change.
-const editSceneGuide = `Muda um desenho por operações, citando nós e grupos pelo id que get_scene devolve em ids (e esta ferramenta devolve de novo): não precisa reescrever nem localizar trechos do código. Não chama IA. Tudo o que você não cita fica como está, e o que foi desenhado à mão também.
+const editSceneGuide = `Muda um desenho por operações, citando nós e grupos pelo id que get_scene devolve em ids (e esta ferramenta devolve de novo): não precisa reescrever nem localizar trechos do código. Não chama IA. Não vale para um desenho em raia (código que começa com raia): use update_scene ou apply_diff. Tudo o que você não cita fica como está, e o que foi desenhado à mão também.
 Em ordem, cada uma com op e os campos dela:
   {"op":"add_node","id":"cache","label":"Cache","icon":"banco","caption":"texto","role":"dados","group":"g1"}   (id novo: minúsculas, dígitos e _, começando por letra)
   {"op":"update_node","id":"api","label":"…","icon":"…","caption":"…","role":"…","group":"g1"}   (só o que vem muda; null limpa icon, caption, role e tira do grupo)
@@ -394,7 +405,7 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 		})
 	// Like a diff, it needs both: the findings quote the diagram.
 	if c.can(scopeRead) {
-		tool(s, m, c, scopeWrite, "review_scene", "Revisa a arquitetura e a segurança de um desenho com as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) e deixa os achados como comentários presos aos nós. Rodar de novo não repete um achado que segue aberto. Gasta crédito de IA da pessoa dona do token. Exige os escopos read e write.",
+		tool(s, m, c, scopeWrite, "review_scene", "Revisa a arquitetura e a segurança de um desenho com as regras do Draw (rota sem login, dado sem backup, ponto único de falha, segredo em texto) e deixa os achados como comentários presos aos nós. Rodar de novo não repete um achado que segue aberto. Não vale para um desenho em raia. Gasta crédito de IA da pessoa dona do token. Exige os escopos read e write.",
 			func(ctx context.Context, in sceneIn) (reviewResult, string, error) {
 				out, err := s.reviewScene(ctx, c.user.ID, c.author(), in.ID)
 				return out, in.ID, err

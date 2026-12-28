@@ -202,6 +202,10 @@ func (s *Server) checkAnswer(ctx context.Context, code string) (kind string, che
 	case err != nil:
 		return kind, checked, nil, err
 	}
+	// The swimlane is not one of the types (#439): the model is told to answer with one of them.
+	if checked.Kind == dsl.KindSwimlane {
+		return kind, checked, append(bad, "1:1: the mode raia (swimlane) is not available to the AI: use one of the types, without the line raia"), nil
+	}
 	// The type and the mode go together: sequencia is the sequence mode, and only it.
 	sequence := checked.Kind == dsl.KindSequence
 	switch {

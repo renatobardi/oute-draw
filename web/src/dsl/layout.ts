@@ -24,6 +24,8 @@ export interface Layout {
   edges: { points: [number, number][]; label?: Box }[];
   /** Só na sequência (#382): a linha de vida de cada participante, por id. */
   lifelines?: Record<string, Lifeline>;
+  /** Só na raia (#439): a etiqueta de cada faixa, por chave de grupo. Sem isto, ela fica em cima da borda (`groupPill`). */
+  pills?: Record<string, Box>;
   /** Só na vista isométrica (#447): o plano de onde saiu a projeção. `nodes` e `groups` são as silhuetas na tela. */
   iso?: IsoLayout;
 }
@@ -184,7 +186,7 @@ export const ordering = (d: Diagram, back: boolean[]): Record<string, string> =>
     ? { "elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.thoroughness": "1" }
     : { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES" };
 
-const labelSize = (label: string) => ({ width: textWidth(label, EDGE_TEXT) + 12, height: 20 });
+export const labelSize = (label: string) => ({ width: textWidth(label, EDGE_TEXT) + 12, height: 20 });
 
 /** A etiqueta com o nome do grupo, em cima da borda. */
 export const groupPill = (box: Box, name: string): Box => ({ x: box.x + 16, y: box.y - 10, width: pillWidth(name), height: 20 });
@@ -238,7 +240,7 @@ const NODE_ROOM = ROOMY + 4;
 const NAME_ROOM = 20;
 
 /** O que já está no desenho: nós, nomes (de grupos e de ligações) e linhas. */
-const scene = (nodes: Box[]) => {
+export const scene = (nodes: Box[]) => {
   const solid = boxIndex(nodes);
   const nodeBoxes = boxIndex(nodes);
   const names: Box[] = [];
@@ -288,7 +290,7 @@ type Scene = ReturnType<typeof scene>;
  * Primeiro longe de caixas e de linhas, com folga para outra linha passar; sem lugar assim, só
  * sem encostar em nada.
  */
-const placeLabel = (points: Point[], size: { width: number; height: number }, drawn: Scene, preferred?: Box): Box => {
+export const placeLabel = (points: Point[], size: { width: number; height: number }, drawn: Scene, preferred?: Box): Box => {
   const free = (b: Box) => !drawn.solid.overlaps(b);
   const clear = (b: Box) => !drawn.lines.crosses(b) && !segments(points).some((s) => crosses(s, b));
   if (preferred && free(preferred) && clear(preferred)) return preferred;
@@ -411,7 +413,7 @@ const shiftToOrigin = (out: Layout, extra: Box[] = []): [number, number] => {
   return [round(dx), round(dy)];
 };
 
-const atOrigin = (out: Layout): Layout => {
+export const atOrigin = (out: Layout): Layout => {
   shiftToOrigin(out);
   return out;
 };
