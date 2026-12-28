@@ -6,6 +6,7 @@ import { canvasColor, type CanvasEngine, type EngineCommand, type EngineElement,
 import { Button, Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
 import { Arrange } from "./Arrange";
+import { editsDrawing } from "./panelKeys";
 import { Choice, Section } from "./panelParts";
 import { FILL_STYLES, FILL_SWATCHES, ROLES, STROKE_STYLES, STROKE_SWATCHES, STROKE_WIDTHS, roleOf, type Role, type Theme } from "./style";
 
@@ -86,7 +87,9 @@ export const Properties = ({
 
   return (
     // Até 760 px vira folha embaixo, como a Biblioteca (#205): "Caber na tela" já reserva a folha (`data-fit-cover="sheet"`).
-    <aside aria-label="Propriedades do elemento" data-fit-cover="sheet" className="flex max-h-[calc(100vh-8.5rem)] w-64 flex-col gap-5 overflow-y-auto rounded-4xl border border-border bg-card p-5 shadow-sm max-[760px]:fixed max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:rounded-t-2xl max-[760px]:shadow-lg">
+    // Com o foco dentro dela, apagar e mover não chegam ao desenho, como no painel lateral (#512). `tabIndex={-1}`: no
+    // WebKit o clique não dá foco a botão, e sem um ancestral que o receba o foco ficaria fora da folha.
+    <aside aria-label="Propriedades do elemento" data-fit-cover="sheet" tabIndex={-1} onKeyDown={(e) => editsDrawing(e.key) && e.stopPropagation()} className="flex max-h-[calc(100vh-8.5rem)] w-64 outline-none flex-col gap-5 overflow-y-auto rounded-4xl border border-border bg-card p-5 shadow-sm max-[760px]:fixed max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:rounded-t-2xl max-[760px]:shadow-lg">
       <div>
         <h2 className="text-base font-medium">Propriedades</h2>
         <p className="text-xs text-muted-foreground">{selected.length === 1 ? "1 elemento" : `${selected.length} elementos`}</p>
