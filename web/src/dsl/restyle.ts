@@ -5,7 +5,7 @@
 import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, MUTED, PAPER, ROLE_COLORS, SIDE_SHADE, shade } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
-import { iconFile, isIconId, isTeamIcon } from "./icons.ts";
+import { iconFile, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Diagram, DiagramStyle, Role } from "./model.ts";
 import { overlapping, segments, spatial, type Segment } from "./route.ts";
@@ -455,7 +455,8 @@ const restyleWith = (
     // A figura do time não depende da cor. E o nome pode ter outra figura hoje (o ícone foi excluído e um novo
     // entrou com o mesmo nome): o desenho antigo fica com a que ele tinha.
     if (icon.startsWith("team:") && typeof el.fileId === "string") return;
-    const file = iconFile(icon, nodeColors(role, style, false).icon);
+    // A peça tem três tons e contorno: o papel e o modo de cor do estilo escolhem todos (#451).
+    const file = isPiece(icon) ? pieceFile(icon, role, high ? "outline" : style.color) : iconFile(icon, nodeColors(role, style, false).icon);
     if (!file) return;
     files.set(file.id, file);
     set(el, { fileId: file.id });
@@ -487,7 +488,9 @@ const restyleWith = (
     if (m?.k === "node") {
       const icon = iconOf(el);
       const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(el), iconStyle(icon), !icon || isoOf(el));
-      set(el, { ...sketch, ...(does.has("color") ? { strokeColor, backgroundColor, strokeWidth, fillStyle, ...dashedIfExternal(el, { strokeStyle }) } : {}) });
+      // O quadrado da peça não se pinta: a peça é o desenho (#451).
+      const own = icon && isPiece(icon) ? { strokeColor: "transparent", backgroundColor: "transparent", strokeWidth: 1, fillStyle: "solid", strokeStyle: "solid" } : { strokeColor, backgroundColor, strokeWidth, fillStyle, ...dashedIfExternal(el, { strokeStyle }) };
+      set(el, { ...sketch, ...(does.has("color") ? own : {}) });
     } else if (m?.k === "nside") {
       // Lateral do bloco: o tom do papel do nó, mais escuro; assim vale também na paleta do time (#447).
       const tile = nodeOf.get(m.id);
@@ -513,7 +516,7 @@ const restyleWith = (
     } else if (m?.k === "ncaption") {
       continue;
     } else if (!m && el.type === "image") {
-      // Ícone posto pela biblioteca: acompanha o papel que tiver.
+      // Ícone ou peça (#451) posta pela biblioteca: acompanha o papel que tiver, e a peça, o modo de cor do estilo.
       const icon = el.customData?.icon;
       if (isIconId(icon) && isRole(el.customData?.role) && does.has("color")) recolor(el, icon, el.customData.role);
     } else if (el.type === "text" && tileOfPart(el)) {

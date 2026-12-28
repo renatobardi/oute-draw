@@ -1,10 +1,11 @@
 // Busca de ícones por nome, para o painel Biblioteca.
 
+import { PIECE_KITS } from "./pieces/index.ts";
 import { brandEntries, cloudEntries, teamIcons } from "./packs.ts";
 import { ICON_WORDS, fold } from "./vocab.ts";
 
 export interface IconHit {
-  /** Id no desenho: nome do Lucide, `si:<slug>`, `cloud:<slug>` ou `team:<slug>`. */
+  /** Id no desenho: nome do Lucide, `si:<slug>`, `cloud:<slug>`, `team:<slug>` ou `piece:<id>`. */
   icon: string;
   name: string;
 }
@@ -36,5 +37,10 @@ export const searchIcons = (text: string, limit = 40) => {
   const brands: IconHit[] = found.slice(0, limit).map(([slug, [title]]) => ({ icon: `si:${slug}`, name: title }));
   const inCloud = query ? ranked(cloudEntries(), query, ([slug, [title]]) => [title, slug]) : [];
   const clouds: IconHit[] = inCloud.slice(0, limit).map(([slug, [title]]) => ({ icon: `cloud:${slug}`, name: title }));
-  return { generic, team, clouds, brands, more: found.length - brands.length, moreClouds: inCloud.length - clouds.length };
+  // Peças isométricas (#451), um grupo por kit: a Biblioteca mostra cada um com o título dele.
+  const pieces = PIECE_KITS.map((kit) => ({
+    title: kit.title,
+    hits: ranked([...kit.pieces], query, (p) => [p.pt, p.en, p.id]).map((p): IconHit => ({ icon: `piece:${p.id}`, name: p.label })),
+  })).filter((k) => k.hits.length > 0);
+  return { generic, pieces, team, clouds, brands, more: found.length - brands.length, moreClouds: inCloud.length - clouds.length };
 };
