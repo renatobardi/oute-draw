@@ -44,7 +44,7 @@ Rules:
 - "shape" is caixa (the default), decisao (a diamond, for a decision) or terminal (an ellipse, for a start or an end). A node has a shape or an icon, never both: to give a shape to a node that has an icon, send "icon": null in the same operation.
 - remove_node also removes the connections of that node. remove_group keeps what was inside it: it moves up one level.
 - Group a set of nodes by add_group, then update_node with its "group" for each one. To add a node to a group, give "group" in add_node.
-- Labels are short and in the language of the diagram. "role" is one of externo, servico, seguranca, dados, mensageria, destaque. "icon" is one of ` + iconNames + `.
+- Labels are short and in the language of the diagram. "role" is one of externo, servico, seguranca, dados, mensageria, destaque, pessoa, ia. "icon" is one of ` + iconNames + `.
 - At most 9 nodes and 12 connections in a frame (a top-level group with everything inside it); do not make a frame bigger than that.
 - A sequence diagram (its code starts with the line sequencia) has participants (the nodes) and messages (the connections), in time order, top to bottom. The connections list below is numbered by that order. A new message goes at the end, unless "index" (from 1) puts it in that position and pushes the next ones down. Two equal messages between the same participants are two messages: to change or remove one, send "index" with its number, together with from and to. A sequence has no groups, and at most 7 participants and 20 messages.
 - At most 50 operations.`

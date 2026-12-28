@@ -16,6 +16,8 @@ const DARK_PAIRS: Record<Role, { stroke: string; soft: string }> = {
   dados: { stroke: "#75be8f", soft: "#173523" }, // oklch(0.74 0.1 155) e oklch(0.3 0.05 155)
   mensageria: { stroke: "#e1ad63", soft: "#422f13" }, // oklch(0.78 0.11 75) e oklch(0.32 0.05 75)
   destaque: { stroke: "#f4c9d4", soft: "#4d2d37" }, // #f4c9d4 e oklch(0.34 0.05 0)
+  pessoa: { stroke: "#b99be0", soft: "#2e2340" }, // #b99be0 e #2e2340
+  ia: { stroke: "#5cc1ca", soft: "#16313a" }, // #5cc1ca e #16313a
 };
 
 /** Cor salva (papel claro, de `dsl/colors.ts`) → cor pintada no escuro, em hex. */

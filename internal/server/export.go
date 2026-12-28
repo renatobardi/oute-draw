@@ -167,6 +167,9 @@ const exportReadme = `Exportação de um workspace do Draw
 desenhos/      cada desenho num arquivo .draw, com as imagens dentro. Para abrir de novo: no Draw,
                Importar, e escolha os arquivos.
 lixeira/       os desenhos que estavam na lixeira, no mesmo formato.
+modelos/       os modelos do time, cada um num arquivo .draw, com as imagens dentro. Para abrir: no Draw,
+               Importar, e escolha os arquivos. O nome, a etapa, a frase e o código de cada um estão no
+               manifesto.
 documentos/    o documento de cada desenho que tem um, em Markdown. As figuras não vão no texto: são
                partes do próprio desenho. Um documento que não pôde ser convertido vai em .yjs.json, os
                registros originais (Yjs, em base64).
@@ -176,7 +179,7 @@ imagens/       as imagens guardadas que não estão dentro do .draw: as que o de
 membros.json   as pessoas do workspace e o papel de cada uma.
 manifesto.json a lista de tudo: o título, a coleção, o dono e as datas de cada desenho, e o arquivo dele.
 
-O que não vai: o histórico de versões, os ícones e o estilo do time, os links de compartilhamento e de
+O que não vai: o histórico de versões, os ícones e os estilos do time, os links de compartilhamento e de
 incorporação, os tokens de API, os convites e as chaves de IA.
 `
 
@@ -223,6 +226,25 @@ type exportManifest struct {
 	Members     int                `json:"members"`
 	Collections []exportCollection `json:"collections"`
 	Drawings    []exportDrawing    `json:"drawings"`
+	Templates   []exportTemplate   `json:"templates"`
+}
+
+// exportTemplate is a template of the team in the manifest: what it is, and the file that holds its
+// elements and images. The code, when it has one, is here.
+type exportTemplate struct {
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	Stage      string        `json:"stage"`
+	Phrase     string        `json:"phrase,omitempty"`
+	Code       string        `json:"code,omitempty"`
+	File       string        `json:"file"`
+	Author     string        `json:"author,omitempty"`
+	CreatedAt  time.Time     `json:"createdAt"`
+	Elements   int           `json:"elements"`
+	LeftOut    int           `json:"elementsLeftOut,omitempty"`
+	Importable bool          `json:"importable"`
+	Problem    string        `json:"problem,omitempty"`
+	Images     []exportImage `json:"images,omitempty"`
 }
 
 type exportMember struct {
@@ -301,7 +323,7 @@ func (x *exporter) write() error {
 	x.manifest = exportManifest{
 		Format: "oute-draw-workspace", Version: 1, ExportedAt: now,
 		Workspace:   map[string]string{"slug": x.ws.Slug, "name": x.ws.Name},
-		Collections: []exportCollection{}, Drawings: []exportDrawing{},
+		Collections: []exportCollection{}, Drawings: []exportDrawing{}, Templates: []exportTemplate{},
 	}
 	if err := x.entry("LEIA-ME.txt", func(w io.Writer) error { _, err := io.WriteString(w, exportReadme); return err }); err != nil {
 		return err
@@ -336,6 +358,19 @@ func (x *exporter) write() error {
 		// A drawing deleted for good while the export runs is not in it.
 		if err := x.drawing(d); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return fmt.Errorf("drawing %s: %w", d.ID, err)
+		}
+	}
+	templates, err := x.s.store.ListTeamTemplates(x.ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range templates {
+		if err := x.allowed(); err != nil {
+			return err
+		}
+		// A template deleted while the export runs is not in it.
+		if err := x.template(t); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("template %s: %w", t.ID, err)
 		}
 	}
 	// Last, so that it lists what is really there.
@@ -443,6 +478,65 @@ func (x *exporter) drawing(d store.ExportScene) error {
 		return err
 	}
 	x.manifest.Drawings = append(x.manifest.Drawings, out)
+	return nil
+}
+
+// template writes a template of the team as a .draw file, with its images inside it, and lists it.
+func (x *exporter) template(t store.TeamTemplate) error {
+	st := x.s.store
+	elements, appState, order, err := st.StoredTemplate(x.ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	code, err := st.TemplateCode(x.ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	stored, err := st.TemplateFiles(x.ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	name := x.names.of(fileName(t.Name))
+	out := exportTemplate{ID: t.ID, Name: t.Name, Stage: t.Stage, Phrase: t.Phrase, Code: code, File: "modelos/" + name + ".draw",
+		Author: t.Author, CreatedAt: t.CreatedAt}
+	files := make([]scene.DrawFile, len(stored))
+	for i, f := range stored {
+		files[i] = scene.DrawFile{ID: f.ID, MimeType: f.MimeType, Size: f.Size, Created: t.CreatedAt, Open: func() (io.Reader, error) {
+			r := &fileReader{size: f.Size, next: func(offset int64) ([]byte, error) { return st.TemplateFileChunk(x.ctx, t.ID, f.ID, offset, fileChunk) }}
+			err := r.fill()
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, scene.ErrGone
+			}
+			return r, err
+		}}
+	}
+	var info scene.DrawInfo
+	if err := x.entry(out.File, func(w io.Writer) error {
+		info, err = scene.WriteDraw(w, elements, appState, order, files)
+		return err
+	}); err != nil {
+		return err
+	}
+	out.Elements, out.LeftOut, out.Importable, out.Problem = info.Elements, info.LeftOut, info.Opens, info.Why
+	imageNames := newUniqueNames()
+	for i, f := range stored {
+		img := exportImage{ID: f.ID, MimeType: f.MimeType, Bytes: f.Size}
+		if !info.Embedded[f.ID] {
+			data, err := files[i].Open()
+			if errors.Is(err, scene.ErrGone) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			img.File = "imagens/modelos/" + name + "/" + imageNames.of(fileName(f.ID)) + scene.ImageExt(f.MimeType)
+			if err := x.entry(img.File, func(w io.Writer) error { _, err := io.Copy(w, data); return err }); err != nil {
+				return err
+			}
+		}
+		out.Images = append(out.Images, img)
+	}
+	x.manifest.Templates = append(x.manifest.Templates, out)
 	return nil
 }
 

@@ -32,6 +32,7 @@ const ACTIONS: Record<string, string> = {
   "collection.deleted": "Excluiu a coleção",
   "icon.deleted": "Excluiu um ícone da biblioteca",
   "style.deleted": "Excluiu um estilo do time",
+  "template.deleted": "Excluiu um modelo do time",
   "link.created": "Criou um link",
   "link.revoked": "Revogou um link",
   "embed.created": "Criou uma incorporação",

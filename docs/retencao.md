@@ -24,6 +24,7 @@ O que o Draw guarda, por quanto tempo e como sai (#284). Vale para o banco do ap
 | Registro de acesso: conta (HMAC do e-mail) ou link, IP, data e hora | `access_log` | 6 meses, mesmo depois de a conta sair |
 | Registro da plataforma: o que os admins da plataforma fazem | `platform_events` | **não sai** |
 | Ícones, estilos do time (a lista e o padrão) e presets de IA | `team_icons`, `team_styles`, `team_style` | alguém excluir, ou o workspace ser excluído. Excluir um estilo em uso não apaga desenho: ele volta a seguir o padrão |
+| Modelos do time: elementos, código e imagens do desenho em que foram salvos (sem comentário, histórico nem link) | `team_templates`, `team_template_files` | quem criou ou um admin excluir, ou o workspace ser excluído. Excluir um modelo não apaga desenho feito a partir dele: o desenho é uma cópia |
 | Crédito e uso de IA | `workspace_ai_*` | o workspace ser excluído. O texto dos pedidos não é guardado |
 | Conta, perfil, avatar, biblioteca pessoal e preferências | `users`, `user_avatars`, `notification_prefs` | a pessoa excluir a conta |
 | Aceite dos termos: versão, data e resumo do texto | `legal_acceptances` | a pessoa excluir a conta ([por quê](privacidade-e-termos.md#o-aceite)) |
@@ -106,13 +107,14 @@ Excluir a conta não tira o e-mail da lista de acesso da instalação.
 **Workspace** (só um dono, em Configurações): um `.zip` com
 
 - `desenhos/` e `lixeira/`: um `.draw` por desenho, com as imagens dentro; abre em **Importar**;
+- `modelos/`: um `.draw` por modelo do time, com as imagens dentro; o nome, a etapa, a frase e o código de cada um estão no `manifesto.json`;
 - `documentos/`: Markdown, sem as figuras. O que não pôde ser convertido vai em `.yjs.json`, os registros originais;
 - `comentarios/`, `membros.json` e `manifesto.json` (título, coleção, dono, datas e arquivo de cada desenho);
 - `imagens/`: as imagens guardadas que não estão no `.draw`: as que o desenho não usa mais, e as que fariam o arquivo
   passar dos 64 MiB que a importação lê. No manifesto, `"problem": "images"` marca o desenho a que falta alguma: ele
   abre, sem ela.
 
-Não vão: histórico de versões, ícones e estilo do time, links, incorporações, tokens, convites e chaves de IA. Um
+Não vão: histórico de versões, ícones e estilos do time, links, incorporações, tokens, convites e chaves de IA. Um
 desenho com mais de 50.000 elementos, ou grande demais para a importação, vai no arquivo e sai marcado com
 `"importable": false`.
 

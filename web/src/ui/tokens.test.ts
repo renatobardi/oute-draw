@@ -52,7 +52,7 @@ const same = (hex: string, token: string, from: Map<string, string>) => {
   assert.ok(distance(hex, want) <= TOLERANCE, `${hex} se afastou de ${token} (${want})`);
 };
 
-const TOKEN_OF: Record<Role, string> = { externo: "external", servico: "service", seguranca: "security", dados: "data", mensageria: "messaging", destaque: "highlight" };
+const TOKEN_OF: Record<Role, string> = { externo: "external", servico: "service", seguranca: "security", dados: "data", mensageria: "messaging", destaque: "highlight", pessoa: "person", ia: "ai" };
 
 test("a conversão de OKLCH bate com valores conhecidos", () => {
   assert.equal(oklchToHex(1, 0, 0), "#ffffff");

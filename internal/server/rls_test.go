@@ -56,6 +56,13 @@ func twoWorkspaces(t *testing.T) (e *env, a, b string) {
 			seedID(n, 11), fmt.Sprintf("estilo-%d", n), `{}`); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := in.Exec(ctx, `INSERT INTO team_templates (id, name, stage, elements) VALUES ($1, $2, 'testar', '[]')`,
+			seedID(n, 12), fmt.Sprintf("modelo-%d", n)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.Exec(ctx, `INSERT INTO team_template_files (template_id, file_id, mime_type, data) VALUES ($1, $2, 'image/png', 'x')`, seedID(n, 12), fmt.Sprintf("f%d", n)); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := in.Exec(ctx, `UPDATE scenes SET style_id = $1 WHERE id = $2`, seedID(n, 11), seedID(n, 3)); err != nil {
 			t.Fatal(err)
 		}

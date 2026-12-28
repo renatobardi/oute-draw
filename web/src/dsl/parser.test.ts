@@ -87,7 +87,7 @@ test("inválidos: cada erro diz a linha e a coluna", () => {
 });
 
 test("atributo errado não vira também \"nó não declarado\"", () => {
-  assert.deepEqual(errors("a [papel: x]\nb\na > b"), [`1:11 Papel desconhecido "x". Use: externo, servico, seguranca, dados, mensageria, destaque.`]);
+  assert.deepEqual(errors("a [papel: x]\nb\na > b"), [`1:11 Papel desconhecido "x". Use: externo, servico, seguranca, dados, mensageria, destaque, pessoa, ia.`]);
 });
 
 test("a leitura continua depois de um erro e junta todos", () => {
