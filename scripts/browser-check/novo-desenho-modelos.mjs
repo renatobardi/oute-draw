@@ -92,8 +92,8 @@ if (so.includes("2")) {
   for (const tela of ["Novo desenho", "cartão"]) for (const nome of MODELOS) {
     const { ctx, page } = await open();
     await abreDialogo(page);
-    if (tela === "cartão") { await page.getByRole("button", { name: /Em branco/ }).click(); await page.getByText("Comece seu desenho").first().waitFor(); await page.getByRole("button", { name: /Usar um modelo/ }).click(); await page.getByRole("button", { name: new RegExp(`^${nome}`) }).click(); }
-    else await page.getByRole("button", { name: new RegExp(`^${nome}`) }).click();
+    if (tela === "cartão") { await page.getByRole("button", { name: /Em branco/ }).click(); await page.getByText("Comece seu desenho").first().waitFor(); await page.getByRole("button", { name: /Usar um modelo/ }).click(); await page.getByRole("button", { name: new RegExp(`^${nome}(?! de )`) }).click(); }
+    else { await page.getByRole("button", { name: new RegExp(`^${nome}(?! de )`) }).click(); await page.getByRole("button", { name: "Criar desenho" }).click(); } // #418: escolhe o modelo, depois o estilo
     await page.locator("canvas").first().waitFor();
     const id = idDe(page) ?? await page.waitForURL(/\/scene\//).then(() => idDe(page));
     const els = await salvo(ctx, id, (e) => e.length > 0, 10000);
@@ -113,8 +113,8 @@ if (so.includes("3")) {
     if (caso === "Colar código") {
       await page.getByRole("button", { name: /Colar código/ }).click();
       await page.locator("dialog[open] textarea").fill("flowchart LR\n  A[Cliente] --> B[API]");
-      await page.getByRole("button", { name: "Desenhar" }).click();
-    } else await page.getByRole("button", { name: /^Sequência/ }).click();
+      await page.getByRole("button", { name: "Desenhar", exact: true }).click();
+    } else { await page.getByRole("button", { name: /^Sequência/ }).click(); await page.getByRole("button", { name: "Criar desenho" }).click(); }
     await page.locator("canvas").first().waitFor();
     const id = idDe(page);
     await page.waitForTimeout(1500);
