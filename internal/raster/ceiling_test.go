@@ -78,7 +78,10 @@ func hostile() map[string]Request {
 	dashes := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="0.01" stroke-dasharray="0.001 0.001"><path d="` + path.String() + `"/></svg>`
 	big := noise(2000)
 	return map[string]Request{
-		"the most elements":               {Elements: grid("rectangle", `"backgroundColor":"#ff0000","roundness":{"type":3}`), Width: MaxWidth},
+		"the most elements":          {Elements: grid("rectangle", `"backgroundColor":"#ff0000","roundness":{"type":3}`), Width: MaxWidth},
+		"the most elements, hatched": {Elements: grid("rectangle", `"backgroundColor":"#eab3a2","fillStyle":"cross-hatch"`), Width: MaxWidth},
+		// The longest lines the hatched fills can have: up to their ceiling, then solid.
+		"hatched, the whole picture":      {Elements: whole("rectangle", `"backgroundColor":"#eab3a2","fillStyle":"cross-hatch","angle":0.3`, 500), Width: MaxWidth},
 		"the most ellipses, dashed":       {Elements: grid("ellipse", `"backgroundColor":"#ff000080","strokeStyle":"dotted"`), Width: MaxWidth},
 		"a diagram at the limits":         {Elements: diagram, Files: map[string]render.File{"globe": {MimeType: "image/svg+xml", Data: []byte(globe)}}, Width: MaxWidth},
 		"every element the whole picture": {Elements: whole("ellipse", `"backgroundColor":"#ff000010","strokeStyle":"dashed","strokeWidth":4,"opacity":50`, maxElements), Width: MaxWidth},
@@ -104,7 +107,7 @@ func hostile() map[string]Request {
 
 // paintable are the hostile drawings that are only large: the painter has to finish them.
 // The others it may give up on, as long as it does so in time.
-var paintable = map[string]bool{"the most elements": true, "the most ellipses, dashed": true, "a diagram at the limits": true, "the most text": true}
+var paintable = map[string]bool{"the most elements": true, "the most elements, hatched": true, "the most ellipses, dashed": true, "a diagram at the limits": true, "the most text": true}
 
 // The largest drawing the server takes and the ones that cost the most to paint (#367): each
 // is answered, with the picture or with "too heavy", within the time the painter has. The

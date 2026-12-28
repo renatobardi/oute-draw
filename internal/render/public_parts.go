@@ -259,7 +259,7 @@ func footprint(el scene.Element) (Box, bool) {
 
 const steps = 8
 
-func trace(el scene.Element, slide scene.Element) string {
+func trace(el scene.Element, slide scene.Element, hatch *Hatching) string {
 	pts := points(el)
 	if len(pts) < 2 {
 		return ""
@@ -292,7 +292,12 @@ func trace(el scene.Element, slide scene.Element) string {
 				}
 				fmt.Fprintf(&d, "%s%s %s", cmd, n(p[0]), n(p[1]))
 			}
-			fmt.Fprintf(&out, `<path d="%sZ" fill="%s" stroke="none"/>`, d.String(), color(el.Style.Fill, "none"))
+			// The points are turned already: only the lines are left to turn.
+			if lines := hatch.lines(el, poly, el.Angle); lines != "" {
+				out.WriteString(lines)
+			} else {
+				fmt.Fprintf(&out, `<path d="%sZ" fill="%s" stroke="none"/>`, d.String(), color(el.Style.Fill, "none"))
+			}
 		}
 	}
 	var d strings.Builder

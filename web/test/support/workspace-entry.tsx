@@ -9,9 +9,10 @@ import { Audit } from "../../src/pages/workspace/Audit.tsx";
 import { Members } from "../../src/pages/workspace/Members.tsx";
 import { Settings } from "../../src/pages/workspace/Settings.tsx";
 import { Sidebar } from "../../src/pages/workspace/Sidebar.tsx";
+import { DiagramStylePanel } from "../../src/editor/DiagramStylePanel.tsx";
 import { TeamStyle } from "../../src/pages/workspace/TeamStyle.tsx";
 import { Trail } from "../../src/pages/workspace/Trail.tsx";
 import { OUTE_STYLE } from "../../src/dsl";
 import { readWorkspaces, setWorkspace } from "../../src/workspace.ts";
 
-export { Admin, Audit, InvitePage, Members, OUTE_STYLE, Settings, Sidebar, TeamStyle, Trail, act, createElement, createRoot, readWorkspaces, setWorkspace };
+export { Admin, Audit, DiagramStylePanel, InvitePage, Members, OUTE_STYLE, Settings, Sidebar, TeamStyle, Trail, act, createElement, createRoot, readWorkspaces, setWorkspace };

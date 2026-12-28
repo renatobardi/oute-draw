@@ -58,6 +58,19 @@ No menu do desenho (workspace, **Exportar…**) ou no menu do editor.
 - **Visio (`.vsdx`):** uma página com formas, textos, imagens PNG, JPEG e GIF e setas presas às formas. Imagem de outro
   tipo (SVG, WebP) não vai.
 
+### Imagem (PNG, SVG e PDF)
+
+**Menu → Exportar imagem…**, no editor. O arquivo leva só o recorte das fontes com os caracteres usados no desenho (a
+Inter do rodapé vai inteira). O recorte é feito num worker do navegador, com a biblioteca de canvas na versão 0.18.1.
+
+- **Prazo de 1 s da biblioteca:** se o worker não responde em 1 s (máquina ou celular carregado; ele carrega cerca de
+  1,8 MB ao subir), a biblioteca faz o recorte na própria página e escreve no console `Failed to use workers for
+  subsetting … Active worker did not respond for 1000ms!`. O arquivo sai igual; a tela pode parar por um instante.
+- O worker carrega só pedaços da biblioteca. Até a [#492](https://github.com/renatobardi/oute-draw/issues/492) o
+  empacotador o fazia carregar o app inteiro: ele morria ao subir (`document` não existe num worker) e o recorte ia
+  sempre para a página. `web/worker-chunks.mjs` separa os pedaços e o build falha se o app voltar a entrar neles.
+- Conferência no navegador: `scripts/browser-check/exportar-imagem.mjs`.
+
 ## Incorporar como imagem
 
 Em **Compartilhar → Incorporar como imagem**, um editor cria um token e copia o trecho em Markdown ou HTML. O endereço

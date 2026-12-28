@@ -6,7 +6,9 @@ import { readdirSync } from "node:fs";
 
 import { budgetOf, framesOf, overBudget } from "../dsl/frames.ts";
 import { parseCode } from "../dsl/index.ts";
+import { groupPill, layoutDiagram } from "../dsl/layout.ts";
 import { loadBrands, loadClouds } from "../dsl/packs.ts";
+import { crosses, segments } from "../dsl/route.ts";
 import { MODELS, STAGES, type Model } from "./index.ts";
 import { previewFromCode, previewOf } from "./preview.ts";
 
@@ -117,6 +119,106 @@ test("a verificação pega o modelo ruim: sem nome, etapa errada, código invál
   const edges = Array.from({ length: 13 }, () => "a > b").join("\n");
   assert.ok(problems({ ...base, code: `a "A"\nb "B"\n${edges}` }).some((p) => p.includes("13 ligações (máximo 12)")));
   assert.deepEqual(problems({ ...base, code: 'a "A"\nb "B"\na > b' }), []);
+});
+
+// Os oito modelos da descoberta ao desenho (#419).
+const DISCOVERY: [string, string][] = [
+  ["upstream-downstream", "descobrir"],
+  ["use-cases", "requisitos"],
+  ["screen-flow", "requisitos"],
+  ["team-dependencies", "planejar"],
+  ["c4-context", "desenhar"],
+  ["c4-containers", "desenhar"],
+  ["data-flow", "desenhar"],
+  ["threat-dfd", "decidir-proteger"],
+];
+
+test("os oito modelos da descoberta ao desenho estão na etapa certa, com código", () => {
+  for (const [id, stage] of DISCOVERY) {
+    const m = MODELS.find((x) => x.id === id);
+    assert.ok(m, `${id} não está no catálogo`);
+    assert.equal(m.stage, stage, id);
+    assert.ok(m.code !== undefined, `${id}: sem código`);
+  }
+});
+
+/** O quanto a seta anda além do caminho mais curto entre os centros das duas pontas (em px). */
+const DETOUR_MAX = 300;
+
+/** O que está errado nas setas do código: sobre um nó, sobre o nome de um grupo ou de outra seta, ou numa volta grande. */
+const arrowProblems = async (code: string): Promise<string[]> => {
+  const out: string[] = [];
+  const d = parseCode(code).diagram;
+  const layout = await layoutDiagram(d);
+  d.edges.forEach((e, i) => {
+    const where = `${e.from} > ${e.to}`;
+    const segs = segments(layout.edges[i].points);
+    for (const [other, box] of Object.entries(layout.nodes)) {
+      if (other !== e.from && other !== e.to && segs.some((s) => crosses(s, box))) out.push(`${where} passa sobre o nó ${other}`);
+    }
+    for (const g of d.groups) {
+      const box = layout.groups[g.key];
+      if (box && segs.some((s) => crosses(s, groupPill(box, g.name)))) out.push(`${where} passa sobre o nome do grupo ${g.name}`);
+    }
+    layout.edges.forEach((o, j) => {
+      if (j !== i && o.label && segs.some((s) => crosses(s, o.label!))) out.push(`${where} passa sobre o nome da seta ${d.edges[j].from} > ${d.edges[j].to}`);
+    });
+    const len = segs.reduce((n, [p, q]) => n + Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]), 0);
+    const [a, b] = [layout.nodes[e.from], layout.nodes[e.to]];
+    const shortest = Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)) + Math.abs(a.y + a.height / 2 - (b.y + b.height / 2));
+    if (len - shortest > DETOUR_MAX) out.push(`${where} dá uma volta de ${Math.round(len - shortest)} px`);
+  });
+  return out;
+};
+
+test("nos oito, nenhuma seta passa sobre nó ou nome, nem dá uma volta grande", async () => {
+  for (const [id] of DISCOVERY) assert.deepEqual(await arrowProblems(MODELS.find((x) => x.id === id)!.code!), [], id);
+});
+
+test("o teste das voltas pega o código da issue: login fora do grupo, atendente antes do estorno e nome de grupo comprido", async () => {
+  const screens = `grupo "Compra" papel: servico {
+  home "Início"
+  prod "Produto"
+  carr "Carrinho"
+  pag "Pagamento"
+  ok "Confirmação"
+}
+login "Login"
+home > prod
+prod > carr
+carr > pag
+carr > login
+login > pag
+pag > ok
+pag --> carr`;
+  assert.ok((await arrowProblems(screens)).some((p) => p.startsWith("login > pag dá uma volta")));
+  const cases = `cliente "Cliente"
+grupo "Loja" {
+  c1 "Comprar produto"
+  c2 "Acompanhar pedido"
+  c3 "Cancelar pedido"
+  c4 "Aprovar estorno"
+}
+atend "Atendente"
+cliente > c1
+cliente > c2
+cliente > c3
+c3 --> c4
+atend > c4`;
+  assert.ok((await arrowProblems(cases)).some((p) => p.startsWith("atend > c4 dá uma volta")));
+  // Com o nome comprido, a seta que entra no grupo de cima para baixo passa sobre o nome dele.
+  const phases = `estilo direcao: baixo
+grupo "Upstream · descoberta" {
+  a "Oportunidade"
+  b "Spec pronta"
+}
+c "Compromisso"
+grupo "Downstream · entrega" {
+  d "Desenho técnico"
+  e "Verificação"
+}
+a > b > c > d > e`;
+  assert.ok((await arrowProblems(phases)).some((p) => p.includes("passa sobre o nome do grupo")));
 });
 
 test("o fluxo de autenticação é um modelo de sequência da etapa Decidir e proteger, dentro do orçamento (#427)", () => {

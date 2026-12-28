@@ -332,7 +332,7 @@ await secao(4, async () => {
   // Os seis modelos.
   for (const nome of ["Arquitetura", "Fluxo", "Sequência", "Modelo de dados", "Roadmap", "Retro"]) {
     await abreDialogo(page);
-    await page.getByRole("button", { name: new RegExp(`^${nome}(?! de )`) }).click();
+    await page.getByRole("button", { name: new RegExp(`^${nome}(?![\\p{L}]| de )`, "u") }).click();
     await page.getByRole("button", { name: "Criar desenho" }).click(); // #418: modelo primeiro, estilo depois
     await page.locator("canvas").first().waitFor();
     const id = idDe(page) ?? await page.waitForURL(/\/scene\//).then(() => idDe(page));
