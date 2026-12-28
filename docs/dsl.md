@@ -218,7 +218,7 @@ site > gw > db
 - **Layout.** O layout automático é o do plano (`direcao` vale): cada nó reserva uma pegada **quadrada**, o lado cresce com o nome (no mínimo
   84 px) e o resultado é projetado com `X = (x − y) · 0,866` e `Y = (x + y) · 0,5 − z`. Os blocos são pintados por `x + y`
   crescente, os de trás primeiro.
-- **Cor.** As laterais são dois tons mais escuros do preenchimento do papel (23% a esquerda e 11% a direita; 14% o corpo do cilindro), então
+- **Cor.** As laterais são dois tons mais escuros do preenchimento do papel (22% a esquerda e 11% a direita; 14% o corpo do cilindro), então
   seguem a paleta do time, o modo de cor e o Alto contraste.
 - **Aviso.** Acima de 15 blocos o desenho sai, e `warnings` (API, MCP e o painel de código) diz que a vista fica pesada e difícil de ler.
 - **Sequência.** `sequencia` recusa a vista isométrica, com a linha e a coluna do valor.

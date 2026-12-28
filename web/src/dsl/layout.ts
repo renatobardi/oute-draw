@@ -472,7 +472,7 @@ const project = (d: Diagram, plane: Layout): Layout => {
  */
 const ISO_ROOM = 1.3;
 
-export const layoutPlane = async (d: Diagram, sizeOf: (n: DiagramNode) => Size, room = 1): Promise<Layout> => {
+const layoutPlane = async (d: Diagram, sizeOf: (n: DiagramNode) => Size, room = 1): Promise<Layout> => {
   const { default: Elk } = await import("elkjs/lib/elk.bundled.js");
   const direction = d.style.direction ?? "right";
   const horizontal = direction === "right" || direction === "left";
