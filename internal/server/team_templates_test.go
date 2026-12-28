@@ -475,3 +475,21 @@ func TestTheExportCarriesTheTemplates(t *testing.T) {
 		t.Error("the README does not say what modelos/ is")
 	}
 }
+
+// Usar um modelo numa coleção que não existe, ou que é de outro workspace, não cria desenho.
+func TestUsingATemplateInAnotherCollectionIsRefused(t *testing.T) {
+	e, _, _ := twoTenants(t)
+	made := makeTemplate(e, "/api/w/oute", alice, templateBody("Com coleção", nil))
+	var before []store.SceneMeta
+	e.want(e.do("GET", "/api/w/oute/scenes", alice, nil), 200).json(t, &before)
+	for name, id := range map[string]string{"of the neighbour": seedID(2, 2), "none": store.NewID(), "not an id": "isto-nao-e-id"} {
+		if r := e.do("POST", "/api/w/oute/team-templates/"+made.ID+"/use", alice, map[string]any{"collectionId": id}); r.status < 400 || r.status >= 500 {
+			t.Errorf("a collection %s: status %d, want a 4xx; body %s", name, r.status, r.body)
+		}
+	}
+	var after []store.SceneMeta
+	e.want(e.do("GET", "/api/w/oute/scenes", alice, nil), 200).json(t, &after)
+	if len(after) != len(before) {
+		t.Errorf("a refused use left %d drawings, there were %d", len(after), len(before))
+	}
+}
