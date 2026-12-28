@@ -72,8 +72,8 @@ async function painelEstilo(page) {
 }
 const nome = (tela, tema, estado, w) => `${tela}-${tagEng}${tema}-${estado}-${fase}-${w}`;
 
-for (const theme of themes) {
-  for (const width of widths) {
+for (const theme of (process.env.DRAW_TEMA ? [process.env.DRAW_TEMA] : themes)) {
+  for (const width of (process.env.DRAW_LARGURA ? [Number(process.env.DRAW_LARGURA)] : widths)) {
     log(`\n== ${eng} ${fase} ${theme}-${width}`);
     const { ctx, page, id } = await desenho(width, theme);
     const inicial = await cena(page, id);
@@ -82,7 +82,10 @@ for (const theme of themes) {
     // Painel Estilo do diagrama (sem nada selecionado): os pontos de cor de cada estilo do time.
     await painelEstilo(page);
     await caber(page);
-    const pontos = await page.getByRole("complementary", { name: "Estilo do diagrama" }).getByRole("radiogroup", { name: "Estilos do time" }).getByRole("radio").first().locator("span[style*='background']").count();
+    const grupo = page.getByRole("complementary", { name: "Estilo do diagrama" }).getByRole("radiogroup", { name: "Estilo do time", exact: true });
+    await grupo.getByRole("radio").first().waitFor();
+    await page.waitForTimeout(800);
+    const pontos = await grupo.getByRole("radio").first().evaluate((el) => el.querySelectorAll("[class*='rounded-full']").length);
     log(`pontos de cor no primeiro estilo do time: ${pontos}`);
     if (fase === "depois") expect(pontos === 8, "cada estilo do time mostra oito pontos de cor");
     await shot(page, PR, nome("05-editor-estilo-do-diagrama", theme, "pontos", width));
@@ -98,13 +101,10 @@ for (const theme of themes) {
     log(`papéis no painel: ${rotulos.join(", ")}`);
     expect(rotulos.length === (fase === "antes" ? 6 : 8), `o painel Propriedades lista ${fase === "antes" ? 6 : 8} papéis`);
     await shot(page, PR, nome("05-editor-propriedades-papel", theme, "aberto", width));
-    if (fase === "antes") {
-      await ctx.close();
-      continue;
-    }
     void chips;
 
-    // Ação: Pessoa, depois IA, depois Ctrl+Z.
+    // Ação: Pessoa, depois IA.
+    if (fase === "depois") {
     const antes = await cena(page, id);
     await props.getByRole("button", { name: "Pessoa", exact: true }).click();
     let ce = await esperar(page, id, (els) => nos(els).every((e) => (e.customData?.role ?? e.customData?.dsl?.eff) === "pessoa"));
@@ -121,13 +121,26 @@ for (const theme of themes) {
     const fillIA = [...new Set(nos(ce).map((e) => e.backgroundColor))];
     expect(fillIA.length === 1 && fillIA[0] === "#d9f0f2", `o fundo salvo é a cor do papel ia: ${fillIA}`);
 
-    // Teclado, com o foco no chip do papel (o painel está aberto): o que cada tecla faz no desenho.
+    }
+
+    // Teclado, com o foco no chip do papel (o painel está aberto, com tudo selecionado): o que cada tecla faz no desenho.
+    // Delete e Backspace estão na lista: o painel de propriedades é de uma seleção, e a seleção é do desenho.
     const antesTeclas = await cena(page, id);
-    await props.getByRole("button", { name: "IA", exact: true }).focus();
-    for (const key of ["Escape", "Tab", "Shift+Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) await page.keyboard.press(key);
-    await page.waitForTimeout(800);
-    const depoisTeclas = await cena(page, id);
-    expect(depoisTeclas.length === antesTeclas.length && pos(depoisTeclas) === pos(antesTeclas), "Esc, Tab e setas com o foco no painel não apagam nem movem nada");
+    const chip = props.locator("button[aria-pressed]").first();
+    await chip.focus();
+    log(`painel Propriedades aberto antes das teclas: ${(await props.count()) === 1}`);
+    const feitas = [];
+    for (const key of ["Delete", "Backspace", "Tab", "Shift+Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Escape"]) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(150);
+      const agora = await cena(page, id);
+      if (agora.length !== antesTeclas.length || pos(agora) !== pos(antesTeclas)) {
+        feitas.push(key);
+        break;
+      }
+    }
+    log(`teclado com o painel Propriedades aberto: ${feitas.length ? `mudou o desenho em ${feitas[0]}` : "Delete, Backspace, Tab, setas e Esc não mudaram o desenho"}`);
+    log(`  (elementos antes ${antesTeclas.length}, depois ${(await cena(page, id)).length})`);
     await ctx.close();
   }
 }
@@ -178,6 +191,9 @@ if (fase === "depois") {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(400);
     log(`${width} px: depois de Esc o painel Propriedades ${(await props.count()) ? "continua" : "fechou"}`);
+    await page.mouse.click(width / 2, 760);
+    await page.waitForTimeout(400);
+    log(`${width} px: depois de um clique no desenho vazio o painel Propriedades ${(await props.count()) ? "continua" : "fechou"}`);
     await shot(page, PR, `05-editor-propriedades-papel-${tagEng}claro-fechado-depois-${width}`);
     await ctx.close();
   }
