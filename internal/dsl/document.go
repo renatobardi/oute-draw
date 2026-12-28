@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 )
 
 // MaxDocument is the largest document Markdown reads. The interpreter spends far more memory
@@ -60,12 +61,78 @@ func (e *Engine) AgentDocument(ctx context.Context, updates [][]byte) (Document,
 	return res.Document, nil
 }
 
-func (e *Engine) document(ctx context.Context, fn string, updates [][]byte) (string, error) {
+// MaxMarkdown is the largest Markdown ApplyMarkdown converts, in bytes.
+const MaxMarkdown = 100_000
+
+// ErrMarkdownOverLimit: the Markdown given to ApplyMarkdown is over MaxMarkdown.
+var ErrMarkdownOverLimit = errors.New("markdown too large to convert")
+
+// ErrResultTooLarge: the document the Markdown makes would be too large to be read back. It is
+// an ErrDocumentTooLarge too.
+var ErrResultTooLarge = fmt.Errorf("the result: %w", ErrDocumentTooLarge)
+
+// MarkdownError is Markdown that is not converted: nested too deep, too many parts, a figure
+// out of the format. Problem says why, in the words for whoever wrote it.
+type MarkdownError struct{ Problem string }
+
+func (e *MarkdownError) Error() string { return "markdown refused: " + e.Problem }
+
+// Applied is what takes a document to a Markdown.
+type Applied struct {
+	// Update is one more record for the document. Empty when it already says the same.
+	Update []byte `json:"update"`
+	// State is the whole document after Update, in one record. Damaged records are not in it.
+	State []byte `json:"state"`
+	// Warnings is what became something else in the conversion.
+	Warnings []string `json:"warnings"`
+}
+
+// ApplyMarkdown returns the change that takes the document in updates to the whole Markdown an
+// agent wrote (docs/documento.md says what becomes what). What the Markdown does not change
+// stays the same content, so what a person writes there meanwhile is kept. It is all or
+// nothing: ErrMarkdownOverLimit, ErrDocumentTooLarge, ErrResultTooLarge, ErrDocumentUnreadable,
+// a *MarkdownError, or the errors of any call.
+func (e *Engine) ApplyMarkdown(ctx context.Context, updates [][]byte, markdown string) (Applied, error) {
+	if len(markdown) > MaxMarkdown {
+		return Applied{}, ErrMarkdownOverLimit
+	}
+	if !utf8.ValidString(markdown) {
+		return Applied{}, &MarkdownError{"O Markdown não é UTF-8 válido."}
+	}
+	out, err := e.document(ctx, "drawApplyMarkdown", updates, markdown)
+	if err != nil {
+		return Applied{}, err
+	}
+	var res struct {
+		Applied
+		Problem    string `json:"problem"`
+		Unreadable bool   `json:"unreadable"`
+		TooLarge   bool   `json:"tooLarge"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return Applied{}, fmt.Errorf("document answer: %w", err)
+	}
+	switch {
+	case res.Problem != "":
+		return Applied{}, &MarkdownError{res.Problem}
+	case res.Unreadable:
+		return Applied{}, ErrDocumentUnreadable
+	case res.TooLarge:
+		return Applied{}, ErrResultTooLarge
+	}
+	return res.Applied, nil
+}
+
+// document calls fn with the text arguments and then each of the updates.
+func (e *Engine) document(ctx context.Context, fn string, updates [][]byte, text ...string) (string, error) {
 	size := 0
-	args := make([]any, len(updates))
-	for i, u := range updates {
+	args := make([]any, 0, len(text)+len(updates))
+	for _, t := range text {
+		args = append(args, t)
+	}
+	for _, u := range updates {
 		size += len(u)
-		args[i] = u
+		args = append(args, u)
 	}
 	if size > MaxDocument {
 		return "", ErrDocumentTooLarge

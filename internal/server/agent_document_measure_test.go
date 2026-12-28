@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,8 +17,7 @@ import (
 )
 
 // TestMeasureAgentDocument prints how long the conversion of each hostile document takes
-// (#516). With DRAW_MEASURE_BASE, a document.js built from another commit, its Markdown is
-// timed too. It checks nothing and runs only when asked:
+// (#516). With DRAW_MEASURE_BASE, a document.js built from another commit, it is timed too. It checks nothing and runs only when asked:
 //
 //	DRAW_MEASURE=1 go test -count=1 -run 'MeasureAgentDocument$' -v ./internal/server
 func TestMeasureAgentDocument(t *testing.T) {
@@ -40,7 +40,29 @@ func TestMeasureAgentDocument(t *testing.T) {
 			t.Fatal(err)
 		}
 		base := dsl.New(script, 1, documentTimeout)
-		runs = append([]run{{"base, export", func(in [][]byte) (int, error) { s, err := base.Markdown(ctx, in); return len(s), err }}}, runs...)
+		runs = append([]run{
+			{"base, export", func(in [][]byte) (int, error) { s, err := base.Markdown(ctx, in); return len(s), err }},
+			{"base, agent", func(in [][]byte) (int, error) { d, err := base.AgentDocument(ctx, in); return len(d.Markdown), err }},
+		}, runs...)
+	}
+	// What the bundle itself costs shows in the smallest call, the median of 100, one of each in
+	// turn. The first loads the script and is not counted.
+	small := [][]byte{richDocument(t)}
+	took := make([][]time.Duration, len(runs))
+	for i := range 101 {
+		for j, r := range runs {
+			start := time.Now()
+			if _, err := r.f(small); err != nil {
+				t.Fatal(err)
+			}
+			if i > 0 {
+				took[j] = append(took[j], time.Since(start))
+			}
+		}
+	}
+	for j, r := range runs {
+		slices.Sort(took[j])
+		t.Logf("| small document | %d | %s | %.1f ms |", len(small[0]), r.what, float64(took[j][50].Microseconds())/1000)
 	}
 	for name, build := range hostileDocuments() {
 		in := [][]byte{build()}
