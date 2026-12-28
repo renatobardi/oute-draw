@@ -8,6 +8,6 @@ import { previewFromCode } from "./preview.ts";
 
 test("modelo com ícone de marca tem miniatura sem o pacote de marcas carregado de antemão", async () => {
   const comMarca = MODELS.filter((m) => m.code !== undefined && /\[icone: (github|docker|kubernetes|postgresql)/.test(m.code));
-  assert.deepEqual(comMarca.map((m) => m.id).sort(), ["esteira-entrega", "lakehouse-medalhao", "spec-codigo"]);
+  assert.deepEqual(comMarca.map((m) => m.id).sort(), ["c4-containers", "esteira-entrega", "lakehouse-medalhao", "spec-codigo"]);
   for (const m of comMarca) assert.ok((await previewFromCode(m.code!)).length >= 2, `${m.id}: a miniatura ficou vazia`);
 });
