@@ -39,6 +39,7 @@ CREATE TABLE team_template_files (
     CONSTRAINT team_template_files_template_fkey FOREIGN KEY (workspace_id, template_id)
         REFERENCES team_templates (workspace_id, id) ON DELETE CASCADE
 );
+CREATE INDEX team_template_files_workspace_idx ON team_template_files (workspace_id);
 
 DO $$
 DECLARE

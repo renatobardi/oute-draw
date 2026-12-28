@@ -388,7 +388,8 @@ func TestAWorkspaceDoesNotReachTheTemplatesOfAnother(t *testing.T) {
 		"elements": []json.RawMessage{json.RawMessage(`{"id":"i1","type":"image","fileId":"img1","version":1,"versionNonce":1}`)}})), 404)
 	// Bob does not delete hers either.
 	e.want(e.do("DELETE", "/api/w/vizinho/team-templates/"+mine.ID, bob, nil), 404)
-	if len(listTemplates(e, "/api/w/vizinho", bob).Templates) != 1 || len(listTemplates(e, "/api/w/oute", alice).Templates) != 1 {
+	// Each workspace has the template the seed gave it (twoWorkspaces) and the one made here.
+	if len(listTemplates(e, "/api/w/vizinho", bob).Templates) != 2 || len(listTemplates(e, "/api/w/oute", alice).Templates) != 2 {
 		t.Fatal("a refused call changed a list")
 	}
 
@@ -400,8 +401,8 @@ func TestAWorkspaceDoesNotReachTheTemplatesOfAnother(t *testing.T) {
 			t.Errorf("%s: %d rows of the neighbour were read by naming its workspace", table, n)
 		}
 	}
-	if n := countRows(t, inA, "team_templates", ""); n != 1 {
-		t.Errorf("inside the first workspace %d templates are seen, want its 1", n)
+	if n := countRows(t, inA, "team_templates", ""); n != 2 {
+		t.Errorf("inside the first workspace %d templates are seen, want its 2 (the seed's and the one made here)", n)
 	}
 	if tag, err := inA.Exec(ctx, `UPDATE team_templates SET name = 'tomado' WHERE id = $1`, theirs.ID); err != nil || tag.RowsAffected() != 0 {
 		t.Errorf("update of the neighbour's template: %v, %v rows", err, tag.RowsAffected())
@@ -444,10 +445,16 @@ func TestTheExportCarriesTheTemplates(t *testing.T) {
 
 	files := unzip(t, e.want(e.do("GET", exportPath, bob, nil), 200).body)
 	m := manifestOf(t, files)
-	if len(m.Templates) != 1 {
-		t.Fatalf("the manifest lists %d templates, want 1: %+v", len(m.Templates), m.Templates)
+	// The neighbour has the template the seed gave it (twoWorkspaces) and the one made here.
+	if len(m.Templates) != 2 {
+		t.Fatalf("the manifest lists %d templates, want 2: %+v", len(m.Templates), m.Templates)
 	}
-	x := m.Templates[0]
+	var x exportTemplate
+	for _, c := range m.Templates {
+		if c.ID == made.ID {
+			x = c
+		}
+	}
 	if x.ID != made.ID || x.Name != "Modelo do time" || x.Stage != "testar" || x.Phrase != "Para testar" || !strings.Contains(x.Code, "A -> B") ||
 		x.File != "modelos/Modelo do time.draw" || x.Elements != 2 || !x.Importable || len(x.Images) != 1 {
 		t.Errorf("the template in the manifest: %+v", x)

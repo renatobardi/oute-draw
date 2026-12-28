@@ -204,6 +204,14 @@ func TestEachActionLeavesALine(t *testing.T) {
 	last("style.deleted", first, boss.ID, "style", style, `{}`)
 	do("DELETE", "/api/team-styles/"+style, admin, nil, 404)
 	none("deleting a style that is not there")
+	tmpl := store.NewID()
+	e.sql(`INSERT INTO team_templates (id, workspace_id, name, stage, elements) VALUES ($1, $2, 'Modelo secreto do cliente', 'testar', '[]')`, tmpl, first)
+	do("DELETE", "/api/team-templates/"+tmpl, editor, nil, 403) // not the editor's own: it has no creator
+	none("an editor deleting a template that is not theirs")
+	do("DELETE", "/api/team-templates/"+tmpl, admin, nil, 204)
+	last("template.deleted", first, boss.ID, "template", tmpl, `{}`)
+	do("DELETE", "/api/team-templates/"+tmpl, admin, nil, 404)
+	none("deleting a template that is not there")
 
 	const guest = "convidada.secreta@exemplo.test"
 	var inv struct {
