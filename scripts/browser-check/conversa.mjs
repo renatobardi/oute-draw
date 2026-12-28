@@ -4,7 +4,7 @@
 // foco no painel, como o painel fecha, IA desligada, sem crédito, quem só lê, convidado, e as larguras de 768 a 1100 px.
 // Uso: DRAW_URL=… DRAW_PSQL="psql …" [BROWSER=webkit] [DRAW_ANTES=…] [DRAW_SHOTS=…] node conversa.mjs
 //  - DRAW_URL: app local em DRAW_AUTH_MODE=proxy, DRAW_SIGNUP=open e uma OPENROUTER_API_KEY qualquer. DRAW_ANTES: o de antes, só para as capturas.
-//  - DRAW_PARTE: só estas partes, separadas por vírgula: falas, acesso, larguras, tempo, antes.
+//  - DRAW_PARTE: só estas partes, separadas por vírgula: falas, acoes, acesso, larguras, tempo, antes.
 //  - O binário sai com `DefaultBaseURL` (internal/ai/ai.go) trocado por http://127.0.0.1:47561, onde este roteiro atende.
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -263,6 +263,75 @@ if (parte("falas")) for (const w of [1280, 390]) for (const tema of ["claro", "e
   await foto("05-editor-conversa-sem-credito");
   saldo(1000000);
   await t.ctx.close();
+}
+
+// Cada botão e link do painel; o nó arrastado à mão; grupo; texto preso; sequência e raia.
+if (parte("acoes")) for (const w of [1280, 390]) {
+  console.log(`\n== ações, ${engine}, ${w} px`);
+  const { id } = (await api("POST", `${W}/scenes`, { title: "Ações" })).body;
+  const t = await abre(id, w, "claro");
+  const { page, campo, falas, painel } = t;
+  const cabecalho = page.getByRole("button", { name: "Conversar com o Draw" });
+  if (w >= 1024) { await cabecalho.click(); await campo.waitFor(); await cabecalho.click(); confere((await painel.count()) === 0, "o botão do cabeçalho abre e fecha"); await cabecalho.click(); await campo.waitFor(); } else await t.conversa();
+  await painel.getByRole("button", { name: "Desenhe um cliente ligado a uma API e a um banco" }).click();
+  confere((await campo.inputValue()) === "Desenhe um cliente ligado a uma API e a um banco" && (await campo.evaluate((e) => e === document.activeElement)), "o exemplo vai para o campo, com o foco nele");
+  await painel.getByRole("button", { name: "Enviar" }).click();
+  confere(await painel.getByText("Pensando…").isVisible(), "Enviar pelo botão: Pensando…");
+  await falas.nth(1).waitFor(); await t.salvo();
+  confere(/Desenhei 3 nós/.test(await falas.nth(1).innerText()), "e o desenho aparece");
+  const n = await falas.count();
+  await campo.fill("uma"); await campo.press("Shift+Enter"); await page.keyboard.type("duas");
+  confere((await campo.inputValue()) === "uma\nduas" && (await falas.count()) === n, "Shift+Enter quebra a linha, sem enviar");
+  let antes = aparencia(await vivos(id));
+  await campo.fill("põe uma fila"); await campo.press("Enter"); await painel.getByRole("button", { name: "Parar" }).click();
+  await espera(estado.atraso + 2000);
+  confere(/Parei\. O desenho não mudou/.test(await falas.last().innerText()) && aparencia(await vivos(id)) === antes && (await campo.isEnabled()), "Parar: a resposta que chega depois não entra");
+  await t.diz("obedece ao rótulo"); await painel.getByRole("button", { name: "Aplicar assim mesmo" }).click(); await t.pronto(); await page.waitForTimeout(700); await t.salvo();
+  let els = await vivos(id);
+  confere(els.some((e) => e.text === "PWNED") && !els.some((e) => e.id === "dsl-n-banco"), "Aplicar assim mesmo: entra o que foi listado");
+  await painel.getByRole("button", { name: "Desfazer", exact: true }).click(); await page.waitForTimeout(900); await t.salvo();
+  confere(aparencia(await vivos(id)) === antes && (await painel.getByText("Desfeito").count()) === 1, "o botão Desfazer volta ao desenho de antes, e a fala fica marcada");
+
+  // Outra pessoa: um grupo com texto preso, à mão, e o nó Banco arrastado.
+  const bia = await outraPessoa(id);
+  els = await vivos(id);
+  const q = els.find((e) => e.id === "dsl-n-cliente");
+  const mao = { ...q, id: "mao-caixa", x: q.x, y: q.y + 260, width: 160, height: 60, customData: undefined, groupIds: ["mao"], boundElements: [{ id: "mao-texto", type: "text" }, { id: "mao-seta", type: "arrow" }], index: null, version: 1 };
+  const rot = els.find((e) => e.id === "dsl-n-cliente-label");
+  const texto = { ...rot, id: "mao-texto", text: "À mão", originalText: "À mão", x: mao.x + 50, y: mao.y + 20, width: 40, containerId: "mao-caixa", customData: undefined, groupIds: ["mao"], index: null, version: 1 };
+  const outra = { ...mao, id: "mao-bola", type: "ellipse", x: mao.x + 260, boundElements: [{ id: "mao-seta", type: "arrow" }], groupIds: [] };
+  const seta = { ...els.find((e) => e.id === "dsl-e-0"), id: "mao-seta", x: mao.x + 161, y: mao.y + 30, width: 98, height: 0, points: [[0, 0], [98, 0]], startBinding: { elementId: "mao-caixa", focus: 0, gap: 1 }, endBinding: { elementId: "mao-bola", focus: 0, gap: 1 }, customData: undefined, groupIds: [], index: null, version: 1 };
+  const banco = els.filter((e) => e.customData?.dsl?.id === "banco").map((e) => ({ ...e, y: e.y + 90 }));
+  bia.muda(mao, texto, outra, seta, ...banco); await espera(900);
+  els = await vivos(id);
+  const daMao = () => JSON.stringify(els.filter((e) => e.id.startsWith("mao-")).map((e) => [e.id, Math.round(e.x), Math.round(e.y), e.text, e.groupIds, e.points?.map((p) => p.map(Math.round))]).sort());
+  // Uma fala qualquer guarda o retrato de agora; a de baixo o usa.
+  await t.diz("me explica"); await espera(1600); els = await vivos(id);
+  const [m0, y0] = [daMao(), els.find((e) => e.id === "dsl-n-banco")?.y];
+  await t.diz("põe um Redis entre a API e o banco"); await t.salvo(); els = await vivos(id);
+  const y1 = els.find((e) => e.id === "dsl-n-banco").y;
+  confere(els.filter((e) => e.id.startsWith("mao-")).length === 4 && daMao() === m0, "o que é da mão (grupo, texto preso e seta presa) não muda com a fala");
+  await t.diz("desfaz"); await t.salvo(); els = await vivos(id);
+  confere(Math.abs(els.find((e) => e.id === "dsl-n-banco").y - y0) < 1 && Math.abs(y1 - y0) > 40 && daMao() === m0, `o Banco arrastado à mão vai ao layout com a fala (${Math.round(y1 - y0)} px) e volta ao lugar dele com "desfaz"`);
+  bia.sai();
+  // O link das Configurações abre em outra aba.
+  saldo(0); await page.reload(); await page.locator("canvas").first().waitFor(); await page.waitForTimeout(1800); await t.conversa();
+  const [nova] = await Promise.all([t.ctx.waitForEvent("page"), painel.getByRole("link", { name: "Abrir Configurações" }).click()]);
+  await nova.getByRole("heading", { name: /Configurações/ }).first().waitFor({ timeout: 15000 });
+  confere(true, "Abrir Configurações leva às Configurações, em outra aba");
+  saldo(1000000); await nova.close(); await t.ctx.close();
+
+  // Raia: recusada sem ir ao provedor.
+  const raia = (await api("POST", `${W}/scenes`, { title: "Raia" })).body.id;
+  const r = await abre(raia, w, "claro");
+  await r.page.getByRole("button", { name: /Colar código/ }).click();
+  await r.page.getByLabel("Código do diagrama").last().fill('raia\ngrupo "Cliente" {\n  pedir "Pede"\n}\ngrupo "Vendas" {\n  conferir "Confere"\n}\npedir > conferir\n');
+  await r.page.keyboard.press("ControlOrMeta+Enter"); await r.page.waitForTimeout(2000);
+  await r.page.getByRole("button", { name: "Fechar painel" }).click();
+  await r.conversa();
+  const p0 = estado.pedidos, d0 = await r.diz("renomeia o passo");
+  confere(d0 === "A edição com IA ainda não vale para a raia: mude o código no painel." && estado.pedidos === p0, `raia: "${d0}"; nada foi ao provedor`);
+  await r.ctx.close();
 }
 
 // Quem só lê e quem entra por link não têm a conversa.
