@@ -4,7 +4,7 @@
 import { DSL_LIMITS, emptyDiagram, type Cardinality, type DiagramField, type DiagramNode, type Direction, type ParseResult, type Problem } from "./model.ts";
 import { shown } from "./parser.ts";
 
-const HEADER = /^erDiagram(?![\p{L}\p{N}_-])\s*;?\s*(.*)$/u;
+const HEADER = /^erDiagram(?![\p{L}\p{N}_-])/u;
 const FRONTMATTER = /^\s*---\n[\s\S]*?\n---\n/;
 
 /** O código começa como um erDiagram? Comentários e frontmatter antes dele não contam. */
@@ -19,12 +19,12 @@ const DIRECTIONS: Record<string, Direction> = { TB: "down", TD: "down", BT: "up"
 
 const NAME = /"[^"\n]*"|[\p{L}\p{N}_](?:[\p{L}\p{N}_.]|-(?=[\p{L}\p{N}_]))*/uy;
 const LINK = /\s*(\|\||\|o|\}\||\}o)(--|\.\.)(\|\||o\||\|\{|o\{)\s*/y;
-const ALIAS = /\s*\[\s*("[^"\n]*"|[^\]\n]*)\]/y;
+const ALIAS = /\s*\[(\s*"[^"\n]*"\s*|[^\]\n]*)\]/y;
 /** Acima disto, um aviso só diz quantos ficaram de fora. */
 const MAX_WARNINGS = 30;
 const RESERVED = new Set(["grupo", "group", "estilo", "style"]);
 
-const bare = (s: string) => s.replace(/^"(.*)"$/, "$1").trim();
+const bare = (s: string) => s.trim().replace(/^"(.*)"$/, "$1").trim();
 
 export const parseMermaidEr = (source: string): ParseResult => {
   const diagram = { ...emptyDiagram(), kind: "table" as const };
@@ -87,8 +87,10 @@ export const parseMermaidEr = (source: string): ParseResult => {
     if (lost.length) found.push({ line, column, message: `Do campo "${shown(name)}" não entra: ${lost.join(", ")}.` });
   };
 
-  /** Devolve onde começa o que vem depois de um `{`, se a instrução abre um. */
-  const statement = (text: string, line: number, column: number): number | undefined => {
+  /**
+   * Uma instrução, sem o `{` que a termina (`opens` diz se há um). `whole` é o resto da linha, só para o aviso. Falso: a linha acaba aqui.
+   */
+  const statement = (text: string, line: number, column: number, opens: boolean, whole: () => string): boolean => {
     let pos = 0;
     const read = (pattern: RegExp) => {
       pattern.lastIndex = pos;
@@ -96,9 +98,15 @@ export const parseMermaidEr = (source: string): ParseResult => {
       if (m) pos = pattern.lastIndex;
       return m;
     };
-    const lost = (): undefined => void found.push({ line, column, message: `Linha não lida: "${shown(text)}".` });
-    const turn = /^direction\s+(TB|TD|BT|LR|RL)$/.exec(text);
-    if (turn) return void (diagram.style.direction = DIRECTIONS[turn[1]]);
+    const lost = () => {
+      found.push({ line, column, message: `Linha não lida: "${shown(whole())}".` });
+      return false;
+    };
+    const turn = opens ? null : /^direction\s+(TB|TD|BT|LR|RL)$/.exec(text);
+    if (turn) {
+      diagram.style.direction = DIRECTIONS[turn[1]];
+      return false;
+    }
     const first = read(NAME);
     if (!first) return lost();
     const link = read(LINK);
@@ -107,45 +115,60 @@ export const parseMermaidEr = (source: string): ParseResult => {
       const rest = text.slice(pos).trim();
       if (!second || (rest && !rest.startsWith(":"))) return lost();
       const [a, b] = [entity(first[0], line), entity(second[0], line)];
-      if (!a || !b) return;
+      if (!a || !b) return false;
       if (diagram.edges.length >= DSL_LIMITS.edges) {
         if (!errors.some((e) => e.message.startsWith("Conexões"))) errors.push({ line, column, message: `Conexões demais (máximo de ${DSL_LIMITS.edges}).` });
-        return;
+        return false;
       }
       const label = bare(rest.slice(1).trim());
       diagram.edges.push({ from: a.id, to: b.id, async: link[2] === "..", ...(label ? { label } : {}), ends: { from: NEAR[link[1]], to: FAR[link[3]] } });
-      return;
+      return false;
     }
     // Uma entidade, com ou sem apelido, e os campos entre chaves.
     const alias = read(ALIAS);
-    while (/\s/.test(text[pos] ?? "")) pos++;
-    const opens = text[pos] === "{";
-    if (pos < text.length && !opens) return lost();
+    if (text.slice(pos).trim()) return lost();
     const node = entity(first[0], line);
     if (node && alias && bare(alias[1])) node.label = bare(alias[1]);
-    if (!opens) return;
     // Sem lugar para mais uma, os campos ainda são lidos, para não virarem instruções.
-    open = { node: node ?? { id: "", label: "", group: null, order: 0 }, line };
-    return pos + 1;
+    if (opens) open = { node: node ?? { id: "", label: "", group: null, order: 0 }, line };
+    return opens;
   };
 
-  /** O primeiro `}` fora de aspas; aspas sem par não escondem nada. */
-  const closing = (text: string) => {
-    for (let i = 0; i < text.length; i++) {
-      if (text[i] === "}") return i;
-      const pair = text[i] === '"' ? text.indexOf('"', i + 1) : -1;
-      if (pair > 0) i = pair;
+  /**
+   * Uma linha, em pedaços: cada instrução até o `{` dela, e cada bloco até o `}`. Um passo por letra, sem voltar ao resto da
+   * linha a cada pedaço: cabem milhares de blocos numa linha, e o servidor lê isto num interpretador lento.
+   */
+  const pieces = (text: string, line: number, column: number) => {
+    // Só a última aspa pode ficar sem par, e essa não esconde nada.
+    const last = text.lastIndexOf('"');
+    let from = 0;
+    /** O primeiro `mark` fora de aspas, a partir de `from`; -1 sem nenhum, ou quando antes dele há uma relação, que vai até o fim da linha. */
+    const next = (mark: "{" | "}") => {
+      for (let i = from; i < text.length; i++) {
+        const c = text[i];
+        if (c === mark) return i;
+        if (c === '"' && i < last) i = text.indexOf('"', i + 1);
+        else if (mark === "{" && (c === "-" || c === ".") && text[i + 1] === c && text.slice(Math.max(from, i - 2), i) in NEAR && text.slice(i + 2, i + 4) in FAR) return -1;
+      }
+      return -1;
+    };
+    while (from < text.length) {
+      if (open) {
+        const close = next("}");
+        const { node } = open;
+        for (const part of text.slice(from, close < 0 ? text.length : close).split(";")) if (part.trim()) field(part.trim(), line, column + from, node);
+        if (close < 0) return;
+        open = undefined;
+        from = close + 1;
+      } else {
+        while (/\s/.test(text[from] ?? "")) from++;
+        if (from >= text.length) return;
+        const start = from;
+        const brace = next("{");
+        if (!statement(text.slice(start, brace < 0 ? text.length : brace).trimEnd(), line, column + start, brace >= 0, () => text.slice(start))) return;
+        from = brace + 1;
+      }
     }
-    return -1;
-  };
-
-  /** Dentro das chaves: um campo por linha (ou vários numa linha só, com `;`). Devolve onde começa o que vem depois do `}`. */
-  const body = (text: string, line: number, column: number): number | undefined => {
-    const close = closing(text);
-    for (const part of (close < 0 ? text : text.slice(0, close)).split(";")) if (part.trim()) field(part.trim(), line, column, open!.node);
-    if (close < 0) return;
-    open = undefined;
-    return close + 1;
   };
 
   source.replace(/\r\n?/g, "\n").split("\n").forEach((raw, i) => {
@@ -155,18 +178,10 @@ export const parseMermaidEr = (source: string): ParseResult => {
     if (frontmatter || !text || text.startsWith("%%")) return;
     if (!header) {
       header = true;
-      text = HEADER.exec(text)?.[1] ?? "";
+      text = text.replace(HEADER, "").trim().replace(/^;/, "").trim();
       if (!text) return;
     }
-    // Muitos blocos cabem numa linha: um laço, porque a pilha não dá para milhares.
-    let at = column;
-    while (text) {
-      const next: number | undefined = open ? body(text, i + 1, at) : statement(text, i + 1, at);
-      if (next === undefined) return;
-      const rest = text.slice(next);
-      text = rest.trimStart();
-      at += next + rest.length - text.length;
-    }
+    pieces(text, i + 1, column);
   });
   if (open) errors.push({ line: (open as { line: number }).line, column: 1, message: 'Falta "}" para fechar os campos da entidade.' });
   if (!diagram.nodes.length && !errors.length) errors.push({ line: 1, column: 1, message: "O erDiagram não tem nenhuma entidade." });
