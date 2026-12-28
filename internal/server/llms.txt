@@ -77,6 +77,6 @@ GET /api/v1/scenes?trash=1 o que está na lixeira antes, e só apague o que ela 
 
 Campos de uma forma: id, type (rectangle, ellipse, diamond, text, arrow, line), x, y, width, height, points, from, to,
 text, fontSize, font, align, valign, textColor, stroke, fill, strokeWidth, strokeStyle, opacity, rounded, curved, sketch,
-startHead, endHead, group, link. O que cada um aceita está em /api/v1/openapi.json, em Shape.
+startHead, endHead, group, link e, só ao mudar, order (front ou back: a ordem de pintura). O que cada um aceita está em /api/v1/openapi.json, em Shape.
 
 ## {{language}}

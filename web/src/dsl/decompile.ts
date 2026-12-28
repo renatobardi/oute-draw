@@ -61,6 +61,8 @@ export const metaOf = (el: SceneElement): DslMeta | null => {
       return Number.isInteger(m.i) && str("from") && str("to") ? (m as unknown as DslMeta) : null;
     case "life":
       return str("id") ? (m as unknown as DslMeta) : null;
+    case "nside":
+      return str("id") && (m.part === "left" || m.part === "right" || m.part === "body") ? (m as unknown as DslMeta) : null;
     case "epill":
     case "elabel":
       return str("edge") ? (m as unknown as DslMeta) : null;
@@ -183,14 +185,16 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     const bound = live.find((t) => t.type === "text" && t.containerId === el.id);
     const labelEl = bound ?? own.find((p) => metaOf(p)!.k === "nlabel");
     const icon = own.find((p) => metaOf(p)!.k === "icon");
+    // Bloco (#447): o cilindro não tem a figura do ícone, é ele; a forma do código não muda o desenho e vem do metadado.
+    const kept = m.iso ? (icon || el.type === "ellipse") && isIconId(m.icon) : icon && isIconId(m.icon);
     const captionEl = own.find((p) => metaOf(p)!.k === "ncaption");
     const caption = captionEl ? content(captionEl) : "";
     nodes.push({
       id,
       ...(caption ? { caption } : {}),
       label: (labelEl ? content(labelEl) : "") || id,
-      icon: icon && isIconId(m.icon) ? m.icon : undefined,
-      ...(!(icon && isIconId(m.icon)) && FORM_OF.has(el.type) ? { shape: FORM_OF.get(el.type) } : {}),
+      icon: kept ? m.icon : undefined,
+      ...(m.iso ? (!kept && (m.shape === "decision" || m.shape === "terminal") ? { shape: m.shape } : {}) : !kept && FORM_OF.has(el.type) ? { shape: FORM_OF.get(el.type) } : {}),
       role: roleNow(el, m),
       group: alive(m.group),
       order: Number(m.order) || 0,

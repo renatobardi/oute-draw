@@ -65,6 +65,7 @@ type Shape struct {
 	EndHead     *string     `json:"endHead,omitempty" jsonschema:"só arrow, a ponta do fim: arrow (o padrão), none, triangle, circle, bar ou diamond"`
 	Group       *string     `json:"group,omitempty" jsonschema:"nome de um grupo: formas do mesmo grupo são selecionadas juntas no editor. Vazio tira do grupo"`
 	Link        *string     `json:"link,omitempty" jsonschema:"endereço http, https ou mailto que a forma abre. Vazio tira"`
+	Order       *string     `json:"order,omitempty" jsonschema:"só ao mudar: front põe a forma, com o rótulo, por cima de tudo o que o desenho tem; back, por baixo de tudo. Sem o campo, a ordem fica"`
 }
 
 // Listed is a shape of the drawing as an agent reads it.
@@ -156,7 +157,20 @@ func Update(elements []json.RawMessage, in []Shape) (Result, error) {
 		return Result{}, err
 	}
 	b := newBoard(elements)
-	order := above(elements, len(in))
+	fronts, backs := 0, 0
+	for _, s := range in {
+		if s.Order != nil {
+			fronts += map[bool]int{true: 2}[*s.Order == "front"]
+			backs += map[bool]int{true: 2}[*s.Order == "back"]
+		}
+	}
+	order := above(elements, len(in)+fronts)
+	var down []*string
+	if backs > 0 {
+		if down = below(elements, backs); down == nil {
+			return Result{}, bad("order: the order of this drawing cannot be read, so nothing can be sent back")
+		}
+	}
 	ids := make([]string, len(in))
 	for i, s := range in {
 		if slices.Contains(ids[:i], s.ID) {
@@ -176,6 +190,23 @@ func Update(elements []json.RawMessage, in []Shape) (Result, error) {
 			if err := b.update(el, s, order[i]); err != nil {
 				return Result{}, bad("element %d (%s): %s", i+1, s.ID, err)
 			}
+		}
+	}
+	// By the order they came: the last of those sent to the front is the one on top, and the first
+	// of those sent to the back is the one at the bottom.
+	up, next := order[len(in):], 0
+	for i, s := range in {
+		if s.Order == nil {
+			continue
+		}
+		var keys []*string
+		if *s.Order == "back" {
+			keys, down = down[:2], down[2:]
+		} else {
+			keys, next = up[next:next+2], next+2
+		}
+		if err := b.reorder(b.byID[s.ID], keys); err != nil {
+			return Result{}, bad("element %d (%s): %s", i+1, s.ID, err)
 		}
 	}
 	b.follow()

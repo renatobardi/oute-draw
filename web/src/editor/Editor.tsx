@@ -19,7 +19,7 @@ import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type Canva
 import { hasCodeNode } from "../engine/flow";
 import { freeSlot, iconNode } from "../dsl/iconNode";
 import { PIECE_SIZE, pieceNode } from "../dsl/pieceNode";
-import { applyTeamStyle, aspectsOf, codeFromScene, hasUnappliedEdit, setTeamStyleSource, styleFromScene, type CodeDraft, type StyleChange } from "../dsl";
+import { applyTeamStyle, aspectsOf, codeFromScene, drawParsed, hasUnappliedEdit, parseCode, setTeamStyleSource, styleFromScene, withStyle, type CodeDraft, type StyleChange, type View as DiagramView } from "../dsl";
 import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
@@ -640,6 +640,29 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       );
     },
     [engine],
+  );
+
+  // A vista (plana ou isométrica) muda a projeção, então refaz o layout: é o "Aplicar" do código com a chave `vista`
+  // trocada, num passo só do histórico (#447).
+  const [viewBusy, setViewBusy] = useState(false);
+  const changeView = useCallback(
+    async (view: DiagramView) => {
+      if (!engine || viewBusy) return;
+      const code = codeFromScene(engine.elements());
+      if (!code) return;
+      const next = withStyle(code, { view }, true);
+      const parsed = parseCode(next);
+      if (parsed.errors.length) return notice(parsed.errors[0].message);
+      setViewBusy(true);
+      try {
+        await drawParsed(engine, parsed.diagram, next, ensureTeamPngs, () => true, (warnings) => warnings.forEach((w) => notice(w.message)));
+      } catch {
+        notice("Não foi possível trocar a vista do diagrama.");
+      } finally {
+        setViewBusy(false);
+      }
+    },
+    [engine, viewBusy, notice],
   );
 
   // O estilo em vigor é o do desenho: o que ele escolheu, ou o padrão do workspace. O compilador (desenho novo,
@@ -1320,7 +1343,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 )}
                 {canEdit && isMember && selected.length === 0 && diagramStyle && (
                   <div className="pointer-events-auto">
-                    <DiagramStylePanel style={diagramStyle} waiting={styleWaiting > 0} teamStyles={teamStyles} styleId={styleId} onPick={pickStyle} onChange={(style) => changeStyle({ style })} />
+                    <DiagramStylePanel style={diagramStyle} waiting={styleWaiting > 0} teamStyles={teamStyles} styleId={styleId} onPick={pickStyle} onChange={(style) => changeStyle({ style })} onView={(view) => void changeView(view)} viewBusy={viewBusy} />
                   </div>
                 )}
                 {canEdit && selected.length > 0 && engine && (

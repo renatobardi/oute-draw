@@ -1915,6 +1915,11 @@
             "description": "de 0 a 100; o padrão é 100",
             "type": "number"
           },
+          "order": {
+            "description": "só ao mudar: front põe a forma, com o rótulo, por cima de tudo o que o desenho tem; back, por baixo de tudo. Sem o campo, a ordem fica",
+            "type": "string",
+            "enum": ["front", "back"]
+          },
           "points": {
             "description": "só arrow e line: os pontos [x, y] do caminho, nas mesmas coordenadas do desenho (de 2 a 200)",
             "items": {

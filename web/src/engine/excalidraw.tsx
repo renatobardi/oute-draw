@@ -43,6 +43,7 @@ import { allowedType, hasForeign, safeElements, safeLibrary } from "./safe";
 import { IS_MAC, arrowReleasedElsewhere, commandKey, type ShortcutCommand } from "./keys";
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
+import { isoPaintOrder } from "./isoOrder";
 import { followArrowLabels, type ArrowLabels } from "./arrowLabels";
 import { retargetToTiles } from "./nodeBinding";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
@@ -939,6 +940,23 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     );
   };
 
+  // Vista isométrica (#447): quem está mais perto da tela é pintado depois. O editor não reordena sozinho depois de
+  // arrastar, colar, duplicar ou desfazer; os blocos trocam entre si os índices que já tinham, quando a mão solta.
+  // Sem passo próprio no desfazer.
+  const settlePaint = (elements: readonly EngineElement[], state: { cursorButton?: string; editingTextElement?: unknown; newElement?: unknown }) => {
+    if (latest.current.readOnly || state.cursorButton === "down" || state.editingTextElement || state.newElement) return;
+    if (!isoPaintOrder(elements as never).size) return;
+    queueMicrotask(() => {
+      const keys = api && isoPaintOrder(api.getSceneElementsIncludingDeleted() as never);
+      if (!api || !keys?.size) return;
+      const elements = api
+        .getSceneElementsIncludingDeleted()
+        .map((el) => (keys.has(el.id) ? newElementWith(el, { index: keys.get(el.id) as never }) : el))
+        .sort((a, b) => (((a.index as string) ?? "") < ((b.index as string) ?? "") ? -1 : 1));
+      api.updateScene({ elements: elements as readonly OrderedExcalidrawElement[], captureUpdate: CaptureUpdateAction.EVENTUALLY });
+    });
+  };
+
   // Ctrl+A e arrastar: a biblioteca religa as pontas das setas ao nome do nó, que está a poucos pixels do
   // quadrado (#402). A ligação volta para o quadrado e a ponta é recalculada. Sem passo próprio no desfazer.
   const scanned = useRef<readonly EngineElement[] | null>(null);
@@ -1069,6 +1087,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           followTyping(asElements(els), (state as unknown as { editingTextElement: { containerId?: string | null } | null }).editingTextElement);
           settleLabels(asElements(els), state as never);
           settleBindings(asElements(els), state as never);
+          settlePaint(asElements(els), state as never);
           latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
         }}
         onPointerUpdate={(payload) =>

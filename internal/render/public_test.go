@@ -177,3 +177,57 @@ func TestPublicCost(t *testing.T) {
 		t.Errorf("n = %q", got)
 	}
 }
+
+// The page of a link opens the line of an arrow around its label, as the editor and the
+// exported picture do (#390).
+func TestPublicOpensAnArrowUnderItsLabel(t *testing.T) {
+	arrow := func(more string) string {
+		return `{"id":"a","type":"arrow","x":0,"y":0,"width":100,"height":0,"points":[[0,0],[100,0]],"strokeColor":"#112233"` + more + `}`
+	}
+	label := func(more string) string {
+		return `{"id":"t","type":"text","x":40,"y":-10,"width":20,"height":20,"text":"ok","fontSize":16,"strokeColor":"#000000","containerId":"a"` + more + `}`
+	}
+	out, err := public(t, nil, arrow(""), label(""))
+	if err != nil || !strings.Contains(out, `d="M0 0L36 0M64 0L100 0"`) {
+		t.Errorf("an arrow with a label: %v\n%s", err, out)
+	}
+	// Whole when there is nothing to read over it: no label, a label that is gone, or one the
+	// slide hides (it is not in the picture).
+	for name, els := range map[string][]string{
+		"no label":      {arrow("")},
+		"label deleted": {arrow(""), label(`,"isDeleted":true`)},
+		"label hidden":  {arrow(""), label(`,"opacity":0`)},
+		"label empty":   {arrow(""), strings.Replace(label(""), `"text":"ok"`, `"text":""`, 1)},
+	} {
+		if out, err := public(t, nil, els...); err != nil || !strings.Contains(out, `d="M0 0L100 0"`) {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+	}
+	// Numbers out of all proportion, from any file, do not break the picture.
+	for _, bad := range []string{`"x":1e308,"y":-1e308,"width":1e308,"height":1e308`, `"x":0,"y":0,"width":-5,"height":-5`} {
+		l := `{"id":"t","type":"text",` + bad + `,"text":"ok","containerId":"a"}`
+		if out, err := public(t, nil, arrow(""), l); err != nil || strings.Contains(out, "NaN") || strings.Contains(out, "Inf") {
+			t.Errorf("%s: %v\n%s", bad, err, out)
+		}
+	}
+	// Inside a slide that cuts it, the line is cut around the label too, and still only inside the slide.
+	frame := `{"id":"s","type":"frame","x":0,"y":0,"width":200,"height":100}`
+	in := `,"frameId":"s"`
+	long := func(s string) string {
+		return strings.NewReplacer(`"y":0,`, `"y":50,`, `"y":-10,`, `"y":40,`, `"width":100`, `"width":300`, `[100,0]`, `[300,0]`).Replace(s)
+	}
+	out, err = public(t, nil, frame, long(arrow(in)), long(label(in)))
+	if err != nil || !strings.Contains(out, `clip-rule="evenodd"`) || !strings.Contains(out, "M36 36L64 36L64 64L36 64Z") {
+		t.Errorf("in a slide: %v\n%s", err, out)
+	}
+	// A label that crosses the edge of the slide leaves a hole cut to the slide, not one that widens it.
+	edge := strings.Replace(long(label(in)), `"x":40`, `"x":190`, 1)
+	if out, err = public(t, nil, frame, long(arrow(in)), edge); err != nil || !strings.Contains(out, "M186 36L200 36L200 64L186 64Z") || strings.Contains(out, "214") {
+		t.Errorf("a label on the edge: %v\n%s", err, out)
+	}
+	// A label the slide hides leaves no hole, and the line is only what the slide shows.
+	far := strings.Replace(long(label(in)), `"x":40`, `"x":500`, 1)
+	if out, err = public(t, nil, frame, long(arrow(in)), far); err != nil || strings.Contains(out, "evenodd") || !strings.Contains(out, "clipPath") {
+		t.Errorf("a label outside the slide: %v\n%s", err, out)
+	}
+}

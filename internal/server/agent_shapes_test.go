@@ -185,3 +185,80 @@ func TestTheShapesOfTheGuide(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// The order of painting (#390), by the two doors: the shape goes over or under the rest, the
+// list shows it, the version is the one that was read, and a word that is not in the list saves
+// nothing.
+func TestChangingTheOrderOfPainting(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	s, _ := e.tools(tok.Secret)
+	made := e.create(tok, "")
+	path := "/api/v1/scenes/" + made.ID + "/elements"
+	var got shapeAnswer
+	e.want(e.agent("POST", path, tok.Secret, rawBody(`{"elements":`+wireframe+`}`)), 201).json(t, &got)
+	order := func() string {
+		var list shapeList
+		e.want(e.agent("GET", path, tok.Secret, nil), 200).json(t, &list)
+		out := make([]string, len(list.Elements))
+		for i, el := range list.Elements {
+			out[i] = el.ID
+		}
+		return strings.Join(out, " ")
+	}
+	if got := order(); got != "tela entrar home seta" {
+		t.Fatal(got)
+	}
+	// REST: to the front, with the version that was read.
+	e.want(e.agent("PATCH", path, tok.Secret, rawBody(`{"elements":[{"id":"tela","order":"front"}],"version":0}`)), 409)
+	e.want(e.agent("PATCH", path, tok.Secret, rawBody(`{"elements":[{"id":"tela","order":"front"}],"version":`+fmt.Sprint(got.Version)+`}`)), 200).json(t, &got)
+	if got := order(); got != "entrar home seta tela" {
+		t.Errorf("front: %s", got)
+	}
+	// MCP: to the back, and the same shape is the one that is seen again.
+	if text, failed := e.call(s, "update_elements", map[string]any{"id": made.ID, "elements": []any{map[string]any{"id": "seta", "order": "back"}}}, &got); failed {
+		t.Fatal(text)
+	}
+	if got := order(); got != "seta entrar home tela" {
+		t.Errorf("back: %s", got)
+	}
+	// The picture follows: the screen, now on top, hides the button.
+	if r := e.want(e.agent("GET", "/api/v1/scenes/"+made.ID+"/export", tok.Secret, nil), 200); !strings.Contains(string(r.body), "Entrar") {
+		t.Error("the export does not show the label")
+	}
+	// What is not in the list, or is not for this call, saves nothing, by the two doors.
+	saved := order()
+	before, err := e.first().GetScene(t.Context(), made.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, el := range map[string]string{
+		"a number":        `{"id":"tela","order":7}`,
+		"css":             `{"id":"tela","order":"z-index:99999"}`,
+		"markup":          `{"id":"tela","order":"<script>alert(1)</script>"}`,
+		"another word":    `{"id":"tela","order":"top"}`,
+		"empty":           `{"id":"tela","order":""}`,
+		"a long word":     `{"id":"tela","order":"` + strings.Repeat("front", 10_000) + `"}`,
+		"a key":           `{"id":"tela","index":"a0"}`,
+		"the second only": `{"id":"tela","order":"front"},{"id":"nada","order":"front"}`,
+	} {
+		body := rawBody(`{"elements":[` + el + `]}`)
+		if r := e.agent("PATCH", path, tok.Secret, body); r.status != 400 && r.status != 422 {
+			t.Errorf("%s: %d %s", name, r.status, r.body)
+		}
+		body["id"] = made.ID
+		if text, failed := e.call(s, "update_elements", body, nil); !failed {
+			t.Errorf("%s: the tool took it: %s", name, text)
+		}
+	}
+	if r := e.agent("POST", path, tok.Secret, rawBody(`{"elements":[{"type":"text","x":0,"y":0,"text":"a","order":"back"}]}`)); r.status != 422 {
+		t.Errorf("order in add: %d %s", r.status, r.body)
+	}
+	after, err := e.first().GetScene(t.Context(), made.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Version != before.Version || order() != saved {
+		t.Errorf("a refusal saved something: version %d -> %d, %s", before.Version, after.Version, order())
+	}
+}

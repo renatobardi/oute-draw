@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { AI_DATA_NOTICE, aiNotice, aiReady, ATTACH_ACCEPT, attachmentProblem, fileSize } from "../ai";
 import { api, type AiStatus } from "../api";
+import { Gallery } from "../gallery/Gallery";
 import { MODELS, type Model } from "../models/index.ts";
 import { cn } from "../ui/cn";
 import { Icon, Sakura, Textarea } from "../ui/components";
@@ -13,6 +14,9 @@ import { IconButton } from "./Chrome";
 import { Action } from "./controls";
 
 type Mode = "model" | "ai";
+
+/** "Os mais usados" (#418): sem dado de uso, é uma lista fixa, os seis modelos de sempre. O resto está em "Ver todos". */
+export const FEATURED_IDS = ["architecture", "flow", "sequence", "data-model", "roadmap", "retro"] as const;
 
 const Entry = ({ icon, title, hint, active, onClick }: { icon: LucideIcon; title: string; hint: string; active: boolean; onClick: () => void }) => (
   <button
@@ -48,6 +52,7 @@ export const StartCard = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [credit, setCredit] = useState<AiStatus | null>(null);
+  const [all, setAll] = useState(false);
   const [styleName, setStyleName] = useState("Padrão do Draw");
   const fileInput = useRef<HTMLInputElement | null>(null);
   const running = useRef<AbortController | null>(null);
@@ -129,19 +134,44 @@ export const StartCard = ({
       </div>
 
       {mode === "model" ? (
-        <div className="grid grid-cols-3 gap-2">
-          {MODELS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => onTemplate(t)}
-              className="rounded-xl p-3 text-left outline-none ring-1 ring-foreground/10 hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring max-sm:p-2"
-            >
-              <span className="block text-sm font-medium">{t.name}</span>
-              <span className="block text-xs text-muted-foreground max-sm:hidden">{t.hint}</span>
-            </button>
-          ))}
-        </div>
+        all ? (
+          <div className="flex flex-col gap-2 text-left">
+            <Gallery
+              models={MODELS}
+              autoFocus
+              onPick={onTemplate}
+              listClass="max-h-56 grid-cols-2 sm:grid-cols-3"
+              renderCard={(t) => (
+                <span className="block p-3 max-sm:p-2">
+                  <span className="block text-sm font-medium">{t.name}</span>
+                  <span className="block text-xs text-muted-foreground max-sm:hidden">{t.hint}</span>
+                </span>
+              )}
+            />
+            <Action size="default" className="self-start" onClick={() => setAll(false)}>
+              Só os mais usados
+            </Action>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-3 gap-2">
+              {FEATURED_IDS.map((id) => MODELS.find((m) => m.id === id)).filter((t): t is Model => t !== undefined).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onTemplate(t)}
+                  className="rounded-xl p-3 text-left outline-none ring-1 ring-foreground/10 hover:bg-muted focus-visible:ring-3 focus-visible:ring-focus-ring max-sm:p-2"
+                >
+                  <span className="block text-sm font-medium">{t.name}</span>
+                  <span className="block text-xs text-muted-foreground max-sm:hidden">{t.hint}</span>
+                </button>
+              ))}
+            </div>
+            <Action size="default" className="self-center" onClick={() => setAll(true)}>
+              Ver todos ({MODELS.length})
+            </Action>
+          </div>
+        )
       ) : (
         <form
           className="flex flex-col gap-3 text-left"

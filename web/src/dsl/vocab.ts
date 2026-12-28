@@ -104,6 +104,7 @@ interface StyleKey {
 
 export const STYLE_KEYS: StyleKey[] = [
   { key: "direction", pt: "direcao", en: "direction", values: [["right", "direita", "right"], ["left", "esquerda", "left"], ["down", "baixo", "down"], ["up", "cima", "up"]] },
+  { key: "view", pt: "vista", en: "view", values: [["flat", "plana", "flat"], ["isometric", "isometrica", "isometric"]] },
   { key: "color", pt: "cor", en: "color", values: [["pastel", "pastel", "pastel"], ["strong", "forte", "strong"], ["outline", "contorno", "outline"]] },
   { key: "finish", pt: "acabamento", en: "finish", values: [["clean", "limpo", "clean"], ["sketch", "esboco", "sketch"]] },
   { key: "font", pt: "tipo", en: "font", values: [["inter", "inter", "inter"], ["mono", "mono", "mono"], ["handwritten", "manuscrita", "handwritten"]] },

@@ -4,7 +4,7 @@ import { Palette } from "lucide-react";
 import { useState } from "react";
 
 import type { TeamStyleEntry } from "../api";
-import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, type PaletteName, type ResolvedStyle } from "../dsl";
+import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, type PaletteName, type ResolvedStyle, type View } from "../dsl";
 import { Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
 
@@ -15,6 +15,8 @@ const ROWS: { key: keyof ResolvedStyle; label: string; options: [string, string]
   { key: "connector", label: "Conector", options: [["elbow", "Cotovelo"], ["straight", "Reto"], ["arc", "Arco"]] },
   { key: "text", label: "Texto", options: [["s", "P"], ["m", "M"], ["l", "G"]] },
 ];
+
+const VIEWS: [View, string][] = [["flat", "Plana"], ["isometric", "Isométrica"]];
 
 type Patch = Partial<ResolvedStyle> & { palette?: PaletteName };
 
@@ -36,8 +38,10 @@ export const DiagramStylePanel = ({
   styleId,
   onPick,
   onChange,
+  onView,
+  viewBusy = false,
 }: {
-  style: ResolvedStyle & { palette?: PaletteName };
+  style: ResolvedStyle & { palette?: PaletteName; view?: View; sequence?: boolean };
   waiting: boolean;
   /** Os estilos do workspace. */
   teamStyles: readonly TeamStyleEntry[];
@@ -46,6 +50,9 @@ export const DiagramStylePanel = ({
   /** Escolher um estilo da lista: guarda a escolha no desenho e repinta com ele. */
   onPick: (entry: TeamStyleEntry) => void;
   onChange: (patch: Patch) => void;
+  /** A vista muda a projeção e refaz o layout: não é só repintar, e vale um passo do histórico. */
+  onView: (view: View) => void;
+  viewBusy?: boolean;
 }) => {
   const presets = presetsOf(teamStyles);
   const chosen = styleId ?? teamStyles.find((e) => e.default)?.id ?? null;
@@ -112,6 +119,24 @@ export const DiagramStylePanel = ({
               );
             })}
           </div>
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-xs font-medium text-muted-foreground">Vista</h3>
+          <div role="radiogroup" aria-label="Vista" className="flex flex-wrap gap-1">
+            {VIEWS.map(([value, label]) => {
+              const on = (style.view ?? "flat") === value;
+              return (
+                <OptionChip key={value} role="radio" selected={on} aria-checked={on} disabled={viewBusy || (style.sequence && value === "isometric")} onClick={() => !on && onView(value)}>
+                  {label}
+                </OptionChip>
+              );
+            })}
+          </div>
+          {style.sequence ? (
+            <p className="text-xs text-muted-foreground">A sequência não tem vista isométrica.</p>
+          ) : (
+            style.view === "isometric" && <p className="text-xs text-muted-foreground">Na vista isométrica as linhas seguem o layout: o Conector não as refaz.</p>
+          )}
         </div>
         {style.palette === "contraste" && <p className="text-xs text-muted-foreground">O Alto contraste tem as próprias cores: a escolha de Cor não vale enquanto ele estiver ligado.</p>}
         {waiting && <p role="status" className="text-xs text-muted-foreground">Carregando os ícones…</p>}

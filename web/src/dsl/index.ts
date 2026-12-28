@@ -4,7 +4,7 @@ import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { isPlantUml, parsePlantUml } from "./plantuml.ts";
 import { isMermaidSequence, isPlantUmlSequence, parseMermaidSequence, parsePlantUmlSequence } from "./sequence-import.ts";
-import { emptyDiagram, type DiagramStyle, type Direction, type PaletteName, type ParseResult, type Role } from "./model.ts";
+import { emptyDiagram, type DiagramStyle, type Direction, type PaletteName, type ParseResult, type Role, type View } from "./model.ts";
 import { parseDsl } from "./parser.ts";
 import { printDsl } from "./print.ts";
 import { ASPECTS, resolveStyle, restyle, type ResolvedStyle, type Restyled } from "./restyle.ts";
@@ -12,7 +12,7 @@ import { STYLE_KEYS, styleWord } from "./vocab.ts";
 
 export { compileDiagram, type Compiled, type ModelElement, type ModelFile } from "./compile.ts";
 export { decompile, isAnnotation, type Decompiled, type SceneElement } from "./decompile.ts";
-export type { Diagram, Direction, ParseResult, Problem } from "./model.ts";
+export type { Diagram, Direction, ParseResult, Problem, View } from "./model.ts";
 export { drawParsed, type DrawTarget } from "./drawParsed.ts";
 export { applyOps, parseOps, type Op, type Preview, type PreviewItem } from "./ops.ts";
 export { type ResolvedStyle } from "./restyle.ts";
@@ -74,6 +74,8 @@ export const withStyle = (source: string, patch: DiagramStyle, ownLine = false):
     const value = styleWord(key, wanted, diagram.lang);
     const at = styleAt[key.key];
     if (at) found.push({ at, value });
+    // A vista plana é a de sempre: não escrita, não precisa de linha.
+    else if (key.key === "view" && wanted === "flat") continue;
     else missing.push(`${key[diagram.lang]}: ${value}`);
   }
   // O acréscimo vai logo depois do último valor escrito, antes de os trechos mudarem de lugar.
@@ -90,10 +92,11 @@ export const withStyle = (source: string, patch: DiagramStyle, ownLine = false):
 export const withDirection = (source: string, direction: Direction): string => withStyle(source, { direction }, true);
 
 /** O estilo em vigor no diagrama do desenho. `null`: não há diagrama feito por código. */
-export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: PaletteName }) | null => {
+export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: PaletteName; view?: View; sequence?: boolean }) | null => {
   if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return null;
-  const style = readDoc(elements)?.doc.style;
-  return { ...resolveStyle(style), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
+  const doc = readDoc(elements)?.doc;
+  const style = doc?.style;
+  return { ...resolveStyle(style), ...(doc?.kind === "sequence" ? { sequence: true } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
 };
 
 /** O que o painel pede: chaves de estilo, ou outro papel para os elementos dados. */
