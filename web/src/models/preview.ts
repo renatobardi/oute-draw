@@ -4,6 +4,7 @@ import { effectiveRole } from "../dsl/compile.ts";
 import { ROLE_COLORS } from "../dsl/colors.ts";
 import { parseCode } from "../dsl/index.ts";
 import { layoutDiagram, type Box } from "../dsl/layout.ts";
+import { loadBrands } from "../dsl/packs.ts";
 import { layoutSequence } from "../dsl/sequence.ts";
 import type { Model } from "./types.ts";
 
@@ -37,6 +38,8 @@ const seg = (x1: number, y1: number, x2: number, y2: number, strokeColor: string
 
 /** Os elementos da miniatura de `code`, ajustados ao quadro; vazio se o código tem erro. */
 export const previewFromCode = async (code: string): Promise<object[]> => {
+  // Sem o pacote de marcas, `github`, `docker`, `kubernetes`, `postgresql`… dão "Ícone desconhecido" e a miniatura sai vazia (#420).
+  await loadBrands();
   const parsed = parseCode(code);
   if (parsed.errors.length) return [];
   const d = parsed.diagram;
