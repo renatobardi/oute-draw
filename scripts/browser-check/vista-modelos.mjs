@@ -19,8 +19,18 @@ const confere = (ok, texto, extra = "") => {
   if (!ok) falhas++;
   console.log(`${ok ? "ok" : "FALHA"}: ${texto}${extra ? ` (${extra})` : ""}`);
 };
+// O servidor limita os pedidos por token (429): o roteiro espera a vez em vez de contar o limite como falha do desenho.
+const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const comEspera = async (faz) => {
+  for (let tentativa = 0; tentativa < 12; tentativa++) {
+    const r = await faz();
+    if (r.status !== 429) return r;
+    await pausa(Number(r.headers.get("Retry-After") ?? 5) * 1000 + 500);
+  }
+  return faz();
+};
 const pedir = (method, path, body, headers = {}) =>
-  fetch(base + path, { method, headers: { "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  comEspera(() => fetch(base + path, { method, headers: { "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }));
 
 const token = (await (await pedir("POST", "/api/tokens", { name: "vista-modelos", scopes: ["read", "write"], days: 1 })).json()).secret;
 const auth = { Authorization: `Bearer ${token}` };
@@ -37,7 +47,7 @@ for (const [i, m] of modelos.entries()) {
     if (!id) continue;
     const avisos = (corpo.warnings ?? []).map((w) => w.message ?? String(w));
     console.log(`   avisos: ${avisos.length ? avisos.join(" | ") : "nenhum"}`);
-    const png = await fetch(`${base}/api/v1/scenes/${id}/export?format=png&width=${largura}`, { headers: auth });
+    const png = await comEspera(() => fetch(`${base}/api/v1/scenes/${id}/export?format=png&width=${largura}`, { headers: auth }));
     const bytes = Buffer.from(await png.arrayBuffer());
     confere(png.status === 200 && bytes.subarray(1, 4).toString() === "PNG", `${n} ${m.title}, ${vista}: PNG do servidor`, `${png.status}, ${bytes.length} bytes`);
     if (png.status === 200) writeFileSync(join(dir, `modelo-${n}-${slug(m.title)}-${vista}.png`), bytes);
