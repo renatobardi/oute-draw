@@ -48,7 +48,7 @@ import { retargetToTiles } from "./nodeBinding";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
 import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
 import { FlowLayer, type FlowScene } from "./Flow";
-import { DIRECTION_KEYS, arrowPath, bottomOf, opensNameEditor, isFlowShape, isNextKey, nextAllowed, nodeFrom, nodeOf, splitArrow, splitTarget, takenSides, type Direction, type FlowItem } from "./flow";
+import { DIRECTION_KEYS, arrowPath, bottomOf, opensNameEditor, isFlowShape, isNextKey, liftAboveSheet, nextAllowed, nodeFrom, nodeOf, splitArrow, splitTarget, takenSides, type Direction, type FlowItem } from "./flow";
 import { createPresenceStore, enginePresence, type PresenceStore } from "./presence";
 import type {
   CanvasEngine,
@@ -837,7 +837,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         const state = lib.getAppState() as unknown as { editingGroupId?: unknown; editingTextElement?: unknown };
         const picked = lib.getAppState().selectedElementIds;
         const selected = lib.getSceneElements().filter((el) => picked[el.id]) as unknown as FlowItem[];
-        if (opensNameEditor({ readOnly: latest.current.readOnly, dialogOpen: dialogIsOpen(), editingGroupId: state.editingGroupId, editingText: !!state.editingTextElement, selected })) fire("Enter");
+        if (!opensNameEditor({ readOnly: latest.current.readOnly, dialogOpen: dialogIsOpen(), editingGroupId: state.editingGroupId, editingText: !!state.editingTextElement, selected })) return;
+        fire("Enter");
+        // Até 760 px a folha Propriedades fica embaixo e pode cobrir o nome: sobe o desenho para o editor ficar à mostra.
+        const s = lib.getAppState();
+        const sheet = [...document.querySelectorAll<HTMLElement>('[data-fit-cover="sheet"]')].find((el) => el.getBoundingClientRect().width > 0);
+        const bottom = s.offsetTop + (selected[0].y + selected[0].height + s.scrollY) * s.zoom.value;
+        const lift = liftAboveSheet(bottom, sheet && matchMedia("(max-width: 760px)").matches ? sheet.getBoundingClientRect().top : null);
+        if (lift > 0) lib.updateScene({ appState: { scrollY: s.scrollY - lift / s.zoom.value } as never });
       }, 0);
     };
     window.addEventListener("dblclick", onDouble);
