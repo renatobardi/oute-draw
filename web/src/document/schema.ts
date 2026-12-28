@@ -1,5 +1,5 @@
 // O que um documento pode ter. Sem React e sem DOM: a exportação e os testes usam isto direto.
-import { Node, mergeAttributes, type AnyExtension, type JSONContent } from "@tiptap/core";
+import { Node, mergeAttributes, type AnyExtension, type JSONContent, type NodeConfig, type RenderContext } from "@tiptap/core";
 import { TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -30,6 +30,28 @@ const altText = (caption: string) => caption.replace(/\s+/g, " ").replace(/[\\[\
 export const FIGURE_SCHEME = "draw:figura/";
 /** A legenda de lá é lida de volta: tudo o que o Markdown interpretaria sai protegido. */
 const agentAlt = (caption: string) => caption.replace(/\s+/g, " ").trim().replace(/[\\[\]()<>`*_~&]/g, "\\$&");
+
+/** O bloco vem logo depois de um destes, dentro de um item de lista: ali não há linha vazia entre os blocos. */
+const after = (ctx: RenderContext | undefined, ...types: string[]) => {
+  const before = ctx?.previousNode as JSONContent | undefined;
+  return ctx?.parentType === "listItem" && types.includes(before?.type ?? "");
+};
+
+/** `#` no fim de um título, depois de um espaço, é lido como fechamento e some. */
+const keepLastHashes = (heading: string) => {
+  let end = heading.length;
+  while (heading[end - 1] === " " || heading[end - 1] === "\t") end--;
+  let from = end;
+  while (heading[from - 1] === "#") from--;
+  return from < end && (heading[from - 1] === " " || heading[from - 1] === "\t") ? `${heading.slice(0, from)}\\${heading.slice(from)}` : heading;
+};
+
+type Render = NonNullable<NodeConfig["renderMarkdown"]>;
+/** O mesmo nó, com o Markdown dele ajustado. */
+const rewritten = (extension: AnyExtension, change: (out: string, node: JSONContent, ctx: RenderContext) => string) => {
+  const own = extension.config.renderMarkdown as (...args: Parameters<Render>) => string;
+  return extension.extend({ renderMarkdown: ((node, h, ctx) => change(own(node, h, ctx), node, ctx)) as Render });
+};
 
 export const Figure = Node.create({
   name: "figure",
@@ -76,11 +98,13 @@ export const Figure = Node.create({
   },
 
   // `src` só existe na cópia que a exportação monta (markdown.ts).
-  renderMarkdown: (node) => {
+  renderMarkdown: (node, _, ctx) => {
+    // Dentro de um item, a figura logo depois de uma citação ou lista entraria nela.
+    const apart = after(ctx, "blockquote", "bulletList", "orderedList") ? "\n" : "";
     const src = node.attrs?.src;
-    if (typeof src === "string" && src.startsWith(FIGURE_SCHEME)) return `![${agentAlt(figureAttrs(node.attrs).caption)}](${src})`;
+    if (typeof src === "string" && src.startsWith(FIGURE_SCHEME)) return `${apart}![${agentAlt(figureAttrs(node.attrs).caption)}](${src})`;
     const alt = altText(figureAttrs(node.attrs).caption) || "Figura";
-    return typeof src === "string" ? `![${alt}](${src})` : `*${alt} (figura indisponível)*`;
+    return apart + (typeof src === "string" ? `![${alt}](${src})` : `*${alt} (figura indisponível)*`);
   },
 });
 
@@ -125,6 +149,13 @@ const adjusted = (extension: AnyExtension): AnyExtension => {
       },
     });
   }
+  if (extension.name === "heading") return rewritten(extension, keepLastHashes);
+  if (extension.name === "horizontalRule") {
+    // Num item, `---` logo abaixo de um texto faria dele um título.
+    return rewritten(extension, (out, _, ctx) => (after(ctx, "figure") || (after(ctx, "paragraph") && (ctx.previousNode as JSONContent).content?.length) ? "***" : out));
+  }
+  // Duas citações seguidas num item seriam uma só.
+  if (extension.name === "blockquote") return rewritten(extension, (out, _, ctx) => (after(ctx, "blockquote") ? `\n${out}` : out));
   if (extension.name === "paragraph") {
     return extension.extend({ renderMarkdown: (node: JSONContent, h: { renderChildren(c: JSONContent[]): string }) => escapeLineStarts(h.renderChildren(node.content ?? [])) });
   }

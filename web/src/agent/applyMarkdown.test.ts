@@ -153,6 +153,107 @@ test("marcação que a leitura escreve volta a ser formatação, e só ela", () 
 const hrefs = (nodes: JSONContent[]): string[] =>
   nodes.flatMap((n) => [...(n.marks ?? []).filter((m) => m.type === "link").map((m) => String(m.attrs?.href)), ...hrefs(n.content ?? [])]);
 
+/** Cada caractere que não é espaço, com as marcas dele: o que a ida e volta tem de guardar. */
+const signature = (node: JSONContent): string =>
+  node.type === "text"
+    ? [...(node.text ?? "")].map((c) => (/\s/.test(c) ? "" : c + (node.marks ?? []).map((m) => m.type[0]).sort().join("") + " ")).join("")
+    : `${node.type}(${(node.content ?? []).map(signature).join("")})`;
+const roundTrip = (node: JSONContent, why = "") => {
+  const markdown = readBack(stored(node));
+  assert.equal(written(markdown).map(signature).join(), signature(node), `${why}${JSON.stringify(markdown)}`);
+  return markdown;
+};
+
+test("título que termina em # volta inteiro", () => {
+  for (const text of ["a #", "#", "##", "a ###", "# a # b #", "C# e F#", "a \\#", "a#"]) {
+    for (const marks of [[], ["bold"], ["italic"], ["strike"]]) roundTrip({ type: "heading", attrs: { level: 2 }, content: [t(text, ...marks)] });
+  }
+  assert.equal(readBack(stored({ type: "heading", attrs: { level: 1 }, content: [t("a # b #")] })), "# a # b \\#\n");
+  // Sem espaço antes, o "#" não fecha título nenhum, e não ganha barra.
+  assert.equal(readBack(stored({ type: "heading", attrs: { level: 1 }, content: [t("C#")] })), "# C#\n");
+});
+
+test("formatação encostada em letra e pontuação volta igual", () => {
+  for (const mark of ["bold", "italic", "strike"])
+    for (const inner of ["(x)", "x.", ".x", "!", "😀", "*", "~", "a b."])
+      for (const [before, after] of [["a", "b"], ["a", ""], ["", "b"], [" ", " "], [".", "."]]) {
+        const parts = [before && t(before), t(inner, mark), after && t(after)].filter(Boolean) as JSONContent[];
+        roundTrip(p(...parts));
+      }
+  assert.equal(readBack(stored(p(t("a"), t("(x)", "bold"), t("b")))), "a<strong>(x)</strong>b\n");
+  assert.equal(readBack(stored(p(t("a"), t("(x)", "italic"), t("b")))), "a<em>(x)</em>b\n");
+  assert.equal(readBack(stored(p(t("a"), t("(x)", "strike"), t("b")))), "a<del>(x)</del>b\n");
+  // Onde o delimitador já se lia, a saída é a de sempre.
+  assert.equal(readBack(stored(p(t("a "), t("(x)", "bold"), t(" b"), t("c", "italic"), t(". "), t("d", "strike")))), "a **(x)** b*c*. ~~d~~\n");
+});
+
+test("ao acaso: formatação em qualquer canto de um texto com pontuação volta igual", () => {
+  const { below, pick } = randomDocuments(574);
+  const letters = ["a", "b", "é", " "];
+  const symbols = [...letters, "(", ")", ".", ",", "!", "#", "*", "_", "~", "<", ">", "&", "😀", "[", "]", "`", "\\", "|", "$", '"'];
+  const MARKS = [["bold"], ["italic"], ["strike"], ["bold", "italic"], ["bold", "strike"], ["italic", "strike"], ["bold", "italic", "strike"]];
+  const some = (from: string[]) => Array.from({ length: 1 + below(3) }, () => pick(from)).join("");
+  for (let i = 0; i < 1500; i++) {
+    // Um trecho formatado no meio de texto comum, com qualquer pontuação.
+    const one = [t(`a${some(symbols)}`), t(`${some(symbols)}b`, ...pick(MARKS)), t(`${some(symbols)}a`)];
+    roundTrip(p(...one), `${i}: ${JSON.stringify(one)}\n`);
+    // Dois trechos, um dentro ou depois do outro, sem pontuação colada entre eles.
+    const two = [t("a "), t(some(letters) + "b", ...pick(MARKS)), t(" "), t("(x)", ...pick(MARKS)), t(some(letters))];
+    roundTrip(p(...two), `${i}: ${JSON.stringify(two)}\n`);
+  }
+});
+
+test("formatações que se cruzam voltam iguais", () => {
+  const italic = t("a", "italic");
+  for (const nodes of [[italic, t("b", "italic", "strike"), t("c", "strike")], [t("a", "bold"), t("b", "bold", "strike"), t("c", "strike")], [t("x. ", "bold", "italic"), t("y", "italic")]])
+    roundTrip(p(...nodes));
+});
+
+test("régua, citação e figura dentro de um item voltam iguais", () => {
+  const rule: JSONContent = { type: "horizontalRule" };
+  const quote = (text: string): JSONContent => ({ type: "blockquote", content: [p(t(text))] });
+  const figure: JSONContent = { type: "figure", attrs: { source: "slide", ids: ["s1"], caption: "f" } };
+  const cases = [[rule], [figure, rule], [quote("a"), quote("b")], [quote("a"), quote("b"), quote("c")], [quote("a"), figure], [bullets(item(p(t("x")))), figure], [quote("a"), rule]];
+  for (const list of [bullets, numbers])
+    for (const rest of cases) {
+      for (const node of [list(item(p(t("um")), ...rest), item(p(t("dois")))), list(item(p(t("fora")), bullets(item(p(t("um")), ...rest))))]) {
+        const markdown = readBack(stored(node));
+        same(written(markdown), content(stored(node)), markdown);
+      }
+    }
+  assert.equal(readBack(stored(bullets(item(p(t("um")), rule)))), "- um\n  ***\n");
+  assert.equal(readBack(stored(p(t("um")), rule)), "um\n\n---\n");
+});
+
+test("texto hostil ao lado de uma formatação não vira HTML nem link", () => {
+  const hostile = ["<script>alert(1)</script>", '<strong onclick="x()">', "</strong><img src=x onerror=1>", "[x](javascript:alert(1))", "<javascript:alert(1)>", "</del>", "\u0000b", "\u0000B<del>"];
+  for (const text of hostile)
+    for (const mark of ["bold", "italic", "strike"]) {
+      const node = p(t("a"), t(`(${text})`, mark), t(text), t("#", mark));
+      const clean = JSON.parse(JSON.stringify(node).replaceAll("\\u0000", "\ufffd")) as JSONContent;
+      const markdown = readBack(stored(node));
+      const { state, warnings } = applied([], markdown);
+      // Só as marcas do documento: nenhum link, nenhum aviso de HTML lido como texto.
+      assert.equal(content(state).map(signature).join(), signature(clean), markdown);
+      assert.deepEqual(warnings, [], markdown);
+    }
+  // Um endereço com o caractere dos marcadores não forja delimitador, e a conta não cresce com a quantidade deles.
+  const forged = `https://a.b/${"\u0000b".repeat(20_000)}${"\u0000B".repeat(20_000)}`;
+  const markdown = readBack(stored(p(t("a"), link("(x)", forged), t("b", "bold"))));
+  assert.doesNotMatch(markdown, /<strong>|\u0000/);
+});
+
+test("muita formatação colada em pontuação: a leitura e a volta terminam dentro do prazo", () => {
+  // Cada trecho troca o delimitador pela marcação, o pior caso; o documento fica perto do teto de partes.
+  const nodes = Array.from({ length: 1_200 }, () => p(t("a"), t("(x)", "bold"), t("b"), t("(y)", "italic"), t("c"), t("(z)", "strike")));
+  const base = stored(...nodes);
+  const start = performance.now();
+  const markdown = readBack(base);
+  applied([], markdown);
+  const took = performance.now() - start;
+  assert.ok(took < 20_000, `${took} ms`);
+});
+
 test("endereço que o editor não aceita não vira link, de nenhum jeito", () => {
   const evil = [
     "javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "DATA:text/html;base64,PHN2Zz4=", "vbscript:x", "file:///etc/passwd", "blob:x", "draw:figura/slide?ids=a",

@@ -77,14 +77,17 @@ anterior. Com outro conteúdo no meio, tirá-lo e mandar uma lista só junta as 
 
 Casos em que a leitura escreve algo que, lido de novo, dá em outra coisa:
 
-- título que termina em ` #` perde o `#`;
 - duas quebras de linha seguidas num parágrafo começam outro;
 - texto que começa com espaço logo depois de uma lista entra no último item dela;
-- negrito encostado em letra e pontuação (`a**(x)**b`) vira asteriscos;
+- formatações diferentes encostadas uma na outra (um trecho em negrito seguido de um em itálico e riscado, por
+  exemplo) ainda podem voltar com asteriscos ou tis à mostra;
+- `=`, `==` ou `--` sozinhos numa linha, depois de uma quebra de linha, fazem da linha de cima um título;
 - item de lista com espaço no começo do texto, ou vazio, seguido de sublista, parágrafo, tabela ou código: o que vem depois
-  sai do item;
-- régua logo depois do texto de um item faz dele um título;
-- duas citações seguidas num item viram uma.
+  sai do item.
+
+Para voltarem iguais, a leitura escreve algumas coisas de outro jeito: o `#` no fim de um título sai como `\#`; o
+negrito, o itálico e o riscado que o Markdown não abriria ou fecharia (`a**(x)**b`) saem como `<strong>`, `<em>` e
+`<del>`; dentro de um item, a régua logo depois de um texto sai como `***`, e há uma linha vazia entre duas citações.
 
 | No Markdown | No documento |
 | --- | --- |
@@ -103,7 +106,7 @@ Casos em que a leitura escreve algo que, lido de novo, dá em outra coisa:
 | Citação, régua, bloco de código | os mesmos; o bloco de código guarda só a linguagem, e o recuado vira cercado |
 | Tabela | tabela, com o alinhamento das colunas |
 | `<br>` numa célula de tabela | quebra de linha (é como a leitura a escreve) |
-| `<strong>` e `<em>`, sem atributos e com par | negrito e itálico (a leitura os escreve quando dois trechos se cruzam) |
+| `<strong>`, `<em>` e `<del>`, sem atributos e com par | negrito, itálico e riscado (a leitura os escreve quando o delimitador não serve) |
 | Qualquer outro HTML | texto, nunca marcação, com aviso |
 | Imagem `draw:figura/…` | figura, com os mesmos ids; no meio de um parágrafo, ela o divide em dois |
 | Imagem de fora | link com o texto alternativo (ou o endereço, sem ele), com aviso |

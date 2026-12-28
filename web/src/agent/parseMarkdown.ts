@@ -78,7 +78,7 @@ const address = (href: string, run: Run): string => {
 };
 
 /** As únicas marcações que não são texto: as que a leitura do documento escreve (markdown.ts). */
-const TAGS = ["<br>", "<em>", "</em>", "<strong>", "</strong>"];
+const TAGS = ["<br>", "<em>", "</em>", "<strong>", "</strong>", "<del>", "</del>"];
 
 const reader = (run: Run) => {
   const md = new MarkdownIt("default", { html: false, linkify: false, typographer: false });
@@ -196,14 +196,14 @@ const figure = (src: string, alt: string): JSONContent => {
 
 const paragraph = (content: JSONContent[] = []): JSONContent => (content.length ? { type: "paragraph", content } : { type: "paragraph" });
 
-const MARK_OF: Record<string, string> = { strong: "bold", em: "italic", s: "strike" };
+const MARK_OF: Record<string, string> = { strong: "bold", em: "italic", s: "strike", del: "strike" };
 /** A ordem das marcas no schema: a mesma formatação dá sempre o mesmo conteúdo. */
 const MARK_ORDER = ["bold", "italic", "strike"] as const;
 
 /** Marcações da leitura sem par ficam como texto. Devolve as que valem. */
 const pairedTags = (tokens: readonly Token[]) => {
   const valid = new Set<number>();
-  const open: Record<string, number[]> = { strong: [], em: [] };
+  const open: Record<string, number[]> = { strong: [], em: [], del: [] };
   tokens.forEach((t, i) => {
     if (t.type !== "read_tag" || t.content === "<br>") return;
     if (t.content[1] !== "/") return void open[t.content.slice(1, -1)].push(i);

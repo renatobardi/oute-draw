@@ -5,7 +5,120 @@ import { strToU8, zipSync } from "fflate";
 
 import { FIGURE_SCHEME, Figure, baseExtensions, figureAttrs } from "./schema.ts";
 
-const manager = new MarkdownManager({ extensions: [...baseExtensions, Figure] });
+/** O que o conversor chama por dentro, fora dos tipos do pacote. */
+interface Internals {
+  renderNodeToMarkdown: (node: JSONContent, ...rest: unknown[]) => string;
+  renderNodes: (nodes: unknown, ...rest: unknown[]) => string;
+  renderNodesWithMarkBoundaries: (nodes: JSONContent[], ...rest: unknown[]) => string;
+  getMarkOpening: (type: string, mark: unknown, mode?: "markdown" | "html", ...rest: unknown[]) => string;
+  getMarkClosing: (type: string, mark: unknown, mode?: "markdown" | "html", ...rest: unknown[]) => string;
+}
+
+/** As formatações escritas com delimitador: a letra que o marca, o delimitador e a marcação que o substitui. */
+const DELIMITED: Record<string, string> = { bold: "b", italic: "i", strike: "s" };
+const FORMS: Record<string, readonly [string, string]> = { b: ["**", "strong"], i: ["*", "em"], s: ["~~", "del"] };
+
+const SPACE = /\s/;
+const PUNCTUATION = /[\p{P}\p{S}]/u;
+
+/**
+ * Troca os marcadores (`\0b` abre, `\0B` fecha) pelos delimitadores. Pelas regras do Markdown, um delimitador com
+ * pontuação de um lado e letra do outro não abre ou não fecha (`a**(x)**b` são asteriscos soltos): esse par sai como
+ * marcação (`<strong>`, `<em>`, `<del>`), que a leitura conhece.
+ */
+const delimit = (marked: string): string => {
+  const parts = marked.split(/\0([bBiIsS])/);
+  // Nas posições ímpares, os marcadores; nas pares, o texto entre eles.
+  const count = (parts.length - 1) / 2;
+  const kind = (d: number) => parts[2 * d + 1].toLowerCase();
+  const opens = (d: number) => parts[2 * d + 1] === kind(d);
+  const partner = new Array<number>(count).fill(-1);
+  const open: Record<string, number[]> = { b: [], i: [], s: [] };
+  for (let d = 0; d < count; d++) {
+    if (opens(d)) open[kind(d)].push(d);
+    else {
+      const start = open[kind(d)].pop();
+      if (start !== undefined) [partner[start], partner[d]] = [d, start];
+    }
+  }
+  const html = new Array<boolean>(count).fill(false);
+  const written = (d: number) => {
+    const [mark, tag] = FORMS[kind(d)];
+    return html[d] ? `<${opens(d) ? "" : "/"}${tag}>` : mark;
+  };
+  /** Dois marcadores encostados com o mesmo caractere formam uma sequência só, julgada pelas pontas. */
+  const joined = (a: number, b: number) => !parts[2 * b] && !html[a] && !html[b] && written(a)[0] === written(b)[0];
+  const fits = (d: number) => {
+    let [from, to] = [d, d];
+    while (from > 0 && joined(from - 1, from)) from--;
+    while (to < count - 1 && joined(to, to + 1)) to++;
+    const left = parts[2 * from] || (from ? written(from - 1) : " ");
+    const right = parts[2 * to + 2] || (to < count - 1 ? written(to + 1) : " ");
+    // O último caractere da esquerda pode ser a metade de um par (emoji).
+    const before = [...left.slice(-2)].at(-1) as string;
+    const after = String.fromCodePoint(right.codePointAt(0) as number);
+    const [inside, outside] = opens(d) ? [after, before] : [before, after];
+    return !SPACE.test(inside) && (!PUNCTUATION.test(inside) || SPACE.test(outside) || PUNCTUATION.test(outside));
+  };
+  // Pares que se cruzam (`*a ~~b* c~~`) também não se leem: o que fecha por cima do outro sai como marcação.
+  // Na mesma sequência de asteriscos (`***a** b*`) a ordem de quem abre ou fecha não importa: aí não há cruzamento.
+  const together = (a: number, b: number): boolean => a === b || (joined(a, a + 1) && together(a + 1, b));
+  const stack: number[] = [];
+  for (let d = 0; d < count; d++) {
+    const start = partner[d];
+    if (start < 0) continue;
+    if (start > d) stack.push(d);
+    else {
+      const at = stack.lastIndexOf(start);
+      // Só os do topo podem estar na mesma sequência, e ela é curta.
+      if (stack.slice(at + 1).some((other) => !together(start, other) && !together(d, partner[other]))) html[d] = html[start] = true;
+      stack.splice(at, 1);
+    }
+  }
+  const queue = Array.from({ length: count }, (_, d) => count - 1 - d);
+  while (queue.length) {
+    const d = queue.pop() as number;
+    const other = partner[d];
+    if (other < 0 || html[d] || fits(d)) continue;
+    html[d] = html[other] = true;
+    // A marcação é pontuação para os vizinhos: eles são conferidos de novo.
+    for (const n of [d - 1, d + 1, other - 1, other + 1]) if (n >= 0 && n < count) queue.push(n);
+  }
+  for (let d = 0; d < count; d++) parts[2 * d + 1] = written(d);
+  return parts.join("");
+};
+
+/**
+ * O caractere nulo é o dos marcadores: em qualquer texto ou atributo do documento, sai como o de substituição, que é
+ * como a leitura o lê. Assim quem escreve no documento não forja um marcador.
+ */
+const withoutNull = (doc: JSONContent): JSONContent => {
+  const json = JSON.stringify(doc);
+  return json?.includes("\\u0000") ? (JSON.parse(json, (_, v) => (typeof v === "string" ? v.replaceAll("\0", "\ufffd") : v)) as JSONContent) : doc;
+};
+
+/** Um conversor do documento, com o ajuste dos delimitadores. */
+const converter = () => {
+  const own = new MarkdownManager({ extensions: [...baseExtensions, Figure] });
+  const inner = own as unknown as Internals;
+  for (const [name, closing] of [["getMarkOpening", false], ["getMarkClosing", true]] as const) {
+    const mark = inner[name].bind(own);
+    inner[name] = (type, value, mode, ...rest) => {
+      const letter = DELIMITED[type];
+      return letter && mode !== "html" ? `\0${closing ? letter.toUpperCase() : letter}` : mark(type, value, mode, ...rest);
+    };
+  }
+  const serialize = own.serialize.bind(own);
+  own.serialize = (doc) => serialize(withoutNull(doc));
+  const inline = inner.renderNodesWithMarkBoundaries.bind(own);
+  inner.renderNodesWithMarkBoundaries = (nodes, ...rest) => {
+    const out = inline(nodes, ...rest);
+    return nodes.some((n) => n.type === "text" && n.marks?.some((m) => DELIMITED[m.type])) ? delimit(out) : out;
+  };
+  return own;
+};
+
+const manager = converter();
 
 const withSources = (node: JSONContent, next: () => string | null): JSONContent => {
   if (node.type === "figure") return { ...node, attrs: { ...node.attrs, src: next() } };
@@ -74,21 +187,13 @@ export class MarkdownTooLarge extends Error {
   }
 }
 
-/** O que o conversor chama por dentro, fora dos tipos do pacote. */
-interface Internals {
-  renderNodeToMarkdown: (node: JSONContent, ...rest: unknown[]) => string;
-  renderNodes: (nodes: unknown, ...rest: unknown[]) => string;
-  getMarkOpening: (...args: unknown[]) => string;
-  getMarkClosing: (...args: unknown[]) => string;
-}
-
 /**
  * Um conversor que para assim que o texto passa de `limit`, em vez de montá-lo inteiro para recusar depois: um
  * documento pequeno escreve muito mais do que guarda (cada citação repete o recuo em todas as linhas, cada célula
  * ganha a largura da maior). `size` é o que já foi gerado. `onBlock` recebe o texto de cada bloco do documento.
  */
 const bounded = (limit: number, onBlock?: (index: number, text: string) => void) => {
-  const own = new MarkdownManager({ extensions: [...baseExtensions, Figure] });
+  const own = converter();
   const inner = own as unknown as Internals;
   let size = 0;
   const reach = (total: number) => {
@@ -144,8 +249,8 @@ const bounded = (limit: number, onBlock?: (index: number, text: string) => void)
   // As marcas são escritas fora do nó: um link longo se repete a cada quebra de linha.
   for (const name of ["getMarkOpening", "getMarkClosing"] as const) {
     const mark = inner[name].bind(own);
-    inner[name] = (...args) => {
-      const out = mark(...args);
+    inner[name] = (type, value, mode, ...rest) => {
+      const out = mark(type, value, mode, ...rest);
       reach(size + out.length);
       return out;
     };
