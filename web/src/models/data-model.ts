@@ -1,5 +1,12 @@
-import { box, text, line } from "./build.ts";
+import { connect, group, node } from "./build.ts";
 import type { Model } from "./types.ts";
+
+// Cada entidade são duas caixas agrupadas, o nome e os atributos, para os dois textos ficarem presos (#415).
+const entity = (name: string, attributes: string, x: number) => {
+  const head = node("dados", name, x, 0, 200, 48);
+  const body = node("dados", attributes, x, 48, 200, 92);
+  return { elements: group([...head, ...body]), body: body[0] };
+};
 
 const model: Model = {
   id: "data-model",
@@ -8,18 +15,12 @@ const model: Model = {
   hint: "Entidades e relações",
   stage: "desenhar",
   keywords: ["dados", "entidades", "tabelas", "relações", "banco", "er"],
-  elements: () => [
-    box("data", 0, 0, 200, 140),
-    text("Usuário", 100, 24),
-    line(0, 48, 200, 48, false),
-    text("id · nome · e-mail", 100, 90),
-    box("data", 340, 0, 200, 140),
-    text("Desenho", 440, 24),
-    line(340, 48, 540, 48, false),
-    text("id · título · dono", 440, 90),
-    line(200, 90, 340, 90),
-    text("1 : N", 270, 72),
-  ],
+  elements: () => {
+    const user = entity("Usuário", "id · nome · e-mail", 0);
+    const drawing = entity("Desenho", "id · título · dono", 340);
+    const relation = connect(user.body, drawing.body, "1 : N");
+    return [...user.elements, ...drawing.elements, ...relation];
+  },
 };
 
 export default model;
