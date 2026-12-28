@@ -87,6 +87,19 @@ const meiosTons = (page, png) =>
   }, png.toString("base64"));
 
 const b = await launch();
+
+// Folha de contato: as 8 peças nos 3 modos de cor (pastel, forte, contorno), para abrir e conferir cada uma.
+// Lê as peças de `web/src/dsl` (Node 22.6+ com `--experimental-strip-types`, como `seta-presa-ao-no.mjs`).
+if (process.env.DRAW_SO !== "zoom-mover") {
+  const { PIECES, pieceSvg, pieceTones } = await import("../../web/src/dsl/pieces/index.ts");
+  const papeis = ["servico", "seguranca", "dados", "mensageria", "externo", "destaque", "servico", "seguranca"];
+  const linhas = ["pastel", "strong", "outline"].map((modo) => `<div style="display:flex">${PIECES.map((p, i) => `<figure style="margin:0;width:150px;text-align:center">${pieceSvg(p.id, pieceTones(papeis[i], modo)).replace('width="64" height="64"', 'width="140" height="140"')}<figcaption>${p.label} · ${modo}</figcaption></figure>`).join("")}</div>`);
+  const { ctx, page } = await open(b, { width: 1280, theme: "claro" });
+  await page.setContent(`<body style="margin:0;padding:12px;background:#fbfaf8;font:13px sans-serif">${linhas.join("")}</body>`);
+  await shot(page, PR, `05-editor-pecas-folha-${FASE}-1280`);
+  confere((await page.locator("svg").count()) === 24, "folha de contato: 8 peças × 3 modos de cor");
+  await ctx.close();
+}
 // DRAW_SO=zoom-mover pula a primeira parte (Biblioteca nas duas larguras) e roda só o zoom e os casos de mover.
 for (const width of process.env.DRAW_SO === "zoom-mover" ? [] : widths) {
   const { ctx, page } = await open(b, { width, theme: "claro" });

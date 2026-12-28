@@ -54,22 +54,11 @@ export const onRight = (cx: number, cy: number, a: number, b: number, t: number,
   const c = corners(cx, cy, a, b, lift);
   return up(between(c.front, c.right, t), z);
 };
-/** Um ponto da face esquerda: `t` de 0 (frente) a 1 (canto da esquerda). */
-export const onLeft = (cx: number, cy: number, a: number, b: number, t: number, z: number, lift = 0): Point => {
-  const c = corners(cx, cy, a, b, lift);
-  return up(between(c.front, c.left, t), z);
-};
-
 /** Traço horizontal na face direita, na altura `z`, de `t0` a `t1`. */
 export const rightLine = (cx: number, cy: number, a: number, b: number, z: number, t0 = 0.12, t1 = 0.88, lift = 0): Part => ({
   tone: "line",
   d: stroke([onRight(cx, cy, a, b, t0, z, lift), onRight(cx, cy, a, b, t1, z, lift)]),
 });
-export const leftLine = (cx: number, cy: number, a: number, b: number, z: number, t0 = 0.12, t1 = 0.88, lift = 0): Part => ({
-  tone: "line",
-  d: stroke([onLeft(cx, cy, a, b, t0, z, lift), onLeft(cx, cy, a, b, t1, z, lift)]),
-});
-
 /** Quadrilátero dentro da face direita: de `t0` a `t1` na largura, de `z0` a `z1` na altura. */
 export const rightPanel = (cx: number, cy: number, a: number, b: number, t0: number, t1: number, z0: number, z1: number, tone: Tone, lift = 0): Part => ({
   tone,
