@@ -4,7 +4,7 @@
 
 import { compileDiagram } from "./compile.ts";
 import { decompile, type SceneElement } from "./decompile.ts";
-import type { Diagram } from "./model.ts";
+import type { Diagram, Problem } from "./model.ts";
 
 /** A parte do motor de canvas que o "Aplicar" usa. */
 export interface DrawTarget {
@@ -23,10 +23,13 @@ export const drawParsed = async (
   kept: string,
   prepare: (icons: (string | undefined)[]) => Promise<void> = async () => {},
   proceed: () => boolean = () => true,
+  /** Avisos do desenho (por exemplo, blocos demais na vista isométrica), para quem mostra. */
+  warn: (warnings: Problem[]) => void = () => {},
 ): Promise<boolean> => {
   await prepare(diagram.nodes.map((n) => n.icon));
-  const { elements, files } = await compileDiagram(diagram, kept);
+  const { elements, files, warnings } = await compileDiagram(diagram, kept);
   if (!proceed()) return false;
+  warn(warnings ?? []);
   engine.applyDiagram(elements, files as never[], decompile(engine.elements())?.owned ?? []);
   return true;
 };

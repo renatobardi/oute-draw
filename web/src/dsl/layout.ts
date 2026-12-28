@@ -4,6 +4,7 @@
 
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api.js";
 
+import { BLOCK_H, MIN_SIDE, K, blockOf, edgePoints, floorBox, floorCorners, place, type IsoLayout } from "./iso.ts";
 import type { Diagram, DiagramNode, Shape } from "./model.ts";
 import { CLEAR, ROOMY, boxIndex, crosses, lineIndex, routeGrid, segments, simplify, type Meter, type Point, type Port, type RouteGrid, type Side } from "./route.ts";
 
@@ -23,6 +24,8 @@ export interface Layout {
   edges: { points: [number, number][]; label?: Box }[];
   /** Só na sequência (#382): a linha de vida de cada participante, por id. */
   lifelines?: Record<string, Lifeline>;
+  /** Só na vista isométrica (#447): o plano de onde saiu a projeção. `nodes` e `groups` são as silhuetas na tela. */
+  iso?: IsoLayout;
 }
 
 /** Linha de vida: o x da coluna, e de onde a onde ela desce. */
@@ -91,6 +94,17 @@ export const nodeSize = (n: DiagramNode) => {
   return n.icon
     ? { width: Math.max(TILE, widest, caption), height: TILE + LABEL_GAP + Math.ceil(HAND_TEXT_MAX * LINE) + Math.ceil(n.caption ? CAPTION_HEIGHT : 0) }
     : { width: Math.max(120, textWidth(n.label, NODE_TEXT) + 32, widest + 16, caption + 24), height: TILE };
+};
+
+/**
+ * Lado da pegada quadrada de um nó na vista isométrica (#447). O nome fica no losango do topo, que tem `2·K·lado` de
+ * largura e `lado` de altura, e tem de caber dentro do contorno: `w/W + h/H ≤ 1`. Com ícone, ele fica em cima do nome.
+ * Vale para qualquer tipo e tamanho de texto, como `nodeSize`.
+ */
+export const isoSide = (n: DiagramNode) => {
+  const widest = Math.max(textWidth(n.label, NODE_TEXT_MAX), textWidth(n.label, NODE_TEXT_MAX, true), textWidth(n.label, HAND_TEXT_MAX));
+  const lines = Math.ceil(HAND_TEXT_MAX * LINE) + (n.icon ? 28 : 0);
+  return Math.max(MIN_SIDE, Math.ceil(widest / (2 * K) + lines) + 8);
 };
 
 export const pillWidth = (name: string) => textWidth(name.toUpperCase(), PILL_TEXT, true) + 16;
@@ -378,23 +392,87 @@ const detour = (d: Diagram, out: Layout, drawn: Scene, ends: Point[], from: stri
   return { points, ...(placed ? { label: placed } : {}) };
 };
 
-/** Leva o canto de cima à esquerda para (0, 0): as raias de volta saem para cima. */
-const atOrigin = (out: Layout): Layout => {
+/**
+ * Leva o canto de cima à esquerda para (0, 0): as raias de volta saem para cima. `extra`: caixas que contam para o canto
+ * mas não são mexidas (a etiqueta do grupo na vista isométrica). Devolve o quanto foi deslocado.
+ */
+const shiftToOrigin = (out: Layout, extra: Box[] = []): [number, number] => {
   const boxes = [...Object.values(out.nodes), ...Object.values(out.groups), ...out.edges.flatMap((e) => (e.label ? [e.label] : []))];
   const points = out.edges.flatMap((e) => e.points);
-  if (!boxes.length && !points.length) return out;
-  const dx = -Math.min(...boxes.map((b) => b.x), ...points.map((p) => p[0]));
-  const dy = -Math.min(...boxes.map((b) => b.y), ...points.map((p) => p[1]));
+  if (!boxes.length && !points.length) return [0, 0];
+  const dx = -Math.min(...boxes.map((b) => b.x), ...extra.map((b) => b.x), ...points.map((p) => p[0]));
+  const dy = -Math.min(...boxes.map((b) => b.y), ...extra.map((b) => b.y), ...points.map((p) => p[1]));
   const round = (n: number) => Math.round(n * 10) / 10;
   for (const b of boxes) {
     b.x = round(b.x + dx);
     b.y = round(b.y + dy);
   }
   for (const e of out.edges) e.points = e.points.map(([x, y]) => [round(x + dx), round(y + dy)]);
+  return [round(dx), round(dy)];
+};
+
+const atOrigin = (out: Layout): Layout => {
+  shiftToOrigin(out);
   return out;
 };
 
+type Size = { width: number; height: number };
+
 export const layoutDiagram = async (d: Diagram): Promise<Layout> => {
+  if (d.style.view !== "isometric" || d.kind === "sequence") return layoutPlane(d, nodeSize);
+  // Cada nó reserva a pegada quadrada do bloco e perde o ícone no plano (o losango do topo é o que ele mostra); o
+  // resultado é projetado (#447).
+  const feet = new Map(d.nodes.map((n) => [n.id, n]));
+  const plain: Diagram = { ...d, nodes: d.nodes.map((n) => ({ ...n, icon: undefined })) };
+  const plane = await layoutPlane(
+    plain,
+    (n) => {
+      const side = isoSide(feet.get(n.id)!);
+      return { width: side, height: side };
+    },
+    ISO_ROOM,
+  );
+  return project(d, plane);
+};
+
+/** Leva a vista plana para a isométrica: nós em blocos, grupos em pisos, linhas na altura do topo. */
+const project = (d: Diagram, plane: Layout): Layout => {
+  const origin = { origin: [0, 0] as [number, number] };
+  const iso: IsoLayout = { origin: origin.origin, feet: {}, floors: {} };
+  const out: Layout = { nodes: {}, groups: {}, edges: [], iso };
+  for (const n of d.nodes) {
+    const b = plane.nodes[n.id];
+    iso.feet[n.id] = { x: b.x, y: b.y, side: b.width, cylinder: n.icon === "database" };
+    out.nodes[n.id] = blockOf(origin, iso.feet[n.id]).box;
+  }
+  for (const g of d.groups) {
+    iso.floors[g.key] = { ...plane.groups[g.key] };
+    out.groups[g.key] = floorBox(origin, iso.floors[g.key]);
+  }
+  out.edges = plane.edges.map((e) => {
+    const points = edgePoints(origin, e.points);
+    if (!e.label) return { points };
+    const [cx, cy] = place(origin, e.label.x + e.label.width / 2, e.label.y + e.label.height / 2, BLOCK_H);
+    return { points, label: { x: cx - e.label.width / 2, y: cy - e.label.height / 2, width: e.label.width, height: e.label.height } };
+  });
+  // A etiqueta do grupo fica em cima do canto de cima do piso: entra na conta do canto da tela.
+  const pills = d.groups.map((g) => {
+    const [x, y] = floorCorners(origin, iso.floors[g.key])[0];
+    const width = pillWidth(g.name);
+    return { x: x - width / 2, y: y - 24, width, height: 20 };
+  });
+  const [dx, dy] = shiftToOrigin(out, pills);
+  iso.origin = [dx, dy];
+  return out;
+};
+
+/**
+ * Quanto o plano se afasta na vista isométrica: o losango do topo e a altura do bloco passam da pegada na tela, e blocos vizinhos
+ * na diagonal se cobririam; com mais vão eles ficam lado a lado (`spacing` do ELK, em múltiplos do plano).
+ */
+const ISO_ROOM = 1.3;
+
+export const layoutPlane = async (d: Diagram, sizeOf: (n: DiagramNode) => Size, room = 1): Promise<Layout> => {
   const { default: Elk } = await import("elkjs/lib/elk.bundled.js");
   const direction = d.style.direction ?? "right";
   const horizontal = direction === "right" || direction === "left";
@@ -414,7 +492,7 @@ export const layoutDiagram = async (d: Diagram): Promise<Layout> => {
       ...d.nodes
         .filter((n) => n.group === parent)
         .map((n) => {
-          const size = nodeSize(n);
+          const size = sizeOf(n);
           return {
             order: n.order,
             elk: {
@@ -437,6 +515,8 @@ export const layoutDiagram = async (d: Diagram): Promise<Layout> => {
               "elk.nodeSize.constraints": "MINIMUM_SIZE",
               "elk.contentAlignment": "V_CENTER H_CENTER",
               "elk.nodeSize.minimum": `(${pillWidth(g.name) + 32}, 64)`,
+              // O grupo tem as próprias distâncias (as do ELK, 20 px entre camadas): na vista isométrica, as mesmas do resto.
+              ...(room !== 1 ? { "elk.spacing.nodeNode": String(Math.round(48 * room)), "elk.layered.spacing.nodeNodeBetweenLayers": String(Math.round(64 * room)) } : {}),
             },
           } as ElkNode,
         })),
@@ -454,11 +534,11 @@ export const layoutDiagram = async (d: Diagram): Promise<Layout> => {
       "elk.json.edgeCoords": "ROOT",
       "elk.json.shapeCoords": "ROOT",
       "elk.padding": "[top=0,left=0,bottom=0,right=0]",
-      "elk.spacing.nodeNode": "48",
+      "elk.spacing.nodeNode": String(Math.round(48 * room)),
       "elk.spacing.edgeNode": "24",
       "elk.spacing.edgeEdge": "16",
       "elk.spacing.edgeLabel": "6",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "64",
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(Math.round(64 * room)),
       "elk.layered.spacing.edgeNodeBetweenLayers": "24",
       // Respeita a ordem do código quando o resto empata, se o diagrama couber no tempo.
       ...ordering(d, back),
