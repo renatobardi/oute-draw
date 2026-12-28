@@ -299,6 +299,43 @@ serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit
   dele se perdem. Os ids dos **grupos** (`g1`…) seguem a ordem do código: acrescentar ou remover um grupo
   renumera os que vêm depois, sem mudar nome, papel nem o que há dentro deles.
 
+### Conversar com o Draw
+
+**Conversar com o Draw** (botão no cabeçalho e item do menu) abre um painel ao lado do desenho, que continua à vista: uma fala de cada vez,
+e o diagrama muda na hora, sem prévia. Rota: `POST /api/scenes/{id}/chat` (`message`, `dsl`, `selection`, `turns`), só para
+quem edita o workspace. Quem só lê recebe 403, e o link compartilhado não tem a rota.
+
+- **O que a IA recebe.** O código do diagrama, os ids, o que está selecionado ("este", "esses dois") e as últimas 12 falas,
+  cada uma até 400 caracteres e 4 KiB no total. O pedido inteiro tem teto de 64 KiB; as falas saem primeiro, e o diagrama que sozinho passa dele é recusado
+  antes de a IA ser chamada (413, `ai_input_too_large`). O que foi feito à mão e os comentários não vão.
+- **O que ela devolve.** Uma frase e as mesmas operações da edição, conferidas do mesmo jeito. Pergunta sobre o desenho volta só com a
+  frase. No desenho sem diagrama, a fala segue o caminho do "Texto para diagrama". A raia e a tabela são recusadas com a mesma frase da edição, sem gastar crédito.
+- **Aplicar.** É um passo do histórico por fala. Os nós deslizam até o lugar novo, e o que entrou fica destacado só na tela de quem conversa.
+  As operações são aplicadas ao desenho **de agora**: se alguém mudou outra coisa enquanto a IA respondia, ficam as duas mudanças; se
+  mudou a mesma coisa, nada é aplicado e a fala volta ao campo.
+- **O que foi posto à mão num nó, grupo ou ligação** do diagrama (link, cadeado, opacidade, cor, preenchimento, espessura, letra) não está no código e fica como está, menos no
+  campo que a fala mudou: trocar o papel troca a cor. Posição e tamanho seguem o layout, e o item que estava num slide sai dele, como em todo "Aplicar".
+- **"Desfaz"**, escrito ou no botão, volta a última mudança **da conversa**, sem passar pela IA. O que outra pessoa fez depois fica.
+- **Rótulo não é ordem.** O que está escrito no desenho vai para a IA marcado como dado. E o que a resposta tira ou muda no que já existe só entra direto
+  quando a fala **inteira** é uma destas formas, sem sobrar palavra, e o efeito no desenho é só o que ela diz. Fora disso, o painel lista tudo o que a
+  resposta faz, com o valor de antes e o novo, e espera um clique.
+
+  | Forma | Exemplo |
+  |---|---|
+  | tirar itens | "tira o Pix, o Cartão e a API" |
+  | tirar tudo, com ou sem exceção | "apaga tudo menos a API" |
+  | tirar uma ligação | "tira a ligação entre a API e o banco" |
+  | renomear | "renomeia o Pix para Boleto", "muda o nome do Pix para Boleto", "o Pix agora se chama Boleto", "chama o Pix de Boleto" |
+  | mudar a legenda ou o rótulo | "muda a legenda da API para Go", "muda a legenda da ligação entre a API e o banco para consulta" |
+  | tracejar uma ligação | "deixa a ligação entre a API e o banco tracejada" (ou "assíncrona") |
+  | trocar o papel | "o Pix é externo", "muda a cor de tudo para externo" |
+  | agrupar e desagrupar | "agrupa a API e o banco em Backend", "põe a API no grupo Backend", "desfaz o grupo Backend" |
+  | pôr algo novo entre dois nós (libera só a ligação entre eles) | "põe um Redis entre a API e o banco" |
+
+  Item é o nome inteiro, o id do nó ou "este", para o que está selecionado. "Por favor", "pode" e "agora" nas pontas não contam. Nome que dois itens têm e ligação repetida perguntam.
+  O que só acrescenta entra direto, menos numa pergunta; aparece na lista do que mudou e volta com "Desfazer".
+- **Não é guardada.** As falas vivem na aba enquanto o desenho está aberto: nem o banco, nem o log, nem quem está junto as recebe.
+
 ## Diagrama de sequência
 
 `sequencia` (EN `sequence`), sozinha na linha e antes de qualquer nó, liga o modo de sequência: os nós são os

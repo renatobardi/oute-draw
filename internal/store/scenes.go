@@ -605,6 +605,13 @@ func (s *Store) SceneOwner(ctx context.Context, id string) (string, error) {
 	return *owner, nil
 }
 
+// SceneOpen reports whether the drawing is outside the trash.
+func (s *Store) SceneOpen(ctx context.Context, id string) (bool, error) {
+	var open bool
+	err := s.db.QueryRow(ctx, `SELECT deleted_at IS NULL FROM scenes WHERE id = $1`, id).Scan(&open)
+	return open, notFound(err)
+}
+
 // DeleteShare revokes a link: the row goes away and the token's hash is remembered, in
 // one statement. It reports whether there was one.
 func (s *Store) DeleteShare(ctx context.Context, sceneID, shareID string) (bool, error) {

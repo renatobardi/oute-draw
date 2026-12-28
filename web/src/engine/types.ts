@@ -154,8 +154,11 @@ export interface CanvasEngine {
   setStyle(ids: string[], style: EngineStyle): void;
   /** Fonte e alinhamento dos textos com esses ids (ou presos às formas com esses ids), remedidos. */
   setTextStyle(ids: string[], style: EngineTextStyle): Promise<void>;
-  /** Aplica de uma vez mudanças já calculadas (estilo do diagrama): um passo só no desfazer. */
-  patchElements(patches: ReadonlyMap<string, Record<string, unknown>>, files: EngineFile[]): void;
+  /**
+   * Aplica de uma vez mudanças já calculadas (estilo do diagrama, desfazer da conversa): um passo só no desfazer.
+   * `rebind` são as formas cujas setas presas têm de ser recalculadas depois.
+   */
+  patchElements(patches: ReadonlyMap<string, Record<string, unknown>>, files: EngineFile[], rebind?: readonly string[]): void;
 
   /** Ferramenta ativa; `locked` mantém a ferramenta depois de cada desenho. */
   setTool(tool: EngineTool, locked?: boolean): void;

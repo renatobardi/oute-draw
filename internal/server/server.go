@@ -342,6 +342,7 @@ func (s *Server) Handler() http.Handler {
 	u("POST /api/ai/text-to-diagram", "editor", s.handleTextToDiagram)
 	u("POST /api/ai/image-to-diagram", "editor", s.handleImageToDiagram)
 	u("POST /api/ai/edit-diagram", "editor", s.handleEditDiagram)
+	u("POST /api/scenes/{id}/chat", "editor", s.handleChat)
 	u("POST /api/scenes/{id}/review", "editor", s.handleReview)
 	u("GET /api/ai/status", "editor", s.handleAIStatus)
 	u("PUT /api/ai/key", "editor", s.handleSetAIKey)

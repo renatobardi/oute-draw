@@ -124,36 +124,52 @@ func (s *Server) handleTextToDiagram(w http.ResponseWriter, r *http.Request, u s
 	s.diagramFromModel(w, r, u, ttdSystem, prompt, nil)
 }
 
+// generated is a diagram of the model that the language accepted.
+type generated struct {
+	code, kind string
+	frames     int
+}
+
 // diagramFromModel is the path every way of asking for a diagram shares (text, #147; photo
 // or PDF, #149): ask the model, check the code with the language's parser and budget, send
 // it back once with what was wrong, and answer. Attachments go with every attempt and are
 // held in memory only for the length of this call.
 func (s *Server) diagramFromModel(w http.ResponseWriter, r *http.Request, u store.User, system, prompt string, attachments []ai.Attachment) {
+	if d, ok := s.generate(w, r, u, system, prompt, attachments, nil); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"dsl": d.code, "type": d.kind, "frames": d.frames})
+	}
+}
+
+// generate is diagramFromModel without the good answer; it answers for itself when it fails.
+// talk, when set, says which answers are only words: they come back in code, with no kind.
+func (s *Server) generate(w http.ResponseWriter, r *http.Request, u store.User, system, prompt string, attachments []ai.Attachment, talk func(answer string) bool) (generated, bool) {
 	ask := prompt
 	var problems []string
 	for attempt := 0; attempt < 2; attempt++ {
 		res, err := s.ai.Complete(r.Context(), u.ID, ai.Request{System: system, Prompt: ask, MaxTokens: 16000, Attachments: attachments})
 		if err != nil {
 			s.aiError(w, r, err)
-			return
+			return generated{}, false
 		}
 		if res.Refused {
 			writeError(w, http.StatusUnprocessableEntity, "the model declined this request")
-			return
+			return generated{}, false
 		}
 		code := unfence(res.Text)
 		if code == "" {
 			writeError(w, http.StatusBadGateway, "AI returned no diagram")
-			return
+			return generated{}, false
+		}
+		if talk != nil && talk(code) {
+			return generated{code: code}, true
 		}
 		kind, checked, bad, err := s.checkAnswer(r.Context(), code)
 		if err != nil {
 			s.aiError(w, r, err)
-			return
+			return generated{}, false
 		}
 		if len(bad) == 0 {
-			writeJSON(w, http.StatusOK, map[string]any{"dsl": code, "type": kind, "frames": len(checked.Frames)})
-			return
+			return generated{code: code, kind: kind, frames: len(checked.Frames)}, true
 		}
 		problems = bad
 		ask = retryPrompt(prompt, code, bad)
@@ -167,6 +183,7 @@ func (s *Server) diagramFromModel(w http.ResponseWriter, r *http.Request, u stor
 		"code":     invalidDiagramCode,
 		"problems": problems,
 	})
+	return generated{}, false
 }
 
 // checkAnswer reads one answer of the model: its type, the language's parser and the

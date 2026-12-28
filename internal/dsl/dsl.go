@@ -215,23 +215,39 @@ func (e *Engine) Check(ctx context.Context, source string) (Checked, error) {
 type Outline struct {
 	// Kind is KindSequence for a sequence diagram, KindSwimlane for a swimlane, KindTable for a table, "" for any other. In a
 	// sequence the connections are the messages, in order: the position of one in Edges (from 1) is the order of the message.
-	Kind  string `json:"kind,omitempty"`
-	Nodes []struct {
-		ID    string  `json:"id"`
-		Label string  `json:"label"`
-		Group *string `json:"group"`
-	} `json:"nodes"`
-	Groups []struct {
-		Key    string  `json:"key"`
-		Name   string  `json:"name"`
-		Parent *string `json:"parent"`
-	} `json:"groups"`
-	Edges []struct {
-		From  string `json:"from"`
-		To    string `json:"to"`
-		Async bool   `json:"async"`
-		Label string `json:"label"`
-	} `json:"edges"`
+	Kind   string         `json:"kind,omitempty"`
+	Nodes  []OutlineNode  `json:"nodes"`
+	Groups []OutlineGroup `json:"groups"`
+	Edges  []OutlineEdge  `json:"edges"`
+	// Notes are the texts of the notes; the one of a node or a group goes out with it.
+	Notes []string `json:"notes"`
+}
+
+// OutlineNode is one node. Caption, Role, Icon and Shape are "" when the code does not write them.
+type OutlineNode struct {
+	ID      string  `json:"id"`
+	Label   string  `json:"label"`
+	Group   *string `json:"group"`
+	Caption string  `json:"caption"`
+	Role    string  `json:"role"`
+	Icon    string  `json:"icon"`
+	Shape   string  `json:"shape"`
+}
+
+// OutlineGroup is one group, with the key the operations use.
+type OutlineGroup struct {
+	Key    string  `json:"key"`
+	Name   string  `json:"name"`
+	Parent *string `json:"parent"`
+	Role   string  `json:"role"`
+}
+
+// OutlineEdge is one connection.
+type OutlineEdge struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Async bool   `json:"async"`
+	Label string `json:"label"`
 }
 
 // OutlineOf reads the code without laying it out. Code that does not parse is an *InvalidError.

@@ -38,6 +38,9 @@ export interface Decompiled {
   source: string;
   /** Elementos que o código representa: são os que "Aplicar" troca. O resto fica como está. */
   owned: string[];
+  /** Elemento do desenho → nó do código a que ele pertence, e → posição da conexão (a partir de 0). */
+  nodeOf: ReadonlyMap<string, string>;
+  edgeOf: ReadonlyMap<string, number>;
 }
 
 export const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque", "pessoa", "ia"];
@@ -335,6 +338,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     // altura troca a ordem no código. Na mesma altura, vale a ordem em que foi escrita.
     .sort((a, b) => rank(a) - rank(b) || Number(a.meta?.k === "msg" ? a.meta.i : 0) - Number(b.meta?.k === "msg" ? b.meta.i : 0));
   const edges: DiagramEdge[] = [];
+  const edgeOf = new Map<string, number>();
   const bindingTo = (b: unknown) => partOf.get(String((b as { elementId?: unknown } | null)?.elementId ?? ""));
   const loose = new Set<string>();
   for (const { el, meta } of arrows) {
@@ -361,6 +365,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     const labelEl = bound ?? mine.find((p) => metaOf(p)!.k === "elabel");
     const label = labelEl ? content(labelEl) : "";
     edges.push({ from, to, async: (el.strokeStyle ?? "solid") !== "solid", ...(label ? { label } : {}), ...(near || far ? { ends: { ...(near ? { from: near } : {}), ...(far ? { to: far } : {}) } } : {}) });
+    for (const p of [el, ...mine, ...(bound ? [bound] : [])]) edgeOf.set(p.id, edges.length - 1);
     if (meta?.k === "edge" || meta?.k === "msg" || meta === null) owned.add(el.id);
     for (const p of [...mine, ...(bound ? [bound] : [])]) owned.add(p.id);
   }
@@ -411,5 +416,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
       nodes, groups, edges },
     source: doc?.source ?? "",
     owned: [...owned],
+    nodeOf: partOf,
+    edgeOf,
   };
 };
