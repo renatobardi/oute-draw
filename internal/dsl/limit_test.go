@@ -40,7 +40,9 @@ func layOut(t *testing.T, name, source string, c ceiling, directions []string, m
 	t.Cleanup(e.Close)
 	for _, direction := range directions {
 		t.Run(strings.TrimSpace(name+" "+direction), func(t *testing.T) {
+			start := time.Now()
 			res, err := e.Apply(context.Background(), "estilo {\n direcao: "+direction+"\n}\n"+source, nil)
+			t.Logf("%v of %v", time.Since(start).Round(time.Millisecond), c.timeout())
 			if err != nil {
 				t.Fatalf("limit %s: %v", c.timeout(), err)
 			}
@@ -76,12 +78,16 @@ func TestScatteredWithinTheTimeLimit(t *testing.T) {
 // engine's default effort (issues #121 and #139) and did not fit in DefaultTimeout.
 // Above the threshold it now runs at the lowest effort: 13s to 15s on a quiet
 // machine, in every direction.
+//
+// On the CI runner a direction takes 22s to 33s, and 36s to 41s on a loaded machine of
+// 4 CPUs (issue #552): both ceilings leave room for that and still catch a layout ten
+// times slower.
 func TestScatteredWithLabelsWithinTheTimeLimit(t *testing.T) {
 	source := regexp.MustCompile(`(?m)^(n\d+ > n\d+)$`).ReplaceAllString(scattered(300, 600), "$1 : chamada")
 	if n := strings.Count(source, " : chamada"); n != 600 {
 		t.Fatalf("%d connections with a name, want 600", n)
 	}
-	layOut(t, "", source, ceiling{1, 2}, directions, 2*300+600)
+	layOut(t, "", source, ceiling{2, 4}, directions, 2*300+600)
 }
 
 // Titles, notes and highlights go around what the layout did (#369), after it: at their
