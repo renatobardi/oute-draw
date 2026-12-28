@@ -3,7 +3,8 @@
 import { Play, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { codeFromScene, drawParsed, openDraft, parseCode, printDsl, withDirection, withStyle, type CodeDraft, type Direction, type Problem, type View } from "../dsl";
+import { codeFromScene, openDraft, parseCode, printDsl, withDirection, withStyle, type CodeDraft, type Direction, type Problem, type View } from "../dsl";
+import { drawKeepingHand } from "../dsl/keepHand";
 import type { CanvasEngine } from "../engine";
 import { applyStep, stepTreated } from "./applyDecision";
 import { ensureTeamPngs } from "./iconPacks";
@@ -108,7 +109,7 @@ export const CodePanel = ({
       try {
         // As figuras do time que o código cita vêm agora, só as que faltam.
         const shown: Problem[] = [];
-        if (!(await drawParsed(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current, (w) => shown.push(...w)))) return false;
+        if (!(await drawKeepingHand(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current, (w) => shown.push(...w)))) return false;
         // Os avisos do desenho (blocos demais na vista isométrica) vêm depois dos do código.
         if (alive.current) setWarnings([...parsed.warnings, ...shown]);
         setCode({ base: kept, text: kept, behind: false });

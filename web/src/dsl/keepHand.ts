@@ -5,10 +5,12 @@
 
 import { toModel, toSceneElement } from "../engine/draw.ts";
 import { groupOrder } from "./cite.ts";
-import type { ModelElement } from "./compile.ts";
-import { decompile, metaOf, type SceneElement } from "./decompile.ts";
+import { compileDiagram, type ModelElement } from "./compile.ts";
+import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
+import { drawParsed, type DrawTarget } from "./drawParsed.ts";
+import { codeFromScene, parseCode } from "./index.ts";
 import { pairGroups } from "./merge.ts";
-import type { Diagram } from "./model.ts";
+import type { Diagram, Problem } from "./model.ts";
 
 type El = SceneElement & Record<string, unknown>;
 
@@ -115,4 +117,50 @@ export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: 
     }
     return Object.keys(patch).length ? (toModel({ ...el, ...patch }) as ModelElement) : model;
   });
+};
+
+/** Vezes que a conta é refeita se o código do desenho muda enquanto o layout roda. */
+const TRIES = 3;
+
+/**
+ * `drawParsed` de "Aplicar" (#578): o que a mão tinha posto no diagrama de agora fica no novo. A conta pede o que o código de
+ * agora desenharia, então são dois layouts; um só quando o código não mudou ou não há diagrama. Se ele não se desenha, o
+ * novo entra como sai do código.
+ */
+export const drawKeepingHand = async (
+  engine: DrawTarget,
+  diagram: Diagram,
+  kept: string,
+  prepare: (icons: (string | undefined)[]) => Promise<void> = async () => {},
+  proceed: () => boolean = () => true,
+  warn: (warnings: Problem[]) => void = () => {},
+): Promise<boolean> => {
+  for (let i = 1; ; i++) {
+    const now = codeFromScene(engine.elements());
+    const read = now === null ? null : parseCode(now);
+    const here = read && !read.errors.length ? read.diagram : null;
+    // A paleta escolhida no painel mora no desenho, não no código: sem ela, a cor dela pareceria posta à mão.
+    const palette = readDoc(engine.elements())?.doc.style.palette;
+    if (here && palette) here.style.palette = palette;
+    let base: readonly ModelElement[] | undefined;
+    if (here && (now !== kept || palette)) {
+      try {
+        await prepare(here.nodes.map((n) => n.icon));
+        base = (await compileDiagram(here, now!)).elements;
+      } catch {
+        return drawParsed(engine, diagram, kept, prepare, proceed, warn);
+      }
+    }
+    // Na última vez entra de todo jeito, como "Aplicar" sempre fez.
+    const still = () => i === TRIES || codeFromScene(engine.elements()) === now;
+    const target: DrawTarget = {
+      elements: () => engine.elements(),
+      applyDiagram: (fresh, files, remove) => {
+        const drawn = fresh as readonly ModelElement[];
+        engine.applyDiagram(here ? keepHand(engine.elements(), here, base ?? drawn, diagram, drawn) : drawn, files, remove);
+      },
+    };
+    if (await drawParsed(target, diagram, kept, prepare, () => proceed() && still(), warn)) return true;
+    if (!proceed()) return false;
+  }
 };

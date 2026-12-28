@@ -1,0 +1,125 @@
+// "Aplicar" do painel de código (#578): o que a mão pôs fica, e sem nada à mão sai o mesmo de sempre.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { toSceneElement } from "../engine/draw.ts";
+import { drawParsed, type DrawTarget } from "./drawParsed.ts";
+import { codeFromScene, parseCode, restyleScene, withStyle, type SceneElement, type StyleChange } from "./index.ts";
+import { drawKeepingHand } from "./keepHand.ts";
+import { STYLE_PRESETS } from "./presets.ts";
+
+type El = SceneElement & Record<string, unknown>;
+
+/** Motor de mentira: guarda o que entrou e o texto do que foi entregue, para comparar byte a byte. */
+const fakeEngine = () => {
+  let scene: El[] = [];
+  const sent: string[] = [];
+  const target = {
+    elements: () => scene,
+    applyDiagram(model: readonly unknown[]) {
+      sent.push(JSON.stringify(model));
+      scene = model.map((el) => ({ isDeleted: false, ...toSceneElement(el as Record<string, unknown>) })) as unknown as El[];
+    },
+  } satisfies DrawTarget;
+  return {
+    ...target,
+    sent,
+    get: (id: string) => scene.find((e) => e.id === id)!,
+    patch: (patches: ReadonlyMap<string, object>) => void (scene = scene.map((e) => ({ ...e, ...patches.get(e.id) }))),
+  };
+};
+
+const draw = async (how: typeof drawParsed, engine: DrawTarget, code: string) => assert.ok(await how(engine, parseCode(code).diagram, code));
+
+const CODE = 'titulo "Loja"\ngrupo "API" papel: servico {\n  api "API"\n}\nbanco "Banco" [papel: dados]\napi > banco : SQL\n';
+const SEQUENCE = 'sequencia\ncliente "Cliente"\napi "API"\ncliente > api : pede\napi --> cliente : responde\n';
+const MORE = 'fila "Fila"\napi > fila\n';
+
+/** O que "Aplicar" entrega, com e sem a preservação, partindo do mesmo desenho. */
+const bothSend = async (before: string, after: string, restyle: StyleChange[] = []) => {
+  const [plain, kept] = [fakeEngine(), fakeEngine()];
+  for (const [engine, how] of [[plain, drawParsed], [kept, drawKeepingHand]] as const) {
+    await draw(drawParsed, engine, before);
+    for (const change of restyle) engine.patch(restyleScene(engine.elements(), change).patches);
+    await draw(how, engine, after);
+  }
+  return [plain.sent.at(-1), kept.sent.at(-1)];
+};
+
+test("sem nada posto à mão, sai byte a byte o mesmo de antes", async () => {
+  const cases: [string, string][] = [
+    [CODE, CODE],
+    [CODE, CODE + MORE],
+    [CODE, CODE.replace("papel: dados", "papel: externo")],
+    [CODE, withStyle(CODE, { direction: "down" }, true)],
+    [CODE, withStyle(CODE, { view: "isometric" }, true)],
+    [SEQUENCE, SEQUENCE + 'api > cliente : mais\n'],
+    ...(["color", "finish", "font", "connector", "text"] as const).flatMap((key) =>
+      ({ color: ["strong", "outline"], finish: ["sketch"], font: ["mono", "handwritten"], connector: ["straight", "arc"], text: ["m", "l"] })[key].flatMap((v): [string, string][] => [
+        [CODE, withStyle(CODE, { [key]: v })],
+        [withStyle(CODE, { [key]: v }), CODE + MORE],
+      ]),
+    ),
+  ];
+  for (const [before, after] of cases) {
+    const [plain, kept] = await bothSend(before, after);
+    assert.equal(kept, plain, `${before} → ${after}`);
+  }
+});
+
+test("trocar o estilo ou a paleta no painel não deixa estilo velho grudado no próximo Aplicar", async () => {
+  const changes: StyleChange[] = STYLE_PRESETS.map((p) => ({ style: { ...p.style, palette: p.palette } }));
+  changes.push({ style: { palette: "oute" } });
+  for (const first of changes)
+    for (const second of changes) {
+      const restyle = [first, second];
+      const source = codeAfter(restyle);
+      const [plain, kept] = await bothSend(CODE, (await source) + MORE, restyle);
+      assert.equal(kept, plain, JSON.stringify(restyle));
+    }
+});
+
+/** O código que o painel mostra depois das trocas de estilo. */
+const codeAfter = async (restyle: StyleChange[]) => {
+  const engine = fakeEngine();
+  await draw(drawParsed, engine, CODE);
+  for (const change of restyle) engine.patch(restyleScene(engine.elements(), change).patches);
+  return codeFromScene(engine.elements())!;
+};
+
+const HAND = { link: "https://exemplo.test/", locked: true, opacity: 40, strokeColor: "#ff0000", backgroundColor: "#00ff00", strokeWidth: 4 };
+const pick = (el: El) => Object.fromEntries(Object.keys(HAND).map((k) => [k, el[k]]));
+
+test("o que a mão pôs num nó e numa ligação fica; o campo que o código novo muda vale o do código", async () => {
+  const engine = fakeEngine();
+  await draw(drawParsed, engine, CODE);
+  const arrow = engine.elements().find((e) => e.type === "arrow")!.id;
+  engine.patch(new Map([["dsl-n-banco", HAND], [arrow, { link: HAND.link, strokeWidth: 4 }]]));
+
+  await draw(drawKeepingHand, engine, CODE + MORE);
+  assert.equal(engine.sent.length, 2, "uma troca só: um passo para o Desfazer");
+  assert.deepEqual(pick(engine.get("dsl-n-banco")), HAND);
+  const line = engine.elements().find((e) => e.type === "arrow" && e.link === HAND.link)!;
+  assert.equal(line.strokeWidth, 4);
+
+  // Outro papel, outra cor: link, cadeado, opacidade e espessura continuam.
+  await draw(drawKeepingHand, engine, (CODE + MORE).replace("papel: dados", "papel: externo"));
+  const fresh = fakeEngine();
+  await draw(drawParsed, fresh, (CODE + MORE).replace("papel: dados", "papel: externo"));
+  const { strokeColor, backgroundColor } = fresh.get("dsl-n-banco");
+  assert.deepEqual(pick(engine.get("dsl-n-banco")), { ...HAND, strokeColor, backgroundColor });
+});
+
+// Teto de tempo: nos limites da linguagem, "Aplicar" com o código mudado faz dois layouts. O prazo que o servidor dá a um é 20 s.
+test("nos tetos da linguagem, Aplicar cabe no tempo", async () => {
+  const nodes = Array.from({ length: 300 }, (_, i) => `n${i} "N${i}"\n`).join("");
+  const edges = Array.from({ length: 599 }, (_, i) => `n${i % 300} > n${(i * 7 + 13 + Math.floor(i / 300)) % 300}\n`).join("");
+  const loops = Array.from({ length: 599 }, (_, i) => `n${i % 300} > n${i % 300}\n`).join("");
+  for (const code of [nodes + edges, nodes + loops]) {
+    const engine = fakeEngine();
+    await draw(drawParsed, engine, code);
+    const start = performance.now();
+    await draw(drawKeepingHand, engine, code + "n0 > n1\n");
+    assert.ok(performance.now() - start < 20_000);
+  }
+});

@@ -3,6 +3,14 @@
 No painel **Código do diagrama** (botão `<>` do editor, ou "Colar código" em "Novo desenho") o
 diagrama é escrito e o layout é automático. "Aplicar" (ou Ctrl+Enter) desenha.
 
+**O que "Aplicar" mantém e o que refaz.** No nó, grupo ou ligação que continua no desenho, fica o que foi posto à mão e o código não
+diz: link, cadeado, opacidade, cor, preenchimento, espessura e acabamento do traço, ponta da seta, letra e grupo feito no editor. Se o
+código novo muda aquele campo (outro papel ou outro `estilo`, por exemplo), vale o código. O resto é refeito pelo código: posição,
+tamanho, forma, textos e traçado das setas. O item que estava num slide sai dele. O nó se reconhece pelo id, a ligação pelas pontas e
+o grupo pelo que tem dentro. Vale também para a direção, a vista, o código colado no painel e o que a IA entrega pela janela. Desenho
+que usa uma paleta escolhida no painel perde a paleta ao "Aplicar", e com ela a cor à mão onde o código passa a pintar outra.
+"Desfazer" volta num passo só. A API e o MCP (`update_scene`, `edit_scene`, `apply_diff`) ainda refazem tudo, sem manter o que era da mão.
+
 ```
 // comentário
 estilo direcao: direita
