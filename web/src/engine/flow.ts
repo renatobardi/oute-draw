@@ -114,6 +114,19 @@ export const opensNameEditor = (state: { readOnly: boolean; dialogOpen: boolean;
   return !el.isDeleted && !el.locked && el.type === "text" && !el.containerId && ["nlabel", "ncaption"].includes(String(m?.k)) && typeof m?.id === "string";
 };
 
+/**
+ * Quanto subir o desenho, em px de tela, para a parte de baixo do nome (`bottom`) ficar acima da folha de baixo (`sheetTop`)
+ * com `gap` de folga. 0 quando já está à mostra, ou sem folha (#485: a 390 px a folha Propriedades cobria o nome).
+ */
+export const liftAboveSheet = (bottom: number, sheetTop: number | null, gap = 16): number => (sheetTop === null ? 0 : Math.max(0, Math.ceil(bottom + gap - sheetTop)));
+
+/** A seleção tem parte de um nó do código (quadrado, nome ou legenda): é onde o duplo clique no nome começa (#485). */
+export const hasCodeNode = (selected: readonly { customData?: Record<string, unknown> }[]): boolean =>
+  selected.some((el) => {
+    const m = el.customData?.dsl as { k?: unknown; id?: unknown } | undefined;
+    return typeof m?.id === "string" && ["node", "nlabel", "ncaption"].includes(String(m.k));
+  });
+
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 
 /** Pontos da seta na cena. */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_POINTS, bottomOf, edgePoint, isNextKey, nextAllowed, nodeFrom, nodeOf, opensNameEditor, splitArrow, splitTarget, takenSides, type FlowItem } from "./flow.ts";
+import { MAX_POINTS, bottomOf, edgePoint, hasCodeNode, liftAboveSheet, isNextKey, nextAllowed, nodeFrom, nodeOf, opensNameEditor, splitArrow, splitTarget, takenSides, type FlowItem } from "./flow.ts";
 
 const box = (id: string, x: number, y: number, extra: Partial<FlowItem> = {}): FlowItem => ({ id, type: "rectangle", x, y, width: 100, height: 60, boundElements: null, ...extra });
 
@@ -246,4 +246,21 @@ test("duplo clique no nome de um nó do código abre o editor do nome, e só nel
   assert.ok(!opensNameEditor({ ...open, selected: [texto("nlabel"), texto("ncaption", { id: "c" })] }), "mais de um selecionado");
   assert.ok(!opensNameEditor({ ...open, selected: [] }), "nada selecionado");
   assert.ok(!opensNameEditor({ ...open, selected: [{ ...texto("nlabel"), customData: undefined }] }), "texto feito à mão");
+});
+
+test("a folha de baixo não cobre o nome: sobe o desenho só o que falta (#485)", () => {
+  assert.equal(liftAboveSheet(500, 380), 136, "nome sob a folha: sobe até 16 px acima dela");
+  assert.equal(liftAboveSheet(300, 380), 0, "já à mostra");
+  assert.equal(liftAboveSheet(364, 380), 0, "no limite da folga");
+  assert.equal(liftAboveSheet(364.5, 380), 1, "arredonda para cima");
+  assert.equal(liftAboveSheet(500, null), 0, "sem folha (acima de 760 px)");
+});
+
+test("a janela sem toque da folha vale só com um nó do código selecionado (#485)", () => {
+  const dsl = (k: string) => ({ customData: { dsl: { k, id: "api" } } });
+  assert.ok(hasCodeNode([dsl("node")]) && hasCodeNode([dsl("nlabel")]) && hasCodeNode([dsl("ncaption")]));
+  assert.ok(!hasCodeNode([dsl("elabel")]), "rótulo de seta");
+  assert.ok(!hasCodeNode([{}]), "elemento feito à mão");
+  assert.ok(!hasCodeNode([{ customData: { dsl: { k: "node" } } }]), "sem id");
+  assert.ok(!hasCodeNode([]));
 });

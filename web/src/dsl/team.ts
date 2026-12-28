@@ -5,7 +5,7 @@ import { CONTRAST_COLORS, PAPER, ROLE_COLORS } from "./colors.ts";
 import type { Diagram, PaletteName, Role } from "./model.ts";
 import type { ResolvedStyle } from "./restyle.ts";
 
-export const ROLES: readonly Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque"];
+export const ROLES: readonly Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque", "pessoa", "ia"];
 
 export interface PaletteColor {
   name: string;
@@ -19,7 +19,7 @@ export interface TeamStyle extends ResolvedStyle {
   palette: Record<Role, PaletteColor>;
 }
 
-const NAMES: Record<Role, string> = { externo: "Externo", servico: "Serviço", seguranca: "Segurança", dados: "Dados", mensageria: "Mensageria", destaque: "Destaque" };
+const NAMES: Record<Role, string> = { externo: "Externo", servico: "Serviço", seguranca: "Segurança", dados: "Dados", mensageria: "Mensageria", destaque: "Destaque", pessoa: "Pessoa", ia: "IA" };
 
 /** "Padrão do Draw": o desenho de `docs/design/draw-v1`, igual ao que o servidor devolve sem nada salvo. */
 export const OUTE_STYLE: TeamStyle = {

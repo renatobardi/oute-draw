@@ -237,7 +237,7 @@ var scopedTables = []string{"collections", "scenes", "scene_files", "scene_versi
 
 // laterTables belong to a workspace too, and were born after the fourteen: with the column
 // and under the policy from their first day. Each has its own test of who reaches what.
-var laterTables = []string{"invites", "workspace_ai_balances", "workspace_ai_entries", "workspace_ai_holds", "audit_events", "oauth_codes", "team_styles"}
+var laterTables = []string{"invites", "workspace_ai_balances", "workspace_ai_entries", "workspace_ai_holds", "audit_events", "oauth_codes", "team_styles", "team_templates", "team_template_files"}
 
 // applyMigration runs one migration file, whole or not at all.
 func applyMigration(conn *pgx.Conn, name string) error {

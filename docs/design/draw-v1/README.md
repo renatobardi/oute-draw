@@ -51,6 +51,8 @@ Cada elemento do diagrama tem um papel semântico. Cada papel tem três tons: tr
 | Dados | `oklch(0.52 0.11 155)` | `oklch(0.94 0.035 155)` | `oklch(0.74 0.1 155)` | `oklch(0.3 0.05 155)` |
 | Mensageria | `oklch(0.6 0.13 70)` | `oklch(0.95 0.04 80)` | `oklch(0.78 0.11 75)` | `oklch(0.32 0.05 75)` |
 | Destaque (sakura) | `oklch(0.62 0.1 0)` | `#f4c9d4` | `#f4c9d4` | `oklch(0.34 0.05 0)` |
+| Pessoa | `#7a4fb5` | `#eee6f8` | `#b99be0` | `#2e2340` |
+| IA | `#09707a` | `#d9f0f2` | `#5cc1ca` | `#16313a` |
 
 Presença (cursores e avatares de outras pessoas): `oklch(0.5 0.12 245)` e `oklch(0.52 0.15 0)`, texto branco. Laser: `oklch(0.62 0.2 27)` com halo.
 

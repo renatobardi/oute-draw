@@ -4,7 +4,7 @@
 export type Lang = "pt" | "en";
 
 /** Papéis semânticos; os mesmos ids que o editor grava em `customData.role`. */
-export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" | "destaque";
+export type Role = "externo" | "servico" | "seguranca" | "dados" | "mensageria" | "destaque" | "pessoa" | "ia";
 
 /** Forma do nó (#383): sem ela vale a caixa; `decision` é o losango e `terminal` a elipse (início e fim). */
 export type Shape = "decision" | "terminal";

@@ -116,7 +116,7 @@ const fechaPainel = async (page) => { await page.getByRole("button", { name: "Fe
 const desenhoPeloCodigo = async (page, ctx, code = CODE) => {
   await abreDialogo(page);
   await colar(page, code);
-  await page.getByRole("button", { name: "Desenhar" }).click();
+  await page.getByRole("button", { name: "Desenhar", exact: true }).click();
   await page.locator("canvas").first().waitFor();
   const id = idDe(page) ?? await page.waitForURL(/\/scene\//).then(() => idDe(page));
   await salvo(ctx, id, (e) => textos(e).length >= 3);
@@ -138,7 +138,7 @@ await secao(1, async () => {
     await abreDialogo(page);
     await colar(page, CODE);
     await page.evaluate(() => window.__arma());
-    await page.getByRole("button", { name: "Desenhar" }).click();
+    await page.getByRole("button", { name: "Desenhar", exact: true }).click();
     await page.waitForFunction(() => window.__t.clicked !== null, null, { timeout: 15000 });
     await page.waitForURL((u) => !u.pathname.includes("/scene/"));
     const t = await page.evaluate(() => window.__t);
@@ -292,7 +292,7 @@ await secao(4, async () => {
   // Código com erro: a janela mostra o erro e nada é criado.
   const antes = await lista(ctx);
   await colar(page, "A > ");
-  await page.getByRole("button", { name: "Desenhar" }).click();
+  await page.getByRole("button", { name: "Desenhar", exact: true }).click();
   await page.locator("dialog[open] [role=alert]").waitFor();
   confere(await lista(ctx) === antes && await page.locator("dialog[open]").count() === 1, `"Desenhar" com código errado mostra o erro na janela e não cria desenho`, (await page.locator("dialog[open] [role=alert]").textContent()).trim().slice(0, 60));
 
@@ -332,7 +332,8 @@ await secao(4, async () => {
   // Os seis modelos.
   for (const nome of ["Arquitetura", "Fluxo", "Sequência", "Modelo de dados", "Roadmap", "Retro"]) {
     await abreDialogo(page);
-    await page.getByRole("button", { name: new RegExp(`^${nome}(?! de (telas|dados))`) }).click();
+    await page.getByRole("button", { name: new RegExp(`^${nome}(?! de )`) }).click();
+    await page.getByRole("button", { name: "Criar desenho" }).click(); // #418: modelo primeiro, estilo depois
     await page.locator("canvas").first().waitFor();
     const id = idDe(page) ?? await page.waitForURL(/\/scene\//).then(() => idDe(page));
     const els = await salvo(ctx, id, (e) => e.length > 0, 8000);

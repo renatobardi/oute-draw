@@ -97,8 +97,10 @@ ok > revisar : não
 
 ### Papéis
 
-`externo` · `servico` · `seguranca` · `dados` · `mensageria` · `destaque`
-(`external`, `service`, `security`, `data`, `messaging`, `highlight`). Sem papel, o nó usa o do
+`externo` · `servico` · `seguranca` · `dados` · `mensageria` · `destaque` · `pessoa` · `ia`
+(`external`, `service`, `security`, `data`, `messaging`, `highlight`, `person`, `ai`). `pessoa` e `ia` dizem quem faz
+o passo (uma pessoa ou um agente); uma paleta de time salva só com os seis primeiros continua válida e ganha a cor
+padrão nos dois novos. Sem papel, o nó usa o do
 grupo; sem nenhum, `externo`.
 
 ### Ícones

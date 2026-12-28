@@ -220,3 +220,12 @@ grupo "Downstream · entrega" {
 a > b > c > d > e`;
   assert.ok((await arrowProblems(phases)).some((p) => p.includes("passa sobre o nome do grupo")));
 });
+
+test("o fluxo de autenticação é um modelo de sequência da etapa Decidir e proteger, dentro do orçamento (#427)", () => {
+  const m = MODELS.find((x) => x.id === "auth-flow");
+  assert.ok(m, "auth-flow ausente");
+  assert.equal(m.stage, "decidir-proteger");
+  const d = parseCode(m.code!).diagram;
+  assert.equal(d.kind, "sequence");
+  assert.ok(d.nodes.length <= 7 && d.edges.length <= 20, `${d.nodes.length} participantes, ${d.edges.length} mensagens`);
+});

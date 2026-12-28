@@ -15,6 +15,8 @@ export const ROLE_COLORS: Record<Role, { stroke: string; soft: string; ink: stri
   dados: { stroke: "#267b4c", soft: "#daf3e1", ink: "#22704a" },
   mensageria: { stroke: "#b17000", soft: "#fdecd1", ink: "#855400" },
   destaque: { stroke: "#b76c84", soft: "#f4c9d4", ink: "#8f4c64" },
+  pessoa: { stroke: "#7a4fb5", soft: "#eee6f8", ink: "#7a4fb5" },
+  ia: { stroke: "#09707a", soft: "#d9f0f2", ink: "#09707a" },
 };
 
 /** `--primary` do tema claro: a tinta do texto e das linhas. */
@@ -49,6 +51,8 @@ export const CONTRAST_COLORS: Record<Role, { stroke: string; soft: string; ink: 
   seguranca: { stroke: "#7a1800", soft: "#eab3a2", ink: "#7a1800" },
   mensageria: { stroke: "#5c3800", soft: "#e6bd72", ink: "#5c3800" },
   destaque: { stroke: "#6e1f55", soft: "#e5b6d6", ink: "#6e1f55" },
+  pessoa: { stroke: "#4a2a80", soft: "#d6c6ee", ink: "#4a2a80" },
+  ia: { stroke: "#00505a", soft: "#b9e0e4", ink: "#00505a" },
 };
 
 /** O par escuro de cada cor acima, para o tema escuro (a conta de inversão não dá 7:1 sobre o tom médio). */
@@ -59,6 +63,8 @@ export const CONTRAST_DARK_COLORS: Record<Role, { stroke: string; soft: string }
   seguranca: { stroke: "#ffae95", soft: "#3d2a25" },
   mensageria: { stroke: "#e5b878", soft: "#3a3022" },
   destaque: { stroke: "#f3afdd", soft: "#3b2833" },
+  pessoa: { stroke: "#d9c4f5", soft: "#2a2038" },
+  ia: { stroke: "#8fdce4", soft: "#13303a" },
 };
 
 /**
@@ -72,6 +78,8 @@ export const CONTRAST_PATTERNS: Record<Role, { strokeStyle: "solid" | "dashed" |
   seguranca: { strokeStyle: "solid", fillStyle: "hachure" },
   mensageria: { strokeStyle: "dashed", fillStyle: "cross-hatch" },
   destaque: { strokeStyle: "dotted", fillStyle: "hachure" },
+  pessoa: { strokeStyle: "solid", fillStyle: "cross-hatch" },
+  ia: { strokeStyle: "dashed", fillStyle: "hachure" },
 };
 
 /** Espessura do traço de nó e de grupo no Alto contraste, e a da seta (o ponteado fino some). */

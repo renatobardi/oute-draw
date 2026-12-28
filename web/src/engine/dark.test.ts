@@ -36,6 +36,8 @@ const NAMES: Record<Role, { design: string; token: string }> = {
   dados: { design: "Dados", token: "data" },
   mensageria: { design: "Mensageria", token: "messaging" },
   destaque: { design: "Destaque (sakura)", token: "highlight" },
+  pessoa: { design: "Pessoa", token: "person" },
+  ia: { design: "IA", token: "ai" },
 };
 const roles = Object.entries(NAMES) as [Role, (typeof NAMES)[Role]][];
 
