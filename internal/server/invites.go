@@ -39,7 +39,7 @@ func invitedEmail(raw string) (string, bool) {
 	return strings.ToLower(raw), true
 }
 
-func (s *Server) handleListInvites(w http.ResponseWriter, r *http.Request, _ store.User) {
+func (s *Server) handleListInvites(w http.ResponseWriter, r *http.Request, u store.User) {
 	list, err := s.store.ListInvites(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
@@ -48,7 +48,7 @@ func (s *Server) handleListInvites(w http.ResponseWriter, r *http.Request, _ sto
 	if list == nil {
 		list = []store.Invite{}
 	}
-	writeJSON(w, http.StatusOK, list)
+	s.writeList(w, r, u, list)
 }
 
 // handleCreateInvite invites a person by e-mail. The answer carries the link once: it is

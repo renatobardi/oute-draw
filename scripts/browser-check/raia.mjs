@@ -271,16 +271,8 @@ if (FASE !== "antes") {
   elements = await salvo(id);
   const passos = new Set(elements.filter((e) => e.type !== "arrow").map((e) => andou(elements, antesDoGrupo, e.id).join()));
   confere(passos.size === 1 && !passos.has("0,0"), "tudo selecionado anda com um deslocamento só", [...passos].join(" | "));
-  // Com o teclado (390 px) a biblioteca religa as pontas ao nome e ao ícone dos passos, em qualquer diagrama feito por código, e o
-  // código muda: é um defeito que a `main` já tinha, fora da #439. Com o mouse, `nodeBinding.ts` devolve as pontas aos passos.
-  if (width >= 1280) conferir(elements, "depois de mover tudo");
-  else {
-    log("não conferido: as pontas das setas depois de mover tudo com o teclado");
-    await page.keyboard.press("Control+z");
-    await salvo(id);
-    await abrirCodigo();
-    await campo.fill(code(GESTOS));
-  }
+  // A 1280 px com o mouse; a 390 px com o teclado (#538).
+  conferir(elements, "depois de mover tudo");
 
   // "Aplicar" devolve tudo ao lugar calculado, uns em relação aos outros.
   await abrirCodigo();

@@ -5,6 +5,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 
 | Script | O que confere |
 |---|---|
+| `listas-sozinhas.mjs` | As listas do workspace que se atualizam sozinhas (#496), com duas pessoas (app em `DRAW_AUTH_MODE=proxy`, `DRAW_ADMIN_EMAILS=ana@exemplo.test`, banco vazio): o que uma cria aparece na outra em até 30 s, o ciclo sem mudança recebe 304 sem refazer a tela, e nada sai com janela, menu, aba oculta ou busca em digitação; depois de trocar um papel o `<select>` em foco não segura o ciclo, e "Carregar mais" na Auditoria com a atualização no ar não perde linha (argumento `carregar-mais`, `DRAW_LATENCIA` e `DRAW_VEZES`). O argumento `pedidos` conta os pedidos de uma aba parada em 121 s e `capturas` guarda as telas (`DRAW_FASE`, `DRAW_PR`). `BROWSER=firefox\|chromium\|webkit`. |
 | `icones-erro.mjs` | Os três ramos de erro do download da figura de um ícone do time (inserir, painel Código, trocar o estilo). |
 | `biblioteca-pedidos.mjs` | Biblioteca antes e depois do #166, nos dois temas e larguras, pixel a pixel; pedidos de figura da grade visível e da margem do `loading="lazy"`. |
 | `biblioteca-capturas.mjs` | As capturas da Biblioteca do #168 (busca, dica, nós, caber na tela, exportar). |
@@ -32,8 +33,9 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `seta-presa-ao-no.mjs` | Ctrl+A e arrastar (#402) num desenho do código com caixa, losango e elipse, a 1280 e 390 px: mede no desenho salvo a que elemento cada ponta de seta está presa e a que distância do contorno ela termina, antes e depois do gesto, depois de desfazer e de refazer, e (1280 px) depois de mover só a elipse. Precisa do Node 22.6+ (lê o compilador de `web/src`). `DRAW_FASE=antes` contra um app da `main`. |
 | `traco-livre-lado-a-lado.mjs` | O traço livre do editor ao lado do SVG e do PNG do servidor (#433), a 1280 e 390 px: desenha uma onda com o mouse, mede a tinta por coluna nos três e confere a diferença de até 25%; com a janela "Exportar imagem" aberta e o traço selecionado, Delete, Backspace, Tab e setas não mexem no desenho e Esc fecha. `DRAW_PASSO` (px entre pontos), `BROWSER`, `DRAW_FASE=antes` contra um app do commit anterior ao #468. |
 | `galeria-modelos.mjs` | A galeria de modelos (#418), nos três navegadores: busca sem acento e caixa, etapas, a 390 px a lista rola com a busca à vista, teclado (↓, setas, Enter, Esc, Delete) sem mudar nada atrás da janela, modelo primeiro e estilo depois (o estilo vai no código do desenho novo), como a janela fecha, larguras de 768 a 1100 px, o cartão do canvas vazio ("Ver todos") e as capturas. |
-| `novo-desenho-modelos.mjs` | O catálogo gerado (#414), nos três navegadores: capturas de "Novo desenho" (claro e escuro) e do cartão "Comece seu desenho" a 1280 e 390 px, as miniaturas de todos os modelos (15 depois do #420) e nenhuma vazia, cada modelo criando o desenho pelas duas telas e o recarregamento antes de o painel desenhar (o timer de 100 ms parado até recarregar; a fila vem do `sessionStorage`). `DRAW_FASE=antes` contra um app da `main`: só o recarregamento falha, o esperado. |
+| `novo-desenho-modelos.mjs` | O catálogo gerado (#414), nos três navegadores: capturas de "Novo desenho" (claro e escuro) e do cartão "Comece seu desenho" a 1280 e 390 px, ao menos as miniaturas dos modelos da lista do roteiro (o catálogo cresce com as outras issues) e nenhuma vazia, cada modelo criando o desenho pelas duas telas e o recarregamento antes de o painel desenhar (o timer de 100 ms parado até recarregar; a fila vem do `sessionStorage`). `DRAW_FASE=antes` contra um app da `main`: só o recarregamento falha, o esperado. |
 | `modelos-entrega-ia.mjs` | Os nove modelos da entrega à operação e de IA (#420): cada um criado por "Novo desenho" a 1280 e 390 px (nós e setas no desenho salvo, nenhum erro na página) e o código de cada um colado com `cor: pastel`, `forte` e `contorno`, com as capturas em `docs/design/capturas/pr-<n>/`. O cruzamento de seta com nó e nome é conferido por cálculo em `web/src/models/setas.test.ts`. `BROWSER=firefox\|chromium\|webkit`; `DRAW_SO=1,2` escolhe as seções. |
+| `descoberta-ao-desenho.mjs` | Os oito modelos da descoberta ao desenho (#419): a janela "Novo desenho" os lista com os seis de antes e cada um cria o desenho com o título do modelo; cada um nos ajustes de cor `pastel`, `forte` e `contorno` (painel "Estilo do diagrama"), com captura do desenho todo e, no desenho salvo, nenhuma seta por dentro de um nó, de um nome de seta ou de um nome de grupo que não é o dela; a janela a 390 px (cabe e rola) e Esc, Delete, Backspace, Tab e setas com ela aberta. `DRAW_SO=1,2,3` escolhe as seções; `BROWSER`. |
 | `modelos-fluxo.mjs` | Os seis modelos de fluxo (#426) em "Novo desenho": capturas a 1280 e 390 px, cada modelo criando o desenho com losango, elipse e setas presas nas duas pontas, o diálogo de 768 a 1100 px (e o editor com o painel de código aberto e fechado), como o diálogo fecha e o teclado com ele aberto. `DRAW_FASE=antes` contra um app da `main`; `BROWSER=firefox\|chromium\|webkit`. |
 | `comparar-capturas.mjs` | Compara pixel a pixel as capturas `antes` e `depois` de uma pasta (o nome leva `ANTES` no lugar da fase). |
 | `codigo-na-fila.mjs` | O código do modelo fica na fila até o painel tratá-lo (#414, critério 4), nos três navegadores: o fechamento real nos primeiros 100 ms (um observador clica em "Voltar aos desenhos" no instante em que o painel aparece e o script confere que o timer de 100 ms foi limpo antes de disparar), o teclado com a janela aberta (Delete, Backspace, setas, Tab e Esc em "Novo desenho" e em cada controle do painel de código, com o desenho todo selecionado), as larguras de 768 a 1100 px com o painel aberto e fechado, e os botões da janela "Novo desenho" e do painel de código. `PLAYWRIGHT_EXECUTABLE` aponta para o navegador quando o do Playwright não abre. `DRAW_FASE=antes` contra um app da `main`; `DRAW_SO=1,2` escolhe as seções. |
@@ -45,6 +47,8 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `vista-acoes.mjs` | As ações da tela que o #447 muda: o campo Vista do painel de código (trocar, código e desenho mudam, desligado na sequência), "Aplicar" de um código com `estilo vista`, a recusa na sequência, o aviso de mais de 15 blocos, como o painel de código fecha e a linha Vista do painel "Estilo do diagrama" de 768 a 1100 px (à vista e recebendo o clique). 1280, 390, 768, 900 e 1100 px (`DRAW_LARGURA` para uma). |
 | `vista-modelos.mjs` | Os 17 modelos das issues #419 e #420 (`web/test/fixtures/modelos-419-420.json`) nas duas vistas, pelo servidor: cria o desenho por código pela API e guarda o PNG que o servidor exporta. Espera a vez quando o servidor limita os pedidos (429). |
 | `vista-tempo.mjs` | O tempo de desenhar o maior diagrama que o servidor aceita (300 nós, 600 ligações, 8 níveis de grupo), em plana e em isométrica; `DRAW_REPO` aponta para o checkout da `main` para a medição "contra a base". Dá o tempo de relógio e o de CPU. |
+| `estilos-janelas.mjs` | Os vários estilos do workspace (#462), critério 4, a 1280 e 390 px nos dois temas, em Chromium e WebKit (`BROWSER`): cada janela e painel do editor (Compartilhar, Histórico, Comentários, Código, Apresentar, Slides, Biblioteca, Exportar imagem, Outros formatos, Gerar diagrama, Chamada, Atalhos, Limpar) aberto, cada controle de dentro exercitado (clicar, preencher, escolher) com o que mudou, como a janela fecha (X, Cancelar, Esc, clique fora) e, nas janelas modais, o teclado (Delete, Backspace, setas, Ctrl+A, Tab) sem mexer no desenho guardado; o nome de estilo hostil no painel "Estilo do diagrama"; "Sair do workspace" e "Excluir o workspace" confirmados num workspace descartável. Escreve `acoes-janelas-<navegador>-<tema>-<largura>.md` ao lado das capturas. O app precisa de `DRAW_AUTH_MODE=dev DRAW_SIGNUP=open`. `DRAW_TEMA`, `DRAW_LARGURA` e `DRAW_SO=compartilhar,historico,…` escolhem o recorte. Com a máquina carregada (carga acima de 10) os prazos do Playwright estouram: rode uma execução por vez. |
+| `exportar-imagem.mjs` | "Exportar imagem" e o worker de recorte das fontes (#492), a 1280 e 390 px nos três navegadores: sem erro de página nem worker morto, PNG, SVG e PDF com fundo Papel e Escuro legíveis (por pixel; o PDF com `pdftoppm`), fontes recortadas no SVG, teclado e como a janela fecha. `DRAW_FASE=antes` contra um app da `main`; `DRAW_SAIDA` guarda os arquivos. |
 | `semear-icones.sh` | Cria os 200 ícones `time-000`..`time-199` num app local em modo dev. |
 | `politica/` | A política de conteúdo imposta (#292), no Chromium, no WebKit e no Firefox: o app inteiro, a chamada, a moldura de outra origem e o tema sem piscar. Tem `README.md` próprio. |
 
@@ -66,8 +70,9 @@ Os roteiros que usam `lib.mjs` aceitam `BROWSER=firefox|chromium|webkit` (padrã
 `PLAYWRIGHT_EXECUTABLE` (o executável do navegador, quando o do Playwright não abre). `montar-fluxo.mjs`,
 `codigo-na-fila.mjs` e `custo-observador.mjs` já liam as duas.
 
-O ambiente das sessões (arm64, sem root) não traz as bibliotecas que o Chromium e o WebKit pedem. `navegadores.sh` as
-prepara numa pasta fora do repositório (`NAV_DIR`, padrão `~/.cache/oute-navegadores`), sem root e sem mexer no sistema:
+Nem todo ambiente das sessões traz as bibliotecas que o Chromium e o WebKit pedem (o arm64 sem root, por exemplo, não
+traz). `navegadores.sh` as prepara numa pasta fora do repositório (`NAV_DIR`, padrão `~/.cache/oute-navegadores`), sem
+root e sem mexer no sistema:
 
 ```bash
 scripts/browser-check/navegadores.sh            # baixa playwright-core, os três navegadores e os .deb que o ldd pede
@@ -78,13 +83,32 @@ navegador chromium node scripts/browser-check/seta-presa-ao-no.mjs
 BROWSER=webkit PLAYWRIGHT_EXECUTABLE="$NAV_WEBKIT" node scripts/browser-check/seta-presa-ao-no.mjs
 ```
 
-O que o script faz: instala `playwright-core` 1.66.1 e baixa Chromium, WebKit e Firefox (`~/.cache/ms-playwright`); roda
-`ldd` nos executáveis; para cada biblioteca que falta (`libgbm`, `libgles2`, GStreamer, WPE, `libsoup`…), acha o pacote em
-`Contents-<arq>.gz` do espelho do Ubuntu, baixa o `.deb`, confere o SHA256 do índice `Packages`, extrai em `NAV_DIR/root` e repete até o `ldd` não achar mais nada
-faltando. Escreve `chromium.sh` e `webkit.sh` (lançadores com `LD_LIBRARY_PATH`; no WebKit, o `MiniBrowser` WPE com
-`EGL_PLATFORM=surfaceless`). `navegadores.sh --so-verificar` não baixa nada: roda o `ldd` e lista o que falta (saída 2).
-Com root, o script usa `playwright install --with-deps chromium webkit firefox`, o mesmo caminho do
-`.github/workflows/e2e-producao.yml`. Variáveis: `NAV_DIR`, `NAV_PLAYWRIGHT`, `NAV_MIRROR`, `NAV_CODENAME`.
+O que o script faz: instala `playwright-core` 1.66.1, baixa Chromium, WebKit e Firefox (no cache do Playwright, ou em
+`PLAYWRIGHT_BROWSERS_PATH`) e abre cada um como o Playwright abriria. O que abre sozinho não precisa de mais nada: o
+`NAV_*` dele fica vazio e os roteiros usam o navegador do Playwright. Para os outros, roda `ldd` nos executáveis; para
+cada biblioteca que falta (`libgbm`, `libgles2`, GStreamer, WPE, `libsoup`…), acha o pacote em `Contents-<arq>.gz` do
+espelho do Ubuntu, baixa o `.deb`, extrai em `NAV_DIR/root` e repete até o `ldd` não achar mais nada faltando. Escreve
+`chromium.sh` e `webkit.sh` (lançadores com `LD_LIBRARY_PATH`; no WebKit, o `MiniBrowser` WPE com
+`EGL_PLATFORM=surfaceless`). `navegadores.sh --so-verificar` não baixa nada: diz o que abre sozinho e, para o resto, roda
+o `ldd`, lista o que falta e tenta abrir pelo lançador já preparado; sai 2 se falta biblioteca ou se algum navegador não
+abre (o `ldd` não vê o que se carrega com `dlopen`). O erro de cada abertura fica em `NAV_DIR/abrir-<motor>.log`. Com root, para o que não abriu sozinho o script chama antes
+`playwright install-deps` (usa o `apt` do sistema). Variáveis: `NAV_DIR`, `NAV_PLAYWRIGHT`, `NAV_MIRROR`,
+`NAV_CODENAME` e `NAV_PREPARAR_TUDO=1` (prepara os três mesmo que abram sozinhos).
+
+**O que é conferido antes de extrair um `.deb`** (#511), em toda execução, também com o que está no cache:
+
+1. a assinatura do `InRelease` de cada pocket (`<série>`, `-updates`, `-security`), com `gpgv` e
+   `/usr/share/keyrings/ubuntu-archive-keyring.gpg`, e o campo `Suite` dele;
+2. o SHA256 de cada `Packages.gz` e do `Contents-<arq>.gz` contra o `InRelease`;
+3. o SHA256 do `.deb` contra o `Packages`.
+
+Sem `gpgv` ou sem o chaveiro, o script para com a mensagem. Arquivo que não confere é apagado do cache. A data do
+`InRelease` não é conferida: um espelho que sirva um conjunto antigo, mas assinado pelo Ubuntu, passa. O que já foi
+extraído em `NAV_DIR/root` não é conferido de novo.
+
+**x86_64.** O `MiniBrowser` do Playwright traz parte das bibliotecas em `minibrowser-wpe/sys/lib` (`libjxl.so.0.8`, por
+exemplo), que não vêm de pacote do Ubuntu `noble`; o script as põe no caminho do WebKit. Onde os três abrem sozinhos,
+nada é extraído.
 
 **O que o WebKit sem tela não mede.** O WebKit WPE rodando sem tela (`surfaceless`) não pinta como um navegador de
 verdade: não use para fluidez. No [PR #490](https://github.com/renatobardi/oute-draw/pull/490) o quadro p50 ficou entre 25 e
@@ -92,7 +116,7 @@ verdade: não use para fluidez. No [PR #490](https://github.com/renatobardi/oute
 devolve; tempo de quadro e de pintura se medem no Chromium ou no Firefox.
 
 **Quando um pacote não baixa.** O script para com a mensagem `não baixou <url> (pacote <nome>)`. Em ordem: (1) rode de novo, o
-cache em `NAV_DIR/cache` guarda o que já veio (se o índice ficou velho e um `.deb` deu 404, apague `NAV_DIR/cache/Packages.*`); (2) `NAV_MIRROR=<outro espelho do Ubuntu>` (só `https://`); (3) `NAV_CODENAME=<série>` se
+cache em `NAV_DIR/cache` guarda o que já veio (se o índice ficou velho e um `.deb` deu 404, apague `NAV_DIR/cache/InRelease.*`); (2) `NAV_MIRROR=<outro espelho do Ubuntu>` (só `https://`); (3) `NAV_CODENAME=<série>` se
 `/etc/os-release` não diz a certa; (4) baixe o `.deb` por outro meio, extraia com `dpkg-deb -x <arquivo> NAV_DIR/root` e rode o
 script de novo; (5) o que ainda faltar vira pedido para a imagem do worker, que é do `oute-agent` (fora do escopo deste repositório).
 
@@ -101,6 +125,6 @@ script de novo; (5) o que ainda faltar vira pedido para a imagem do worker, que 
 | Arquitetura | Chromium | WebKit (MiniBrowser WPE) | Firefox | Sistema | Resultado |
 |---|---|---|---|---|---|
 | arm64 (aarch64) | 161.0.8219.4 | 27.2 | 162.0.1 | Ubuntu 26.04 (`resolute`), Node 26.15.0 | `seta-presa-ao-no.mjs` chega a "tudo ok" nos três (53 linhas `ok` em cada), num `HOME` novo, sem root |
-| x86_64 (amd64) | não verificado | não verificado | não verificado | não verificado | o script escolhe `archive.ubuntu.com` e o triplet `x86_64-linux-gnu`, mas não rodou nessa arquitetura |
+| x86_64 (amd64) | 161.0.8219.4 | 27.2 | 162.0.1 | Ubuntu 24.04 (`noble`) | os três abrem sozinhos; com `NAV_PREPARAR_TUDO=1` e sem root, os índices conferem, os cinco `.deb` extras são extraídos e os três abrem pelos lançadores |
 
 O script imprime a versão de cada navegador no fim, e `lib.mjs` imprime `navegador: <motor> <versão>` na saída de erro ao abrir.

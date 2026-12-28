@@ -244,8 +244,9 @@ curl -sS https://draw.oute.pro/api/v1/scenes/$ID/elements -H "Authorization: Bea
 | Desenho lido ou mudado por código | 8 MiB de elementos |
 | Imagens numa exportação | 20 MiB |
 
-A exportação em SVG é simplificada: formas limpas (sem o traço de esboço), preenchimento sólido e as fontes de quem
-abre. Desenhos na lixeira não aparecem para agentes, a não ser em `list_scenes` com `trash` e nas rotas da lixeira (ler, exportar, comentar e mudar um deles responde `404`).
+A exportação em SVG é simplificada: formas limpas (sem o traço de esboço) e as fontes de quem
+abre. A hachura e o cruzado saem como linhas retas, no SVG, no PNG e na imagem incorporada; cada forma e cada desenho
+têm um teto de linhas, e o que passa dele sai com preenchimento sólido. Desenhos na lixeira não aparecem para agentes, a não ser em `list_scenes` com `trash` e nas rotas da lixeira (ler, exportar, comentar e mudar um deles responde `404`).
 
 ## Apagar
 

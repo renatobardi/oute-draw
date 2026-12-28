@@ -32,7 +32,7 @@ func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request, u stor
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	s.writeList(w, r, u, list)
 }
 
 func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -101,5 +101,5 @@ func (s *Server) handleListCalls(w http.ResponseWriter, r *http.Request, u store
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	s.writeList(w, r, u, list)
 }
