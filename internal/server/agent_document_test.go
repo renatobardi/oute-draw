@@ -1,13 +1,17 @@
 package server
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -212,15 +216,10 @@ func TestWhoReadsTheDocument(t *testing.T) {
 	}
 }
 
-// What a guest with an edit link can store, up to the size the server reads: each answers within
-// the deadline of the server, with text or with a clear refusal, and never with half a document.
-func TestAgentDocumentAtTheCeiling(t *testing.T) {
-	e := setup(t)
-	tok := e.token(editor, "read", "write")
-	// The deadline of the conversion, the wait for a turn and the loading of a new process.
-	const limit = documentTimeout + documentWait + 30*time.Second
+// hostileDocuments are the heaviest documents within the size the server reads.
+func hostileDocuments() map[string]func() []byte {
 	full := func(s string, size int) string { return strings.Repeat(s, size/len(s)) }
-	cases := map[string]func() []byte{
+	return map[string]func() []byte{
 		"one large paragraph": func() []byte {
 			d := &ydoc{}
 			d.text(d.element(yref{yroot, -1}, "paragraph"), full("*a_", dsl.MaxDocument-200))
@@ -268,6 +267,16 @@ func TestAgentDocumentAtTheCeiling(t *testing.T) {
 		},
 		"garbage": func() []byte { return []byte(full("\xff", dsl.MaxDocument)) },
 	}
+}
+
+// What a guest with an edit link can store, up to the size the server reads: each answers within
+// the deadline of the server, with text or with a clear refusal, and never with half a document.
+func TestAgentDocumentAtTheCeiling(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	// The deadline of the conversion, the wait for a turn and the loading of a new process.
+	const limit = documentTimeout + documentWait + 30*time.Second
+	cases := hostileDocuments()
 	for name, build := range cases {
 		made := e.create(tok, "")
 		in := build()
@@ -306,18 +315,130 @@ func TestAgentDocumentAtTheCeiling(t *testing.T) {
 		t.Errorf("over the size = %d %s", r.status, r.body)
 	}
 
-	// Somebody else is being read for longer than the wait: come back.
-	e.srv.documentRead <- struct{}{}
-	defer func() { <-e.srv.documentRead }()
-	r := e.agent("GET", "/api/v1/scenes/"+made.ID+"/document", tok.Secret, nil)
-	if r.status != 413 { // the size is checked before the turn
-		t.Errorf("over the size while busy = %d", r.status)
+	// A document that writes far more than it holds stops in the converter.
+	wide := e.create(tok, "")
+	d := &ydoc{}
+	table := d.element(yref{yroot, -1}, "table")
+	cell := func(row int, text string) {
+		d.text(d.element(yref{d.element(yref{row, -1}, "tableCell"), -1}, "paragraph"), text)
 	}
+	row := d.element(yref{table, -1}, "tableRow")
+	cell(row, strings.Repeat("x", 50_000))
+	for range 1_000 {
+		row = d.element(yref{table, row}, "tableRow")
+		cell(row, "a")
+	}
+	e.storeUpdates(wide.ID, d.update())
+	if r := e.agent("GET", "/api/v1/scenes/"+wide.ID+"/document", tok.Secret, nil); r.status != 413 || !strings.Contains(string(r.body), "Markdown") {
+		t.Errorf("a document with 50 MB of Markdown = %d %.200s", r.status, r.body)
+	}
+
+	// Another read of the workspace takes longer than the wait: come back.
+	e.srv.documentTurns.wait = 200 * time.Millisecond
+	e.srv.documentTurns.reading <- struct{}{}
+	defer func() { <-e.srv.documentTurns.reading }()
 	small := e.create(tok, "")
 	e.storeUpdates(small.ID, richDocument(t))
-	r = e.agent("GET", "/api/v1/scenes/"+small.ID+"/document", tok.Secret, nil)
+	r := e.agent("GET", "/api/v1/scenes/"+small.ID+"/document", tok.Secret, nil)
 	if r.status != 503 || r.header.Get("Retry-After") == "" {
 		t.Errorf("busy = %d %v %s", r.status, r.header, r.body)
+	}
+}
+
+// slowConverter is a converter that takes `ms` for a document of one byte and no time for any
+// other, to keep a slot busy without depending on the speed of the machine.
+func slowConverter(ms, slots int) *dsl.Engine {
+	return dsl.New(fmt.Appendf(nil, `
+		const work = (u) => { const end = Date.now() + (u.byteLength === 1 ? %d : 0); while (Date.now() < end) {} };
+		globalThis.drawDocument = (u) => { work(u); return "texto\n"; };
+		globalThis.drawDocumentForAgent = (u) => { work(u); return JSON.stringify({ markdown: "texto\n", warnings: [] }); };`, ms), slots, documentTimeout)
+}
+
+// One token that reads slow documents without pause does not turn the other workspaces away.
+func TestAWorkspaceDoesNotDenyTheReadsOfAnother(t *testing.T) {
+	e, _, _ := twoTenants(t)
+	// Longer than a read waited for its turn when it was one line for everybody.
+	e.srv.docs = slowConverter(6_000, exportSlots)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	hostile := e.token(alice, "read", "write")
+	heavy := e.create(hostile, "")
+	e.storeUpdates(heavy.ID, []byte{0})
+	var theirs tokenResp
+	e.want(e.do("POST", "/api/w/vizinho/tokens", bob, map[string]any{"name": "agente", "scopes": []string{"read", "write"}}), 201).json(t, &theirs)
+	mine := e.create(theirs, "")
+	e.storeUpdates(mine.ID, []byte{0, 0})
+
+	var stop atomic.Bool
+	var readers sync.WaitGroup
+	for range 3 {
+		readers.Go(func() {
+			for !stop.Load() {
+				e.agent("GET", "/api/v1/scenes/"+heavy.ID+"/document", hostile.Secret, nil)
+			}
+		})
+	}
+	defer readers.Wait()
+	defer stop.Store(true)
+	for i := range 3 {
+		time.Sleep(500 * time.Millisecond) // into the next conversion of the readers
+		start := time.Now()
+		r := e.agent("GET", "/api/v1/scenes/"+mine.ID+"/document", theirs.Secret, nil)
+		t.Logf("read %d of the other workspace: %d in %v", i+1, r.status, time.Since(start).Round(time.Millisecond))
+		if r.status != 200 {
+			t.Errorf("read %d of the other workspace = %d %s", i+1, r.status, r.body)
+		}
+	}
+}
+
+// The export finds the only slot taken for longer than the engine waits, and still sends the
+// document as Markdown.
+func TestTheExportWithABusyConverterSendsMarkdown(t *testing.T) {
+	e, _, b := twoTenants(t)
+	freeExports(e)
+	e.srv.docs = slowConverter(8_000, 1)
+	e.sql(`DELETE FROM scene_doc_updates WHERE scene_id = $1`, seedID(2, 3))
+	e.sql(`INSERT INTO scene_doc_updates (scene_id, workspace_id, data) VALUES ($1, $2, $3)`, seedID(2, 3), b, []byte{0, 0})
+	held := make(chan error)
+	go func() {
+		_, err := e.srv.docs.Markdown(context.Background(), [][]byte{{0}})
+		held <- err
+	}()
+	time.Sleep(time.Second)
+	files := unzip(t, e.want(e.do("GET", exportPath, bob, nil), 200).body)
+	if err := <-held; err != nil {
+		t.Fatal(err)
+	}
+	for name := range files {
+		if strings.HasPrefix(name, "documentos/") && string(files[name]) == "texto\n" {
+			return
+		}
+	}
+	t.Errorf("no document in Markdown: %v", keys(files))
+}
+
+// A read lets an export that is converting go first, and is made all the same when it goes on.
+func TestAgentReadsYieldToTheExport(t *testing.T) {
+	turns := newDocumentTurns()
+	turns.yield = 300 * time.Millisecond
+	read := func() time.Duration {
+		start := time.Now()
+		done, ok, err := turns.read(context.Background(), "w")
+		if !ok || err != nil {
+			t.Fatalf("no turn: %v", err)
+		}
+		done()
+		return time.Since(start)
+	}
+	if d := read(); d > 200*time.Millisecond {
+		t.Errorf("with no export the read waited %v", d)
+	}
+	done := turns.export()
+	if d := read(); d < turns.yield {
+		t.Errorf("with an export converting the read waited only %v", d)
+	}
+	done()
+	if d := read(); d < 200*time.Millisecond {
+		t.Errorf("between two drawings of an export the read waited only %v", d)
 	}
 }
 
@@ -335,5 +456,37 @@ func TestTheExportWaitsForASlotOfTheConverter(t *testing.T) {
 	// Out of budget, it gives up.
 	if _, err := retryBusy(0, func() (string, error) { return "", dsl.ErrBusy }); !errors.Is(err, dsl.ErrBusy) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// An export that starts in the middle of the conversion of a read stops it, and the read is
+// made again when the export is done.
+func TestAnExportStopsTheConversionOfARead(t *testing.T) {
+	turns := newDocumentTurns()
+	var calls atomic.Int32
+	var after atomic.Bool
+	started := make(chan struct{})
+	read := make(chan error)
+	go func() {
+		_, err := turns.convert(context.Background(), func(ctx context.Context) (dsl.Document, error) {
+			if calls.Add(1) == 1 {
+				close(started)
+				<-ctx.Done()
+				return dsl.Document{}, ctx.Err()
+			}
+			if turns.exporting.Load() > 0 {
+				return dsl.Document{}, errors.New("made again while the export was converting")
+			}
+			after.Store(true)
+			return dsl.Document{}, nil
+		})
+		read <- err
+	}()
+	<-started
+	done := turns.export()
+	time.Sleep(100 * time.Millisecond)
+	done()
+	if err := <-read; err != nil || calls.Load() != 2 || !after.Load() {
+		t.Errorf("err %v after %d calls", err, calls.Load())
 	}
 }

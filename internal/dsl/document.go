@@ -17,6 +17,9 @@ var ErrDocumentTooLarge = errors.New("document too large to convert")
 // ErrDocumentUnreadable: not one of the stored updates could be read.
 var ErrDocumentUnreadable = errors.New("document cannot be read")
 
+// ErrMarkdownTooLarge: AgentDocument stopped because the Markdown passed its ceiling.
+var ErrMarkdownTooLarge = errors.New("markdown of the document too large")
+
 // Markdown turns the stored updates of a drawing's document into Markdown, with the code the
 // browser uses for the same export. It needs an engine of its own bundle (web.DocumentScript).
 // "" is a document with nothing in it. Whoever edits the drawing wrote these bytes, a guest
@@ -43,12 +46,16 @@ func (e *Engine) AgentDocument(ctx context.Context, updates [][]byte) (Document,
 	var res struct {
 		Document
 		Unreadable bool `json:"unreadable"`
+		TooLarge   bool `json:"tooLarge"`
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		return Document{}, fmt.Errorf("document answer: %w", err)
 	}
 	if res.Unreadable {
 		return Document{}, ErrDocumentUnreadable
+	}
+	if res.TooLarge {
+		return Document{}, ErrMarkdownTooLarge
 	}
 	return res.Document, nil
 }

@@ -595,7 +595,9 @@ func (x *exporter) document(sceneID, name string) (string, error) {
 	}
 	if x.documents > 0 {
 		start := time.Now()
+		done := x.s.documentTurns.export()
 		text, err := retryBusy(x.documents, func() (string, error) { return x.s.docs.Markdown(x.ctx, doc.Updates) })
+		done()
 		x.documents -= time.Since(start)
 		if x.ctx.Err() != nil {
 			return "", x.ctx.Err()
