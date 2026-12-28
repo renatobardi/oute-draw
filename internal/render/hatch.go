@@ -83,14 +83,23 @@ func (h *Hatching) lines(el scene.Element, poly [][2]float64, turn float64) stri
 			low, high = min(low, s.pts[i][1]), max(high, s.pts[i][1])
 		}
 		extent := high - low
-		if !(extent > 0) {
+		// The numbers of the picture have two decimals: a shape this small shows no
+		// lines, and the distance between them would round to zero. Also false for what
+		// is not a number.
+		if !(extent > 0.01) {
 			return ""
 		}
 		// As the editor, four widths apart; closer in a shape too small for that, so
 		// it still shows lines, and further in one that would take too many.
 		s.gap = max(min(max(4*width, 4), extent/2), extent/maxHatchLines)
 		s.first = low + s.gap/2
-		s.count = int((high-s.first)/s.gap) + 1
+		// Checked while still a float: what is out of range, or not a number, does not
+		// survive the conversion, and it sizes what is allocated below.
+		count := math.Floor((high-s.first)/s.gap) + 1
+		if !(count >= 1 && count <= maxHatchLines+1) {
+			return ""
+		}
+		s.count = int(count)
 		for i, a := range s.pts {
 			from, to := s.crossed(a[1], s.pts[(i+1)%len(s.pts)][1])
 			crossings += max(to-from, 0)
@@ -143,7 +152,11 @@ type hatchSet struct {
 // two heights. A line through a vertex counts for one of its two edges.
 func (s *hatchSet) crossed(a, b float64) (from, to int) {
 	line := func(v float64) int {
-		return int(min(max(math.Ceil((v-s.first)/s.gap), 0), float64(s.count)))
+		k := math.Ceil((v - s.first) / s.gap)
+		if !(k > 0) { // below the first line, or not a number
+			return 0
+		}
+		return int(min(k, float64(s.count)))
 	}
 	return line(min(a, b)), line(max(a, b))
 }

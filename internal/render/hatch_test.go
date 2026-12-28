@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/renatobardi/oute-draw/internal/scene"
 )
 
 func drawn(elements ...string) string {
@@ -175,6 +178,14 @@ func TestHatchCeilings(t *testing.T) {
 			t.Errorf("%s: %d bytes", more, len(got))
 		}
 	}
+	// A shape almost of no size: the distance between its lines rounds to zero (found in the
+	// audit of #539, where it took the whole picture down).
+	for _, kind := range []string{"diamond", "rectangle", "ellipse"} {
+		got := drawn(`{"id":"r","type":"` + kind + `","x":0,"y":0,"width":1e-323,"height":0,"backgroundColor":"#eab3a2","fillStyle":"cross-hatch"}`)
+		if hatchPath.MatchString(got) || !strings.HasSuffix(got, "</svg>") {
+			t.Errorf("%s of almost no size: %s", kind, got)
+		}
+	}
 	// A closed line that crosses itself thousands of times is filled solid.
 	var zigzag strings.Builder
 	for i := range 1500 {
@@ -183,6 +194,55 @@ func TestHatchCeilings(t *testing.T) {
 	comb := `{"id":"l","type":"line","x":0,"y":0,"width":500,"height":500,"backgroundColor":"#eab3a2","fillStyle":"hachure","points":[` + zigzag.String() + `[0,0]]}`
 	if got := drawn(comb); hatchPath.MatchString(got) || !strings.Contains(got, `fill="#eab3a2"`) {
 		t.Errorf("the comb was hatched: %d bytes", len(got))
+	}
+}
+
+// No size, place, angle or width makes the fill panic or write what is not a number.
+func TestHatchingAnyShape(t *testing.T) {
+	special := []float64{0, math.Copysign(0, -1), 5e-324, 1e-323, 4e-323, 1e-320, 2.3e-308, 1e-300, 1e-12, 0.001, 0.01, 0.011, 1, -1, -80,
+		1e9, -1e9, 1e9 + 1, 1e16, 1e300, math.MaxFloat64, -math.MaxFloat64, math.NaN(), math.Inf(1), math.Inf(-1)}
+	random := rand.New(rand.NewPCG(509, 539))
+	number := func() float64 {
+		switch random.IntN(3) {
+		case 0:
+			return special[random.IntN(len(special))]
+		case 1:
+			return float64(random.IntN(2000)-500) * math.Pow(10, float64(random.IntN(5)-2))
+		}
+		return math.Float64frombits(random.Uint64())
+	}
+	kinds := []string{"rectangle", "ellipse", "diamond", "line"}
+	for i := range 100_000 {
+		el := scene.Element{
+			ID: "s", Kind: kinds[random.IntN(len(kinds))], X: number(), Y: number(), Width: number(), Height: number(),
+			Style: &scene.Style{Fill: "#eab3a2", FillStyle: []string{"hachure", "cross-hatch"}[random.IntN(2)], StrokeWidth: number(), Opacity: 100},
+		}
+		// The ordinary sizes matter too: half the shapes sit at the origin.
+		if random.IntN(2) == 0 {
+			el.X, el.Y = 0, 0
+		}
+		if el.Kind == "line" {
+			a, b := [2]float64{number(), number()}, [2]float64{number(), number()}
+			el.Path = &scene.Path{Points: [][]float64{{0, 0}, a[:], b[:], {0, 0}}}
+		}
+		turn := 0.0
+		if random.IntN(4) == 0 {
+			turn = number()
+		}
+		var out string
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("shape %d, %s %v,%v %vx%v, width %v: %v", i, el.Kind, el.X, el.Y, el.Width, el.Height, el.Style.StrokeWidth, r)
+				}
+			}()
+			out = string(SVG([]scene.Element{el}, nil, ""))
+			// As a line cut by its slide asks for it, turned with the shape.
+			out += (&Hatching{}).lines(el, [][2]float64{{el.X, el.Y}, {el.X + el.Width, el.Y}, {el.X, el.Y + el.Height}}, turn)
+		}()
+		if strings.Contains(out, "NaN") || strings.Contains(out, "Inf") || len(out) > 1<<17 {
+			t.Fatalf("shape %d, %+v %+v: %d bytes: %.300s", i, el, *el.Style, len(out), out)
+		}
 	}
 }
 
