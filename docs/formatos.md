@@ -71,12 +71,38 @@ Inter do rodapé vai inteira). O recorte é feito num worker do navegador, com a
   sempre para a página. `web/worker-chunks.mjs` separa os pedaços e o build falha se o app voltar a entrar neles.
 - Conferência no navegador: `scripts/browser-check/exportar-imagem.mjs`.
 
+### Fluxo animado
+
+Pontos andam pelas setas, na ordem do fluxo ([#385](https://github.com/renatobardi/oute-draw/issues/385)). A animação é calculada
+das setas a cada vez: nada dela fica no desenho, no histórico nem na conexão ao vivo.
+
+- **No editor:** Menu ou botão direito → **Ligar o fluxo animado**. **Pulso a partir daqui** (botão direito num nó) percorre todo o
+  caminho adiante dele, uma vez. **Na apresentação**, os dois botões ao lado do laser: o fluxo do slide e o pulso, que sai do nó
+  clicado.
+- **Ordem:** uma seta corre quando todos os caminhos até o nó de onde ela sai já chegaram. A que fecha um ciclo corre uma vez por volta.
+  O pulso segue por onde chega primeiro e nunca repete uma seta. Numa sequência, as mensagens correm uma por vez, na ordem do código.
+  Seta feita à mão conta pelas formas em que está presa; ponta solta é um nó só dela.
+- **Exportar SVG** com **Fluxo animado** ligado, ou a [incorporação](#incorporar-como-imagem) com `?animated=1`: marcação declarativa
+  (SMIL), sem script e sem endereço de fora. Visto e em movimento num `<img>` no Chromium, no Firefox e no WebKit. PNG, PDF e PPTX saem
+  sempre parados.
+- **Menos movimento:** com a preferência do sistema, nada se move no app. No SVG, uma regra `prefers-reduced-motion` esconde os pontos;
+  o HTML copiado da incorporação animada traz também a imagem parada, para o navegador que não leva a preferência até a imagem.
+- **Teto:** 1.000 setas e 10 mil pontos de seta. Acima disso a tela avisa e a imagem sai parada.
+- **Peso da imagem:** num `<img>`, o navegador repinta o SVG inteiro a cada quadro. Um desenho que custa caro repintar (muitos
+  preenchimentos grandes um sobre o outro, translúcidos ou recortados, letras ou emoji enormes, milhares de letras diferentes, contorno
+  pontilhado longo, setas que cruzam a imagem dezenas de vezes, mais de uns 10 mil pontos de traço ou 5 mil elementos) sai parado, no arquivo e na incorporação. A conta está em `tooHeavy` (`motion.go` e `weight.ts`).
+  No editor não há esse limite: a camada é outra, e nada do desenho é repintado.
+- **Onde está:** `web/src/motion/` e `internal/render/motion.go`; os dois conferem a ordem com os mesmos casos
+  (`internal/render/testdata/ordem-do-fluxo.json`). No navegador: `scripts/browser-check/fluxo-animado*.mjs`.
+
 ## Incorporar como imagem
 
 Em **Compartilhar → Incorporar como imagem**, um editor cria um token e copia o trecho em Markdown ou HTML. O endereço
 é `/api/public/s/<token>/embed.svg`.
 
 - **Quem tem o endereço vê o desenho sem login**, sempre na versão atual.
+- **`?animated=1`** pede a imagem com o [fluxo animado](#fluxo-animado). Vale só escrito assim, uma vez; qualquer outro valor, ou nenhum,
+  entrega a imagem parada. Os limites são os mesmos, somando as duas.
 - O token só entrega a imagem: não abre o editor, o documento, os comentários nem os arquivos.
 - **Revogar** vale no próximo pedido. Desenho na lixeira deixa de ser servido. Uma cópia que outro site já tenha
   guardado não é alcançada.

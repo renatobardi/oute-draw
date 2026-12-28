@@ -24,6 +24,7 @@ import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
 import { useDocument } from "../document/useDocument";
+import { useMotion } from "../motion/useMotion";
 import { backTarget, type BackScene } from "../backTarget";
 import { navigate, pagePath } from "../nav";
 import { Button, Icon, Sakura } from "../ui/components";
@@ -818,6 +819,17 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     }
   }, [present, engine, slides.length]);
 
+  // O fluxo animado (#385): só desta tela, nada vai para o desenho nem para quem está junto.
+  const motion = useMotion({
+    engine,
+    subscribe: onSceneChange,
+    selected,
+    slideId: presenting === null ? null : (slides[presenting]?.id ?? null),
+    covered: view === "document" && presenting === null && !embed,
+    dark: theme === "dark",
+    onNotice: notice,
+  });
+
   const reorderSlides = (ids: string[]) => {
     setSlideOrder(ids);
     if (sceneId) void api.patchScene(sceneId, { slideOrder: ids }).catch(() => notice("Não foi possível salvar a ordem."));
@@ -1000,6 +1012,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const menuItems: MenuItem[] = [
     ...(isMember ? [{ label: "Voltar aos desenhos", onSelect: () => backToList() }] : []),
     { label: "Apresentar", onSelect: () => startPresenting(0) },
+    ...motion.menuItems,
     // Below md these live only here; the header shows them on wider screens.
     ...(!canCall
       ? []
@@ -1069,6 +1082,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     { label: "Enviar para o fundo", hint: key("sendToBack"), disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("sendToBack") },
     { label: "Levar para o documento", disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: sendToDocument },
     { label: "Envolver em slide", disabled: !canEdit || !hasSelection, onSelect: () => engine?.command("wrapInFrame") },
+    ...motion.contextItems(ctx),
     { label: "Copiar como PNG", inGesture: true, disabled: !engine, separatorBefore: true, onSelect: () => void copyImage("png") },
     { label: "Copiar como SVG", inGesture: true, disabled: !engine, onSelect: () => void copyImage("svg") },
     { label: "Excluir", hint: key("delete"), destructive: true, disabled: !canEdit || !hasSelection, separatorBefore: true, onSelect: () => engine?.command("delete") },
@@ -1280,6 +1294,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
             onContextMenu={(p) => !bare && setCtx(p)}
             onOpenDropped={(scene) => void openScene(scene)}
           />
+          {motion.layer}
           {/* A grade é só de quem está editando: fora da apresentação, do link de leitura e do export. */}
           {canEdit && !bare && <div aria-hidden="true" className="paper-grid" style={gridStyle(viewport)} />}
           {showStartCard({ canEdit, bare, ai, engineReady: !!engine, blank, closed: startClosed, panelOpen: panel !== null, aiOpen }) && engine && (
@@ -1546,6 +1561,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
             setLaser(!laser);
           }}
           onExit={stopPresenting}
+          extra={motion.presentButtons}
         />
       )}
 

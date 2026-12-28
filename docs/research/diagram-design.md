@@ -91,6 +91,8 @@ automação do Backstage).
   com o modelo de dados do Excalidraw e com a colaboração.
 - **Animações e os 52 tipos como formatos próprios**: no oute-draw tudo é elemento do
   Excalidraw; os tipos entram como *modelos*, não como novos tipos de elemento.
+  **Revisto** pela [decisão do Bardi na #385](https://github.com/renatobardi/oute-draw/issues/385#issuecomment-8092961053): o
+  [fluxo animado](../formatos.md#fluxo-animado) entrou, derivado das setas e sem virar elemento do desenho.
 - **Google Fonts**: o diagram-design carrega fontes do Google; o oute-draw serve fontes
   localmente e deve continuar assim.
 

@@ -208,12 +208,17 @@ func draw(s *strings.Builder, el scene.Element, files map[string]File, hatch *Ha
 func wrap(s *strings.Builder, el scene.Element, body string) {
 	var attrs string
 	if el.Angle != 0 {
-		attrs += fmt.Sprintf(` transform="rotate(%s %s %s)"`, n(el.Angle*180/math.Pi), n(el.X+el.Width/2), n(el.Y+el.Height/2))
+		attrs += turnAttr(el)
 	}
 	if el.Style != nil && el.Style.Opacity >= 0 && el.Style.Opacity < 100 {
 		attrs += fmt.Sprintf(` opacity="%s"`, n(el.Style.Opacity/100))
 	}
 	fmt.Fprintf(s, `<g%s>%s</g>`, attrs, body)
+}
+
+// turnAttr is the rotation of an element about its middle.
+func turnAttr(el scene.Element) string {
+	return fmt.Sprintf(` transform="rotate(%s %s %s)"`, n(el.Angle*180/math.Pi), n(el.X+el.Width/2), n(el.Y+el.Height/2))
 }
 
 func shape(el scene.Element, files map[string]File, hatch *Hatching) string {
@@ -418,19 +423,14 @@ func (o *opened) curve(a, c1, c2, b [2]float64) {
 	}
 }
 
-func line(el scene.Element, hatch *Hatching) string {
-	pts := points(el)
-	if len(pts) < 2 {
-		return ""
-	}
+// curved tells whether the path through the points of an element is drawn as a curve.
+func curved(el scene.Element, pts [][2]float64) bool {
 	_, smooth := rounded(el)
-	smooth = (smooth || el.Kind == "freedraw") && len(pts) > 2 && (el.Connection == nil || !el.Connection.Elbowed)
-	closed := el.Kind == "line" && pts[0] == pts[len(pts)-1]
-	var gap *opened
-	if g := el.Gap; g != nil {
-		const pad = 4
-		gap = &opened{lo: [2]float64{g[0] - pad, g[1] - pad}, hi: [2]float64{g[0] + g[2] + pad, g[1] + g[3] + pad}}
-	}
+	return (smooth || el.Kind == "freedraw") && len(pts) > 2 && (el.Connection == nil || !el.Connection.Elbowed)
+}
+
+// outline is the path through the points, straight or curved, opened at the gap when there is one.
+func outline(pts [][2]float64, smooth bool, gap *opened) string {
 	var d strings.Builder
 	d.WriteString("M" + at(pts[0]))
 	for i := 1; i < len(pts); i++ {
@@ -452,10 +452,25 @@ func line(el scene.Element, hatch *Hatching) string {
 			d.WriteString("C" + at(c1) + " " + at(c2) + " " + at(b))
 		}
 	}
-	path := d.String()
 	if gap != nil {
-		path = gap.d.String()
+		return gap.d.String()
 	}
+	return d.String()
+}
+
+func line(el scene.Element, hatch *Hatching) string {
+	pts := points(el)
+	if len(pts) < 2 {
+		return ""
+	}
+	smooth := curved(el, pts)
+	closed := el.Kind == "line" && pts[0] == pts[len(pts)-1]
+	var gap *opened
+	if g := el.Gap; g != nil {
+		const pad = 4
+		gap = &opened{lo: [2]float64{g[0] - pad, g[1] - pad}, hi: [2]float64{g[0] + g[2] + pad, g[1] + g[3] + pad}}
+	}
+	path := outline(pts, smooth, gap)
 	element := func(paint string) string {
 		return fmt.Sprintf(`<path d="%s" stroke-linejoin="round"%s/>`, path, paint)
 	}

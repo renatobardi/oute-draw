@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText, Play, Wand2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { exportCanvas, type EngineAppState, type EngineElement, type EngineFiles } from "../engine";
 import { Icon } from "../ui/components";
@@ -205,7 +205,7 @@ export const SlidesPanel = (p: PanelProps) => {
 
 const PILL = "fixed z-[45] flex items-center gap-1 rounded-full border border-border bg-card p-1 text-foreground";
 
-/** Controles da apresentação: laser e sair no alto, setas e contador embaixo (print 05-editor-apresentando). */
+/** Controles da apresentação: laser, fluxo animado, pulso e sair no alto, setas e contador embaixo (print 05-editor-apresentando). */
 export const PresentBar = (p: {
   index: number;
   total: number;
@@ -214,12 +214,15 @@ export const PresentBar = (p: {
   onGo: (index: number) => void;
   onLaser: () => void;
   onExit: () => void;
+  /** Os botões do fluxo animado. */
+  extra?: ReactNode;
 }) => (
   <>
     <div className={cn(PILL, "right-4 top-4")}>
       <IconButton label="Laser" pressed={p.laser} onClick={p.onLaser} className="size-8 rounded-full">
         <Icon icon={Wand2} />
       </IconButton>
+      {p.extra}
       <Action variant="ghost" onClick={p.onExit}>
         <X size={16} aria-hidden="true" className="mr-1.5 inline align-[-3px]" />
         Sair · Esc

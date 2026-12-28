@@ -16,11 +16,12 @@ histórico, comentários, apresentações, chamadas, linguagem de diagrama e API
 | Salvamento | Automático e incremental; o servidor faz merge por elemento, então dois editores nunca se sobrescrevem |
 | Colaboração ao vivo | WebSocket: cursores, seleção e edição em tempo real; reconecta e ressincroniza sozinho |
 | Links de compartilhamento | Sem login: leitura ou edição, senha opcional, validade, revogação; link de apresentação e código de incorporação |
-| Incorporar como imagem | Token que só entrega o desenho em SVG, sem login, para Markdown e HTML ([detalhes](docs/formatos.md#incorporar-como-imagem)) |
+| Incorporar como imagem | Token que só entrega o desenho em SVG, sem login, para Markdown e HTML, parado ou com o fluxo animado ([detalhes](docs/formatos.md#incorporar-como-imagem)) |
 | Documento | Cada desenho tem um [documento](docs/documento.md): texto rico com figuras vivas do canvas, exportado em Markdown e PDF |
 | Comentários | Pinos no canvas, conversas com respostas, resolver/reabrir, atualização ao vivo |
 | Histórico de versões | Pontos automáticos + versões nomeadas, prévia e restauração (que também pode ser desfeita) |
 | Apresentações | Cada frame é um slide: ordenar, apresentar em tela cheia com laser, exportar **PDF** e **PPTX** |
+| Fluxo animado | Pontos andam pelas setas, na ordem do fluxo, no editor, na apresentação e no SVG; pulso a partir de um nó ([detalhes](docs/formatos.md#fluxo-animado)) |
 | Chamada de voz e tela | WebRTC ponto a ponto entre os membros que estão no desenho; quem entra por link não participa |
 | Biblioteca | Biblioteca pessoal de formas salva no servidor; ícones genéricos, de marcas (Simple Icons), de nuvem (AWS, Azure e Google Cloud oficiais, baixados no build; ver [`NOTICE`](NOTICE)) e do time (SVG enviado, guardado como PNG), com busca por nome |
 | Diagrama como código | [Linguagem própria](docs/dsl.md) (PT/EN) ou Mermaid flowchart, com layout automático e painel de código em sincronia com o desenho |
