@@ -218,7 +218,9 @@ if (so.includes("editor")) {
       return `aria-pressed=${await botao("Desenho").getAttribute("aria-pressed")}; canvas à vista: ${await page.locator("canvas").first().isVisible()}`;
     });
     for (const n of ["Chamada", "Comentários", "Código do diagrama", "Histórico", "Slides", "Compartilhar", "Apresentar"]) {
+      // A 390 px o cabeçalho só tem "Compartilhar" destes (o resto vai para o Menu); a 1280 px, todos.
       if (await visivel(n)) await jan(`Cabeçalho: ${n}`, () => botao(n).click());
+      else expect(width < 768 && n !== "Compartilhar", `Cabeçalho: ${n} à vista a ${width} px`);
     }
     await passo("Cabeçalho ou menu: Tema escuro e volta", /^dark, depois light$/, async () => {
       const escuro = () => page.evaluate(() => `${localStorage.getItem("oute-draw-theme")}`);
