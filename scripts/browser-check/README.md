@@ -85,7 +85,8 @@ cada biblioteca que falta (`libgbm`, `libgles2`, GStreamer, WPE, `libsoup`…), 
 espelho do Ubuntu, baixa o `.deb`, extrai em `NAV_DIR/root` e repete até o `ldd` não achar mais nada faltando. Escreve
 `chromium.sh` e `webkit.sh` (lançadores com `LD_LIBRARY_PATH`; no WebKit, o `MiniBrowser` WPE com
 `EGL_PLATFORM=surfaceless`). `navegadores.sh --so-verificar` não baixa nada: diz o que abre sozinho e, para o resto, roda
-o `ldd` e lista o que falta (saída 2). Com root, para o que não abriu sozinho o script chama antes
+o `ldd`, lista o que falta e tenta abrir pelo lançador já preparado; sai 2 se falta biblioteca ou se algum navegador não
+abre (o `ldd` não vê o que se carrega com `dlopen`). O erro de cada abertura fica em `NAV_DIR/abrir-<motor>.log`. Com root, para o que não abriu sozinho o script chama antes
 `playwright install-deps` (usa o `apt` do sistema). Variáveis: `NAV_DIR`, `NAV_PLAYWRIGHT`, `NAV_MIRROR`,
 `NAV_CODENAME` e `NAV_PREPARAR_TUDO=1` (prepara os três mesmo que abram sozinhos).
 

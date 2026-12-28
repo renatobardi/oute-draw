@@ -23,7 +23,7 @@
 # NAV_MIRROR (espelho do Ubuntu; padrão ports.ubuntu.com no arm64 e archive.ubuntu.com no x86_64),
 # NAV_PREPARAR_TUDO=1 (prepara os três mesmo que abram sozinhos).
 # Idempotente: o que já está na pasta não se baixa de novo. `--so-verificar` não baixa nada: abre os navegadores, roda o `ldd`
-# e diz o que falta. Não toca em nada fora de $NAV_DIR, do cache do Playwright (~/.cache/ms-playwright) e do cache do npm.
+# e diz o que falta; sai 2 se falta biblioteca ou se algum navegador não abre. Não toca em nada fora de $NAV_DIR, do cache do Playwright (~/.cache/ms-playwright) e do cache do npm.
 # Cadeia conferida antes de extrair um .deb (#511): a assinatura do `InRelease` de cada pocket, com `gpgv` e o
 # chaveiro do Ubuntu; o SHA256 de cada `Packages.gz` e do `Contents` contra o `InRelease`, também quando vêm do
 # cache; o SHA256 do .deb contra o `Packages`. Sem `gpgv` ou sem o chaveiro, o script falha. NAV_MIRROR tem de ser https://.
@@ -53,7 +53,7 @@ falha() {
 	return 1
 }
 
-for cmd in node npm curl dpkg-deb gzip awk ldd sha256sum; do
+for cmd in node npm curl dpkg-deb gzip awk ldd sha256sum timeout; do
 	command -v "$cmd" >/dev/null || falha "falta o comando '$cmd'"
 done
 
@@ -101,28 +101,44 @@ if [ "$so_verificar" = 0 ]; then
 fi
 [ -f "$core/package.json" ] || falha "sem playwright-core em $NAV_DIR (rode sem --so-verificar)"
 
-# abre_sozinho <motor>: o Playwright abre o navegador, sem executável nem biblioteca daqui, e tira uma foto?
-abre_sozinho() {
-	local motor="$1"
+# abre <motor> [executável]: o navegador abre e tira uma foto? Sem executável, é o do Playwright, sem nada daqui.
+# O erro fica em $NAV_DIR/abrir-<motor>.log.
+abre() {
+	local motor="$1" exe="${2:-}" log="$NAV_DIR/abrir-$1.log" rc=0
 	timeout 120 node -e '
 const pw = require(process.argv[1]);
 (async () => {
-  const b = await pw[process.argv[2]].launch();
+  const exe = process.argv[3];
+  const b = await pw[process.argv[2]].launch(exe ? { executablePath: exe } : {});
   const p = await b.newPage();
   await p.setContent("<p>ok</p>");
   await p.screenshot();
   await b.close();
-})().catch(() => process.exit(1));
-' "$core" "$motor" >/dev/null 2>&1
-	return $?
+})().catch((e) => { console.error(String(e.message || e)); process.exit(1); });
+' "$core" "$motor" "$exe" >"$log" 2>&1 || rc=$?
+	[ "$rc" != 124 ] || echo "sem resposta em 120 s" >>"$log"
+	return "$rc"
+}
+# erro_de <motor>: o começo do erro da última abertura e onde ele está inteiro
+erro_de() {
+	local log="$NAV_DIR/abrir-$1.log"
+	awk 'NF { print "    " $0; if (++n == 5) exit }' "$log"
+	echo "    (erro inteiro em $log)"
+	return 0
 }
 # quais_preparar <motor…>: dos motores dados, os que não abrem sozinhos (todos com NAV_PREPARAR_TUDO=1)
 quais_preparar() {
 	local motor
 	for motor in "$@"; do
-		if [ "${NAV_PREPARAR_TUDO:-0}" != 1 ] && abre_sozinho "$motor"; then
+		if [ "${NAV_PREPARAR_TUDO:-0}" = 1 ]; then
+			echo "$motor"
+		elif abre "$motor"; then
 			echo "$motor abre sozinho" >&2
 		else
+			{
+				echo "$motor não abre sozinho:"
+				erro_de "$motor"
+			} >&2
 			echo "$motor"
 		fi
 	done
@@ -202,8 +218,22 @@ faltando() { # sonames que o ldd não resolve com $root no caminho
 if [ "$so_verificar" = 1 ]; then
 	passo "3/4: bibliotecas que faltam (só verificar)"
 	f="$(faltando)"
-	if [ -n "$f" ]; then
-		echo "$f"
+	[ -z "$f" ] || echo "$f"
+	# O ldd não vê o que o navegador abre com dlopen: quem não abre sozinho tem de abrir pelo que o env.sh usaria.
+	fechados=""
+	for motor in $preparar; do
+		case "$motor" in
+		firefox) exe="$firefox_bin" ;;
+		*) exe="$NAV_DIR/$motor.sh" ;;
+		esac
+		[ -x "$exe" ] || exe=""
+		if ! abre "$motor" "$exe"; then
+			echo "$motor não abre${exe:+ por $exe}:"
+			erro_de "$motor"
+			fechados="$fechados $motor"
+		fi
+	done
+	if [ -n "$f$fechados" ]; then
 		exit 2
 	fi
 	echo "nada falta"
