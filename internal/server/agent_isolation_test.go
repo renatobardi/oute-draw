@@ -130,6 +130,7 @@ func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 	if walked < 7 {
 		t.Errorf("walked %d tools: it proves little", walked)
 	}
+	e.srv.agentLimit = newLimiter(agentPerMinute, agentBurst) // two calls a tool spent it
 	// A collection of the neighbour takes no drawing, and lists none.
 	if r := e.agent("POST", "/api/v1/scenes", tok.Secret, args(2)); r.status != http.StatusNotFound && r.status != http.StatusBadRequest {
 		t.Errorf("a drawing in the neighbour's collection = %d %.200s", r.status, r.body)

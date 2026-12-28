@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/scene"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
@@ -571,6 +572,17 @@ func (f *fileReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// retryBusy calls again, for as long as budget, a conversion that found no slot: agents read
+// documents with the same engine, and the export waits rather than send one as stored.
+func retryBusy(budget time.Duration, convert func() (string, error)) (string, error) {
+	start := time.Now()
+	text, err := convert()
+	for errors.Is(err, dsl.ErrBusy) && time.Since(start) < budget {
+		text, err = convert()
+	}
+	return text, err
+}
+
 // document writes the text of a drawing's document, and returns the name of the file; ""
 // when there is none.
 func (x *exporter) document(sceneID, name string) (string, error) {
@@ -583,7 +595,7 @@ func (x *exporter) document(sceneID, name string) (string, error) {
 	}
 	if x.documents > 0 {
 		start := time.Now()
-		text, err := x.s.docs.Markdown(x.ctx, doc.Updates)
+		text, err := retryBusy(x.documents, func() (string, error) { return x.s.docs.Markdown(x.ctx, doc.Updates) })
 		x.documents -= time.Since(start)
 		if x.ctx.Err() != nil {
 			return "", x.ctx.Err()

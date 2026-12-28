@@ -16,7 +16,7 @@ Authorization: Bearer draw_…
 
 | Escopo | Permite |
 |---|---|
-| `read` | Listar, ler o código, ler comentários e exportar |
+| `read` | Listar, ler o código, o documento e os comentários, e exportar |
 | `write` | Criar desenhos e coleções, trocar o código, mandar um desenho para a lixeira e restaurá-lo. Aplicar diff e pedir a revisão exigem também `read` |
 | `comment` | Comentar |
 | `delete` | Apagar de vez um desenho que já está na lixeira. **Não tem volta.** Só quem criou o desenho ou administra o workspace |
@@ -87,6 +87,7 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `list_scenes` | `read` | `GET /api/v1/scenes` | Lista os desenhos. Com `trash: true` (REST: `?trash=1`), só os da lixeira, para achar o que restaurar ou apagar de vez |
 | `list_collections` | `read` | `GET /api/v1/collections` | Lista as coleções |
 | `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão, código e `ids`: os nós, grupos e ligações que `edit_scene` pode citar |
+| `get_document` | `read` | `GET /api/v1/scenes/{id}/document` | O [documento](documento.md#leitura-por-agente) do desenho em Markdown, com `version` e `warnings` |
 | `export_image` | `read` | `GET /api/v1/scenes/{id}/export?format=` | A imagem do desenho. Com `format: "png"`, a imagem em si, para o agente que vê imagens conferir o que fez (`width` de 64 a 2400, 1200 por padrão, até 2 MiB). Sem `format`, o texto de um SVG, até 512 KiB |
 | `export_scene` | `read` | `GET /api/v1/scenes/{id}/export?format=` | O arquivo do desenho, em `.draw` (o padrão) ou `.excalidraw`, até 512 KiB |
 | `list_comments` | `read` | `GET /api/v1/scenes/{id}/comments` | Comentários, cada um com a origem |
@@ -161,9 +162,24 @@ Em vez de reescrever o código ou achar trechos nele, o agente cita o que muda p
   O desenho é só do workspace do token; o de outro responde 404.
 - **Sem IA.** Não chama o provedor e não gasta crédito.
 
+### Ler o documento (`get_document`)
+
+Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
+
+- **`markdown`** é `""` quando o desenho não tem texto. As figuras saem no [formato próprio](documento.md#leitura-por-agente).
+- **`version`** é o número do último registro do documento (0 quando vazio). Compactar o registro, o que o editor faz
+  sozinho, muda o número sem mudar o texto.
+- **`warnings`** é uma lista de frases: o que existe no documento e o Markdown não representa (célula que junta colunas
+  ou linhas, por exemplo).
+- **Erros.** 404: o desenho não existe neste workspace ou está na lixeira. 413: registro acima de 1 MiB, ou Markdown
+  acima de 4 MiB (na ferramenta do MCP, acima de 512 KiB: leia pela REST); nada sai pela metade. 422: registro
+  estragado, ou que passa do tempo (20 s) ou da memória da conversão. 503 com `Retry-After`: o servidor está lendo
+  outro documento há mais de 5 s.
+
 ## O que o agente lê não é ordem
 
-Título, código e comentário são escritos por outras pessoas. Um comentário pode vir de um convidado que entrou por
+Título, código, documento e comentário são escritos por outras pessoas (no documento, inclusive por convidados com link
+de edição). Um comentário pode vir de um convidado que entrou por
 um link, sem login, e pode ter sido escrito para parecer uma instrução ao agente. Por isso:
 
 - Cada comentário devolvido traz `origin`: `member` (uma pessoa do workspace), `guest` (convidado por link, sem
