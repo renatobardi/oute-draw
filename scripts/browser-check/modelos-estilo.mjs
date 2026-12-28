@@ -9,14 +9,15 @@
 //  8. (depois) redimensionar uma caixa leva o texto e a seta presa;
 //  9. (depois) o painel de código de Arquitetura e Fluxo recém-criados, "Em branco" e "Desenhar";
 // 10. os seis e "Novo desenho" no tema escuro (`DRAW_FASE=antes` contra um app de antes do #544);
-// 11. pintura misturada num desenho à mão: nenhuma cor marcada, e "Pastel" repinta (`antes` contra o #544).
+// 11. pintura misturada num desenho à mão: nenhuma cor marcada, e "Pastel" repinta (`antes` contra o #544);
+// 12. (depois) Sequência: descer além do fim da linha, reabrir, mensagem movida com desvio e duas pessoas ao mesmo tempo.
 // Uso: PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [DRAW_FASE=antes|depois] [DRAW_SO=1,2,3] node modelos-estilo.mjs
 // Dados de teste só: o repositório é público.
 import { api, base, launch, log, open, shot } from "./lib.mjs";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
 const FASE = process.env.DRAW_FASE ?? "depois";
-const SO = (process.env.DRAW_SO ?? "1,2,3,4,5,6,7,8,9,10,11").split(",");
+const SO = (process.env.DRAW_SO ?? "1,2,3,4,5,6,7,8,9,10,11,12").split(",");
 const SEIS = [
   ["Arquitetura", "arquitetura"], ["Fluxo", "fluxo"], ["Sequência", "sequencia"],
   ["Modelo de dados", "modelo-de-dados"], ["Roadmap", "roadmap"], ["Retro", "retro"],
@@ -540,6 +541,96 @@ if (SO.includes("11")) {
     else log(`visto: ${width} px, depois de clicar em "Pastel": ${todasPastel ? "tudo pastel" : "nada mudou"}`);
     await ctx.close();
   }
+}
+
+if (SO.includes("12") && FASE === "depois") {
+  log("-- 12. Sequência: além do fim da linha, reabrir, mensagem com desvio e duas pessoas");
+  const vida = (els, q) => els.find((e) => e.customData?.dsl?.k === "life" && e.customData.dsl.id === q);
+  const estado = (els) => JSON.stringify([...els.filter((e) => e.customData?.dsl?.k === "life").map((e) => [e.id, e.x, e.y, e.height].map((v) => (typeof v === "number" ? Math.round(v) : v))), ...pontas(els).map((m) => [m.id, Math.round(m.a), Math.round(m.b), Math.round(m.y)])].sort());
+  const quadrado = (els, q) => els.find((e) => e.id === `dsl-n-${q}`);
+  const puxa = async (page, els, q, dx, dy, soltar = true) => {
+    const tela = await paraTela(page, els);
+    const t = quadrado(els, q);
+    const [x, y] = tela(t.x + 6, t.y + 6);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 12 });
+    if (!soltar) return;
+    await page.mouse.up();
+    await page.waitForTimeout(1500);
+  };
+  const { ctx, page } = await nova(1280);
+  const id = await criar(page, "Sequência");
+  await abrir(page, id);
+  const antes = await salvo(page, id);
+  const fundo = vida(antes, "api").height;
+  await puxa(page, antes, "api", 30, fundo + 60);
+  const baixo = await salvo(page, id);
+  confere(vida(baixo, "api").height === 16, "além do fim: a linha fica no mínimo", `era ${fundo}, ficou ${vida(baixo, "api").height}`);
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(1500);
+  const volta = await salvo(page, id);
+  confere(estado(volta) === estado(antes), "além do fim: um Ctrl+Z volta linhas e mensagens como eram", `linha da API ${vida(volta, "api").height}`);
+  await page.keyboard.press("Control+Shift+z");
+  await page.waitForTimeout(1500);
+  confere(estado(await salvo(page, id)) === estado(baixo), "além do fim: Ctrl+Shift+Z refaz");
+  // Solto embaixo, salvo e reaberto: sem histórico, o participante sobe e a linha recupera o comprimento.
+  await abrir(page, id);
+  const reaberto = await salvo(page, id);
+  await puxa(page, reaberto, "api", -30, -(fundo + 60));
+  const subiu = await salvo(page, id);
+  const dif = Math.abs(vida(subiu, "api").height - fundo);
+  confere(dif <= 1 && Math.abs(vida(subiu, "api").x - vida(antes, "api").x) <= 1, "além do fim, depois de reabrir: subir devolve o comprimento da linha", `era ${fundo}, ficou ${vida(subiu, "api").height}`);
+
+  // Mensagem arrastada à mão para outra altura, com um desvio para o lado.
+  await abrir(page, id);
+  const msg = pontas(subiu)[0];
+  const tela = await paraTela(page, subiu);
+  // Pela pílula do nome: ela, o texto e a seta são um grupo no canvas.
+  const pilula = subiu.find((e) => e.customData?.dsl?.k === "epill" && e.customData.dsl.edge === msg.id);
+  const [mx, my] = tela(pilula.x + 3, pilula.y + 3);
+  await page.mouse.move(mx, my);
+  await page.mouse.down();
+  await page.mouse.move(mx + 4, my + 16, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+  const desviada = await salvo(page, id);
+  const m1 = pontas(desviada)[0];
+  confere(Math.abs(m1.a - msg.a - 4) <= 2 && m1.y !== msg.y, "a mensagem foi movida à mão, com desvio", `${(m1.a - msg.a).toFixed(0)}, ${(m1.y - msg.y).toFixed(0)} px`);
+  await page.keyboard.press("Escape");
+  await abrir(page, id);
+  await puxa(page, desviada, "api", 80, 0);
+  const levada = await salvo(page, id);
+  const passo = quadrado(levada, "api").x - quadrado(desviada, "api").x;
+  confere(Math.abs(pontas(levada)[0].b - m1.b - passo) <= 2 && Math.abs(pontas(levada)[0].a - m1.a) <= 2, "a mensagem desviada segue o participante dela", `${(pontas(levada)[0].b - m1.b).toFixed(0)} de ${passo.toFixed(0)} px`);
+  await ctx.close();
+
+  // Duas páginas no mesmo desenho: A segura a API, B arrasta o Banco, A solta.
+  const a = await nova(1280);
+  const sid = await criar(a.page, "Sequência");
+  await abrir(a.page, sid);
+  const z = await salvo(a.page, sid);
+  const bb = await nova(1280);
+  await abrir(bb.page, sid);
+  await puxa(a.page, z, "api", 40, 0, false);
+  await puxa(bb.page, z, "banco", 60, 0);
+  await a.page.bringToFront();
+  await a.page.waitForTimeout(1500);
+  // Mais um movimento com o botão preso: o arrasto de A continua de onde estava.
+  const t = quadrado(z, "api");
+  const [ax, ay] = (await paraTela(a.page, z))(t.x + 6, t.y + 6);
+  await a.page.mouse.move(ax + 41, ay, { steps: 3 });
+  await a.page.mouse.up();
+  await a.page.waitForTimeout(4000);
+  const fim = await salvo(a.page, sid);
+  const centro = (q) => vida(fim, q).x;
+  confere(pontas(fim).every((m) => Math.abs(m.a - centro(m.de)) <= 2 && Math.abs(m.b - centro(m.para)) <= 2), "duas pessoas: toda ponta termina na linha do seu participante", JSON.stringify(pontas(fim).map((m) => [Math.round(m.a - centro(m.de)), Math.round(m.b - centro(m.para))])));
+  confere(centro("api") - vida(z, "api").x > 20 && centro("banco") - vida(z, "banco").x > 40, "duas pessoas: os dois movimentos valeram", `API ${(centro("api") - vida(z, "api").x).toFixed(0)}, Banco ${(centro("banco") - vida(z, "banco").x).toFixed(0)} px`);
+  const versoes = JSON.stringify(fim.map((e) => e.version));
+  await a.page.waitForTimeout(5000);
+  confere(JSON.stringify((await todos(a.page, sid)).map((e) => e.version)) === versoes, "duas pessoas: o desenho para de mudar (sem laço de escrita)");
+  await a.ctx.close();
+  await bb.ctx.close();
 }
 
 await b.close();

@@ -1,7 +1,7 @@
 // Sequência (#415): o participante leva a linha de vida e as mensagens dele. O canvas não prende seta a linha, e
 // presa ao quadrado a mensagem iria para o contorno dele; por isso quem anda junto se decide aqui, pela posição:
-// a linha de vida que estava no meio do participante e a ponta de mensagem que estava nessa linha. Só a largura
-// acompanha: a altura de uma mensagem é a ordem dela no código. Puro: sem DOM nem biblioteca.
+// a linha de vida que estava no meio do participante e, ponta por ponta, a mensagem que estava nessa linha. Só a
+// largura acompanha: a altura de uma mensagem é a ordem dela no código. Puro: sem DOM nem biblioteca.
 
 interface Item {
   id: string;
@@ -13,15 +13,17 @@ interface Item {
   version: number;
   isDeleted?: boolean;
   points?: readonly (readonly [number, number])[];
-  customData?: { dsl?: { k?: string; id?: string; from?: string; to?: string; edge?: string } };
+  customData?: { dsl?: { k?: string; id?: string; from?: string; to?: string; edge?: string; cut?: unknown } };
 }
 
-export type LifelinePatch = { x: number; y?: number; width?: number; height?: number; points?: [number, number][] };
+export type LifelinePatch = { x: number; y?: number; width?: number; height?: number; points?: [number, number][]; customData?: Item["customData"] };
 
-type Seen = { x: number; y: number; width: number; height: number; points: string; ends: [number, number][] };
+type Seen = { x: number; y: number; width: number; height: number; points: string; ends: [number, number][]; cut: number };
 
 /** Folga de arredondamento entre o meio do participante, a linha de vida e a ponta da mensagem. */
 const NEAR = 2;
+/** Folga lateral só para a ponta da mensagem: arrastada à mão para outra altura, ela desvia um pouco da linha. */
+const REACH = 24;
 /** A linha de vida não some quando o participante desce além do fim dela. */
 const SHORTEST = 16;
 /** Quantas peças empilhadas no mesmo lugar entram na procura. */
@@ -30,10 +32,20 @@ const PER_SPOT = 8;
 const finite = (el: Item) =>
   [el.x, el.y, el.width, el.height].every(Number.isFinite) && (el.points ?? []).every((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1]));
 
+/**
+ * O quanto falta (≤ 0) ao comprimento desenhado para chegar ao verdadeiro, quando o participante desceu além do fim
+ * da linha. Fica no próprio desenho, para valer depois de reabrir, e é relativo à linha: mover tudo não o estraga.
+ * Só vale enquanto a linha está no tamanho mínimo: redimensionada à mão, o que está desenhado é o que conta.
+ */
+const cutOf = (el: Item) => {
+  const cut = el.customData?.dsl?.cut;
+  return el.customData?.dsl?.k === "life" && typeof cut === "number" && Number.isFinite(cut) && cut < 0 && Math.abs(el.height - SHORTEST) <= NEAR ? cut : 0;
+};
+
 const seenOf = (el: Item): Seen => {
   const points = el.points ?? [];
   const ends = points.length > 1 ? [points[0], points[points.length - 1]].map(([px, py]): [number, number] => [el.x + px, el.y + py]) : [];
-  return { x: el.x, y: el.y, width: el.width, height: el.height, points: JSON.stringify(points), ends };
+  return { x: el.x, y: el.y, width: el.width, height: el.height, points: JSON.stringify(points), ends, cut: cutOf(el) };
 };
 
 const same = (a: Seen, el: Item) => a.x === el.x && a.y === el.y && a.width === el.width && a.height === el.height && a.points === JSON.stringify(el.points ?? []);
@@ -60,7 +72,8 @@ export const followLifelines = (): Lifelines => {
       const labels = new Map<string, Item[]>();
       for (const el of raw as readonly Item[]) {
         const k = el.customData?.dsl?.k;
-        if (el.isDeleted || !finite(el)) continue;
+        // O tipo da peça antes de `finite`, que percorre os pontos: um desenho de traços não paga essa conta a cada mudança.
+        if (el.isDeleted || (k !== "node" && k !== "life" && k !== "msg" && k !== "epill" && k !== "elabel") || !finite(el)) continue;
         if (k === "epill" || k === "elabel") {
           const edge = el.customData!.dsl!.edge;
           if (typeof edge !== "string") continue;
@@ -69,7 +82,6 @@ export const followLifelines = (): Lifelines => {
           else labels.set(edge, [el]);
           continue;
         }
-        if (k !== "node" && k !== "life" && k !== "msg") continue;
         // Só texto vale como id: um objeto do JSON pode nem virar texto (`{"toString": null}`).
         const meta = el.customData!.dsl!;
         if (!(k === "msg" ? [meta.from, meta.to] : [meta.id]).every((v) => typeof v === "string")) continue;
@@ -82,7 +94,7 @@ export const followLifelines = (): Lifelines => {
         settled = next;
         return moves;
       }
-      for (const el of [...tiles, ...lives, ...messages, ...[...labels.values()].flat()]) next.set(el.id, seenOf(el));
+      for (const el of [...tiles, ...lives, ...messages]) next.set(el.id, seenOf(el));
       const before = settled;
       settled = next;
       // Abrir um desenho não muda nada nele.
@@ -91,9 +103,9 @@ export const followLifelines = (): Lifelines => {
       // Participantes e linhas de vida ficam em gavetas pelo código e pela largura, para não comparar tudo com tudo:
       // cópias do diagrama repetem o id (a posição diz qual é qual), e quem escreve no desenho repete quanto quiser.
       const centre = (s: Seen) => s.x + s.width / 2;
-      const key = (id: unknown, x: number) => `${Math.floor(x / NEAR)}|${String(id)}`;
-      const near = <T>(map: Map<string, T[]>, id: unknown, x: number, ok: (item: T) => boolean): T[] =>
-        [0, -NEAR, NEAR].flatMap((step) => map.get(key(id, x + step))?.slice(0, PER_SPOT).filter(ok) ?? []);
+      const key = (id: unknown, x: number, size = NEAR) => `${Math.floor(x / size)}|${String(id)}`;
+      const near = <T>(map: Map<string, T[]>, id: unknown, x: number, ok: (item: T) => boolean, size = NEAR): T[] =>
+        [0, -size, size].flatMap((step) => map.get(key(id, x + step, size))?.slice(0, PER_SPOT).filter(ok) ?? []);
       const add = <T>(map: Map<string, T[]>, k: string, item: T) => {
         const list = map.get(k);
         if (list) list.push(item);
@@ -119,35 +131,43 @@ export const followLifelines = (): Lifelines => {
         const dy = tile.y + tile.height - (t0.y + t0.height);
         // O que o colaborador moveu, ele mesmo levou.
         if (remote.get(tile.id) === tile.version) continue;
-        add(livesAt, key(id, was.x), { was, dx });
+        add(livesAt, key(id, was.x, REACH), { was, dx });
         // Quem já andou junto (seleção, desfazer) fica como está.
         if ((!dx && !dy) || !same(was, life)) continue;
-        const height = Math.max(SHORTEST, life.height - dy);
-        moves.set(life.id, { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]] });
+        const whole = life.height + was.cut - dy;
+        const height = Math.max(SHORTEST, whole);
+        const { cut: _old, ...dsl } = life.customData!.dsl!;
+        moves.set(life.id, { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]], customData: { ...life.customData, dsl: whole < height ? { ...dsl, cut: whole - height } : dsl } });
       }
 
       for (const message of messages) {
         const was = before.get(message.id);
-        if (!was || !was.ends.length || !same(was, message)) continue;
+        if (!was || !was.ends.length) continue;
+        const now = seenOf(message).ends;
+        if (!now.length) continue;
         const { from, to } = message.customData!.dsl!;
-        const shift = (id: unknown, [x, y]: [number, number]) =>
-          // A mensagem pode ficar acima do topo (o participante desceu). Entre cópias empilhadas, vale a primeira linha
-          // que ainda alcança a altura da mensagem.
-          near(livesAt, id, x, (l) => Math.abs(l.was.x - x) <= NEAR && y <= l.was.y + l.was.height + NEAR).sort((p, q) => p.was.y + p.was.height - (q.was.y + q.was.height))[0]?.dx ?? 0;
-        const a = shift(from, was.ends[0]);
+        // Ponta por ponta: a que mudou de largura já foi levada (seleção, desfazer, outra pessoa); a outra, que um
+        // colaborador não tocou, ainda vai. A mensagem pode ficar acima do topo (o participante desceu); entre cópias,
+        // vale a linha mais perto na largura e, empilhadas, a primeira que alcança a altura dela.
+        const shift = (id: unknown, end: 0 | 1) => {
+          const [x, y] = was.ends[end];
+          if (Math.abs(now[end][0] - x) > NEAR) return 0;
+          const bottom = (l: { was: Seen }) => l.was.y + l.was.height + l.was.cut;
+          const found = near(livesAt, id, x, (l) => Math.abs(l.was.x - x) <= REACH && y <= bottom(l) + NEAR, REACH);
+          return found.sort((p, q) => Math.abs(p.was.x - x) - Math.abs(q.was.x - x) || bottom(p) - bottom(q))[0]?.dx ?? 0;
+        };
+        const a = shift(from, 0);
         // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
-        const b = from === to ? a : shift(to, was.ends[1]);
+        const b = from === to ? a : shift(to, 1);
         if (!a && !b) continue;
         const points = message.points!;
         const local = points.map(([px, py], i): [number, number] => [px + ((b - a) * i) / (points.length - 1), py]);
-        const xs = local.map((p) => p[0]);
-        moves.set(message.id, { x: message.x + a, width: Math.max(...xs) - Math.min(...xs), points: local });
+        let [left, right] = [0, 0];
+        for (const [px] of local) [left, right] = [Math.min(left, px), Math.max(right, px)];
+        moves.set(message.id, { x: message.x + a, width: right - left, points: local });
         // O nome vai junto aqui, fora do histórico como a seta: deixado para o acerto dos rótulos, o desfazer de outra
-        // ação o devolveria ao lugar antigo. Numa autochamada ele anda o que a linha andou.
-        for (const label of labels.get(message.id) ?? []) {
-          const seen = before.get(label.id);
-          if (seen && same(seen, label) && a + b) moves.set(label.id, { x: label.x + (a + b) / 2 });
-        }
+        // ação o devolveria ao lugar antigo. Soma-se ao que ele tiver (a outra ponta pode ter vindo de um colaborador).
+        for (const label of labels.get(message.id) ?? []) if (a + b) moves.set(label.id, { x: label.x + (a + b) / 2 });
       }
 
       // O que sai daqui é o novo ponto de partida.
