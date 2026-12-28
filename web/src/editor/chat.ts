@@ -2,7 +2,7 @@
 // está aberto e não é guardada em lugar nenhum. Sem React nem canvas: o motor e o servidor entram por parâmetro, e os testes
 // rodam isto no Node.
 
-import { chatErrorText, previewLines, type AiFailure } from "../ai.ts";
+import { chatErrorText, plainName, previewLines, type AiFailure } from "../ai.ts";
 import { citeSelection } from "../dsl/cite.ts";
 import { metaOf, readDoc } from "../dsl/decompile.ts";
 import { codeFromScene, drawParsed, parseCode, printDsl, type Diagram, type DrawTarget, type Preview, type SceneElement } from "../dsl/index.ts";
@@ -11,7 +11,7 @@ import { emptyDiagram } from "../dsl/model.ts";
 import { recordChange, snapshot, undoPlan, wasRedrawn, type ChatChange } from "./chatUndo.ts";
 
 export interface Unasked {
-  action: "remove" | "rename";
+  action: "remove" | "rename" | "change" | "add";
   kind: "node" | "group" | "edge";
   text: string;
   to?: string;
@@ -51,7 +51,7 @@ export interface ChatEntry {
   lines?: string[];
   /** A mudança desta fala foi desfeita. */
   undone?: boolean;
-  /** À espera de a pessoa dizer se aplica: a resposta tira ou renomeia o que ela não citou. */
+  /** À espera de a pessoa dizer se aplica: a resposta tira ou muda o que ela não pediu. */
   asks?: boolean;
 }
 
@@ -104,9 +104,13 @@ const createdText = (d: Diagram) =>
 
 const KINDS = { node: "o nó", group: "o grupo", edge: "a ligação" } as const;
 
-/** O que a resposta tira ou renomeia sem ter sido citado, para a pessoa decidir. */
+/** O que a resposta faz sem a fala pedir, para a pessoa decidir. */
 export const unaskedLines = (list: readonly Unasked[]): string[] =>
-  list.map((u) => (u.action === "remove" ? `Tirar ${KINDS[u.kind]} “${u.text}”` : `Renomear ${KINDS[u.kind]} “${u.text}” para “${u.to ?? ""}”`));
+  list.map((u) => {
+    const what = `${KINDS[u.kind]} “${plainName(u.text)}”`;
+    if (u.action === "rename") return `Renomear ${what} para “${plainName(u.to ?? "")}”`;
+    return `${{ remove: "Tirar", change: "Mudar", add: "Acrescentar" }[u.action]} ${what}`;
+  });
 
 /** Os elementos do que a mudança trouxe: os nós, grupos e ligações novos; sem nenhum, os que mudaram. */
 export const marksOf = (preview: Preview, elements: readonly SceneElement[]): string[] => {
@@ -233,7 +237,7 @@ export class Conversation {
       return true;
     }
     if (answer.unasked?.length) {
-      const entry = this.add({ who: "draw", text: "A resposta também mexe no que você não citou. Nada mudou ainda.", lines: unaskedLines(answer.unasked), asks: true });
+      const entry = this.add({ who: "draw", text: "A resposta faz isto, que não achei na sua fala. Nada mudou ainda.", lines: unaskedLines(answer.unasked), asks: true });
       this.pending = { entry, asked, answer };
       return true;
     }

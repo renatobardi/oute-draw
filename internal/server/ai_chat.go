@@ -95,7 +95,7 @@ type chatAnswer struct {
 	DSL     string            `json:"dsl,omitempty"`
 	Ops     []json.RawMessage `json:"ops,omitempty"`
 	Preview *dsl.Preview      `json:"preview,omitempty"`
-	// Unasked is what the answer takes out or renames and the message does not name: the screen
+	// Unasked is what the answer takes out or changes and the message does not ask for: the screen
 	// asks before applying it.
 	Unasked []unaskedChange `json:"unasked,omitempty"`
 }
@@ -171,7 +171,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, u store.User
 		return
 	}
 	answer.DSL, answer.Ops, answer.Preview = got.code, said.Ops, &got.preview
-	answer.Unasked = unasked(body, outline, said.Ops)
+	answer.Unasked = unasked(body, outline, said.Ops, answer.Preview)
 	writeJSON(w, http.StatusOK, answer)
 }
 

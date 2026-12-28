@@ -314,9 +314,11 @@ quem edita o workspace. Quem só lê recebe 403, e o link compartilhado não tem
   As operações são aplicadas ao desenho **de agora**: se alguém mudou outra coisa enquanto a IA respondia, ficam as duas mudanças; se
   mudou a mesma coisa, nada é aplicado e a fala volta ao campo.
 - **"Desfaz"**, escrito ou no botão, volta a última mudança **da conversa**, sem passar pela IA. O que outra pessoa fez depois fica.
-- **Rótulo não é ordem.** O que está escrito no desenho vai para a IA marcado como dado. Se a resposta tira ou renomeia algo que a fala
-  não citou, o painel lista o que é e só aplica se a pessoa disser. A conferência lê a fala, nunca o desenho; o que ela não segura é uma mudança de outro tipo (por exemplo,
-  um papel trocado), que aparece na lista do que mudou e volta com "Desfazer".
+- **Rótulo não é ordem.** O que está escrito no desenho vai para a IA marcado como dado. E o padrão é perguntar: o que a resposta tira ou
+  muda no que já existe (nó, grupo, ligação, em qualquer campo) só entra direto quando a fala prova que pediu aquela mudança naquele item, pelo nome, pela seleção
+  ou por um "tudo". Pôr algo entre dois nós troca a ligação entre eles sem perguntar. Fala que nega, preserva ou pergunta não autoriza nada, e numa pergunta nem o
+  acréscimo entra sozinho. No mais, o painel lista o que é e espera um clique. A conferência lê a fala, nunca o desenho. O que ela **não** segura: um nó ou uma ligação a mais numa
+  fala que pede mudança, e uma mudança a mais no mesmo item e do mesmo tipo do que foi pedido. Os dois aparecem na lista do que mudou e voltam com "Desfazer".
 - **Não é guardada.** As falas vivem na aba enquanto o desenho está aberto: nem o banco, nem o log, nem quem está junto as recebe.
 
 ## Diagrama de sequência

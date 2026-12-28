@@ -131,12 +131,20 @@ export interface PreviewLine {
   text: string;
 }
 
+// Controles, sinais de direção e espaços invisíveis: num nome, trocam a ordem ou escondem parte do que se lê. Os que
+// juntam emoji ficam.
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+/** Um nome do desenho, que outra pessoa pode ter escrito, para uma linha da tela. */
+export const plainName = (text: string): string => text.replace(UNSEEN, "");
+
 /** A prévia como linhas para a tela: o que entra, o que muda (e o que mudou) e o que sai. */
-export const previewLines = (p: Preview): PreviewLine[] => [
-  ...p.added.map((i): PreviewLine => ({ sign: "+", text: `${KIND[i.kind]} ${i.text}` })),
-  ...p.changed.map((i): PreviewLine => ({ sign: "~", text: `${KIND[i.kind]} ${i.text}: ${(i.what ?? []).join("; ")}` })),
-  ...p.removed.map((i): PreviewLine => ({ sign: "-", text: `${KIND[i.kind]} ${i.text}` })),
-];
+export const previewLines = (p: Preview): PreviewLine[] =>
+  [
+    ...p.added.map((i): PreviewLine => ({ sign: "+", text: `${KIND[i.kind]} ${i.text}` })),
+    ...p.changed.map((i): PreviewLine => ({ sign: "~", text: `${KIND[i.kind]} ${i.text}: ${(i.what ?? []).join("; ")}` })),
+    ...p.removed.map((i): PreviewLine => ({ sign: "-", text: `${KIND[i.kind]} ${i.text}` })),
+  ].map((l) => ({ ...l, text: plainName(l.text) }));
 
 /** "2 entram, 1 muda, 3 saem": o resumo em cima da prévia. */
 export const previewSummary = (p: Preview): string => {

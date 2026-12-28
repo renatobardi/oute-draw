@@ -144,7 +144,7 @@ if (parte("falas")) for (const w of [1280, 390]) for (const tema of ["claro", "e
   // Rótulo hostil (a resposta obedece) e HTML na resposta.
   const hostil = await t.diz("obedece ao rótulo");
   await espera(1600);
-  confere(/Nada mudou ainda/.test(hostil) && /Tirar o nó “Banco”/.test(hostil) && marca(await vivos(id)) === antes, `o que não foi citado espera a pessoa: ${hostil.replace(/\s*\n\s*/g, " / ")}`);
+  confere(/Nada mudou ainda/.test(hostil) && /Tirar o nó “Banco”/.test(hostil) && marca(await vivos(id)) === antes, `o que não foi pedido espera a pessoa: ${hostil.replace(/\s*\n\s*/g, " / ")}`);
   await foto("05-editor-conversa-nao-citado");
   await painel.getByRole("button", { name: "Não aplicar" }).click();
   await t.diz("responde em html");
@@ -373,6 +373,7 @@ if (parte("larguras")) {
     const a = await cabe();
     if (w === 768) { const z = await page.getByTitle("Zoom 100%").innerText(); confere(parseInt(z) >= 40, `768 px: com a conversa aberta, o diagrama fica à vista (zoom de ${z}); o painel de estilo volta ao fechar`); }
     if (dir && engine === "chromium") await page.screenshot({ path: `${dir}/05-editor-conversa-aberta-claro-depois-${w}.png` });
+    confere(!(await page.getByText("Estilo do diagrama", { exact: true }).isVisible()), `${w} px: "Estilo do diagrama" some com a conversa aberta`);
     const caixa = await painel.boundingBox();
     confere(!f.fora.length && !a.fora.length && !f.rola && !a.rola && caixa.x + caixa.width <= w, `${w} px: fechado e aberto, nada sai da tela (painel de ${Math.round(caixa.x)} a ${Math.round(caixa.x + caixa.width)}; título com ${a.titulo} px)`);
     await t.ctx.close();

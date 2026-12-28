@@ -3,7 +3,7 @@
 import { LoaderCircle, Send, Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
 
-import { aiNotice, aiReady, CHAT_DATA_NOTICE, CHAT_MAX, SETTINGS_URL } from "../ai";
+import { aiNotice, aiReady, CHAT_DATA_NOTICE, CHAT_MAX, plainName, SETTINGS_URL } from "../ai";
 import { api, type AiStatus } from "../api";
 import { Icon, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
@@ -63,7 +63,8 @@ const Entry = ({ entry, canUndo, busy, onUndo, onAnswer }: { entry: ChatEntry; c
   );
 };
 
-export const ChatPanel = ({ chat, selection, hasDiagram }: { chat: Conversation; /** O que está selecionado, para ler; vazio: nada. */ selection: string; hasDiagram: boolean }) => {
+export const ChatPanel = ({ chat, selection: picked, hasDiagram }: { chat: Conversation; /** O que está selecionado, para ler; vazio: nada. */ selection: string; hasDiagram: boolean }) => {
+  const selection = plainName(picked);
   const { entries, busy, last } = useSyncExternalStore(chat.subscribe, chat.get);
   const [text, setText] = useState("");
   const [credit, setCredit] = useState<AiStatus | null>(null);
