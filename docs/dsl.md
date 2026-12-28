@@ -178,17 +178,60 @@ exemplo) ficam fora da figura.
 | Chave | Valores (o primeiro é o padrão, fora `direcao`) | Efeito |
 |---|---|---|
 | `direcao` / `direction` | `direita`, `baixo`, `esquerda`, `cima` | Direção do layout |
+| `vista` / `view` | `plana`, `isometrica` | Projeção do desenho: ver [Vista isométrica](#vista-isometrica) |
 | `cor` | `pastel`, `forte`, `contorno` | Como quadrados, ícones e grupos são pintados |
 | `acabamento` | `limpo`, `esboco` | Traço reto ou à mão |
 | `tipo` | `inter`, `mono`, `manuscrita` | Fonte do nome dos nós (a manuscrita ganha 4 px) |
 | `conector` | `cotovelo`, `reto`, `arco` | Desenho das linhas; no `reto`, a que passaria por cima de um nó ou do nome dele continua em cotovelo. Seta feita à mão mantém o traçado |
 | `texto` | `p`, `m`, `g` | Nome do nó em 13, 15 ou 17 px |
 
-Fora `direcao`, as chaves só repintam: nós e grupos ficam onde estão. As mesmas escolhas estão no
+Fora `direcao` e `vista` (as duas são de layout), as chaves só repintam: nós e grupos ficam onde estão. As mesmas escolhas estão no
 painel **Estilo do diagrama**, que aparece sem nada selecionado; trocar ali atualiza o código.
 
 O layout reserva a largura do maior nome (qualquer tipo e tamanho), então trocar o texto não faz um
 nome alcançar o vizinho. Desenho aplicado antes disso ganha o espaço no próximo "Aplicar".
+
+## Vista isométrica
+
+`estilo vista: isometrica` (EN `style view: isometric`) desenha o mesmo diagrama em projeção isométrica. O conteúdo e o estilo não
+mudam: só a projeção. `vista: plana` é a de sempre e, escrita, vale como não escrita (o código canônico não a guarda).
+
+```
+estilo vista: isometrica
+grupo "Nuvem" papel: servico {
+  gw "Gateway" [icone: servidor, legenda: "HTTP 3000"]
+  db "Postgres" [icone: banco, legenda: "SQL", papel: dados]
+}
+site "Site" [papel: externo]
+site > gw > db
+```
+
+| No plano | Na vista isométrica |
+|---|---|
+| Nó | Bloco: losango em cima (com o nome, e o ícone acima dele) e duas laterais. A legenda fica na lateral esquerda, inclinada como a aresta |
+| Nó com o ícone `banco` | Cilindro: elipse em cima e corpo |
+| `forma: decisao` e `forma: terminal` | Um bloco comum: a figura da forma não existe na projeção, mas a linha `forma:` fica no código e volta ao plano |
+| Grupo | Piso: o retângulo do layout, girado, com a etiqueta sobre o canto de cima |
+| Papel `externo` | Traço tracejado, no bloco inteiro |
+| Conexão | Linha à altura do topo dos blocos, presa ao topo; o `conector` não a refaz |
+
+- **Layout.** O layout automático é o do plano (`direcao` vale): cada nó reserva uma pegada **quadrada**, o lado cresce com o nome (no mínimo
+  84 px) e o resultado é projetado com `X = (x − y) · 0,866` e `Y = (x + y) · 0,5 − z`. Os blocos são pintados por `x + y`
+  crescente, os de trás primeiro.
+- **Cor.** As laterais são dois tons mais escuros do preenchimento do papel (23% a esquerda e 11% a direita; 14% o corpo do cilindro), então
+  seguem a paleta do time, o modo de cor e o Alto contraste.
+- **Aviso.** Acima de 15 blocos o desenho sai, e `warnings` (API, MCP e o painel de código) diz que a vista fica pesada e difícil de ler.
+- **Sequência.** `sequencia` recusa a vista isométrica, com a linha e a coluna do valor.
+- **Mover um bloco** leva as peças (laterais, topo, ícone, nome e legenda são um grupo do canvas), o texto e as setas presas ao topo.
+  Depois de arrastar, colar, duplicar e desfazer, o editor reordena a pintura por `x + y` (o canvas não o faz sozinho).
+- **Peça solta.** A edição de uma lateral ou do topo é livre; "Aplicar" refaz o bloco. Apagar uma peça não muda o código: o bloco volta no
+  próximo "Aplicar". Apagar um bloco deixa as setas dele como o editor deixa hoje (soltas, e o próximo "Aplicar" as tira do código).
+- **Voltar para plano** (`vista: plana`, ou o painel **Estilo do diagrama** → **Vista**, ou o campo **Vista** do painel de código) devolve o desenho
+  que o código gera em plano. Posição mexida à mão segue a regra de "Aplicar": o layout é refeito.
+- **Painel.** **Vista** no painel **Estilo do diagrama** e no painel de código troca a chave, refaz o layout e vale um passo do
+  histórico (um Ctrl+Z desfaz).
+- **Fica para depois.** A seta que chega por trás de um bloco, com o recuo (#448), e os formatos de exportação (#449): o SVG do servidor,
+  o draw.io e o Visio já desenham losango e polígono fechado, mas a conferência não foi feita aqui.
 
 ## Escrito pela IA
 
