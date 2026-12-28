@@ -72,5 +72,5 @@ const source = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url)
 
 test("o menu principal e o balão de comentário ligam o bloqueio enquanto abertos", () => {
   assert.match(source("editor/Chrome.tsx"), /if \(!open\) return;[\s\S]*?const unguard = guardCanvas\(window\);[\s\S]*?unguard\(\);/);
-  assert.match(source("editor/Comments.tsx"), /const balloon = !!draft \|\| !!open;\s*useEffect\(\(\) => \{\s*if \(balloon\) return guardCanvas\(window\);\s*\}, \[balloon\]\);/);
+  assert.match(source("editor/Comments.tsx"), /const balloon = p\.placing \|\| !!draft \|\| !!open;\s*useEffect\(\(\) => \{\s*if \(balloon\) return guardCanvas\(window\);\s*\}, \[balloon\]\);/);
 });

@@ -2,6 +2,8 @@
 // escuta no documento. Sem DOM nos imports: o teste roda isto direto no Node.
 
 const EVENTS = ["keydown", "cut", "paste"] as const;
+// Soltar uma seta também muda o desenho: o canvas religa as setas selecionadas (#573).
+const CANVAS_EVENTS = [...EVENTS, "keyup"] as const;
 
 /**
  * Barra o que nasce fora da janela: o foco cai no `body` quando o botão em uso é desabilitado.
@@ -30,18 +32,18 @@ const isField = (target: EventTarget | null) => {
 };
 
 /**
- * Para o que não é janela (menu principal e balão de comentário): o desenho continua à vista e em uso,
- * então só se barra o que o mudaria. Esc e os atalhos seguem. Devolve quem desfaz.
+ * Para o que não é janela (menu principal, balão de comentário e o modo de marcar um comentário): o desenho continua à
+ * vista e em uso, então só se barra o que o mudaria. Esc e os atalhos seguem. Devolve quem desfaz.
  */
 export const guardCanvas = (root: Pick<Window, "addEventListener" | "removeEventListener">) => {
   const stop = (e: Event) => {
     if (isField(e.target)) return;
-    if (e.type === "keydown" && !changes(e as KeyboardEvent)) return;
+    if ((e.type === "keydown" || e.type === "keyup") && !changes(e as KeyboardEvent)) return;
     e.stopPropagation();
   };
-  for (const type of EVENTS) root.addEventListener(type, stop, true);
+  for (const type of CANVAS_EVENTS) root.addEventListener(type, stop, true);
   return () => {
-    for (const type of EVENTS) root.removeEventListener(type, stop, true);
+    for (const type of CANVAS_EVENTS) root.removeEventListener(type, stop, true);
   };
 };
 

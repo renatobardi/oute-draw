@@ -99,9 +99,13 @@ export const formatHint = (spec: KeySpec, mac: boolean): string => {
   return [spec.mod ? "Ctrl" : "", spec.alt ? "Alt" : "", spec.shift ? "Shift" : "", spec.label].filter(Boolean).join(" ");
 };
 
+/** Onde a seta do teclado é de quem está com o foco: um campo, ou um painel do editor (todos são `<aside>`). */
+export const OWNS_ARROWS = "input, textarea, select, [contenteditable=true], aside";
+
 /**
- * A soltura de uma seta do teclado que não é do canvas: com janela aberta ou o foco num campo. Quando ela chega à biblioteca,
- * que escuta o documento inteiro, as setas do desenho selecionadas são religadas e mudam atrás da janela. As outras teclas
- * passam: ela precisa saber que Ctrl ou espaço foi solto.
+ * A soltura de uma seta do teclado que não é do canvas: com janela aberta ou o foco num campo ou num painel (#573). Quando ela
+ * chega à biblioteca, que escuta o documento inteiro, as setas do desenho selecionadas são religadas e mudam de versão. As
+ * outras teclas passam: ela precisa saber que Ctrl ou espaço foi solto.
  */
-export const arrowReleasedElsewhere = (key: string, inField: boolean, dialogOpen: boolean) => (inField || dialogOpen) && /^Arrow(Up|Down|Left|Right)$/.test(key);
+export const arrowReleasedElsewhere = (key: string, target: EventTarget | null, dialogOpen: boolean) =>
+  /^Arrow(Up|Down|Left|Right)$/.test(key) && (dialogOpen || !!(target as Partial<Element> | null)?.closest?.(OWNS_ARROWS));

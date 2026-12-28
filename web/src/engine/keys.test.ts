@@ -75,9 +75,14 @@ test("atalhos das ações de organizar, alinhar e distribuir", () => {
   assert.deepEqual(spec("distributeY"), ["v", false, false, true]);
 });
 
-test("a soltura de uma seta não chega ao canvas com janela aberta ou o foco num campo; as outras teclas chegam", () => {
-  assert.equal(arrowReleasedElsewhere("ArrowLeft", false, true), true);
-  assert.equal(arrowReleasedElsewhere("ArrowDown", true, false), true);
-  assert.equal(arrowReleasedElsewhere("ArrowLeft", false, false), false);
-  for (const key of ["Control", " ", "Shift", "Delete"]) assert.equal(arrowReleasedElsewhere(key, true, true), false, key);
+// Sem DOM no Node: o alvo só responde a `closest`, como um elemento que está dentro de `inside`.
+const within = (inside: string) => ({ closest: (selectors: string) => (selectors.split(", ").includes(inside) ? {} : null) }) as unknown as EventTarget;
+
+test("a soltura de uma seta não chega ao canvas com janela aberta ou o foco num campo ou painel; as outras teclas chegam", () => {
+  assert.equal(arrowReleasedElsewhere("ArrowLeft", within("div"), true), true);
+  assert.equal(arrowReleasedElsewhere("ArrowDown", within("textarea"), false), true);
+  assert.equal(arrowReleasedElsewhere("ArrowUp", within("aside"), false), true);
+  assert.equal(arrowReleasedElsewhere("ArrowLeft", within("div"), false), false);
+  assert.equal(arrowReleasedElsewhere("ArrowLeft", null, false), false);
+  for (const key of ["Control", " ", "Shift", "Delete"]) assert.equal(arrowReleasedElsewhere(key, within("aside"), true), false, key);
 });
