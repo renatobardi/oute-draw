@@ -86,13 +86,18 @@ export interface DiagramHighlight {
   line?: number;
 }
 
+/** Modos da linguagem com layout próprio. */
+export type DiagramKind = "sequence" | "swimlane";
+
 export interface Diagram {
   lang: Lang;
   /**
    * `sequence` (#382): participantes (os nós) em ordem, mensagens (as conexões) em ordem, de cima para baixo.
-   * Sem grupos, título, notas nem destaques. Sem ele, o diagrama é o de sempre.
+   * Sem grupos, título, notas nem destaques.
+   * `swimlane` (#439): cada grupo é uma faixa e os nós, passos em colunas, na ordem das conexões.
+   * Sem ele, o diagrama é o de sempre.
    */
-  kind?: "sequence";
+  kind?: DiagramKind;
   title?: string;
   notes?: DiagramNote[];
   highlights?: DiagramHighlight[];

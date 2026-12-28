@@ -5,7 +5,7 @@ import { ROLE_IDS, decompile, metaOf, readDoc, type SceneElement } from "./decom
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { isPlantUml, parsePlantUml } from "./plantuml.ts";
 import { isMermaidSequence, isPlantUmlSequence, parseMermaidSequence, parsePlantUmlSequence } from "./sequence-import.ts";
-import { emptyDiagram, type DiagramStyle, type Direction, type PaletteName, type ParseResult, type Role, type View } from "./model.ts";
+import { emptyDiagram, type DiagramKind, type DiagramStyle, type Direction, type PaletteName, type ParseResult, type Role, type View } from "./model.ts";
 import { parseDsl } from "./parser.ts";
 import { printDsl } from "./print.ts";
 import { ASPECTS, resolveStyle, restyle, type ResolvedStyle, type Restyled } from "./restyle.ts";
@@ -13,7 +13,7 @@ import { STYLE_KEYS, styleWord } from "./vocab.ts";
 
 export { compileDiagram, type Compiled, type ModelElement, type ModelFile } from "./compile.ts";
 export { decompile, isAnnotation, type Decompiled, type SceneElement } from "./decompile.ts";
-export type { Diagram, Direction, ParseResult, Problem, View } from "./model.ts";
+export type { Diagram, DiagramKind, Direction, ParseResult, Problem, View } from "./model.ts";
 export { drawParsed, type DrawTarget } from "./drawParsed.ts";
 export { applyOps, parseOps, type Op, type Preview, type PreviewItem } from "./ops.ts";
 export { type ResolvedStyle } from "./restyle.ts";
@@ -93,11 +93,11 @@ export const withStyle = (source: string, patch: DiagramStyle, ownLine = false):
 export const withDirection = (source: string, direction: Direction): string => withStyle(source, { direction }, true);
 
 /** O estilo em vigor no diagrama do desenho. `null`: não há diagrama feito por código. */
-export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: PaletteName; view?: View; sequence?: boolean; hand?: boolean; mixed?: boolean }) | null => {
+export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: PaletteName; view?: View; kind?: DiagramKind; hand?: boolean; mixed?: boolean }) | null => {
   if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return handStyle(elements);
   const doc = readDoc(elements)?.doc;
   const style = doc?.style;
-  return { ...resolveStyle(style), ...(doc?.kind === "sequence" ? { sequence: true } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
+  return { ...resolveStyle(style), ...(doc?.kind === "sequence" || doc?.kind === "swimlane" ? { kind: doc.kind } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
 };
 
 /**

@@ -1,7 +1,10 @@
 // Diagrama → código, na forma canônica. É o que o painel mostra quando o desenho mudou.
 
 import type { Diagram, DiagramNode } from "./model.ts";
-import { KEYWORDS, STYLE_KEYS, iconWord, roleWord, shapeWord, styleWord } from "./vocab.ts";
+import { KEYWORDS, STYLE_KEYS, fold, iconWord, roleWord, shapeWord, styleWord } from "./vocab.ts";
+
+/** As palavras que, sozinhas na primeira linha, ligam um modo. */
+const MODES: string[] = [KEYWORDS.pt.sequence, KEYWORDS.en.sequence, KEYWORDS.pt.swimlane, KEYWORDS.en.swimlane];
 
 const quote = (s: string) => `"${s.replace(/\s+/g, " ").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
@@ -14,7 +17,7 @@ const edgeLabel = (s: string) => {
 export const printDsl = (d: Diagram): string => {
   const words = KEYWORDS[d.lang];
   const blocks: string[] = [];
-  if (d.kind === "sequence") blocks.push(words.sequence);
+  if (d.kind) blocks.push(words[d.kind]);
 
   const styles = STYLE_KEYS.flatMap((k) => {
     const v = d.style[k.key];
@@ -30,8 +33,8 @@ export const printDsl = (d: Diagram): string => {
       ...(n.caption ? [`${words.caption}: ${quote(n.caption)}`] : []),
       ...(n.role ? [`${words.role}: ${roleWord(n.role, d.lang)}`] : []),
     ];
-    // Um nó chamado `sequencia` e mais nada, sozinho na linha, seria lido como o modo (#382): o rótulo escrito evita.
-    const bare = n.label === n.id && !attrs.length && [words.sequence, KEYWORDS.pt.sequence, KEYWORDS.en.sequence].includes(n.id.toLowerCase() as never);
+    // Um nó chamado `sequencia` ou `raia` e mais nada, sozinho na linha, seria lido como o modo (#382, #439): o rótulo escrito evita.
+    const bare = n.label === n.id && !attrs.length && MODES.includes(fold(n.id));
     const label = n.label === n.id && !bare ? "" : ` ${quote(n.label)}`;
     return `${n.id}${label}${attrs.length ? ` [${attrs.join(", ")}]` : ""}`;
   };

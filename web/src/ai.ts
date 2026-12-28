@@ -75,9 +75,14 @@ export const diagramFailureText = (status: number, code: string | undefined, pro
   return shown.length ? `${head} O que ela errou: ${shown.join(" · ")}` : head;
 };
 
+/** Começo da recusa de um modo em que a edição com IA não vale (`internal/server/ai_edit.go`). */
+const EDIT_NOT_OFFERED = "A edição com IA ainda não vale";
+
 /** Por que a IA não entregou a edição, em português. `invalid_edit`: duas respostas seguidas com operação que o Draw não aceita (id que não existe, operação mal formada). */
 export const editFailureText = (status: number, code: string | undefined, problems: readonly string[] | undefined): string | null => {
   if (status !== 422 || code !== "invalid_edit") return null;
+  // Recusada antes de a IA ser chamada (#439): o servidor já diz o motivo e o que fazer.
+  if (problems?.length === 1 && problems[0].startsWith(EDIT_NOT_OFFERED)) return problems[0];
   const shown = (problems ?? []).slice(0, SHOWN_PROBLEMS);
   const head = "A IA não conseguiu propor uma edição válida, nem na segunda tentativa. O desenho não mudou. Reescreva o pedido citando o que quer mudar.";
   return shown.length ? `${head} O que ela errou: ${shown.join(" · ")}` : head;

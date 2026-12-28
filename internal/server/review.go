@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/renatobardi/oute-draw/internal/ai"
+	"github.com/renatobardi/oute-draw/internal/dsl"
 	"github.com/renatobardi/oute-draw/internal/review"
 	"github.com/renatobardi/oute-draw/internal/store"
 )
@@ -77,6 +78,9 @@ type reviewResult struct {
 	Skipped int `json:"skipped"`
 }
 
+// swimlaneNoReview is what the review says to a swimlane; the screen shows it as it is (web/src/editor/review.ts).
+const swimlaneNoReview = "A revisão ainda não vale para a raia: ela confere arquitetura e segurança."
+
 // reviewScene reviews one drawing as the given person and leaves the comments in their name.
 func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string) (reviewResult, error) {
 	if !s.ai.Enabled() {
@@ -104,6 +108,10 @@ func (s *Server) reviewScene(ctx context.Context, userID, author, sceneID string
 	outline, err := s.dsl.OutlineOf(ctx, code)
 	if err != nil {
 		return reviewResult{}, err
+	}
+	// The rules are about architecture and security, and a review spends credit (#439).
+	if outline.Kind == dsl.KindSwimlane {
+		return reviewResult{}, refuse(http.StatusUnprocessableEntity, "%s", swimlaneNoReview)
 	}
 	nodes := make([]review.Node, len(outline.Nodes))
 	for i, n := range outline.Nodes {

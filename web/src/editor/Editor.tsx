@@ -367,9 +367,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         loadComments();
         if (r.created.length > 0) setPanel("comments");
       })
-      .catch((e: unknown) => notice(reviewFailureText(e instanceof ApiError ? e.status : 0)))
+      .catch((e: unknown) => notice(reviewFailureText(e instanceof ApiError ? e.status : 0, engine ? styleFromScene(engine.elements())?.kind === "swimlane" : false)))
       .finally(() => setReviewing(false));
-  }, [sceneId, notice, loadComments]);
+  }, [sceneId, notice, loadComments, engine]);
 
   // ------------------------------------------------------------ sync + collaboration
 

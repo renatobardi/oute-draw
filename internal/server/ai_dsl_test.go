@@ -480,3 +480,22 @@ func TestThePromptLimitCountsCharactersNotBytes(t *testing.T) {
 	}
 	e.want(e.ask("ãã"), 400)
 }
+
+// The swimlane is not one of the AI's types (#439): an answer in that mode goes back once with the reason, and
+// twice is an invalid diagram.
+func TestAnAnswerInTheSwimlaneModeIsRefused(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.reply("// tipo: fluxo\n"+swimlane, flowReply)
+	if a := e.answer(e.ask("fluxo entre áreas"), 200); a.Code != flowReply {
+		t.Fatalf("answer = %+v", a)
+	}
+	calls := e.fake.calls()
+	if len(calls) != 2 || !strings.Contains(calls[1].prompt, "the mode raia (swimlane) is not available to the AI: use one of the types") {
+		t.Fatalf("%d calls: %+v", len(calls), calls)
+	}
+	e.fake.reply("// tipo: fluxo\n"+swimlane, "// tipo: fluxo\n"+swimlane)
+	a := e.answer(e.ask("fluxo entre áreas"), 422)
+	if a.Reason != invalidDiagramCode || a.Code != "" || len(a.Problems) != 1 || !strings.Contains(a.Problems[0], "raia") {
+		t.Fatalf("answer = %+v", a)
+	}
+}

@@ -4,7 +4,7 @@ import { Palette } from "lucide-react";
 import { useState } from "react";
 
 import type { TeamStyleEntry } from "../api";
-import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, type PaletteName, type ResolvedStyle, type View } from "../dsl";
+import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, type DiagramKind, type PaletteName, type ResolvedStyle, type View } from "../dsl";
 import { Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
 
@@ -41,7 +41,7 @@ export const DiagramStylePanel = ({
   onView,
   viewBusy = false,
 }: {
-  style: ResolvedStyle & { palette?: PaletteName; view?: View; sequence?: boolean; hand?: boolean; mixed?: boolean };
+  style: ResolvedStyle & { palette?: PaletteName; view?: View; kind?: DiagramKind; hand?: boolean; mixed?: boolean };
   waiting: boolean;
   /** Os estilos do workspace. */
   teamStyles: readonly TeamStyleEntry[];
@@ -128,14 +128,14 @@ export const DiagramStylePanel = ({
                 {VIEWS.map(([value, label]) => {
                   const on = (style.view ?? "flat") === value;
                   return (
-                    <OptionChip key={value} role="radio" selected={on} aria-checked={on} disabled={viewBusy || (style.sequence && value === "isometric")} onClick={() => !on && onView(value)}>
+                    <OptionChip key={value} role="radio" selected={on} aria-checked={on} disabled={viewBusy || (!!style.kind && value === "isometric")} onClick={() => !on && onView(value)}>
                       {label}
                     </OptionChip>
                   );
                 })}
               </div>
-              {style.sequence ? (
-                <p className="text-xs text-muted-foreground">A sequência não tem vista isométrica.</p>
+              {style.kind ? (
+                <p className="text-xs text-muted-foreground">{style.kind === "sequence" ? "A sequência" : "A raia"} não tem vista isométrica.</p>
               ) : (
                 style.view === "isometric" && <p className="text-xs text-muted-foreground">Na vista isométrica as linhas seguem o layout: o Conector não as refaz.</p>
               )}
