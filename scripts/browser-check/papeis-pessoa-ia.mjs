@@ -27,6 +27,7 @@ cliente > revisora : pede
 revisora > agente : delega
 agente > api : chama`;
 const CODE_ANTES = CODE.replace("[papel: pessoa]", "[papel: destaque]").replace("[papel: ia]", "[papel: mensageria]");
+const so = (process.env.DRAW_SO ?? "editor,config,larguras").split(",");
 const b = await launch();
 
 async function abrirCodigo(page) {
@@ -72,7 +73,7 @@ async function painelEstilo(page) {
 }
 const nome = (tela, tema, estado, w) => `${tela}-${tagEng}${tema}-${estado}-${fase}-${w}`;
 
-for (const theme of (process.env.DRAW_TEMA ? [process.env.DRAW_TEMA] : themes)) {
+for (const theme of !so.includes("editor") ? [] : (process.env.DRAW_TEMA ? [process.env.DRAW_TEMA] : themes)) {
   for (const width of (process.env.DRAW_LARGURA ? [Number(process.env.DRAW_LARGURA)] : widths)) {
     log(`\n== ${eng} ${fase} ${theme}-${width}`);
     const { ctx, page, id } = await desenho(width, theme);
@@ -147,7 +148,7 @@ for (const theme of (process.env.DRAW_TEMA ? [process.env.DRAW_TEMA] : themes)) 
 
 if (fase === "depois") {
   // Configurações > Estilo do time: oito linhas; uma paleta de seis papéis (salva antes da #428) abre e salva.
-  for (const theme of themes) {
+  for (const theme of !so.includes("config") ? [] : themes) {
     for (const width of widths) {
       log(`\n== ${eng} configurações ${theme}-${width}`);
       const { ctx, page } = await open(b, { width, theme });
@@ -163,6 +164,9 @@ if (fase === "depois") {
       expect(linhas === 8, `a tela de Estilo do time mostra ${linhas} linhas de cor`);
       for (const r of ["Pessoa", "IA"]) expect((await page.getByLabel(`Nome da cor do papel ${r}`).count()) === 1, `há a linha do papel ${r}`);
       expect((await page.getByLabel("Traço de Pessoa").inputValue()) === "#7a4fb5" && (await page.getByLabel("Suave de IA").inputValue()) === "#d9f0f2", "a paleta de seis abre com Pessoa e IA na cor padrão");
+      await page.getByLabel("Nome da cor do papel Pessoa").scrollIntoViewIfNeeded();
+      await page.getByLabel("Nome da cor do papel IA").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
       await shot(page, PR, nome("03-workspace-estilo-do-time", theme, "oito-papeis", width));
       await page.getByLabel("Nome da cor do papel IA").fill("Agente");
       await page.getByRole("button", { name: "Salvar estilo" }).click();
@@ -174,7 +178,7 @@ if (fase === "depois") {
     }
   }
   // De 768 a 1100 px, painel Propriedades aberto e fechado.
-  for (const width of [768, 900, 1100]) {
+  for (const width of !so.includes("larguras") ? [] : [768, 900, 1100]) {
     log(`\n== ${eng} larguras ${width}`);
     const { ctx, page } = await desenho(width, "claro");
     await page.mouse.click(width / 2, 120);
