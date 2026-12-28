@@ -278,3 +278,35 @@ func TestAPresetsReadErrorRefusesTheCallBeforeTheProviderAndTheDebit(t *testing.
 		t.Fatalf("%d edit calls reached the provider", n)
 	}
 }
+
+// A palette saved with the six roles of before #428 opens and saves with no error: the new roles take the default.
+func TestTeamStyleSavedWithSixRolesOpensAndSavesAgain(t *testing.T) {
+	e := setup(t)
+	e.roles()
+	body := teamStyleBody()
+	six := map[string]store.PaletteColor{}
+	for id, c := range body["palette"].(map[string]store.PaletteColor) {
+		if id != "pessoa" && id != "ia" {
+			six[id] = c
+		}
+	}
+	body["palette"] = six
+	var got teamStyleView
+	e.want(e.do("PUT", "/api/team-style", adminEmail, body), 200).json(t, &got)
+	def := store.DefaultTeamStyle().Palette
+	if len(got.Style.Palette) != 8 || got.Style.Palette["pessoa"] != def["pessoa"] || got.Style.Palette["ia"] != def["ia"] || got.Style.Palette["servico"].Stroke != "#0a5cad" {
+		t.Fatalf("saved with six = %+v, want the eight roles, the new ones in the default colour", got.Style.Palette)
+	}
+	// Opened and saved again, as the editor does.
+	var again teamStyleView
+	e.want(e.do("GET", "/api/team-style", viewerEmail, nil), 200).json(t, &again)
+	e.want(e.do("PUT", "/api/team-style", adminEmail, map[string]any{
+		"name": again.Style.Name, "palette": again.Style.Palette, "color": again.Style.Color, "finish": again.Style.Finish,
+		"font": again.Style.Font, "connector": again.Style.Connector, "text": again.Style.Text,
+	}), 200)
+	// A palette lacking an old role is still refused.
+	delete(six, "dados")
+	six["pessoa"] = def["pessoa"]
+	body["palette"] = six
+	e.want(e.do("PUT", "/api/team-style", adminEmail, body), 400)
+}
