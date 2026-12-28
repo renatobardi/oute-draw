@@ -59,8 +59,11 @@ const exact = (arrow: Item) => !arrow.angle && (!arrow.roundness || arrow.points
 export interface ArrowLabels {
   /** Os elementos que chegaram de fora: quem os mudou já cuidou do rótulo. */
   accept(elements: readonly unknown[]): void;
-  /** Onde pôr os rótulos que ficaram para trás desde a última vez, por id; vazio quando não há nenhum. */
-  behind(elements: readonly unknown[]): Map<string, Point>;
+  /**
+   * Onde pôr os rótulos que ficaram para trás desde a última vez, por id; vazio quando não há nenhum. `done`: as setas
+   * do código que acabaram de ser traçadas com o rótulo no lugar (`diagram.ts`).
+   */
+  behind(elements: readonly unknown[], done?: ReadonlySet<string>): Map<string, Point>;
 }
 
 export const followArrowLabels = (): ArrowLabels => {
@@ -71,7 +74,7 @@ export const followArrowLabels = (): ArrowLabels => {
     accept(elements) {
       for (const el of elements as readonly Item[]) remote.set(el.id, el.version);
     },
-    behind(raw) {
+    behind(raw, done) {
       const elements = raw as readonly Item[];
       const labels = elements.filter((el) => el.type === "text" && !el.isDeleted && el.containerId);
       const wanted = new Set(labels.map((l) => l.containerId));
@@ -107,7 +110,7 @@ export const followArrowLabels = (): ArrowLabels => {
         if (!frame || !Number.isFinite(center.x) || !Number.isFinite(center.y)) continue;
         nextParts.set(part.id, { arrow: arrow.version, part: part.version, frame, center });
         // Só o que ficou para trás: a peça que também mudou (grupo, desfazer, refazer) já está onde deve.
-        if (!parts || !was || was.arrow === arrow.version || was.part !== part.version || remote.get(arrow.id) === arrow.version) continue;
+        if (!parts || !was || was.arrow === arrow.version || was.part !== part.version || done?.has(arrow.id) || remote.get(arrow.id) === arrow.version) continue;
         const [ox, oy] = [center.x - was.frame.middle.x, center.y - was.frame.middle.y];
         const [along, aside] = [ox * was.frame.tx + oy * was.frame.ty, -ox * was.frame.ty + oy * was.frame.tx];
         const to = {

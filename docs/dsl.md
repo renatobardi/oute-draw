@@ -444,6 +444,10 @@ está em [Outros formatos](formatos.md).
   trocar o papel; tracejar uma conexão; religar uma seta; apagar; copiar um nó; ligar dois nós do
   diagrama com uma seta feita à mão.
 - Mover ou redimensionar não muda o código, e "Aplicar" refaz o layout.
+- Mover um nó traça de novo as ligações dele, com o conector do estilo: dobras em ângulo reto, pontas na borda e o rótulo ao lado. A
+  linha não desvia dos outros nós, como no painel "Estilo do diagrama"; "Aplicar" desvia. Fica como está a ligação com dobra posta à mão.
+- Arrastar o quadro de um grupo leva o que o código pôs nele e está dentro dele: nós, grupos, notas, destaques e as setas entre eles. O nó
+  que foi arrastado para fora do quadro e o que foi desenhado à mão ficam. Numa raia, a faixa anda sozinha.
 - Enquanto o desenho diz o mesmo que o texto escrito, o texto fica como está. Quando o desenho
   muda, o código é reescrito na forma canônica e **os comentários se perdem**.
 - Texto escrito e não aplicado continua no campo ao fechar e reabrir o painel, enquanto o desenho
