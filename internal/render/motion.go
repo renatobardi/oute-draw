@@ -296,6 +296,7 @@ const (
 type letterform struct {
 	letter     rune
 	size, font float64
+	angle      float64 // turned, a letter is drawn apart
 }
 
 type canvas struct {
@@ -376,7 +377,7 @@ func (c canvas) text(el scene.Element, see bool) float64 {
 		line++
 		longest = max(longest, line)
 		figure = figure || r >= 0x2000
-		if g := (letterform{r, size, t.Font}); !c.glyphs[g] {
+		if g := (letterform{r, size, t.Font, el.Angle}); !c.glyphs[g] {
 			c.glyphs[g] = true
 			kept := min(size, keptGlyph) / 16
 			total += weighGlyph * max(1, kept*kept/2)

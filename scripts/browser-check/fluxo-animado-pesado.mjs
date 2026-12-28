@@ -25,11 +25,12 @@ const CASOS = {
   letraEnorme: [() => letra("W", 900, { opacity: 50 })],
   emojiEnorme: [() => letra("😀", 400)],
   letrasDiferentes: [(i) => letra(Array.from({ length: 80 }, (_, k) => String.fromCharCode(0x4e00 + i * 80 + k)).join(""), 16, { height: 20 })],
+  girado: [(i) => letra("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 60, { height: 75, angle: 0.02 * (i + 1) })],
   alto: [() => ({ ...cheia, opacity: 50 }), [longe(0, 1e6)]],
   largo: [() => ({ ...cheia, opacity: 50 }), [longe(1e6, 0)]],
 };
 /** Os desenhos que a auditoria do #570 achou, e que têm de sair parados. */
-const PARADOS = { letraEnorme: 150, alto: 300, livre: 200, opaco: 300 };
+const PARADOS = { letraEnorme: 150, alto: 300, livre: 200, opaco: 300, girado: 57 };
 const desenho = (nome, n) => {
   const [um, mais = []] = CASOS[nome];
   return [...mais, ...Array.from({ length: n }, (_, i) => ({ x: i % 30, y: i % 20, ...um(i), id: `e${i}` })), seta];

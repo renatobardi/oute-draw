@@ -105,7 +105,7 @@ export const tooHeavy = (elements: readonly FlowElement[], slide: Slide | null =
         }
         longest = Math.max(longest, ++line);
         figure ||= letter.codePointAt(0)! >= 0x2000;
-        const glyph = `${letter}|${size}|${el.fontFamily}`;
+        const glyph = `${letter}|${size}|${el.fontFamily}|${el.angle}`;
         if (glyphs.has(glyph)) continue;
         glyphs.add(glyph);
         const kept = Math.min(size, KEPT_GLYPH) / 16;
