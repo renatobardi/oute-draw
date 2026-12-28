@@ -26,6 +26,11 @@ export const figureAttrs = (attrs: Record<string, unknown> | undefined): FigureA
 
 const altText = (caption: string) => caption.replace(/\s+/g, " ").replace(/[\\[\]]/g, "\\$&").trim();
 
+/** O endereço que a figura ganha na leitura por agente (agent/document.ts). */
+export const FIGURE_SCHEME = "draw:figura/";
+/** A legenda de lá é lida de volta: tudo o que o Markdown interpretaria sai protegido. */
+const agentAlt = (caption: string) => caption.replace(/\s+/g, " ").trim().replace(/[\\[\]()<>`*_~&]/g, "\\$&");
+
 export const Figure = Node.create({
   name: "figure",
   group: "block",
@@ -72,8 +77,9 @@ export const Figure = Node.create({
 
   // `src` só existe na cópia que a exportação monta (markdown.ts).
   renderMarkdown: (node) => {
-    const alt = altText(figureAttrs(node.attrs).caption) || "Figura";
     const src = node.attrs?.src;
+    if (typeof src === "string" && src.startsWith(FIGURE_SCHEME)) return `![${agentAlt(figureAttrs(node.attrs).caption)}](${src})`;
+    const alt = altText(figureAttrs(node.attrs).caption) || "Figura";
     return typeof src === "string" ? `![${alt}](${src})` : `*${alt} (figura indisponível)*`;
   },
 });

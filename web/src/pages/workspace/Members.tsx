@@ -8,6 +8,8 @@ import { Avatar } from "../../ui/Avatar";
 import { Badge, Button, Card, Icon, Input, Label, Select, Skeleton } from "../../ui/components";
 import { ConfirmDialog } from "../../ui/dialogs";
 import { ROLE_LABEL, inviteLink } from "../../workspace";
+import { swap } from "./autoRefresh";
+import { useAutoRefresh } from "./useAutoRefresh";
 
 const RANK: Record<MemberRole, number> = { viewer: 1, editor: 2, admin: 3, owner: 4 };
 
@@ -56,6 +58,10 @@ export const Members = ({ me, users, onChanged, onLeft }: { me: Me; users: Membe
     if (manages) api.invites().then(setInvites).catch(fail);
   }, [manages, fail]);
   useEffect(loadInvites, [loadInvites]);
+  // Sem pedido da pessoa, falha não aparece: o ciclo seguinte tenta outra vez (#496).
+  useAutoRefresh(async () => {
+    if (manages && invites) await api.invites(invites).then((next) => setInvites(swap<Invite[] | null>(invites, next)), () => undefined);
+  });
 
   const run = (call: Promise<unknown>) => {
     setError("");
