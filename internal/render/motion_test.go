@@ -239,12 +239,15 @@ func TestMovingPictureHostile(t *testing.T) {
 	}
 }
 
+// The arrows are small: a point costs the reader to paint (weighPoint), so with the most points allowed
+// there is room for little else, and what these graphs are for is how many arrows, not how long.
+//
 // chain, rings and mesh are graphs that would cost the most: the longest way, a cycle on every
 // node, and every arrow between few nodes.
 func motionGraph(kind string, arrows, points int) []json.RawMessage {
 	path := make([]string, points)
 	for i := range path {
-		path[i] = fmt.Sprintf("[%d,%d]", i*7%90, i*13%50)
+		path[i] = fmt.Sprintf("[%d,%d]", i*7%9, i*13%5)
 	}
 	d := strings.Join(path, ",")
 	out := make([]json.RawMessage, 0, arrows+1)
@@ -332,7 +335,7 @@ func TestMovingPictureTime(t *testing.T) {
 		raw := motionGraph(kind, maxMotionArrows, maxMotionPoints/maxMotionArrows)
 		// As many shapes as still move, each with what code writes on it; and, in the last round, as many
 		// as the route reads (8 MiB of elements), which come out still.
-		shapes := 1000
+		shapes := 300
 		if kind == "pesado" {
 			shapes = 30_000
 		}

@@ -245,7 +245,7 @@ func byLevel(all []leg) {
 // tooHeavy tells whether the still picture costs too much to be painted over and over: a browser that
 // animates anything in an <img> paints all of it again at every frame, so what a reader pays once in the
 // still picture is paid many times a second in the moving one. The weights are milliseconds measured with
-// scripts/browser-check/fluxo-animado-pesado.mjs, without a graphics card; web/src/motion/weight.ts has
+// scripts/browser-check/fluxo-animado-pesado.mjs, without a graphics card, and most of them rounded up; web/src/motion/weight.ts has
 // the same ones, and both are held to testdata/peso-do-fluxo.json.
 func tooHeavy(shown []Shown) bool {
 	els := make([]scene.Element, len(shown))
@@ -260,32 +260,58 @@ func tooHeavy(shown []Shown) bool {
 	if !(w <= maxCoordinate && h <= maxCoordinate) {
 		return true
 	}
-	page, across := w*h, math.Hypot(w, h)
+	// The part a reader has on the screen at once. A picture fits the page by its width, or keeps its
+	// own size, so one far taller or wider than a screen shows a piece of it, and not a small one.
+	wide := min(w, maxShown)
+	tall := min(h, wide)
+	c := canvas{area: wide * tall, across: math.Hypot(wide, tall), glyphs: map[letterform]bool{}}
 	total := 0.0
 	for _, el := range shown {
-		total += weight(el, page, across)
+		total += c.weight(el)
 	}
 	// Written so that what is not a number is too heavy.
 	return !(total <= maxMotionWeight)
 }
 
-func weight(el Shown, page, across float64) float64 {
-	const (
-		one    = 0.02   // any element
-		length = 0.15   // a line as long as the picture is across
-		paint  = 1.5    // a fill as large as the picture
-		layer  = 2.0    // one that is see-through, or cut by its slide
-		dash   = 0.0025 // each dash
-		dot    = 0.01   // each dot
-		letter = 0.0005 // each byte of text
-	)
+// maxShown is the widest part of a picture taken to be on the screen at once.
+const maxShown = 1600
+
+// The weights, in milliseconds.
+const (
+	weighOne    = 0.006  // any element
+	weighPoint  = 0.0045 // each point of a line, a stroke or an arrow
+	weighLength = 0.1    // a line as long as the screen is across
+	weighHatch  = 0.02   // the same, of a hatched fill
+	weighPaint  = 2.0    // a fill as large as the screen
+	weighLayer  = 2.0    // one that is see-through, or cut by its slide
+	weighDash   = 0.0025 // each dash
+	weighDot    = 0.01   // each dot
+	weighLetter = 0.0005 // each letter
+	weighGlyph  = 0.025  // each different letter, at 16 px: browsers keep only so many drawn
+	weighFigure = 30.0   // a large emoji as large as the screen, scaled again at every frame
+
+	keptGlyph = 256 // past this size a letter is an outline
+)
+
+type letterform struct {
+	letter     rune
+	size, font float64
+}
+
+type canvas struct {
+	area, across float64
+	glyphs       map[letterform]bool
+}
+
+// part is how much of the screen an area takes.
+func (c canvas) part(area float64) float64 { return min(area/c.area, 1) }
+
+func (c canvas) weight(el Shown) float64 {
+	see := el.Style != nil && el.Style.Opacity < 100
 	if el.Kind == "text" {
-		if el.Text == nil {
-			return one
-		}
-		return one + letter*float64(len(el.Text.Value))
+		return c.text(el.Element, see)
 	}
-	width, height, long := math.Abs(el.Width), math.Abs(el.Height), 0.0
+	width, height, long, corners := math.Abs(el.Width), math.Abs(el.Height), 0.0, 4.0
 	if pts := points(el.Element); el.Path != nil {
 		b, _ := Bounds([]scene.Element{el.Element})
 		width, height = b.MaxX-b.MinX, b.MaxY-b.MinY
@@ -295,32 +321,74 @@ func weight(el Shown, page, across float64) float64 {
 		if len(pts) == 0 {
 			width, height = 0, 0
 		}
+		corners += float64(len(pts))
 	} else {
 		long = 2 * (width + height)
 	}
-	area := min(width*height/page, 1)
 	thick := strokeWidth(el.Element)
-	total := one + length*long/across + paint*long*thick/page
+	area := c.part(width * height)
+	total := weighOne + weighPoint*(corners-4) + weighLength*long/c.across + weighPaint*(long+thick*corners)*thick/c.area
 	if el.Style != nil {
 		switch el.Style.StrokeStyle {
 		case "dashed":
-			total += dash * long / (11 + 2*thick)
+			total += weighDash * long / (11 + 2*thick)
 		case "dotted":
-			total += dot * long / (4 + thick)
+			total += weighDot * long / (4 + thick)
 		}
 		if visible(el.Style.Fill) || el.Kind == "image" {
-			total += paint * area
+			total += weighPaint * area
 		}
 		if ways := directions(el.Element); ways > 0 {
 			gap := max(4*thick, 4, max(width, height)/maxHatchLines)
-			total += length * float64(ways) * min(width*height, page) / gap / across
-		}
-		if el.Style.Opacity < 100 {
-			total += layer * area
+			total += weighHatch * float64(ways) * min(width*height, c.area) / gap / c.across
 		}
 	}
+	layer := c.part((width + thick) * (height + thick))
+	if see {
+		total += weighLayer * layer
+	}
 	if el.clip != nil {
-		total += layer * area
+		total += weighLayer * layer
+	}
+	return total
+}
+
+func (c canvas) text(el scene.Element, see bool) float64 {
+	t := el.Text
+	if t == nil {
+		return weighOne
+	}
+	size, lead := t.Size, t.LineHeight
+	if size <= 0 {
+		size = 16
+	}
+	if lead <= 0 {
+		lead = 1.25
+	}
+	total, figure := weighOne, false
+	letters, line, longest, lines := 0, 0, 0, 1
+	for _, r := range t.Value {
+		letters++
+		if r == '\n' {
+			line, lines = 0, lines+1
+			continue
+		}
+		line++
+		longest = max(longest, line)
+		figure = figure || r >= 0x2000
+		if g := (letterform{r, size, t.Font}); !c.glyphs[g] {
+			c.glyphs[g] = true
+			kept := min(size, keptGlyph) / 16
+			total += weighGlyph * max(1, kept*kept/2)
+		}
+	}
+	area := c.part(float64(lines) * size * lead * float64(longest) * size)
+	total += weighLetter*float64(letters) + weighPaint*area
+	if see {
+		total += weighLayer * area
+	}
+	if figure && size > 200 {
+		total += weighFigure * area
 	}
 	return total
 }

@@ -87,7 +87,7 @@ test("o que custa caro repintar a cada quadro sai parado; os casos são os do se
 });
 
 test("seta que não se vê não corre", () => {
-  for (const extra of [{ opacity: 0 }, { strokeColor: "transparent" }, { isDeleted: true }]) assert.equal(flowSvg([arrow("a", "x", "y", [[0, 0], [9, 0]], extra)], [0, 0]), "");
+  for (const extra of [{ opacity: 0 }, { strokeColor: "transparent" }, { strokeColor: "#1c191700" }, { strokeColor: "#0000" }, { isDeleted: true }]) assert.equal(flowSvg([arrow("a", "x", "y", [[0, 0], [9, 0]], extra)], [0, 0]), "");
 });
 
 test("sem o fluxo a composição é a de sempre, e o fundo escuro só converte cor", () => {

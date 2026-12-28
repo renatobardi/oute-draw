@@ -126,7 +126,8 @@ const resolver = (elements: readonly FlowElement[]) => {
 };
 
 /** Seta que não se vê não corre: o ponto andaria sobre o papel vazio. */
-const unseen = (el: FlowElement) => el.opacity === 0 || el.strokeColor === "transparent";
+const unseen = (el: FlowElement) =>
+  el.opacity === 0 || (typeof el.strokeColor === "string" && /^(transparent|#[0-9a-f]{3}0|#[0-9a-f]{6}00)$/i.test(el.strokeColor.trim()));
 
 const linksOf = <T extends FlowElement>(elements: readonly T[], { tile, node }: ReturnType<typeof resolver>): Link<T>[] => {
   const out: Link<T>[] = [];
