@@ -34,6 +34,7 @@ func TestTheWorkspaceTurnsTheAIOff(t *testing.T) {
 		"edit":           e.do("POST", "/api/ai/edit-diagram", editor, map[string]string{"dsl": "a\n", "prompt": "mais um"}),
 		"image":          e.do("POST", "/api/ai/image-to-diagram", editor, []byte("x"), "Content-Type", "image/png"),
 		"review":         e.do("POST", "/api/scenes/"+id+"/review", editor, nil),
+		"chat":           e.do("POST", "/api/scenes/"+id+"/chat", editor, map[string]string{"dsl": "a\n", "message": "mais um"}),
 		"admin":          e.generate(admin),
 		"by its address": e.do("POST", "/api/w/oute/ai/text-to-diagram", editor, map[string]string{"prompt": "fluxo"}),
 	} {
