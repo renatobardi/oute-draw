@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { toSceneElement } from "../engine/draw.ts";
-import { codeFromScene, decompile, drawParsed, isAnnotation, parseCode, type SceneElement } from "../dsl/index.ts";
+import { codeFromScene, decompile, drawParsed, isAnnotation, parseCode, restyleScene, styleFromScene, type SceneElement } from "../dsl/index.ts";
 import { Conversation, readUndo, type ChatAnswer, type ChatDeps, type ChatRequest } from "./chat.ts";
 
 type El = SceneElement & Record<string, unknown> & { x: number; y: number; version: number };
@@ -444,6 +444,41 @@ test("mudar e desfazer volta ao mesmo desenho com grupo, vista isométrica, nota
     assert.deepEqual(look(engine), before, source);
     assert.equal(code(engine), source, "o código volta como a pessoa o escreveu");
   }
+});
+
+for (const [kind, other] of [
+  ["tabela", 'tabela\ncolunas: "Nome", "Valor"\nlinha: "a", "1"\n'],
+  ["raia", 'raia\ngrupo "Vendas" {\n  pede "Pede"\n}\n'],
+  ["sequência", 'sequencia\ncliente "Cliente"\napi "API"\ncliente > api : pede\n'],
+] as const)
+  test(`#585: o desenho virou ${kind} depois da fala: “Desfazer” diz isso, não muda nada, e a conversa segue`, async () => {
+    const engine = fakeEngine();
+    const { chat, said } = start(engine, [created, redis, { say: "Segue.", dsl: null }]);
+    await chat.send("desenha");
+    await chat.send("põe um Redis");
+    assert.deepEqual(parseCode(other).errors, []);
+    assert.ok(await drawParsed(engine as never, parseCode(other).diagram, other));
+    const before = look(engine);
+    const steps = engine.steps();
+    await chat.undo();
+    assert.match(said().text, /virou outro tipo de diagrama/);
+    assert.equal(said().failed, true);
+    assert.equal(engine.steps(), steps);
+    assert.deepEqual(look(engine), before);
+    assert.equal(chat.get().busy, false);
+    assert.equal(await chat.send("me explica"), true);
+    assert.equal(said().text, "Segue.");
+  });
+
+test("#583: a paleta escolhida no painel continua depois de uma fala", async () => {
+  const engine = fakeEngine();
+  const { chat } = start(engine, [created, redis]);
+  await chat.send("desenha");
+  engine.patchElements(restyleScene(engine.elements(), { style: { palette: "contraste" } }).patches, []);
+  const stroke = engine.get("dsl-n-banco").strokeColor;
+  await chat.send("põe um Redis");
+  assert.equal(styleFromScene(engine.elements())?.palette, "contraste");
+  assert.equal(engine.get("dsl-n-banco").strokeColor, stroke);
 });
 
 test("a raia é recusada pelo servidor antes da IA; se uma operação chegasse, não entraria", async () => {

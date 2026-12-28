@@ -12,8 +12,9 @@ estilo do time mudou a paleta ou o modo da cor depois que o desenho foi feito (o
 próprias), "Aplicar" repinta: quando nenhum nó nem grupo tem mais a cor que o código desenharia e papéis diferentes continuam com cores diferentes (tudo pintado de uma cor só é da mão), o que as peças iguais mostram é do
 estilo antigo, e só o que destoa delas é da mão. Os limites dessa conta: sem iguais para comparar (um nó só de um papel), o que foi
 pintado à mão antes da troca se perde, e o mesmo acontece se todos os nós e grupos foram pintados à mão, cada papel de uma cor; num desenho de um papel só, a cor
-da tela conta como da mão; se o time trocou a cor de só alguns papéis, a antiga fica até escolher o estilo no painel. Desenho
-que usa uma paleta escolhida no painel perde a paleta ao "Aplicar", e com ela a cor à mão onde o código passa a pintar outra.
+da tela conta como da mão; se o time trocou a cor de só alguns papéis, a antiga fica até escolher o estilo no painel. A
+paleta escolhida no painel fica no desenho, não no código, e "Aplicar" a mantém. A exceção é o Alto contraste, que não usa a
+chave `cor`: se o código novo diz outra `cor`, vale o código, e a paleta sai.
 "Desfazer" volta num passo só. A API e o MCP (`update_scene`, `edit_scene`, `apply_diff`) ainda refazem tudo, sem manter o que era da mão.
 
 ```

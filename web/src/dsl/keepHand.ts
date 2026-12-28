@@ -11,7 +11,7 @@ import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { drawParsed, type DrawTarget } from "./drawParsed.ts";
 import { codeFromScene, parseCode } from "./index.ts";
 import { pairGroups } from "./merge.ts";
-import type { Diagram, Problem } from "./model.ts";
+import type { Diagram, DiagramStyle, Problem } from "./model.ts";
 import { TABLE_ID } from "./table.ts";
 
 type El = SceneElement & Record<string, unknown>;
@@ -222,6 +222,13 @@ export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: 
 const TRIES = 3;
 
 /**
+ * O código novo com a paleta escolhida no painel (#583), que mora no desenho e não no código. O Alto contraste não usa a `cor`
+ * do código: se o código novo diz outra, vale o código, e a paleta sai.
+ */
+const withPalette = (next: Diagram, now: Diagram | undefined, palette: DiagramStyle["palette"]): Diagram =>
+  !palette || (palette === "contraste" && next.style.color && next.style.color !== now?.style.color) ? next : { ...next, style: { ...next.style, palette } };
+
+/**
  * `drawParsed` de "Aplicar" (#578): o que a mão tinha posto no diagrama de agora fica no novo. A conta pede o que o código de
  * agora desenharia, então são dois layouts; um só quando o código não mudou ou não há diagrama. Se ele não se desenha, o
  * novo entra como sai do código.
@@ -239,15 +246,16 @@ export const drawKeepingHand = async (
     const read = now === null ? null : parseCode(now);
     const here = read && !read.errors.length ? read.diagram : null;
     // A paleta escolhida no painel mora no desenho, não no código: sem ela, a cor dela pareceria posta à mão.
-    const palette = readDoc(engine.elements())?.doc.style.palette;
+    const palette = now === null ? undefined : readDoc(engine.elements())?.doc.style.palette;
+    const wanted = withPalette(diagram, read?.diagram, palette);
     if (here && palette) here.style.palette = palette;
     let base: readonly ModelElement[] | undefined;
-    if (here && (now !== kept || palette)) {
+    if (here && now !== kept) {
       try {
         await prepare(here.nodes.map((n) => n.icon));
         base = (await compileDiagram(here, now!)).elements;
       } catch {
-        return drawParsed(engine, diagram, kept, prepare, proceed, warn);
+        return drawParsed(engine, wanted, kept, prepare, proceed, warn);
       }
     }
     // Na última vez entra de todo jeito, como "Aplicar" sempre fez.
@@ -256,10 +264,10 @@ export const drawKeepingHand = async (
       elements: () => engine.elements(),
       applyDiagram: (fresh, files, remove) => {
         const drawn = fresh as readonly ModelElement[];
-        engine.applyDiagram(here ? keepHand(engine.elements(), here, base ?? drawn, diagram, drawn) : drawn, files, remove);
+        engine.applyDiagram(here ? keepHand(engine.elements(), here, base ?? drawn, wanted, drawn) : drawn, files, remove);
       },
     };
-    if (await drawParsed(target, diagram, kept, prepare, () => proceed() && still(), warn)) return true;
+    if (await drawParsed(target, wanted, kept, prepare, () => proceed() && still(), warn)) return true;
     if (!proceed()) return false;
   }
 };

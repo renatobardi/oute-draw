@@ -93,6 +93,7 @@ const CHANGED = "O desenho mudou enquanto a IA respondia, e a resposta não vale
 const REFUSED = "Não foi possível aplicar a resposta da IA. O desenho não mudou: escreva de outro jeito.";
 const NOTHING = "Não há mudança desta conversa para desfazer.";
 const ALREADY = "A última mudança da conversa já não está no desenho. Nada mudou agora.";
+const OTHER_KIND = "Depois desta fala o desenho virou outro tipo de diagrama, e ela não se desfaz nele. Nada mudou.";
 
 /**
  * "Desfaz", sozinho ou no começo da frase ("Desfaz. Agora agrupa…"): é da tela, sem IA. "Desfaz a ligação entre A e B" é um
@@ -393,8 +394,10 @@ export class Conversation {
       // Alguém refez o diagrama depois: as posições e as setas são outras, e a conta é pelo código.
       const parsed = (code: string | null) => (code === null ? emptyDiagram() : parseCode(code).diagram);
       const done = await this.redraw(alive, (now) => {
-        const here = parsed(now);
-        const back = revertDiagram(parsed(change.codeBefore), parsed(change.codeAfter), here);
+        const [here, after] = [parsed(now), parsed(change.codeAfter)];
+        // Outro modo (tabela, raia, sequência…): a conta misturaria os dois, num código que não se desenha (#585).
+        if (now !== null && here.kind !== after.kind) return OTHER_KIND;
+        const back = revertDiagram(parsed(change.codeBefore), after, here);
         gone = printDsl(back) === printDsl(here);
         return gone ? ALREADY : back;
       });
