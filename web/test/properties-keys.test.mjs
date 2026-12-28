@@ -50,34 +50,71 @@ after(async () => {
   await win?.happyDOM.close();
 });
 
-test("com o foco na folha, Delete, Backspace e setas não chegam ao documento; fora dela, chegam", async () => {
+const editing = ["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+const press = (target, key, extra = {}) => {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
+  target.dispatchEvent(event);
+  return event;
+};
+
+/** Monta a folha e devolve o que o documento (onde o canvas escuta) recebe e as seleções que ela pede. */
+const mount = async (t) => {
+  await lib.act(async () => reactRoot?.unmount());
   document.body.innerHTML = "<div id=root></div>";
   reactRoot = lib.createRoot(document.getElementById("root"));
   const node = { id: "n", type: "rectangle", isDeleted: false, opacity: 100, strokeWidth: 2 };
   const nothing = () => {};
-  const props = { engine: { elements: () => [node], setStyle: nothing }, selected: [node], theme: "light", canEdit: true, commenting: false, onCommand: nothing, onRole: nothing, onLink: nothing };
+  const selections = [];
+  const engine = { elements: () => [node], setStyle: nothing, select: (ids) => selections.push(ids) };
+  const props = { engine, selected: [node], theme: "light", canEdit: true, commenting: false, onCommand: nothing, onRole: nothing, onLink: nothing };
   await lib.act(async () => reactRoot.render(lib.createElement(lib.Properties, props)));
-
   const reached = [];
   const onDocument = (e) => reached.push(e.key);
   document.addEventListener("keydown", onDocument);
-  const press = (target, key, extra = {}) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
-
+  t.after(() => document.removeEventListener("keydown", onDocument));
   const sheet = document.querySelector("aside");
+  return { sheet, reached, selections };
+};
+
+test("com o foco na folha, Delete, Backspace e setas não chegam ao documento; fora dela, chegam", async (t) => {
+  const { sheet, reached } = await mount(t);
   // É quem recebe o foco quando o clique num botão não o dá ao botão (WebKit).
   assert.equal(sheet.getAttribute("tabindex"), "-1");
   const inside = [sheet, sheet.querySelector("button[aria-pressed]"), sheet.querySelector('button[role="radio"]'), sheet.querySelector('input[type="range"]')];
-  const editing = ["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
   for (const target of inside) for (const key of editing) press(target, key);
   assert.deepEqual(reached, []);
 
-  // Esc, Tab e os atalhos seguem para o documento.
-  for (const key of ["Escape", "Tab"]) press(inside[1], key);
+  // Tab e os atalhos seguem para o documento.
+  press(inside[1], "Tab");
   press(inside[1], "d", { ctrlKey: true });
-  assert.deepEqual(reached.splice(0), ["Escape", "Tab", "d"]);
+  assert.deepEqual(reached.splice(0), ["Tab", "d"]);
 
   // Com o foco no canvas (fora da folha), apagar e mover continuam chegando.
   for (const key of editing) press(document.body, key);
   assert.deepEqual(reached, editing);
-  document.removeEventListener("keydown", onDocument);
+});
+
+test("Esc na folha não chega ao documento e desfaz a seleção", async (t) => {
+  const { sheet, reached, selections } = await mount(t);
+  press(sheet.querySelector("button[aria-pressed]"), "Escape");
+  press(sheet, "Escape");
+  assert.deepEqual(reached, []);
+  assert.deepEqual(selections, [[], []]);
+});
+
+test("Tab e Shift+Tab giram dentro da folha", async (t) => {
+  // O happy-dom não calcula caixas: sem isto, a regra do Tab trata todo controle como escondido.
+  t.mock.method(win.HTMLElement.prototype, "getClientRects", () => [{}]);
+  const { sheet } = await mount(t);
+  const items = [...sheet.querySelectorAll("button:not([disabled]), input:not([disabled])")];
+  const [first, last] = [items[0], items.at(-1)];
+  // `ok` com `===`: a diferença de dois nós do DOM, impressa por `equal`, esgota a memória.
+  for (const [from, shiftKey, to] of [[first, true, last], [last, false, first], [sheet, true, last], [sheet, false, first]]) {
+    from.focus();
+    assert.equal(press(from, "Tab", { shiftKey }).defaultPrevented, true);
+    assert.ok(document.activeElement === to, `${from.getAttribute("aria-label") ?? from.textContent}: Tab com Shift=${shiftKey}`);
+  }
+  // No meio, quem anda é o navegador.
+  items[1].focus();
+  assert.equal(press(items[1], "Tab").defaultPrevented, false);
 });
