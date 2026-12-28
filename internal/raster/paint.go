@@ -70,6 +70,8 @@ type canvas struct {
 	buf   sfnt.Buffer
 	runes int
 	said  int
+	// The strokes of hatched fills are counted over the whole drawing, not by run.
+	hatch render.Hatching
 	// What was read of each file, so an icon used by a hundred nodes is read once.
 	icons    map[string]*oksvg.SvgIcon
 	pictures map[string]image.Image
@@ -193,7 +195,7 @@ func (c *canvas) toView() rasterx.Matrix2D {
 }
 
 func (c *canvas) shapes(run []scene.Element) {
-	icon, err := oksvg.ReadIconStream(bytes.NewReader(render.Shapes(run, c.view)), oksvg.IgnoreErrorMode)
+	icon, err := oksvg.ReadIconStream(bytes.NewReader(render.Shapes(run, c.view, &c.hatch)), oksvg.IgnoreErrorMode)
 	if err != nil {
 		return
 	}
