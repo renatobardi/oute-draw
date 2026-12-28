@@ -182,6 +182,7 @@ export class Rewrites {
   }
   /** Um texto que virou outro no mesmo lugar guarda o que se digita nele, mas pode ter ficado com o do vizinho. */
   turned(from: JSONContent | JSONContent[], to: PMNode) {
+    if (textOf(from) === to.textContent) return;
     const before = textblocksOf(from);
     const at = this.written.length;
     this.came(to);
@@ -399,7 +400,7 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
       if (node.isTextblock || node.isLeaf) {
         rewrites.turned(was, node);
         // Com quebra de linha há mais de um texto no bloco, e o que encosta numa quebra que mudou pode ser trocado.
-        const texts = node.isLeaf ? [] : y.toArray().flatMap((c) => (c instanceof Y.XmlText ? [{ c, text: (c.toDelta() as { insert: unknown }[]).map((d) => d.insert).join("") }] : []));
+        const texts = Array.isArray(was) || was.content?.every((c) => c.type === "text") ? [] : y.toArray().flatMap((c) => (c instanceof Y.XmlText ? [{ c, text: (c.toDelta() as { insert: unknown }[]).map((d) => d.insert).join("") }] : []));
         updateYFragment(doc, y, node, meta());
         for (const { c, text } of texts) if (c._item?.deleted) rewrites.gone({ type: "text", text });
       } else {
