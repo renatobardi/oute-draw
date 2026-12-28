@@ -101,7 +101,8 @@ const likeKey = (f: string, part: string, code: El) => `${f} ${part.split(" ").a
  * para saber) aparecem na tela como cores diferentes, e os que o código pinta igual mostram entre si o mesmo. O que destoa deles continua sendo da mão.
  */
 const staleStyle = (here: ReadonlyMap<string, El>, plainOf: ReadonlyMap<string | null, El>) => {
-  const groups = new Map<string, unknown[]>();
+  /** Por grupo de iguais: quantas vezes cada valor aparece na tela. Contado uma vez, para o desenho grande não travar a aba. */
+  const groups = new Map<string, Map<string, number>>();
   /** Por campo de cor, nas formas: cada cor na tela e as cores de código das formas que a mostram. */
   const looks = new Map(COLOR_FIELDS.map((f) => [f, new Map<string, Set<string>>()]));
   let matches = false;
@@ -110,7 +111,8 @@ const staleStyle = (here: ReadonlyMap<string, El>, plainOf: ReadonlyMap<string |
     if (!code || code.type !== mine.type) continue;
     for (const f of STYLE_FIELDS) {
       const key = likeKey(f, part, code);
-      groups.set(key, [...(groups.get(key) ?? []), mine[f]]);
+      const counts = groups.get(key) ?? new Map<string, number>();
+      groups.set(key, counts.set(plain(mine[f]), (counts.get(plain(mine[f])) ?? 0) + 1));
       // Papel e transparente são os mesmos em qualquer estilo: não provam nada.
       if (!COLOR_FIELDS.includes(f) || !/^(n \S+ node|g \S+ group)$/.test(part) || code[f] === PAPER || code[f] === "transparent") continue;
       const bases = looks.get(f)!.get(plain(mine[f])) ?? new Set<string>();
@@ -122,11 +124,15 @@ const staleStyle = (here: ReadonlyMap<string, El>, plainOf: ReadonlyMap<string |
   // nenhuma cor da tela serve a duas delas.
   const apart = [...looks.values()].some((shown) => new Set([...shown.values()].flatMap((b) => [...b])).size > 1 && [...shown.values()].every((b) => b.size === 1));
   const drifted = !matches && apart;
+  // O valor do estilo antigo em cada grupo: o único, ou o que aparece mais vezes, sem empate.
+  const old = new Map([...groups].map(([key, counts]) => {
+    const [first, second] = [...counts].sort((a, b) => b[1] - a[1]);
+    return [key, !second || first[1] > second[1] ? first[0] : null] as const;
+  }));
   return (f: string, part: string, mine: unknown, code: El): boolean => {
-    const shown = drifted && STYLE_FIELDS.includes(f) ? groups.get(likeKey(f, part, code)) : undefined;
-    if (!shown || shown.some((v) => same(v, code[f]))) return false;
-    const count = (v: unknown) => shown.filter((o) => same(o, v)).length;
-    return shown.length === 1 || (count(mine) > 1 && shown.every((v) => same(v, mine) || count(v) < count(mine)));
+    if (!drifted || !STYLE_FIELDS.includes(f)) return false;
+    const key = likeKey(f, part, code);
+    return !groups.get(key)?.has(plain(code[f])) && old.get(key) === plain(mine);
   };
 };
 

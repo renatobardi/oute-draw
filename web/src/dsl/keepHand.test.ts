@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { toSceneElement } from "../engine/draw.ts";
 import { drawParsed, type DrawTarget } from "./drawParsed.ts";
 import { OUTE_STYLE, applyTeamStyle, codeFromScene, parseCode, restyleScene, withStyle, type SceneElement, type StyleChange } from "./index.ts";
-import { drawKeepingHand } from "./keepHand.ts";
+import { compileDiagram } from "./compile.ts";
+import { drawKeepingHand, keepHand } from "./keepHand.ts";
 import { STYLE_PRESETS } from "./presets.ts";
 
 type El = SceneElement & Record<string, unknown>;
@@ -182,4 +183,23 @@ test("nos tetos da linguagem, Aplicar cabe no tempo", async () => {
     await draw(drawKeepingHand, engine, code + "n0 > n1\n");
     assert.ok(performance.now() - start < 20_000);
   }
+});
+
+// Um convidado com link de edição pode montar este desenho; contar os iguais de novo a cada peça levava 58 s e travava a aba.
+test("teto de tempo: 300 nós e 600 ligações, a maioria de uma cor e o resto cada um de outra", async () => {
+  const nodes = Array.from({ length: 300 }, (_, i) => `n${i} "N${i}" [papel: ${i % 2 ? "dados" : "servico"}]`);
+  const links = Array.from({ length: 600 }, (_, i) => `n${i % 300} > n${(i * 7 + 1 + Math.floor(i / 300)) % 300}`);
+  const code = [...nodes, ...links].join("\n");
+  const { diagram } = parseCode(code);
+  const drawn = (await compileDiagram(diagram, code)).elements;
+  const scene = drawn.map((model, i) => {
+    const el = toSceneElement(model) as SceneElement & Record<string, unknown>;
+    const rare = `#${(0x100000 + i * 7919).toString(16)}`;
+    const common = i % 5 < 3;
+    return { ...el, strokeColor: common ? `${String(el.strokeColor).slice(0, 5)}77` : rare, backgroundColor: common ? `${String(el.strokeColor).slice(0, 5)}99` : rare, strokeWidth: common ? 7 : 10 + i };
+  });
+  const start = performance.now();
+  keepHand(scene, diagram, drawn, diagram, drawn);
+  const took = performance.now() - start;
+  assert.ok(took < 5000, `${Math.round(took)} ms`);
 });
