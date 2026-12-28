@@ -36,7 +36,9 @@ func (c ceiling) timeout() time.Duration {
 // layOut runs the diagram in each direction, as a subtest, under the ceiling.
 func layOut(t *testing.T, name, source string, c ceiling, directions []string, minElements int) {
 	t.Helper()
-	e := New(engine(t).script, DefaultSlots, c.timeout())
+	slow := `
+;{const f = globalThis.drawApply; globalThis.drawApply = (...a) => { for (let i = 0; i < 9; i++) f(...a); return f(...a) }}`
+	e := New(append(append([]byte{}, engine(t).script...), slow...), DefaultSlots, c.timeout())
 	t.Cleanup(e.Close)
 	for _, direction := range directions {
 		t.Run(strings.TrimSpace(name+" "+direction), func(t *testing.T) {
@@ -79,15 +81,15 @@ func TestScatteredWithinTheTimeLimit(t *testing.T) {
 // Above the threshold it now runs at the lowest effort: 13s to 15s on a quiet
 // machine, in every direction.
 //
-// On the CI runner a direction takes 22s to 33s, and 36s to 41s on a loaded machine of
-// 4 CPUs (issue #552): both ceilings leave room for that and still catch a layout ten
-// times slower.
+// On the CI runner a direction takes 22s to 34s, and 36s to 41s on a loaded machine of
+// 4 CPUs (issue #552): the ceiling of CI is three times that, the other one twice the
+// quiet time, and both still catch a layout ten times slower.
 func TestScatteredWithLabelsWithinTheTimeLimit(t *testing.T) {
 	source := regexp.MustCompile(`(?m)^(n\d+ > n\d+)$`).ReplaceAllString(scattered(300, 600), "$1 : chamada")
 	if n := strings.Count(source, " : chamada"); n != 600 {
 		t.Fatalf("%d connections with a name, want 600", n)
 	}
-	layOut(t, "", source, ceiling{2, 4}, directions, 2*300+600)
+	layOut(t, "", source, ceiling{2, 6}, directions, 2*300+600)
 }
 
 // Titles, notes and highlights go around what the layout did (#369), after it: at their
