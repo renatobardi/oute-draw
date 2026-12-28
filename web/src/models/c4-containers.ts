@@ -3,7 +3,7 @@ import type { Model } from "./types.ts";
 // Modelo por código (#419): o mesmo código que se escreve no painel; a miniatura sai dele.
 const model: Model = {
   id: "c4-containers",
-  order: 75,
+  order: 85,
   name: "C4 nível 2 · Contêineres",
   hint: "As partes que rodam dentro do sistema",
   stage: "desenhar",

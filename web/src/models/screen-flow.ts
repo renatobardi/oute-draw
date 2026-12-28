@@ -3,7 +3,7 @@ import type { Model } from "./types.ts";
 // Modelo por código (#419): o mesmo código que se escreve no painel; a miniatura sai dele.
 const model: Model = {
   id: "screen-flow",
-  order: 72,
+  order: 82,
   name: "Fluxo de telas",
   hint: "Como o usuário anda entre as telas",
   stage: "requisitos",

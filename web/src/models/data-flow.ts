@@ -3,7 +3,7 @@ import type { Model } from "./types.ts";
 // Modelo por código (#419): o mesmo código que se escreve no painel; a miniatura sai dele.
 const model: Model = {
   id: "data-flow",
-  order: 76,
+  order: 86,
   name: "Fluxo de dados",
   hint: "Por onde o dado passa e onde fica",
   stage: "desenhar",

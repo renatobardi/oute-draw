@@ -29,20 +29,27 @@ const confere = (ok, t, extra = "") => {
 };
 
 const NOVOS = [
-  ["Upstream e downstream", "upstream"],
-  ["Casos de uso", "casos"],
-  ["Fluxo de telas", "telas"],
-  ["Dependências entre times", "times"],
-  ["C4 nível 1 · Contexto", "c4-contexto"],
-  ["C4 nível 2 · Contêineres", "c4-conteineres"],
-  ["Fluxo de dados", "dados"],
-  ["Modelo de ameaças", "ameacas"],
+  ["Upstream e downstream", "upstream", "Descobrir"],
+  ["Casos de uso", "casos", "Requisitos"],
+  ["Fluxo de telas", "telas", "Requisitos"],
+  ["Dependências entre times", "times", "Planejar"],
+  ["C4 nível 1 · Contexto", "c4-contexto", "Desenhar"],
+  ["C4 nível 2 · Contêineres", "c4-conteineres", "Desenhar"],
+  ["Fluxo de dados", "dados", "Desenhar"],
+  ["Modelo de ameaças", "ameacas", "Decidir e proteger"],
 ];
 const ANTIGOS = ["Arquitetura", "Fluxo", "Sequência", "Modelo de dados", "Roadmap", "Retro"];
 const COR = [["Pastel", "pastel"], ["Forte", "forte"], ["Contorno", "contorno"]];
 
 const b = await launch();
 const idDe = (page) => page.url().split("/scene/")[1]?.split(/[/?#]/)[0];
+// Escolhe o modelo pela busca da galeria (#418), sem acento e em minúsculas, e cria o desenho ("Criar desenho": modelo primeiro, estilo depois).
+const semAcento = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const escolhe = async (page, nome) => {
+  await page.getByRole("textbox", { name: "Buscar modelo" }).fill(semAcento(nome));
+  await page.getByRole("group", { name: "Modelos" }).getByRole("button", { name: new RegExp(`^${nome}`) }).first().click();
+  await page.getByRole("button", { name: "Criar desenho" }).click();
+};
 const abre = async (width = 1280, theme = "claro") => {
   const { ctx, page } = await open(b, { width, theme });
   page.setDefaultTimeout(150000); // máquina cheia: o padrão de 30 s estoura
@@ -91,8 +98,17 @@ const setas = (els) => {
 if (so.includes("1")) {
   log("-- 1. os oito na janela");
   const { ctx, page } = await abre();
-  const nomes = await page.locator("dialog[open] button").evaluateAll((els) => els.map((e) => e.textContent.trim()));
+  const nomes = await page.getByRole("group", { name: "Modelos" }).getByRole("button").evaluateAll((els) => els.map((e) => e.textContent.trim()));
   for (const n of [...ANTIGOS, ...NOVOS.map((x) => x[0])]) confere(nomes.some((x) => x.startsWith(n)), `"${n}" está na janela`);
+  for (const [nome, , etapa] of NOVOS) {
+    await page.getByRole("textbox", { name: "Buscar modelo" }).fill("");
+    await page.getByRole("group", { name: "Etapa" }).getByRole("button", { name: new RegExp(`^${etapa}`) }).click();
+    const cartoes = await page.getByRole("group", { name: "Modelos" }).getByRole("button").evaluateAll((els) => els.map((e) => e.textContent.trim()));
+    confere(cartoes.some((x) => x.startsWith(nome)), `"${nome}" aparece na etapa "${etapa}"`);
+    const total = await page.getByRole("status").first().textContent();
+    log(`    ${etapa}: ${total.trim()}`);
+  }
+  await page.getByRole("group", { name: "Etapa" }).getByRole("button", { name: /^Todas/ }).click();
   await shot(page, PR, `01-home-novo-desenho-${tag}${FASE}-1280`);
   await ctx.close();
   const { ctx: c2, page: p2 } = await abre(390);
@@ -100,7 +116,7 @@ if (so.includes("1")) {
   await c2.close();
   for (const [nome] of NOVOS) {
     const { ctx: c, page: p } = await abre();
-    await p.getByRole("button", { name: new RegExp(`^${nome}`) }).click();
+    await escolhe(p, nome);
     await p.locator("canvas").first().waitFor();
     const id = idDe(p) ?? (await p.waitForURL(/\/scene\//).then(() => idDe(p)));
     const els = await cena(p, id, desenhado);
@@ -114,7 +130,7 @@ if (so.includes("2")) {
   log("-- 2. os oito, nos três ajustes de cor");
   for (const [nome, slug] of NOVOS.filter(([, s]) => !process.env.DRAW_MODELOS || process.env.DRAW_MODELOS.split(",").includes(s))) {
     const { ctx, page } = await abre();
-    await page.getByRole("button", { name: new RegExp(`^${nome}`) }).click();
+    await escolhe(page, nome);
     await page.locator("canvas").first().waitFor();
     const id = idDe(page) ?? (await page.waitForURL(/\/scene\//).then(() => idDe(page)));
     await cena(page, id, desenhado);
@@ -144,16 +160,16 @@ if (so.includes("3")) {
     return { top: r.top, bottom: r.bottom, vh: innerHeight, sh: d.scrollHeight, ch: d.clientHeight };
   });
   confere(caixa.bottom <= caixa.vh + 1 && caixa.top >= -1, "a janela cabe na tela a 390 px", JSON.stringify(caixa));
-  // Quem rola é a própria janela ou um elemento dentro dela: rola até o fim e o último modelo tem de ficar à vista.
+  // Quem rola é a grade de modelos (#418): rola até o fim e a busca continua à vista.
   const rola = await page.locator("dialog[open]").evaluate(async (d) => {
-    const quem = [d, ...d.querySelectorAll("*")].find((e) => e.scrollHeight > e.clientHeight + 4 && ["auto", "scroll"].includes(getComputedStyle(e).overflowY));
+    const quem = [d, ...d.querySelectorAll("*")].find((e) => e.scrollHeight > e.clientHeight + 4 && ["auto", "scroll"].includes(getComputedStyle(e).overflowY) && e.getAttribute("aria-label") === "Modelos");
     if (!quem) return { rola: false };
     quem.scrollTop = quem.scrollHeight;
     await new Promise((r) => setTimeout(r, 300));
-    const ultimo = [...d.querySelectorAll("button")].filter((x) => x.textContent.trim().startsWith("Modelo de ameaças"))[0]?.getBoundingClientRect();
-    return { rola: true, topo: quem.scrollTop, ultimoVisivel: !!ultimo && ultimo.bottom <= innerHeight + 1 && ultimo.top >= 0 };
+    const busca = d.querySelector("input[aria-label='Buscar modelo']")?.getBoundingClientRect();
+    return { rola: true, topo: quem.scrollTop, buscaVisivel: !!busca && busca.top >= 0 && busca.bottom <= innerHeight };
   });
-  confere(rola.rola && rola.topo > 0 && rola.ultimoVisivel, "a galeria rola a 390 px e o último modelo fica à vista", JSON.stringify(rola));
+  confere(rola.rola && rola.topo > 0 && rola.buscaVisivel, "a galeria rola a 390 px e a busca fica à vista", JSON.stringify(rola));
   await shot(page, PR, `01-home-novo-desenho-fim-${tag}${FASE}-390`);
   const antes = (await api(page, "GET", "/api/scenes")).body.length;
   for (const k of ["Delete", "Backspace", "ArrowDown", "ArrowRight", "Tab"]) await page.keyboard.press(k);

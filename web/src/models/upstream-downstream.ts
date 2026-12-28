@@ -3,7 +3,7 @@ import type { Model } from "./types.ts";
 // Modelo por código (#419): o mesmo código que se escreve no painel; a miniatura sai dele.
 const model: Model = {
   id: "upstream-downstream",
-  order: 70,
+  order: 80,
   name: "Upstream e downstream",
   hint: "Da descoberta à entrega, em duas fases",
   stage: "descobrir",

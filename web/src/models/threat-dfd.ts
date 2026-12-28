@@ -3,7 +3,7 @@ import type { Model } from "./types.ts";
 // Modelo por código (#419): o mesmo código que se escreve no painel; a miniatura sai dele.
 const model: Model = {
   id: "threat-dfd",
-  order: 77,
+  order: 87,
   name: "Modelo de ameaças",
   hint: "DFD com fronteiras de confiança e ameaças",
   stage: "decidir-proteger",
