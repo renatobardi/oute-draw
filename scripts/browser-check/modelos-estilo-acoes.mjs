@@ -77,6 +77,10 @@ const desfeito = async (page) => {
   await apagar(page);
   await page.getByRole("button", { name: "Desfazer", exact: true }).click();
   await page.waitForTimeout(1500);
+  // A 390 px o desfazer devolve a seleção, e a folha Propriedades cobre o rodapé.
+  // Um toque no canvas vazio tira a seleção.
+  if (page.viewportSize().width < 500) await page.mouse.click(330, 200);
+  await page.waitForTimeout(800);
 };
 const afastado = async (page) => {
   await page.getByRole("button", { name: "Afastar", exact: true }).click();
