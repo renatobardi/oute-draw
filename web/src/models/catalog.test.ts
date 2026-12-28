@@ -241,3 +241,15 @@ test("os modelos de IA marcam com papel pessoa e ia os passos de pessoa e de age
   assert.deepEqual([de("spec-codigo", "pessoa"), de("spec-codigo", "ia")], [["int", "rev"], ["cod", "tst"]]);
   assert.deepEqual([de("agente-rag", "pessoa"), de("agente-rag", "ia")], [["user"], ["orq"]]);
 });
+
+test("os dois modelos de raia estão na etapa certa, com uma faixa por área e todo passo numa faixa (#442)", () => {
+  for (const [id, stage, lanes] of [["processo-entre-areas", "requisitos", 3], ["jornada-service-blueprint", "descobrir", 4]] as const) {
+    const m = MODELS.find((x) => x.id === id);
+    assert.ok(m, `${id} não está no catálogo`);
+    assert.equal(m.stage, stage, id);
+    const d = parseCode(m.code!).diagram;
+    assert.equal(d.kind, "swimlane", id);
+    assert.equal(d.groups.length, lanes, id);
+    assert.ok(d.nodes.every((n) => n.group !== null), id);
+  }
+});
