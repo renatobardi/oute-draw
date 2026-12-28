@@ -372,7 +372,8 @@ if (parte("fluxo")) for (const w of [1280, 390]) {
   confere(itens.includes("Conversar com o Draw") && !!ligar, `o menu tem os dois itens: "Conversar com o Draw" e "${ligar}"`);
   await t.page.getByRole("menuitem", { name: ligar }).click();
   await t.page.waitForTimeout(500);
-  const pulsos = () => t.page.locator("[data-flow-pulse], [data-animated-flow], [data-flow-animation]").count();
+  const pulsos = () => t.page.locator("[data-motion]").count();
+  await t.salvo();
   const antes = await vivos(id), n0 = await pulsos();
   await t.diz("põe um Redis entre a API e o banco"); await t.salvo();
   const com = await vivos(id);
