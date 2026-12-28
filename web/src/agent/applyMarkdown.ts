@@ -4,15 +4,21 @@ import { getSchema, type JSONContent } from "@tiptap/core";
 import { Node as PMNode } from "@tiptap/pm/model";
 import * as Y from "yjs";
 
-import { MarkdownTooLarge, agentWriter, losesInMarkdown, toAgentMarkdown } from "../document/markdown.ts";
+import { MarkdownTooLarge, agentLines, losesInMarkdown, toAgentMarkdown } from "../document/markdown.ts";
 import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
 import { toBase64 } from "../document/sync.ts";
-import { mergeChildren } from "./mergeDocument.ts";
+import { keyOf, mergeChildren, type Reading } from "./mergeDocument.ts";
 import { MarkdownRefused, markdownParser } from "./parseMarkdown.ts";
 import { open } from "./records.ts";
 
 /** O maior documento que a leitura aceita: `MaxDocument`, no servidor (internal/dsl/document.go). */
 export const MAX_DOCUMENT = 1 << 20;
+
+/**
+ * O maior texto gravado que se lê de novo para achar o que não mudou, em caracteres: o dobro do que um agente pode
+ * mandar (`MaxMarkdown`, no servidor). O que passa disso não teria como voltar igual.
+ */
+const MAX_READING = 200_000;
 
 export interface Applied {
   /** A mudança que leva os registros ao texto novo; vazia quando o texto já é o que está lá. */
@@ -64,24 +70,40 @@ const apply = (updates: Uint8Array[], markdown: string): ApplyAnswer => {
   if (unreadable) return { unreadable: true };
   if (damaged) warnings.add(DAMAGED);
 
-  /** O que já está gravado pode não caber na leitura, ou ela escrever algo que aqui se recusa. */
-  const orElse = <T>(read: () => T, otherwise: T): T => {
+  /** O documento gravado como quem mandou o Markdown o leu, para saber o que ele mudou. */
+  const readingOf = (old: JSONContent[]): Reading[] | null => {
+    let read, seen;
     try {
-      return read();
+      read = agentLines({ type: "doc", content: old }, MAX_READING);
+      seen = parse(read.markdown);
     } catch (error) {
-      if (error instanceof MarkdownRefused || error instanceof MarkdownTooLarge) return otherwise;
+      // Não cabe no que se compara, ou a leitura escreve algo que aqui se recusa: não há como ter voltado igual.
+      if (error instanceof MarkdownRefused || error instanceof MarkdownTooLarge) return null;
       throw error;
     }
+    const keys = nodesOf(seen.blocks).map((n) => keyOf(n.toJSON() as JSONContent));
+    // Um bloco pode ser lido como vários, e vários como um: os que dividem alguma linha andam juntos.
+    const out: Reading[] = [];
+    let k = 0;
+    for (const [i, [first, last]] of read.lines) {
+      while (k < keys.length && seen.lines[k][1] <= first) k++;
+      const before = out.at(-1);
+      if (before && before.keys.length && k > 0 && before.lastLine >= first) before.old.push(i);
+      else out.push({ old: [i], keys: [], lastLine: -1 });
+      const group = out[out.length - 1];
+      for (; k < keys.length && seen.lines[k][0] <= last; k++) {
+        group.keys.push(keys[k]);
+        group.lastLine = seen.lines[k][1] - 1;
+      }
+    }
+    return out;
   };
-  const write = agentWriter();
-  const asRead = (nodes: JSONContent[]) =>
-    orElse(() => nodesOf(parse(write({ type: "doc", content: nodes }).markdown).blocks).map((n) => n.toJSON() as JSONContent), nodes);
 
   const changes: Uint8Array[] = [];
   doc.on("update", (u: Uint8Array) => changes.push(u));
   doc.transact(() =>
     mergeChildren(doc, doc.getXmlFragment(DOC_FIELD), fresh, {
-      asRead,
+      readingOf,
       changed: (node) => {
         if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
       },
@@ -89,7 +111,7 @@ const apply = (updates: Uint8Array[], markdown: string): ApplyAnswer => {
   );
   const state = Y.encodeStateAsUpdate(doc);
   if (state.length > MAX_DOCUMENT) return { tooLarge: true };
-  return { update: changes.length ? Y.mergeUpdates(changes) : new Uint8Array(), state, warnings: [...warnings] };
+  return { update: changes.length > 1 ? Y.mergeUpdates(changes) : (changes[0] ?? new Uint8Array()), state, warnings: [...warnings] };
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */

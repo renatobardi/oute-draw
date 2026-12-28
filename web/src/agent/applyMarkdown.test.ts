@@ -110,7 +110,6 @@ test("ida e volta: todos os tipos do schema dão no mesmo conteúdo, e a segunda
 });
 
 test("o que o documento não representa vira algo previsível, aceito pelo schema", () => {
-  const item = (...nodes: JSONContent[]): JSONContent => ({ type: "listItem", content: nodes });
   const cases: [string, JSONContent[], RegExp | null][] = [
     ["**texto com `código` no meio**", [p(t("texto com", "bold"), t(" "), t("código", "code"), t(" "), t("no meio", "bold"))], /em volta de código/],
     ["*a `b`*", [p(t("a", "italic"), t(" "), t("b", "code"))], /em volta de código/],
@@ -271,6 +270,95 @@ test("o que o Markdown não mostra fica como estava no que não foi mudado", () 
   same(content(state).slice(1, 4), content(base).slice(1, 4));
   // Mexer na própria tabela perde o que ela tinha a mais, e o aviso diz.
   assert.match(applied([base], markdown.replace("| b ", "| B ")).warnings.join(), /não representa/);
+});
+
+const item = (...nodes: JSONContent[]): JSONContent => ({ type: "listItem", content: nodes });
+const bullets = (...items: JSONContent[]): JSONContent => ({ type: "bulletList", content: items });
+const numbers = (...items: JSONContent[]): JSONContent => ({ type: "orderedList", attrs: { start: 1 }, content: items });
+const grid = (...texts: string[]): JSONContent => ({
+  type: "table",
+  content: [{ type: "tableRow", content: texts.map((text) => ({ type: "tableHeader", content: [p(t(text))] })) }, { type: "tableRow", content: texts.map((text) => ({ type: "tableCell", content: [p(t(text))] })) }],
+});
+
+test("um bloco que a leitura escreve como vários continua o mesmo, com o que alguém digita nele", () => {
+  const cases: Record<string, JSONContent> = {
+    "sublista num item numerado com espaço no começo": numbers(item(p(t("abc"))), item(p(t(" def")), bullets(item(p(t("alvo"))))), item(p(t("fim")))),
+    "item vazio seguido de tabela": bullets(item(p(), grid("alvo"))),
+    "item vazio seguido de parágrafo": bullets(item(p(), p(t("alvo")))),
+    "item com espaço no começo seguido de parágrafo": numbers(item(p(t(" a")), p(t("alvo")))),
+    "item com espaço no começo seguido de código": numbers(item(p(t(" a")), { type: "codeBlock", content: [t("alvo")] })),
+    "duas listas seguidas": bullets(item(p(t("alvo")))),
+  };
+  const findText = (y: Y.XmlFragment): Y.XmlText | undefined => {
+    for (const child of y.toArray()) {
+      if (child instanceof Y.XmlText) {
+        if (child.toString() === "alvo") return child;
+      } else {
+        const found = findText(child as Y.XmlElement);
+        if (found) return found;
+      }
+    }
+  };
+  for (const [name, node] of Object.entries(cases)) {
+    // O mesmo bloco aparece antes, com outro texto no lugar do alvo: a sequência de um não vale pela do outro.
+    const twin = JSON.parse(JSON.stringify(node).replaceAll("alvo", "outro")) as JSONContent;
+    const base = name === "duas listas seguidas" ? stored(p(t("um")), node, bullets(item(p(t("b")))), p(t("dois"))) : stored(p(t("um")), twin, p(t("meio")), node, p(t("dois")));
+    const markdown = readBack(base);
+    assert.equal(applied([base], markdown).update.length, 0, `${name}: o texto devolvido igual`);
+    const doc = opened(base);
+    const before = Y.encodeStateVector(doc);
+    findText(doc.getXmlFragment(DOC_FIELD))?.insert(4, " DA PESSOA");
+    const typing = Y.encodeStateAsUpdate(doc, before);
+    const changed = applied([base], `novo\n\n${markdown.replace(/dois\n$/, "dois!\n\nfim\n")}`);
+    assert.deepEqual(changed.warnings, [], name);
+    const got = content(base, changed.update, typing);
+    const want = [p(t("novo")), ...content(base, typing).slice(0, -1), p(t("dois!")), p(t("fim"))];
+    assert.match(JSON.stringify(got), /alvo DA PESSOA/, name);
+    same(got, want, name);
+  }
+});
+
+test("ao acaso: devolver a própria leitura não muda nada, e somar um parágrafo só soma", () => {
+  let seed = 517;
+  const below = (n: number) => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return (seed >> 8) % n;
+  };
+  const pick = <T>(list: readonly T[]): T => list[below(list.length)];
+  const many = <T>(max: number, make: () => T): T[] => Array.from({ length: 1 + below(max) }, make);
+  const WORDS = ["a", " def", "fim ", "  dois", "1. x", "- y", "# z", "> q", "| c |", "---", "[ ] t", "*", "`", "<b>", "&amp;", "a\\", "**(x)**", " ", "😀", "2)", "+", "===", "```", "[r]: https://a.b", "a #", "#"];
+  const MARKS = [[], [], [], ["bold"], ["italic"], ["strike"], ["code"], ["bold", "italic"]];
+  const line = (): JSONContent => p(...(below(5) ? many(3, () => (below(8) ? t(pick(WORDS), ...pick(MARKS)) : { type: "hardBreak" })) : []));
+  const block = (depth: number): JSONContent => {
+    const inner = () => block(depth - 1);
+    switch (below(depth > 0 ? 10 : 5)) {
+      case 0:
+        return { type: "heading", attrs: { level: 1 + below(4) }, content: line().content?.filter((n) => n.type === "text") };
+      case 1:
+        return { type: "codeBlock", attrs: { language: pick([null, "go"]) }, content: below(4) ? [t(pick(["x", "a\n\nb", "```", " y\n"]))] : [] };
+      case 2:
+        return pick<JSONContent>([{ type: "horizontalRule" }, { type: "figure", attrs: { source: "slide", ids: pick([["s1"], [], ["fora do formato"]]), caption: pick(["", "a ] b", "x\ny"]) } }]);
+      case 5:
+      case 6:
+        return bullets(...many(3, () => item(line(), ...(below(2) ? many(2, inner) : []))));
+      case 7:
+        return { ...numbers(...many(3, () => item(line(), ...(below(2) ? many(2, inner) : [])))), attrs: { start: pick([1, 1, 3]) } };
+      case 8:
+        return { type: "blockquote", content: many(2, inner) };
+      case 9:
+        return { type: "table", content: many(2, () => ({ type: "tableRow", content: Array.from({ length: 2 }, () => ({ type: pick(["tableHeader", "tableCell"]), attrs: { colspan: pick([1, 1, 2]) }, content: many(2, () => (below(4) ? line() : inner())) })) })) };
+      default:
+        return line();
+    }
+  };
+  for (let i = 0; i < 500; i++) {
+    const nodes = many(5, () => block(3));
+    const base = stored(...nodes);
+    const markdown = readBack(base);
+    assert.equal(applied([base], markdown).update.length, 0, `${i}: ${JSON.stringify(nodes)}\n${markdown}`);
+    const more = content(applied([base], `${markdown}\n\nmais um\n`).state);
+    same(more.filter((n) => n.content?.[0]?.text !== "mais um"), content(base), `${i}: ${JSON.stringify(nodes)}\n${markdown}`);
+  }
 });
 
 test("registro estragado: o resto vale, com aviso; sem nenhum legível, recusa", () => {

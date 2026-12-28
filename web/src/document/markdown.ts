@@ -85,9 +85,9 @@ interface Internals {
 /**
  * Um conversor que para assim que o texto passa de `limit`, em vez de montá-lo inteiro para recusar depois: um
  * documento pequeno escreve muito mais do que guarda (cada citação repete o recuo em todas as linhas, cada célula
- * ganha a largura da maior). `size` é o que já foi gerado.
+ * ganha a largura da maior). `size` é o que já foi gerado. `onBlock` recebe o texto de cada bloco do documento.
  */
-const bounded = (limit: number) => {
+const bounded = (limit: number, onBlock?: (index: number, text: string) => void) => {
   const own = new MarkdownManager({ extensions: [...baseExtensions, Figure] });
   const inner = own as unknown as Internals;
   let size = 0;
@@ -132,6 +132,7 @@ const bounded = (limit: number) => {
     const out = node(n, ...rest);
     // O que o nó escreve já contém o dos filhos; o dos irmãos soma.
     reach(before + out.length);
+    if (onBlock && n.type !== "doc" && (rest[0] as JSONContent | undefined)?.type === "doc") onBlock(rest[1] as number, out);
     return out;
   };
   const nodes = inner.renderNodes.bind(own);
@@ -152,20 +153,35 @@ const bounded = (limit: number) => {
   return own;
 };
 
-/** O mesmo conversor para vários documentos, um atrás do outro. O teto vale para a soma deles. */
-export const agentWriter = (limit = MAX_AGENT_MARKDOWN) => {
-  const own = bounded(limit);
-  return (doc: JSONContent): { markdown: string; warnings: string[] } => {
-    const found = new Set<string>();
-    losses(doc, found);
-    const markdown = `${own.serialize(withAddresses(doc, found)).trim()}\n`;
-    if (markdown.length > limit) throw new MarkdownTooLarge(markdown.length);
-    return { markdown, warnings: [...found] };
-  };
+const agentMarkdown = (doc: JSONContent, limit: number, onBlock?: (index: number, text: string) => void) => {
+  const found = new Set<string>();
+  losses(doc, found);
+  const whole = bounded(limit, onBlock).serialize(withAddresses(doc, found));
+  const markdown = `${whole.trim()}\n`;
+  if (markdown.length > limit) throw new MarkdownTooLarge(markdown.length);
+  return { whole, markdown, warnings: [...found] };
 };
 
 /** O documento como um agente o lê: cada figura é uma imagem com o endereço `draw:figura/…`. */
-export const toAgentMarkdown = (doc: JSONContent, limit = MAX_AGENT_MARKDOWN) => agentWriter(limit)(doc);
+export const toAgentMarkdown = (doc: JSONContent, limit = MAX_AGENT_MARKDOWN): { markdown: string; warnings: string[] } => {
+  const { markdown, warnings } = agentMarkdown(doc, limit);
+  return { markdown, warnings };
+};
+
+/** A mesma leitura, com as linhas dela que cada bloco do documento ocupa: a primeira e a última com texto. */
+export const agentLines = (doc: JSONContent, limit = MAX_AGENT_MARKDOWN): { markdown: string; lines: Map<number, [number, number]> } => {
+  const texts = new Map<number, string>();
+  const { whole, markdown } = agentMarkdown(doc, limit, (index, text) => texts.set(index, text));
+  const lines = new Map<number, [number, number]>();
+  let at = -(/^\s*/.exec(whole)?.[0].split("\n").length ?? 1) + 1;
+  for (const [index, text] of texts) {
+    const rows = text.split("\n");
+    const full = [...rows.keys()].filter((i) => rows[i].trim());
+    if (full.length) lines.set(index, [at + full[0], at + full[full.length - 1]]);
+    at += rows.length + 1;
+  }
+  return { markdown, lines };
+};
 
 /** O bloco tem algo que se perde quando ele vai para Markdown e volta. */
 export const losesInMarkdown = (node: JSONContent): boolean => {

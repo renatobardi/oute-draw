@@ -9,9 +9,6 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { updateYFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
-import { FIGURE_ID } from "../document/markdown.ts";
-import { figureAttrs } from "../document/schema.ts";
-
 type YChild = Y.XmlElement | Y.XmlText;
 type Span = [oldFrom: number, oldTo: number, newFrom: number, newTo: number];
 
@@ -144,26 +141,48 @@ const pairUp = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly P
   return pairs;
 };
 
+/** Um trecho do documento como a leitura o mostra: os blocos gravados, por posição, e a chave de cada bloco lido deles. */
+export interface Reading {
+  old: number[];
+  keys: string[];
+  lastLine: number;
+}
+
 export interface MergeHooks {
-  /** Os blocos como voltariam do Markdown que a leitura escreve deles; vazio é o que ela não mostra. */
-  asRead(nodes: JSONContent[]): JSONContent[];
+  /**
+   * O documento como quem mandou o Markdown o leu, na ordem. Um trecho pode ter um bloco lido como vários, ou vários
+   * lidos como um; sem chave nenhuma, é o que a leitura não mostra. `null` quando não dá para comparar.
+   */
+  readingOf(old: JSONContent[]): Reading[] | null;
   /** Um bloco gravado que foi mudado ou apagado. */
   changed(node: JSONContent | JSONContent[]): void;
 }
 
-const shownOf = (node: JSONContent | JSONContent[]): string => {
-  if (Array.isArray(node)) return node.map(shownOf).join("");
-  if (node.type !== "figure") return (node.text ?? "") + (node.content ? shownOf(node.content) : "");
-  const { source, ids, caption } = figureAttrs(node.attrs);
-  return `${source} ${ids.filter((id) => FIGURE_ID.test(id)).join()} ${caption}`;
-};
-/** Só as letras de um bloco: ir para Markdown e voltar mexe em espaço, formatação e pontuação, e não nelas. */
-const lettersOf = (node: JSONContent | JSONContent[]): string => shownOf(node).replace(/[\s!-/:-@[-`{-~]+/g, "");
 /** Um parágrafo ou título sem nada: a leitura não o mostra. */
 const isBlank = (node: JSONContent | JSONContent[]) => !Array.isArray(node) && (node.type === "paragraph" || node.type === "heading") && !node.content?.some((c) => c.type !== "text" || c.text?.trim());
-/** Os blocos que a leitura mostra mesmo sem letras dentro. */
-const ALWAYS_SHOWN = new Set(["figure", "horizontalRule", "codeBlock", "bulletList", "orderedList", "blockquote", "table"]);
-const isList = (node: JSONContent | JSONContent[] | undefined) => !Array.isArray(node) && (node?.type === "bulletList" || node?.type === "orderedList");
+
+/**
+ * O que mudou entre o documento lido e o texto novo. Um trecho só vale como não mudado inteiro: com todos os blocos
+ * lidos dele no texto novo, na mesma ordem e um atrás do outro.
+ */
+const changedSpans = (readings: readonly Reading[], oldCount: number, newKeys: readonly string[]): Span[] => {
+  const pairs: [number, number][] = [];
+  const keys = readings.flatMap((r) => r.keys);
+  align(keys, newKeys, [0, keys.length, 0, newKeys.length], [], pairs);
+  const place = new Map(pairs);
+  const out: Span[] = [];
+  let [k, a, b] = [0, 0, 0];
+  for (const { old, keys: own } of readings) {
+    const from = place.get(k);
+    const kept = from !== undefined && own.every((_, i) => place.get(k + i) === from + i);
+    k += own.length;
+    if (!own.length || !kept) continue;
+    if (a < old[0] || b < from) out.push([a, old[0], b, from]);
+    [a, b] = [old[old.length - 1] + 1, from + own.length];
+  }
+  if (a < oldCount || b < newKeys.length) out.push([a, oldCount, b, newKeys.length]);
+  return out;
+};
 
 const meta = () => ({ mapping: new Map(), isOMark: new Map() }) as Parameters<typeof updateYFragment>[3];
 
@@ -190,39 +209,17 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
   /** O que a leitura não mostra: quem mandou o Markdown não tinha como saber dele, e ele fica onde está. */
   const unseen = new Set<number>();
   if (hooks && gaps.length) {
-    // Duas listas seguidas a leitura escreve como uma só: aí o texto se compara inteiro.
-    if (old.some((node, i) => isList(node) && !Array.isArray(node) && !Array.isArray(old[i + 1]) && (old[i + 1] as JSONContent | undefined)?.type === node.type))
-      if (keyOf(hooks.asRead(old.flat())) === newKeys.join()) return;
-    // Um bloco com algo que o Markdown não representa (uma célula que junta colunas, por exemplo) é o mesmo se o que
-    // a leitura mostra dele não mudou.
-    const seen = [...oldKeys];
-    for (const [a0, a1, b0, b1] of gaps) {
-      const letters = new Set(fresh.slice(b0, b1).map((n) => lettersOf(n.toJSON() as JSONContent)));
-      for (let i = a0; i < a1; i++) {
-        if (isBlank(old[i])) {
-          unseen.add(i);
-          continue;
-        }
-        const own = lettersOf(old[i]);
-        // Com outras letras, não tem como ser um dos blocos novos.
-        if ((own || ALWAYS_SHOWN.has([old[i]].flat()[0]?.type ?? "")) && !letters.has(own)) continue;
-        const read = hooks.asRead([old[i]].flat());
-        if (!read.length) unseen.add(i);
-        else if (read.length === 1) seen[i] = keyOf(read[0]);
-      }
+    old.forEach((node, i) => isBlank(node) && unseen.add(i));
+    const wanted = new Set(newKeys);
+    const readings = hooks.readingOf(old as JSONContent[]) ?? oldKeys.map((key, i) => ({ old: [i], keys: unseen.has(i) ? [] : [key], lastLine: 0 }));
+    for (const r of readings) {
+      if (!r.keys.length) for (const i of r.old) unseen.add(i);
+      // O bloco que a leitura não sabe escrever pode ter vindo certo assim mesmo.
+      else if (r.old.length === 1 && wanted.has(oldKeys[r.old[0]])) r.keys = [oldKeys[r.old[0]]];
     }
-    const again: Span[] = [];
-    for (const [a0, a1, b0, b1] of gaps) {
-      const shown = Array.from({ length: a1 - a0 }, (_, k) => a0 + k).filter((i) => !unseen.has(i));
-      const inner: Span[] = [];
-      align(shown.map((i) => seen[i]), newKeys, [0, shown.length, b0, b1], inner, []);
-      for (const [s0, s1, n0, n1] of inner) {
-        // De volta às posições de antes: um trecho vazio fica logo depois do último bloco que não mudou.
-        const from = s0 < s1 ? shown[s0] : s0 > 0 ? shown[s0 - 1] + 1 : a0;
-        again.push([from, s0 < s1 ? shown[s1 - 1] + 1 : from, n0, n1]);
-      }
-    }
-    gaps = again;
+    const known = new Set(readings.flatMap((r) => r.old));
+    old.forEach((_, i) => known.has(i) || unseen.add(i));
+    gaps = changedSpans(readings, old.length, newKeys);
   }
 
   for (const [a0, a1, b0, b1] of gaps) {

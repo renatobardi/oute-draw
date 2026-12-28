@@ -366,11 +366,20 @@ const inline = (tokens: readonly Token[], run: Run, where: "cell" | "heading" | 
 
 const isLine = (piece: JSONContent[] | JSONContent): piece is JSONContent[] => Array.isArray(piece);
 
+/** As linhas do Markdown de onde um bloco veio: a primeira e a que vem depois da última. */
+export type Lines = [from: number, to: number];
+
 /** Os blocos de `tokens` a partir de `at.i`, até o que fecha o bloco de fora. */
-const blocks = (tokens: readonly Token[], at: { i: number }, run: Run): JSONContent[] => {
+const blocks = (tokens: readonly Token[], at: { i: number }, run: Run, lines?: Lines[]): JSONContent[] => {
   const out: JSONContent[] = [];
+  let own: Lines = [0, 0];
+  /** As linhas de cada bloco que o último token deu. */
+  const note = () => {
+    while (lines && lines.length < out.length) lines.push([...own]);
+  };
   while (at.i < tokens.length) {
     const t = tokens[at.i++];
+    if (t.map) own = [t.map[0], t.map[1]];
     if (t.nesting < 0) return out;
     switch (t.type) {
       case "paragraph_open":
@@ -400,8 +409,10 @@ const blocks = (tokens: readonly Token[], at: { i: number }, run: Run): JSONCont
         const type = t.type === "bullet_list_open" ? "bulletList" : "orderedList";
         // Duas listas do mesmo tipo, uma logo depois da outra, a leitura escreve como uma só.
         const before = out.at(-1);
-        if (before?.type === type) for (const item of items) before.content?.push(item);
-        else out.push(type === "bulletList" ? { type, content: items } : { type, attrs: { start: Number(t.attrGet("start")) || 1 }, content: items });
+        if (before?.type === type) {
+          for (const item of items) before.content?.push(item);
+          if (lines) lines[lines.length - 1][1] = own[1];
+        } else out.push(type === "bulletList" ? { type, content: items } : { type, attrs: { start: Number(t.attrGet("start")) || 1 }, content: items });
         break;
       }
       case "list_item_open": {
@@ -451,6 +462,7 @@ const blocks = (tokens: readonly Token[], at: { i: number }, run: Run): JSONCont
       default:
         throw new Error(`token inesperado: ${t.type}`);
     }
+    note();
   }
   return out;
 };
@@ -459,14 +471,15 @@ const blocks = (tokens: readonly Token[], at: { i: number }, run: Run): JSONCont
 export const markdownParser = () => {
   const run: Run = { parts: 0, size: 0, depth: 0, image: false, warnings: new Set() };
   const md = reader(run);
-  /** `blocks` vem vazio quando não há texto. `size` é o mínimo de bytes que eles ocupam, com cada endereço repetido. */
-  return (markdown: string): { blocks: JSONContent[]; size: number; warnings: string[] } => {
+  /** `blocks` vem vazio quando não há texto. `size` é o mínimo de bytes que eles ocupam, com cada endereço repetido; `lines`, as linhas de cada um. */
+  return (markdown: string): { blocks: JSONContent[]; lines: Lines[]; size: number; warnings: string[] } => {
     Object.assign(run, { parts: 0, size: 0, depth: 0, image: false, warnings: new Set() });
     // A leitura tem um teto próprio para endereço repetido por referência e, passado dele, deixa o resto como texto sem
     // dizer. Aqui não há conversão pela metade: o tamanho do resultado é conferido depois, e a chamada é recusada.
     const env = Object.defineProperty({}, "referenceBudget", { get: () => Infinity, set: () => {} });
     const tokens = md.parse(markdown, env);
-    const made = blocks(tokens, { i: 0 }, run);
-    return { blocks: made, size: run.size, warnings: [...run.warnings] };
+    const lines: Lines[] = [];
+    const made = blocks(tokens, { i: 0 }, run, lines);
+    return { blocks: made, lines, size: run.size, warnings: [...run.warnings] };
   };
 };
