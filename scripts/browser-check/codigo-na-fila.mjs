@@ -332,13 +332,14 @@ await secao(4, async () => {
   // Os seis modelos.
   for (const nome of ["Arquitetura", "Fluxo", "Sequência", "Modelo de dados", "Roadmap", "Retro"]) {
     await abreDialogo(page);
-    await page.getByRole("button", { name: new RegExp(`^${nome}(?![\\p{L}]| de )`, "u") }).click();
+    // O nome exato do cartão: "Fluxo" não pode pegar o "Fluxograma".
+    await page.locator("dialog[open] [role=group][aria-label=Modelos] button").filter({ has: page.getByText(nome, { exact: true }) }).click();
     await page.getByRole("button", { name: "Criar desenho" }).click(); // #418: modelo primeiro, estilo depois
     await page.locator("canvas").first().waitFor();
     const id = idDe(page) ?? await page.waitForURL(/\/scene\//).then(() => idDe(page));
     const els = await salvo(ctx, id, (e) => e.length > 0, 8000);
     const titulo = (JSON.parse(await lista(ctx)).find((r) => r[0] === id) ?? [])[1];
-    confere(els.length > 0 && titulo === nome && (await painelCodigo(page).count() === 1) === (nome === "Sequência"), `modelo "${nome}": cria o desenho com o título e os elementos do modelo; o painel de código abre só no modelo por código (Sequência, #382)`, `${els.length} elementos; título "${titulo}"`);
+    confere(els.length > 0 && titulo === nome && (await painelCodigo(page).count() === 1) === ["Arquitetura", "Fluxo", "Sequência"].includes(nome), `modelo "${nome}": cria o desenho com o título e os elementos do modelo; o painel de código abre nos modelos por código (Arquitetura, Fluxo e Sequência)`, `${els.length} elementos; título "${titulo}"`);
   }
 
   // O painel de código.

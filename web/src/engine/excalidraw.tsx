@@ -44,6 +44,7 @@ import { IS_MAC, arrowReleasedElsewhere, commandKey, type ShortcutCommand } from
 import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./selection";
 import { orderKeys } from "./order";
 import { isoPaintOrder } from "./isoOrder";
+import { followLifelines, type Lifelines } from "./lifelines";
 import { followArrowLabels, type ArrowLabels } from "./arrowLabels";
 import { heldBindings, retargetToTiles, restoreBindings, type Held } from "./nodeBinding";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
@@ -187,6 +188,7 @@ export const createEngine = (
   root: () => HTMLElement | null = () => null,
   presence: PresenceStore = createPresenceStore(),
   labels: ArrowLabels = followArrowLabels(),
+  lifelines: Lifelines = followLifelines(),
 ): CanvasEngine => {
   for (const cmd of ["alignCenterX", "alignCenterY"] as const) api.registerAction(centerAction(cmd) as never);
   api.registerAction(rebindAction(() => rebinding) as never);
@@ -434,6 +436,7 @@ export const createEngine = (
     applyRemote(raw) {
       const remote = restore(raw);
       labels.accept(remote);
+      lifelines.accept(remote);
       const merged = reconcileElements(
         api.getSceneElementsIncludingDeleted() as readonly OrderedExcalidrawElement[],
         remote as RemoteExcalidrawElement[],
@@ -699,13 +702,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   const flow = useRef<{ source: FlowItem; before: Set<string> } | null>(null);
   const [presence] = useState(createPresenceStore);
   const [labels] = useState(followArrowLabels);
+  const [lifelines] = useState(followLifelines);
   const scene = useMemo(() => (api ? presenceScene(api) : null), [api]);
   const engine = useMemo(
     () =>
       api
-        ? createEngine(api, () => box.current, presence, labels)
+        ? createEngine(api, () => box.current, presence, labels, lifelines)
         : null,
-    [api, presence, labels],
+    [api, presence, labels, lifelines],
   );
   engineRef.current = engine;
   useEffect(() => {
@@ -957,6 +961,24 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     );
   };
 
+  // Sequência (#415): o participante que andou leva a linha de vida e as mensagens. O que vai junto é consequência da
+  // posição dele e não entra no histórico (`NEVER`; a biblioteca não absorve a mudança ainda não registrada): o desfazer
+  // e o refazer movem o participante, e isto o acompanha de novo. Com `EVENTUALLY`, o desfazer de outra ação os devolvia.
+  // Sem atalho por identidade da lista: o empurrão pelas setas do teclado muda os elementos no lugar.
+  const settleLifelines = (elements: readonly EngineElement[]) => {
+    const lib = apiRef.current;
+    if (latest.current.readOnly || !lib) return;
+    const moves = lifelines.behind(elements);
+    if (!moves.size) return;
+    lib.updateScene({
+      elements: lib.getSceneElementsIncludingDeleted().map((el) => {
+        const patch = moves.get(el.id);
+        return patch ? newElementWith(el, patch as never) : el;
+      }),
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  };
+
   // Vista isométrica (#447): quem está mais perto da tela é pintado depois. O editor não reordena sozinho depois de
   // arrastar, colar, duplicar ou desfazer; os blocos trocam entre si os índices que já tinham, quando a mão solta.
   // Sem passo próprio no desfazer.
@@ -1102,6 +1124,11 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           }
           followLibraryMenu(state.contextMenu);
           followTyping(asElements(els), (state as unknown as { editingTextElement: { containerId?: string | null } | null }).editingTextElement);
+          // Com a mão solta: o fim do arrasto, o teclado, alinhar, desfazer e refazer.
+          if ((state as { cursorButton?: string }).cursorButton !== "down" && !state.editingTextElement) {
+            const now = asElements(els);
+            queueMicrotask(() => settleLifelines((apiRef.current?.getSceneElementsIncludingDeleted() as never) ?? now));
+          }
           settleLabels(asElements(els), state as never);
           settleBindings(asElements(els), state as never);
           settlePaint(asElements(els), state as never);
