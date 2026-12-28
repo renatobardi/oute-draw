@@ -26,7 +26,8 @@ export const pieceNode = (opts: { icon: string; cx: number; cy: number; id: () =
     angle: 0,
     groups: [],
     style: { stroke: "transparent", fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100 },
-    custom: { piece: piece.id, role: piece.role },
+    // O servidor só guarda `role`, `dsl`, `icon` e `drawio` do `customData` (internal/scene/safe.go): a peça vai em `icon`.
+    custom: { icon: opts.icon, role: piece.role },
     image: { file: file.id, status: "saved", scale: [1, 1] },
   });
   return { elements: [element], file };

@@ -177,10 +177,10 @@ export const IconLibrary = ({
         </div>
       )}
       {children}
-      {found.generic.length > 0 && <Grid title="Ícones" hits={found.generic} onPick={insert} />}
       {found.pieces.map((kit) => (
         <Grid key={kit.title} title={`Peças isométricas: ${kit.title}`} hits={kit.hits} onPick={insert} />
       ))}
+      {found.generic.length > 0 && <Grid title="Ícones" hits={found.generic} onPick={insert} />}
       {found.clouds.length > 0 && <Grid title="AWS, Azure e Google Cloud" hits={found.clouds} onPick={insert} />}
       {found.moreClouds > 0 && <p className="text-xs text-muted-foreground">Mais {found.moreClouds} ícones de nuvem. Escreva mais do nome.</p>}
       {found.brands.length > 0 && <Grid title="Marcas" hits={found.brands} onPick={insert} />}

@@ -147,6 +147,14 @@ do time com o nome de um genérico (por exemplo `release`, `link`, `tool`, `star
 `goal`, `bug`) deixa de ser achado por esse nome em código salvo: o nome passa a ser o do Lucide.
 Para escolher o do time, use `time-nome` (`team-`), como já vale para marca e nuvem.
 
+**Peças isométricas.** O kit de arquitetura tem oito peças, escolhidas por `icone: peca-<nome>` (em inglês,
+`icon: piece-<name>`): `peca-servidor`, `peca-rack`, `peca-portao`, `peca-fila`, `peca-silo`, `peca-nuvem`,
+`peca-tela` e `peca-escudo` (`piece-server`, `piece-rack`, `piece-gate`, `piece-queue`, `piece-silo`,
+`piece-cloud`, `piece-screen`, `piece-shield`). Cada peça é uma imagem só, de três tons e contorno: o papel do nó
+e a chave `cor` do estilo escolhem os tons, e trocar um deles repinta a peça. No nó, a peça ocupa o quadrado
+inteiro, que fica sem cor. Na Biblioteca elas formam o grupo "Peças isométricas: Arquitetura" e entram no desenho
+como um elemento só, sem nome nem legenda. Os desenhos são nossos (caminhos em `web/src/dsl/pieces/`).
+
 **Marcas.** Além dos genéricos da tabela, `icone` aceita o nome ou o slug de uma marca de
 tecnologia do [Simple Icons](https://simpleicons.org): `docker`, `PostgreSQL`, `"Google Cloud"`.
 Quando o mesmo nome é genérico e marca, vale o genérico; `marca-nome` (`brand-`) escolhe a marca.

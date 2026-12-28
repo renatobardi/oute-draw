@@ -504,12 +504,9 @@ const restyleWith = (
     } else if (m?.k === "ncaption") {
       continue;
     } else if (!m && el.type === "image") {
-      // Ícone posto pela biblioteca: acompanha o papel que tiver.
+      // Ícone ou peça (#451) posta pela biblioteca: acompanha o papel que tiver, e a peça, o modo de cor do estilo.
       const icon = el.customData?.icon;
       if (isIconId(icon) && isRole(el.customData?.role) && does.has("color")) recolor(el, icon, el.customData.role);
-      // Peça posta pela biblioteca: `custom: { piece, role }`, e acompanha o papel e o estilo (#451).
-      const piece = el.customData?.piece;
-      if (typeof piece === "string" && isIconId(`piece:${piece}`) && isRole(el.customData?.role) && does.has("color")) recolor(el, `piece:${piece}`, el.customData.role);
     } else if (el.type === "text" && tileOfPart(el)) {
       label(el, tileOfPart(el)!);
     } else if (!m && isRole(el.customData?.role) && does.has("color")) {

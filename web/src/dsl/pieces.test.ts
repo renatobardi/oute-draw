@@ -58,7 +58,7 @@ test("a peça posta pela biblioteca é uma imagem só, e o papel e o estilo a re
   assert.equal(made.elements.length, 1);
   const el = made.elements[0] as El;
   assert.equal(el.type, "image");
-  assert.deepEqual(el.customData, { piece: "server", role: "servico" });
+  assert.deepEqual(el.customData, { icon: "piece:server", role: "servico" });
   assert.equal([el.x, el.y, el.width, el.height].join(), [100 - PIECE_SIZE / 2, 80 - PIECE_SIZE / 2, PIECE_SIZE, PIECE_SIZE].join());
   assert.equal(el.fileId, made.file.id);
   assert.equal(pieceNode({ icon: "piece:nao-existe", cx: 0, cy: 0, id: () => "x" }), null);
@@ -77,14 +77,14 @@ test("a peça posta pela biblioteca é uma imagem só, e o papel e o estilo a re
   const outline = apply(strong.elements, { style: { color: "outline" } });
   assert.notEqual(outline.elements[0].fileId, strong.elements[0].fileId);
   // Papel: outro papel, outro arquivo, e o contorno é o do papel.
-  const dados = apply([{ ...el, customData: { piece: "server", role: "dados" } }], { style: { color: "pastel" } });
+  const dados = apply([{ ...el, customData: { icon: "piece:server", role: "dados" } }], { style: { color: "pastel" } });
   const svg = svgOf(dados.files[0].dataURL);
   assert.notEqual(svg, first);
   assert.ok(svg.includes(pieceTones("dados", "pastel").stroke));
   // O desenho não anda nem muda de tamanho.
   for (const out of [strong, outline, dados]) assert.deepEqual([out.elements[0].x, out.elements[0].y, out.elements[0].width, out.elements[0].height], [el.x, el.y, el.width, el.height]);
   // Peça de um arquivo de fora com id que não existe: fica como está.
-  assert.equal(apply([{ ...el, customData: { piece: "zzz", role: "dados" } }], { style: { color: "strong" } }).patches.size, 0);
+  assert.equal(apply([{ ...el, customData: { icon: "piece:zzz", role: "dados" } }], { style: { color: "strong" } }).patches.size, 0);
 });
 
 test("a linguagem entende peca-servidor e piece-server, e o código volta o mesmo", async () => {
