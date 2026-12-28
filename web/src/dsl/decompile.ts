@@ -187,13 +187,15 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     if (m?.k === "group") parents.set(m.gid, m.parent);
   }
 
-  // Tabela (#440): o quadro que guarda o documento é o de uma tabela simples, ou os nós são entidades. O que é de outro modo
-  // (colado de outro desenho) não cabe no código e fica como está.
+  const boundOf = new Map<unknown, SceneElement>();
+  for (const el of live) if (el.type === "text" && el.containerId && !boundOf.has(el.containerId)) boundOf.set(el.containerId, el);
   const byInner = new Map<string, SceneElement[]>();
   for (const el of live) {
     const g = inner(el);
     if (g !== undefined) (byInner.get(g) ?? byInner.set(g, []).get(g)!).push(el);
   }
+  // Tabela (#440): o quadro que guarda o documento é o de uma tabela simples, ou os nós são entidades. O que é de outro modo
+  // (colado de outro desenho) não cabe no código e fica como está.
   const together = (el: SceneElement) => byInner.get(inner(el) ?? "") ?? [el];
   const frame = doc?.kind === "table" && held && !held.el.isDeleted && (metaOf(held.el) as NodeMeta).grid ? held.el : undefined;
   const grid = frame ? tableNow(frame, together(frame).filter((el) => metaOf(el)?.k === "cell")) : null;
@@ -278,7 +280,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     const own = sameGroup.length ? sameGroup : mine;
     const id = freeId(m.id, used);
     if (!finalId.has(m.id)) finalId.set(m.id, id);
-    const bound = live.find((t) => t.type === "text" && t.containerId === el.id);
+    const bound = boundOf.get(el.id);
     const labelEl = bound ?? own.find((p) => metaOf(p)!.k === "nlabel");
     const icon = own.find((p) => metaOf(p)!.k === "icon");
     // Bloco (#447): o cilindro não tem a figura do ícone, é ele; a forma do código não muda o desenho e vem do metadado.
@@ -317,7 +319,12 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     const stray = (b: unknown) => strays.has(String((b as { elementId?: unknown } | null)?.elementId ?? ""));
     for (const el of live) if (el.type === "arrow" && stray(el.startBinding) && stray(el.endBinding)) for (const p of [el, ...together(el)]) strays.add(p.id);
   }
-  const edgeParts = live.filter((el) => ["epill", "elabel"].includes(metaOf(el)?.k ?? "") && !strays.has(el.id));
+  const edgeParts = new Map<string, SceneElement[]>();
+  for (const el of live) {
+    const m = metaOf(el);
+    if ((m?.k !== "epill" && m?.k !== "elabel") || strays.has(el.id)) continue;
+    (edgeParts.get(m.edge) ?? edgeParts.set(m.edge, []).get(m.edge)!).push(el);
+  }
   const rank = ({ el, meta }: { el: SceneElement; meta: DslMeta | null }) =>
     meta?.k === "msg" ? Math.round((Number(el.y) || 0) * 10) : meta?.k === "edge" ? Number(meta.i) : 1e9;
   const arrows = live
@@ -341,7 +348,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
       const orphan = (meta?.k === "edge" || meta?.k === "msg") && !(codeIds.has(meta.from) && codeIds.has(meta.to));
       if (orphan) {
         owned.add(el.id);
-        for (const p of edgeParts) if ((metaOf(p) as { edge: string }).edge === el.id) owned.add(p.id);
+        for (const p of edgeParts.get(el.id) ?? []) owned.add(p.id);
       } else loose.add(el.id);
       continue;
     }
@@ -349,8 +356,8 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     const [near, far] = table ? [cardinalityOf(el.startArrowhead, written?.from), cardinalityOf(el.endArrowhead, written?.to)] : [];
     // Na tabela a ponta diz quantos, não o sentido: só uma seta comum feita à mão se lê ao contrário.
     if (meta?.k !== "msg" && !near && !(table && meta) && el.startArrowhead && !el.endArrowhead) [from, to] = [to, from];
-    const mine = edgeParts.filter((p) => (metaOf(p) as { edge: string }).edge === el.id);
-    const bound = live.find((t) => t.type === "text" && t.containerId === el.id);
+    const mine = edgeParts.get(el.id) ?? [];
+    const bound = boundOf.get(el.id);
     const labelEl = bound ?? mine.find((p) => metaOf(p)!.k === "elabel");
     const label = labelEl ? content(labelEl) : "";
     edges.push({ from, to, async: (el.strokeStyle ?? "solid") !== "solid", ...(label ? { label } : {}), ...(near || far ? { ends: { ...(near ? { from: near } : {}), ...(far ? { to: far } : {}) } } : {}) });

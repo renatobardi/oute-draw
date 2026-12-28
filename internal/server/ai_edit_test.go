@@ -370,3 +370,17 @@ func TestTheEditOfASwimlaneIsRefusedWithoutCallingTheModel(t *testing.T) {
 		t.Fatalf("the model was called %d times", n)
 	}
 }
+
+// Nor does it take a table (#440), of entities or a plain one.
+func TestTheEditOfATableIsRefusedWithoutCallingTheModel(t *testing.T) {
+	e := withAI(t, true, true)
+	for _, code := range []string{entityTable, plainTable} {
+		a := e.editAnswer(e.edit(code, "renomeie"), 422)
+		if a.Reason != invalidEditCode || len(a.Problem) != 1 || a.Problem[0] != "A edição com IA ainda não vale para a tabela: mude o código no painel." || a.Code != "" {
+			t.Fatalf("answer = %+v", a)
+		}
+	}
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("the model was called %d times", n)
+	}
+}

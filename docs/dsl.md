@@ -229,7 +229,7 @@ site > gw > db
 - **Cor.** As laterais são dois tons mais escuros do preenchimento do papel (22% a esquerda e 11% a direita; 14% o corpo do cilindro), então
   seguem a paleta do time, o modo de cor e o Alto contraste.
 - **Aviso.** Acima de 15 blocos o desenho sai, e `warnings` (API, MCP e o painel de código) diz que a vista fica pesada e difícil de ler.
-- **Sequência e raia.** `sequencia` e `raia` recusam a vista isométrica, com a linha e a coluna do valor.
+- **Sequência, raia e tabela.** `sequencia`, `raia` e `tabela` recusam a vista isométrica, com a linha e a coluna do valor.
 - **Mover um bloco** leva as peças (laterais, topo, ícone, nome e legenda são um grupo do canvas), o texto e as setas presas ao topo.
   Depois de arrastar, colar, duplicar e desfazer, o editor reordena a pintura por `x + y` (o canvas não o faz sozinho).
 - **Peça solta.** A edição de uma lateral ou do topo é livre; "Aplicar" refaz o bloco. Apagar uma peça não muda o código: o bloco volta no
@@ -254,7 +254,7 @@ pelo painel de código, como o código colado. O Mermaid colado à mão continua
   reduzida ao que a linguagem desenha (nós, grupos e conexões).
 - **Orçamento.** Um **quadro** é um grupo do nível de cima com tudo o que há dentro dele; os nós fora de
   grupo formam outro quadro. Cada quadro tem até **9 nós e 12 conexões**; a conexão entre dois quadros conta
-  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código. A sequência e a [raia](#raia) têm o orçamento delas.
+  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código. A sequência, a [raia](#raia) e a [tabela](#tabela) têm o orçamento delas.
 - **Conferência.** O servidor lê o que a IA devolveu com o mesmo leitor da linguagem (sem desenhar), confere o
   tipo e o orçamento, e, se algo falha, pede **uma** nova tentativa com o código recusado e a lista de erros. Se
   a segunda também falha, o diálogo mostra o erro (422, `invalid_diagram`, com até 5 achados) e nada entra no
@@ -395,6 +395,69 @@ pedir > conferir > separar > receber
 - **IA e agentes.** A raia entra como código: colada no painel, ou por `create_scene`, `update_scene` e `apply_diff`. A IA não a escreve nem a edita, e
   `edit_scene` e a revisão a recusam, com mensagem e sem gastar crédito.
 
+## Tabela
+
+`tabela` (EN `table`), sozinha na linha e antes de qualquer nó ou conexão, liga o modo de tabela. Um código tem **entidades com
+relações** ou é uma **tabela simples**, nunca os dois.
+
+```
+tabela
+titulo: Modelo de dados
+usuario "Usuário" { id: uuid chave; nome: texto }
+desenho "Desenho" [papel: servico] {
+  id: uuid chave
+  titulo: "texto (120)"
+  dono: uuid ref
+}
+usuario 1 > * desenho : cria
+```
+
+- **Entidade:** `id "Nome" { campos }`, com os campos separados por `;` ou um por linha. Sem campos também vale. Só aceita o atributo `papel`.
+- **Campo:** `nome: tipo`, e depois `chave` (EN `key`, aparece como PK), `ref` (FK) ou os dois. O tipo é uma palavra ou um texto entre aspas, e
+  pode faltar.
+- **Relação:** `a <ponta> > <ponta> b : rótulo`. A ponta diz quantos, do lado dela, e pode faltar; `-->` sai tracejada. A relação liga
+  entidades, não campos.
+
+| Ponta | Quantos | No desenho |
+|---|---|---|
+| `1` | um | um traço |
+| `0..1` | zero ou um | um círculo |
+| `1..*` | um ou mais | traço e pé de galinha |
+| `0..*` ou `*` | zero ou mais | pé de galinha |
+
+O canvas desta versão não tem o par de círculo e traço, nem o de círculo e pé: por isso `0..1` é só o círculo e `0..*`, só o pé. `*` e `0..*`
+desenham igual, e o código guarda o que foi escrito.
+
+- **Layout.** A ordem das entidades vem das relações, como as colunas da raia, e uma coluna comprida se divide. As relações andam nos corredores
+  entre as entidades: nenhuma passa sobre uma entidade nem corre por cima de outra. `estilo direcao` vale nas quatro direções. As entidades sem
+  relação ficam no fim.
+
+A **tabela simples** serve para RACI e matrizes:
+
+```
+tabela
+colunas: "Atividade", "Ana", "Bruno"
+linha: "Especificar", R, A
+linha: "Construir", "", R
+```
+
+- **`colunas:`** (EN `columns:`) vem uma vez, antes das linhas; a primeira coluna é a dos nomes das linhas. **`linha:`** (EN `row:`) traz uma célula
+  por coluna: uma palavra, um texto entre aspas, ou `""` para a vazia. Não há setas, e `estilo direcao` não muda nada.
+- **Erros**, com a linha e a coluna: grupo, mistura dos dois tipos, número de células diferente do de colunas, seta na tabela simples, relação para
+  uma entidade que não existe e `vista: isometrica`. `titulo` e `nota` valem nas duas; `destaque` e nota com alvo, só nas entidades.
+- **Tetos:** os da linguagem (300 entidades, 600 relações), e **1.000 campos** somando todas as entidades, ou 1.000 células.
+- **`tabela` só liga o modo** quando está sozinha na linha, antes de tudo. Um desenho feito antes, cujo primeiro nó era um `tabela` (ou `table`)
+  sozinho na linha, passa a ser lido como tabela: escreva `tabela "tabela"` para mantê-lo nó. `colunas`, `linha`, `chave` e `ref` só têm sentido
+  dentro do modo.
+- **Desenho e código, nos dois sentidos.** Mudam o código: renomear a entidade; editar o texto de um campo (texto que não se lê como campo deixa o
+  código como estava) ou de uma célula; apagar um campo ou a marca PK/FK; trocar a ponta de uma relação em **Ponta no começo** e **Ponta no fim**;
+  ligar duas entidades à mão; apagar uma entidade. Mover e redimensionar não mudam. Uma célula vazia se preenche no código.
+- **Colar entre modos.** Entidade colada num diagrama comum, ou nó comum colado numa tabela, fica no desenho e fora do código.
+- **Orçamento** (o dos modelos): até **8 entidades e 12 relações**, ou 12 linhas na tabela simples.
+- **IA e agentes.** Como na raia: entra como código, e a IA, `edit_scene` e a revisão a recusam, com mensagem e sem gastar crédito.
+- **Exportação.** No SVG e no PNG as pontas são as do canvas. No draw.io saem como `ERone`, `ERmany`, `ERoneToMany` e `oval` vazio; no Visio, como
+  as pontas 24, 27, 28 e 20 (conferido pelo XML, não aberto nos aplicativos).
+
 ## PlantUML
 
 O mesmo campo aceita PlantUML (`@startuml`) de componentes, classes, casos de uso e implantação, convertido para a
@@ -419,7 +482,10 @@ está em [Outros formatos](formatos.md).
 
 ## Mermaid
 
-O mesmo campo aceita `flowchart`, `graph` e `sequenceDiagram` (este vira o [diagrama de sequência](#diagrama-de-sequencia)): o código é convertido para a linguagem acima e passa
+O mesmo campo aceita `flowchart`, `graph`, `sequenceDiagram` (vira o [diagrama de sequência](#diagrama-de-sequencia)) e `erDiagram` (vira a [tabela](#tabela)): o código é convertido para a linguagem acima e passa
 pelo mesmo layout. `{texto}` vira `forma: decisao` (losango) e `((texto))` vira `forma: terminal` (elipse); o cilindro `[(…)]` ganha o ícone de banco e as outras formas viram caixas, `-.->` vira
 `-->`, `subgraph` vira grupo (um nó citado dentro dele entra nele, mesmo que já tenha aparecido fora); `style`, `classDef`, `click` e afins são ignorados com aviso. Ligar a
 um `subgraph` e outros tipos de diagrama (`classDiagram`, `stateDiagram`, `gantt`…) não são lidos aqui.
+
+No `erDiagram` entram as entidades (o apelido vira o nome), os campos com `PK` e `FK` e as relações; `..` vira `-->`. Saem com aviso, sem parar a
+leitura, `UK`, o comentário do campo e a linha que não se lê, como a cardinalidade escrita por extenso (`one or more to many`).
