@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"reflect"
 	"regexp"
 	"strings"
@@ -620,8 +621,34 @@ func TestTheLiveMessageOfAWriteHasNoContent(t *testing.T) {
 // another workspace: writing stands in the same line as reading.
 func TestTheWritesOfAWorkspaceDoNotDenyAnother(t *testing.T) {
 	e, _, _ := twoTenants(t)
-	freeExports(e)
 	e.srv.docs = writer(6_000, exportSlots)
+	// The export does not stand in the line: it has the slot agents leave free, and stops theirs.
+	if d := writesOfAnother(t, e, "um\n", "outro\n"); d > 6*time.Second {
+		t.Errorf("the export waited %v for the agents", d)
+	}
+}
+
+// The same with the real converter and the slowest text it takes (docs/limites.md): how long
+// depends on the machine, so it is only measured. DRAW_MEASURE=1 go test -run MeasureWrites
+func TestMeasureWritesOfAnotherWorkspace(t *testing.T) {
+	if os.Getenv("DRAW_MEASURE") == "" {
+		t.Skip("DRAW_MEASURE=1 measures")
+	}
+	e, _, _ := twoTenants(t)
+	text := func(mark string) string {
+		var b strings.Builder
+		for i := range 5_900 {
+			fmt.Fprintf(&b, "%sa%d%s\n\n", mark, i, mark)
+		}
+		return b.String()
+	}
+	t.Logf("the export took %v", writesOfAnother(t, e, text("**"), text("*")))
+}
+
+// writesOfAnother has two agents of a workspace writing the texts in turns without pause,
+// while the neighbour reads, writes and exports. It returns how long the export took.
+func writesOfAnother(t *testing.T, e *env, texts ...string) time.Duration {
+	freeExports(e)
 	e.srv.agentLimit = newLimiter(6000, 1000)
 	hostile := e.token(alice, "read", "write")
 	var theirs tokenResp
@@ -634,9 +661,9 @@ func TestTheWritesOfAWorkspaceDoNotDenyAnother(t *testing.T) {
 	for range 2 { // one in the line, one behind it
 		heavy := e.create(hostile, "")
 		writers.Go(func() {
-			for version := int64(0); !stop.Load(); {
+			for i, version := 0, int64(0); !stop.Load(); i++ {
 				var out documentWritten
-				if r := e.writeDoc(hostile.Secret, heavy.ID, "novo\n", version); r.status == 200 {
+				if r := e.writeDoc(hostile.Secret, heavy.ID, texts[i%len(texts)], version); r.status == 200 {
 					_ = json.Unmarshal(r.body, &out)
 					version = out.Version
 				}
@@ -664,8 +691,5 @@ func TestTheWritesOfAWorkspaceDoNotDenyAnother(t *testing.T) {
 	took("a write", func() resp { return e.writeDoc(theirs.Secret, mine.ID, "meu\n", read.Version) })
 	start := time.Now()
 	took("the export", func() resp { return e.do("GET", exportPath, bob, nil) })
-	// It does not stand in the line: it has the slot agents leave free, and stops theirs.
-	if d := time.Since(start); d > 6*time.Second {
-		t.Errorf("the export waited %v for the agents", d)
-	}
+	return time.Since(start)
 }
