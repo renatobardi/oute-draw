@@ -440,7 +440,15 @@ func TestAFailedTrailLineDoesNotUndoWhatTheAgentDid(t *testing.T) {
 	tok := e.token(editor, "read", "write", "delete")
 	id := e.create(tok, diagram).ID
 
-	// The database refuses every line of the trail from here on.
+	// The database refuses every line of the trail from here on. The function outlives the
+	// tables setup drops, so a run that was killed leaves it in the schema: drop it first.
+	drop := func() {
+		if _, err := conn.Exec(context.Background(), `DROP FUNCTION IF EXISTS refuse_audit() CASCADE`); err != nil {
+			t.Error(err)
+		}
+	}
+	drop()
+	t.Cleanup(drop)
 	for _, q := range []string{
 		`CREATE FUNCTION refuse_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'trail down'; END $$`,
 		`CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION refuse_audit()`,
