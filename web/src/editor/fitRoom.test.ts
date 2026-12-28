@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fitRoom, FIT_GAP, type Box } from "./fitRoom.ts";
+import { fitRoom, FIT_GAP, FIT_MIN, type Box } from "./fitRoom.ts";
 
 // 390 × 789: o canvas abaixo do cabeçalho e das abas, como na captura do #194.
 const canvas: Box = { left: 0, top: 55, right: 390, bottom: 844 };
@@ -34,10 +34,18 @@ test("elemento escondido (caixa vazia) não reserva nada", () => {
   assert.deepEqual(r, sem);
 });
 
-test("a folga nunca passa de 60% da tela", () => {
+test("com o canvas quase todo coberto, sobra o mínimo de área útil", () => {
   const r = fitRoom(canvas, [{ side: "bottom", rect: { left: 0, top: 60, right: 390, bottom: 844 } }]);
-  assert.equal(r.bottom, (844 - 55) * 0.6);
+  assert.equal(r.bottom, 844 - 55 - FIT_GAP - FIT_MIN);
   assert.equal(r.left, FIT_GAP);
+});
+
+test("a 768 px, barra e painel de estilo passam de 60% do canvas e são descontados inteiros (#564)", () => {
+  const narrow: Box = { left: 0, top: 55, right: 416, bottom: 800 };
+  const column: Box = { left: 12, top: 67, right: 328, bottom: 731 };
+  const r = fitRoom(narrow, [{ side: "left", rect: column }]);
+  assert.equal(r.left, 328 + FIT_GAP);
+  assert.equal(narrow.right - r.right - r.left, 56);
 });
 
 test("sem cobertura, só a folga das bordas", () => {

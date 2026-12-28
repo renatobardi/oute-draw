@@ -24,8 +24,11 @@ export interface Cover {
 
 /** Folga entre o desenho e o que o cobre, e entre o desenho e as bordas do canvas (sem cobertura, é só essa). */
 export const FIT_GAP = 16;
-/** Nenhuma folga passa desta fração da largura ou da altura, para sobrar área útil numa tela minúscula. */
-const MAX_SHARE = 0.6;
+/**
+ * O mínimo de área útil que se guarda, em px, quando a cobertura toma quase o canvas todo. Não é uma fração da tela:
+ * a 768 px os painéis da esquerda passam de 60% do canvas, e o limite antigo punha o desenho debaixo deles (#564).
+ */
+export const FIT_MIN = 48;
 
 export function fitRoom(canvas: Box, covers: readonly Cover[], gap = FIT_GAP): Room {
   const width = canvas.right - canvas.left;
@@ -39,11 +42,15 @@ export function fitRoom(canvas: Box, covers: readonly Cover[], gap = FIT_GAP): R
     if (side === "left") left = Math.max(left, rect.right - canvas.left + gap);
     else bottom = Math.max(bottom, canvas.bottom - rect.top + gap);
   }
+  // A folga de um lado nunca passa do que sobra depois do lado oposto e do mínimo de área útil.
+  const most = (size: number, other: number) => Math.max(0, size - other - FIT_MIN);
+  const top = Math.min(gap, most(height, 0));
+  const right = Math.min(gap, most(width, 0));
   return {
-    left: Math.min(Math.max(left, 0), width * MAX_SHARE),
-    top: Math.min(gap, height * MAX_SHARE),
-    right: Math.min(gap, width * MAX_SHARE),
-    bottom: Math.min(Math.max(bottom, 0), height * MAX_SHARE),
+    left: Math.min(Math.max(left, 0), most(width, right)),
+    top,
+    right,
+    bottom: Math.min(Math.max(bottom, 0), most(height, top)),
   };
 }
 

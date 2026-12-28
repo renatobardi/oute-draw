@@ -1,5 +1,6 @@
 // O que o Yjs procura num navegador e o interpretador do servidor não tem. Vem antes de qualquer
-// outro import de `document.ts`. O número sorteado só identifica esta cópia de leitura, que não é gravada.
+// outro import de `document.ts`. O número sorteado identifica esta cópia do documento: vai na mudança que o
+// agente grava, e por isso é outro a cada chamada (o `Math.random` do interpretador vem do Go, com semente própria).
 const g = globalThis as unknown as Record<string, unknown>;
 
 if (!g.crypto) {

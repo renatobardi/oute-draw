@@ -105,7 +105,7 @@ const span = (name: "colspan" | "rowspan") => ({
 });
 
 /** Só as linguagens que têm nome de linguagem: o texto vira classe na página. */
-const languageOf = (v: unknown): string | null => (typeof v === "string" && /^[\w+#.-]{1,40}$/.test(v) ? v : null);
+export const languageOf = (v: unknown): string | null => (typeof v === "string" && /^[\w+#.-]{1,40}$/.test(v) ? v : null);
 
 /** Ajustes ao pacote: o Markdown não cuida desses dois casos, e o link engoliria o que se escreve depois dele. */
 const adjusted = (extension: AnyExtension): AnyExtension => {
