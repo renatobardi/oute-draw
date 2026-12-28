@@ -100,6 +100,8 @@ func hostileMarkdown() []markdownCase {
 		{"paragraphs", fit("a\n\n"), "", tooMany},
 		{"paragraphs at the ceiling", numbered(5_990, "a%d\n\n"), numbered(5_990, "%db\n\n"), ""},
 		{"paragraphs half replaced", numbered(5_990, "a%d\n\n"), numbered(2_990, "z%d\n\n") + numbered(2_990, "a%d\n\n"), ""},
+		// The same letters with another mark: nothing is the same block, and all of it is alike.
+		{"paragraphs from bold to italic", numbered(5_900, "**a%d**\n\n"), numbered(5_900, "*a%d*\n\n"), ""},
 		{"items at the ceiling", numbered(3_990, "- a%d\n"), numbered(3_990, "- %db\n"), ""},
 		{"deep items at the ceiling", numbered(520, r("> ", 19)+"a%d\n\n"), numbered(520, r("> ", 19)+"%db\n\n"), ""},
 	}

@@ -60,9 +60,26 @@ registros do documento e o Markdown inteiro de um agente, e devolve a mudança q
 registro só e os avisos do que foi convertido. Ainda não há rota nem ferramenta que o use
 ([#518](https://github.com/renatobardi/oute-draw/issues/518)).
 
-O que o Markdown não mudou continua sendo o mesmo conteúdo, e o que uma pessoa escreve ali ao mesmo tempo é preservado.
-Isso vale também dentro de listas e tabelas. O mesmo texto que a leitura devolveu não gera mudança nenhuma, mesmo com algo
-que o Markdown não mostra (uma célula que junta colunas, um parágrafo vazio). Mexer no bloco que tem esse algo o perde, com aviso.
+O que mudou se acha comparando o Markdown novo com a leitura do documento gravado. O bloco que voltou como a leitura o
+escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mesmo tempo é preservado; dentro de uma lista
+ou tabela que mudou, vale para os itens e as linhas iguais. Devolver a própria leitura não gera mudança nenhuma, mesmo com
+algo que ela não mostra (uma célula que junta colunas, um parágrafo vazio) ou escreve torto (abaixo). O que não é preservado:
+
+- **Bloco trocado de lugar:** é apagado e escrito de novo, e o que alguém digitava nele se perde.
+- **Bloco mudado com algo que o Markdown não mostra:** perde esse algo, com aviso.
+- **Bloco mudado que a leitura escreve torto:** fica como a leitura o escreveu, e o que alguém digitava nele pode se perder.
+  Duas listas seguidas contam como um bloco só.
+- **Documento cuja leitura passa de 200.000 caracteres:** ela não caberia de volta inteira. Os blocos mantidos se comparam
+  com o que está gravado, e não com a leitura; os que ela não representa bem são reescritos.
+
+Casos em que a leitura escreve algo que, lido de novo, dá em outra coisa:
+
+- título que termina em ` #` perde o `#`;
+- negrito encostado em letra e pontuação (`a**(x)**b`) vira asteriscos;
+- item de lista com espaço no começo do texto, ou vazio, seguido de sublista, parágrafo, tabela ou código: o que vem depois
+  sai do item;
+- régua logo depois do texto de um item faz dele um título;
+- duas citações seguidas num item viram uma.
 
 | No Markdown | No documento |
 | --- | --- |
