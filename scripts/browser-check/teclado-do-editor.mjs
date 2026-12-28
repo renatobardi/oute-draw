@@ -193,6 +193,17 @@ for (const width of [1280, 390]) {
     await page.waitForTimeout(200);
     confere((await laser.getAttribute("aria-pressed")) !== antes && (await contador()) === "1 / 2", `${tecla} no botão Laser liga ou desliga o laser e não passa o slide`, `${await contador()}`);
   }
+  // Os botões do fluxo animado (#385).
+  for (const nome of ["Fluxo animado", "Pulso"]) {
+    const botao = page.getByRole("button", { name: nome, exact: true });
+    for (const tecla of ["Enter", "Space"]) {
+      await botao.focus();
+      const antes = await botao.getAttribute("aria-pressed");
+      await page.keyboard.press(tecla);
+      await page.waitForTimeout(200);
+      confere((await botao.getAttribute("aria-pressed")) !== antes && (await contador()) === "1 / 2", `${tecla} no botão ${nome} liga ou desliga e não passa o slide`, `${await contador()}`);
+    }
+  }
   await page.getByRole("button", { name: "Próximo slide" }).focus();
   await page.keyboard.press("Enter");
   await page.waitForTimeout(200);
