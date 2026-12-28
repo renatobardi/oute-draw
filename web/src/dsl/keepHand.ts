@@ -1,0 +1,118 @@
+// O que foi posto à mão num nó, grupo ou ligação do diagrama (link, cadeado, cor, espessura, fonte…) não está no código, e
+// redesenhar pelo código o apagaria. A conversa (#561) redesenha para mudar outra coisa, então isto o repõe, numa conta de três
+// pontas por campo: o desenho de agora, o que o código de agora desenharia e o que o código novo desenha. O campo que difere
+// do código foi posto à mão, e fica, a menos que a mudança pedida seja nele. Sem canvas: roda no Node.
+
+import { toModel, toSceneElement } from "../engine/draw.ts";
+import { groupOrder } from "./cite.ts";
+import type { ModelElement } from "./compile.ts";
+import { decompile, metaOf, type SceneElement } from "./decompile.ts";
+import { pairGroups } from "./merge.ts";
+import type { Diagram } from "./model.ts";
+
+type El = SceneElement & Record<string, unknown>;
+
+/** O que a mão muda sem o layout mudar. O tracejado de uma ligação está no código. */
+const FIELDS = ["link", "locked", "opacity", "strokeColor", "backgroundColor", "fillStyle", "strokeWidth", "roughness", "roundness", "startArrowhead", "endArrowhead", "groupIds"];
+const TEXT_FIELDS = ["fontFamily", "fontSize", "textAlign"];
+
+// Falta, nulo, `false` e lista vazia dizem a mesma coisa nestes campos.
+const plain = (v: unknown) => JSON.stringify(v === undefined || v === false || (Array.isArray(v) && !v.length) ? null : v);
+const same = (a: unknown, b: unknown) => plain(a) === plain(b);
+const num = (v: unknown) => (typeof v === "number" ? v : 0);
+
+/** A que parte do diagrama um elemento desenhado pelo código corresponde. */
+const partOf = (el: El): string | null => {
+  const m = metaOf(el);
+  switch (m?.k) {
+    case "node": case "nlabel": case "ncaption": case "icon": case "life":
+      return `n ${m.id} ${m.k}`;
+    case "nside":
+      return `n ${m.id} ${m.part}`;
+    case "group": case "gpill": case "gname":
+      return `g ${m.gid} ${m.k}`;
+    case "edge": case "msg":
+      return `e ${m.i} line`;
+    case "epill": case "elabel":
+      return `e ${m.edge.replace("dsl-e-", "")} ${m.k}`;
+    case "title":
+      return "title";
+    default:
+      return null;
+  }
+};
+
+/** Os elementos de agora, por parte do código de agora. */
+const partsNow = (elements: readonly SceneElement[], now: Diagram): Map<string, El> => {
+  const out = new Map<string, El>();
+  const found = decompile(elements);
+  if (!found) return out;
+  const keys = new Map(groupOrder(found.diagram).map((key, i) => [key, now.groups[i]?.key]));
+  for (const el of elements as readonly El[]) {
+    if (el.isDeleted) continue;
+    const m = metaOf(el);
+    const [node, edge] = [found.nodeOf.get(el.id), found.edgeOf.get(el.id)];
+    let part: string | null = null;
+    if (edge !== undefined) part = el.type === "arrow" ? `e ${edge} line` : m ? `e ${edge} ${m.k}` : null;
+    else if (node !== undefined) part = m ? `n ${node} ${m.k === "nside" ? m.part : m.k}` : null;
+    else if (m && "gid" in m && (m.k === "group" || m.k === "gpill" || m.k === "gname")) part = `g ${keys.get(m.gid)} ${m.k}`;
+    else part = partOf(el);
+    if (part !== null && !out.has(part)) out.set(part, el);
+  }
+  return out;
+};
+
+/** Parte do código novo → a mesma parte no de agora. */
+const wasPart = (now: Diagram, next: Diagram) => {
+  const groups = new Map([...pairGroups(now, next)].map(([a, b]) => [b, a]));
+  const edges = new Map<number, number>();
+  const used = new Set<number>();
+  const pass = (test: (a: Diagram["edges"][number], b: Diagram["edges"][number]) => boolean) =>
+    next.edges.forEach((e, i) => {
+      if (edges.has(i)) return;
+      const at = now.edges.findIndex((o, j) => !used.has(j) && o.from === e.from && o.to === e.to && test(o, e));
+      if (at < 0) return;
+      edges.set(i, at);
+      used.add(at);
+    });
+  pass((a, b) => a.label === b.label && a.async === b.async);
+  pass(() => true);
+  return (part: string): string | null => {
+    const [kind, id, what] = part.split(" ");
+    if (kind === "g") return groups.has(id) ? `g ${groups.get(id)} ${what}` : null;
+    if (kind === "e") return edges.has(Number(id)) ? `e ${edges.get(Number(id))} ${what}` : null;
+    return part;
+  };
+};
+
+/**
+ * `drawn`, o que o código novo desenha, com o que a mão tinha posto. `base` é o que o código de agora desenha.
+ */
+export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: readonly ModelElement[], next: Diagram, drawn: readonly ModelElement[]): ModelElement[] => {
+  const here = partsNow(elements, now);
+  const plainOf = new Map(base.map((el) => [partOf(toSceneElement(el) as El), toSceneElement(el) as El]));
+  const was = wasPart(now, next);
+  return drawn.map((model) => {
+    const el = toSceneElement(model) as El;
+    const part = partOf(el);
+    const old = part === null ? null : was(part);
+    const [mine, code] = [here.get(old ?? ""), plainOf.get(old ?? "")];
+    if (!mine || !code || mine.type !== el.type) return model;
+    const patch: Record<string, unknown> = {};
+    // Uma seta virada à mão já está virada no código: a ponta dela não é um enfeite.
+    const turned = !!mine.startArrowhead && !mine.endArrowhead;
+    for (const f of [...FIELDS, ...(el.type === "text" ? TEXT_FIELDS : [])]) {
+      if (turned && f.endsWith("Arrowhead")) continue;
+      if (!same(mine[f], code[f]) && same(code[f], el[f])) patch[f] = mine[f] ?? null;
+    }
+    // Os grupos da mão vêm por fora do da própria parte, que tem o nome dela no código novo.
+    if (patch.groupIds) patch.groupIds = [...((el.groupIds as string[] | undefined) ?? []), ...(mine.groupIds as string[]).filter((g) => !((code.groupIds as string[] | undefined) ?? []).includes(g))];
+    if ("fontSize" in patch || "fontFamily" in patch) {
+      // Outra letra, outra caixa: a medida é a de agora (proporcional, se o texto mudou), no mesmo centro.
+      const by = same(mine.text, el.text) ? 1 : num(el.width) / (num(code.width) || 1);
+      const [w, h] = [num(mine.width) * by, num(mine.height)];
+      Object.assign(patch, { width: w, height: h, x: num(el.x) + (num(el.width) - w) / 2, y: num(el.y) + (num(el.height) - h) / 2 });
+    }
+    return Object.keys(patch).length ? (toModel({ ...el, ...patch }) as ModelElement) : model;
+  });
+};

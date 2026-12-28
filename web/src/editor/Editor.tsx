@@ -9,6 +9,7 @@ import {
   Presentation as PresentationIcon,
   Sun,
   MessageSquare,
+  MessagesSquare,
   Network,
   TriangleAlert,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type 
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { hasCodeNode } from "../engine/flow";
 import { freeSlot, iconNode } from "../dsl/iconNode";
+import { citedText, citeSelection } from "../dsl/cite";
 import { PIECE_SIZE, pieceNode } from "../dsl/pieceNode";
 import { applyTeamStyle, aspectsOf, codeFromScene, drawParsed, hasUnappliedEdit, parseCode, setTeamStyleSource, styleFromScene, withStyle, type CodeDraft, type StyleChange, type View as DiagramView } from "../dsl";
 import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
@@ -38,6 +40,9 @@ import { StartCard } from "./StartCard";
 import { isBlank, showStartCard } from "./startVisibility";
 import { CallBar } from "./CallBar";
 import { CodePanel } from "./CodePanel";
+import { ChatMarks } from "./ChatMarks";
+import { ChatPanel } from "./ChatPanel";
+import { useConversation } from "./useConversation";
 import { pickAppState } from "./appState";
 import { DiagramStylePanel } from "./DiagramStylePanel";
 import { ExportDialog } from "./ExportDialog";
@@ -57,6 +62,7 @@ import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
 import { PanelBody } from "./panel";
 import { editsDrawing } from "./panelKeys";
+import { presentKey } from "./presentKeys";
 import { useSheetArm } from "./sheetArm";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { LinkDialog } from "./LinkDialog";
@@ -97,7 +103,7 @@ interface Props {
   onOffline?: () => void;
 }
 
-type Panel = "comments" | "history" | "slides" | "library" | "search" | "code" | "map" | null;
+type Panel = "comments" | "history" | "slides" | "library" | "search" | "code" | "map" | "chat" | null;
 
 const PANEL_TITLES: Record<Exclude<Panel, null>, string> = {
   comments: "Comentários",
@@ -107,6 +113,7 @@ const PANEL_TITLES: Record<Exclude<Panel, null>, string> = {
   search: "Buscar",
   code: "Código do diagrama",
   map: "Mapa vivo",
+  chat: "Conversar com o Draw",
 };
 
 const saveLabel: Record<SaveState, string> = {
@@ -790,13 +797,14 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       else refit();
     };
     const onKey = (e: KeyboardEvent) => {
-      const next = ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key);
-      const prev = ["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key);
-      if (!next && !prev && e.key !== "Escape") return;
-      e.preventDefault();
+      const action = presentKey(e.key, e.target);
+      if (!action) return;
       e.stopPropagation();
-      if (e.key === "Escape") stopPresenting();
-      else setPresenting((i) => (i === null ? i : Math.max(0, Math.min(slides.length - 1, i + (next ? 1 : -1)))));
+      // Sem `preventDefault` o navegador aciona o botão em foco (#575).
+      if (action === "press") return;
+      e.preventDefault();
+      if (action === "exit") stopPresenting();
+      else setPresenting((i) => (i === null ? i : Math.max(0, Math.min(slides.length - 1, i + (action === "next" ? 1 : -1)))));
     };
     window.addEventListener("resize", refit);
     document.addEventListener("fullscreenchange", onFullscreen);
@@ -899,6 +907,10 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+
+  // Conversa (#561): de quem edita como membro. Com a IA desligada no workspace ela continua aqui, e o painel diz o que fazer.
+  const canChat = isMember && canEdit && !!me?.features.ai;
+  const chat = useConversation({ engine, sceneId, box: canvasBox, fit: fitAll });
 
   // Ctrl/Cmd+Shift+E: a janela de exportar é a do app (o atalho da biblioteca fica preso no canvas).
   // Não abre por cima de outra janela nem durante a apresentação.
@@ -1026,6 +1038,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     ...(liveMap ? [{ label: "Mapa vivo", onSelect: () => toggle("map") }] : []),
     { label: "Slides", onSelect: () => toggle("slides") },
     ...(isMember ? [{ label: "Código do diagrama", onSelect: () => toggle("code"), disabled: !engine }] : []),
+    ...(canChat ? [{ label: "Conversar com o Draw", onSelect: () => toggle("chat"), disabled: !engine }] : []),
     ...(canEdit ? [{ label: "Abrir arquivo…", onSelect: () => fileRef.current?.click() }] : []),
     { label: "Salvar em arquivo", onSelect: () => saveFile(), disabled: !engine },
     { label: "Buscar no desenho", onSelect: () => openPanel("search") },
@@ -1216,6 +1229,11 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
           <IconButton label="Código do diagrama" pressed={panel === "code"} onClick={() => toggle("code")} className="max-lg:hidden">
             <Icon icon={Code} />
           </IconButton>
+          {canChat && (
+            <IconButton label="Conversar com o Draw" pressed={panel === "chat"} onClick={() => toggle("chat")} className="max-lg:hidden">
+              <Icon icon={MessagesSquare} />
+            </IconButton>
+          )}
           <IconButton label="Histórico" pressed={panel === "history"} onClick={() => toggle("history")} className="max-lg:hidden">
             <Icon icon={HistoryIcon} />
           </IconButton>
@@ -1305,6 +1323,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
               />
             </div>
           )}
+          {panel === "chat" && canChat && !bare && engine && <ChatMarks chat={chat} engine={engine} subscribe={onSceneChange} />}
           {ctx && !bare && <ContextMenu at={ctx} items={contextItems} onClose={closeCtx} />}
           {laser && (
             <span ref={laserDot} aria-hidden="true" data-laser className="pointer-events-none absolute left-0 top-0 z-30 -ml-2 -mt-2 size-4 rounded-full bg-[var(--laser)] opacity-0 shadow-[0_0_0_10px_color-mix(in_oklab,var(--laser)_20%,transparent)]" />
@@ -1349,13 +1368,14 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 </div>
                 )}
                 {canEdit && isMember && selected.length === 0 && diagramStyle && (
-                  <div className="pointer-events-auto">
+                  // Até 1100 px os dois painéis juntos cobririam o papel, e a conversa é sobre o que se vê nele (#561).
+                  <div className={cn("pointer-events-auto", panel === "chat" && "min-[761px]:max-[1101px]:hidden")}>
                     <DiagramStylePanel style={diagramStyle} waiting={styleWaiting > 0} teamStyles={teamStyles} styleId={styleId} onPick={pickStyle} onChange={(style) => changeStyle({ style })} onView={(view) => void changeView(view)} viewBusy={viewBusy} />
                   </div>
                 )}
                 {canEdit && selected.length > 0 && engine && (
                   // Na tela estreita, o mapa vivo leva a um elemento selecionado: as propriedades o cobririam.
-                  <div className={cn("pointer-events-auto", sheetArmed && "max-[760px]:pointer-events-none", panel === "map" && "max-[760px]:hidden")}>
+                  <div className={cn("pointer-events-auto", sheetArmed && "max-[760px]:pointer-events-none", panel === "map" && "max-[760px]:hidden", panel === "chat" && "max-[1101px]:hidden")}>
                     <Properties
                       engine={engine}
                       selected={selected}
@@ -1480,6 +1500,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 />
               )}
               </PanelBody>
+            )}
+            {panel === "chat" && canChat && engine && (
+              <ChatPanel chat={chat} selection={citedText(citeSelection(engine.elements(), new Set(selected.map((e) => e.id))))} hasDiagram={diagramStyle !== null && !diagramStyle.hand} />
             )}
             {panel === "map" && engine && <LiveMapPanel engine={engine} map={liveMap} comments={comments} />}
             {panel === "slides" && engine && (

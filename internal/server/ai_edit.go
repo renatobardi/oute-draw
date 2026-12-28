@@ -25,7 +25,10 @@ const editSystem = `You edit one diagram in the Draw diagram language, for a whi
 
 Reply with one JSON object and nothing else (no code fences, no commentary): {"ops": [ ... ]}
 
-Operations, in the order they apply. Nodes and groups are cited by id, connections by from and to:
+` + editOperations
+
+// editOperations are the operations and their rules; the conversation (ai_chat.go) uses them too.
+const editOperations = `Operations, in the order they apply. Nodes and groups are cited by id, connections by from and to:
   {"op":"add_node","id":"cache","label":"Cache","icon":"banco","caption":"text","role":"dados","group":"g1"}
   {"op":"add_node","id":"ok","label":"Approved?","shape":"decisao"}
   {"op":"update_node","id":"api","label":"New label","icon":"servidor","caption":"text","role":"servico","group":"g1"}
@@ -60,13 +63,22 @@ func editPrompt(code string, o dsl.Outline, request string) string {
 	var b strings.Builder
 	b.WriteString("Diagram code:\n")
 	b.WriteString(code)
-	b.WriteString("\n\nIds you may cite:\nNodes (id: label):\n")
+	b.WriteString("\n\nIds you may cite:\n")
+	writeOutline(&b, o)
+	b.WriteString("\nRequest:\n")
+	b.WriteString(request)
+	return b.String()
+}
+
+// writeOutline lists the ids the operations may cite.
+func writeOutline(b *strings.Builder, o dsl.Outline) {
+	b.WriteString("Nodes (id: label):\n")
 	for _, n := range o.Nodes {
 		g := ""
 		if n.Group != nil {
 			g = " [in group " + *n.Group + "]"
 		}
-		fmt.Fprintf(&b, "- %s: %q%s\n", n.ID, n.Label, g)
+		fmt.Fprintf(b, "- %s: %q%s\n", n.ID, n.Label, g)
 	}
 	b.WriteString("Groups (id: name):\n")
 	if len(o.Groups) == 0 {
@@ -77,7 +89,7 @@ func editPrompt(code string, o dsl.Outline, request string) string {
 		if g.Parent != nil {
 			p = " [in group " + *g.Parent + "]"
 		}
-		fmt.Fprintf(&b, "- %s: %q%s\n", g.Key, g.Name, p)
+		fmt.Fprintf(b, "- %s: %q%s\n", g.Key, g.Name, p)
 	}
 	b.WriteString("Connections (from > to):\n")
 	if len(o.Edges) == 0 {
@@ -97,11 +109,8 @@ func editPrompt(code string, o dsl.Outline, request string) string {
 		if o.Kind == dsl.KindSequence {
 			number = fmt.Sprintf("%d. ", i+1)
 		}
-		fmt.Fprintf(&b, "- %s%s %s %s%s\n", number, e.From, kind, e.To, label)
+		fmt.Fprintf(b, "- %s%s %s %s%s\n", number, e.From, kind, e.To, label)
 	}
-	b.WriteString("\nRequest:\n")
-	b.WriteString(request)
-	return b.String()
 }
 
 // editRetryPrompt asks again with the answer that was refused and what was wrong with it.
@@ -150,49 +159,79 @@ func (s *Server) handleEditDiagram(w http.ResponseWriter, r *http.Request, u sto
 		writeError(w, http.StatusBadRequest, "dsl must be the code of the open diagram")
 		return
 	}
-	outline, err := s.dsl.OutlineOf(r.Context(), body.DSL)
+	outline, ok := s.editable(w, r, body.DSL)
+	if !ok {
+		return
+	}
+
+	if got, ok := s.proposeEdit(w, r, u, editSystem, editPrompt(body.DSL, outline, request), body.DSL, nil); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"dsl": got.code, "ops": rawOps(got.ops), "preview": got.preview})
+	}
+}
+
+// editable reads the code of the open diagram and answers for itself when the operations do
+// not take it: code that does not parse, or a swimlane (#439). Before the model is asked, so
+// it costs nothing.
+func (s *Server) editable(w http.ResponseWriter, r *http.Request, code string) (dsl.Outline, bool) {
+	outline, err := s.dsl.OutlineOf(r.Context(), code)
 	var invalid *dsl.InvalidError
-	if errors.As(err, &invalid) {
+	switch {
+	case errors.As(err, &invalid):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "the code of the diagram does not parse", "problems": problemLines(invalid.Problems)})
-		return
-	}
-	if err != nil {
+	case err != nil:
 		s.aiError(w, r, err)
-		return
-	}
-
-	// Refused before the model is asked, so it costs nothing (#439).
-	if outline.Kind == dsl.KindSwimlane {
+	case outline.Kind == dsl.KindSwimlane:
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": swimlaneNoEdit, "code": invalidEditCode, "problems": []string{swimlaneNoEdit}})
-		return
+	default:
+		return outline, true
 	}
+	return outline, false
+}
 
-	original := editPrompt(body.DSL, outline, request)
+// proposedEdit is an answer of the model that the language accepted. code is empty when the
+// answer asked for no change, which only the conversation takes.
+type proposedEdit struct {
+	ops     string
+	code    string
+	preview dsl.Preview
+}
+
+// proposeEdit is the path every way of asking for a change shares: ask the model, apply the
+// operations with the language, send a refused answer back once with what was wrong. It answers
+// for itself when it fails. read, when set, takes the operations out of an answer, or says that
+// it is only words, which ends it.
+func (s *Server) proposeEdit(w http.ResponseWriter, r *http.Request, u store.User, system, original, code string, read func(answer string) (ops string, words bool)) (proposedEdit, bool) {
 	ask := original
 	var problems []string
 	for attempt := 0; attempt < 2; attempt++ {
-		res, err := s.ai.Complete(r.Context(), u.ID, ai.Request{System: editSystem, Prompt: ask, MaxTokens: 8000})
+		res, err := s.ai.Complete(r.Context(), u.ID, ai.Request{System: system, Prompt: ask, MaxTokens: 8000})
 		if err != nil {
 			s.aiError(w, r, err)
-			return
+			return proposedEdit{}, false
 		}
 		if res.Refused {
 			writeError(w, http.StatusUnprocessableEntity, "the model declined this request")
-			return
+			return proposedEdit{}, false
 		}
 		answer := unfence(res.Text)
 		if answer == "" {
 			writeError(w, http.StatusBadGateway, "AI returned no operations")
-			return
+			return proposedEdit{}, false
 		}
-		code, preview, bad, err := s.applyEdit(r.Context(), body.DSL, answer)
+		ops := answer
+		if read != nil {
+			var words bool
+			if ops, words = read(answer); words {
+				return proposedEdit{}, true
+			}
+		}
+		next, preview, bad, err := s.applyEdit(r.Context(), code, ops)
 		if err != nil {
 			s.aiError(w, r, err)
-			return
+			return proposedEdit{}, false
 		}
 		if len(bad) == 0 {
-			writeJSON(w, http.StatusOK, map[string]any{"dsl": code, "ops": rawOps(answer), "preview": preview})
-			return
+			return proposedEdit{ops: ops, code: next, preview: preview}, true
 		}
 		problems = bad
 		ask = editRetryPrompt(original, answer, bad)
@@ -206,6 +245,7 @@ func (s *Server) handleEditDiagram(w http.ResponseWriter, r *http.Request, u sto
 		"code":     invalidEditCode,
 		"problems": problems,
 	})
+	return proposedEdit{}, false
 }
 
 // applyEdit runs one answer of the model through the language. bad says what is wrong with it,

@@ -82,7 +82,7 @@ test("estilo pronto: um pedido só, e uma captura só no histórico", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   assert.match(read("./DiagramStylePanel.tsx"), /STYLE_PRESETS\.map[\s\S]*onChange\(\{ \.\.\.preset\.style, \.\.\.palette \}\)/);
   const engine = read("../engine/excalidraw.tsx");
-  const patch = engine.slice(engine.indexOf("patchElements(patches, files) {"), engine.indexOf("setTool(tool"));
+  const patch = engine.slice(engine.indexOf("patchElements(patches, files"), engine.indexOf("setTool(tool"));
   assert.equal(patch.match(/updateScene\(/g)?.length, 1);
   assert.match(patch, /CaptureUpdateAction\.IMMEDIATELY/);
 });
