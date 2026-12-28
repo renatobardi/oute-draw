@@ -536,7 +536,8 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     let count = 0;
     let sum = 0;
     for (const el of elements) {
-      if (el.isDeleted || !(el.customData?.dsl || el.type === "arrow" || el.containerId)) continue;
+      // Forma com papel feita à mão também conta: o painel de estilo vale para ela (#415).
+      if (el.isDeleted || !(el.customData?.dsl || el.customData?.role || el.type === "arrow" || el.containerId)) continue;
       count++;
       sum = (sum + el.versionNonce) % 2147483647;
     }

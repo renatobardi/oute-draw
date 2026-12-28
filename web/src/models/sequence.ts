@@ -12,9 +12,9 @@ const model: Model = {
   keywords: ["sequência", "chamadas", "api", "mensagens", "participantes"],
   // A miniatura de "Novo desenho" é um desenho fixo: o código só é lido quando o modelo é escolhido.
   preview: () => [
-    ...node("external", "Pessoa", 0, 0, 140, 48),
-    ...node("service", "API", 260, 0, 140, 48),
-    ...node("data", "Banco", 520, 0, 140, 48),
+    ...node("externo", "Pessoa", 0, 0, 140, 48),
+    ...node("servico", "API", 260, 0, 140, 48),
+    ...node("dados", "Banco", 520, 0, 140, 48),
     line(70, 48, 70, 340, false, true),
     line(330, 48, 330, 340, false, true),
     line(590, 48, 590, 340, false, true),
