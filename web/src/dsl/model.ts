@@ -37,6 +37,25 @@ export interface DiagramStyle {
   palette?: PaletteName;
 }
 
+/** Quantos, numa ponta de uma relação (#440). `*` e `0..*` são a mesma coisa; o código guarda o que foi escrito. */
+export type Cardinality = "1" | "0..1" | "1..*" | "0..*" | "*";
+
+/** Campo de uma entidade (#440). */
+export interface DiagramField {
+  name: string;
+  type?: string;
+  /** Chave primária. */
+  key?: boolean;
+  /** Chave estrangeira. */
+  ref?: boolean;
+}
+
+/** Tabela simples (#440): só textos. Cada linha tem uma célula por coluna. */
+export interface DiagramTable {
+  columns: string[];
+  rows: string[][];
+}
+
 export interface DiagramNode {
   id: string;
   label: string;
@@ -51,6 +70,8 @@ export interface DiagramNode {
   group: string | null;
   /** Posição no código, comum a nós e grupos. */
   order: number;
+  /** Só na tabela (#440): os campos da entidade, na ordem do código. */
+  fields?: DiagramField[];
 }
 
 export interface DiagramGroup {
@@ -66,6 +87,8 @@ export interface DiagramEdge {
   to: string;
   async: boolean;
   label?: string;
+  /** Só na tabela (#440): a cardinalidade do lado de `from` e do lado de `to`. */
+  ends?: { from?: Cardinality; to?: Cardinality };
 }
 
 /** Nota presa a um nó ou a um grupo; sem nenhum, é do diagrama. */
@@ -87,7 +110,7 @@ export interface DiagramHighlight {
 }
 
 /** Modos da linguagem com layout próprio. */
-export type DiagramKind = "sequence" | "swimlane";
+export type DiagramKind = "sequence" | "swimlane" | "table";
 
 export interface Diagram {
   lang: Lang;
@@ -95,9 +118,11 @@ export interface Diagram {
    * `sequence` (#382): participantes (os nós) em ordem, mensagens (as conexões) em ordem, de cima para baixo.
    * Sem grupos, título, notas nem destaques.
    * `swimlane` (#439): cada grupo é uma faixa e os nós, passos em colunas, na ordem das conexões.
+   * `table` (#440): entidades (os nós) com campos e relações (as conexões), ou uma tabela simples (`table`), nunca as duas.
    * Sem ele, o diagrama é o de sempre.
    */
   kind?: DiagramKind;
+  table?: DiagramTable;
   title?: string;
   notes?: DiagramNote[];
   highlights?: DiagramHighlight[];
@@ -122,7 +147,7 @@ export interface ParseResult {
   warnings: Problem[];
 }
 
-/** Tetos para o layout não travar o navegador. */
-export const DSL_LIMITS = { source: 20_000, nodes: 300, edges: 600, depth: 8, notes: 30, highlights: 30, title: 120, note: 500, label: 80 };
+/** Tetos para o layout não travar o navegador. `fields`: os campos de todas as entidades juntas, ou as células de uma tabela simples. */
+export const DSL_LIMITS = { source: 20_000, nodes: 300, edges: 600, depth: 8, fields: 1_000, notes: 30, highlights: 30, title: 120, note: 500, label: 80 };
 
 export const emptyDiagram = (): Diagram => ({ lang: "pt", style: {}, nodes: [], groups: [], edges: [] });

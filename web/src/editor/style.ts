@@ -76,6 +76,11 @@ export const ARROWHEADS = [
   { id: "triangle", label: "Cheia" },
   { id: "bar", label: "Barra" },
   { id: "circle", label: "Círculo" },
+  // Pé de galinha (#440): quantos, numa relação entre tabelas.
+  { id: "crowfoot_one", label: "Um" },
+  { id: "circle_outline", label: "Zero ou um" },
+  { id: "crowfoot_one_or_many", label: "Um ou muitos" },
+  { id: "crowfoot_many", label: "Muitos" },
 ];
 
 /** Famílias do motor: Inter, a manuscrita própria (ver `engine-assets.mjs`) e a mono. */

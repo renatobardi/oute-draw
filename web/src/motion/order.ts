@@ -118,7 +118,7 @@ const resolver = (elements: readonly FlowElement[]) => {
     if (el) {
       if (typeof el.containerId === "string" && el.containerId) return `e:${el.containerId}`;
       const m = metaOf(el);
-      if (m && m.id && ["nlabel", "ncaption", "icon", "nside"].includes(m.k)) return tile(m.id);
+      if (m && m.id && ["nlabel", "ncaption", "icon", "nside", "nfield", "nkey", "cell"].includes(m.k)) return tile(m.id);
     }
     return `e:${id}`;
   };

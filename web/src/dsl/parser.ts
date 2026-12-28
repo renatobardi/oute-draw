@@ -1,7 +1,7 @@
 // Parser da linguagem de diagrama. Uma instrução por linha; os erros dizem linha e coluna
 // (ambas a partir de 1) e não param a leitura: o resto do código ainda é conferido.
 
-import { DSL_LIMITS, emptyDiagram, type Diagram, type DiagramHighlight, type DiagramNote, type DiagramStyle, type ParseResult, type Problem, type Role, type Shape } from "./model.ts";
+import { DSL_LIMITS, emptyDiagram, type Cardinality, type Diagram, type DiagramEdge, type DiagramField, type DiagramHighlight, type DiagramNote, type DiagramStyle, type ParseResult, type Problem, type Role, type Shape } from "./model.ts";
 import { KEYWORDS, fold, iconFrom, iconList, roleFrom, roleList, shapeFrom, shapeList, styleKeyFrom, styleValueFrom, STYLE_KEYS } from "./vocab.ts";
 
 const IDENT = /[\p{L}_](?:[\p{L}\p{N}_]|-(?=[\p{L}\p{N}_]))*/uy;
@@ -34,6 +34,47 @@ export const SEQUENCE_NO_ISOMETRIC = "A vista isométrica não vale na sequênci
 export const SWIMLANE_NO_NESTING = "Na raia, a faixa não tem faixa dentro: tire o grupo de dentro.";
 export const swimlaneOutside = (id: string) => `Na raia, todo passo fica numa faixa: ponha "${shown(id)}" dentro de um grupo.`;
 export const SWIMLANE_NO_ISOMETRIC = "A vista isométrica não vale na raia: use a vista plana.";
+
+/** Tabela (#440): entidades com campos e relações, ou colunas e linhas de texto, nunca as duas. */
+export const TABLE_NO_GROUP = "A tabela não tem grupos: são entidades e relações, ou colunas e linhas.";
+export const TABLE_NO_ISOMETRIC = "A vista isométrica não vale na tabela: use a vista plana.";
+export const TABLE_MIXED = "Na tabela, ou entidades, ou colunas e linhas: tire um dos dois.";
+export const TABLE_NO_ARROWS = "Na tabela simples não há setas: as células são texto. Para ligar, use entidades.";
+export const TABLE_ONLY_ROLE = "Na tabela, a entidade só aceita papel: tire os outros atributos.";
+const TABLE_TOO_BIG = `Campos ou células demais (máximo de ${DSL_LIMITS.fields} na tabela).`;
+
+export const TABLE_NO_FIELD_END = "A relação liga entidades, não campos: escreva só o id da entidade.";
+
+/** A cardinalidade de uma ponta; a mais longa primeiro. */
+const CARDINALITY = /0\.\.1|0\.\.\*|1\.\.\*|1|\*/y;
+
+const isKeyWord = (w: string) => fold(w) === KEYWORDS.pt.key || fold(w) === KEYWORDS.en.key;
+const isRefWord = (w: string) => fold(w) === KEYWORDS.pt.ref;
+
+/**
+ * Um campo escrito no desenho, como `id: uuid` ou `dono: uuid ref`. A primeira palavra depois dos dois-pontos é sempre
+ * tipo, como no código. `null`: não se lê como campo.
+ */
+export const parseFieldText = (raw: string): DiagramField | null => {
+  const text = raw.replace(/\s+/g, " ").trim();
+  WORD.lastIndex = 0;
+  const name = WORD.exec(text)?.[0];
+  if (name === undefined) return null;
+  const rest = text.slice(name.length).trim();
+  const typed = rest.startsWith(":");
+  const words = (typed ? rest.slice(1) : rest).split(" ").filter(Boolean);
+  const out: DiagramField = { name };
+  while (words.length > (typed ? 1 : 0)) {
+    const last = words[words.length - 1];
+    if (isKeyWord(last)) out.key = true;
+    else if (isRefWord(last)) out.ref = true;
+    else break;
+    words.pop();
+  }
+  if (typed ? !words.length : words.length) return null;
+  if (typed) out.type = words.join(" ").replace(/^"(.*)"$/, "$1").trim() || undefined;
+  return out;
+};
 
 /** Erro de uma instrução: o parser registra e pula para a próxima linha. */
 class Stop extends Error {
@@ -217,6 +258,12 @@ export const parseDsl = (source: string): ParseResult => {
 
   const group = (at: number) => {
     if (diagram.kind === "sequence") throw new Stop(at, SEQUENCE_NO_GROUP);
+    if (diagram.kind === "table") {
+      // O bloco se abre mesmo assim: o "}" dele não acusa outro erro.
+      const eol = text.indexOf("\n", pos);
+      if (text.slice(pos, eol < 0 ? text.length : eol).trimEnd().endsWith("{")) open.push({ key: null, at });
+      throw new Stop(at, TABLE_NO_GROUP);
+    }
     skipSpace();
     if (text[pos] !== '"') {
       // Sem nome entre aspas, ainda abre o grupo quando há "{": evita um erro em cascata no "}".
@@ -249,12 +296,94 @@ export const parseDsl = (source: string): ParseResult => {
     open.push({ key, at });
   };
 
+  /** Um campo a mais de entidade, ou uma célula a mais: o teto é um só para a tabela inteira. */
+  let cells = 0;
+  const count = (at: number) => {
+    if (++cells > DSL_LIMITS.fields) throw new Stop(at, TABLE_TOO_BIG);
+  };
+
+  const field = (): DiagramField => {
+    const at = pos;
+    const name = read(WORD);
+    if (name === null) throw new Stop(at, "Falta o nome do campo.");
+    const out: DiagramField = { name };
+    if (take(":")) out.type = value(`o tipo de "${shown(name)}"`).replace(/\s+/g, " ").trim() || undefined;
+    for (;;) {
+      skipSpace();
+      const flagAt = pos;
+      const word = read(WORD);
+      if (word === null) break;
+      if (isKeyWord(word)) {
+        if (fold(word) === KEYWORDS.en.key) english++;
+        else portuguese++;
+        out.key = true;
+      } else if (isRefWord(word)) out.ref = true;
+      else throw new Stop(flagAt, `Depois do tipo, só chave ou ref: "${shown(word)}" não vale. Tipo com espaço vai entre aspas.`);
+    }
+    if (pos < text.length && !"\n;}".includes(text[pos])) throw new Stop(pos, 'Depois de um campo, ";", uma linha nova ou "}".');
+    count(at);
+    return out;
+  };
+
+  /** Os campos até o `}`. O erro de um campo não para a leitura dos outros. */
+  const fields = (openedAt: number): DiagramField[] => {
+    const out: DiagramField[] = [];
+    let full = false;
+    for (;;) {
+      skipSpace();
+      if (pos >= text.length) throw new Stop(openedAt, 'Falta "}" para fechar os campos da entidade.');
+      if (take("}")) return out;
+      if (take("\n") || take(";")) continue;
+      try {
+        out.push(field());
+      } catch (e) {
+        if (!(e instanceof Stop)) throw e;
+        // O teto acusa uma vez só.
+        if (e.message !== TABLE_TOO_BIG || !full) fail(e.at, e.message);
+        full ||= e.message === TABLE_TOO_BIG;
+        while (pos < text.length && !"\n;}".includes(text[pos])) pos++;
+      }
+    }
+  };
+
+  /** Textos separados por vírgula, até o fim da linha. */
+  const cellList = (what: string): string[] => {
+    const out: string[] = [];
+    do {
+      skipSpace();
+      count(pos);
+      out.push(value(what).replace(/\s+/g, " ").trim());
+    } while (take(","));
+    return out;
+  };
+
+  const columns = (at: number) => {
+    if (diagram.nodes.length || diagram.edges.length) throw new Stop(at, TABLE_MIXED);
+    if (diagram.table) throw new Stop(at, "A tabela já tem as colunas: é uma tabela por código.");
+    take(":");
+    // Declarada mesmo que a lista esteja errada: as linhas não acusam que ela falta.
+    diagram.table = { columns: [], rows: [] };
+    diagram.table.columns = cellList("o nome da coluna");
+  };
+
+  const row = (at: number) => {
+    if (diagram.nodes.length || diagram.edges.length) throw new Stop(at, TABLE_MIXED);
+    if (!diagram.table) throw new Stop(at, 'Falta "colunas:" antes da primeira linha.');
+    take(":");
+    const list = cellList("a célula");
+    const wide = diagram.table.columns.length;
+    const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    if (wide && list.length !== wide) throw new Stop(at, `A linha tem ${plural(list.length, "célula", "células")} e a tabela, ${plural(wide, "coluna", "colunas")}.`);
+    diagram.table.rows.push(list);
+  };
+
   const node = (id: string, at: number) => {
     const first = ids.get(id);
     if (first !== undefined) throw new Stop(at, `O nó "${shown(id)}" já foi declarado na linha ${problem(first, "").line}.`);
     // Declarado mesmo que o resto da linha esteja errado: as conexões com ele não acusam de novo.
     ids.set(id, at);
     if (diagram.kind === "swimlane" && !open.length) throw new Stop(at, swimlaneOutside(id));
+    if (diagram.table) throw new Stop(at, TABLE_MIXED);
     let label = id;
     skipSpace();
     if (text[pos] === '"') label = string();
@@ -267,8 +396,14 @@ export const parseDsl = (source: string): ParseResult => {
         take(",");
       }
     }
+    let list: DiagramField[] | undefined;
+    if (diagram.kind === "table") {
+      // Lidos antes de qualquer recusa: os campos não viram instruções soltas, com um erro cada um.
+      if (take("{")) list = fields(pos - 1);
+      if (attrs.icon || attrs.caption || attrs.shape) throw new Stop(at, TABLE_ONLY_ROLE);
+    }
     if (diagram.nodes.length >= DSL_LIMITS.nodes) throw new Stop(at, `Nós demais (máximo de ${DSL_LIMITS.nodes}).`);
-    diagram.nodes.push({ id, label, ...attrs, group: current(), order: order++ });
+    diagram.nodes.push({ id, label, ...attrs, ...(list?.length ? { fields: list } : {}), group: current(), order: order++ });
   };
 
   const arrow = (): boolean | null => {
@@ -290,23 +425,36 @@ export const parseDsl = (source: string): ParseResult => {
     return (comment < 0 ? raw : raw.slice(0, comment)).trim() || undefined;
   };
 
-  const edges = (first: Ref, firstAsync: boolean) => {
-    const chain: { from: Ref; to: Ref; async: boolean }[] = [];
+  /** Só na tabela: `1`, `0..1`, `1..*`, `0..*` ou `*`, antes ou depois da seta. */
+  const cardinality = (): Cardinality | undefined => {
+    if (diagram.kind !== "table") return undefined;
+    skipSpace();
+    return (read(CARDINALITY) as Cardinality | null) ?? undefined;
+  };
+
+  const edges = (first: Ref, firstAsync: boolean, firstEnd?: Cardinality) => {
+    const chain: { from: Ref; to: Ref; async: boolean; ends?: DiagramEdge["ends"] }[] = [];
     let from = first;
+    let near = firstEnd;
     for (let async: boolean | null = firstAsync; async !== null; async = arrow()) {
+      const far = cardinality();
       skipSpace();
       const at = pos;
       const id = read(IDENT);
       if (id === null) throw new Stop(at, "Falta o nó de destino da conexão.");
-      chain.push({ from, to: { id, at }, async });
+      if (diagram.kind === "table" && text[pos] === ".") throw new Stop(pos, TABLE_NO_FIELD_END);
+      chain.push({ from, to: { id, at }, async, ...(near || far ? { ends: { ...(near ? { from: near } : {}), ...(far ? { to: far } : {}) } } : {}) });
       from = { id, at };
+      near = cardinality();
     }
+    if (near) throw new Stop(pos, `Depois de "${near}" falta ">" ou "-->".`);
+    if (diagram.table) throw new Stop(first.at, TABLE_NO_ARROWS);
     if (diagram.kind === "sequence" && chain.length > 1) throw new Stop(chain[1].to.at, SEQUENCE_ONE_PER_LINE);
     const label = take(":") ? restOfLine() : undefined;
     for (const e of chain) {
       if (diagram.edges.length >= DSL_LIMITS.edges) throw new Stop(e.to.at, `Conexões demais (máximo de ${DSL_LIMITS.edges}).`);
       refs.push(e.from, e.to);
-      diagram.edges.push({ from: e.from.id, to: e.to.id, async: e.async, label });
+      diagram.edges.push({ from: e.from.id, to: e.to.id, async: e.async, label, ...(e.ends ? { ends: e.ends } : {}) });
     }
   };
 
@@ -382,8 +530,11 @@ export const parseDsl = (source: string): ParseResult => {
     const id = read(IDENT);
     if (id === null) throw new Stop(at, `Caractere inesperado "${shown(String.fromCodePoint(text.codePointAt(at)!))}".`);
     skipSpace();
+    if (diagram.kind === "table" && text[pos] === ".") throw new Stop(pos, TABLE_NO_FIELD_END);
+    const near = cardinality();
     const async = arrow();
-    if (async !== null) return edges({ id, at }, async);
+    if (async !== null) return edges({ id, at }, async, near);
+    if (near) throw new Stop(pos, `Depois de "${near}" falta ">" ou "-->".`);
     const keyword = id.toLowerCase();
     if (keyword === KEYWORDS.pt.group || keyword === KEYWORDS.en.group) {
       if (keyword === KEYWORDS.en.group) english++;
@@ -398,9 +549,18 @@ export const parseDsl = (source: string): ParseResult => {
       return style();
     }
     if (annotation(fold(id), at)) return;
-    // `sequencia` (#382) ou `raia` (#439), sozinha na linha, antes de qualquer nó, grupo, conexão ou anotação, liga o
+    if (diagram.kind === "table" && text[pos] === ":") {
+      const word = fold(id);
+      const kind = (["columns", "row"] as const).find((k) => word === KEYWORDS.pt[k] || word === KEYWORDS.en[k]);
+      if (kind) {
+        if (word === KEYWORDS.en[kind]) english++;
+        else portuguese++;
+        return kind === "columns" ? columns(at) : row(at);
+      }
+    }
+    // `sequencia` (#382), `raia` (#439) ou `tabela` (#440), sozinha na linha, antes de qualquer nó, grupo, conexão ou anotação, liga o
     // modo. Depois disso, ou com mais coisa na linha, é um nó, como sempre foi.
-    const mode = (["sequence", "swimlane"] as const).find((k) => fold(id) === KEYWORDS.pt[k] || fold(id) === KEYWORDS.en[k]);
+    const mode = (["sequence", "swimlane", "table"] as const).find((k) => fold(id) === KEYWORDS.pt[k] || fold(id) === KEYWORDS.en[k]);
     if (mode) {
       const eol = text[pos] === "\n" || text[pos] === ";" || pos >= text.length;
       const empty = !diagram.nodes.length && !diagram.groups.length && !diagram.edges.length && !diagram.title && !diagram.notes && !diagram.highlights;
@@ -457,9 +617,9 @@ export const parseDsl = (source: string): ParseResult => {
     if (![KEYWORDS.pt.highlight, KEYWORDS.en.highlight].includes(fold(n.id) as never) || !byName.has(flat(n.label))) continue;
     warnings.push(problem(ids.get(n.id)!, `Isto criou um nó. Para a moldura em volta do grupo, ponha dois-pontos no fim: ${n.id} "${shown(n.label)}":`));
   }
-  // A sequência e a raia têm layout próprio: a vista isométrica é recusada, no valor escrito.
-  if (diagram.kind && diagram.style.view === "isometric" && styleAt.view) fail(styleAt.view[0], diagram.kind === "sequence" ? SEQUENCE_NO_ISOMETRIC : SWIMLANE_NO_ISOMETRIC);
-  if (!diagram.nodes.length && !diagram.groups.length && (diagram.title || diagram.notes || diagram.highlights)) fail(0, "O diagrama precisa de ao menos um nó.");
+  // A sequência, a raia e a tabela têm layout próprio: a vista isométrica é recusada, no valor escrito.
+  if (diagram.kind && diagram.style.view === "isometric" && styleAt.view) fail(styleAt.view[0], { sequence: SEQUENCE_NO_ISOMETRIC, swimlane: SWIMLANE_NO_ISOMETRIC, table: TABLE_NO_ISOMETRIC }[diagram.kind]);
+  if (!diagram.nodes.length && !diagram.groups.length && !diagram.table && (diagram.title || diagram.notes || diagram.highlights)) fail(0, "O diagrama precisa de ao menos um nó.");
   errors.sort((a, b) => a.line - b.line || a.column - b.column);
   // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.
   return { diagram, errors, warnings, ...(text === source ? { styleAt } : {}) };

@@ -49,6 +49,12 @@ export const previewFromCode = async (code: string): Promise<object[]> => {
     const b = layout.groups[g.key];
     if (b) shapes.push(rect(b, ROLE_COLORS[effectiveRole(d, g.role, g.parent)].stroke, "transparent"));
   }
+  if (layout.grid) {
+    const { box, xs, ys } = layout.grid;
+    shapes.push(rect(box, ink, ROLE_COLORS.externo.soft));
+    for (const x of xs.slice(1, -1)) shapes.push(seg(x, box.y, x, box.y + box.height, ink));
+    for (const y of ys.slice(1, -1)) shapes.push(seg(box.x, y, box.x + box.width, y, ink));
+  }
   for (const life of Object.values(layout.lifelines ?? {})) shapes.push(seg(life.x, life.top, life.x, life.bottom, ink));
   for (const e of layout.edges) {
     for (let i = 1; i < e.points.length; i++) shapes.push(seg(e.points[i - 1][0], e.points[i - 1][1], e.points[i][0], e.points[i][1], ink));

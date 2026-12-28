@@ -26,6 +26,8 @@ export interface Layout {
   lifelines?: Record<string, Lifeline>;
   /** Só na raia (#439): a etiqueta de cada faixa, por chave de grupo. Sem isto, ela fica em cima da borda (`groupPill`). */
   pills?: Record<string, Box>;
+  /** Só na tabela simples (#440): o quadro e as bordas das colunas e das linhas. */
+  grid?: { box: Box; xs: number[]; ys: number[] };
   /** Só na vista isométrica (#447): o plano de onde saiu a projeção. `nodes` e `groups` são as silhuetas na tela. */
   iso?: IsoLayout;
 }
@@ -40,8 +42,8 @@ export interface Lifeline {
 export const TILE = 44;
 export const NODE_TEXT = 13;
 /** O maior nome de nó que o estilo desenha: G em Inter e em mono, e G na manuscrita (4 px a mais). */
-const NODE_TEXT_MAX = 17;
-const HAND_TEXT_MAX = NODE_TEXT_MAX + 4;
+export const NODE_TEXT_MAX = 17;
+export const HAND_TEXT_MAX = NODE_TEXT_MAX + 4;
 export const EDGE_TEXT = 11;
 export const PILL_TEXT = 10;
 export const LABEL_GAP = 6;
