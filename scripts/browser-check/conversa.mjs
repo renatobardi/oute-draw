@@ -4,7 +4,7 @@
 // foco no painel, como o painel fecha, IA desligada, sem crédito, quem só lê, convidado, e as larguras de 768 a 1100 px.
 // Uso: DRAW_URL=… DRAW_PSQL="psql …" [BROWSER=webkit] [DRAW_ANTES=…] [DRAW_SHOTS=…] node conversa.mjs
 //  - DRAW_URL: app local em DRAW_AUTH_MODE=proxy, DRAW_SIGNUP=open e uma OPENROUTER_API_KEY qualquer. DRAW_ANTES: o de antes, só para as capturas.
-//  - DRAW_PARTE: só estas partes, separadas por vírgula: falas, acoes, acesso, larguras, tempo, antes.
+//  - DRAW_PARTE: só estas partes, separadas por vírgula: falas, acoes, fluxo, acesso, larguras, tempo, antes.
 //  - O binário sai com `DefaultBaseURL` (internal/ai/ai.go) trocado por http://127.0.0.1:47561, onde este roteiro atende.
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -357,6 +357,31 @@ if (parte("acesso")) {
   const fala = { dsl: "", message: "oi" };
   const r = [await como(LEO)("POST", `${W}/scenes/${id}/chat`, fala), await como(null)("POST", `${W}/scenes/${id}/chat`, fala), await como(null)("POST", `/api/public/s/${token}/chat`, fala)].map((x) => x.status);
   confere(r.join() === "403,401,404", `a rota: leitor ${r[0]}, sem login ${r[1]}, pelo link ${r[2]}`);
+}
+
+// O fluxo animado (#385) ligado enquanto se conversa: os dois itens no menu, a transição, o destaque e o desfazer.
+if (parte("fluxo")) for (const w of [1280, 390]) {
+  console.log(`\n== com o fluxo animado, ${w} px`);
+  const { id } = (await api("POST", `${W}/scenes`, { title: "Fluxo" })).body;
+  const t = await abre(id, w, "claro");
+  await t.conversa();
+  await t.diz("desenha um cliente ligado a uma API e a um banco");
+  await t.menu.click();
+  const itens = await t.page.getByRole("menuitem").allInnerTexts();
+  const ligar = itens.find((i) => /fluxo/i.test(i));
+  confere(itens.includes("Conversar com o Draw") && !!ligar, `o menu tem os dois itens: "Conversar com o Draw" e "${ligar}"`);
+  await t.page.getByRole("menuitem", { name: ligar }).click();
+  await t.page.waitForTimeout(500);
+  const pulsos = () => t.page.locator("[data-flow-pulse], [data-animated-flow], [data-flow-animation]").count();
+  const antes = await vivos(id), n0 = await pulsos();
+  await t.diz("põe um Redis entre a API e o banco"); await t.salvo();
+  const com = await vivos(id);
+  confere(com.some((e) => e.id === "dsl-n-redis") && (await t.page.locator("[data-chat-marks] rect").count()) === 1 && (await t.page.locator("[data-glide]").count()) === 0, `a fala muda o desenho e destaca o Redis com o fluxo ligado (camadas do fluxo: ${n0} e ${await pulsos()})`);
+  if (dir && engine === "chromium") await t.page.screenshot({ path: `${dir}/fluxo-ligado-${w}.png` });
+  await t.diz("desfaz"); await t.salvo();
+  confere(aparencia(await vivos(id)) === aparencia(antes), "e o desfaz volta exatamente");
+  await t.painel.getByRole("button", { name: "Fechar painel" }).click();
+  await t.ctx.close();
 }
 
 // Larguras do meio, com o painel aberto e fechado; e movimento reduzido.

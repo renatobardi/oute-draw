@@ -250,7 +250,7 @@ export const MainMenu = ({ items }: { items: MenuItem[] }) => {
         <Icon icon={MenuIcon} />
       </IconButton>
       {open && (
-        <div role="menu" className={cn("absolute right-0 top-11 z-40 max-h-[calc(100dvh-4rem)] min-w-56 overflow-y-auto", MENU_SURFACE)}>
+        <div role="menu" className={cn("absolute right-0 top-11 z-40 max-h-[calc(100dvh-4.5rem)] min-w-56 overflow-y-auto", MENU_SURFACE)}>
           {items.map((item, i) => (
             <div key={item.label + i}>
               {item.separatorBefore && <div role="separator" className="my-1 h-px bg-border" />}

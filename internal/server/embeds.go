@@ -72,7 +72,8 @@ func (s *Server) handleDeleteEmbed(w http.ResponseWriter, r *http.Request, _ sto
 // ---------------------------------------------------------------- the picture, without a login
 
 // handleEmbedImage serves the drawing as an SVG to anybody holding an embed token.
-// It hands out the picture only: no elements, no document, no comments.
+// It hands out the picture only: no elements, no document, no comments. With exactly
+// ?animated=1 the dots run along the arrows (render.Moving); anything else is the still picture.
 func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	p, err := s.store.PictureByEmbed(r.Context(), token)
@@ -97,7 +98,12 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	// Always revalidate, so revoking the token takes effect on the next view.
+	asked := r.URL.Query()["animated"]
+	moving := len(asked) == 1 && asked[0] == "1"
 	etag := fmt.Sprintf(`"%d-%d-%d"`, p.Version, p.Updated.UnixMicro(), p.Files)
+	if moving {
+		etag = etag[:len(etag)-1] + `-a"`
+	}
 	h.Set("ETag", etag)
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Cross-Origin-Resource-Policy", "cross-origin")
@@ -126,7 +132,7 @@ func (s *Server) handleEmbedImage(w http.ResponseWriter, r *http.Request) {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), embedDraw)
 				defer cancel()
 				s.embedDrawn.Add(1)
-				out, err := s.drawPicture(ctx, p)
+				out, err := s.drawPicture(ctx, p, moving)
 				if err == nil {
 					s.embedPics.Put(key, out)
 				} else if errors.Is(err, render.ErrTooLarge) {
@@ -179,7 +185,7 @@ func (s *Server) takeEmbedSlot(ctx context.Context) (release func(), err error) 
 	}
 }
 
-func (s *Server) drawPicture(ctx context.Context, p store.Picture) (string, error) {
+func (s *Server) drawPicture(ctx context.Context, p store.Picture, moving bool) (string, error) {
 	sc, err := s.store.GetScene(ctx, p.SceneID)
 	if err != nil {
 		return "", err
@@ -205,5 +211,8 @@ func (s *Server) drawPicture(ctx context.Context, p store.Picture) (string, erro
 		Background string `json:"viewBackgroundColor"`
 	}
 	_ = json.Unmarshal(p.AppState, &app)
+	if moving {
+		return render.Moving(ctx, render.Shows(elements, types), files, app.Background)
+	}
 	return render.Public(ctx, render.Shows(elements, types), files, app.Background)
 }

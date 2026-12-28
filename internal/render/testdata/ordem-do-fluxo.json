@@ -1,0 +1,2044 @@
+[
+ {
+  "name": "ramo que se junta: o destino espera todos os caminhos",
+  "elements": [
+   {
+    "id": "A",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "B",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "C",
+    "type": "rectangle",
+    "x": 200,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "D",
+    "type": "rectangle",
+    "x": 300,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "E",
+    "type": "rectangle",
+    "x": 400,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "de",
+    "type": "arrow",
+    "x": 10,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "D",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "E",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ab",
+    "type": "arrow",
+    "x": 20,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ac",
+    "type": "arrow",
+    "x": 30,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ad",
+    "type": "arrow",
+    "x": 40,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "D",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "bd",
+    "type": "arrow",
+    "x": 50,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "D",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "cd",
+    "type": "arrow",
+    "x": 60,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "D",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "ab": 0,
+   "ac": 0,
+   "ad": 0,
+   "bd": 1,
+   "cd": 1,
+   "de": 2
+  },
+  "pulses": [
+   {
+    "from": "A",
+    "steps": {
+     "ab": 0,
+     "ac": 0,
+     "ad": 0,
+     "bd": 1,
+     "cd": 1,
+     "de": 1
+    }
+   },
+   {
+    "from": "B",
+    "steps": {
+     "bd": 0,
+     "de": 1
+    }
+   },
+   {
+    "from": "E",
+    "steps": {}
+   }
+  ]
+ },
+ {
+  "name": "ciclo com entrada: a volta corre uma vez",
+  "elements": [
+   {
+    "id": "S",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "A",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "B",
+    "type": "rectangle",
+    "x": 200,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "C",
+    "type": "rectangle",
+    "x": 300,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "sa",
+    "type": "arrow",
+    "x": 70,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "S",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ab",
+    "type": "arrow",
+    "x": 80,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "bc",
+    "type": "arrow",
+    "x": 90,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ca",
+    "type": "arrow",
+    "x": 100,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "sa": 0,
+   "ab": 1,
+   "bc": 2,
+   "ca": 3
+  },
+  "pulses": [
+   {
+    "from": "B",
+    "steps": {
+     "bc": 0,
+     "ca": 1,
+     "ab": 2
+    }
+   },
+   {
+    "from": "S",
+    "steps": {
+     "sa": 0,
+     "ab": 1,
+     "bc": 2,
+     "ca": 3
+    }
+   }
+  ]
+ },
+ {
+  "name": "ciclo sem origem: começa na primeira seta do desenho",
+  "elements": [
+   {
+    "id": "A",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "B",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "C",
+    "type": "rectangle",
+    "x": 200,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "bc",
+    "type": "arrow",
+    "x": 110,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ca",
+    "type": "arrow",
+    "x": 120,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ab",
+    "type": "arrow",
+    "x": 130,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "bc": 0,
+   "ca": 1,
+   "ab": 2
+  },
+  "pulses": [
+   {
+    "from": "A",
+    "steps": {
+     "ab": 0,
+     "bc": 1,
+     "ca": 2
+    }
+   }
+  ]
+ },
+ {
+  "name": "saída de um ciclo desenhada antes dele",
+  "elements": [
+   {
+    "id": "D",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "E",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "P",
+    "type": "rectangle",
+    "x": 200,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "Q",
+    "type": "rectangle",
+    "x": 300,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "de",
+    "type": "arrow",
+    "x": 140,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "D",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "E",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "pq",
+    "type": "arrow",
+    "x": 150,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "P",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "Q",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "qp",
+    "type": "arrow",
+    "x": 160,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "Q",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "P",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "qd",
+    "type": "arrow",
+    "x": 170,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "Q",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "D",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "pq": 0,
+   "qp": 1,
+   "qd": 1,
+   "de": 2
+  },
+  "pulses": [
+   {
+    "from": "P",
+    "steps": {
+     "pq": 0,
+     "qp": 1,
+     "qd": 1,
+     "de": 2
+    }
+   }
+  ]
+ },
+ {
+  "name": "laço no próprio nó",
+  "elements": [
+   {
+    "id": "A",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "B",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "aa",
+    "type": "arrow",
+    "x": 180,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ab",
+    "type": "arrow",
+    "x": 190,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "aa": 0,
+   "ab": 0
+  },
+  "pulses": [
+   {
+    "from": "A",
+    "steps": {
+     "aa": 0,
+     "ab": 0
+    }
+   }
+  ]
+ },
+ {
+  "name": "sequência: uma mensagem por vez, na ordem do código",
+  "elements": [
+   {
+    "id": "dsl-n-app",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40,
+    "customData": {
+     "dsl": {
+      "k": "node",
+      "id": "app",
+      "group": null,
+      "order": 0,
+      "eff": "servico"
+     }
+    }
+   },
+   {
+    "id": "dsl-n-api",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40,
+    "customData": {
+     "dsl": {
+      "k": "node",
+      "id": "api",
+      "group": null,
+      "order": 0,
+      "eff": "servico"
+     }
+    }
+   },
+   {
+    "id": "dsl-n-db",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40,
+    "customData": {
+     "dsl": {
+      "k": "node",
+      "id": "db",
+      "group": null,
+      "order": 0,
+      "eff": "servico"
+     }
+    }
+   },
+   {
+    "id": "m3",
+    "type": "arrow",
+    "x": 200,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": null,
+    "endBinding": null,
+    "customData": {
+     "dsl": {
+      "k": "msg",
+      "i": 3,
+      "from": "db",
+      "to": "api"
+     }
+    }
+   },
+   {
+    "id": "m1",
+    "type": "arrow",
+    "x": 210,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": null,
+    "endBinding": null,
+    "customData": {
+     "dsl": {
+      "k": "msg",
+      "i": 1,
+      "from": "app",
+      "to": "api"
+     }
+    }
+   },
+   {
+    "id": "m2",
+    "type": "arrow",
+    "x": 220,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": null,
+    "endBinding": null,
+    "customData": {
+     "dsl": {
+      "k": "msg",
+      "i": 2,
+      "from": "api",
+      "to": "db"
+     }
+    }
+   },
+   {
+    "id": "m7",
+    "type": "arrow",
+    "x": 230,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": null,
+    "endBinding": null,
+    "customData": {
+     "dsl": {
+      "k": "msg",
+      "i": 7,
+      "from": "api",
+      "to": "app"
+     }
+    }
+   }
+  ],
+  "steps": {
+   "m1": 0,
+   "m2": 1,
+   "m3": 2,
+   "m7": 3
+  },
+  "pulses": [
+   {
+    "from": "dsl-n-app",
+    "steps": {
+     "m1": 0,
+     "m2": 1,
+     "m3": 2,
+     "m7": 3
+    }
+   },
+   {
+    "from": "dsl-n-api",
+    "steps": {
+     "m2": 0,
+     "m3": 1,
+     "m7": 2
+    }
+   },
+   {
+    "from": "dsl-n-db",
+    "steps": {
+     "m3": 0,
+     "m7": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "sequência com seta à mão a partir de um participante",
+  "elements": [
+   {
+    "id": "dsl-n-app",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40,
+    "customData": {
+     "dsl": {
+      "k": "node",
+      "id": "app",
+      "group": null,
+      "order": 0,
+      "eff": "servico"
+     }
+    }
+   },
+   {
+    "id": "dsl-n-api",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40,
+    "customData": {
+     "dsl": {
+      "k": "node",
+      "id": "api",
+      "group": null,
+      "order": 0,
+      "eff": "servico"
+     }
+    }
+   },
+   {
+    "id": "log",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "disco",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "m0",
+    "type": "arrow",
+    "x": 240,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": null,
+    "endBinding": null,
+    "customData": {
+     "dsl": {
+      "k": "msg",
+      "i": 0,
+      "from": "app",
+      "to": "api"
+     }
+    }
+   },
+   {
+    "id": "ld",
+    "type": "arrow",
+    "x": 250,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "log",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "disco",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "al",
+    "type": "arrow",
+    "x": 260,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "dsl-n-api",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "log",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "m0": 0,
+   "al": 0,
+   "ld": 1
+  },
+  "pulses": [
+   {
+    "from": "dsl-n-app",
+    "steps": {
+     "m0": 0,
+     "al": 1,
+     "ld": 2
+    }
+   }
+  ]
+ },
+ {
+  "name": "raia: seta presa ao nome ou ao ícone vale pelo nó",
+  "elements": [
+   {
+    "id": "dsl-n-pedir",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40,
+    "customData": {
+     "dsl": {
+      "k": "node",
+      "id": "pedir",
+      "group": null,
+      "order": 0,
+      "eff": "servico"
+     }
+    }
+   },
+   {
+    "id": "dsl-n-aprovar",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40,
+    "customData": {
+     "dsl": {
+      "k": "node",
+      "id": "aprovar",
+      "group": null,
+      "order": 0,
+      "eff": "servico"
+     }
+    }
+   },
+   {
+    "id": "dsl-n-pagar",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40,
+    "customData": {
+     "dsl": {
+      "k": "node",
+      "id": "pagar",
+      "group": null,
+      "order": 0,
+      "eff": "servico"
+     }
+    }
+   },
+   {
+    "id": "dsl-n-aprovar-nlabel",
+    "type": "text",
+    "x": 0,
+    "y": 0,
+    "width": 40,
+    "height": 20,
+    "text": "aprovar",
+    "fontSize": 16,
+    "customData": {
+     "dsl": {
+      "k": "nlabel",
+      "id": "aprovar"
+     }
+    }
+   },
+   {
+    "id": "dsl-n-aprovar-icon",
+    "type": "text",
+    "x": 0,
+    "y": 0,
+    "width": 40,
+    "height": 20,
+    "text": "aprovar",
+    "fontSize": 16,
+    "customData": {
+     "dsl": {
+      "k": "icon",
+      "id": "aprovar"
+     }
+    }
+   },
+   {
+    "id": "dsl-n-pagar-ncaption",
+    "type": "text",
+    "x": 0,
+    "y": 0,
+    "width": 40,
+    "height": 20,
+    "text": "pagar",
+    "fontSize": 16,
+    "customData": {
+     "dsl": {
+      "k": "ncaption",
+      "id": "pagar"
+     }
+    }
+   },
+   {
+    "id": "dsl-e-0",
+    "type": "arrow",
+    "x": 270,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "dsl-n-pedir",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "dsl-n-aprovar-nlabel",
+     "focus": 0,
+     "gap": 1
+    },
+    "customData": {
+     "dsl": {
+      "k": "edge",
+      "i": 0,
+      "from": "pedir",
+      "to": "aprovar"
+     }
+    }
+   },
+   {
+    "id": "dsl-e-1",
+    "type": "arrow",
+    "x": 280,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "dsl-n-aprovar-icon",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "dsl-n-pagar-ncaption",
+     "focus": 0,
+     "gap": 1
+    },
+    "customData": {
+     "dsl": {
+      "k": "edge",
+      "i": 1,
+      "from": "aprovar",
+      "to": "pagar"
+     }
+    }
+   },
+   {
+    "id": "volta",
+    "type": "arrow",
+    "x": 290,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "dsl-n-pagar",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "dsl-n-pedir",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "dsl-e-0": 0,
+   "dsl-e-1": 1,
+   "volta": 2
+  },
+  "pulses": [
+   {
+    "from": "dsl-n-aprovar-nlabel",
+    "steps": {
+     "dsl-e-1": 0,
+     "volta": 1,
+     "dsl-e-0": 2
+    }
+   }
+  ]
+ },
+ {
+  "name": "à mão: ponta só no começo corre ao contrário; ponta solta é um nó; texto dentro vale pela forma",
+  "elements": [
+   {
+    "id": "A",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "B",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "C",
+    "type": "rectangle",
+    "x": 200,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "t",
+    "type": "text",
+    "x": 0,
+    "y": 0,
+    "width": 40,
+    "height": 20,
+    "text": "B",
+    "fontSize": 16,
+    "containerId": "B"
+   },
+   {
+    "id": "ba",
+    "type": "arrow",
+    "x": 300,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": "arrow",
+    "endArrowhead": null,
+    "startBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "tc",
+    "type": "arrow",
+    "x": 310,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "t",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "cx",
+    "type": "arrow",
+    "x": 320,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": null
+   },
+   {
+    "id": "solta",
+    "type": "arrow",
+    "x": 330,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": null,
+    "endBinding": null
+   }
+  ],
+  "steps": {
+   "ba": 0,
+   "tc": 1,
+   "cx": 2,
+   "solta": 0
+  },
+  "pulses": [
+   {
+    "from": "A",
+    "steps": {
+     "ba": 0,
+     "tc": 1,
+     "cx": 2
+    }
+   }
+  ]
+ },
+ {
+  "name": "ponta nos dois lados: o pulso vai por qualquer um",
+  "elements": [
+   {
+    "id": "A",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "B",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "C",
+    "type": "rectangle",
+    "x": 200,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "ab",
+    "type": "arrow",
+    "x": 340,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": "arrow",
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "bc",
+    "type": "arrow",
+    "x": 350,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "C",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "ab": 0,
+   "bc": 1
+  },
+  "pulses": [
+   {
+    "from": "B",
+    "steps": {
+     "ab": 0,
+     "bc": 0
+    }
+   },
+   {
+    "from": "A",
+    "steps": {
+     "ab": 0,
+     "bc": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "ids que são nomes de propriedade",
+  "elements": [
+   {
+    "id": "__proto__",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "constructor",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "toString",
+    "type": "rectangle",
+    "x": 200,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "p",
+    "type": "arrow",
+    "x": 360,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "__proto__",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "constructor",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "q",
+    "type": "arrow",
+    "x": 370,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "constructor",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "toString",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "p": 0,
+   "q": 1
+  },
+  "pulses": [
+   {
+    "from": "__proto__",
+    "steps": {
+     "p": 0,
+     "q": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "metadado fora do formato não conta",
+  "elements": [
+   {
+    "id": "A",
+    "type": "rectangle",
+    "x": 0,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "B",
+    "type": "rectangle",
+    "x": 100,
+    "y": 0,
+    "width": 80,
+    "height": 40
+   },
+   {
+    "id": "x",
+    "type": "arrow",
+    "x": 380,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    },
+    "customData": {
+     "dsl": {
+      "k": "msg",
+      "i": "0",
+      "from": "a",
+      "to": "b"
+     }
+    }
+   },
+   {
+    "id": "y",
+    "type": "arrow",
+    "x": 390,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "customData": {
+     "dsl": {
+      "k": "msg",
+      "i": 1,
+      "from": 7,
+      "to": "b"
+     }
+    }
+   },
+   {
+    "id": "z",
+    "type": "arrow",
+    "x": 400,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      100,
+      20
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    },
+    "customData": {
+     "dsl": {
+      "k": "msg"
+     }
+    }
+   },
+   {
+    "id": "fora",
+    "type": "arrow",
+    "x": 410,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      1e+300,
+      0
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "ponto",
+    "type": "arrow",
+    "x": 420,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      0
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    }
+   },
+   {
+    "id": "um",
+    "type": "arrow",
+    "x": 430,
+    "y": 50,
+    "width": 100,
+    "height": 20,
+    "points": [
+     [
+      0,
+      0
+     ]
+    ],
+    "startArrowhead": null,
+    "endArrowhead": "triangle",
+    "startBinding": {
+     "elementId": "A",
+     "focus": 0,
+     "gap": 1
+    },
+    "endBinding": {
+     "elementId": "B",
+     "focus": 0,
+     "gap": 1
+    }
+   }
+  ],
+  "steps": {
+   "x": 0,
+   "y": 1,
+   "z": 0
+  },
+  "pulses": [
+   {
+    "from": "A",
+    "steps": {
+     "x": 0,
+     "y": 1,
+     "z": 0
+    }
+   }
+  ]
+ }
+]
