@@ -4,8 +4,9 @@ import { Upload, X } from "lucide-react";
 import { createElement, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ApiError, api, workspaceUrl } from "../api";
-import { ICONS, svgDataURL } from "../dsl/icons";
+import { ICONS, pieceFile, svgDataURL } from "../dsl/icons";
 import { brand, cloud, teamIcon } from "../dsl/packs";
+import { pieceById } from "../dsl/pieces";
 import { searchIcons, type IconHit } from "../dsl/search";
 import { Button, Icon, Input } from "../ui/components";
 import { loadTeamIcons } from "./iconPacks";
@@ -21,6 +22,12 @@ const Glyph = ({ icon }: { icon: string }) => {
   if (icon.startsWith("cloud:")) {
     const svg = cloud(icon.slice(6))?.[1];
     return svg ? <img alt="" className="size-6" src={svgDataURL(svg)} /> : null;
+  }
+  if (icon.startsWith("piece:")) {
+    // A peça tem as cores do papel dela, não a do texto; é maior que o ícone para o desenho aparecer.
+    const piece = pieceById(icon.slice(6));
+    const file = piece && pieceFile(icon, piece.role, "pastel");
+    return file ? <img alt="" className="size-10" src={file.dataURL} /> : null;
   }
   if (icon.startsWith("si:")) {
     return (
@@ -170,6 +177,9 @@ export const IconLibrary = ({
         </div>
       )}
       {children}
+      {found.pieces.map((kit) => (
+        <Grid key={kit.title} title={`Peças isométricas: ${kit.title}`} hits={kit.hits} onPick={insert} />
+      ))}
       {found.generic.length > 0 && <Grid title="Ícones" hits={found.generic} onPick={insert} />}
       {found.clouds.length > 0 && <Grid title="AWS, Azure e Google Cloud" hits={found.clouds} onPick={insert} />}
       {found.moreClouds > 0 && <p className="text-xs text-muted-foreground">Mais {found.moreClouds} ícones de nuvem. Escreva mais do nome.</p>}

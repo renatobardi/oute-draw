@@ -1,6 +1,7 @@
 // Vocabulário PT/EN da linguagem: palavras-chave, papéis, ícones e chaves do bloco `estilo`.
 
 import type { DiagramStyle, Lang, Role, Shape } from "./model.ts";
+import { PIECES } from "./pieces/index.ts";
 import { brand, brandEntries, brandPack, cloud, cloudEntries, cloudPack, teamIcon, teamIcons } from "./packs.ts";
 
 export const KEYWORDS = {
@@ -91,6 +92,9 @@ export const ICON_WORDS: Word<string>[] = [
   ["star", "estrela", "star"],
 ];
 
+/** As peças isométricas (#451): `peca-servidor` em português, `piece-server` em inglês; o id canônico é `piece:<id>`. */
+const PIECE_WORDS = (): Word<string>[] => PIECES.map((p) => [`piece:${p.id}`, p.pt, p.en]);
+
 interface StyleKey {
   key: keyof DiagramStyle;
   pt: string;
@@ -179,6 +183,8 @@ export const iconFrom = (text: string): string | undefined => {
   const t = fold(text);
   const generic = lookup(ICON_WORDS, t);
   if (generic) return generic;
+  const piece = lookup(PIECE_WORDS(), t);
+  if (piece) return piece;
   const slug = brandBy(t);
   if (slug) return `si:${slug}`;
   const inCloud = cloudBy(t);
@@ -199,6 +205,7 @@ export const iconFrom = (text: string): string | undefined => {
 export const iconWord = (icon: string, lang: Lang) => {
   const colon = icon.indexOf(":");
   if (colon < 0) return word(ICON_WORDS, icon, lang);
+  if (icon.startsWith("piece:")) return word(PIECE_WORDS(), icon, lang);
   const slug = icon.slice(colon + 1);
   const taken = !!lookup(ICON_WORDS, slug);
   if (icon.startsWith("si:")) return taken ? `${lang === "pt" ? "marca" : "brand"}-${slug}` : slug;
@@ -209,4 +216,4 @@ export const iconWord = (icon: string, lang: Lang) => {
 };
 
 export const iconList = (lang: Lang) =>
-  `${ICON_WORDS.map(([, pt, en]) => (lang === "pt" ? pt : en)).join(", ")}, ${lang === "pt" ? "ou o nome de uma marca, de um ícone de nuvem (aws-lambda) ou de um ícone do time" : "or the name of a brand, a cloud icon (aws-lambda) or a team icon"}`;
+  `${ICON_WORDS.map(([, pt, en]) => (lang === "pt" ? pt : en)).join(", ")}, ${lang === "pt" ? "ou o nome de uma marca, de uma nuvem (aws-lambda), de uma peça (peca-servidor) ou do time" : "or the name of a brand, a cloud icon (aws-lambda), a piece (piece-server) or the team"}`;

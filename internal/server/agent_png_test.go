@@ -2,6 +2,9 @@ package server
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -201,5 +204,69 @@ func TestWhenThereIsNoPicture(t *testing.T) {
 	}
 	if !statuses[422] || !statuses[503] {
 		t.Errorf("the trail has %v", statuses)
+	}
+}
+
+// The isometric pieces of the architecture kit (#451) come out in the SVG and in the PNG the server
+// draws, by the Portuguese name and by the English one. Each piece is one picture of flat-coloured
+// paths, and the role colours it: a drawing with the role changed gives another picture.
+func TestAgentDrawsIsometricPieces(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	pieces := [][2]string{
+		{"peca-servidor", "piece-server"}, {"peca-rack", "piece-rack"}, {"peca-portao", "piece-gate"}, {"peca-fila", "piece-queue"},
+		{"peca-silo", "piece-silo"}, {"peca-nuvem", "piece-cloud"}, {"peca-tela", "piece-screen"}, {"peca-escudo", "piece-shield"},
+	}
+	for lang, col := range map[string]int{"pt": 0, "en": 1} {
+		var code, plain, other strings.Builder
+		for i, names := range pieces {
+			fmt.Fprintf(&code, "n%d [icone: %s, papel: servico]\n", i, names[col])
+			fmt.Fprintf(&other, "n%d [icone: %s, papel: dados]\n", i, names[col])
+			fmt.Fprintf(&plain, "n%d [icone: cubo]\n", i)
+		}
+		made := map[string]struct{ ID, Code string }{}
+		for name, src := range map[string]string{"piece": code.String(), "role": other.String(), "cube": plain.String()} {
+			var m struct{ ID, Code string }
+			e.want(e.agent("POST", "/api/v1/scenes", tok.Secret, map[string]any{"title": "Peças " + lang + " " + name, "code": src}), http.StatusCreated).json(t, &m)
+			made[name] = m
+		}
+		export := func(name, format string) []byte {
+			return e.want(e.agent("GET", "/api/v1/scenes/"+made[name].ID+"/export?format="+format, tok.Secret, nil), http.StatusOK).body
+		}
+
+		var file struct {
+			Files map[string]struct{ DataURL string }
+		}
+		if err := json.Unmarshal(export("piece", "excalidraw"), &file); err != nil {
+			t.Fatal(err)
+		}
+		if len(file.Files) != len(pieces) {
+			t.Fatalf("%s: %d piece files, want %d", lang, len(file.Files), len(pieces))
+		}
+		for id, f := range file.Files {
+			b64, _ := strings.CutPrefix(f.DataURL, "data:image/svg+xml;base64,")
+			data, err := base64.StdEncoding.DecodeString(b64)
+			if err != nil || !strings.HasPrefix(id, "dsl-piece-") || !strings.Contains(string(data), "<path") || strings.ContainsAny(string(data), "\n") ||
+				strings.Contains(string(data), "currentColor") || strings.Contains(string(data), "Gradient") {
+				t.Errorf("%s %s: err=%v svg=%.120q", lang, id, err, data)
+			}
+		}
+
+		svg := string(export("piece", "svg"))
+		if n := strings.Count(svg, "<image"); n < len(pieces) {
+			t.Errorf("%s: the SVG draws %d pictures, want %d", lang, n, len(pieces))
+		}
+		withBody, otherBody, cubeBody := export("piece", "png"), export("role", "png"), export("cube", "png")
+		with, err := png.Decode(bytes.NewReader(withBody))
+		if err != nil {
+			t.Fatalf("%s: not a PNG: %v", lang, err)
+		}
+		if a := notPage(with); a < 4000 || bytes.Equal(withBody, cubeBody) {
+			t.Errorf("%s: the PNG has %d painted pixels, or is the same as the one with cubes: the pieces did not come out", lang, a)
+		}
+		// Another role, another picture: the tones are the role's, in the PNG as well.
+		if bytes.Equal(withBody, otherBody) {
+			t.Errorf("%s: the PNG did not change with the role", lang)
+		}
 	}
 }
