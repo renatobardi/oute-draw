@@ -5,6 +5,7 @@
 //   editor   — todo botão do editor (cabeçalho, barra, dock de zoom e menu principal): o que aparece e como fecha.
 //   larguras — 768, 900 e 1100 px no escuro, com "Propriedades" aberto e fechado e com "Estilo do diagrama" aberto.
 // Dados de teste só: o repositório é público. Uso:
+// Cada passo confere o que se viu e falha o roteiro; o resto da prova de tela está em `papeis-nos-modelos-dentro.mjs`.
 //   PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=chromium] [DRAW_SO=modelos,chips,editor,larguras] node papeis-nos-modelos.mjs [antes|depois]
 import { api, base, engine, launch, log, open, shot, themes, widths } from "./lib.mjs";
 
@@ -27,7 +28,14 @@ const ROLES = ["Externo", "Serviço", "Segurança", "Dados", "Mensageria", "Dest
 const IDS = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque", "pessoa", "ia"];
 
 const b = await launch(engine === "chromium" ? { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] } : {});
-const cena = async (page, id) => ((await api(page, "GET", `/api/scenes/${id}`)).body.scene?.elements ?? []).filter((e) => !e.isDeleted);
+// O workspace é o do endereço aberto: a API sem prefixo segue o padrão da conta, que pode ser outro.
+const ws = (page) => /\/w\/([^/]+)/.exec(page.url())?.[1] ?? "oute";
+const desenhoGuardado = async (page, id) => {
+  const r = await api(page, "GET", `/api/w/${ws(page)}/scenes/${id}`);
+  if (r.status !== 200) throw new Error(`GET do desenho ${id}: ${r.status}`);
+  return r.body;
+};
+const cena = async (page, id) => ((await desenhoGuardado(page, id)).scene?.elements ?? []).filter((e) => !e.isDeleted);
 const nos = (els) => els.filter((e) => e.customData?.dsl?.k === "node");
 const papel = (e) => e.customData?.role ?? e.customData?.dsl?.eff;
 async function esperar(page, id, quer) {
@@ -60,7 +68,7 @@ async function criar(width, theme, id, nome, miniatura) {
   const cartao = page.locator("dialog[open]").getByRole("button", { name: new RegExp(`^${nome}`) });
   await cartao.scrollIntoViewIfNeeded();
   await page.waitForTimeout(800);
-  if (miniatura) await shot(page, PR, `01-home-novo-desenho-${id}-${tagEng}${theme}-${fase}-${width}`);
+  if (miniatura) await shot(page, PR, `03-workspace-novo-desenho-${id}-${tagEng}${theme}-${fase}-${width}`);
   await cartao.click();
   await page.getByRole("button", { name: "Criar desenho" }).click();
   await page.waitForURL(/\/scene\//, { timeout: 60000 });
@@ -109,7 +117,7 @@ if (so.includes("chips")) {
       await chip.click();
       const els = await esperar(page, id, (x) => nos(x).every((e) => papel(e) === IDS[i]));
       const cores = [...new Set(nos(els).map((e) => e.backgroundColor))];
-      expect(nos(els).every((e) => papel(e) === IDS[i]) && (await chip.getAttribute("aria-pressed")) === "true", `${width} px: chip ${ROLES[i]} põe o papel ${IDS[i]} nos ${nos(els).length} nós e fica marcado (fundo ${cores.join(", ")})`);
+      expect(nos(els).length === 8 && nos(els).every((e) => papel(e) === IDS[i]) && (await chip.getAttribute("aria-pressed")) === "true", `${width} px: chip ${ROLES[i]} põe o papel ${IDS[i]} nos ${nos(els).length} nós e fica marcado (fundo ${cores.join(", ")})`);
     }
     await ctx.close();
   }
@@ -133,7 +141,7 @@ if (so.includes("editor")) {
       });
     const novos = (antes, depois) => depois.filter((x) => !antes.includes(x));
     /** Abre por `abrir`, diz o que apareceu e tenta fechar por botão, Esc e clique fora. */
-    const janela = async (rotulo, abrir) => {
+    const janela = async (rotulo, abrir, quer) => {
       const antes = await aberto();
       const como = [];
       let apareceu = [];
@@ -160,15 +168,22 @@ if (so.includes("editor")) {
           if (!(await fechou())) { como.push("(ficou aberto)"); break; }
         }
       }
-      log(`${rotulo} -> ${apareceu.length ? apareceu.join(", ") : "nada de novo na tela"}; ${como.join("; ")}`);
+      expect(apareceu.length > 0 && como.join("; ") === quer, `${rotulo} -> ${apareceu.length ? apareceu.join(", ") : "nada de novo na tela"}; ${como.join("; ")}`);
     };
-    const passo = async (rotulo, f) => {
+    const passo = async (rotulo, quer, f) => {
       try {
-        log(`${rotulo} -> ${await f()}`);
+        const visto = await f();
+        expect(quer.test(visto), `${rotulo} -> ${visto}`);
       } catch (e) {
         expect(false, `${rotulo}: ${e.message.split("\n")[0]}`);
       }
     };
+    // Como cada janela ou painel fecha (o que se espera, igual antes e depois deste PR).
+    const DIALOGO = "botão: fecha; Esc: fecha; clique fora: não fecha";
+    const PAINEL = "botão: fecha; Esc: não fecha; clique fora: não fecha";
+    const COMPARTILHAR = "botão: fecha; Esc: fecha; clique fora: fecha";
+    const como = (nome) =>
+      /Compartilhar/.test(nome) ? COMPARTILHAR : /Chamada|chamada|Atalhos|Exportar|Outros|Limpar/.test(nome) ? DIALOGO : /Estilo do diagrama/.test(nome) ? "sem botão de fechar; Esc: não fecha; clique fora: não fecha" : PAINEL;
     const jan = async (rotulo, abrir) => {
       try {
         await page.goto(`${base}/scene/${id}`);
@@ -176,7 +191,7 @@ if (so.includes("editor")) {
         await botao("Menu").waitFor();
         await page.waitForTimeout(900);
         await fecharPainel(page);
-        await janela(rotulo, abrir);
+        await janela(rotulo, abrir, como(rotulo));
       } catch (e) {
         expect(false, `${rotulo}: ${e.message.split("\n")[0]}`);
       }
@@ -184,20 +199,20 @@ if (so.includes("editor")) {
     };
     const visivel = async (name) => (await botao(name).count()) > 0 && (await botao(name).isVisible());
 
-    await passo("Título do desenho (digitar e Enter)", async () => {
+    await passo("Título do desenho (digitar e Enter)", /Teste dos papéis$/, async () => {
       const t = page.getByRole("textbox", { name: "Título do desenho" });
       await t.fill("Teste dos papéis");
       await t.press("Enter");
       await page.waitForTimeout(1200);
-      const r = (await api(page, "GET", `/api/scenes/${id}`)).body;
+      const r = await desenhoGuardado(page, id);
       return `título salvo: ${r.title ?? r.meta?.title ?? r.scene?.title ?? Object.keys(r).join()}`;
     });
-    await passo("Documento", async () => {
+    await passo("Documento", /aria-pressed=true/, async () => {
       await botao("Documento").click();
       await page.waitForTimeout(800);
       return `aria-pressed=${await botao("Documento").getAttribute("aria-pressed")}`;
     });
-    await passo("Desenho", async () => {
+    await passo("Desenho", /aria-pressed=true; canvas à vista: true/, async () => {
       await botao("Desenho").click();
       await page.waitForTimeout(800);
       return `aria-pressed=${await botao("Desenho").getAttribute("aria-pressed")}; canvas à vista: ${await page.locator("canvas").first().isVisible()}`;
@@ -205,7 +220,7 @@ if (so.includes("editor")) {
     for (const n of ["Chamada", "Comentários", "Código do diagrama", "Histórico", "Slides", "Compartilhar", "Apresentar"]) {
       if (await visivel(n)) await jan(`Cabeçalho: ${n}`, () => botao(n).click());
     }
-    await passo("Cabeçalho ou menu: Tema escuro e volta", async () => {
+    await passo("Cabeçalho ou menu: Tema escuro e volta", /^dark, depois light$/, async () => {
       const escuro = () => page.evaluate(() => `${localStorage.getItem("oute-draw-theme")}`);
       if (await visivel("Tema escuro")) await botao("Tema escuro").click();
       else await menu("Tema escuro");
@@ -219,8 +234,8 @@ if (so.includes("editor")) {
     const estiloAside = page.getByRole("complementary", { name: "Estilo do diagrama" });
     // A partir de 768 px o painel fica à vista sem nada selecionado; abaixo disso abre e fecha pelo botão.
     if (width < 768) await jan("Estilo do diagrama (botão)", () => botao("Estilo do diagrama").click());
-    else await passo("Estilo do diagrama", async () => `painel à vista sem botão: ${await estiloAside.isVisible()}`);
-    await passo("Estilo do diagrama: cada botão do painel", async () => {
+    else await passo("Estilo do diagrama", /: true$/, async () => `painel à vista sem botão: ${await estiloAside.isVisible()}`);
+    await passo("Estilo do diagrama: cada botão do painel", /^[1-9]\d+: (?!.*NÃO marcado)/, async () => {
       await page.goto(`${base}/scene/${id}`);
       if (width < 768) await botao("Estilo do diagrama").click();
       await estiloAside.waitFor();
@@ -247,7 +262,7 @@ if (so.includes("editor")) {
     await fecharPainel(page);
 
     for (const n of ["Seleção", "Mover o papel", "Retângulo", "Losango", "Elipse", "Seta", "Linha", "Traço livre", "Texto", "Borracha", "Slide", "Laser", "Manter ferramenta ativa"]) {
-      await passo(`Barra: ${n}`, async () => {
+      await passo(`Barra: ${n}`, /aria-pressed=true/, async () => {
         await botao(n).click();
         await page.waitForTimeout(150);
         const ligado = n === "Manter ferramenta ativa" ? "Desbloquear ferramenta" : n;
@@ -257,7 +272,7 @@ if (so.includes("editor")) {
         return `aria-pressed=${p}`;
       });
     }
-    await passo("Barra: Imagem", async () => {
+    await passo("Barra: Imagem", /^abre a escolha/, async () => {
       // No Chromium o editor pede o arquivo por `showOpenFilePicker`, sem evento: a função é trocada por uma que anota.
       await page.evaluate(() => (window.showOpenFilePicker &&= async () => { window.__pediu = true; throw new DOMException("", "AbortError"); }));
       const escolha = page.waitForEvent("filechooser", { timeout: 5000 }).catch(() => null);
@@ -276,21 +291,21 @@ if (so.includes("editor")) {
     await fecharPainel(page);
     const zoom = async () => (await page.locator('button[title="Zoom 100%"]').first().innerText()).trim();
     for (const n of ["Aproximar", "Afastar", "Caber na tela"]) {
-      await passo(`Dock: ${n}`, async () => {
+      await passo(`Dock: ${n}`, n === "Caber na tela" ? /zoom \d+% -> \d+%/ : /zoom (\d+)% -> (?!\1%)\d+%/, async () => {
         const a = await zoom();
         await botao(n).click();
         await page.waitForTimeout(600);
         return `zoom ${a} -> ${await zoom()}`;
       });
     }
-    await passo("Dock: Zoom (percentual)", async () => {
+    await passo("Dock: Zoom (percentual)", /-> 100%$/, async () => {
       const a = await zoom();
       await page.locator('button[title="Zoom 100%"]').first().click();
       await page.waitForTimeout(600);
       return `zoom ${a} -> ${await zoom()}`;
     });
     await caber(page);
-    await passo("Dock: Desfazer e Refazer (depois de um retângulo novo)", async () => {
+    await passo("Dock: Desfazer e Refazer (depois de um retângulo novo)", /^elementos (\d+), \d+, \1, \d+$/, async () => {
       const n0 = (await cena(page, id)).length;
       // Com a ferramenta fixa o retângulo nasce sem seleção: a folha "Propriedades" (a 390 px) não cobre o dock.
       await botao("Manter ferramenta ativa").click();
@@ -313,35 +328,36 @@ if (so.includes("editor")) {
 
     await botao("Menu").click();
     await page.waitForTimeout(400);
-    log(`Menu -> ${(await page.getByRole("menuitem").allInnerTexts()).length || "lista de"} itens`);
+    const itensMenu = (await page.getByRole("menuitem").allInnerTexts()).length;
+    expect(itensMenu === 16, `Menu -> ${itensMenu} itens`);
     await page.keyboard.press("Escape");
     await page.waitForTimeout(300);
-    log(`Menu, Esc -> ${(await botao("Abrir arquivo…").isVisible().catch(() => false)) ? "não fecha" : "fecha"}`);
+    expect((await page.getByRole("menuitem").count()) === 0, "Menu, Esc -> fecha");
     for (const n of ["Apresentar", "Entrar na chamada", "Comentários", "Histórico de versões", "Slides", "Código do diagrama", "Buscar no desenho", "Exportar imagem…", "Outros formatos…", "Atalhos de teclado", "Limpar o desenho"]) {
       await jan(`Menu: ${n}`, () => menu(n));
     }
-    await passo("Menu: Abrir arquivo…", async () => {
+    await passo("Menu: Abrir arquivo…", /^abre a escolha/, async () => {
       const escolha = page.waitForEvent("filechooser", { timeout: 5000 });
       await menu("Abrir arquivo…");
       await escolha;
       return "abre a escolha de arquivo (nenhum enviado)";
     });
-    await passo("Menu: Salvar em arquivo", async () => {
+    await passo("Menu: Salvar em arquivo", /\.draw$/, async () => {
       const baixa = page.waitForEvent("download", { timeout: 8000 });
       await menu("Salvar em arquivo");
       return `baixa um arquivo .${(await baixa).suggestedFilename().split(".").pop()}`;
     });
-    await passo("Menu: Destravar tudo", async () => {
+    await passo("Menu: Destravar tudo", /^0 elementos travados/, async () => {
       await menu("Destravar tudo");
       await page.waitForTimeout(600);
       return `${(await cena(page, id)).filter((e) => e.locked).length} elementos travados depois`;
     });
-    await passo("Menu: Voltar aos desenhos", async () => {
+    await passo("Menu: Voltar aos desenhos", /^rota \/w\/[^/]+$/, async () => {
       await menu("Voltar aos desenhos");
       await page.waitForTimeout(800);
       return `rota ${new URL(page.url()).pathname}`;
     });
-    await passo("Cabeçalho: Voltar aos desenhos", async () => {
+    await passo("Cabeçalho: Voltar aos desenhos", /^rota \/w\/[^/]+$/, async () => {
       await page.goto(`${base}/scene/${id}`);
       await botao("Voltar aos desenhos").click();
       await page.waitForTimeout(800);
