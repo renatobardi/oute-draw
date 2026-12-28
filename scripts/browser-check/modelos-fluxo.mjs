@@ -68,7 +68,7 @@ if (so.includes("2") && FASE === "depois") {
   for (const [nome, slug] of NOVOS) {
     const { ctx, page } = await open(1280);
     await abreDialogo(page);
-    await page.getByRole("button", { name: new RegExp(`^${nome.replace(/[()]/g, "\\$&")}`) }).click();
+    await page.locator("dialog[open] button").filter({ hasText: nome }).first().click(); // texto literal, sem montar regex
     await page.locator("canvas").first().waitFor();
     await page.waitForURL(/\/scene\//);
     const id = idDe(page);
