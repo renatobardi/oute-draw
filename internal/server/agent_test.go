@@ -277,7 +277,7 @@ func TestScopesAndRole(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"export_image", "export_scene", "get_scene", "list_collections", "list_comments", "list_elements", "list_scenes", "whoami"}; !slices.Equal(names, want) {
+	if want := []string{"export_image", "export_scene", "get_document", "get_scene", "list_collections", "list_comments", "list_elements", "list_scenes", "whoami"}; !slices.Equal(names, want) {
 		t.Fatalf("a read token sees %v", names)
 	}
 	if res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_scene", Arguments: map[string]any{"title": "x", "code": "a"}}); err == nil && !res.IsError {

@@ -5,3 +5,7 @@
   foto real. **Licença:** obra deste repositório, sem restrição de uso.
 - `quadro-branco.resposta.dsl`: a resposta que o teste serve no lugar do modelo. **Escrita à mão** a
   partir do desenho, não gravada de uma chamada real: ainda não há chave do OpenRouter (#6).
+
+# Documento lido por agente (#516)
+
+`agent-document.json`: gerado por `web/test/agent-document-fixture.mjs`, com texto de teste.
