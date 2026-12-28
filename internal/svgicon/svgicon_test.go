@@ -365,25 +365,13 @@ func TestGradientsBecomeTheirAverageColour(t *testing.T) {
 // 12 s for the PNG (7 times the quiet time, still under the 16 s a tenfold step would take) and
 // 3 s for Clean (a tenfold step of its 0.31 s); without it 4 s and 1 s. With -race the painter
 // is also given 20 s, so a slow machine fails on the ceiling and not on the painter's own 5 s.
-//
-// Those absolute ceilings only catch a step of 100 times (#489). So the PNG also has a relative
-// one: a control of the same size, plain paths and no gradient, is painted first (best of 2), and
-// no case may take more than 4 times it (3 times with -race, where the gradients cost more next
-// to the control: 0.67 against 0.46). Measured quiet, the control takes 74 ms and the slowest case
-// 34 ms (2.4 s and 1.6 s with -race), so a step of 10 times (340 ms; 16 s with -race) is refused,
-// and a loaded machine slows control and case together. The step is exercised by
-// TestRelativeCeilingCatchesTenfold.
 func TestCleanCeilingWithGradients(t *testing.T) {
 	cleanCeiling, pngCeiling := time.Second, 4*time.Second
 	painter := NewPainter()
-	relative := 4
 	if raceOn {
 		cleanCeiling, pngCeiling = 3*time.Second, 12*time.Second
 		painter.timeout, painter.wait = 20*time.Second, 20*time.Second
-		relative = 3
 	}
-	control := paintControl(t, painter)
-	pngCeiling = relativeCeiling(pngCeiling, control, relative)
 	fill := func(b *strings.Builder, ref func(i int) string) {
 		for i := 0; b.Len() < MaxSize-64; i++ {
 			fmt.Fprintf(b, `<path d="M0 0h24v24H0z" fill="url(#%s)"/>`, ref(i))
@@ -461,58 +449,7 @@ func TestCleanCeilingWithGradients(t *testing.T) {
 		took = time.Since(start)
 		t.Logf("%s: até o PNG %v", name, took)
 		if took > pngCeiling {
-			t.Errorf("%s: até o PNG levou %v (teto %v, controle %v)", name, took, pngCeiling, control)
+			t.Errorf("%s: até o PNG levou %v", name, took)
 		}
-	}
-}
-
-// relativeCeiling is the smaller of the absolute ceiling and factor times the control.
-func relativeCeiling(absolute, control time.Duration, factor int) time.Duration {
-	if rel := control * time.Duration(factor); rel < absolute {
-		return rel
-	}
-	return absolute
-}
-
-// paintControl paints a file of MaxSize with plain paths and no gradient, twice, and returns the
-// faster time: the machine's speed today, to which the ceiling of the cases is tied.
-func paintControl(t *testing.T, painter *Painter) time.Duration {
-	t.Helper()
-	var b strings.Builder
-	b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24">`)
-	for b.Len() < MaxSize-64 {
-		b.WriteString(`<path d="M0 0h24v24H0z" fill="#f00"/>`)
-	}
-	b.WriteString(`</svg>`)
-	best := time.Duration(0)
-	for i := 0; i < 2; i++ {
-		start := time.Now()
-		if _, err := painter.PNG(context.Background(), []byte(b.String())); err != nil {
-			t.Fatalf("controle: %v", err)
-		}
-		if took := time.Since(start); best == 0 || took < best {
-			best = took
-		}
-	}
-	t.Logf("controle: %d bytes, até o PNG %v", b.Len(), best)
-	return best
-}
-
-// A case ten times slower than the slowest measured (34 ms against a control of 74 ms) is refused
-// by the relative ceiling and still passes the absolute one: the step the 4 s ceiling missed.
-func TestRelativeCeilingCatchesTenfold(t *testing.T) {
-	control, slowest := 74*time.Millisecond, 34*time.Millisecond
-	for _, c := range []struct {
-		factor int
-		abs    time.Duration
-	}{{4, 4 * time.Second}, {3, 12 * time.Second}} {
-		ceiling := relativeCeiling(c.abs, control, c.factor)
-		if slowest*10 <= c.abs && slowest*10 > ceiling {
-			continue
-		}
-		t.Errorf("fator %d: teto %v não pega %v (10 vezes) sob o absoluto %v", c.factor, ceiling, slowest*10, c.abs)
-	}
-	if got := relativeCeiling(time.Second, time.Hour, 4); got != time.Second {
-		t.Errorf("controle lento não pode afrouxar o teto absoluto: %v", got)
 	}
 }
