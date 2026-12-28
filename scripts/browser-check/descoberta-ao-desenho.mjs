@@ -46,7 +46,7 @@ const idDe = (page) => page.url().split("/scene/")[1]?.split(/[/?#]/)[0];
 // Escolhe o modelo pela busca da galeria (#418), sem acento e em minúsculas, e cria o desenho ("Criar desenho": modelo primeiro, estilo depois).
 const semAcento = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const escolhe = async (page, nome) => {
-  await page.getByRole("textbox", { name: "Buscar modelo" }).fill(semAcento(nome));
+  await page.getByLabel("Buscar modelo").fill(semAcento(nome));
   await page.getByRole("group", { name: "Modelos" }).getByRole("button", { name: new RegExp(`^${nome}`) }).first().click();
   await page.getByRole("button", { name: "Criar desenho" }).click();
 };
@@ -100,8 +100,10 @@ if (so.includes("1")) {
   const { ctx, page } = await abre();
   const nomes = await page.getByRole("group", { name: "Modelos" }).getByRole("button").evaluateAll((els) => els.map((e) => e.textContent.trim()));
   for (const n of [...ANTIGOS, ...NOVOS.map((x) => x[0])]) confere(nomes.some((x) => x.startsWith(n)), `"${n}" está na janela`);
-  for (const [nome, , etapa] of NOVOS) {
-    await page.getByRole("textbox", { name: "Buscar modelo" }).fill("");
+  // Na `main` (DRAW_FASE=antes) os oito não existem: só a captura.
+  for (const [nome, , etapa] of FASE === "antes" ? [] : NOVOS) {
+    await page.getByLabel("Buscar modelo").fill("");
+    await page.getByRole("group", { name: "Etapa" }).getByRole("button", { name: /^Todas/ }).click(); // clicar na etapa ligada a desligaria
     await page.getByRole("group", { name: "Etapa" }).getByRole("button", { name: new RegExp(`^${etapa}`) }).click();
     const cartoes = await page.getByRole("group", { name: "Modelos" }).getByRole("button").evaluateAll((els) => els.map((e) => e.textContent.trim()));
     confere(cartoes.some((x) => x.startsWith(nome)), `"${nome}" aparece na etapa "${etapa}"`);
