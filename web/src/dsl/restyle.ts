@@ -425,7 +425,7 @@ const restyleWith = (
   const tileOfPart = (el: SceneElement) => {
     if (typeof el.containerId === "string") return tiles.get(el.containerId);
     const m = dslOf(el);
-    return m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" ? nodeOf.get(m.id) : undefined;
+    return m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" || m?.k === "nfield" || m?.k === "nkey" || m?.k === "nrule" || m?.k === "cell" ? nodeOf.get(m.id) : undefined;
   };
 
   const label = (el: SceneElement, tile: SceneElement) => {
@@ -443,7 +443,8 @@ const restyleWith = (
       patch.width = width;
       patch.height = height;
       // Sem arredondar: é a mesma conta do compilador, e um resto aqui deslocaria o próximo "Aplicar".
-      patch.x = at.x + at.width / 2 - width / 2;
+      // O campo e a primeira célula de uma linha da tabela (#440) crescem para a direita.
+      patch.x = (el as { textAlign?: unknown }).textAlign === "left" && (dslOf(el)?.k === "nfield" || dslOf(el)?.k === "cell") ? at.x : at.x + at.width / 2 - width / 2;
       // Embaixo do ícone o nome cresce para baixo; dentro da caixa continua no meio.
       patch.y = icon && !isoOf(tile) && typeof el.containerId !== "string" ? at.y : at.y + at.height / 2 - height / 2;
     }
@@ -513,6 +514,17 @@ const restyleWith = (
       const tile = nodeOf.get(m.id);
       const icon = tile && iconOf(tile);
       if (tile && icon && does.has("color")) recolor(el, icon, roleOfTile(tile));
+    } else if (m?.k === "nrule" || m?.k === "nkey") {
+      // Tabela (#440): os traços têm a cor da borda e a marca de chave, a do papel; no quadro cheio, os dois ficam claros.
+      const tile = tileOfPart(el);
+      const line = m.k === "nrule";
+      const patch: Patch = line ? { ...sketch } : {};
+      if (tile && does.has("color")) {
+        const role = roleOfTile(tile);
+        const strong = !high && style.color === "strong";
+        patch.strokeColor = line ? (strong ? `${PAPER}80` : nodeColors(role, style, true).strokeColor) : strong ? PAPER : ROLE_COLORS[role].ink;
+      }
+      set(el, patch);
     } else if (m?.k === "ncaption") {
       continue;
     } else if (!m && el.type === "image") {
@@ -597,9 +609,13 @@ const restyleWith = (
   // O que o diagrama liga de volta: as mesmas ligações que o layout desviou.
   const drawn = arrows.flatMap((a) => (a.meta?.k === "edge" ? [{ id: a.el.id, meta: a.meta }] : [])).sort((a, b) => num(a.meta.i) - num(b.meta.i));
   const isBack = returnEdges({ edges: drawn.map((a) => a.meta) } as unknown as Diagram);
-  // Na raia nenhuma ligação passa sobre um passo (#439): todas são conferidas como as de volta, com qualquer conector.
-  const swimlane = live.some((el) => (dslOf(el) as { doc?: { kind?: unknown } } | undefined)?.doc?.kind === "swimlane");
-  const back = new Set(drawn.filter((_, i) => swimlane || isBack[i]).map((a) => a.id));
+  // Na raia nenhuma ligação passa sobre um passo (#439), nem na tabela sobre uma entidade (#440): todas são conferidas como as de volta, com qualquer conector.
+  const table = [...tiles.values()].some((el) => (dslOf(el) as { table?: unknown }).table === 1);
+  const strict = live.some((el) => {
+    const m = dslOf(el) as { doc?: { kind?: unknown } } | undefined;
+    return table || m?.doc?.kind === "swimlane";
+  });
+  const back = new Set(drawn.filter((_, i) => strict || isBack[i]).map((a) => a.id));
 
   for (const { el, meta } of arrows) {
     if ((meta?.k === "edge" || meta?.k === "msg") && does.has("finish")) set(el, { roughness: style.finish === "sketch" ? 1 : 0 });
@@ -651,7 +667,10 @@ const restyleWith = (
     // Sem nenhuma que sirva (nó movido à mão), vale o cotovelo arredondado.
     let points = roundCorners(route);
     let at: Point | null = null;
+    const ends = [box(from), box(to)].map((b) => grow(b, -2));
     for (const line of lines) {
+      // Na tabela (#440) os lados são altos, e a curva pode entrar numa das duas que ela liga: vale o cotovelo.
+      if (table && line.direct && segments(line.points).some((s) => ends.some((b) => clip(s[0], s[1], b)))) continue;
       if (e.back && avoid && !avoid.clears(line.points, el.id, [from.id, to.id])) continue;
       let spot = line.direct ? null : kept;
       if (size && !spot) {

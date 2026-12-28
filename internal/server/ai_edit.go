@@ -20,6 +20,9 @@ const invalidEditCode = "invalid_edit"
 // swimlaneNoEdit is what the edit with the AI says to a swimlane; the screen shows it as it is (web/src/ai.ts).
 const swimlaneNoEdit = "A edição com IA ainda não vale para a raia: mude o código no painel."
 
+// tableNoEdit says the same to a table (#440).
+const tableNoEdit = "A edição com IA ainda não vale para a tabela: mude o código no painel."
+
 // editSystem is the whole prompt of the edit: the operations, how to cite things, what not to touch.
 const editSystem = `You edit one diagram in the Draw diagram language, for a whiteboard. You are given its code, the ids of what it holds, and a request. You do NOT rewrite the code: you reply with the operations that make the change, and nothing else.
 
@@ -170,8 +173,8 @@ func (s *Server) handleEditDiagram(w http.ResponseWriter, r *http.Request, u sto
 }
 
 // editable reads the code of the open diagram and answers for itself when the operations do
-// not take it: code that does not parse, or a swimlane (#439). Before the model is asked, so
-// it costs nothing.
+// not take it: code that does not parse, a swimlane (#439) or a table (#440). Before the
+// model is asked, so it costs nothing.
 func (s *Server) editable(w http.ResponseWriter, r *http.Request, code string) (dsl.Outline, bool) {
 	outline, err := s.dsl.OutlineOf(r.Context(), code)
 	var invalid *dsl.InvalidError
@@ -182,6 +185,8 @@ func (s *Server) editable(w http.ResponseWriter, r *http.Request, code string) (
 		s.aiError(w, r, err)
 	case outline.Kind == dsl.KindSwimlane:
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": swimlaneNoEdit, "code": invalidEditCode, "problems": []string{swimlaneNoEdit}})
+	case outline.Kind == dsl.KindTable:
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": tableNoEdit, "code": invalidEditCode, "problems": []string{tableNoEdit}})
 	default:
 		return outline, true
 	}

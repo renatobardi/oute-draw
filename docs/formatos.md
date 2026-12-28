@@ -35,6 +35,9 @@ tem mensagens entre nomes simples (`Alice -> Bob : oi`); com colchetes, parênte
 componentes. O que não é lido volta com a linha. O mesmo texto pode ser colado em **Novo desenho → Colar código**, no painel de código e na
 [API](api.md); dali em diante o código é o da [linguagem do Draw](dsl.md). Vale o teto dela: 20.000 caracteres.
 
+**Entidade-relação (Mermaid `erDiagram`).** Entra o básico, como [tabela](dsl.md#tabela): entidades, campos com `PK` e `FK`, e relações com
+cardinalidade. `UK`, o comentário do campo e a linha que não se lê saem com aviso.
+
 ### Arquivo de fora
 
 | Limite (draw.io) | Valor |

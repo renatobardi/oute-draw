@@ -35,7 +35,7 @@ interface Out {
 const round = (v: number) => Math.round(v * 10_000) / 10_000;
 const colorOut = (c: string) => (c === "transparent" || !c ? "none" : c);
 
-const HEADS: Record<string, string> = { triangle: "block", arrow: "open", circle: "oval", dot: "oval", diamond: "diamond", bar: "dash" };
+const HEADS: Record<string, string> = { triangle: "block", arrow: "open", circle: "oval", dot: "oval", diamond: "diamond", bar: "dash", crowfoot_one: "ERone", crowfoot_many: "ERmany", crowfoot_one_or_many: "ERoneToMany" };
 
 const headStyle = (style: Style, end: "start" | "end", head: string | null | undefined) => {
   if (!head) {
