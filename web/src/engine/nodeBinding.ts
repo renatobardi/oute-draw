@@ -30,7 +30,7 @@ interface Item {
 }
 
 /** As partes de um nó que a biblioteca aceita como alvo de uma seta, mas que pertencem ao quadrado. */
-const PARTS = new Set(["nlabel", "ncaption", "icon"]);
+const PARTS = new Set(["nlabel", "ncaption", "icon", "nfield", "nkey", "cell"]);
 
 const nodeOf = (el: Item) => (el.type === "rectangle" || el.type === "diamond" || el.type === "ellipse" ? el.customData?.dsl : undefined);
 

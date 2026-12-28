@@ -26,7 +26,7 @@ const colour = (c: string): { rgb: string; trans: number } | null => {
 };
 
 const PATTERN: Record<string, number> = { solid: 1, dashed: 2, dotted: 3 };
-const ARROWS: Record<string, number> = { triangle: 4, triangle_outline: 14, arrow: 1, circle: 10, circle_outline: 20, dot: 10, diamond: 22, diamond_outline: 21, bar: 23 };
+const ARROWS: Record<string, number> = { triangle: 4, triangle_outline: 14, arrow: 1, circle: 10, circle_outline: 20, dot: 10, diamond: 22, diamond_outline: 21, bar: 23, crowfoot_one: 24, crowfoot_many: 27, crowfoot_one_or_many: 28 };
 
 const style = (el: SceneElement) => {
   const line = colour(el.strokeColor);

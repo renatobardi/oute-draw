@@ -194,7 +194,7 @@ export const CodePanel = ({
         <select
           className="h-8 min-w-0 flex-1 rounded-4xl border border-control-border bg-background px-3 text-xs text-foreground outline-none focus-visible:ring-3 focus-visible:ring-focus-ring disabled:opacity-50"
           value={view}
-          // A sequência e a raia têm layout próprio: a vista isométrica não vale nelas.
+          // A sequência, a raia e a tabela têm layout próprio: a vista isométrica não vale nelas.
           disabled={!canEdit || busy || !code.text.trim() || parsed.errors.length > 0 || parsed.diagram.kind !== undefined}
           onKeyDown={(e) => e.stopPropagation()}
           onChange={(e) => {

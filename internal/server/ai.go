@@ -206,6 +206,10 @@ func (s *Server) checkAnswer(ctx context.Context, code string) (kind string, che
 	if checked.Kind == dsl.KindSwimlane {
 		return kind, checked, append(bad, "1:1: the mode raia (swimlane) is not available to the AI: use one of the types, without the line raia"), nil
 	}
+	// Nor is the table (#440).
+	if checked.Kind == dsl.KindTable {
+		return kind, checked, append(bad, "1:1: the mode tabela (table) is not available to the AI: use one of the types, without the line tabela"), nil
+	}
 	// The type and the mode go together: sequencia is the sequence mode, and only it.
 	sequence := checked.Kind == dsl.KindSequence
 	switch {

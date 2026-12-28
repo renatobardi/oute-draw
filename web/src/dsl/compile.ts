@@ -8,9 +8,10 @@ import type { SceneElement } from "./decompile.ts";
 import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
 import { layoutSequence } from "./sequence.ts";
 import { layoutSwimlane } from "./swimlane.ts";
+import { HEAD_OF, HEADER, KEY_TEXT, PAD, ROW, TABLE_ID, fieldText, gapOf, keyText, keyWidth, layoutTable } from "./table.ts";
 import { BLOCK_H, BLOCK_WARNING, blockOf, captionSpot, floorCorners, type Point } from "./iso.ts";
 import { NOTE_TEXT, TITLE_TEXT, annotate } from "./annotate.ts";
-import type { Diagram, DiagramGroup, DiagramKind, DiagramNode, DiagramStyle, Lang, Problem, Role, Shape } from "./model.ts";
+import type { Cardinality, Diagram, DiagramField, DiagramGroup, DiagramEdge, DiagramKind, DiagramNode, DiagramStyle, Lang, Problem, Role, Shape } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
 /** O que o diagrama inteiro guarda; vai num elemento só. */
@@ -19,19 +20,25 @@ export interface DslDocument {
   style: DiagramStyle;
   /** O código como a pessoa escreveu (comentários e ordem inclusos). */
   source: string;
-  /** O modo do diagrama: na sequência (#382) o desenho se lê como participantes e mensagens; na raia (#439), cada grupo é uma faixa. */
+  /** O modo do diagrama: na sequência (#382) o desenho se lê como participantes e mensagens; na raia (#439), cada grupo é uma faixa; na tabela (#440), cada nó é uma entidade, ou não há nó e o quadro traz as células. */
   kind?: DiagramKind;
 }
 
 export type DslMeta =
   // `iso` (#447): o nó é um bloco; `shape` guarda a `forma` do código, que na vista isométrica não muda o desenho.
-  | { k: "node"; id: string; group: string | null; order: number; declared?: Role; eff: Role; icon?: string; iso?: 1; shape?: Shape; doc?: DslDocument }
+  | { k: "node"; id: string; group: string | null; order: number; declared?: Role; eff: Role; icon?: string; iso?: 1; shape?: Shape; table?: 1; grid?: [number, number]; doc?: DslDocument }
   // Lateral esquerda, lateral direita ou corpo do cilindro de um bloco (#447).
   | { k: "nside"; id: string; part: "left" | "right" | "body" }
   | { k: "nlabel" | "ncaption" | "icon"; id: string }
   | { k: "group"; gid: string; name: string; parent: string | null; order: number; declared?: Role; eff: Role; doc?: DslDocument }
   | { k: "gpill" | "gname"; gid: string }
-  | ({ k: "edge"; i: number; from: string; to: string } & Partial<EdgeRoute>)
+  | ({ k: "edge"; i: number; from: string; to: string; ends?: DiagramEdge["ends"] } & Partial<EdgeRoute>)
+  // Tabela (#440). `table` no nó: é uma entidade; `grid`: é o quadro de uma tabela simples, com quantas colunas e linhas ela
+  // tem (sem contar a dos nomes). O campo `i` da entidade `id`, a marca de chave dele, os traços, e a célula (`r` 0 é a dos nomes).
+  | ({ k: "nfield"; id: string; i: number } & DiagramField)
+  | { k: "nkey"; id: string; i: number }
+  | { k: "nrule"; id: string }
+  | { k: "cell"; id: string; r: number; c: number }
   | { k: "epill" | "elabel"; edge: string }
   // Sequência (#382): a mensagem `i` (na ordem do código) vai de `from` a `to`, sem prender-se aos quadrados dos
   // participantes; `life` é a linha de vida de um participante.
@@ -228,7 +235,59 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const t = text(n.caption, at[0], at[1], CAPTION_TEXT, CAPTION);
     push(`dsl-n-${n.id}-caption`, "text", t.box, { k: "ncaption", id: n.id }, { ...t.extra, groups, angle: spot ? Math.round(spot.angle * 1000) / 1000 : 0 });
   };
-  if (layout.iso) {
+  /** Um texto que cresce para a direita a partir de `x`, com o meio em `cy`. */
+  const sideText = (id: string, meta: DslMeta, groups: string[], value: string, x: number, cy: number, size: number, color: string, font = INTER) => {
+    const t = text(value, 0, cy, size, color, font);
+    push(id, "text", { ...t.box, x }, meta, { ...t.extra, text: { ...t.extra.text, align: "left" }, groups });
+  };
+  const rule = (id: string, owner: string, groups: string[], stroke: string, points: Point[]) => {
+    const { points: local, ...geometry } = lineGeometry(points);
+    push(id, "line", geometry, { k: "nrule", id: owner }, {
+      groups,
+      style: { stroke, fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100, roundness: null },
+      path: { points: local },
+    });
+  };
+  // Tabela (#440): o quadro da entidade, o nome, um traço e um texto por campo, com a marca de chave à esquerda.
+  const entityElement = (n: DiagramNode) => {
+    const box = layout.nodes[n.id];
+    const eff = effectiveRole(d, n.role, null);
+    const { stroke, soft, ink } = ROLE_COLORS[eff];
+    const groups = [`dsl-ng-${n.id}`];
+    const meta: DslMeta = { k: "node", id: n.id, group: null, order: n.order, declared: n.role, eff, table: 1, doc: takeDoc() };
+    tiles.set(n.id, push(`dsl-n-${n.id}`, "rectangle", box, meta, { ...shape(`${stroke}40`, soft, 11), role: eff, groups, bound: [] }));
+    addText(`dsl-n-${n.id}-label`, { k: "nlabel", id: n.id }, groups, text(n.label, box.x + box.width / 2, box.y + HEADER / 2, NODE_TEXT, INK));
+    if (!n.fields?.length) return;
+    rule(`dsl-r-${n.id}`, n.id, groups, `${stroke}40`, [[box.x, box.y + HEADER], [box.x + box.width, box.y + HEADER]]);
+    const keys = keyWidth(n);
+    n.fields.forEach((f, i) => {
+      const cy = box.y + HEADER + ROW * (i + 0.5);
+      if (f.key || f.ref) sideText(`dsl-k-${n.id}-${i}`, { k: "nkey", id: n.id, i }, groups, keyText(f), box.x + PAD, cy, KEY_TEXT, ink, MONO);
+      sideText(`dsl-f-${n.id}-${i}`, { k: "nfield", id: n.id, i, ...f }, groups, fieldText(f), box.x + PAD + keys, cy, NODE_TEXT, INK);
+    });
+  };
+  // Tabela simples (#440): um quadro, os traços e um texto por célula. A célula vazia não tem texto.
+  if (d.table && layout.grid) {
+    const { box, xs, ys } = layout.grid;
+    const { stroke, soft } = ROLE_COLORS.externo;
+    const groups = [`dsl-ng-${TABLE_ID}`];
+    const id = TABLE_ID;
+    push(`dsl-n-${id}`, "rectangle", box, { k: "node", id, group: null, order: 0, eff: "externo", grid: [d.table.columns.length, d.table.rows.length], doc: takeDoc() }, { ...shape(`${stroke}40`, soft, 11), role: "externo", groups, bound: [] });
+    xs.slice(1, -1).forEach((x, i) => rule(`dsl-r-c-${i}`, id, groups, `${stroke}40`, [[x, box.y], [x, box.y + box.height]]));
+    ys.slice(1, -1).forEach((y, i) => rule(`dsl-r-l-${i}`, id, groups, `${stroke}40`, [[box.x, y], [box.x + box.width, y]]));
+    [d.table.columns, ...d.table.rows].forEach((cells, r) =>
+      cells.forEach((value, c) => {
+        if (!value) return;
+        const cy = (ys[r] + ys[r + 1]) / 2;
+        const meta: DslMeta = { k: "cell", id, r, c };
+        // A primeira coluna é a dos nomes das linhas: à esquerda. As outras, no meio.
+        if (c === 0) sideText(`dsl-c-${r}-${c}`, meta, groups, value, xs[c] + PAD, cy, NODE_TEXT, INK);
+        else addText(`dsl-c-${r}-${c}`, meta, groups, text(value, (xs[c] + xs[c + 1]) / 2, cy, NODE_TEXT, INK));
+      }),
+    );
+  }
+  if (d.kind === "table") d.nodes.forEach(entityElement);
+  else if (layout.iso) {
     // Mais perto da tela por último: `x + y` do centro da pegada, no plano.
     const behind = (n: DiagramNode) => layout.iso!.feet[n.id].x + layout.iso!.feet[n.id].y + layout.iso!.feet[n.id].side;
     for (const n of [...d.nodes].sort((a, b) => behind(a) - behind(b) || a.order - b.order)) blockElement(n);
@@ -266,11 +325,12 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
           rel: rel(to.x, to.y),
           ...(label ? { pill: [...rel(label.x, label.y), label.width, label.height] as EdgeRoute["pill"] } : {}),
         };
-    const bind = (node: string) => ({ elementId: `dsl-n-${node}`, focus: 0, gap: 1 });
-    push(id, "arrow", geometry, { k: "edge", i, from: e.from, to: e.to, ...route }, {
+    const bind = (node: string, end?: Cardinality) => ({ elementId: `dsl-n-${node}`, focus: 0, gap: gapOf(end) });
+    const head = (end: Cardinality | undefined) => (end ? HEAD_OF[end] : null);
+    push(id, "arrow", geometry, { k: "edge", i, from: e.from, to: e.to, ...(e.ends ? { ends: e.ends } : {}), ...route }, {
       groups,
       style: { stroke: CONNECTOR, fill: "transparent", fillStyle: "solid", strokeWidth: 1.25, strokeStyle: e.async ? "dashed" : "solid", roughness: 0, opacity: 100, roundness: null },
-      connection: { from: bind(e.from), to: bind(e.to), startHead: null, endHead: "triangle", elbowed: false },
+      connection: { from: bind(e.from, e.ends?.from), to: bind(e.to, e.ends?.to), startHead: head(e.ends?.from), endHead: d.kind === "table" ? head(e.ends?.to) : "triangle", elbowed: false },
       path: { points: local },
     });
     for (const node of new Set([e.from, e.to])) (tiles.get(node)!.bound as unknown[]).push({ id, type: "arrow" });
@@ -317,7 +377,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
 };
 
 /** As posições do diagrama, com o layout do modo dele. */
-export const layoutFor = async (d: Diagram): Promise<Layout> => (d.kind === "sequence" ? layoutSequence(d) : d.kind === "swimlane" ? layoutSwimlane(d) : layoutDiagram(d));
+export const layoutFor = async (d: Diagram): Promise<Layout> => (d.kind === "sequence" ? layoutSequence(d) : d.kind === "swimlane" ? layoutSwimlane(d) : d.kind === "table" ? layoutTable(d) : layoutDiagram(d));
 
 export const compileDiagram = async (d: Diagram, source: string): Promise<Compiled> => {
   // O desenho novo e o que a IA gera nascem no estilo do time; o que o código escreve vale mais.
