@@ -25,13 +25,13 @@ func jsonMarshal(v any) (json.RawMessage, error) { return json.Marshal(v) }
 
 // ---------------------------------------------------------------- collections
 
-func (s *Server) handleListCollections(w http.ResponseWriter, r *http.Request, _ store.User) {
+func (s *Server) handleListCollections(w http.ResponseWriter, r *http.Request, u store.User) {
 	cols, err := s.store.ListCollections(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, cols)
+	s.writeList(w, r, u, cols)
 }
 
 func (s *Server) handleCreateCollection(w http.ResponseWriter, r *http.Request, u store.User) {
@@ -75,7 +75,7 @@ func (s *Server) handleDeleteCollection(w http.ResponseWriter, r *http.Request, 
 
 // ---------------------------------------------------------------- scenes (workspace)
 
-func (s *Server) handleListScenes(w http.ResponseWriter, r *http.Request, _ store.User) {
+func (s *Server) handleListScenes(w http.ResponseWriter, r *http.Request, u store.User) {
 	q := r.URL.Query()
 	list, err := s.store.ListScenes(r.Context(), store.SceneFilter{
 		Collection: q.Get("collection"),
@@ -86,7 +86,7 @@ func (s *Server) handleListScenes(w http.ResponseWriter, r *http.Request, _ stor
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	s.writeList(w, r, u, list)
 }
 
 func (s *Server) handleCreateScene(w http.ResponseWriter, r *http.Request, u store.User) {

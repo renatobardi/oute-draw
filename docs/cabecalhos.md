@@ -15,6 +15,14 @@ depende de cabeçalho do pedido: só do caminho, da query e da configuração.
 Ao compartilhar a tela, o Chromium escreve no console `Permissions policy violation: camera is not allowed in this
 document`. É um aviso: a tela é compartilhada (`display-capture=(self)`), e o app não usa a câmera.
 
+## Listas do workspace (`ETag`)
+
+As rotas de lista (desenhos, coleções, pessoas, convites, tokens, chamadas e auditoria) mandam `ETag` e
+respondem 304 a um `If-None-Match` igual (issue #496). Continuam `Cache-Control: no-store`: nenhum cache,
+do navegador ou no caminho, guarda a resposta; a própria página guarda o que tem na tela e manda o `ETag`
+de volta. A marca é do conteúdo, junto com o workspace e a pessoa. Na lista de pessoas, o último acesso entra
+na marca arredondado em 5 minutos (`internal/server/listtag.go`).
+
 ## Política de conteúdo
 
 ```
