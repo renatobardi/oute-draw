@@ -112,6 +112,22 @@ desenho de 50.000 elementos e um documento de 16 MB): 567 MB em 5 s na máquina 
 mais de memória (`TestExportCeiling`). As cotas não contam elementos nem documentos: a memória acompanha o maior
 desenho, e o tempo, a soma deles.
 
+## Documento lido por agente
+
+`get_document` e `GET /api/v1/scenes/{id}/document`, além dos limites da API de agentes.
+
+| O quê | Limite | Acima dele |
+|---|---|---|
+| Documento guardado | 1 MiB | 413 |
+| Markdown | 4 MiB; a conversão para ao passar disso. Na ferramenta do MCP, 512 KiB (a REST entrega até 4 MiB) | 413 |
+| Uma conversão | 20 s e 672 MiB de memória (as do interpretador) | 422 |
+| Conversões de agente ao mesmo tempo, no servidor | 1 | as outras esperam a vez |
+| Lugares na fila, por workspace | 1: os outros pedidos do workspace esperam atrás dele, sem passar na frente dos demais | |
+| Espera pela vez | 30 s | 503 |
+| Exportação de workspace convertendo | a leitura espera até 10 s antes de começar; a que já começou é interrompida uma vez e refeita | |
+
+A exportação que encontra o conversor ocupado tenta de novo, dentro dos 2 min dela.
+
 ## Senha de link
 
 - Senha nova tem ao menos 8 caracteres. Link criado antes continua abrindo com a senha que tem.
@@ -164,7 +180,7 @@ que fica num processo filho do próprio binário (`internal/dsl/child.go`), sem 
 |---|---|---|
 | Memória do processo | 672 MiB (a partir de 480, a limpeza de memória trabalha mais) | o processo morre e o pedido é recusado (422: "make it smaller") |
 | Tempo de uma chamada, com o script já carregado | 20 s | idem |
-| Diagramas ao mesmo tempo | 2 (e 2 documentos); espera de até 5 s | 503 |
+| Diagramas ao mesmo tempo | 2 (e 2 documentos, divididos entre a exportação e a leitura por agente); espera de até 5 s | 503 |
 | Chamadas por processo | 200, ou uma de 2 s ou mais, ou 2 min parado | o próximo pedido sobe outro |
 
 O maior diagrama da linguagem (300 nós, 600 conexões com nome) segura 467 MiB, 596 na conta do kernel, no mesmo tempo que

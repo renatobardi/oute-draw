@@ -9,6 +9,8 @@ import { navigate, openScene, pagePath } from "../nav";
 import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
 import { ADMIN_PATH, NEW_WORKSPACE_PATH, administers, aiWorks, appPath, daysLabel, layoutKey } from "../workspace";
+import { swap } from "./workspace/autoRefresh";
+import { useAutoRefresh } from "./workspace/useAutoRefresh";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
 import { Audit } from "./workspace/Audit";
@@ -103,21 +105,25 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     api.scenes({}).then(setEverything).catch(fail);
     api.scenes({ trash: true }).then(setTrashed).catch(fail);
   }, [fail]);
+  const listsScenes = view.kind !== "members" && view.kind !== "integrations" && view.kind !== "tokens" && view.kind !== "settings" && view.kind !== "profile" && view.kind !== "audit";
+  const sceneFilter = useCallback(
+    () => ({ collection: view.kind === "collection" ? view.id : view.kind === "none" ? "none" : "", q: query.trim(), trash: view.kind === "trash" }),
+    [view, query],
+  );
   const loadScenes = useCallback(() => {
-    if (view.kind === "members" || view.kind === "integrations" || view.kind === "tokens" || view.kind === "settings" || view.kind === "profile" || view.kind === "audit") return;
-    const collection = view.kind === "collection" ? view.id : view.kind === "none" ? "none" : "";
+    if (!listsScenes) return;
     // A resposta de um filtro antigo que chega atrasada é ignorada.
     const mine = ++request.current;
     setLoadFailed(false);
     api
-      .scenes({ collection, q: query.trim(), trash: view.kind === "trash" })
+      .scenes(sceneFilter())
       .then((list) => mine === request.current && setScenes(list))
       .catch((e) => {
         if (mine !== request.current) return;
         setLoadFailed(true);
         fail(e);
       });
-  }, [view, query, fail]);
+  }, [listsScenes, sceneFilter, fail]);
 
   useEffect(() => {
     document.title = pageTitle(me.workspace?.name);
@@ -131,6 +137,23 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     const t = setTimeout(loadScenes, query ? 250 : 0);
     return () => clearTimeout(t);
   }, [loadScenes, query]);
+
+  // A atualização que ninguém pediu (#496). Só o que já está na tela é pedido de novo, e falha de rede
+  // não aparece: o ciclo seguinte tenta outra vez.
+  useAutoRefresh(() => {
+    const quiet = (e: unknown) => {
+      if (e instanceof ApiError && (e.status === 404 || e.detail === "this workspace is suspended")) fail(e);
+    };
+    const again = <T,>(had: T | null, ask: (had: T) => Promise<T>, set: (change: (current: T | null) => T | null) => void) =>
+      had === null ? undefined : ask(had).then((next) => set(swap<T | null>(had, next)), quiet);
+    return Promise.all([
+      listsScenes ? again(scenes, (had) => api.scenes(sceneFilter(), had), setScenes) : undefined,
+      again(everything, (had) => api.scenes({}, had), setEverything),
+      again(trashed, (had) => api.scenes({ trash: true }, had), setTrashed),
+      api.collections(collections).then((next) => setCollections(swap(collections, next)), quiet),
+      again(users, (had) => api.users(had), setUsers),
+    ]);
+  });
 
   const refresh = () => {
     loadScenes();
@@ -313,8 +336,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
             ? " "
             : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
 
-  const scenesView = view.kind !== "members" && view.kind !== "integrations" && view.kind !== "tokens" && view.kind !== "settings" && view.kind !== "profile" && view.kind !== "audit";
-  const sceneTools = scenesView && view.kind !== "trash";
+  const sceneTools = listsScenes && view.kind !== "trash";
 
   return (
     <div
@@ -355,7 +377,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
           <div className="md:order-2">
             <Bell />
           </div>
-          {scenesView && (
+          {listsScenes && (
             <div className="relative w-[340px] max-w-full md:order-1 md:min-w-40 md:shrink-[100]">
               <Icon icon={Search} className="pointer-events-none absolute left-3 top-2.5 text-muted-foreground" />
               <Input
@@ -389,7 +411,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
                 </Button>
               </>
             )}
-            {scenesView && (
+            {listsScenes && (
               <Segmented aria-label="Visualização">
                 {(
                   [
