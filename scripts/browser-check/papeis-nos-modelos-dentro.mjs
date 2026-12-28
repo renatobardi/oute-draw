@@ -454,6 +454,80 @@ for (const width of process.env.DRAW_LARGURA ? [Number(process.env.DRAW_LARGURA)
     });
   }
 
+  // ---------- o que ainda faltava: link, legenda da figura, busca, outros formatos e a prévia de versão
+  if (quer("resto")) {
+    await passo("Documento: link e figura", async () => {
+      const id = await modelo();
+      await botao("Documento").click();
+      const doc = page.getByRole("textbox", { name: "Documento" });
+      await doc.click();
+      await page.keyboard.type("Texto");
+      await page.keyboard.press("Control+a");
+      const link = () => doc.locator("a[href='https://example.com']").count();
+      await botao("Link").click();
+      await dlg.getByRole("button", { name: "Cancelar" }).click();
+      expect(!(await page.locator("dialog[open]").count()) && !(await link()), P("Documento › Link › Cancelar fecha sem link"));
+      await botao("Link").click();
+      await dlg.getByRole("textbox", { name: "Endereço" }).fill("https://example.com");
+      await dlg.getByRole("button", { name: "Aplicar" }).click();
+      expect(await ate(page, async () => (await link()) === 1), P("Documento › Link › Aplicar põe o link"));
+      await botao("Link").click();
+      await dlg.getByRole("button", { name: "Tirar link" }).click();
+      expect(await ate(page, async () => (await link()) === 0), P("Documento › Link › Tirar link tira"));
+      await botao("Desenho").click();
+      await page.mouse.click(width / 2, width < 500 ? 130 : 90);
+      await page.keyboard.press("Control+a");
+      await page.waitForTimeout(500);
+      await botao("Documento").click();
+      await doc.click();
+      await page.getByRole("button", { name: "Inserir figura" }).click();
+      const opcao = dlg.locator("button").filter({ hasNotText: /^(Cancelar)?$/ }).filter({ hasNot: page.locator("svg.lucide-x") }).first();
+      const nome = (await opcao.innerText()).replace(/\s+/g, " ").trim();
+      await opcao.click();
+      const legenda = page.getByRole("textbox", { name: "Legenda da figura" });
+      await legenda.fill("Legenda de teste");
+      expect(await ate(page, async () => (await legenda.inputValue()) === "Legenda de teste"), P(`Documento › Inserir figura da seleção ("${nome}") e escrever a legenda`));
+      expect((await vivos(page, id)).length > 10, P("o desenho segue inteiro"));
+    });
+    await passo("Buscar no desenho", async () => {
+      await modelo();
+      await menu("Buscar no desenho");
+      await page.getByRole("textbox", { name: "Buscar no desenho" }).fill("Spec");
+      const achado = painel.locator("li button").first();
+      await achado.waitFor();
+      const n = await painel.locator("li button").count();
+      await achado.click();
+      expect(n > 0, P(`Buscar no desenho › "Spec" acha ${n} texto(s) e o resultado é clicável`));
+    });
+    await passo("Outros formatos", async () => {
+      await modelo();
+      for (const [rotulo, ext] of [[/^Outros quadros/, "excalidraw"], [/^draw\.io/, "drawio"], [/^Visio/, "vsdx"]]) {
+        await menu(/Outros formatos/);
+        const d = page.waitForEvent("download");
+        await dlg.getByRole("button", { name: rotulo }).click();
+        const arquivo = (await d).suggestedFilename();
+        expect(arquivo.endsWith(`.${ext}`), P(`Outros formatos › .${ext} baixa o arquivo`));
+      }
+    });
+    await passo("Prévia de versão", async () => {
+      const id = await modelo();
+      await abrir("Histórico", "Histórico de versões");
+      await botao("Nomear versão atual").click();
+      await dlg.getByRole("button", { name: "Cancelar" }).click();
+      expect(!(await page.locator("dialog[open]").count()), P("Histórico › Nomear versão atual › Cancelar fecha"));
+      await botao("Nomear versão atual").click();
+      await dlg.locator("input").fill("Para a prévia");
+      await dlg.getByRole("button", { name: "Salvar versão" }).click();
+      await painel.getByRole("button", { name: "Prévia" }).first().click();
+      await dlg.getByRole("button", { name: "Restaurar esta versão" }).click();
+      await page.waitForTimeout(700);
+      const pede = page.locator("dialog[open]").getByRole("button", { name: "Restaurar", exact: true });
+      if (await pede.count()) await pede.click();
+      expect(await ate(page, async () => !(await page.locator("dialog[open]").count())), P("Histórico › Prévia › Restaurar esta versão restaura e fecha"));
+      expect((await vivos(page, id)).length > 10, P("o desenho restaurado tem os elementos"));
+    });
+  }
+
   // ---------- limpar
   if (quer("limpar")) {
     await passo("Limpar o desenho", async () => {
