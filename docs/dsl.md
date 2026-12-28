@@ -7,7 +7,9 @@ diagrama é escrito e o layout é automático. "Aplicar" (ou Ctrl+Enter) desenha
 diz: link, cadeado, opacidade, cor, preenchimento, espessura e acabamento do traço, ponta da seta, letra e grupo feito no editor. Se o
 código novo muda aquele campo (outro papel ou outro `estilo`, por exemplo), vale o código. O resto é refeito pelo código: posição,
 tamanho, forma, textos e traçado das setas. O item que estava num slide sai dele. O nó se reconhece pelo id, a ligação pelas pontas e
-o grupo pelo que tem dentro. Vale também para a direção, a vista, o código colado no painel e o que a IA entrega pela janela. Desenho
+o grupo pelo que tem dentro. Vale também para a direção, a vista, o código colado no painel e o que a IA entrega pela janela. Cor
+se compara com o estilo de agora: se as cores do estilo do time mudaram depois que o desenho foi feito (ou ele veio da API ou do MCP
+num time com cores próprias), as de antes contam como postas à mão e ficam; escolher outro estilo no painel repinta. Desenho
 que usa uma paleta escolhida no painel perde a paleta ao "Aplicar", e com ela a cor à mão onde o código passa a pintar outra.
 "Desfazer" volta num passo só. A API e o MCP (`update_scene`, `edit_scene`, `apply_diff`) ainda refazem tudo, sem manter o que era da mão.
 
