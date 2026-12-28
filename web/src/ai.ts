@@ -42,6 +42,9 @@ export const aiNotice = (s: AiStatus): AiNotice => {
 /** Dito onde se pede algo à IA, antes do envio (LGPD: transferência internacional). */
 export const AI_DATA_NOTICE = "O que você escreve, o código do diagrama e os anexos vão para um provedor de IA fora do Brasil.";
 
+/** O mesmo, na conversa: ela não leva anexos nem é guardada (#561). */
+export const CHAT_DATA_NOTICE = "O que você escreve e o código do diagrama vão para um provedor de IA fora do Brasil. A conversa não é guardada: ela some quando você sai do desenho.";
+
 /** Pode pedir uma geração agora? Mermaid colado não passa pela IA. */
 export const aiReady = (s: AiStatus | null) => s === null || aiNotice(s).kind === "own" || aiNotice(s).kind === "credit";
 
@@ -88,6 +91,35 @@ export const editFailureText = (status: number, code: string | undefined, proble
   return shown.length ? `${head} O que ela errou: ${shown.join(" · ")}` : head;
 };
 
+/** O que se lê de um erro da API (`ApiError`), sem depender dela. */
+export interface AiFailure {
+  status?: number;
+  message?: string;
+  code?: string;
+  problems?: string[];
+}
+
+/** Por que a conversa não respondeu, em português (#561). Em todos os casos o desenho ficou como estava. */
+export const chatErrorText = (e: AiFailure): string => {
+  const { status = 0, message = "", code, problems } = e;
+  // Sem conexão, sem login, sem permissão e IA desligada já chegam em português de `api.ts`, como os dois limites.
+  if ([401, 403].includes(status) || (status === 0 && "status" in e) || code === "ai_daily_limit" || code === "ai_input_too_large") return message;
+  const invalid = diagramFailureText(status, code, problems) ?? editFailureText(status, code, problems);
+  if (invalid) return invalid;
+  if (status === 400 && problems?.length) return `O código do desenho não pôde ser lido: ${problems.slice(0, SHOWN_PROBLEMS).join(" · ")}`;
+  if (status === 402) return "O crédito de IA do workspace acabou, e esta fala não foi enviada. Salve uma chave de IA sua nas Configurações para continuar.";
+  if (status === 404) return "Este desenho não aceita mais mudanças: ele foi para a lixeira ou excluído.";
+  if (status === 409) return code === "no_model" ? "Falta escolher o modelo da sua chave de IA. Escolha um em Configurações." : "Sua chave de IA salva não abre mais. Salve-a de novo nas Configurações.";
+  if (status === 422) return "A IA recusou esta fala. Escreva de outro jeito.";
+  if (status === 429) return "Muitas falas em pouco tempo. Espere alguns segundos e mande de novo.";
+  if (status === 501) return "A IA não está configurada neste servidor.";
+  if (status === 400 || status === 413) return `Esta fala não foi aceita. Escreva até ${CHAT_MAX.toLocaleString("pt-BR")} caracteres e mande de novo.`;
+  return "A IA não respondeu. O desenho não mudou: mande de novo em instantes.";
+};
+
+/** O mesmo limite de `handleChat` no servidor. */
+export const CHAT_MAX = 2000;
+
 /** O código do desenho de quem pede mudou desde o pedido (outra pessoa mexeu, ou a pessoa mesma): a prévia não vale mais. */
 export const editIsStale = (askedFor: string, now: string | null) => now !== askedFor;
 
@@ -99,12 +131,20 @@ export interface PreviewLine {
   text: string;
 }
 
+// Controles, sinais de direção e espaços invisíveis: num nome, trocam a ordem ou escondem parte do que se lê. Os que
+// juntam emoji ficam.
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+/** Um nome do desenho, que outra pessoa pode ter escrito, para uma linha da tela. */
+export const plainName = (text: string): string => text.replace(UNSEEN, "");
+
 /** A prévia como linhas para a tela: o que entra, o que muda (e o que mudou) e o que sai. */
-export const previewLines = (p: Preview): PreviewLine[] => [
-  ...p.added.map((i): PreviewLine => ({ sign: "+", text: `${KIND[i.kind]} ${i.text}` })),
-  ...p.changed.map((i): PreviewLine => ({ sign: "~", text: `${KIND[i.kind]} ${i.text}: ${(i.what ?? []).join("; ")}` })),
-  ...p.removed.map((i): PreviewLine => ({ sign: "-", text: `${KIND[i.kind]} ${i.text}` })),
-];
+export const previewLines = (p: Preview): PreviewLine[] =>
+  [
+    ...p.added.map((i): PreviewLine => ({ sign: "+", text: `${KIND[i.kind]} ${i.text}` })),
+    ...p.changed.map((i): PreviewLine => ({ sign: "~", text: `${KIND[i.kind]} ${i.text}: ${(i.what ?? []).join("; ")}` })),
+    ...p.removed.map((i): PreviewLine => ({ sign: "-", text: `${KIND[i.kind]} ${i.text}` })),
+  ].map((l) => ({ ...l, text: plainName(l.text) }));
 
 /** "2 entram, 1 muda, 3 saem": o resumo em cima da prévia. */
 export const previewSummary = (p: Preview): string => {

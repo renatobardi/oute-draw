@@ -20,3 +20,4 @@ export { blobToDataURL, drawPreview } from "./preview";
 export { IS_MAC, commandKey, formatHint, type KeyCommand, type KeySpec, type ShortcutCommand } from "./keys";
 export { arrangement, type Arrangement } from "./selection";
 export { sceneToViewport, viewportToScene, type ViewState } from "./geometry";
+export { glide } from "./glide";
