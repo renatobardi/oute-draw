@@ -7,7 +7,7 @@ import { unzipSync } from "fflate";
 import { applyCode, checkCode, codeOf, editCode } from "../agent/apply.ts";
 import { toSceneElement } from "../engine/draw.ts";
 import { opensNameEditor } from "../engine/flow.ts";
-import { retargetToTiles } from "../engine/nodeBinding.ts";
+import { focusOf, retargetToTiles } from "../engine/nodeBinding.ts";
 import { readForeign } from "../formats/open.ts";
 import { writeDrawio } from "../formats/drawio-write.ts";
 import { writeVsdx } from "../formats/vsdx.ts";
@@ -370,9 +370,20 @@ test("o que se cola de um modo no outro fica fora do código, e Aplicar não o a
 });
 
 test("a ponta que a biblioteca prende ao texto de um campo volta para a entidade, e o duplo clique edita campo e célula", async () => {
-  const els = change(await scene(MODEL), "dsl-e-0", { endBinding: { elementId: "dsl-f-desenho-1", focus: 0, gap: 1 } });
+  // A biblioteca já levou a ponta para junto do texto.
+  let els = change(await scene(MODEL), "dsl-e-0", { endBinding: { elementId: "dsl-f-desenho-1", focus: 0, gap: 1 } });
+  const { points } = els.find((e) => e.id === "dsl-e-0")!;
+  els = change(els, "dsl-e-0", { points: [...points.slice(0, -1), [points[points.length - 1][0] + 20, points[points.length - 1][1] + 40]] });
   const fixed = retargetToTiles(els as never)!;
-  assert.equal((fixed.elements.find((e) => e.id === "dsl-e-0") as unknown as El).endBinding.elementId, "dsl-n-desenho");
+  const bound = (fixed.elements.find((e) => e.id === "dsl-e-0") as unknown as El).endBinding;
+  assert.equal(bound.elementId, "dsl-n-desenho");
+  // Na mesma altura em que estava, e não no centro.
+  assert.ok(Math.abs(bound.focus - (await scene(MODEL)).find((e) => e.id === "dsl-e-0")!.endBinding.focus) < 1e-6);
+  // Rota de um arquivo de fora: sem número que valha, vale onde a ponta está.
+  for (const route of [null, "x", [[1]], [["a", 1], [2, NaN]], [{}, {}]]) {
+    const forged = els.map((e) => (e.id === "dsl-e-0" ? { ...e, customData: { dsl: { ...e.customData!.dsl, route } } } : e));
+    assert.ok(Number.isFinite((retargetToTiles(forged as never)!.elements.find((e) => e.id === "dsl-e-0") as unknown as El).endBinding.focus));
+  }
   for (const [source, id] of [[MODEL, "dsl-f-usuario-0"], [RACI, "dsl-c-1-1"]]) {
     const el = (await scene(source)).find((e) => e.id === id)!;
     assert.ok(opensNameEditor({ readOnly: false, dialogOpen: false, editingGroupId: "g", editingText: false, selected: [el] as never }), id);
@@ -393,6 +404,17 @@ test("trocar o estilo repinta sem mover entidade nem célula, e o texto do quadr
     // O campo cresce para a direita: a borda esquerda não sai do lugar.
     for (const e of texts.filter((x) => kindOf(x) === "nfield")) assert.ok(!("x" in patches.get(e.id)!), e.id);
   }
+});
+
+test("cada relação mira a própria altura no lado da entidade", () => {
+  const box = { x: 100, y: 100, width: 200, height: 100 };
+  // A medida da biblioteca: 0 no centro, 1 no canto, e o sinal muda com o lado de onde a seta vem.
+  assert.equal(focusOf(box, [0, 150], [100, 150]), 0);
+  assert.ok(Math.abs(focusOf(box, [0, 110], [100, 110]) - 0.8) < 1e-9);
+  assert.ok(Math.abs(focusOf(box, [0, 190], [100, 190]) + 0.8) < 1e-9);
+  assert.ok(Math.abs(focusOf(box, [400, 110], [300, 110]) + 0.8) < 1e-9);
+  for (const bad of [[NaN, 0], [100, 150]] as const) assert.equal(focusOf(box, bad, [100, 150]), 0);
+  assert.equal(focusOf({ x: 0, y: 0, width: 0, height: 0 }, [0, 0], [1, 1]), 0);
 });
 
 // ------------------------------------------------------------------ erDiagram

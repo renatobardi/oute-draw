@@ -22,7 +22,7 @@ interface Item {
   versionNonce?: number;
   isDeleted?: boolean;
   containerId?: string | null;
-  customData?: { dsl?: { k?: string; id?: string; from?: string; to?: string } } | null;
+  customData?: { dsl?: { k?: string; id?: string; from?: string; to?: string; table?: unknown; grid?: unknown; route?: unknown; rel?: unknown } } | null;
   boundElements?: readonly { id: string; type: string }[] | null;
   startBinding?: Binding | null;
   endBinding?: Binding | null;
@@ -53,6 +53,51 @@ const nodeOfEnd = (arrow: Item, end: End, target: Item | undefined): string | un
 type End = "startBinding" | "endBinding";
 
 const clamp = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+
+type Spot = readonly [number, number];
+
+/**
+ * Para que ponto do retângulo a seta mira, na medida da biblioteca (`focus`): 0 é o centro, e o sinal diz de que lado dele. A ponta
+ * vai de `from` a `tip`. Uma tabela (#440) tem várias relações do mesmo lado: mirando todas no centro, elas se juntariam ao andar.
+ */
+export const focusOf = (box: Pick<Item, "x" | "y" | "width" | "height">, from: Spot, tip: Spot): number => {
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const [dx, dy] = [tip[0] - from[0], tip[1] - from[1]];
+  const half = Math.hypot(box.width, box.height) / 2;
+  const [bx, by] = [tip[0] - cx, tip[1] - cy];
+  const side = -Math.sign(dx * by - dy * bx);
+  // Onde a linha, continuada para dentro, cruza cada diagonal.
+  const found = [1, -1].flatMap((s) => {
+    const [ux, uy] = [box.width, s * box.height];
+    const across = dx * uy - dy * ux;
+    if (!across) return [];
+    const t = (by * ux - bx * uy) / across;
+    return t > 0 ? [Math.hypot(bx + t * dx, by + t * dy) / half] : [];
+  });
+  const focus = found.length && half ? side * Math.min(...found) : 0;
+  return Number.isFinite(focus) ? Math.max(-1, Math.min(1, focus)) || 0 : 0;
+};
+
+const isSpot = (p: unknown): p is Spot => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+
+/**
+ * O `focus` de uma ponta numa tabela: a altura que o layout deu a ela, que a relação do código guarda na rota (relativa à tabela de
+ * origem). A biblioteca já pode ter levado a ponta ao texto do campo. Sem rota (seta feita à mão), vale onde a ponta está.
+ */
+const tableFocus = (arrow: Item, end: End, tile: Item): number => {
+  const start = end === "startBinding";
+  const { route, rel } = arrow.customData?.dsl ?? {};
+  const [ox, oy] = start ? [0, 0] : isSpot(rel) ? rel : [NaN, NaN];
+  const kept: unknown[] = Array.isArray(route) ? route : [];
+  const [tip, near] = start ? [kept[0], kept[1]] : [kept[kept.length - 1], kept[kept.length - 2]];
+  if (isSpot(tip) && isSpot(near) && Number.isFinite(ox)) {
+    return focusOf({ x: 0, y: 0, width: tile.width, height: tile.height }, [near[0] - ox, near[1] - oy], [tip[0] - ox, tip[1] - oy]);
+  }
+  const points = arrow.points ?? [];
+  if (points.length < 2) return 0;
+  const [t, n] = start ? [points[0], points[1]] : [points[points.length - 1], points[points.length - 2]];
+  return focusOf(tile, [arrow.x + n[0], arrow.y + n[1]], [arrow.x + t[0], arrow.y + t[1]]);
+};
 
 /** Cópia do elemento com a mudança, numa versão nova: é o que faz a biblioteca salvar e repassar. */
 const bumped = (el: Item, patch: Partial<Item>): Item => ({ ...el, ...patch, version: (el.version ?? 0) + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) });
@@ -92,6 +137,7 @@ export const retargetToTiles = (elements: readonly Item[]): Retargeted | null =>
       const tile = node === undefined ? undefined : tileOf.get(node);
       if (!binding || !tile) continue;
       const rest: Binding = { ...binding, elementId: tile.id, focus: 0, gap: 1 };
+      if (tile.customData?.dsl?.table || tile.customData?.dsl?.grid) rest.focus = tableFocus(el, end, tile);
       if (binding.fixedPoint) {
         // Seta em cotovelo: o ponto fixo é uma fração do elemento preso, e agora é a do quadrado.
         const p = el.points?.[end === "startBinding" ? 0 : el.points.length - 1] ?? [0, 0];

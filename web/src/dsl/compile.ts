@@ -2,6 +2,7 @@
 // que ele representa, para o desenho poder virar código de novo (`decompile.ts`).
 
 import { toSceneElement, toModel } from "../engine/draw.ts";
+import { focusOf } from "../engine/nodeBinding.ts";
 import { CAPTION, CONNECTOR, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import { ensureTeamStyle, withTeamDefaults } from "./team.ts";
 import type { SceneElement } from "./decompile.ts";
@@ -69,6 +70,9 @@ export interface Compiled {
 
 /** O elemento do canvas que desenha cada forma de nó. */
 const FORMS = { decision: "diamond", terminal: "ellipse" } as const;
+
+/** Quanto a ponta de uma relação sai do nível do trecho dela. */
+const LEAN = 0.4;
 
 /** Fontes do canvas: 6 é Inter e 3 a monoespaçada (ver `engine-assets.mjs`). */
 const INTER = 6;
@@ -294,7 +298,10 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
   } else for (const n of d.nodes) nodeElement(n);
 
   d.edges.forEach((e, i) => {
-    const { points, label } = layout.edges[i];
+    const { label } = layout.edges[i];
+    // Tabela (#440): as pontas saem do nível por menos de meio pixel. Numa linha bem deitada, fora do centro da entidade, a
+    // biblioteca erra o canto em que ela mira ao soltar um arrasto, e a ponta pula para o meio do lado.
+    const points = d.kind === "table" ? layout.edges[i].points.map(([x, y], k, all): [number, number] => [x, k === 0 ? y - LEAN : k === all.length - 1 ? y + LEAN : y]) : layout.edges[i].points;
     if (points.length < 2) return;
     const id = `dsl-e-${i}`;
     const groups = [`dsl-eg-${i}`];
@@ -326,11 +333,14 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
           ...(label ? { pill: [...rel(label.x, label.y), label.width, label.height] as EdgeRoute["pill"] } : {}),
         };
     const bind = (node: string, end?: Cardinality) => ({ elementId: `dsl-n-${node}`, focus: 0, gap: gapOf(end) });
+    // Na tabela cada relação tem a altura dela no lado da entidade, e fica nela quando a entidade anda.
+    const aim = (box: Box, near: Point, tip: Point) => (d.kind === "table" ? { focus: focusOf(box, near, tip) } : {});
+    const last = points.length - 1;
     const head = (end: Cardinality | undefined) => (end ? HEAD_OF[end] : null);
     push(id, "arrow", geometry, { k: "edge", i, from: e.from, to: e.to, ...(e.ends ? { ends: e.ends } : {}), ...route }, {
       groups,
       style: { stroke: CONNECTOR, fill: "transparent", fillStyle: "solid", strokeWidth: 1.25, strokeStyle: e.async ? "dashed" : "solid", roughness: 0, opacity: 100, roundness: null },
-      connection: { from: bind(e.from, e.ends?.from), to: bind(e.to, e.ends?.to), startHead: head(e.ends?.from), endHead: d.kind === "table" ? head(e.ends?.to) : "triangle", elbowed: false },
+      connection: { from: { ...bind(e.from, e.ends?.from), ...aim(from, points[1], points[0]) }, to: { ...bind(e.to, e.ends?.to), ...aim(to, points[last - 1], points[last]) }, startHead: head(e.ends?.from), endHead: d.kind === "table" ? head(e.ends?.to) : "triangle", elbowed: false },
       path: { points: local },
     });
     for (const node of new Set([e.from, e.to])) (tiles.get(node)!.bound as unknown[]).push({ id, type: "arrow" });
