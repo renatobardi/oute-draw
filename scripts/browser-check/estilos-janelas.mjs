@@ -18,6 +18,8 @@ const TEMAS = process.env.DRAW_TEMA ? [process.env.DRAW_TEMA] : ["claro", "escur
 const LARGURAS = process.env.DRAW_LARGURA ? [Number(process.env.DRAW_LARGURA)] : [1280, 390];
 const SO = process.env.DRAW_SO ? process.env.DRAW_SO.split(",") : null;
 const quer = (n) => !SO || SO.includes(n);
+// O nome da captura leva o navegador antes da largura, como no PR #487 (o Chromium não leva sufixo).
+const navTag = engine === "chromium" ? "" : `-${engine}`;
 const tagEng = engine === "chromium" ? "chromium" : engine;
 const WS = "oute"; // sempre o workspace de teste: o app lembra o último workspace usado, e a API sem prefixo segue o padrão
 const HOSTIL = '<img src=x onerror=window.__hostil=1>'; // o servidor limita o nome (MaxPresetTitle)
@@ -174,7 +176,10 @@ for (const tema of TEMAS) {
         }
         const total = await page.locator(raiz).first().locator(SEL).count();
         row("Editor", `${s.nome}: inventário dos controles de dentro`, `${total} controles`);
-        await shot(page, PR, `05-editor-${s.n}-${tema}-aberta-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
+        // Espera o que o painel carrega (a lista de versões, por exemplo): a captura mostra o estado pronto, não "Carregando…".
+      await page.waitForFunction(() => !/Carregando/.test(document.querySelector("dialog[open], aside:last-of-type")?.innerText ?? ""), null, { timeout: 15000 }).catch(() => undefined);
+      await page.waitForTimeout(400);
+      await shot(page, PR, `05-editor-${s.n}-${tema}-aberta${navTag}-${largura}`);
         let entrar = false;
       for (let i = 0; i < total; i++) {
           if (!(await page.locator(raiz).first().isVisible().catch(() => false))) {
@@ -270,7 +275,7 @@ for (const tema of TEMAS) {
             await page.locator("dialog[open]").getByRole("button", { name: "Entrar na chamada" }).click();
             await page.waitForTimeout(1500);
             row("Editor", `${s.nome}: Entrar na chamada (button)`, diferenca(antes, await estado(page, "dialog[open]"), `botões do cabeçalho com “chamada” no nome: ${await page.getByRole("button", { name: /chamada/i }).evaluateAll((l) => l.map((e) => e.getAttribute("aria-label") ?? e.textContent.trim()).join(", "))}`));
-            await shot(page, PR, `05-editor-chamada-${tema}-depois-de-entrar-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
+            await shot(page, PR, `05-editor-chamada-${tema}-depois-de-entrar${navTag}-${largura}`);
           }
         }
       } catch (e) {
@@ -298,7 +303,7 @@ for (const tema of TEMAS) {
       const r = await page.evaluate(() => ({ exec: window.__hostil, imgs: document.querySelectorAll("img[src='x'],img[onerror]").length, scripts: [...document.querySelectorAll("script")].filter((s) => s.textContent.includes("__hostil")).length, texto: [...document.querySelectorAll("[role=radiogroup] *")].some((e) => e.children.length === 0 && (e.textContent ?? "").includes("<img src=x")), lista: document.querySelectorAll("[role=radiogroup][aria-label='Estilo do time'] [role=radio], [role=radiogroup][aria-label='Estilo do time'] button").length }));
       row("Editor", "Painel Estilo do diagrama: lista de estilos com nome hostil", `${r.lista} estilos na lista; script executou: ${r.exec ? "SIM" : "não"}; <img> hostil no DOM: ${r.imgs}; <script> hostil no DOM: ${r.scripts}; o nome aparece como texto: ${r.texto}`);
       expect(!r.exec && r.imgs === 0 && r.scripts === 0 && r.texto && r.lista === nEstilos, `${tag} nome hostil no editor é só texto e a lista tem os ${nEstilos} estilos (${r.lista})`);
-      await shot(page, PR, `05-editor-estilo-hostil-${tema}-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
+      await shot(page, PR, `05-editor-estilo-hostil-${tema}${navTag}-${largura}`);
     }
 
     // 3. Configurações: Sair e Excluir o workspace, num workspace descartável
@@ -308,7 +313,7 @@ for (const tema of TEMAS) {
       row("Configurações", "preparo", `workspace descartável /w/${slug} criado pela API (status ${c.status}); o de teste principal não é tocado`);
       await page.goto(`${base}/w/${slug}/configuracoes`);
       await page.getByRole("heading", { name: "Excluir o workspace" }).waitFor();
-      await shot(page, PR, `configuracoes-descartavel-${tema}-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
+      await shot(page, PR, `configuracoes-descartavel-${tema}${navTag}-${largura}`);
       // Sair: único dono → o servidor recusa ou a janela avisa
       await page.getByRole("button", { name: /Sair do workspace/ }).first().click();
       await page.locator("dialog[open]").waitFor();
@@ -331,7 +336,7 @@ for (const tema of TEMAS) {
       const errado = await confirma.isDisabled();
       await dlg.locator("input").first().fill(slug);
       const certo = await confirma.isDisabled();
-      await shot(page, PR, `configuracoes-excluir-workspace-digitado-${tema}-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
+      await shot(page, PR, `configuracoes-excluir-workspace-digitado-${tema}${navTag}-${largura}`);
       await confirma.click();
       await page.waitForTimeout(1200);
       const me2 = (await api(page, "GET", "/api/me")).body;
