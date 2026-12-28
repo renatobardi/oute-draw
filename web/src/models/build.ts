@@ -3,7 +3,7 @@
 
 import { CONNECTOR, INK, ROLE_COLORS } from "../dsl/colors.ts";
 
-export type Role = "external" | "service" | "security" | "data" | "messaging" | "highlight";
+export type Role = "external" | "service" | "security" | "data" | "messaging" | "highlight" | "person" | "ai";
 
 // Traço e preenchimento de cada papel: os mesmos do editor e dos diagramas, de `dsl/colors.ts`.
 const pair = (c: { stroke: string; soft: string }): [string, string] => [c.stroke, c.soft];
@@ -14,6 +14,8 @@ const COLORS: Record<Role, [string, string]> = {
   data: pair(ROLE_COLORS.dados),
   messaging: pair(ROLE_COLORS.mensageria),
   highlight: pair(ROLE_COLORS.destaque),
+  person: pair(ROLE_COLORS.pessoa),
+  ai: pair(ROLE_COLORS.ia),
 };
 const FONT_SIZE = 16;
 const base = { strokeWidth: 1, roughness: 0, fillStyle: "solid", opacity: 100 };

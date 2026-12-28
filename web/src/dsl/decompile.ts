@@ -38,7 +38,7 @@ export interface Decompiled {
   owned: string[];
 }
 
-export const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque"];
+export const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque", "pessoa", "ia"];
 
 /** Os metadados vêm do arquivo, que pode ser de fora: só passa o que tem a forma esperada. */
 export const metaOf = (el: SceneElement): DslMeta | null => {

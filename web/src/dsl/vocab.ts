@@ -21,6 +21,8 @@ const ROLE_WORDS: Word<Role>[] = [
   ["dados", "dados", "data"],
   ["mensageria", "mensageria", "messaging"],
   ["destaque", "destaque", "highlight"],
+  ["pessoa", "pessoa", "person"],
+  ["ia", "ia", "ai"],
 ];
 
 /** `caixa` é o padrão e não se grava; `decisao` é o losango e `terminal`, a elipse. */
