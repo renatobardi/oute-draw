@@ -1,5 +1,8 @@
-import { box, text } from "./build.ts";
+import { box, group, node, type Role } from "./build.ts";
 import type { Model } from "./types.ts";
+
+// Cada coluna é o título preso à sua caixa e o corpo embaixo, agrupados: a coluna anda inteira (#415).
+const column = (role: Role, title: string, x: number) => group([...node(role, title, x, 0, 200, 56), box(role, x, 56, 200, 264)]);
 
 const model: Model = {
   id: "retro",
@@ -8,14 +11,7 @@ const model: Model = {
   hint: "Bom, a melhorar, ações",
   stage: "operar-encerrar",
   keywords: ["retrospectiva", "retro", "bom", "melhorar", "ações", "time"],
-  elements: () => [
-    box("data", 0, 0, 200, 320),
-    text("Bom", 100, 28),
-    box("messaging", 224, 0, 200, 320),
-    text("A melhorar", 324, 28),
-    box("highlight", 448, 0, 200, 320),
-    text("Ações", 548, 28),
-  ],
+  elements: () => [...column("dados", "Bom", 0), ...column("mensageria", "A melhorar", 224), ...column("destaque", "Ações", 448)],
 };
 
 export default model;

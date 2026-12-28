@@ -31,7 +31,8 @@ test("coleção apagada ou desenho que mudou de coleção: Todos", () => {
   assert.deepEqual(backTarget(from({ kind: "trash" }), live("c1")), { kind: "all" });
 });
 
-test("desenho ainda não carregado: Todos", () => {
+test("desenho não carregado (tela de erro): a origem que não depende dele vale; coleção cai em Todos", () => {
+  for (const kind of ["all", "none", "trash"]) assert.deepEqual(backTarget(from({ kind }), null), { kind });
   assert.deepEqual(backTarget(from({ kind: "collection", id: "c1" }), null), { kind: "all" });
 });
 

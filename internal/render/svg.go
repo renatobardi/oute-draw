@@ -1,6 +1,6 @@
 // Package render draws a scene as SVG without a browser. It is deliberately simpler
-// than the editor: shapes are clean (no hand-drawn finish), fills are solid and text
-// uses the reader's fonts.
+// than the editor: shapes are clean (no hand-drawn finish), hatched fills are straight
+// lines, and text uses the reader's fonts.
 //
 // Elements come from files anybody may have made, so nothing of them reaches the
 // output unescaped: numbers are formatted here, colours must match a pattern, and
@@ -118,8 +118,9 @@ func SVG(elements []scene.Element, files map[string]File, background string) []b
 	labels := map[string][4]float64{}
 	Labels(elements, labels)
 	Gaps(elements, labels)
+	var hatch Hatching
 	for _, el := range elements {
-		draw(&s, el, files)
+		draw(&s, el, files, &hatch)
 	}
 	s.WriteString(`</svg>`)
 	return []byte(s.String())
@@ -145,14 +146,15 @@ func Page(background string) string {
 
 // Shapes draws, as an SVG of the given view, the elements that are neither text nor
 // image, with no page behind them. It is what a painter that draws those two by itself
-// (internal/raster) asks for, so a shape is traced in one place only.
-func Shapes(elements []scene.Element, view Box) []byte {
+// (internal/raster) asks for, so a shape is traced in one place only. A painter that asks
+// for the drawing in parts hands every one of them the same hatch.
+func Shapes(elements []scene.Element, view Box, hatch *Hatching) []byte {
 	var s strings.Builder
 	w, h := view.MaxX-view.MinX, view.MaxY-view.MinY
 	fmt.Fprintf(&s, `<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">`, n(w), n(h), n(view.MinX), n(view.MinY), n(w), n(h))
 	for _, el := range elements {
 		if el.Kind != "text" && el.Kind != "image" {
-			draw(&s, el, nil)
+			draw(&s, el, nil, hatch)
 		}
 	}
 	s.WriteString(`</svg>`)
@@ -196,8 +198,8 @@ func open(s *strings.Builder, elements []scene.Element, background string) {
 	}
 }
 
-func draw(s *strings.Builder, el scene.Element, files map[string]File) {
-	if body := shape(el, files); body != "" {
+func draw(s *strings.Builder, el scene.Element, files map[string]File, hatch *Hatching) {
+	if body := shape(el, files, hatch); body != "" {
 		wrap(s, el, body)
 	}
 }
@@ -214,20 +216,34 @@ func wrap(s *strings.Builder, el scene.Element, body string) {
 	fmt.Fprintf(s, `<g%s>%s</g>`, attrs, body)
 }
 
-func shape(el scene.Element, files map[string]File) string {
+func shape(el scene.Element, files map[string]File, hatch *Hatching) string {
 	switch el.Kind {
 	case "rectangle", "embeddable", "iframe":
-		return fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="%s"%s/>`,
-			n(el.X), n(el.Y), n(el.Width), n(el.Height), n(radius(el)), paint(el, true))
+		r := radius(el)
+		return hatch.fill(el, func() [][2]float64 { return rectPolygon(el.X, el.Y, el.Width, el.Height, r) }, func(paint string) string {
+			return fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="%s"%s/>`,
+				n(el.X), n(el.Y), n(el.Width), n(el.Height), n(r), paint)
+		})
 	case "ellipse":
-		return fmt.Sprintf(`<ellipse cx="%s" cy="%s" rx="%s" ry="%s"%s/>`,
-			n(el.X+el.Width/2), n(el.Y+el.Height/2), n(el.Width/2), n(el.Height/2), paint(el, true))
+		cx, cy, rx, ry := el.X+el.Width/2, el.Y+el.Height/2, el.Width/2, el.Height/2
+		return hatch.fill(el, func() [][2]float64 {
+			if !(rx > 0 && ry > 0) {
+				return nil
+			}
+			return ellipsePolygon(cx, cy, rx, ry, 0, 2*math.Pi, 72)
+		}, func(paint string) string {
+			return fmt.Sprintf(`<ellipse cx="%s" cy="%s" rx="%s" ry="%s"%s/>`, n(cx), n(cy), n(rx), n(ry), paint)
+		})
 	case "diamond":
 		cx, cy := el.X+el.Width/2, el.Y+el.Height/2
-		return fmt.Sprintf(`<path d="M%s %sL%s %sL%s %sL%s %sZ" stroke-linejoin="round"%s/>`,
-			n(cx), n(el.Y), n(el.X+el.Width), n(cy), n(cx), n(el.Y+el.Height), n(el.X), n(cy), paint(el, true))
+		return hatch.fill(el, func() [][2]float64 {
+			return [][2]float64{{cx, el.Y}, {el.X + el.Width, cy}, {cx, el.Y + el.Height}, {el.X, cy}}
+		}, func(paint string) string {
+			return fmt.Sprintf(`<path d="M%s %sL%s %sL%s %sL%s %sZ" stroke-linejoin="round"%s/>`,
+				n(cx), n(el.Y), n(el.X+el.Width), n(cy), n(cx), n(el.Y+el.Height), n(el.X), n(cy), paint)
+		})
 	case "line", "arrow", "freedraw":
-		return line(el)
+		return line(el, hatch)
 	case "text":
 		return text(el)
 	case "image":
@@ -402,7 +418,7 @@ func (o *opened) curve(a, c1, c2, b [2]float64) {
 	}
 }
 
-func line(el scene.Element) string {
+func line(el scene.Element, hatch *Hatching) string {
 	pts := points(el)
 	if len(pts) < 2 {
 		return ""
@@ -440,7 +456,23 @@ func line(el scene.Element) string {
 	if gap != nil {
 		path = gap.d.String()
 	}
-	out := fmt.Sprintf(`<path d="%s" stroke-linejoin="round"%s/>`, path, paint(el, closed))
+	element := func(paint string) string {
+		return fmt.Sprintf(`<path d="%s" stroke-linejoin="round"%s/>`, path, paint)
+	}
+	var out string
+	if closed {
+		out = hatch.fill(el, func() [][2]float64 {
+			switch {
+			case len(pts) > maxHatchPoints:
+				return nil
+			case smooth:
+				return sample(pts)
+			}
+			return pts
+		}, element)
+	} else {
+		out = element(paint(el, false))
+	}
 	if el.Kind == "arrow" && el.Connection != nil {
 		out += head(el, el.Connection.EndHead, pts[len(pts)-2], pts[len(pts)-1])
 		out += head(el, el.Connection.StartHead, pts[1], pts[0])
