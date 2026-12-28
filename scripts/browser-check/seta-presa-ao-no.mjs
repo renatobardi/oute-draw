@@ -4,11 +4,13 @@
 // contorno do quadrado ela termina. Passa quando as quatro pontas estão presas ao quadrado, a até 2 px do
 // contorno, e o desenho andou. Repete a medida depois de desfazer, de refazer e (1280 px) de mover só a elipse.
 // Uso: DRAW_PR=<n> [DRAW_FASE=antes|depois] [DRAW_FIREFOX=<firefox do Playwright>] node seta-presa-ao-no.mjs
+// #538: depois, o mesmo com as setas do teclado (Ctrl+A e setas), com um nó com ícone a mais; mede também o
+// código lido do desenho.
 //  - DRAW_URL: app local em DRAW_AUTH_MODE=dev. Dados de teste só: o repositório é público.
 //  - `DRAW_FASE=antes` contra um app da `main`: o esperado é falhar, e as capturas levam `antes`.
 // Precisa do Node 22.6+ (lê o compilador do desenho em TypeScript direto de `web/src`).
 import { compileDiagram } from "../../web/src/dsl/compile.ts";
-import { parseCode } from "../../web/src/dsl/index.ts";
+import { codeFromScene, parseCode } from "../../web/src/dsl/index.ts";
 import { toSceneElement } from "../../web/src/engine/draw.ts";
 import { api, base, launch, log, open, shot } from "./lib.mjs";
 
@@ -70,10 +72,12 @@ const confere = (ok, texto, extra = "") => {
   log(`${ok ? "ok" : "FALHA"}: ${texto}${extra ? ` (${extra})` : ""}`);
 };
 const quadrados = { "dsl-e-0": ["dsl-n-inicio", "dsl-n-ok"], "dsl-e-1": ["dsl-n-ok", "dsl-n-seguir"] };
-const confereTodas = (list, quando) => {
+// `ref`: a distância de antes do gesto. A linha que desce de um nó com ícone começa embaixo do nome, fora do quadrado.
+const confereTodas = (list, quando, ligacoes = quadrados, ref) => {
   for (const p of pontas(list)) {
-    const esperado = quadrados[p.seta][p.lado === "início" ? 0 : 1];
-    confere(p.presa === esperado && Math.abs(p.px) <= 2, `${quando}: ${p.seta} ${p.lado} presa a ${p.presa}, ${p.tipo} a ${p.px} px do contorno`, `esperado ${esperado}`);
+    const esperado = ligacoes[p.seta][p.lado === "início" ? 0 : 1];
+    const px = ref ? ref.find((r) => r.seta === p.seta && r.lado === p.lado).px : 0;
+    confere(p.presa === esperado && Math.abs(p.px - px) <= 2, `${quando}: ${p.seta} ${p.lado} presa a ${p.presa}, ${p.tipo} a ${p.px} px do contorno`, `esperado ${esperado}`);
   }
 };
 
@@ -163,6 +167,129 @@ for (const width of [1280, 390]) {
     list = await salvo(page, id);
     confere(JSON.stringify(list.map((e) => [e.id, e.x, e.y, e.width, e.height])) === antesTeclas, `${width} px: Delete, Tab, setas e Esc com a janela aberta não mudaram o desenho`);
     confereTodas(list, `${width} px depois das teclas`);
+  }
+  await api(page, "DELETE", `/api/scenes/${id}`);
+  await ctx.close();
+}
+// #538: o mesmo defeito pelas setas do teclado. Caixa, losango, elipse e nó com ícone; Ctrl+A e setas.
+const teclado = `estilo direcao: baixo
+inicio "Início"
+base "Base" [icone: banco]
+ok "Aprovado?" [forma: decisao]
+seguir "Seguir" [forma: terminal]
+inicio > base
+base > ok
+ok > seguir : sim
+`;
+const lido = parseCode(teclado);
+if (lido.errors.length) throw new Error(JSON.stringify(lido.errors));
+const compilado = await compileDiagram(lido.diagram, teclado);
+const desenhoTeclado = compilado.elements.map((e) => toSceneElement(e));
+// Texto preso: uma forma feita à mão, fora do código, com o texto dentro dela.
+const molde = (id) => desenhoTeclado.find((e) => e.id === id);
+const caixa = { ...molde("dsl-n-inicio"), id: "mao-caixa", x: molde("dsl-n-inicio").x + 220, width: 140, height: 60, customData: undefined, groupIds: [], boundElements: [{ id: "mao-texto", type: "text" }] };
+const texto = { ...molde("dsl-n-inicio-label"), id: "mao-texto", x: caixa.x + 45, y: caixa.y + 20, width: 50, height: 20, text: "Nota", originalText: "Nota", textAlign: "center", verticalAlign: "middle", containerId: "mao-caixa", customData: undefined, groupIds: [] };
+desenhoTeclado.push(caixa, texto);
+const quadradosTeclado = { "dsl-e-0": ["dsl-n-inicio", "dsl-n-base"], "dsl-e-1": ["dsl-n-base", "dsl-n-ok"], "dsl-e-2": ["dsl-n-ok", "dsl-n-seguir"] };
+const gestos = [
+  ["um toque", ["ArrowRight"]],
+  ["vários toques", ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowLeft", "ArrowUp"]],
+  ["com Shift", ["Shift+ArrowRight", "Shift+ArrowRight", "Shift+ArrowDown", "Shift+ArrowDown"]],
+];
+for (const width of [1280, 390]) {
+  const { ctx, page } = await open(b, { width, theme: "claro" });
+  const id = (await api(page, "POST", "/api/scenes", { title: "Seta presa ao nó, teclado", elements: desenhoTeclado })).body.id;
+  // A figura do ícone: sem o arquivo o nó abre com o quadro de imagem vazio.
+  for (const f of compilado.files) {
+    const [, mime, data] = /^data:([^;,]+);base64,(.*)$/s.exec(f.dataURL) ?? [];
+    if (data) await page.context().request.put(`${base}/api/scenes/${id}/files/${f.id}`, { headers: { "Content-Type": mime, "Sec-Fetch-Site": "same-origin" }, data: Buffer.from(data, "base64") });
+  }
+  await page.goto(`${base}/scene/${id}`);
+  await page.locator("canvas").first().waitFor();
+  await page.waitForTimeout(1500);
+  const fechar = page.getByRole("button", { name: /^Fechar/ }).first();
+  if (await fechar.isVisible().catch(() => false)) await fechar.click();
+  let list = await salvo(page, id);
+  confereTodas(list, `${width} px teclado, antes`, quadradosTeclado, pontas(list));
+  const codigo = codeFromScene(list);
+  await shot(page, PR, `05-editor-seta-presa-teclado-inicio-${FASE}-${width}`);
+  const ref = pontas(list);
+  const inicial = list;
+  const lugar = (l, id) => l.find((e) => e.id === id);
+  /** Quanto o elemento andou de `l0` para `l1`. */
+  const andou = (l0, l1, id) => `${(lugar(l1, id).x - lugar(l0, id).x).toFixed(0)},${(lugar(l1, id).y - lugar(l0, id).y).toFixed(0)}`;
+  const tecla = async (teclas) => {
+    for (const k of teclas) {
+      await page.keyboard.press(k);
+      await page.waitForTimeout(100);
+    }
+    await page.waitForTimeout(800);
+    return salvo(page, id);
+  };
+  const confereTudo = (quando) => {
+    confereTodas(list, `${width} px teclado, ${quando}`, quadradosTeclado, ref);
+    confere(codeFromScene(list) === codigo, `${width} px teclado, ${quando}: o código lido do desenho é o mesmo`);
+  };
+  await page.mouse.click(width - 30, 200);
+  await page.keyboard.press("Control+a");
+  for (const [nome, teclas] of gestos) {
+    const antes = list;
+    list = await tecla(teclas);
+    confere(andou(antes, list, "dsl-n-inicio") !== "0,0", `${width} px teclado, ${nome}: o desenho andou`, `${andou(antes, list, "dsl-n-inicio")} px`);
+    confere(andou(antes, list, "mao-caixa") === andou(antes, list, "mao-texto"), `${width} px teclado, ${nome}: o texto preso andou com a forma`);
+    confereTudo(nome);
+  }
+  await page.mouse.click(width - 30, 200);
+  await page.waitForTimeout(500);
+  await shot(page, PR, `05-editor-seta-presa-teclado-apos-${FASE}-${width}`);
+  if (codeFromScene(list) !== codigo) log(`código lido depois:\n${codeFromScene(list)}`);
+  // Só na tela larga (a 390 px a folha de propriedades cobre o desenho): mover um nó e uma forma sozinhos.
+  if (width > 500) {
+    const box = list.filter((e) => e.type !== "arrow");
+    const meio = (lo, hi) => (Math.min(...box.map(lo)) + Math.max(...box.map(hi))) / 2;
+    // O desenho abre no meio da área abaixo do cabeçalho; o zero é o de antes dos gestos.
+    const [ox, oy] = [meio((e) => e.x, (e) => e.x + e.width), meio((e) => e.y, (e) => e.y + e.height)];
+    const [dx, dy] = [lugar(list, "dsl-n-inicio").x - lugar(inicial, "dsl-n-inicio").x, lugar(list, "dsl-n-inicio").y - lugar(inicial, "dsl-n-inicio").y];
+    const naTela = (e, fx, fy) => [width / 2 + e.x + e.width * fx - ox + dx, 56 + (800 - 56) / 2 + e.y + e.height * fy - oy + dy];
+    for (const [alvo, partes, nome] of [
+      ["dsl-n-base", ["dsl-n-base-label", "dsl-n-base-icon"], "nó com ícone (grupo)"],
+      ["dsl-n-ok", ["dsl-n-ok-label"], "losango (grupo)"],
+      ["dsl-n-seguir", ["dsl-n-seguir-label"], "elipse (grupo)"],
+      ["mao-caixa", ["mao-texto"], "forma com texto preso"],
+    ]) {
+      await page.mouse.click(width - 30, 200);
+      await page.mouse.click(...naTela(lugar(list, alvo), 0.2, 0.5));
+      const antes = list;
+      list = await tecla(["Shift+ArrowRight", "Shift+ArrowRight"]);
+      confere(andou(antes, list, alvo) === "10,0" && partes.every((p) => andou(antes, list, p) === "10,0"), `${width} px teclado, só ${nome}: andou inteiro`, [alvo, ...partes].map((p) => andou(antes, list, p)).join(" | "));
+      confere(andou(antes, list, alvo === "dsl-n-base" ? "dsl-n-ok" : "dsl-n-base") === "0,0", `${width} px teclado, só ${nome}: os outros ficaram`);
+      for (const p of pontas(list)) confere(p.presa === quadradosTeclado[p.seta][p.lado === "início" ? 0 : 1], `${width} px teclado, só ${nome}: ${p.seta} ${p.lado} presa a ${p.presa}`);
+    }
+    // Desfazer e refazer. A biblioteca não dá passo próprio ao movimento por teclado (na `main` também): ele entra no
+    // passo do gesto seguinte. Um arrasto com o mouse fecha o passo, e desfazer passa pelos gestos do teclado.
+    await page.mouse.click(width - 30, 200);
+    const de = naTela(lugar(list, "dsl-n-seguir"), 0.2, 0.5);
+    await page.mouse.move(...de);
+    await page.mouse.down();
+    await page.mouse.move(de[0] + 40, de[1] + 20, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(800);
+    list = await salvo(page, id);
+    for (const [quando, atalho] of [["depois de desfazer", "Control+z"], ["depois de refazer", "Control+Shift+z"]]) {
+      await page.keyboard.press(atalho);
+      list = await salvo(page, id);
+      for (const p of pontas(list)) confere(p.presa === quadradosTeclado[p.seta][p.lado === "início" ? 0 : 1], `${width} px teclado, ${quando}: ${p.seta} ${p.lado} presa a ${p.presa}`);
+      confere(codeFromScene(list) === codigo, `${width} px teclado, ${quando}: o código lido do desenho é o mesmo`);
+    }
+    // Uma seta levada para longe sozinha continua se soltando: a reposição só vale para o que anda junto.
+    await page.mouse.click(width - 30, 200);
+    const seta = lugar(list, "dsl-e-0");
+    const [px, py] = seta.points[Math.floor(seta.points.length / 2)];
+    const [q, r] = seta.points[Math.floor((seta.points.length - 1) / 2)];
+    await page.mouse.click(...naTela({ x: seta.x + (px + q) / 2, y: seta.y + (py + r) / 2, width: 0, height: 0 }, 0, 0));
+    list = await tecla(Array(30).fill("Shift+ArrowLeft"));
+    const solta = lugar(list, "dsl-e-0");
+    confere(!solta.startBinding && !solta.endBinding, `${width} px teclado: a seta levada sozinha para longe se solta`, `${solta.startBinding?.elementId ?? "solta"}, ${solta.endBinding?.elementId ?? "solta"}`);
   }
   await api(page, "DELETE", `/api/scenes/${id}`);
   await ctx.close();

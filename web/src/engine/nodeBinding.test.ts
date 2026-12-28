@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { retargetToTiles } from "./nodeBinding.ts";
+import { heldBindings, restoreBindings, retargetToTiles } from "./nodeBinding.ts";
 
 type Obj = Record<string, unknown>;
 
@@ -139,4 +139,41 @@ test("entrada hostil: dado fora do formato não derruba a varredura nem grava n�
     assert.ok(a.startBinding.fixedPoint.every((v) => Number.isFinite(v) && v >= 0 && v <= 1), JSON.stringify(a.startBinding.fixedPoint));
   }
   assert.equal(retargetToTiles(els.slice(0, junk.length) as never), null);
+});
+
+test("setas do teclado (#538): o que a biblioteca solta ou troca volta, nas setas e nos quadrados", () => {
+  const before = [...scene("rectangle"), arrow("e", "dsl-n-a", "dsl-n-b")];
+  const all = { "dsl-n-a": true, "dsl-n-b": true, e: true } as const;
+  const held = heldBindings(before as never, all);
+  assert.deepEqual(held.map((h) => [h.arrow, h.end, h.binding.elementId]), [["e", "startBinding", "dsl-n-a"], ["e", "endBinding", "dsl-n-b"]]);
+  // Depois do soltar da tecla: o início solto e o fim preso ao nome.
+  const after = [
+    { ...before[0], boundElements: [] },
+    before[1],
+    { ...before[2], boundElements: [] },
+    { ...before[3], boundElements: [{ id: "e", type: "arrow" }] },
+    { ...before[4], startBinding: null, endBinding: { elementId: "dsl-n-b-label", focus: 0.3, gap: 4 } },
+  ];
+  const by = new Map(restoreBindings(after as never, held)!.map((x) => [x.id, x as unknown as Obj]));
+  assert.deepEqual(by.get("e")!.startBinding, { elementId: "dsl-n-a", focus: 0, gap: 1 });
+  assert.deepEqual(by.get("e")!.endBinding, { elementId: "dsl-n-b", focus: 0, gap: 1 });
+  assert.deepEqual(by.get("dsl-n-a")!.boundElements, [{ id: "e", type: "arrow" }]);
+  assert.deepEqual(by.get("dsl-n-b")!.boundElements, [{ id: "e", type: "arrow" }]);
+  assert.deepEqual(by.get("dsl-n-b-label")!.boundElements, []);
+  assert.equal(by.get("e")!.version, 2);
+  assert.equal(by.get("dsl-n-a-label"), after[1], "o que não muda é o mesmo objeto");
+});
+
+test("setas do teclado (#538): só se repõe o que andou junto, e nada quando o alvo não mudou", () => {
+  const els = [...scene("rectangle"), arrow("e", "dsl-n-a", "dsl-n-b")];
+  // Só a seta selecionada: levada para longe, ela se solta como antes. Só o nó: a seta não está no gesto.
+  assert.deepEqual(heldBindings(els as never, { e: true }), []);
+  assert.deepEqual(heldBindings(els as never, { "dsl-n-a": true, "dsl-n-b": true }), []);
+  assert.deepEqual(heldBindings(els as never, { e: true, "dsl-n-b": true }).map((h) => h.end), ["endBinding"]);
+  const held = heldBindings(els as never, { e: true, "dsl-n-a": true, "dsl-n-b": true });
+  assert.equal(restoreBindings(els as never, held), null);
+  // A seta ou o alvo apagado no meio do caminho: nada volta.
+  const gone = els.map((x) => ({ ...x, isDeleted: true }));
+  assert.equal(restoreBindings(gone as never, held), null);
+  assert.equal(restoreBindings(els.slice(0, 4) as never, held), null);
 });

@@ -45,7 +45,7 @@ import { isElementMenu, keepThroughRelease, layerUnit, withBoundText } from "./s
 import { orderKeys } from "./order";
 import { isoPaintOrder } from "./isoOrder";
 import { followArrowLabels, type ArrowLabels } from "./arrowLabels";
-import { retargetToTiles } from "./nodeBinding";
+import { heldBindings, retargetToTiles, restoreBindings, type Held } from "./nodeBinding";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
 import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
 import { FlowLayer, type FlowScene } from "./Flow";
@@ -776,8 +776,23 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       const inField = !!(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]");
       if (arrowReleasedElsewhere(e.key, inField, !!document.querySelector("dialog[open], [data-modal]"))) e.stopPropagation();
     };
+    // Soltar uma seta do teclado faz a biblioteca religar as setas selecionadas (#538). O retrato é tirado antes dela
+    // (captura) e reposto depois (borbulha), no mesmo evento: o que ela solta ou troca não chega a ser salvo.
+    let held: Held[] = [];
+    const holdBindings = (e: KeyboardEvent) => {
+      const lib = apiRef.current;
+      held = e.key.startsWith("Arrow") && lib && !latest.current.readOnly ? heldBindings(lib.getSceneElements() as never, lib.getAppState().selectedElementIds) : [];
+    };
+    const releaseBindings = () => {
+      const lib = apiRef.current;
+      const elements = lib && held.length ? restoreBindings(lib.getSceneElementsIncludingDeleted() as never, held) : null;
+      held = [];
+      if (elements) lib!.updateScene({ elements: elements as never, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+    };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("keyup", holdBindings, true);
+    window.addEventListener("keyup", releaseBindings);
     // A janela perdeu o foco com Ctrl apertado: o soltar não chega, e o próximo nó em curso não pode ficar preso.
     const onBlur = () => {
       flow.current = null;
@@ -786,6 +801,8 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("keyup", holdBindings, true);
+      window.removeEventListener("keyup", releaseBindings);
       window.removeEventListener("blur", onBlur);
     };
   }, []);
