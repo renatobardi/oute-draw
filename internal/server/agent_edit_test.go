@@ -570,3 +570,48 @@ func TestEditSceneOfASequenceByPositionOnBothDoors(t *testing.T) {
 		}
 	}
 }
+
+// A swimlane (#439) comes in as code through the agent's door, reads back with its ids, and changes by the
+// code; the edit by operations refuses all of them, on both doors, and saves nothing.
+const swimlane = "raia\ngrupo \"Cliente\" {\n  pedir \"Faz o pedido\"\n}\ngrupo \"Vendas\" {\n  conferir \"Confere\"\n}\npedir > conferir : pede\n"
+
+func TestEditSceneRefusesASwimlaneOnBothDoors(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	for _, d := range e.doors(tok) {
+		t.Run(d.name, func(t *testing.T) {
+			made := e.create(tok, swimlane)
+			if made.Code != swimlane {
+				t.Fatalf("the code of the swimlane came back as %q", made.Code)
+			}
+			before := e.read(tok, made.ID)
+			_, status, text := d.run(made.ID, ops{{"op": "update_node", "id": "pedir", "label": "x"}, {"op": "remove_edge", "from": "pedir", "to": "conferir"}}, nil)
+			if status == http.StatusOK || !strings.Contains(text, "edit_scene ainda não vale para a raia: use update_scene ou apply_diff com o código.") {
+				t.Fatalf("status %d: %s", status, text)
+			}
+			if d.name == "REST" && status != http.StatusUnprocessableEntity {
+				t.Errorf("status %d, want 422", status)
+			}
+			after := e.read(tok, made.ID)
+			if after.Version != before.Version || after.Code != before.Code {
+				t.Errorf("the refused edit changed the drawing: version %d to %d, code %q", before.Version, after.Version, after.Code)
+			}
+		})
+	}
+	// The ways the refusal names do work.
+	s, err := e.mcp(tok.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := e.create(tok, swimlane).ID
+	if text, failed := e.call(s, "apply_diff", map[string]any{"id": id, "edits": []map[string]any{{"old": "\"Confere\"", "new": "\"Confere o pedido\""}}}, nil); failed {
+		t.Fatalf("apply_diff: %s", text)
+	}
+	next := strings.Replace(swimlane, "Vendas", "Comercial", 1)
+	if text, failed := e.call(s, "update_scene", map[string]any{"id": id, "code": next}, nil); failed {
+		t.Fatalf("update_scene: %s", text)
+	}
+	if got := e.read(tok, id).Code; got != next {
+		t.Errorf("code = %q", got)
+	}
+}

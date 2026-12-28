@@ -147,6 +147,8 @@ Em vez de reescrever o código ou achar trechos nele, o agente cita o que muda p
   posição dela na lista `edges`, a partir de 1) resolve. Na [sequência](dsl.md#diagrama-de-sequencia) as ligações são as
   mensagens: cada uma traz `position` em `ids.edges` (a ordem dela), e `add_edge` com `index` insere a mensagem nesse lugar,
   empurrando as seguintes. Fora da sequência `position` não aparece.
+- **Raia.** Um desenho em [raia](dsl.md#raia) recusa **todas** as operações (422, com o que usar no lugar): mude o código inteiro ou
+  um trecho dele. A revisão também o recusa (422).
 - **Tudo ou nada.** Uma operação inválida (desconhecida, campo que ela não tem, tipo errado, id que não existe ou
   que já existe, grupo dentro de si mesmo ou fundo demais, mais de 50 operações) recusa **todas**: 422 com a lista
   (até 10 linhas, a primeira é `Operação N (op): o motivo`), e nada é gravado. Corpo de 0 ou mais de 50 operações:

@@ -164,6 +164,9 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     return k && keys.has(k) ? k : null;
   };
   for (const g of groups) g.parent = alive(g.parent);
+  // Raia (#439): cada grupo é uma faixa. Um arquivo que diz o modo e traz faixa dentro de faixa se lê como diagrama comum
+  // (o código sairia com um erro), e sem faixa nenhuma também.
+  const swimlane = doc?.kind === "swimlane" && groups.length > 0 && groups.every((g) => g.parent === null);
 
   const nodes: DiagramNode[] = [];
   const used = new Set<string>();
@@ -172,8 +175,18 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   /** Id de qualquer parte de um nó → id do nó no código. */
   const partOf = new Map<string, string>();
   const parts = live.filter((el) => ["nlabel", "ncaption", "icon"].includes(metaOf(el)?.k ?? ""));
+  /** Na raia, o passo cuja faixa foi apagada sai do código com ela; o colado de outro desenho, sem faixa aqui, fica como está. */
+  const strays = new Set<string>();
+  const inLane = (el: SceneElement) => {
+    const m = metaOf(el) as Extract<DslMeta, { k: "node" }>;
+    if (!swimlane || alive(m.group)) return true;
+    if (m.group === null || !parents.has(m.group)) {
+      for (const p of live) if (p === el || (inner(el) !== undefined && inner(p) === inner(el))) strays.add(p.id);
+    }
+    return false;
+  };
   const tiles = live
-    .filter((el) => metaOf(el)?.k === "node")
+    .filter((el) => metaOf(el)?.k === "node" && inLane(el))
     .sort((a, b) => Number((metaOf(a) as { order: number }).order) - Number((metaOf(b) as { order: number }).order));
   for (const el of tiles) {
     const m = metaOf(el) as Extract<DslMeta, { k: "node" }>;
@@ -273,7 +286,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   // Sobras do diagrama (rótulo de nó apagado, etiqueta de grupo apagado) saem no próximo "Aplicar".
   for (const el of live) {
     const m = metaOf(el);
-    if (!m || owned.has(el.id) || m.k === "edge" || m.k === "msg") continue;
+    if (!m || owned.has(el.id) || strays.has(el.id) || m.k === "edge" || m.k === "msg") continue;
     if ((m.k === "epill" || m.k === "elabel") && loose.has(m.edge)) continue;
     owned.add(el.id);
   }
@@ -283,7 +296,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   const plainOnly = !groups.length && !title && !notes.length && !highlights.length;
   const sequence = plainOnly && (doc?.kind === "sequence" || arrows.some((a) => a.meta?.k === "msg"));
   return {
-    diagram: { lang: doc?.lang === "en" ? "en" : "pt", ...(sequence ? { kind: "sequence" as const } : {}), style: doc?.style ?? {},
+    diagram: { lang: doc?.lang === "en" ? "en" : "pt", ...(sequence ? { kind: "sequence" as const } : swimlane ? { kind: "swimlane" as const } : {}), style: doc?.style ?? {},
       ...(title ? { title } : {}),
       ...(notes.length ? { notes: notes.slice(0, DSL_LIMITS.notes) } : {}),
       ...(highlights.length ? { highlights: highlights.slice(0, DSL_LIMITS.highlights) } : {}),

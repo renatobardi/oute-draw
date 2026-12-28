@@ -22,7 +22,7 @@ interface Item {
   versionNonce?: number;
   isDeleted?: boolean;
   containerId?: string | null;
-  customData?: { dsl?: { k?: string; id?: string } } | null;
+  customData?: { dsl?: { k?: string; id?: string; from?: string; to?: string } } | null;
   boundElements?: readonly { id: string; type: string }[] | null;
   startBinding?: Binding | null;
   endBinding?: Binding | null;
@@ -40,6 +40,16 @@ const partOf = (el: Item | undefined): string | undefined => {
   return dsl.id;
 };
 
+/** O rótulo de uma conexão (a pílula e o texto dela): nenhuma conexão do código termina nele. */
+const EDGE_LABEL = new Set(["epill", "elabel"]);
+
+/** O nó de uma ponta que caiu no rótulo de uma conexão: o que o código diz (#439). Seta feita à mão fica onde a pessoa pôs. */
+const nodeOfEnd = (arrow: Item, end: End, target: Item | undefined): string | undefined => {
+  const dsl = arrow.customData?.dsl;
+  if (dsl?.k !== "edge" || !target || target.isDeleted || !EDGE_LABEL.has(target.customData?.dsl?.k ?? "")) return undefined;
+  return end === "startBinding" ? dsl.from : dsl.to;
+};
+
 type End = "startBinding" | "endBinding";
 
 const clamp = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
@@ -55,7 +65,8 @@ export interface Retargeted {
 }
 
 /**
- * Devolve as pontas de seta presas ao nome, à legenda ou ao ícone de um nó para o quadrado do nó. `null`
+ * Devolve as pontas de seta presas ao nome, à legenda ou ao ícone de um nó para o quadrado do nó, e as que caíram no
+ * rótulo de uma conexão para o nó que o código diz. `null`
  * quando não há nada a corrigir (o caso de quase toda mudança). O recálculo da ponta fica com a biblioteca.
  */
 export const retargetToTiles = (elements: readonly Item[]): Retargeted | null => {
@@ -76,7 +87,8 @@ export const retargetToTiles = (elements: readonly Item[]): Retargeted | null =>
     let next = el;
     for (const end of ["startBinding", "endBinding"] as End[]) {
       const binding = el[end];
-      const node = binding ? partOf(byId.get(binding.elementId)) : undefined;
+      const target = binding ? byId.get(binding.elementId) : undefined;
+      const node = partOf(target) ?? nodeOfEnd(el, end, target);
       const tile = node === undefined ? undefined : tileOf.get(node);
       if (!binding || !tile) continue;
       const rest: Binding = { ...binding, elementId: tile.id, focus: 0, gap: 1 };

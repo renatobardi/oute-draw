@@ -6,6 +6,7 @@ import { generateNKeysBetween } from "fractional-indexing";
 
 import { codeFromScene, compileDiagram, decompile, isAnnotation, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
 import { budgetOf, framesOf, overBudget, type Frame } from "../dsl/frames.ts";
+import type { DiagramKind } from "../dsl/model.ts";
 import { applyOps, parseOps, type Preview } from "../dsl/ops.ts";
 import { toSceneElement } from "../engine/draw.ts";
 
@@ -125,7 +126,7 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
   return { ok: true, code: kept, warnings: [...warnings, ...(compiled.warnings ?? [])], elements: [...removed, ...placed], files: compiled.files };
 };
 
-export type Checked = { ok: false; errors: Problem[] } | { ok: true; frames: Frame[]; overBudget: string[]; kind?: "sequence" };
+export type Checked = { ok: false; errors: Problem[] } | { ok: true; frames: Frame[]; overBudget: string[]; kind?: DiagramKind };
 
 /** Lê o código sem desenhar: erros com linha e coluna, e o tamanho de cada quadro (a IA, #147). */
 export const checkCode = (source: string): Checked => {
@@ -140,7 +141,7 @@ export type Outline =
   | { ok: false; errors: Problem[] }
   | {
       ok: true;
-      kind?: "sequence";
+      kind?: DiagramKind;
       nodes: { id: string; label: string; group: string | null }[];
       groups: { key: string; name: string; parent: string | null }[];
       /** Na sequência, na ordem das mensagens: a posição de uma é a ordem dela na lista, a partir de 1. */

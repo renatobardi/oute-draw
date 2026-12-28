@@ -128,6 +128,9 @@ test("a edição recusada duas vezes diz que o desenho não mudou e o que a IA e
   assert.match(text, /O desenho não mudou/);
   assert.match(text, /o nó "x" não existe/);
   assert.doesNotMatch(text, / · d$/, "só os 3 primeiros");
+  // Na raia (#439) a IA nem é chamada: vale o texto do servidor, sem falar em segunda tentativa.
+  const refused = "A edição com IA ainda não vale para a raia: mude o código no painel.";
+  assert.equal(editFailureText(422, "invalid_edit", [refused]), refused);
 });
 
 test("a prévia diz o que entra, o que muda e o que sai", () => {

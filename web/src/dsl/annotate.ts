@@ -68,7 +68,7 @@ const edgeOf = (b: Box, p: [number, number]): [number, number] => [Math.max(b.x,
 
 export const annotate = (d: Diagram, layout: Layout): Annotations => {
   const nodes = d.nodes.map((n) => ({ id: n.id, box: layout.nodes[n.id] }));
-  const pills = d.groups.map((g) => groupPill(layout.groups[g.key], g.name));
+  const pills = d.groups.map((g) => layout.pills?.[g.key] ?? groupPill(layout.groups[g.key], g.name));
   const labels = layout.edges.flatMap((e) => (e.label ? [e.label] : []));
   // Cada trecho de conexão como uma caixa fina: os do layout são retos.
   const lines = layout.edges.flatMap((e) => e.points.slice(1).map((p, i) => grow(union([e.points[i], p].map(([x, y]) => ({ x, y, width: 0, height: 0 }))), 2)));

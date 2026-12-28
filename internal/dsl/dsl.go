@@ -47,6 +47,9 @@ const (
 
 	// KindSequence is Checked.Kind and Outline.Kind of a sequence diagram: the code starts with `sequencia`.
 	KindSequence = "sequence"
+	// KindSwimlane is the Kind of a swimlane (#439): the code starts with `raia`. The AI of the app and the edit
+	// by operations do not take it yet.
+	KindSwimlane = "swimlane"
 )
 
 var (
@@ -176,7 +179,7 @@ type Frame struct {
 type Checked struct {
 	Frames     []Frame  `json:"frames"`
 	OverBudget []string `json:"overBudget"`
-	// Kind is KindSequence for a sequence diagram, "" for any other.
+	// Kind is KindSequence for a sequence diagram, KindSwimlane for a swimlane, "" for any other.
 	Kind string `json:"kind,omitempty"`
 }
 
@@ -207,8 +210,8 @@ func (e *Engine) Check(ctx context.Context, source string) (Checked, error) {
 // Outline is what the model needs to name things in a diagram: the nodes, the groups (with
 // the key the operations use) and the connections.
 type Outline struct {
-	// Kind is KindSequence for a sequence diagram, "" for any other. There the connections are the
-	// messages, in order: the position of one in Edges (from 1) is the order of the message.
+	// Kind is KindSequence for a sequence diagram, KindSwimlane for a swimlane, "" for any other. In a
+	// sequence the connections are the messages, in order: the position of one in Edges (from 1) is the order of the message.
 	Kind  string `json:"kind,omitempty"`
 	Nodes []struct {
 		ID    string  `json:"id"`
