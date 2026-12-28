@@ -207,7 +207,7 @@ curl -sS https://draw.oute.pro/api/v1/scenes/$ID/elements -H "Authorization: Bea
 - **Ordem de pintura:** o que vem depois na lista fica por cima. Para mudar a de uma forma que já existe, mande
   `"order": "front"` (por cima de tudo) ou `"order": "back"` (por baixo de tudo) no `update_elements`; o rótulo vai
   junto e fica sobre a forma. Com várias numa chamada, vale a ordem em que vêm: a última de `front` fica no topo e a
-  primeira de `back` fica no fundo. Outro valor é recusado (422 na REST) e nada é gravado; ao criar, o campo também é
+  primeira de `back` fica no fundo. Outro valor é recusado (400 se o campo não é texto, 422 se é outra palavra) e nada é gravado; ao criar, o campo também é
   recusado, porque a forma nova entra por cima. `back` passa por baixo também do diagrama por código.
 - **O que não muda por aqui:** o que é do diagrama por código (mude o código), o que uma pessoa travou no editor e os
   slides. Uma seta pode sair de um nó do diagrama, pelo id dele no código, mas a ligação entre dois nós é do código.
