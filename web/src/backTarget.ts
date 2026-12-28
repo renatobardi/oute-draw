@@ -20,7 +20,7 @@ export const readOrigin = (state: unknown): Origin | null => {
 };
 
 /**
- * A tela para onde voltar. A tela de origem vale enquanto o desenho ainda pertence a ela: coleção
+ * A tela para onde voltar. Com o desenho carregado, a tela de origem vale enquanto o desenho ainda pertence a ela: coleção
  * apagada, desenho que mudou de coleção ou saiu da lixeira caem em "Todos". Sem tela anterior (link
  * direto, sino, aba nova), volta para a coleção do desenho, ou para "Todos" quando não tem.
  */
@@ -29,7 +29,8 @@ export const backTarget = (state: unknown, scene: BackScene | null): Origin => {
   const own = scene?.collectionId;
   const from = readOrigin(state);
   if (!from) return own && validId(own) ? { kind: "collection", id: own } : all;
-  if (!scene) return all;
+  // Tela de erro: o desenho não carregou. Todos, Sem coleção e Lixeira não dependem dele; a coleção, sim.
+  if (!scene) return from.kind === "collection" ? all : from;
   switch (from.kind) {
     case "collection":
       return from.id === scene.collectionId && !scene.deletedAt ? from : all;

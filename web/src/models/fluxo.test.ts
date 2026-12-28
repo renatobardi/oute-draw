@@ -21,10 +21,8 @@ const modelOf = (id: string) => {
   return m.code;
 };
 
-test("os seis modelos estão no catálogo, por código, e o Fluxo de desenho fixo segue como está", () => {
+test("os seis modelos estão no catálogo, por código", () => {
   for (const id of IDS) modelOf(id);
-  const flow = MODELS.find((m) => m.id === "flow");
-  assert.ok(flow?.elements && !flow.code, "o Fluxo é da #415");
 });
 
 test("todo nó com mais de uma saída é um losango, e há ao menos um terminal", () => {

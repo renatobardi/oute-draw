@@ -1,6 +1,6 @@
-import { box, line, node, text } from "./build.ts";
 import type { Model } from "./types.ts";
 
+// Modelo por código (#415): o losango (`forma: decisao`) marca a decisão e a elipse (`forma: terminal`), início e fim.
 const model: Model = {
   id: "flow",
   order: 20,
@@ -8,16 +8,14 @@ const model: Model = {
   hint: "Etapas e decisões",
   stage: "desenhar",
   keywords: ["fluxo", "decisão", "processo", "etapas", "fluxograma"],
-  elements: () => [
-    ...node("external", "Pedido", 0, 0),
-    { ...box("messaging", 250, -20, 180, 104), type: "diamond", roundness: { type: 2 } },
-    text("Aprovado?", 340, 32),
-    ...node("data", "Seguir", 520, 0),
-    ...node("security", "Revisar", 260, 190),
-    line(160, 32, 250, 32),
-    line(430, 32, 520, 32),
-    line(340, 84, 340, 190),
-  ],
+  code: `pedido "Pedido" [forma: terminal, papel: externo]
+aprovado "Aprovado?" [forma: decisao, papel: mensageria]
+seguir "Seguir" [forma: terminal, papel: dados]
+revisar "Revisar" [papel: seguranca]
+pedido > aprovado
+aprovado > seguir
+aprovado > revisar
+`,
 };
 
 export default model;

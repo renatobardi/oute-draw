@@ -13,7 +13,7 @@ export default {
       await t.step("abre com as formas de começar e os modelos", async () => {
         await newDrawing(page).click();
         const d = page.getByRole("dialog", { name: "Novo desenho" });
-        for (const name of [/^Em branco/, /^Descrever para a IA/, /^Colar código/, /^Arquitetura/, /^Fluxo/, /^Sequência/, /^Modelo de dados/, /^Roadmap/, /^Retro/]) await t.see(d.getByRole("button", { name }));
+        for (const name of [/^Em branco/, /^Descrever para a IA/, /^Colar código/, /^Arquitetura/, /^Fluxo(?![\p{L}]| de )/u, /^Sequência/, /^Modelo de dados/, /^Roadmap/, /^Retro/]) await t.see(d.getByRole("button", { name }));
         await t.shot(page, "novo desenho");
         await d.getByRole("button", { name: "Cancelar" }).click();
         await t.gone(d);
@@ -53,7 +53,7 @@ export default {
         await t.step(`modelo ${model}`, async () => {
           await page.goto(run.app());
           await newDrawing(page).click();
-          await page.getByRole("dialog", { name: "Novo desenho" }).getByRole("button", { name: new RegExp(`^${model}`) }).click();
+          await page.getByRole("dialog", { name: "Novo desenho" }).getByRole("button", { name: new RegExp(`^${model}(?![\\p{L}]| de )`, "u") }).click();
           await page.waitForURL(/\/scene\/[0-9a-f-]{36}$/);
           const id = page.url().split("/").pop();
           const entry = run.created("desenho", `modelo ${model}`, () => purge(run, id));
