@@ -45,7 +45,7 @@ test("trocar o papel ou o estilo recolore a peça", () => {
       seen.add(svg);
     }
   }
-  assert.equal(seen.size, 18);
+  assert.equal(seen.size, Object.keys(ROLE_COLORS).length * 3);
   // O arquivo guardado leva o papel e o modo no id: outra cor, outro arquivo.
   assert.notEqual(pieceFile("piece:server", "servico", "pastel")!.id, pieceFile("piece:server", "dados", "pastel")!.id);
   assert.notEqual(pieceFile("piece:server", "servico", "pastel")!.id, pieceFile("piece:server", "servico", "strong")!.id);
