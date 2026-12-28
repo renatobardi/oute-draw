@@ -204,6 +204,13 @@ if (FASE !== "antes") {
     await zerar(page);
     await page.waitForTimeout(1500);
     confere((await pontos(page)).length === 0 && (await camada.count()) === 0, `pulso de ${de} (${nome}): terminou, não repete`);
+    // O nó continua selecionado: o menu principal, ao alcance do teclado, dispara o mesmo pulso.
+    await zerar(page);
+    await menu("Pulso a partir da seleção");
+    await page.waitForTimeout(700 * passos + 900);
+    const doMenu = await pontos(page);
+    const durou = doMenu.length ? doMenu.at(-1)[0] - doMenu[0][0] : 0;
+    confere(durou > 700 * passos - 250 && durou < 700 * passos + 200, `pulso de ${de} (${nome}): igual pelo menu principal, com o nó selecionado`, `${Math.round(durou)} ms`);
   };
   await pulso("ramo", "porta", { "porta>api": 0, "api>fila": 1, "api>cache": 1, "fila>worker": 2, "worker>banco": 3 });
   await pulso("ciclo", "tenta", { "tenta>espera": 0, "tenta>fim": 0, "espera>tenta": 1 });
@@ -318,12 +325,14 @@ if (FASE !== "antes") {
     await botao.click();
     // O pulso no clique: o Gateway do primeiro slide.
     await page.getByRole("button", { name: "Pulso", exact: true }).click();
-    const frame = (await elementos(page, id)).find((e) => e.id === "s1");
-    const s = Math.min(w / frame.width, h / frame.height);
+    // A volta do primeiro slide liga a tela à cena: do começo da primeira seta ao fim da última.
+    const setas = els.filter((e) => e.type === "arrow");
+    const de = setas.find((e) => PASSOS.ramo[chave(e)] === 0);
+    const ate = setas.find((e) => PASSOS.ramo[chave(e)] === 4);
+    const s = (Math.max(...v.map(([, x]) => x)) - v[0][1]) / (ate.x + ate.points.at(-1)[0] - de.x);
     const no = els.find((e) => e.customData?.dsl?.k === "node" && e.customData.dsl.id === "porta");
     await zerar(page);
-    // O slide fica no centro da tela; a escala exata não importa, só cair dentro do nó.
-    const alvo = [w / 2 + (no.x + no.width / 2 - frame.x - frame.width / 2) * s * 0.95, h / 2 + (no.y + no.height / 2 - frame.y - frame.height / 2) * s * 0.95];
+    const alvo = [v[0][1] + (no.x + no.width / 2 - de.x) * s, v[0][2] + (no.y + no.height / 2 - de.y) * s];
     await page.mouse.click(...alvo);
     await page.waitForTimeout(700 * 4 + 800);
     const p = await pontos(page);

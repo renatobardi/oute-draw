@@ -40,7 +40,8 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 | Corpos de link acima de 256 KiB lidos ao mesmo tempo | 4; espera de até 5 s | 503 |
 | Resposta | 2 min para o leitor levar | a conexão é cortada |
 | Relatório da política de conteúdo (`POST /api/public/csp-report`) | 8 KiB; 30 por minuto por endereço, rajada de 60; 600 por minuto somando todos | 413 ou 429 |
-| Imagem de incorporação | 120 por minuto por token (como antes) | 429 |
+| Imagem de incorporação | 120 por minuto por token (como antes), somando a parada e a animada | 429 |
+| Setas na imagem animada (`?animated=1`) | 1.000 setas e 20 mil pontos de seta | a imagem sai parada |
 | Documentos de OAuth (`/.well-known/oauth-…`) | os 1.200 por minuto por endereço das rotas sem login | 429 |
 | Registro de cliente OAuth (`POST /api/public/oauth/register`) | 32 KiB, 15 s para chegar; 30 por hora por endereço, rajada de 10; 5.000 clientes ao todo; até 10 endereços de retorno de 2.000 caracteres | 413, 429 ou 503 |
 | Troca e revogação de token OAuth (`POST /api/public/oauth/token` e `/revoke`) | 32 KiB, 15 s para chegar; os 1.200 por minuto por endereço | 413 ou 429 |
