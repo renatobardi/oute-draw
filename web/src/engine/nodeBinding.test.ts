@@ -177,3 +177,16 @@ test("setas do teclado (#538): só se repõe o que andou junto, e nada quando o 
   assert.equal(restoreBindings(gone as never, held), null);
   assert.equal(restoreBindings(els.slice(0, 4) as never, held), null);
 });
+
+test("setas do teclado (#538): teto de tempo com 20 mil setas num nó só, todas soltas pelo gesto", () => {
+  const ids = Array.from({ length: 20_000 }, (_, i) => `e${i}`);
+  const els = [tile("a", "rectangle", 0, 0, ids), tile("b", "rectangle", 0, 108, ids), ...ids.map((id) => arrow(id, "dsl-n-a", "dsl-n-b"))];
+  const selected = Object.fromEntries(els.map((x) => [x.id as string, true]));
+  const loose = els.map((x) => (x.type === "arrow" ? { ...x, startBinding: null, endBinding: null } : { ...x, boundElements: [] }));
+  const t0 = performance.now();
+  const out = restoreBindings(loose as never, heldBindings(els as never, selected))!;
+  const ms = performance.now() - t0;
+  console.log(`restoreBindings, 20 mil setas: ${ms.toFixed(0)} ms`);
+  assert.equal(out[0].boundElements!.length, ids.length);
+  assert.ok(ms < 2000, `${ms} ms`);
+});
