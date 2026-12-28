@@ -141,6 +141,23 @@ test("entrada hostil: dado fora do formato não derruba a varredura nem grava n�
   assert.equal(retargetToTiles(els.slice(0, junk.length) as never), null);
 });
 
+test("conexão do código presa ao rótulo de uma conexão (#439): volta para o nó que o código diz; a feita à mão fica onde está", () => {
+  const label = (k: string, bound: string[]): Obj => ({ id: `r-${k}`, type: k === "epill" ? "rectangle" : "text", x: 50, y: 60, width: 60, height: 20, version: 1, customData: { dsl: { k, edge: "e" } }, boundElements: bound.map((id) => ({ id, type: "arrow" })) });
+  const code = { customData: { dsl: { k: "edge", i: 0, from: "a", to: "b" } } };
+  for (const k of ["epill", "elabel"]) {
+    const els = [...scene("rectangle"), label(k, ["e"]), arrow("e", "dsl-n-a", `r-${k}`, code)];
+    const by = new Map(retargetToTiles(els as never)!.elements.map((x) => [x.id, x as unknown as Obj]));
+    assert.equal((by.get("e")!.endBinding as Obj).elementId, "dsl-n-b");
+    assert.equal((by.get("e")!.startBinding as Obj).elementId, "dsl-n-a");
+    assert.deepEqual(by.get(`r-${k}`)!.boundElements, []);
+    const back = [...scene("rectangle"), label(k, ["e"]), arrow("e", `r-${k}`, "dsl-n-b", code)];
+    assert.equal((retargetToTiles(back as never)!.elements.find((x) => x.id === "e") as unknown as { startBinding: Obj }).startBinding.elementId, "dsl-n-a");
+    assert.equal(retargetToTiles([...scene("rectangle"), label(k, ["e"]), arrow("e", "dsl-n-a", `r-${k}`)] as never), null);
+  }
+  // O nó que o código dizia já não existe: nada a corrigir.
+  assert.equal(retargetToTiles([label("epill", ["e"]), arrow("e", "x", "r-epill", code)] as never), null);
+});
+
 test("setas do teclado (#538): o que a biblioteca solta ou troca volta, nas setas e nos quadrados", () => {
   const before = [...scene("rectangle"), arrow("e", "dsl-n-a", "dsl-n-b")];
   const all = { "dsl-n-a": true, "dsl-n-b": true, e: true } as const;

@@ -17,6 +17,9 @@ import (
 // language does not accept: the screen says so, and what was wrong.
 const invalidEditCode = "invalid_edit"
 
+// swimlaneNoEdit is what the edit with the AI says to a swimlane; the screen shows it as it is (web/src/ai.ts).
+const swimlaneNoEdit = "A edição com IA ainda não vale para a raia: mude o código no painel."
+
 // editSystem is the whole prompt of the edit: the operations, how to cite things, what not to touch.
 const editSystem = `You edit one diagram in the Draw diagram language, for a whiteboard. You are given its code, the ids of what it holds, and a request. You do NOT rewrite the code: you reply with the operations that make the change, and nothing else.
 
@@ -155,6 +158,12 @@ func (s *Server) handleEditDiagram(w http.ResponseWriter, r *http.Request, u sto
 	}
 	if err != nil {
 		s.aiError(w, r, err)
+		return
+	}
+
+	// Refused before the model is asked, so it costs nothing (#439).
+	if outline.Kind == dsl.KindSwimlane {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": swimlaneNoEdit, "code": invalidEditCode, "problems": []string{swimlaneNoEdit}})
 		return
 	}
 

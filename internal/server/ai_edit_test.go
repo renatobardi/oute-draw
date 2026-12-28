@@ -358,3 +358,15 @@ func TestTheEditOfASequenceRefusesAnEqualMessageWithoutItsPositionAndAsksAgainOn
 		t.Errorf("preview = %+v", a.Preview)
 	}
 }
+
+// The edit with the AI does not take a swimlane (#439): it says so before the model is asked, so it costs nothing.
+func TestTheEditOfASwimlaneIsRefusedWithoutCallingTheModel(t *testing.T) {
+	e := withAI(t, true, true)
+	a := e.editAnswer(e.edit(swimlane, "renomeie o passo"), 422)
+	if a.Reason != invalidEditCode || len(a.Problem) != 1 || a.Problem[0] != "A edição com IA ainda não vale para a raia: mude o código no painel." || a.Code != "" {
+		t.Fatalf("answer = %+v", a)
+	}
+	if n := len(e.fake.calls()); n != 0 {
+		t.Fatalf("the model was called %d times", n)
+	}
+}

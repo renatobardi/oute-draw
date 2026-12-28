@@ -1,11 +1,10 @@
 // Miniatura de um modelo com código, gerada do próprio código (#414): o mesmo layout que desenha o diagrama,
 // sem medir texto no navegador, então roda no Node (`catalog.test.ts`) e no navegador (`NewDrawing`).
-import { effectiveRole } from "../dsl/compile.ts";
+import { effectiveRole, layoutFor } from "../dsl/compile.ts";
 import { ROLE_COLORS } from "../dsl/colors.ts";
 import { parseCode } from "../dsl/index.ts";
-import { layoutDiagram, type Box } from "../dsl/layout.ts";
+import type { Box } from "../dsl/layout.ts";
 import { loadBrands } from "../dsl/packs.ts";
-import { layoutSequence } from "../dsl/sequence.ts";
 import type { Model } from "./types.ts";
 
 /** O quadro da miniatura em "Novo desenho" (o `viewBox` de `Preview`, menos uma margem). */
@@ -43,7 +42,7 @@ export const previewFromCode = async (code: string): Promise<object[]> => {
   const parsed = parseCode(code);
   if (parsed.errors.length) return [];
   const d = parsed.diagram;
-  const layout = d.kind === "sequence" ? layoutSequence(d) : await layoutDiagram(d);
+  const layout = await layoutFor(d);
   const ink = ROLE_COLORS.externo.stroke;
   const shapes: Shape[] = [];
   for (const g of d.groups) {

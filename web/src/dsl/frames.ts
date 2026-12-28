@@ -11,11 +11,20 @@ export const FRAME_BUDGET = { nodes: 9, edges: 12 };
  */
 export const SEQUENCE_BUDGET = { nodes: 7, edges: 20 };
 
+/**
+ * O orçamento da raia (#439): o diagrama inteiro é um quadro só, porque as faixas dividem as mesmas colunas. Cabem mais
+ * passos que num quadro comum, porque cada um tem a faixa e a coluna dele.
+ */
+export const SWIMLANE_BUDGET = { nodes: 12, edges: 16 };
+
 /** O orçamento que vale para o diagrama. */
-export const budgetOf = (d: Pick<Diagram, "kind">) => (d.kind === "sequence" ? SEQUENCE_BUDGET : FRAME_BUDGET);
+export const budgetOf = (d: Pick<Diagram, "kind">) => (d.kind === "sequence" ? SEQUENCE_BUDGET : d.kind === "swimlane" ? SWIMLANE_BUDGET : FRAME_BUDGET);
 
 /** Nome do quadro da sequência. */
 export const SEQUENCE_FRAME = "(sequência)";
+
+/** Nome do quadro da raia. */
+export const SWIMLANE_FRAME = "(raia)";
 
 /** Nome do quadro dos nós que não estão em nenhum grupo. */
 export const ROOT_FRAME = "(fora de grupo)";
@@ -31,7 +40,7 @@ export interface Frame {
  * formam outro. A ligação entre dois quadros conta nos dois, porque é desenhada nos dois.
  */
 export const framesOf = (d: Diagram): Frame[] => {
-  if (d.kind === "sequence") return d.nodes.length || d.edges.length ? [{ name: SEQUENCE_FRAME, nodes: d.nodes.length, edges: d.edges.length }] : [];
+  if (d.kind) return d.nodes.length || d.edges.length ? [{ name: d.kind === "sequence" ? SEQUENCE_FRAME : SWIMLANE_FRAME, nodes: d.nodes.length, edges: d.edges.length }] : [];
   const groups = new Map(d.groups.map((g) => [g.key, g]));
   const top = (key: string | null): string => {
     let at = key;
@@ -68,7 +77,8 @@ export const overBudget = (frames: readonly Frame[], budget: { nodes: number; ed
   frames.flatMap((f) => {
     const over: string[] = [];
     const sequence = f.name === SEQUENCE_FRAME;
-    if (f.nodes > budget.nodes) over.push(`${f.nodes} ${sequence ? "participantes" : "nós"} (máximo ${budget.nodes})`);
+    const swimlane = f.name === SWIMLANE_FRAME;
+    if (f.nodes > budget.nodes) over.push(`${f.nodes} ${sequence ? "participantes" : swimlane ? "passos" : "nós"} (máximo ${budget.nodes})`);
     if (f.edges > budget.edges) over.push(`${f.edges} ${sequence ? "mensagens" : "ligações"} (máximo ${budget.edges})`);
-    return over.length ? [`${sequence ? "A sequência" : `O quadro "${f.name}"`} tem ${over.join(" e ")}.`] : [];
+    return over.length ? [`${sequence ? "A sequência" : swimlane ? "A raia" : `O quadro "${f.name}"`} tem ${over.join(" e ")}.`] : [];
   });

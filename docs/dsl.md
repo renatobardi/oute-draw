@@ -229,7 +229,7 @@ site > gw > db
 - **Cor.** As laterais são dois tons mais escuros do preenchimento do papel (22% a esquerda e 11% a direita; 14% o corpo do cilindro), então
   seguem a paleta do time, o modo de cor e o Alto contraste.
 - **Aviso.** Acima de 15 blocos o desenho sai, e `warnings` (API, MCP e o painel de código) diz que a vista fica pesada e difícil de ler.
-- **Sequência.** `sequencia` recusa a vista isométrica, com a linha e a coluna do valor.
+- **Sequência e raia.** `sequencia` e `raia` recusam a vista isométrica, com a linha e a coluna do valor.
 - **Mover um bloco** leva as peças (laterais, topo, ícone, nome e legenda são um grupo do canvas), o texto e as setas presas ao topo.
   Depois de arrastar, colar, duplicar e desfazer, o editor reordena a pintura por `x + y` (o canvas não o faz sozinho).
 - **Peça solta.** A edição de uma lateral ou do topo é livre; "Aplicar" refaz o bloco. Apagar uma peça não muda o código: o bloco volta no
@@ -254,7 +254,7 @@ pelo painel de código, como o código colado. O Mermaid colado à mão continua
   reduzida ao que a linguagem desenha (nós, grupos e conexões).
 - **Orçamento.** Um **quadro** é um grupo do nível de cima com tudo o que há dentro dele; os nós fora de
   grupo formam outro quadro. Cada quadro tem até **9 nós e 12 conexões**; a conexão entre dois quadros conta
-  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código. A sequência tem o orçamento dela (acima).
+  nos dois. Com mais que isso, a IA faz um grupo "Visão geral" e um grupo por detalhe, no mesmo código. A sequência e a [raia](#raia) têm o orçamento delas.
 - **Conferência.** O servidor lê o que a IA devolveu com o mesmo leitor da linguagem (sem desenhar), confere o
   tipo e o orçamento, e, se algo falha, pede **uma** nova tentativa com o código recusado e a lista de erros. Se
   a segunda também falha, o diálogo mostra o erro (422, `invalid_diagram`, com até 5 achados) e nada entra no
@@ -344,6 +344,54 @@ api --> pessoa : 201
 - **Modelo.** "Sequência", em "Novo desenho", é feito por este código.
 - **Exportação.** O SVG do servidor leva as linhas de vida, as mensagens (a resposta tracejada) e os rótulos; o draw.io e o
   Visio saem como linhas tracejadas e setas com ponta (conferido pelo XML, não aberto nos aplicativos).
+
+## Raia
+
+`raia` (EN `swimlane`), sozinha na linha e antes de qualquer nó ou grupo, liga o modo de raia: um processo entre áreas, com
+uma **faixa** por responsável e os **passos** em colunas, na ordem das conexões.
+
+```
+raia
+estilo direcao: direita
+titulo: Pedido até a entrega
+
+grupo "Cliente" {
+  pedir "Faz o pedido" [forma: terminal]
+  receber "Recebe o produto" [forma: terminal]
+}
+grupo "Vendas" {
+  conferir "Confere o pedido"
+  separar "Separa e envia"
+}
+
+pedir > conferir > separar > receber
+```
+
+| O quê | Como |
+|---|---|
+| Faixa | `grupo "Área" papel: … { … }`, na ordem do código. Uma faixa sem passo aparece vazia |
+| Passo | Um nó dentro da faixa, como sempre: rótulo, `icone`, `forma`, `legenda` e `papel` |
+| Coluna do passo | Vem das conexões: uma depois do mais à frente dos que chegam a ele. Sem conexão que chegue, a primeira |
+| Seta | `a > b : rótulo`, entre passos da mesma faixa ou de faixas diferentes |
+
+- **Conexão de volta.** A conexão que fecharia um ciclo, lida na ordem do código, é desenhada mas não empurra o passo.
+- **Mesma faixa e mesma coluna.** Os passos se empilham na faixa. Um passo continua na linha de quem chega a ele, quando ela está
+  livre; os outros seguem a ordem do código.
+- **`estilo direcao`** escolhe a orientação: `direita` (o padrão) e `esquerda` põem as faixas deitadas, uma embaixo da outra; `baixo` e
+  `cima` as põem em pé, lado a lado. O nome da faixa fica à esquerda, ou no alto. `cor`, `acabamento`, `tipo`, `texto` e `conector` valem.
+- **Layout próprio** (sem o motor de camadas). As setas andam nos corredores entre os passos e nenhuma passa sobre um passo, com qualquer
+  `conector`. O rótulo tem lugar reservado ao lado da linha.
+- **Erros**, com a linha e a coluna: grupo dentro de grupo, nó fora de faixa e `vista: isometrica`. `titulo`, `nota` e `destaque` valem como nos
+  outros diagramas. Tetos: os da linguagem.
+- **`raia` só liga o modo** quando está sozinha na linha, antes de qualquer nó, grupo, conexão ou anotação. Em qualquer outro lugar, ou com mais coisa
+  na linha, é um nó chamado `raia`. Um desenho feito antes, cujo primeiro nó era um `raia` (ou `swimlane`) sozinho na linha, passa a ser lido
+  como raia: escreva `raia "raia"` para mantê-lo nó.
+- **Desenho e código, nos dois sentidos.** Renomear passo, faixa ou seta, tracejar uma seta, trocar o papel e ligar dois passos à mão mudam o
+  código. Arrastar um passo para outra faixa ou coluna **não** muda: "Aplicar" o devolve ao lugar calculado. Apagar uma faixa tira do código os
+  passos dela; apagada a última, o que sobra se lê como diagrama comum.
+- **Orçamento** (o dos modelos): até **12 passos e 16 conexões**, num quadro só.
+- **IA e agentes.** A raia entra como código: colada no painel, ou por `create_scene`, `update_scene` e `apply_diff`. A IA não a escreve nem a edita, e
+  `edit_scene` e a revisão a recusam, com mensagem e sem gastar crédito.
 
 ## PlantUML
 

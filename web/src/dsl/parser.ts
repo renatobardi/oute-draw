@@ -30,6 +30,11 @@ export const SEQUENCE_NO_NOTES = "A sequência não tem título, nota nem destaq
 export const SEQUENCE_ONE_PER_LINE = "Na sequência, uma mensagem por linha: a > b : texto.";
 export const SEQUENCE_NO_ISOMETRIC = "A vista isométrica não vale na sequência: use a vista plana.";
 
+/** Raia (#439): cada grupo é uma faixa, sem outra dentro, e todo passo fica numa faixa. */
+export const SWIMLANE_NO_NESTING = "Na raia, a faixa não tem faixa dentro: tire o grupo de dentro.";
+export const swimlaneOutside = (id: string) => `Na raia, todo passo fica numa faixa: ponha "${shown(id)}" dentro de um grupo.`;
+export const SWIMLANE_NO_ISOMETRIC = "A vista isométrica não vale na raia: use a vista plana.";
+
 /** Erro de uma instrução: o parser registra e pula para a próxima linha. */
 class Stop extends Error {
   at: number;
@@ -231,6 +236,10 @@ export const parseDsl = (source: string): ParseResult => {
       take(",");
     }
     if (!take("{")) throw new Stop(pos, 'Falta "{" para abrir o grupo.');
+    if (diagram.kind === "swimlane" && open.length) {
+      open.push({ key: current(), at });
+      throw new Stop(at, SWIMLANE_NO_NESTING);
+    }
     if (open.length >= DSL_LIMITS.depth) {
       open.push({ key: current(), at });
       throw new Stop(at, `Grupos aninhados demais (máximo de ${DSL_LIMITS.depth}).`);
@@ -245,6 +254,7 @@ export const parseDsl = (source: string): ParseResult => {
     if (first !== undefined) throw new Stop(at, `O nó "${shown(id)}" já foi declarado na linha ${problem(first, "").line}.`);
     // Declarado mesmo que o resto da linha esteja errado: as conexões com ele não acusam de novo.
     ids.set(id, at);
+    if (diagram.kind === "swimlane" && !open.length) throw new Stop(at, swimlaneOutside(id));
     let label = id;
     skipSpace();
     if (text[pos] === '"') label = string();
@@ -388,15 +398,16 @@ export const parseDsl = (source: string): ParseResult => {
       return style();
     }
     if (annotation(fold(id), at)) return;
-    // `sequencia` sozinha na linha, antes de qualquer nó, grupo, conexão ou anotação, liga o modo (#382). Depois
-    // disso, ou com mais coisa na linha, é um nó, como sempre foi.
-    if (fold(id) === KEYWORDS.pt.sequence || fold(id) === KEYWORDS.en.sequence) {
+    // `sequencia` (#382) ou `raia` (#439), sozinha na linha, antes de qualquer nó, grupo, conexão ou anotação, liga o
+    // modo. Depois disso, ou com mais coisa na linha, é um nó, como sempre foi.
+    const mode = (["sequence", "swimlane"] as const).find((k) => fold(id) === KEYWORDS.pt[k] || fold(id) === KEYWORDS.en[k]);
+    if (mode) {
       const eol = text[pos] === "\n" || text[pos] === ";" || pos >= text.length;
       const empty = !diagram.nodes.length && !diagram.groups.length && !diagram.edges.length && !diagram.title && !diagram.notes && !diagram.highlights;
       if (eol && empty && !diagram.kind) {
-        if (fold(id) === KEYWORDS.en.sequence) english++;
+        if (fold(id) === KEYWORDS.en[mode]) english++;
         else portuguese++;
-        diagram.kind = "sequence";
+        diagram.kind = mode;
         return;
       }
     }
@@ -446,8 +457,8 @@ export const parseDsl = (source: string): ParseResult => {
     if (![KEYWORDS.pt.highlight, KEYWORDS.en.highlight].includes(fold(n.id) as never) || !byName.has(flat(n.label))) continue;
     warnings.push(problem(ids.get(n.id)!, `Isto criou um nó. Para a moldura em volta do grupo, ponha dois-pontos no fim: ${n.id} "${shown(n.label)}":`));
   }
-  // A sequência tem layout próprio (colunas e linhas de vida): a vista isométrica é recusada, no valor escrito.
-  if (diagram.kind === "sequence" && diagram.style.view === "isometric" && styleAt.view) fail(styleAt.view[0], SEQUENCE_NO_ISOMETRIC);
+  // A sequência e a raia têm layout próprio: a vista isométrica é recusada, no valor escrito.
+  if (diagram.kind && diagram.style.view === "isometric" && styleAt.view) fail(styleAt.view[0], diagram.kind === "sequence" ? SEQUENCE_NO_ISOMETRIC : SWIMLANE_NO_ISOMETRIC);
   if (!diagram.nodes.length && !diagram.groups.length && (diagram.title || diagram.notes || diagram.highlights)) fail(0, "O diagrama precisa de ao menos um nó.");
   errors.sort((a, b) => a.line - b.line || a.column - b.column);
   // As posições valem no texto com "\n"; com "\r\n" no original elas não serviriam.

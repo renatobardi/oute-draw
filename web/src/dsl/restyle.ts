@@ -597,7 +597,9 @@ const restyleWith = (
   // O que o diagrama liga de volta: as mesmas ligações que o layout desviou.
   const drawn = arrows.flatMap((a) => (a.meta?.k === "edge" ? [{ id: a.el.id, meta: a.meta }] : [])).sort((a, b) => num(a.meta.i) - num(b.meta.i));
   const isBack = returnEdges({ edges: drawn.map((a) => a.meta) } as unknown as Diagram);
-  const back = new Set(drawn.filter((_, i) => isBack[i]).map((a) => a.id));
+  // Na raia nenhuma ligação passa sobre um passo (#439): todas são conferidas como as de volta, com qualquer conector.
+  const swimlane = live.some((el) => (dslOf(el) as { doc?: { kind?: unknown } } | undefined)?.doc?.kind === "swimlane");
+  const back = new Set(drawn.filter((_, i) => swimlane || isBack[i]).map((a) => a.id));
 
   for (const { el, meta } of arrows) {
     if ((meta?.k === "edge" || meta?.k === "msg") && does.has("finish")) set(el, { roughness: style.finish === "sketch" ? 1 : 0 });
