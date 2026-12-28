@@ -1,6 +1,7 @@
 // Porta de entrada da linguagem de diagrama para o app.
 
-import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
+import { PAPER } from "./colors.ts";
+import { ROLE_IDS, decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { isPlantUml, parsePlantUml } from "./plantuml.ts";
 import { isMermaidSequence, isPlantUmlSequence, parseMermaidSequence, parsePlantUmlSequence } from "./sequence-import.ts";
@@ -92,11 +93,23 @@ export const withStyle = (source: string, patch: DiagramStyle, ownLine = false):
 export const withDirection = (source: string, direction: Direction): string => withStyle(source, { direction }, true);
 
 /** O estilo em vigor no diagrama do desenho. `null`: não há diagrama feito por código. */
-export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: PaletteName; view?: View; sequence?: boolean }) | null => {
-  if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return null;
+export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyle & { palette?: PaletteName; view?: View; sequence?: boolean; hand?: boolean }) | null => {
+  if (!elements.some((el) => !el.isDeleted && ["node", "group"].includes(metaOf(el)?.k ?? ""))) return handStyle(elements);
   const doc = readDoc(elements)?.doc;
   const style = doc?.style;
   return { ...resolveStyle(style), ...(doc?.kind === "sequence" ? { sequence: true } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
+};
+
+/**
+ * Desenho sem diagrama do código, mas com formas que têm papel (#415): só a Cor vale, e não há documento que a
+ * guarde. Ela se lê da própria pintura, então vale igual para quem reabre e para quem colabora.
+ */
+const handStyle = (elements: readonly SceneElement[]): (ResolvedStyle & { hand: true }) | null => {
+  const shapes = elements.filter((el) => !el.isDeleted && ["rectangle", "diamond", "ellipse"].includes(el.type) && ROLE_IDS.includes(el.customData?.role as Role));
+  if (!shapes.length) return null;
+  const fill = (el: SceneElement) => (el as { backgroundColor?: unknown }).backgroundColor;
+  const color = shapes.every((el) => el.strokeColor === fill(el)) ? "strong" : shapes.every((el) => fill(el) === PAPER) ? "outline" : "pastel";
+  return { ...resolveStyle({ color }), hand: true };
 };
 
 /** O que o painel pede: chaves de estilo, ou outro papel para os elementos dados. */

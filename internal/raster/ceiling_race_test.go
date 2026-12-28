@@ -22,7 +22,7 @@ func TestTimeLimitWithoutRace(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building the ceiling test without -race: %v\n%s", err, out)
 	}
-	// Each of the nine drawings has 25 s; the deadline of the outer test is what bounds it all.
+	// Each of the eleven drawings has 25 s; the deadline of the outer test is what bounds it all.
 	timeout := 8 * time.Minute
 	if deadline, has := t.Deadline(); has {
 		timeout = min(timeout, time.Until(deadline)-30*time.Second)
@@ -40,7 +40,7 @@ func TestTimeLimitWithoutRace(t *testing.T) {
 		t.Errorf("TestMappedMemoryIsNotTheCeiling did not run\n%s", out)
 	}
 	for _, name := range []string{
-		"the_most_elements", "the_most_ellipses,_dashed", "a_diagram_at_the_limits", "every_element_the_whole_picture", "every_element_a_large_photo",
+		"the_most_elements", "the_most_elements,_hatched", "hatched,_the_whole_picture", "the_most_ellipses,_dashed", "a_diagram_at_the_limits", "every_element_the_whole_picture", "every_element_a_large_photo",
 		"every_element_a_heavy_icon", "the_most_text", "text_turned,_the_whole_picture", "photos_that_do_not_fit_in_memory",
 	} {
 		if !strings.Contains(string(out), "--- PASS: TestHostileDrawingsWithinTheTimeLimit/"+name+" (") {
