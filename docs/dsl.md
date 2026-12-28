@@ -9,10 +9,10 @@ código novo muda aquele campo (outro papel ou outro `estilo`, por exemplo), val
 tamanho, forma, textos e traçado das setas. O item que estava num slide sai dele. O nó se reconhece pelo id, a ligação pelas pontas e
 o grupo pelo que tem dentro. Vale também para a direção, a vista, o código colado no painel e o que a IA entrega pela janela. Se o
 estilo do time mudou a paleta ou o modo da cor depois que o desenho foi feito (ou ele veio da API ou do MCP num time com cores
-próprias), "Aplicar" repinta: quando nenhum nó nem grupo tem mais a cor que o código desenharia, o que as peças iguais mostram é do
+próprias), "Aplicar" repinta: quando nenhum nó nem grupo tem mais a cor que o código desenharia e papéis diferentes continuam com cores diferentes (tudo pintado de uma cor só é da mão), o que as peças iguais mostram é do
 estilo antigo, e só o que destoa delas é da mão. Os limites dessa conta: sem iguais para comparar (um nó só de um papel), o que foi
-pintado à mão antes da troca se perde, e o mesmo acontece se todos os nós e grupos foram pintados à mão; num desenho de um nó só, a
-cor diferente conta como da mão; se o time trocou a cor de só alguns papéis, a antiga fica até escolher o estilo no painel. Desenho
+pintado à mão antes da troca se perde, e o mesmo acontece se todos os nós e grupos foram pintados à mão, cada papel de uma cor; num desenho de um papel só, a cor
+da tela conta como da mão; se o time trocou a cor de só alguns papéis, a antiga fica até escolher o estilo no painel. Desenho
 que usa uma paleta escolhida no painel perde a paleta ao "Aplicar", e com ela a cor à mão onde o código passa a pintar outra.
 "Desfazer" volta num passo só. A API e o MCP (`update_scene`, `edit_scene`, `apply_diff`) ainda refazem tudo, sem manter o que era da mão.
 

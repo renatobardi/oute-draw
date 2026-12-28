@@ -97,12 +97,13 @@ const likeKey = (f: string, part: string, code: El) => `${f} ${part.split(" ").a
 
 /**
  * O que difere do código porque o estilo do time mudou (paleta ou modo da cor), e não porque alguém pintou: nenhuma forma de nó
- * ou de grupo tem mais a cor que o código de agora desenharia (são ao menos duas; com uma só não dá para saber), e os que o
- * código pinta igual mostram entre si o mesmo. O que destoa deles continua sendo da mão.
+ * ou de grupo tem mais a cor que o código de agora desenharia, as cores de código diferentes (ao menos duas; com uma só não dá
+ * para saber) aparecem na tela como cores diferentes, e os que o código pinta igual mostram entre si o mesmo. O que destoa deles continua sendo da mão.
  */
 const staleStyle = (here: ReadonlyMap<string, El>, plainOf: ReadonlyMap<string | null, El>) => {
   const groups = new Map<string, unknown[]>();
-  const shapes = new Set<string>();
+  /** Por campo de cor, nas formas: cada cor na tela e as cores de código das formas que a mostram. */
+  const looks = new Map(COLOR_FIELDS.map((f) => [f, new Map<string, Set<string>>()]));
   let matches = false;
   for (const [part, mine] of here) {
     const code = plainOf.get(part);
@@ -112,11 +113,15 @@ const staleStyle = (here: ReadonlyMap<string, El>, plainOf: ReadonlyMap<string |
       groups.set(key, [...(groups.get(key) ?? []), mine[f]]);
       // Papel e transparente são os mesmos em qualquer estilo: não provam nada.
       if (!COLOR_FIELDS.includes(f) || !/^(n \S+ node|g \S+ group)$/.test(part) || code[f] === PAPER || code[f] === "transparent") continue;
-      shapes.add(part);
+      const bases = looks.get(f)!.get(plain(mine[f])) ?? new Set<string>();
+      looks.get(f)!.set(plain(mine[f]), bases.add(plain(code[f])));
       if (same(mine[f], code[f])) matches = true;
     }
   }
-  const drifted = !matches && shapes.size > 1;
+  // A troca de estilo mantém os papéis distinguíveis; pintar tudo, não. Vale o campo com duas cores de código ou mais em que
+  // nenhuma cor da tela serve a duas delas.
+  const apart = [...looks.values()].some((shown) => new Set([...shown.values()].flatMap((b) => [...b])).size > 1 && [...shown.values()].every((b) => b.size === 1));
+  const drifted = !matches && apart;
   return (f: string, part: string, mine: unknown, code: El): boolean => {
     const shown = drifted && STYLE_FIELDS.includes(f) ? groups.get(likeKey(f, part, code)) : undefined;
     if (!shown || shown.some((v) => same(v, code[f]))) return false;

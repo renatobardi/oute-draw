@@ -159,6 +159,17 @@ test("um nó só com outra cor é da mão", async () => {
   assert.equal(engine.get("dsl-n-api").backgroundColor, "#00ff00");
 });
 
+const BLUE = { strokeColor: "#1971c2", backgroundColor: "#a5d8ff" };
+
+test("tudo pintado de uma cor só (Ctrl+A) é da mão, não troca de estilo", async () => {
+  const engine = fakeEngine();
+  await draw(drawParsed, engine, TEAM_CODE);
+  engine.patch(new Map(engine.elements().map((e) => [e.id, BLUE])));
+  await draw(drawKeepingHand, engine, TEAM_CODE + MORE);
+  for (const id of ["dsl-g-g1", "dsl-n-api", "dsl-n-banco", "dsl-n-copia", "dsl-n-frio"])
+    for (const f of ["strokeColor", "backgroundColor"] as const) assert.equal(engine.get(id)[f], BLUE[f], `${id} ${f}`);
+});
+
 // Teto de tempo: nos limites da linguagem, "Aplicar" com o código mudado faz dois layouts. O prazo que o servidor dá a um é 20 s.
 test("nos tetos da linguagem, Aplicar cabe no tempo", async () => {
   const nodes = Array.from({ length: 300 }, (_, i) => `n${i} "N${i}"\n`).join("");
