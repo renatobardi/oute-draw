@@ -53,6 +53,51 @@ numa gravação futura:
 - Não é um endereço que se busque: o SVG da figura não é entregue.
 - O `.md`/`.zip` do editor, o PDF e a exportação do workspace seguem como antes.
 
+## Markdown no documento
+
+O caminho de volta: `Engine.ApplyMarkdown` (`internal/dsl/document.go`, com o código de `web/src/agent/`) recebe os
+registros do documento e o Markdown inteiro de um agente, e devolve a mudança que leva um ao outro, o documento junto num
+registro só e os avisos do que foi convertido. Ainda não há rota nem ferramenta que o use
+([#518](https://github.com/renatobardi/oute-draw/issues/518)).
+
+O que o Markdown não mudou continua sendo o mesmo conteúdo, e o que uma pessoa escreve ali ao mesmo tempo é preservado.
+Isso vale também dentro de listas e tabelas. O mesmo texto que a leitura devolveu não gera mudança nenhuma, mesmo com algo
+que o Markdown não mostra (uma célula que junta colunas, um parágrafo vazio). Mexer no bloco que tem esse algo o perde, com aviso.
+
+| No Markdown | No documento |
+| --- | --- |
+| Título 1 a 4 | o mesmo título |
+| Título 5 e 6 | título 4, com aviso |
+| Título sem texto | nada |
+| Negrito, itálico, riscado, `código` | a mesma formatação |
+| Negrito, itálico ou riscado em volta de código | o código, sem a outra marca, com aviso |
+| Link em volta de código | o link, sem a marca de código, com aviso |
+| Link `http`, `https`, `ftp`, `ftps`, `mailto`, `tel`, `callto`, `sms`, `cid`, `xmpp`, ou relativo | link; o título do link (`"…"`) sai |
+| Link com outro esquema (`javascript:`, `data:`, `file:`…), também disfarçado com maiúsculas, espaço, entidade ou código de URL | texto, como foi escrito, com aviso |
+| Endereço solto no texto, sem `<…>` | texto |
+| Lista com marcador ou numerada | a mesma lista; duas do mesmo tipo, uma logo depois da outra, viram uma |
+| Lista numerada dentro de um item, logo depois do texto dele | começa em 1 |
+| Lista de tarefas (`- [ ]`, `- [x]`) | lista comum, com `[ ]` ou `[x]` no texto |
+| Citação, régua, bloco de código | os mesmos; o bloco de código guarda só a linguagem, e o recuado vira cercado |
+| Tabela | tabela, com o alinhamento das colunas |
+| `<br>` numa célula de tabela | quebra de linha (é como a leitura a escreve) |
+| `<strong>` e `<em>`, sem atributos e com par | negrito e itálico (a leitura os escreve quando dois trechos se cruzam) |
+| Qualquer outro HTML | texto, nunca marcação, com aviso |
+| Imagem `draw:figura/…` | figura, com os mesmos ids; no meio de um parágrafo, ela o divide em dois |
+| Imagem de fora | link com o texto alternativo (ou o endereço, sem ele), com aviso |
+| Quebra de linha simples | espaço |
+| Quebra forçada (`\` ou dois espaços no fim da linha) | quebra de linha; num título, espaço |
+
+A chamada inteira é recusada, com o motivo e sem conversão pela metade, quando:
+
+- o Markdown passa de 100.000 bytes ou não é UTF-8;
+- há mais de 20 listas e citações, uma dentro da outra;
+- há mais de 12.000 partes: cada bloco, item, linha de tabela, quebra e trecho com a mesma formatação conta um; cada célula, link e figura, dois. É
+  uma tabela de cerca de 4.000 células com texto, ou 6.000 parágrafos;
+- uma imagem `draw:` está fora do formato da leitura (`ids=` vazio é aceito: é como a leitura escreve a figura sem id válido);
+- o documento passaria de 1 MiB, ou o Markdown dele passaria de 4 MiB: ninguém conseguiria lê-lo de volta por aqui;
+- o documento gravado passa de 1 MiB, ou nenhum registro dele pode ser lido.
+
 ## Como é guardado
 
 A tabela `scene_doc_updates` (migração `0004_documents.sql`, aplicada na subida) é um registro que só

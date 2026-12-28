@@ -180,6 +180,7 @@ que fica num processo filho do próprio binário (`internal/dsl/child.go`), sem 
 |---|---|---|
 | Memória do processo | 672 MiB (a partir de 480, a limpeza de memória trabalha mais) | o processo morre e o pedido é recusado (422: "make it smaller") |
 | Tempo de uma chamada, com o script já carregado | 20 s | idem |
+| Markdown que vira documento (`ApplyMarkdown`, ainda sem rota) | 100.000 bytes, 20 níveis de lista e citação, 12.000 partes; resultado de até 1 MiB ([o que conta](documento.md#markdown-no-documento)) | recusado inteiro, com o motivo |
 | Diagramas ao mesmo tempo | 2 (e 2 documentos, divididos entre a exportação e a leitura por agente); espera de até 5 s | 503 |
 | Chamadas por processo | 200, ou uma de 2 s ou mais, ou 2 min parado | o próximo pedido sobe outro |
 
