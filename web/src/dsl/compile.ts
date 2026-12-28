@@ -5,10 +5,11 @@ import { toSceneElement, toModel } from "../engine/draw.ts";
 import { CAPTION, CONNECTOR, INK, MUTED, PAPER, ROLE_COLORS } from "./colors.ts";
 import { ensureTeamStyle, withTeamDefaults } from "./team.ts";
 import type { SceneElement } from "./decompile.ts";
-import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, textWidth, type Box, type Layout } from "./layout.ts";
+import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
 import { layoutSequence } from "./sequence.ts";
+import { BLOCK_H, BLOCK_WARNING, blockOf, captionSpot, floorCorners, type Point } from "./iso.ts";
 import { NOTE_TEXT, TITLE_TEXT, annotate } from "./annotate.ts";
-import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Problem, Role } from "./model.ts";
+import type { Diagram, DiagramGroup, DiagramNode, DiagramStyle, Lang, Problem, Role, Shape } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
 /** O que o diagrama inteiro guarda; vai num elemento só. */
@@ -22,7 +23,10 @@ export interface DslDocument {
 }
 
 export type DslMeta =
-  | { k: "node"; id: string; group: string | null; order: number; declared?: Role; eff: Role; icon?: string; doc?: DslDocument }
+  // `iso` (#447): o nó é um bloco; `shape` guarda a `forma` do código, que na vista isométrica não muda o desenho.
+  | { k: "node"; id: string; group: string | null; order: number; declared?: Role; eff: Role; icon?: string; iso?: 1; shape?: Shape; doc?: DslDocument }
+  // Lateral esquerda, lateral direita ou corpo do cilindro de um bloco (#447).
+  | { k: "nside"; id: string; part: "left" | "right" | "body" }
   | { k: "nlabel" | "ncaption" | "icon"; id: string }
   | { k: "group"; gid: string; name: string; parent: string | null; order: number; declared?: Role; eff: Role; doc?: DslDocument }
   | { k: "gpill" | "gname"; gid: string }
@@ -143,8 +147,13 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const color = ROLE_COLORS[eff].stroke;
     const groups = [`dsl-gg-${g.key}`];
     const meta: DslMeta = { k: "group", gid: g.key, name: g.name, parent: g.parent, order: g.order, declared: g.role, eff, doc: takeDoc() };
-    push(`dsl-g-${g.key}`, "rectangle", box, meta, { ...shape(`${color}73`, `${color}12`, 14), role: eff, groups });
-    const pill = groupPill(box, g.name);
+    // Vista isométrica: o grupo é um piso, o retângulo do plano girado, com a etiqueta sobre o canto de cima.
+    const corners = layout.iso ? floorCorners(layout.iso, layout.iso.floors[g.key]) : undefined;
+    if (corners) {
+      const { points: local, ...geometry } = lineGeometry([...corners, corners[0]]);
+      push(`dsl-g-${g.key}`, "line", geometry, meta, { style: { ...shape(`${color}73`, `${color}12`, 14).style, roundness: null }, role: eff, groups, path: { points: local } });
+    } else push(`dsl-g-${g.key}`, "rectangle", box, meta, { ...shape(`${color}73`, `${color}12`, 14), role: eff, groups });
+    const pill = corners ? { x: corners[0][0] - pillWidth(g.name) / 2, y: corners[0][1] - 24, width: pillWidth(g.name), height: 20 } : groupPill(box, g.name);
     push(`dsl-g-${g.key}-pill`, "rectangle", pill, { k: "gpill", gid: g.key }, { ...shape(`${color}73`, PAPER, 10), groups });
     addText(`dsl-g-${g.key}-name`, { k: "gname", gid: g.key }, groups, text(g.name.toUpperCase(), pill.x + pill.width / 2, pill.y + pill.height / 2, PILL_TEXT, color, MONO));
   }
@@ -179,7 +188,48 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
       addText(`dsl-n-${n.id}-caption`, { k: "ncaption", id: n.id }, groups, text(n.caption, cx, captionY, CAPTION_TEXT, CAPTION));
     }
   };
-  for (const n of d.nodes) nodeElement(n);
+  // Vista isométrica (#447): o bloco é o losango do topo (o quadrado do nó, com o nome por cima) e duas laterais, no
+  // mesmo grupo do canvas. Pintado de trás para frente, por `x + y` no plano.
+  const blockElement = (n: DiagramNode) => {
+    const foot = layout.iso!.feet[n.id];
+    const block = blockOf(layout.iso!, foot);
+    const eff = effectiveRole(d, n.role, n.group);
+    const { stroke, soft } = ROLE_COLORS[eff];
+    const groups = [`dsl-ng-${n.id}`];
+    const meta: DslMeta = { k: "node", id: n.id, group: n.group, order: n.order, declared: n.role, eff, icon: n.icon, iso: 1, ...(n.shape ? { shape: n.shape } : {}), doc: takeDoc() };
+    const look = { ...shape(`${stroke}40`, soft, 0).style, roundness: null };
+    const side = (part: "left" | "right" | "body", points: Point[]) => {
+      const { points: local, ...geometry } = lineGeometry(points);
+      push(`dsl-n-${n.id}-${part}`, "line", geometry, { k: "nside", id: n.id, part }, { style: look, role: eff, groups, path: { points: local } });
+    };
+    if (block.body) side("body", block.body);
+    else {
+      side("left", block.left!);
+      side("right", block.right!);
+    }
+    tiles.set(n.id, push(`dsl-n-${n.id}`, foot.cylinder ? "ellipse" : "diamond", block.top, meta, { style: look, role: eff, groups, bound: [] }));
+    const [cx, cy] = block.center;
+    const withIcon = n.icon && !foot.cylinder;
+    if (withIcon) {
+      push(`dsl-n-${n.id}-icon`, "image", { x: cx - 12, y: cy - 28, width: 24, height: 24 }, { k: "icon", id: n.id }, {
+        groups,
+        style: { stroke: "transparent", fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100 },
+        image: { status: "saved", scale: [1, 1] },
+      });
+    }
+    addText(`dsl-n-${n.id}-label`, { k: "nlabel", id: n.id }, groups, text(n.label, cx, withIcon ? cy + 10 : cy, NODE_TEXT, INK));
+    if (!n.caption) return;
+    // A legenda fica na lateral esquerda, inclinada como a aresta; no cilindro, no meio do corpo.
+    const spot = captionSpot(block);
+    const at: Point = spot ? spot.center : [cx, cy + BLOCK_H / 2 + 4];
+    const t = text(n.caption, at[0], at[1], CAPTION_TEXT, CAPTION);
+    push(`dsl-n-${n.id}-caption`, "text", t.box, { k: "ncaption", id: n.id }, { ...t.extra, groups, angle: spot ? Math.round(spot.angle * 1000) / 1000 : 0 });
+  };
+  if (layout.iso) {
+    // Mais perto da tela por último: `x + y` do centro da pegada, no plano.
+    const behind = (n: DiagramNode) => layout.iso!.feet[n.id].x + layout.iso!.feet[n.id].y + layout.iso!.feet[n.id].side;
+    for (const n of [...d.nodes].sort((a, b) => behind(a) - behind(b) || a.order - b.order)) blockElement(n);
+  } else for (const n of d.nodes) nodeElement(n);
 
   d.edges.forEach((e, i) => {
     const { points, label } = layout.edges[i];
@@ -205,11 +255,14 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const from = tiles.get(e.from)! as unknown as Box;
     const to = tiles.get(e.to)! as unknown as Box;
     const rel = (px: number, py: number): [number, number] => [Math.round((px - from.x) * 10) / 10, Math.round((py - from.y) * 10) / 10];
-    const route: EdgeRoute = {
-      route: points.map(([px, py]) => rel(px, py)),
-      rel: rel(to.x, to.y),
-      ...(label ? { pill: [...rel(label.x, label.y), label.width, label.height] as EdgeRoute["pill"] } : {}),
-    };
+    // Na vista isométrica a linha não é refeita pelo conector (as paradas do plano projetadas valem): sem rota guardada.
+    const route: Partial<EdgeRoute> = layout.iso
+      ? {}
+      : {
+          route: points.map(([px, py]) => rel(px, py)),
+          rel: rel(to.x, to.y),
+          ...(label ? { pill: [...rel(label.x, label.y), label.width, label.height] as EdgeRoute["pill"] } : {}),
+        };
     const bind = (node: string) => ({ elementId: `dsl-n-${node}`, focus: 0, gap: 1 });
     push(id, "arrow", geometry, { k: "edge", i, from: e.from, to: e.to, ...route }, {
       groups,
@@ -224,7 +277,9 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     }
   });
 
-  if (!d.title && !d.notes?.length && !d.highlights?.length) return paint(elements, d.style);
+  // Muito bloco pesa e fica difícil de ler (#447).
+  const heavy: Problem[] = layout.iso && d.nodes.length > BLOCK_WARNING ? [{ line: 1, column: 1, message: `A vista isométrica tem ${d.nodes.length} blocos: acima de ${BLOCK_WARNING} fica pesada e difícil de ler. Use a vista plana ou divida o diagrama.` }] : [];
+  if (!d.title && !d.notes?.length && !d.highlights?.length) return { ...paint(elements, d.style), ...(heavy.length ? { warnings: heavy } : {}) };
   // Por cima do diagrama, em volta do que o layout fez.
   const notes = annotate(d, layout);
   const { stroke: ring, ink } = ROLE_COLORS.destaque;
@@ -255,7 +310,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     addText(`dsl-t-${i}-text`, { k: "ntext", i }, groups, leftText(lines.join("\n"), { x: box.x + pad, y: box.y + pad, width: box.width - 2 * pad, height: box.height - 2 * pad }, NOTE_TEXT, INK));
   });
   if (d.title && notes.title) addText("dsl-title", { k: "title" }, [], leftText(d.title, notes.title, TITLE_TEXT, INK));
-  return { ...paint(elements, d.style), warnings: notes.warnings };
+  return { ...paint(elements, d.style), warnings: [...heavy, ...notes.warnings] };
 };
 
 export const compileDiagram = async (d: Diagram, source: string): Promise<Compiled> => {

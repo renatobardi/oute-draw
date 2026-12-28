@@ -171,6 +171,10 @@ func Public(ctx context.Context, shown []Shown, files map[string]File, backgroun
 	var s strings.Builder
 	open(&s, sized, background)
 
+	// The line of an arrow opens around its label, as in the editor and in the exported picture.
+	// Only the labels this picture shows count: one the slide hides leaves the line whole.
+	shown = openArrows(shown)
+
 	defined := map[string]string{} // file id → symbol id, "" when its content is unusable
 	clips, spent := 0, 0
 	for _, el := range shown {
@@ -224,8 +228,7 @@ func Public(ctx context.Context, shown []Shown, files map[string]File, backgroun
 			id := fmt.Sprintf("c%d", clips)
 			clips++
 			slide := el.clip
-			fmt.Fprintf(&s, `<clipPath id="%s"><rect x="%s" y="%s" width="%s" height="%s"/></clipPath><g clip-path="url(#%s)">`,
-				id, n(slide.X), n(slide.Y), n(slide.Width), n(slide.Height), id)
+			fmt.Fprintf(&s, `<clipPath id="%s">%s</clipPath><g clip-path="url(#%s)">`, id, cutOut(slide, el.Element), id)
 		}
 		wrap(&s, drawn, body)
 		if el.clip != nil {
@@ -237,6 +240,45 @@ func Public(ctx context.Context, shown []Shown, files map[string]File, backgroun
 	}
 	s.WriteString(`</svg>`)
 	return s.String(), nil
+}
+
+// openArrows gives each arrow the box of its label. It works on a copy: the caller's list is
+// not touched.
+func openArrows(shown []Shown) []Shown {
+	els := make([]scene.Element, 0, len(shown))
+	for _, el := range shown {
+		els = append(els, el.Element)
+	}
+	labels := map[string][4]float64{}
+	Labels(els, labels)
+	if len(labels) == 0 {
+		return shown
+	}
+	Gaps(els, labels)
+	out := make([]Shown, len(shown))
+	copy(out, shown)
+	for i := range out {
+		out[i].Gap = els[i].Gap
+	}
+	return out
+}
+
+// cutOut is the clip of a slide: its rectangle, less the room an arrow leaves for its label.
+// The hole is cut to the slide, so that it never widens what the slide shows.
+func cutOut(slide *scene.Element, el scene.Element) string {
+	x0, y0, x1, y1 := slide.X, slide.Y, slide.X+slide.Width, slide.Y+slide.Height
+	rect := func(x0, y0, x1, y1 float64) string {
+		return fmt.Sprintf("M%s %sL%s %sL%s %sL%s %sZ", n(x0), n(y0), n(x1), n(y0), n(x1), n(y1), n(x0), n(y1))
+	}
+	if g := el.Gap; g != nil && (el.Kind == "arrow" || el.Kind == "line") {
+		const pad = 4 // as in line()
+		hx0, hy0 := max(g[0]-pad, x0), max(g[1]-pad, y0)
+		hx1, hy1 := min(g[0]+g[2]+pad, x1), min(g[1]+g[3]+pad, y1)
+		if hx0 < hx1 && hy0 < hy1 {
+			return fmt.Sprintf(`<path clip-rule="evenodd" d="%s%s"/>`, rect(x0, y0, x1, y1), rect(hx0, hy0, hx1, hy1))
+		}
+	}
+	return fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s"/>`, n(slide.X), n(slide.Y), n(slide.Width), n(slide.Height))
 }
 
 // affordable bounds what a single element can turn into, before any of it is built.

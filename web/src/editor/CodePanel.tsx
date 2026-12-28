@@ -3,7 +3,7 @@
 import { Play, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { codeFromScene, drawParsed, openDraft, parseCode, printDsl, withDirection, type CodeDraft, type Direction, type Problem } from "../dsl";
+import { codeFromScene, drawParsed, openDraft, parseCode, printDsl, withDirection, withStyle, type CodeDraft, type Direction, type Problem, type View } from "../dsl";
 import type { CanvasEngine } from "../engine";
 import { applyStep, stepTreated } from "./applyDecision";
 import { ensureTeamPngs } from "./iconPacks";
@@ -14,6 +14,11 @@ const DIRECTIONS: { id: Direction; label: string }[] = [
   { id: "down", label: "Para baixo" },
   { id: "left", label: "Para a esquerda" },
   { id: "up", label: "Para cima" },
+];
+
+const VIEWS: { id: View; label: string }[] = [
+  { id: "flat", label: "Plana" },
+  { id: "isometric", label: "Isométrica" },
 ];
 
 const PLACEHOLDER = `grupo "API" papel: servico {
@@ -102,7 +107,10 @@ export const CodePanel = ({
       const kept = parsed.converted ? printDsl(parsed.diagram) : source;
       try {
         // As figuras do time que o código cita vêm agora, só as que faltam.
-        if (!(await drawParsed(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current))) return false;
+        const shown: Problem[] = [];
+        if (!(await drawParsed(engine, parsed.diagram, kept, ensureTeamPngs, () => alive.current, (w) => shown.push(...w)))) return false;
+        // Os avisos do desenho (blocos demais na vista isométrica) vêm depois dos do código.
+        if (alive.current) setWarnings([...parsed.warnings, ...shown]);
         setCode({ base: kept, text: kept, behind: false });
       } catch {
         if (alive.current) setFailure("Não foi possível montar o desenho com este código.");
@@ -133,6 +141,7 @@ export const CodePanel = ({
 
   const parsed = parseCode(code.text);
   const direction = parsed.diagram.style.direction ?? "right";
+  const view = parsed.diagram.style.view ?? "flat";
   const dirty = code.text !== code.base;
 
   const goTo = (p: Problem) => {
@@ -175,6 +184,28 @@ export const CodePanel = ({
           {DIRECTIONS.map((d) => (
             <option key={d.id} value={d.id}>
               {d.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        Vista
+        <select
+          className="h-8 min-w-0 flex-1 rounded-4xl border border-control-border bg-background px-3 text-xs text-foreground outline-none focus-visible:ring-3 focus-visible:ring-focus-ring disabled:opacity-50"
+          value={view}
+          // A sequência tem layout próprio: a vista isométrica não vale nela.
+          disabled={!canEdit || busy || !code.text.trim() || parsed.errors.length > 0 || parsed.diagram.kind === "sequence"}
+          onKeyDown={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const next = withStyle(code.text, { view: e.target.value as View }, true);
+            setCode((c) => ({ ...c, text: next }));
+            void apply(next);
+          }}
+        >
+          {VIEWS.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.label}
             </option>
           ))}
         </select>

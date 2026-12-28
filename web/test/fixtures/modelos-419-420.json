@@ -1,0 +1,87 @@
+[
+ {
+  "issue": 419,
+  "title": "Upstream e downstream",
+  "code": "titulo: Upstream e downstream\nestilo direcao: direita\ngrupo \"Upstream · descoberta\" papel: mensageria {\n  op \"Oportunidade\" [icone: usuarios]\n  hip \"Hipótese\"\n  exp \"Experimento\"\n  spec \"Spec pronta\" [icone: arquivo]\n}\ncomp \"Compromisso\" [icone: chave, papel: destaque]\ngrupo \"Downstream · entrega\" papel: servico {\n  des \"Desenho técnico\"\n  dev \"Construção\" [icone: codigo]\n  qa \"Verificação\" [icone: escudo, papel: seguranca]\n  rel \"Release\" [icone: nuvem]\n}\nmet \"Métrica de resultado\" [icone: computador, papel: dados]\nop > hip > exp > spec > comp > des > dev > qa > rel > met\nexp --> op : descartar\nmet --> op : aprender\n"
+ },
+ {
+  "issue": 419,
+  "title": "Fluxo de telas",
+  "code": "titulo: Fluxo de telas\nestilo direcao: direita\ngrupo \"Compra\" papel: servico {\n  home \"Início\" [icone: celular]\n  prod \"Produto\" [icone: celular]\n  carr \"Carrinho\" [icone: celular]\n  pag \"Pagamento\" [icone: celular, papel: destaque]\n  ok \"Confirmação\" [icone: celular, papel: dados]\n}\nlogin \"Login\" [icone: cadeado, papel: seguranca]\nhome > prod : toca no item\nprod > carr : adiciona\ncarr > pag : já entrou\ncarr > login : sem sessão\nlogin > pag\npag > ok : aprovado\npag --> carr : recusado\n"
+ },
+ {
+  "issue": 419,
+  "title": "Casos de uso",
+  "code": "titulo: Casos de uso\nestilo direcao: direita\ncliente \"Cliente\" [icone: usuario, papel: externo]\ngrupo \"Loja\" papel: servico {\n  c1 \"Comprar produto\"\n  c2 \"Acompanhar pedido\"\n  c3 \"Cancelar pedido\"\n  c4 \"Aprovar estorno\"\n}\natend \"Atendente\" [icone: usuario, papel: externo]\ncliente > c1\ncliente > c2\ncliente > c3\nc3 --> c4 : inclui\natend > c4\n"
+ },
+ {
+  "issue": 419,
+  "title": "Dependências entre times",
+  "code": "titulo: Dependências entre times\nestilo direcao: direita\nplat \"Plataforma\" [icone: usuarios, papel: destaque]\ncat \"Catálogo\" [icone: usuarios, papel: servico]\nchk \"Checkout\" [icone: usuarios, papel: servico]\napp \"Aplicativo\" [icone: usuarios, papel: servico]\nseg \"Segurança\" [icone: usuarios, papel: seguranca]\nplat > cat : ambiente\nplat > chk : ambiente\ncat > app : API v2, março\nchk > app : API, abril\nseg > chk : aprovação\n"
+ },
+ {
+  "issue": 419,
+  "title": "C4 nível 1 · Contexto",
+  "code": "titulo: C4 nível 1 · Contexto\nestilo direcao: direita\ncliente \"Cliente\" [icone: usuario, papel: externo, legenda: \"Pessoa\"]\ngrupo \"Nossa empresa\" papel: servico {\n  loja \"Loja online\" [icone: cubo, papel: destaque, legenda: \"Sistema\"]\n  erp \"ERP\" [icone: servidor, legenda: \"Sistema interno\"]\n}\npag \"Pagamentos\" [icone: nuvem, papel: externo, legenda: \"Sistema externo\"]\ncliente > loja : compra\nloja > erp : envia pedidos\nloja > pag : cobra\n"
+ },
+ {
+  "issue": 419,
+  "title": "C4 nível 2 · Contêineres",
+  "code": "titulo: C4 nível 2 · Contêineres\nestilo direcao: direita\ncliente \"Cliente\" [icone: usuario, papel: externo, legenda: \"Pessoa\"]\ngrupo \"Loja online\" papel: servico {\n  web \"Site\" [icone: react, legenda: \"React\"]\n  api \"API\" [icone: go, legenda: \"Go\"]\n  job \"Processador\" [icone: engrenagem, legenda: \"Go\"]\n  fila \"Fila\" [icone: rabbitmq, papel: mensageria, legenda: \"RabbitMQ\"]\n  db \"Banco\" [icone: postgresql, papel: dados, legenda: \"PostgreSQL\"]\n}\npag \"Pagamentos\" [icone: nuvem, papel: externo, legenda: \"Sistema externo\"]\ncliente > web : HTTPS\nweb > api : JSON\napi > db : SQL\napi --> fila : pedido criado\nfila --> job\njob > pag : cobra\n"
+ },
+ {
+  "issue": 419,
+  "title": "Fluxo de dados",
+  "code": "titulo: Fluxo de dados\nestilo direcao: direita\ntit \"Titular\" [icone: usuario, papel: externo]\np1 \"Coletar\" [papel: servico]\np2 \"Validar\" [papel: seguranca]\np3 \"Relatar\" [papel: servico]\nd1 \"Cadastro\" [icone: banco, papel: dados, legenda: \"dado pessoal\"]\nd2 \"Anônimos\" [icone: disco, papel: dados]\npar \"Parceiro\" [icone: nuvem, papel: externo]\ntit > p1 : nome e e-mail\np1 > p2 > d1\nd1 > p3 : sem identificação\np3 > d2\np3 > par : agregado\n"
+ },
+ {
+  "issue": 419,
+  "title": "DFD com fronteiras de confiança",
+  "code": "titulo: DFD com fronteiras de confiança\nestilo direcao: direita\ngrupo \"Internet · não confiável\" papel: seguranca {\n  nav \"Navegador\" [icone: globo]\n}\ngrupo \"DMZ\" papel: mensageria {\n  waf \"WAF\" [icone: escudo]\n}\ngrupo \"Rede interna\" papel: servico {\n  api \"API\" [icone: cubo]\n  db \"Dados pessoais\" [icone: banco, papel: dados]\n}\nnav > waf : T1 falsificação\nwaf > api : T2 adulteração\napi > db : T3 vazamento\nnota db: Cifrado em repouso\n"
+ },
+ {
+  "issue": 420,
+  "title": "Esteira de entrega",
+  "code": "titulo: Esteira de entrega\nestilo direcao: direita\ndev \"Pull request\" [icone: github, papel: externo]\ngrupo \"Integração\" papel: servico {\n  build \"Build\" [icone: engrenagem]\n  test \"Testes\" [icone: codigo]\n  sec \"SAST e SCA\" [icone: escudo, papel: seguranca]\n}\nreg \"Imagem assinada\" [icone: docker, papel: dados]\ngrupo \"Entrega\" papel: mensageria {\n  hom \"Homologação\" [icone: servidor]\n  gate \"Aprovação\" [icone: cadeado, papel: seguranca]\n  prod \"Produção\" [icone: kubernetes, papel: destaque]\n}\ndev > build > test > sec > reg > hom > gate > prod\nprod --> dev : rollback\n"
+ },
+ {
+  "issue": 420,
+  "title": "Ambientes e promoção",
+  "code": "titulo: Ambientes e promoção\nestilo direcao: direita\ngrupo \"Desenvolvimento\" papel: externo {\n  dev \"Dev\" [icone: codigo, legenda: \"dado falso\"]\n}\ngrupo \"Homologação\" papel: mensageria {\n  hom \"Homologação\" [icone: servidor, legenda: \"dado mascarado\"]\n  e2e \"Testes E2E\" [icone: engrenagem]\n}\napr \"Aprovação\" [icone: cadeado, papel: seguranca]\ngrupo \"Produção\" papel: dados {\n  can \"Canário 5%\" [icone: nuvem]\n  prod \"Produção\" [icone: nuvem, papel: destaque]\n}\ndev > hom : merge\nhom > e2e > apr > can\ncan > prod : sem alerta\ncan --> hom : volta\n"
+ },
+ {
+  "issue": 420,
+  "title": "SLO e alertas",
+  "code": "titulo: SLO e alertas\nestilo direcao: direita\njor \"Jornada: comprar\" [icone: usuario, papel: externo]\ngrupo \"Indicadores\" papel: servico {\n  lat \"Latência p95\" [icone: relogio]\n  err \"Taxa de erro\" [icone: escudo]\n}\nslo \"SLO 99,9%\" [icone: chave, papel: destaque, legenda: \"orçamento de erro\"]\npag \"Acionar plantão\" [icone: celular, papel: seguranca]\ntic \"Abrir ticket\" [icone: arquivo, papel: mensageria]\njor > lat > slo\njor > err > slo\nslo > pag : queima rápida\nslo > tic : queima lenta\n"
+ },
+ {
+  "issue": 420,
+  "title": "Recuperação de desastre",
+  "code": "titulo: Recuperação de desastre\nestilo direcao: direita\ndns \"DNS\" [icone: globo, papel: externo]\ngrupo \"Região principal\" papel: servico {\n  a1 \"App\" [icone: cubo]\n  b1 \"Banco\" [icone: banco, papel: dados]\n}\ngrupo \"Região reserva\" papel: externo {\n  a2 \"App parado\" [icone: cubo]\n  b2 \"Réplica\" [icone: banco, papel: dados]\n}\nbkp \"Backup diário\" [icone: disco, papel: mensageria]\ndns > a1 > b1\ndns --> a2 : se cair\na2 > b2\nb1 --> b2 : replica, RPO 5 min\nb1 --> bkp\n"
+ },
+ {
+  "issue": 420,
+  "title": "Descomissionamento",
+  "code": "titulo: Descomissionamento\nestilo direcao: direita\ninv \"Listar quem usa\" [icone: usuarios, papel: externo]\ngrupo \"Migrar\" papel: servico {\n  avi \"Avisar\"\n  mig \"Mover clientes\"\n  arq \"Arquivar dados\" [icone: disco, papel: dados]\n}\nler \"Só leitura\" [icone: cadeado, papel: mensageria]\noff \"Desligar\" [icone: nuvem, papel: seguranca]\nlim \"Revogar chaves\" [icone: chave, papel: seguranca]\ninv > avi > mig > arq > ler > off > lim\nler --> mig : alguém ainda usa\n"
+ },
+ {
+  "issue": 420,
+  "title": "Ciclo AI-DLC",
+  "code": "titulo: Ciclo AI-DLC\nestilo direcao: direita\nintent \"Intenção\" [icone: usuario, papel: externo]\ngrupo \"Inception\" papel: mensageria {\n  elab \"Mob elaboration\" [icone: usuarios, legenda: \"IA pergunta, time valida\"]\n  units \"Unidades de trabalho\" [icone: arquivo]\n}\ngrupo \"Construction\" papel: servico {\n  design \"Domínio e desenho lógico\" [icone: ia]\n  code \"Código e testes\" [icone: codigo, legenda: \"em bolts\"]\n  val \"Validação humana\" [icone: escudo, papel: seguranca]\n}\ngrupo \"Operations\" papel: dados {\n  dep \"Deploy por IaC\" [icone: nuvem]\n  obs \"Observabilidade\" [icone: computador]\n}\nintent > elab > units > design > code > val > dep > obs\nobs --> intent : aprendizado\n"
+ },
+ {
+  "issue": 420,
+  "title": "Do spec ao código",
+  "code": "titulo: Do spec ao código\nestilo direcao: direita\nint \"Intenção\" [icone: usuario, papel: externo]\ngrupo \"Especificar\" papel: mensageria {\n  spec \"Spec\" [icone: arquivo]\n  plano \"Plano técnico\" [icone: arquivo]\n  tar \"Tarefas\" [icone: fila]\n}\nrev \"Pessoa revisa\" [icone: escudo, papel: seguranca]\ngrupo \"Agente constrói\" papel: servico {\n  cod \"Código\" [icone: ia]\n  tst \"Testes\" [icone: engrenagem]\n}\npr \"Pull request\" [icone: github, papel: destaque]\nint > spec > plano > tar > rev > cod > tst > pr\ntst --> cod : falhou\npr --> spec : ajusta\n"
+ },
+ {
+  "issue": 420,
+  "title": "Agente com RAG",
+  "code": "titulo: Agente com RAG\nestilo direcao: direita\nuser \"Pessoa\" [icone: usuario, papel: externo]\ngrupo \"Aplicação de IA\" papel: servico {\n  guard \"Guardrails\" [icone: escudo, papel: seguranca]\n  orq \"Orquestrador\" [icone: ia, papel: destaque]\n  tools \"Ferramentas MCP\" [icone: funcao]\n  ret \"Recuperação\" [icone: codigo]\n}\nvec \"Índice vetorial\" [icone: banco, papel: dados]\nllm \"Modelo\" [icone: nuvem, papel: externo]\neval \"Traços e avaliações\" [icone: computador, papel: mensageria]\nuser > guard > orq\norq > ret > vec\norq > tools\norq > llm : prompt\norq --> eval\n"
+ },
+ {
+  "issue": 420,
+  "title": "Lakehouse medalhão",
+  "code": "titulo: Lakehouse medalhão\nestilo direcao: direita\ngrupo \"Fontes\" papel: externo {\n  oltp \"Postgres\" [icone: postgresql]\n  ev \"Eventos\" [icone: fila]\n}\ning \"Ingestão\" [icone: engrenagem, papel: mensageria]\ngrupo \"Lakehouse\" papel: dados {\n  br \"Bronze\"\n  si \"Prata\"\n  go \"Ouro\" [papel: destaque]\n}\ndq \"Qualidade\" [icone: escudo, papel: seguranca]\nbi \"BI\" [icone: computador, papel: servico]\nml \"ML\" [icone: ia, papel: servico]\noltp > ing\nev > ing\ning > br > si > go\ndq --> si\ngo > bi\ngo > ml\n"
+ }
+]

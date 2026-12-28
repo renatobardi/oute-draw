@@ -50,6 +50,7 @@ Declare cada nó antes de usá-lo numa conexão; conexões ligam nós, não grup
 Papéis: externo, servico, seguranca, dados, mensageria, destaque, pessoa (quem faz o passo), ia (o agente que faz).
 Ícones: globo, servidor, escudo, cubo, banco, usuario, usuarios, nuvem, fila, chave, cadeado, email, pasta, rede, celular, computador, codigo, terminal, relogio, engrenagem, ia, funcao, disco, conteiner, arquivo, bug, teste, ramo, mesclagem, commit, revisao, lancamento, pacote, alerta, metrica, tendencia, prazo, calendario, custo, aprovacao, bloqueio, robo, documento, objetivo, ideia, busca, link, bandeira, conversa, notificacao, espera, checklist, ferramenta, ciclo, estrela. Valem também nomes de marcas (docker, PostgreSQL, "Google Cloud") e dos ícones enviados pelo time. Uma linha extra embaixo do nome: [legenda: "texto"].
 Forma do nó: [forma: decisao] é o losango (uma decisão, com uma conexão rotulada por ramo) e [forma: terminal] é a elipse (início e fim); sem forma, caixa. Um nó tem forma ou ícone, nunca os dois. No Mermaid, {texto} vira decisao e ((texto)) vira terminal.
+Vista: estilo vista: isometrica (plana é o padrão) desenha o mesmo diagrama em projeção isométrica, com cada nó em bloco, o banco em cilindro e cada grupo em piso. Só muda a projeção, não o conteúdo. Acima de 15 blocos o desenho sai com um aviso em warnings, e a sequência não aceita a vista isométrica.
 Em volta do diagrama, sem mover nada dele (até 30 notas e 30 destaques):
   titulo: Arquitetura do site        (em cima; um por diagrama)
   nota db: É aqui o gargalo          (presa a um nó; nota "Servidor": … a um grupo; nota: … ao diagrama)
@@ -303,7 +304,7 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			out, err := s.agentReshape(ctx, c, in.ID, in.Version, addShapes(in.Elements))
 			return out, in.ID, err
 		})
-	tool(s, m, c, scopeWrite, "update_elements", "Muda formas de um desenho: mande o id e só os campos que mudam; o resto fica. O rótulo e as setas presas acompanham a forma que se move ou muda de tamanho. Uma forma de um grupo se move sozinha: para mover o grupo, cite todas. O que é do diagrama por código se muda com apply_diff. Para conferir como ficou, peça export_image com format=png.",
+	tool(s, m, c, scopeWrite, "update_elements", "Muda formas de um desenho: mande o id e só os campos que mudam; o resto fica. O rótulo e as setas presas acompanham a forma que se move ou muda de tamanho. Uma forma de um grupo se move sozinha: para mover o grupo, cite todas. Com order (front ou back) a forma vai para cima ou para baixo de tudo, com o rótulo. O que é do diagrama por código se muda com apply_diff. Para conferir como ficou, peça export_image com format=png.",
 		func(ctx context.Context, in updateShapesIn) (shapesChanged, string, error) {
 			out, err := s.agentReshape(ctx, c, in.ID, in.Version, updateShapes(in.Elements))
 			return out, in.ID, err

@@ -45,6 +45,9 @@ func (s Shape) check(kind string) error {
 	if s.Group != nil && *s.Group != "" && (!idRe.MatchString(*s.Group) || strings.HasPrefix(*s.Group, "dsl-")) {
 		return bad("group has letters, digits, _ and -, up to %d, and does not start with dsl-", maxID)
 	}
+	if s.Order != nil && *s.Order != "front" && *s.Order != "back" {
+		return bad("order is front or back")
+	}
 	if s.Link != nil && *s.Link != "" && !scene.ValidLink(*s.Link) {
 		return bad("link is an http, https or mailto address")
 	}
@@ -83,6 +86,9 @@ func (s Shape) check(kind string) error {
 func (b *board) add(id string, s Shape, order, labelOrder *string) error {
 	if !boxes[s.Type] && !paths[s.Type] && s.Type != "text" {
 		return bad("type is rectangle, ellipse, diamond, text, arrow or line")
+	}
+	if s.Order != nil {
+		return bad("order is for changing a shape that is already there: a new one goes on top, in the order it comes")
 	}
 	if err := s.check(s.Type); err != nil {
 		return err
