@@ -97,6 +97,14 @@ if (so.includes("3")) {
   for (const k of ["Delete", "Backspace", "ArrowLeft", "ArrowRight", "Tab", "Shift+Tab"]) await page.keyboard.press(k);
   confere(await page.locator("dialog[open]").count() === 1, "Delete, setas e Tab não fecham a janela");
   confere(JSON.stringify(await titulos(ctx)) === JSON.stringify(antes), "nada mudou atrás da janela (mesma lista de desenhos)", antes.join(", ") || "vazia");
+  // Esc com a busca focada (e texto nela): fecha a janela, sem criar desenho.
+  await page.getByRole("searchbox", { name: "Buscar modelo" }).fill("flu");
+  await page.getByRole("searchbox", { name: "Buscar modelo" }).focus();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog[open]").waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
+  confere((await page.locator("dialog[open]").count()) === 0 && JSON.stringify(await titulos(ctx)) === JSON.stringify(antes), "Esc com a busca focada fecha \"Novo desenho\" sem criar desenho");
+  await abre(page);
+  await page.getByRole("searchbox", { name: "Buscar modelo" }).focus();
   // Enter escolhe: vai à escolha de estilo; o foco cai em "Criar desenho".
   await page.getByRole("searchbox", { name: "Buscar modelo" }).fill("retro");
   await page.keyboard.press("Enter");
@@ -184,6 +192,14 @@ if (so.includes("6")) {
     const busca = page.getByRole("searchbox", { name: "Buscar modelo" });
     await busca.waitFor();
     confere(await page.evaluate(() => document.activeElement?.getAttribute("type") === "search"), `${width} px: "Ver todos" abre a busca com o foco nela`);
+    // Esc com a busca focada: o cartão e o desenho ficam como estão (nada é criado nem apagado).
+    await busca.fill("flu");
+    const antesEsc = (await page.evaluate(() => location.href));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    log(`visto: Esc na busca do cartão → cartão ${(await page.getByRole("searchbox", { name: "Buscar modelo" }).count()) ? "continua com a busca" : "voltou aos mais usados ou fechou"}`);
+    confere((await page.getByText("Comece seu desenho").count()) === 1 && (await page.getByRole("searchbox", { name: "Buscar modelo" }).count()) === 1 && (await page.evaluate(() => location.href)) === antesEsc && (await page.locator("canvas").count()) >= 1, `${width} px: Esc na busca do cartão não fecha o cartão nem muda o desenho`);
+    if (!(await busca.count())) { await page.getByRole("button", { name: /Ver todos/ }).click(); await busca.waitFor(); }
     await busca.fill("SEQUÊNCIA");
     await shot(page, PR, `04-canvas-novo-modelo-todos-${FASE}-${width}`);
     await page.keyboard.press("Enter");
