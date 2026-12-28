@@ -303,11 +303,12 @@ const setAttributes = (y: Y.XmlElement, node: PMNode) => {
 
 /**
  * Algum bloco gravado dos trechos que mudaram pode estar no texto novo: sem isso, não adianta ler o documento de volta.
- * A conta só vale para um texto novo bem menor que o gravado, que é quando ler de volta custa mais que o resto.
+ * A conta só vale para um documento grande e um texto novo bem menor, que é quando ler de volta custa mais que o resto.
  */
 const mayRemain = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[], gaps: readonly Span[]) => {
   const letters = lettersOf(wordsOf(fresh.map((n) => n.textContent).join("")));
-  if (letters.length * 4 > old.reduce((sum, node) => sum + textOf(node).length, 0)) return true;
+  const stored = old.reduce((sum, node) => sum + textOf(node).length, 0);
+  if (stored < 20_000 || letters.length * 4 > stored) return true;
   const figures = fresh.some((n) => n.type.name === "figure");
   return gaps.some(([a0, a1]) => {
     for (let i = a0; i < a1; i++) {
@@ -402,7 +403,9 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
         // Com quebra de linha há mais de um texto no bloco, e o que encosta numa quebra que mudou pode ser trocado.
         const texts = Array.isArray(was) || was.content?.every((c) => c.type === "text") ? [] : y.toArray().flatMap((c) => (c instanceof Y.XmlText ? [{ c, text: (c.toDelta() as { insert: unknown }[]).map((d) => d.insert).join("") }] : []));
         updateYFragment(doc, y, node, meta());
-        for (const { c, text } of texts) if (c._item?.deleted) rewrites.gone({ type: "text", text });
+        const lost = texts.filter(({ c }) => c._item?.deleted);
+        for (const { text } of lost) rewrites.gone({ type: "text", text });
+        if (lost.length) rewrites.came(node);
       } else {
         setAttributes(y, node);
         mergeChildren(doc, y, node.children, rewrites, undefined, Array.isArray(was) ? undefined : was.content);
