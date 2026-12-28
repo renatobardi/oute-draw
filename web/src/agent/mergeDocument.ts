@@ -148,8 +148,12 @@ export interface Reading {
   lastLine: number;
 }
 
-/** As palavras de um texto, separadas por um espaço: ir para Markdown e voltar mexe em espaço, formatação e pontuação. */
-const wordsOf = (text: string) => ` ${text.replace(/[\s!-/:-@[-`{-~]+/g, " ").trim()} `;
+/**
+ * As palavras de um texto, separadas por um espaço: ir para Markdown e voltar mexe em espaço, formatação e pontuação.
+ * Um texto só de símbolos (`...`) não tem palavra nenhuma, e vale como está.
+ */
+const wordsOf = (text: string) => ` ${text.replace(SYMBOLS, " ").trim() || text.replace(/\s+/g, "")} `;
+const SYMBOLS = /[\s!-/:-@[-`{-~]+/g;
 
 /** Só as letras: uma marca que a leitura escreve torto põe um asterisco no meio de uma palavra. */
 const lettersOf = (words: string) => words.replaceAll(" ", "");
@@ -173,12 +177,14 @@ export class Rewrites {
   private deleted = new Set<string>();
   private replaced = new Set<string>();
   private written: string[] = [];
+  private raw = "";
 
   gone(node: JSONContent | JSONContent[]) {
     for (const text of textblocksOf(node)) if (text.trim()) this.deleted.add(text);
   }
   came(node: PMNode) {
     textblocksOf(node.toJSON() as JSONContent, this.written);
+    this.raw += node.textContent.replace(/\s+/g, "");
   }
   /** Um texto que virou outro no mesmo lugar guarda o que se digita nele, mas pode ter ficado com o do vizinho. */
   turned(from: JSONContent | JSONContent[], to: PMNode) {
@@ -194,7 +200,7 @@ export class Rewrites {
     if (this.written.some((text) => this.replaced.has(text))) return true;
     const all = this.written.join("");
     const letters = lettersOf(all);
-    for (const text of this.deleted) if (contains(all, letters, text)) return true;
+    for (const text of this.deleted) if (contains(all, letters, text) || (!text.replace(SYMBOLS, "") && this.raw.includes(text.trim()))) return true;
     return false;
   }
 }
@@ -239,8 +245,9 @@ const LISTS = ["bulletList", "orderedList"];
 
 /**
  * Reparte as listas novas entre as gravadas, item a item: a leitura escreve como uma só as listas do mesmo tipo que
- * estão juntas, ou só com uma linha vazia entre elas. O item novo fica na lista do item anterior. Devolve os blocos
- * novos já repartidos e os pares certos de lista gravada e nova, na ordem.
+ * estão juntas, ou só com uma linha vazia entre elas (`old` vem sem as linhas vazias). O item novo fica na lista do item
+ * anterior. Entre listas com outro conteúdo no meio não se reparte: juntá-las foi o que o agente pediu. Devolve os
+ * blocos novos já repartidos e os pares certos de lista gravada e nova, na ordem.
  */
 const shareLists = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[]): { nodes: PMNode[]; anchors: [number, number][] } => {
   /** A lista gravada de cada item novo. */
@@ -256,6 +263,8 @@ const shareLists = (old: readonly (JSONContent | JSONContent[])[], fresh: readon
       for (const [i, j] of pairUp(items.slice(a0, a1).map((x) => x.item), wanted.slice(b0, b1))) pairs.push([a0 + i, b0 + j]);
     for (const [i, j] of pairs) owner.set(wanted[j], items[i].i);
   }
+  /** As duas listas gravadas são lidas como uma. */
+  const together = (a: number, b: number) => old.slice(Math.min(a, b), Math.max(a, b) + 1).every((n) => (n as JSONContent).type === (old[a] as JSONContent).type);
   const nodes: PMNode[] = [];
   const found: [number, number][] = [];
   const size = new Map<number, number>();
@@ -268,7 +277,8 @@ const shareLists = (old: readonly (JSONContent | JSONContent[])[], fresh: readon
     const pieces: { list: number; items: PMNode[] }[] = [];
     let list = owner.get(first) as number;
     for (const item of node.children) {
-      list = owner.get(item) ?? list;
+      const own = owner.get(item) ?? list;
+      if (own !== list && together(own, list)) list = own;
       const last = pieces.at(-1);
       if (last?.list === list) last.items.push(item);
       else pieces.push({ list, items: [item] });
@@ -306,7 +316,7 @@ const setAttributes = (y: Y.XmlElement, node: PMNode) => {
  * A conta só vale para um documento grande e um texto novo bem menor, que é quando ler de volta custa mais que o resto.
  */
 const mayRemain = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[], gaps: readonly Span[]) => {
-  const letters = lettersOf(wordsOf(fresh.map((n) => n.textContent).join("")));
+  const letters = lettersOf(fresh.map((n) => textblocksOf(n.toJSON() as JSONContent).join("")).join(""));
   const stored = old.reduce((sum, node) => sum + textOf(node).length, 0);
   if (stored < 20_000 || letters.length * 4 > stored) return true;
   const figures = fresh.some((n) => n.type.name === "figure");

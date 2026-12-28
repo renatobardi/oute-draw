@@ -65,7 +65,7 @@ escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mes
 ou tabela que mudou, vale para os itens e as linhas iguais. Devolver a própria leitura não gera mudança nenhuma, mesmo com
 algo que ela não mostra (uma célula que junta colunas, um parágrafo vazio) ou escreve torto (abaixo). Duas listas do mesmo
 tipo, juntas ou com uma linha vazia entre elas, são lidas como uma e continuam duas; o item novo fica na lista do item
-anterior. O que não é preservado, sempre com um aviso em `warnings`:
+anterior. Com outro conteúdo no meio, tirá-lo e mandar uma lista só junta as duas. O que não é preservado, sempre com um aviso em `warnings`:
 
 - **Bloco trocado de lugar:** é apagado e escrito de novo, e o que alguém digitava nele se perde.
 - **Bloco mudado com algo que o Markdown não mostra:** perde esse algo, com aviso.

@@ -420,6 +420,22 @@ test("duas listas do mesmo tipo, juntas ou com uma linha vazia entre elas: mudar
   for (const word of ["a", "c"]) assert.match(JSON.stringify(content(base, update, typedAt(base, word))), / PESSOA/, word);
 });
 
+test("juntar duas listas que tinham outro conteúdo no meio dá uma lista só, com aviso", () => {
+  const base = stored(numbers(item(p(t("a"))), item(p(t("b")))), p(t("meio")), numbers(item(p(t("c"))), item(p(t("d")))));
+  const { state, warnings } = applied([base], "1. a\n2. b\n3. c\n4. d\n");
+  same(content(state), content(stored(numbers(...["a", "b", "c", "d"].map((x) => item(p(t(x))))))));
+  assert.match(warnings.join(), /pode ter se perdido/);
+  assert.equal(applied([state], readBack(state)).update.length, 0);
+});
+
+test("texto só de símbolos trocado de lugar também dá aviso", () => {
+  for (const text of ["...", "?", "-", "casa"]) {
+    const { warnings } = applied([stored(p(t(text)), p(t("um")), p(t("dois")))], `um\n\ndois\n\n\\${text}\n`.replace("\\casa", "casa"));
+    assert.match(warnings.join(), /pode ter se perdido/, text);
+  }
+  assert.deepEqual(applied([stored(p(t("...")), p(t("um")))], "um\n").warnings, []);
+});
+
 test("ao acaso: o agente muda um bloco, a pessoa digita em outro, e nada se perde sem aviso", () => {
   for (const plain of [true, false]) {
     const { below, make } = randomDocuments(99, plain);
