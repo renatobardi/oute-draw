@@ -66,7 +66,7 @@ if (so.includes("1")) {
     await abreDialogo(page);
     await page.waitForTimeout(1500); // a miniatura gerada do código espera o layout
     const cartoes = await page.locator("dialog[open] button").evaluateAll((els) => els.filter((e) => e.querySelector("svg[viewBox='-20 -40 700 380']")).length);
-    confere(cartoes === MODELOS.length, `${theme} ${width} px: "Novo desenho" mostra as ${MODELOS.length} miniaturas`, `${cartoes}`);
+    confere(cartoes >= MODELOS.length, `${theme} ${width} px: "Novo desenho" mostra ao menos as ${MODELOS.length} miniaturas da lista (o catálogo cresce com as outras issues)`, `${cartoes}`);
     const vazias = await page.locator("dialog[open] svg[viewBox='-20 -40 700 380']").evaluateAll((els) => els.filter((s) => s.children.length === 0).length);
     confere(vazias === 0, `${theme} ${width} px: nenhuma miniatura vazia`, `${vazias} vazias`);
     await shot(page, `01-home-novo-desenho-${theme}-${FASE}-${width}`);
@@ -92,8 +92,8 @@ if (so.includes("2")) {
   for (const tela of ["Novo desenho", "cartão"]) for (const nome of MODELOS) {
     const { ctx, page } = await open();
     await abreDialogo(page);
-    if (tela === "cartão") { await page.getByRole("button", { name: /Em branco/ }).click(); await page.getByText("Comece seu desenho").first().waitFor(); await page.getByRole("button", { name: /Usar um modelo/ }).click(); await page.getByRole("button", { name: new RegExp(`^${nome}(?! de )`) }).click(); }
-    else { await page.getByRole("button", { name: new RegExp(`^${nome}(?! de )`) }).click(); await page.getByRole("button", { name: "Criar desenho" }).click(); } // #418: escolhe o modelo, depois o estilo
+    if (tela === "cartão") { await page.getByRole("button", { name: /Em branco/ }).click(); await page.getByText("Comece seu desenho").first().waitFor(); await page.getByRole("button", { name: /Usar um modelo/ }).click(); await page.getByRole("button", { name: new RegExp(`^${nome}(?![\\p{L}]| de )`, "u") }).click(); }
+    else { await page.getByRole("button", { name: new RegExp(`^${nome}(?![\\p{L}]| de )`, "u") }).click(); await page.getByRole("button", { name: "Criar desenho" }).click(); } // #418: escolhe o modelo, depois o estilo
     await page.locator("canvas").first().waitFor();
     const id = idDe(page) ?? await page.waitForURL(/\/scene\//).then(() => idDe(page));
     const els = await salvo(ctx, id, (e) => e.length > 0, 10000);
