@@ -15,7 +15,7 @@ export interface Cited {
 }
 
 /** As chaves dos grupos na ordem em que o código os escreve: é a ordem em que o leitor lhes dá `g1`, `g2`… */
-const groupOrder = (d: Diagram, parent: string | null = null): string[] =>
+export const groupOrder = (d: Diagram, parent: string | null = null): string[] =>
   d.groups
     .filter((g) => g.parent === parent)
     .sort((a, b) => a.order - b.order)

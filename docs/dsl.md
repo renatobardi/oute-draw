@@ -313,6 +313,8 @@ quem edita o workspace. Quem só lê recebe 403, e o link compartilhado não tem
 - **Aplicar.** É um passo do histórico por fala. Os nós deslizam até o lugar novo, e o que entrou fica destacado só na tela de quem conversa.
   As operações são aplicadas ao desenho **de agora**: se alguém mudou outra coisa enquanto a IA respondia, ficam as duas mudanças; se
   mudou a mesma coisa, nada é aplicado e a fala volta ao campo.
+- **O que foi posto à mão num nó, grupo ou ligação** do diagrama (link, cadeado, opacidade, cor, preenchimento, espessura, letra) não está no código e fica como está, menos no
+  campo que a fala mudou: trocar o papel troca a cor. Posição e tamanho seguem o layout, e o item que estava num slide sai dele, como em todo "Aplicar".
 - **"Desfaz"**, escrito ou no botão, volta a última mudança **da conversa**, sem passar pela IA. O que outra pessoa fez depois fica.
 - **Rótulo não é ordem.** O que está escrito no desenho vai para a IA marcado como dado. E o que a resposta tira ou muda no que já existe só entra direto
   quando a fala **inteira** é uma destas formas, sem sobrar palavra, e o efeito no desenho é só o que ela diz. Fora disso, o painel lista tudo o que a
@@ -323,9 +325,11 @@ quem edita o workspace. Quem só lê recebe 403, e o link compartilhado não tem
   | tirar itens | "tira o Pix, o Cartão e a API" |
   | tirar tudo, com ou sem exceção | "apaga tudo menos a API" |
   | tirar uma ligação | "tira a ligação entre a API e o banco" |
-  | renomear | "renomeia o Pix para Boleto" |
+  | renomear | "renomeia o Pix para Boleto", "muda o nome do Pix para Boleto", "o Pix agora se chama Boleto", "chama o Pix de Boleto" |
+  | mudar a legenda ou o rótulo | "muda a legenda da API para Go", "muda a legenda da ligação entre a API e o banco para consulta" |
+  | tracejar uma ligação | "deixa a ligação entre a API e o banco tracejada" (ou "assíncrona") |
   | trocar o papel | "o Pix é externo", "muda a cor de tudo para externo" |
-  | agrupar | "agrupa a API e o banco em Backend" |
+  | agrupar e desagrupar | "agrupa a API e o banco em Backend", "põe a API no grupo Backend", "desfaz o grupo Backend" |
   | pôr algo novo entre dois nós (libera só a ligação entre eles) | "põe um Redis entre a API e o banco" |
 
   Item é o nome inteiro, o id do nó ou "este", para o que está selecionado. "Por favor", "pode" e "agora" nas pontas não contam. Nome que dois itens têm e ligação repetida perguntam.

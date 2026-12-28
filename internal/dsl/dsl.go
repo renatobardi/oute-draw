@@ -216,6 +216,8 @@ type Outline struct {
 	Nodes  []OutlineNode  `json:"nodes"`
 	Groups []OutlineGroup `json:"groups"`
 	Edges  []OutlineEdge  `json:"edges"`
+	// Notes are the texts of the notes; the one of a node or a group goes out with it.
+	Notes []string `json:"notes"`
 }
 
 // OutlineNode is one node. Caption, Role, Icon and Shape are "" when the code does not write them.

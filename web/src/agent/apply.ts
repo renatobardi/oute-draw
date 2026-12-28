@@ -146,6 +146,8 @@ export type Outline =
       groups: { key: string; name: string; parent: string | null; role?: string }[];
       /** Na sequência, na ordem das mensagens: a posição de uma é a ordem dela na lista, a partir de 1. */
       edges: { from: string; to: string; async: boolean; label?: string }[];
+      /** O texto de cada nota: a de um nó ou grupo sai com ele. */
+      notes: string[];
     };
 
 export const outlineCode = (source: string): Outline => {
@@ -157,6 +159,7 @@ export const outlineCode = (source: string): Outline => {
     nodes: diagram.nodes.map((n) => ({ id: n.id, label: n.label, group: n.group, caption: n.caption, role: n.role, icon: n.icon, shape: n.shape })),
     groups: diagram.groups.map((g) => ({ key: g.key, name: g.name, parent: g.parent, role: g.role })),
     edges: diagram.edges.map((e) => ({ from: e.from, to: e.to, async: e.async, ...(e.label ? { label: e.label } : {}) })),
+    notes: (diagram.notes ?? []).map((n) => n.text),
   };
 };
 

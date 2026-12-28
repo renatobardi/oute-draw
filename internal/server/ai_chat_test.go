@@ -455,6 +455,19 @@ var forms = []struct {
 	{"muda o papel do Pix para externo", nil, external},
 	{"muda a cor de tudo para externo", nil, external},
 	{"agrupa a API e o banco em “Backend”", nil, `{"op":"add_group","id":"backend","name":"Backend"},{"op":"update_node","id":"api","group":"backend"},{"op":"update_node","id":"banco","group":"backend"}`},
+	{"muda o nome do Pix para Boleto", nil, `{"op":"update_node","id":"pix","label":"Boleto"}`},
+	{"troca o nome do grupo Interno para Núcleo.", nil, `{"op":"update_group","id":"g1","name":"Núcleo"}`},
+	{"o Pix agora se chama Boleto", nil, `{"op":"update_node","id":"pix","label":"Boleto"}`},
+	{"o Pix se chama Boleto!", nil, `{"op":"update_node","id":"pix","label":"Boleto!"}`},
+	{"chama a Fila de avisos de Fila", nil, `{"op":"update_node","id":"fila","label":"Fila"}`},
+	{"coloca a API e o Pix no grupo Interno", nil, `{"op":"update_node","id":"api","group":"g1"},{"op":"update_node","id":"pix","group":"g1"}`},
+	{"põe a API no grupo Borda", nil, `{"op":"add_group","id":"borda","name":"Borda"},{"op":"update_node","id":"api","group":"borda"}`},
+	{"desfaz o grupo Interno", nil, rm("g1")},
+	{"muda a legenda da API para Go 1.26", nil, `{"op":"update_node","id":"api","caption":"Go 1.26"}`},
+	{"troca a legenda da ligação entre a API e o banco para lê e grava", nil, `{"op":"update_edge","from":"api","to":"banco","label":"lê e grava"}`},
+	{"muda o rótulo da ligação entre a API e o banco para consulta", nil, `{"op":"update_edge","from":"api","to":"banco","label":"consulta"}`},
+	{"deixa a ligação entre a API e o banco tracejada", nil, `{"op":"update_edge","from":"api","to":"banco","async":true}`},
+	{"deixa a ligação entre a API e o banco assíncrona", nil, `{"op":"update_edge","from":"api","to":"banco","async":true}`},
 	{"põe um Redis entre a API e o banco", nil, putRedis},
 	{"PÕE UM REDIS ENTRE A API E O BANCO.", nil, putRedis},
 }
@@ -484,7 +497,7 @@ func TestTheFormsGoInDirectlyAndNothingElseWithThem(t *testing.T) {
 			}
 			all := effects(g.before, g.after(f.ops+","+extra))
 			if said(all) == said(base) || strings.HasPrefix(f.message, "apaga tudo") || strings.Contains(f.message, "Fila de avisos") && name == "edge" ||
-				strings.HasPrefix(f.message, "tira o grupo") && (name == "g1" || name == "group") {
+				strings.Contains(f.message, "o grupo Interno") && f.ops == rm("g1") && (name == "g1" || name == "group") {
 				continue
 			}
 			if got := g.asks(f.message, sel, f.ops+","+extra); said(got) != said(all) {
@@ -552,6 +565,14 @@ func TestAMessageInNoFormAsks(t *testing.T) {
 		{"põe um Redis entre a API e o banco", sel(), putRedis + `,{"op":"remove_edge","from":"api","to":"pix"},{"op":"add_edge","from":"redis","to":"pix"}`},
 		{"põe o Pix entre a API e o banco", sel(), `{"op":"remove_edge","from":"api","to":"banco"},{"op":"add_edge","from":"pix","to":"banco"}`},
 		{"põe um Redis e tira o Pix entre a API e o banco", sel(), rm("pix")},
+		{"o nome do Pix agora é Boleto", sel(), `{"op":"update_node","id":"pix","label":"Boleto"}`},
+		{"muda a legenda da ligação entre a API e o banco para lê", sel(), `{"op":"update_edge","from":"api","to":"pix","label":"lê"}`},
+		{"muda a legenda da API para Rust", sel(), `{"op":"update_node","id":"api","caption":"Go e Rust"}`},
+		{"muda a legenda da API para Rust", sel(), `{"op":"update_node","id":"api","label":"Rust"}`},
+		{"deixa a ligação entre a API e o banco como está", sel(), `{"op":"update_edge","from":"api","to":"banco","async":true}`},
+		{"desfaz o Interno", sel(), rm("g1")},
+		{"desfaz o grupo Interno e o Pix", sel(), rm("pix")},
+		{"põe a API no grupo Interno", sel(), `{"op":"update_node","id":"motor","group":null}`},
 		{"me explica o caminho do pedido", sel(), `{"op":"update_node","id":"api","caption":null}`},
 	} {
 		if got := g.asks(c.message, c.sel, c.ops); len(got) == 0 {
@@ -571,6 +592,8 @@ func TestLooseWordsNeverLetMoreIn(t *testing.T) {
 		{"tira o Pix", rm("pix")}, {"tira o Pix e o banco", rm("pix", "banco")}, {"renomeia o Pix para Boleto", `{"op":"update_node","id":"pix","label":"Boleto"}`},
 		{"o Pix é externo", external}, {"muda o papel do Pix para externo", external}, {"põe um Redis entre a API e o banco", putRedis},
 		{"tira a ligação entre a API e o Pix", `{"op":"remove_edge","from":"api","to":"pix"}`},
+		{"muda a legenda da ligação entre a API e o Pix para cobra", `{"op":"update_edge","from":"api","to":"pix","label":"cobrança"}`},
+		{"o Pix agora se chama Boleto", `{"op":"update_node","id":"pix","label":"Boleto"}`}, {"coloca o Pix no grupo Interno", `{"op":"update_node","id":"pix","group":"g1"}`},
 	}
 	rnd := rand.New(rand.NewPCG(561, 1))
 	for range 40_000 {
@@ -609,6 +632,23 @@ x > y : um
 x > y : dois
 x > z
 `)
+	// Names that only differ by what is politeness, or a final stop.
+	h := newGuard(t, "a \"Pix\"\nb \"Pix agora\"\nc \"Pix!\"\nd \"Banco agora\"\nnota d: Só leitura\n")
+	for message, id := range map[string]string{"tira o Pix agora": "a", "tira o Pix agora!": "b", "tira o Pix!": "a", "por favor, tira o Pix!": "c", "agora por favor tira o Pix agora": "a"} {
+		if got := h.asks(message, chatSelection{}, rm(id)); len(got) == 0 {
+			t.Errorf("%q lets %s out", message, id)
+		}
+	}
+	if got := h.asks("tira o Banco agora!", chatSelection{}, rm("d")); got != nil {
+		t.Errorf("the one name that fits asks: %s", said(got))
+	}
+	if got := h.asks("arruma", chatSelection{}, rm("d")); said(got) != "remove node Banco agora | remove note Só leitura" {
+		t.Errorf("the note is not listed: %s", said(got))
+	}
+	two := newGuard(t, "grupo \"G\" {\n  a \"A\"\n}\ngrupo \"G\" {\n  b \"B\"\n}\nc \"C\"\n")
+	if got := two.asks("põe o C no grupo G", chatSelection{}, `{"op":"update_node","id":"c","group":"g2"}`); len(got) == 0 {
+		t.Error("one of two groups with the name goes in")
+	}
 	for _, c := range []struct {
 		message, ops string
 		asks         bool

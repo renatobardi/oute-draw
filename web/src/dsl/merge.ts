@@ -26,7 +26,7 @@ const groupPaths = (d: Diagram): Map<string, string> => {
 const members = (d: Diagram, key: string) => d.nodes.filter((n) => n.group === key).map((n) => n.id);
 
 /** Grupo de `a` → o mesmo grupo em `b`: pelo caminho de nomes; o que mudou de nome, por ter os mesmos nós. */
-const pairGroups = (a: Diagram, b: Diagram): Map<string, string> => {
+export const pairGroups = (a: Diagram, b: Diagram): Map<string, string> => {
   const paths = new Map([...groupPaths(b)].map(([key, path]) => [path, key]));
   const out = new Map<string, string>();
   const taken = new Set<string>();

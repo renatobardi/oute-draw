@@ -5,7 +5,8 @@
 import { chatErrorText, plainName, previewLines, type AiFailure } from "../ai.ts";
 import { citeSelection } from "../dsl/cite.ts";
 import { metaOf, readDoc } from "../dsl/decompile.ts";
-import { codeFromScene, drawParsed, parseCode, printDsl, type Diagram, type DrawTarget, type Preview, type SceneElement } from "../dsl/index.ts";
+import { codeFromScene, compileDiagram, drawParsed, parseCode, printDsl, type Diagram, type DrawTarget, type ModelElement, type Preview, type SceneElement } from "../dsl/index.ts";
+import { keepHand } from "../dsl/keepHand.ts";
 import { rebaseOps, revertDiagram } from "../dsl/merge.ts";
 import { emptyDiagram, type Shape } from "../dsl/model.ts";
 import { iconWord, shapeWord } from "../dsl/vocab.ts";
@@ -15,7 +16,7 @@ import { recordChange, snapshot, undoPlan, wasRedrawn, type ChatChange } from ".
 export interface Effect {
   action: "remove" | "change" | "add";
   /** `order`: a ordem das mensagens de uma sequência. */
-  kind: "node" | "group" | "edge" | "order";
+  kind: "node" | "group" | "edge" | "note" | "order";
   text: string;
   /** Em "change": o campo, e o valor de antes e o novo; vazio é não ter nenhum. */
   field?: "label" | "caption" | "role" | "icon" | "shape" | "group" | "line";
@@ -109,7 +110,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const createdText = (d: Diagram) =>
   `Desenhei ${plural(d.nodes.length, "nó", "nós")}${d.edges.length ? ` e ${plural(d.edges.length, "ligação", "ligações")}` : ""}. Diga o que mudar.`;
 
-const KINDS = { node: "nó", group: "grupo", edge: "ligação" } as const;
+const KINDS = { node: "nó", group: "grupo", edge: "ligação", note: "nota" } as const;
 const FIELDS = { label: "nome", caption: "legenda", role: "papel", icon: "ícone", shape: "forma", group: "grupo", line: "linha" } as const;
 /** Os papéis com o acento que o código não tem. */
 const ROLES: Record<string, string> = { servico: "serviço", seguranca: "segurança" };
@@ -119,7 +120,7 @@ export const effectLines = (list: readonly Effect[]): string[] =>
   list.map(({ action, kind, text, field, from = "", to = "" }) => {
     if (kind === "order") return "Mudar a ordem das mensagens";
     const name = `“${plainName(text)}”`;
-    if (action !== "change" || !field) return `${{ remove: "Tirar", add: "Acrescentar", change: "Mudar" }[action]} ${kind === "edge" ? "a" : "o"} ${KINDS[kind]} ${name}`;
+    if (action !== "change" || !field) return `${{ remove: "Tirar", add: "Acrescentar", change: "Mudar" }[action]} ${kind === "edge" || kind === "note" ? "a" : "o"} ${KINDS[kind]} ${name}`;
     const value = (v: string) => {
       if (!v) return "nenhum";
       if (field === "role") return ROLES[v] ?? v;
@@ -149,6 +150,8 @@ export class Conversation {
   private changes: { entry: number; change: ChatChange }[] = [];
   private pending: { entry: number; asked: string; answer: ChatAnswer } | null = null;
   private ids = 0;
+  /** O que o último código desenha, sem nada da mão: poupa um layout na fala seguinte. */
+  private drawn: { code: string; elements: readonly ModelElement[] } | null = null;
   /** O pedido em curso; outro valor quer dizer que a pessoa desistiu dele. */
   private run = 0;
 
@@ -329,10 +332,16 @@ export class Conversation {
       // A paleta escolhida no painel mora no desenho, não no código.
       const palette = readDoc(engine.elements())?.doc.style.palette;
       if (palette) read.diagram.style.palette = palette;
+      const here = now === null ? null : parseCode(now).diagram;
+      if (here && palette) here.style.palette = palette;
       let change: ChatChange | undefined;
+      let base: readonly ModelElement[] = [];
       const target: DrawTarget = {
         elements: () => engine.elements(),
-        applyDiagram: (model, files, remove) => {
+        applyDiagram: (fresh, files, remove) => {
+          this.drawn = { code, elements: fresh as readonly ModelElement[] };
+          // Link, cor, cadeado… que alguém pôs à mão não estão no código, e a fala não os pediu de volta.
+          const model = here ? keepHand(engine.elements(), here, base, read.diagram, fresh as readonly ModelElement[]) : fresh;
           const ids = new Set([...remove, ...model.map((el) => (el as { id: string }).id)]);
           const before = snapshot(engine.elements(), ids);
           const selected = Object.keys(engine.appState().selectedElementIds);
@@ -346,6 +355,7 @@ export class Conversation {
         },
       };
       try {
+        if (here && now) base = this.drawn?.code === now ? this.drawn.elements : (await compileDiagram(here, now)).elements;
         await drawParsed(target, read.diagram, code, this.deps.prepare, () => alive() && codeFromScene(engine.elements()) === now);
       } catch {
         return "Não foi possível montar o desenho com esta resposta. Nada mudou: escreva de outro jeito.";

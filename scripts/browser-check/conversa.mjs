@@ -302,7 +302,11 @@ if (parte("acoes")) for (const w of [1280, 390]) {
   const outra = { ...mao, id: "mao-bola", type: "ellipse", x: mao.x + 260, boundElements: [{ id: "mao-seta", type: "arrow" }], groupIds: [] };
   const seta = { ...els.find((e) => e.id === "dsl-e-0"), id: "mao-seta", x: mao.x + 161, y: mao.y + 30, width: 98, height: 0, points: [[0, 0], [98, 0]], startBinding: { elementId: "mao-caixa", focus: 0, gap: 1 }, endBinding: { elementId: "mao-bola", focus: 0, gap: 1 }, customData: undefined, groupIds: [], index: null, version: 1 };
   const banco = els.filter((e) => e.customData?.dsl?.id === "banco").map((e) => ({ ...e, y: e.y + 90 }));
-  bia.muda(mao, texto, outra, seta, ...banco); await espera(900);
+  // Link, cadeado e estilo que ela pôs num nó e numa seta do diagrama.
+  const posto = { "dsl-n-api": { link: "https://exemplo.test/", locked: true, opacity: 40, strokeColor: "#ff0000", backgroundColor: "#ffff00", strokeWidth: 4 }, "dsl-e-0": { strokeColor: "#0000ff", strokeWidth: 4 } };
+  const comEstilo = Object.entries(posto).map(([k, v]) => ({ ...els.find((e) => e.id === k), ...v }));
+  const falta = () => Object.entries(posto).flatMap(([k, v]) => Object.keys(v).filter((f) => els.find((e) => e.id === k)?.[f] !== v[f]).map((f) => `${k} ${f}`));
+  bia.muda(mao, texto, outra, seta, ...banco, ...comEstilo); await espera(900);
   els = await vivos(id);
   const daMao = () => JSON.stringify(els.filter((e) => e.id.startsWith("mao-")).map((e) => [e.id, Math.round(e.x), Math.round(e.y), e.text, e.groupIds, e.points?.map((p) => p.map(Math.round))]).sort());
   // Uma fala qualquer guarda o retrato de agora; a de baixo o usa.
@@ -311,7 +315,10 @@ if (parte("acoes")) for (const w of [1280, 390]) {
   await t.diz("põe um Redis entre a API e o banco"); await t.salvo(); els = await vivos(id);
   const y1 = els.find((e) => e.id === "dsl-n-banco").y;
   confere(els.filter((e) => e.id.startsWith("mao-")).length === 4 && daMao() === m0, "o que é da mão (grupo, texto preso e seta presa) não muda com a fala");
+  confere(falta().length === 0, `link, cadeado, opacidade e estilo postos à mão num nó e numa seta ficam com a fala: ${falta().join(", ") || "todos"}`);
+  if (dir && engine === "chromium") await page.screenshot({ path: `${dir}/05-editor-conversa-estilo-a-mao-claro-depois-${w}.png` });
   await t.diz("desfaz"); await t.salvo(); els = await vivos(id);
+  confere(falta().length === 0, "e com o desfaz");
   confere(Math.abs(els.find((e) => e.id === "dsl-n-banco").y - y0) < 1 && Math.abs(y1 - y0) > 40 && daMao() === m0, `o Banco arrastado à mão vai ao layout com a fala (${Math.round(y1 - y0)} px) e volta ao lugar dele com "desfaz"`);
   bia.sai();
   // O link das Configurações abre em outra aba.

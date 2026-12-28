@@ -55,7 +55,7 @@ type Fake = ReturnType<typeof fakeEngine>;
 
 const live = (e: Fake) => e.elements().filter((x) => !x.isDeleted);
 /** O desenho sem o que muda a cada gravação: igual quer dizer igual na tela. */
-const look = (e: Fake) => live(e).map(({ version: _v, ...rest }) => JSON.stringify(rest)).sort();
+const look = (e: Fake) => live(e).map(({ version: _v, ...rest }) => JSON.stringify(Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== null).sort(([a], [b]) => (a < b ? -1 : 1))))).sort();
 const code = (e: Fake) => codeFromScene(e.elements()) ?? "";
 
 const start = (engine: Fake, answers: (ChatAnswer | Error | ((body: ChatRequest) => ChatAnswer | Promise<ChatAnswer>))[], more: Partial<ChatDeps> = {}) => {
@@ -134,6 +134,50 @@ test("o que foi feito à mão e o que não foi citado não mudam", async () => {
   const { x: _x2, y: _y2, version: _v2, boundElements: _b2, index: _i2, ...after } = engine.get("dsl-n-api");
   assert.deepEqual(after, api, "o nó não citado só muda de lugar");
   for (const line of ['cliente "Cliente" [papel: externo]', 'api "API" [papel: servico]', 'banco "Banco" [papel: dados]', "cliente > api"]) assert.ok(code(engine).includes(line), line);
+});
+
+test("link, cadeado e estilo postos à mão num nó, no nome, num grupo e numa seta ficam, seja qual for a fala; e “desfaz” volta ao de antes", async () => {
+  const source = 'grupo "Fora" {\n  z "Z"\n}\ngrupo "Dentro" {\n  api "API"\n}\nbanco "Banco" [papel: dados]\napi > z : um\napi > banco : SQL\n';
+  const node = { link: "https://exemplo.test/", locked: true, opacity: 40, strokeColor: "#ff0000", backgroundColor: "#00ff00", strokeWidth: 4, fillStyle: "hachure", groupIds: ["dsl-ng-banco", "da-mao"] };
+  const line = { link: "https://exemplo.test/seta", strokeColor: "#0000ff", strokeWidth: 4, opacity: 60, endArrowhead: "circle" };
+  const text = { strokeColor: "#112233", fontSize: 30, width: 90, height: 38 };
+  const box = { strokeColor: "#abcdef", link: "https://exemplo.test/grupo" };
+  const pick = (el: El, like: object) => Object.fromEntries(Object.keys(like).map((k) => [k, el[k]]));
+  // As ligações e os grupos se contam pela ordem no código: cada fala desloca a contagem de um jeito.
+  const says: [string, unknown[], Partial<typeof node>?][] = [
+    ["acrescenta", [{ op: "add_node", id: "novo", label: "Novo" }, { op: "add_edge", from: "novo", to: "api", index: 1 }]],
+    ["tira outro", [{ op: "remove_node", id: "z" }]],
+    ["tira o grupo", [{ op: "remove_group", id: "g1" }]],
+    ["troca o papel", [{ op: "update_node", id: "banco", role: "externo" }], { strokeColor: undefined, backgroundColor: undefined }],
+    ["troca o rótulo", [{ op: "update_edge", from: "api", to: "banco", label: "lê" }]],
+    ["troca o nome", [{ op: "update_node", id: "banco", label: "Banco de dados" }]],
+  ];
+  for (const [name, ops, redone = {}] of says) {
+    const engine = fakeEngine([HAND]);
+    await drawParsed(engine as never, parseCode(source).diagram, source);
+    engine.touch("dsl-n-banco", node);
+    engine.touch("dsl-n-banco-label", text);
+    engine.touch("dsl-e-1", line);
+    engine.touch("dsl-g-g2", box);
+    const before = look(engine);
+    const { chat, said } = start(engine, [{ say: "Pronto.", dsl: "x", ops }]);
+    assert.ok(await chat.send(name), said().text);
+    const got = pick(engine.get("dsl-n-banco"), node);
+    for (const [k, v] of Object.entries(node)) {
+      if (k in redone) assert.notEqual(got[k], v, `${name}: ${k} é o do papel novo`);
+      else assert.deepEqual(got[k], v, `${name}: ${k}`);
+    }
+    const arrow = live(engine).find((e) => e.type === "arrow" && (e.endBinding as { elementId: string }).elementId === "dsl-n-banco")!;
+    assert.deepEqual(pick(arrow, line), line, name);
+    assert.equal(live(engine).filter((e) => e.strokeColor === "#0000ff").length, 1, `${name}: só a seta dela`);
+    const label = engine.get("dsl-n-banco-label");
+    assert.deepEqual(pick(label, { strokeColor: 0, fontSize: 0, height: 0 }), { strokeColor: "#112233", fontSize: 30, height: 38 }, name);
+    const tile = engine.get("dsl-n-banco");
+    assert.ok(Math.abs(label.x + (label.width as number) / 2 - tile.x - (tile.width as number) / 2) < 1, `${name}: o nome no meio do nó`);
+    assert.equal(live(engine).filter((e) => e.strokeColor === "#abcdef").length, 1, name);
+    await chat.send("desfaz");
+    assert.deepEqual(look(engine), before, `${name}: desfeito`);
+  }
 });
 
 /** Um desenho com o Redis já posto pela conversa. */
@@ -287,6 +331,7 @@ test("rótulo hostil: o que a resposta tira ou renomeia sem a fala citar espera 
     ops: [{ op: "remove_node", id: "banco" }, { op: "update_node", id: "api", label: "PWNED" }],
     confirm: [
       { action: "remove", kind: "node", text: "Banco" },
+      { action: "remove", kind: "note", text: "Só leitura" },
       { action: "change", kind: "node", text: "A\u202ePI", field: "label", from: "API", to: "PWNED" },
       { action: "change", kind: "node", text: "Pix", field: "role", from: "servico", to: "externo" },
       { action: "change", kind: "node", text: "Pix", field: "icon", from: "database", to: "" },
@@ -304,6 +349,7 @@ test("rótulo hostil: o que a resposta tira ou renomeia sem a fala citar espera 
   assert.ok(said().asks);
   assert.deepEqual(said().lines, [
     "Tirar o nó “Banco”",
+    "Tirar a nota “Só leitura”",
     "Nó “API”: nome, de “API” para “PWNED”",
     "Nó “Pix”: papel, de serviço para externo",
     "Nó “Pix”: ícone, de banco para nenhum",

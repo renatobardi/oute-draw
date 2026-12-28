@@ -21,9 +21,13 @@ import (
 //
 //	tira <items>                          tira tudo [menos <items>]
 //	tira a ligação entre <item> e <item>
-//	renomeia <item> para <name>
+//	renomeia <item> para <name>           muda o nome de <item> para <name>
+//	chama <item> de <name>                <item> agora se chama <name>
+//	muda a legenda de <item> para <text>  muda a legenda da ligação entre <item> e <item> para <text>
+//	deixa a ligação entre <item> e <item> tracejada
 //	<items> é <role>                      muda [o papel de] <items> para <role>, and with "tudo"
-//	agrupa <items> em <name>
+//	agrupa <items> em <name>              põe <items> no grupo <name>
+//	desfaz o grupo <item>
 //	põe <new> entre <item> e <item>       (frees only the connection between the two)
 //
 // An item is the whole name of a node or a group, its id, or "este" for what is selected.
@@ -31,7 +35,7 @@ import (
 // effect is one thing an answer does to the drawing, as the screen lists it.
 type effect struct {
 	Action string `json:"action"` // "remove", "change" or "add"
-	Kind   string `json:"kind"`   // "node", "group", "edge", or "order" for the messages of a sequence
+	Kind   string `json:"kind"`   // "node", "group", "edge", "note", or "order" for the messages of a sequence
 	Text   string `json:"text"`   // its name before
 	Field  string `json:"field,omitempty"`
 	From   string `json:"from,omitempty"`
@@ -48,7 +52,7 @@ type wish struct {
 	remove []string   // keys of what goes out
 	field  string     // the field that changes in items
 	items  []string   // keys
-	value  string     // what the field becomes, as tokens
+	values []string   // what the field may become, as tokens: with and without the final stop
 	among  *[2]string // node ids: something new goes between them
 }
 
@@ -94,10 +98,15 @@ func words(list string) map[string]bool {
 var (
 	takeOut = words("tira tire tirar retira retire retirar remove remova remover apaga apague apagar exclui exclua excluir deleta delete deletar")
 	rename  = words("renomeia renomeie renomear")
+	call    = words("chama chame chamar")
+	leave   = words("deixa deixe deixar")
+	undo    = words("desfaz desfaca desfazer")
 	change  = words("muda mude mudar troca troque trocar marca marque marcar")
 	gather  = words("agrupa agrupe agrupar")
 	place   = words("poe por ponha coloca coloque colocar adiciona adicione adicionar bota bote inclui inclua incluir")
 	becomes = words("e sao vira viram")
+	of      = words("de do da")
+	joint   = words("ligacao conexao seta")
 	article = words("o a os as um uma")
 	asking  = words("explica explique explicar descreve descreva descrever mostra mostre diz diga conta conte qual quais quem como onde quando quanto quantos quantas porque")
 	single  = words("este esta esse essa isto isso")
@@ -110,49 +119,54 @@ var (
 	undoForms = words("desfaz desfaca desfazer desfaz_isso desfaca_isso desfazer_isso desfaz_a_ultima desfaz_a_ultima_mudanca desfaz_o_que_voce_fez desfazer_o_que_voce_fez volta volta_atras")
 )
 
-// courtesy takes the politeness and the final stop off the two ends of a message. A "?" stays,
-// unless it is the one of "pode tirar o Pix?".
-func courtesy(t []string) []string {
-	for len(t) > 0 && (t[len(t)-1] == "." || t[len(t)-1] == "!") {
-		t = t[:len(t)-1]
-	}
-	asked := len(t) > 0 && t[len(t)-1] == "?"
-	if asked {
-		t = t[:len(t)-1]
+// courtesy takes the politeness and the final stop off the two ends of a message, and returns
+// every step on the way, the whole message first: a name may end in "agora" or in "!". question
+// reports a "?" at the end, unless it is the one of "pode tirar o Pix?".
+func courtesy(t []string) (steps [][]string, question bool) {
+	steps = [][]string{t}
+	cut := func(head bool, parts ...string) bool {
+		for _, p := range parts {
+			w := strings.Fields(p)
+			if n := len(t) - len(w); n > 0 && head && slices.Equal(t[:len(w)], w) {
+				t = t[len(w):]
+			} else if n > 0 && !head && slices.Equal(t[n:], w) {
+				t = t[:n]
+			} else {
+				continue
+			}
+			steps = append(steps, t)
+			return true
+		}
+		return false
 	}
 	can := false
+	for cut(false, ".", "!") {
+	}
+	asked := cut(false, "?")
 	for {
-		n := len(t)
-		for _, head := range [][]string{{"por", "favor"}, {"agora"}, {"pode"}, {"poderia"}, {","}} {
-			if len(t) > len(head) && slices.Equal(t[:len(head)], head) {
-				can = can || head[0] == "pode" || head[0] == "poderia"
-				t = t[len(head):]
-			}
-		}
-		for _, tail := range [][]string{{"por", "favor"}, {"obrigado"}, {"obrigada"}, {"agora"}, {","}} {
-			if len(t) > len(tail) && slices.Equal(t[len(t)-len(tail):], tail) {
-				t = t[:len(t)-len(tail)]
-			}
-		}
-		if len(t) == n {
+		if cut(true, "pode", "poderia") {
+			can = true
+		} else if !cut(true, "por favor", "agora", ",") {
 			break
 		}
 	}
-	if asked && !can {
-		return append(slices.Clone(t), "?")
+	for cut(false, ".", "!", "por favor", "obrigado", "obrigada", "agora", ",") {
 	}
-	return t
+	return steps, asked && !can
 }
 
 // asksUndo reports whether the message is, whole, one that takes back the last change.
-func asksUndo(message string) bool { return undoForms[strings.Join(courtesy(tokens(message)), "_")] }
+func asksUndo(message string) bool {
+	steps, question := courtesy(tokens(message))
+	return !question && undoForms[strings.Join(steps[len(steps)-1], "_")]
+}
 
-// isQuestion reports whether the message asks something: then not even what comes in goes in by itself.
+// isQuestion reports whether the message starts by asking: then not even what comes in goes in by itself.
 func isQuestion(t []string) bool {
 	if len(t) > 0 && t[0] == "me" {
 		t = t[1:]
 	}
-	return slices.Contains(t, "?") || len(t) > 0 && asking[t[0]] || len(t) > 1 && (t[0] == "o" || t[0] == "por") && t[1] == "que"
+	return len(t) > 0 && asking[t[0]] || len(t) > 1 && (t[0] == "o" || t[0] == "por") && t[1] == "que"
 }
 
 // reader matches the forms against the items of one drawing.
@@ -215,6 +229,19 @@ func (r *reader) item(i int, found func(keys []string, end int)) {
 	}
 }
 
+// itemOf is item after "de", "do" or "da" at i, the last two with the article in them.
+func (r *reader) itemOf(i int, found func(keys []string, end int)) {
+	if r.t[i] == "de" {
+		r.item(i+1, found)
+		return
+	}
+	whole := r.t
+	r.t = slices.Clone(whole)
+	r.t[i] = "o"
+	r.item(i, found)
+	r.t = whole
+}
+
 // list calls found with every way to read "<item>, <item> e <item>" at i.
 func (r *reader) list(i int, before []string, found func(keys []string, end int)) {
 	r.item(i, func(keys []string, end int) {
@@ -244,8 +271,8 @@ func (r *reader) role(i int) string {
 	return roleWords[r.t[i]]
 }
 
-// pair calls found with every "entre <node> e <node>" that ends the message.
-func (r *reader) pair(i int, found func(a, b string)) {
+// pair calls found with every "entre <node> e <node>" at i.
+func (r *reader) pair(i int, found func(a, b string, end int)) {
 	if !r.is(i, "entre") {
 		return
 	}
@@ -254,15 +281,34 @@ func (r *reader) pair(i int, found func(a, b string)) {
 			return
 		}
 		r.item(end+1, func(b []string, end int) {
-			if end == len(r.t) && len(a) == 1 && len(b) == 1 && a[0][0] == 'n' && b[0][0] == 'n' && a[0] != b[0] {
-				found(a[0][2:], b[0][2:])
+			if len(a) == 1 && len(b) == 1 && a[0][0] == 'n' && b[0][0] == 'n' && a[0] != b[0] {
+				found(a[0][2:], b[0][2:], end)
 			}
 		})
 	})
 }
 
 // readWish reads the message. ok is false when it is in no form, or can be read in two ways.
-func readWish(t []string, sel chatSelection, o dsl.Outline) (wish, bool) {
+func readWish(message string, sel chatSelection, o dsl.Outline) (wish, bool) {
+	steps, question := courtesy(tokens(message))
+	if question {
+		return wish{}, false
+	}
+	readings := map[string]wish{}
+	for _, t := range steps {
+		if len(t) > 0 && !read(t, sel, o, readings) {
+			return wish{}, false
+		}
+	}
+	for _, w := range readings {
+		return w, len(readings) == 1
+	}
+	return wish{}, false
+}
+
+// read adds to readings every way to read t whole as one of the forms. It returns false when a
+// name in it is of two things, or there are too many ways to try.
+func read(t []string, sel chatSelection, o dsl.Outline, readings map[string]wish) bool {
 	r := &reader{t: t}
 	add := func(key, name string) {
 		r.items = append(r.items, struct {
@@ -287,7 +333,6 @@ func readWish(t []string, sel chatSelection, o dsl.Outline) (wish, bool) {
 			}
 		}
 	}
-	readings := map[string]wish{}
 	got := func(w wish) {
 		slices.Sort(w.remove)
 		slices.Sort(w.items)
@@ -295,14 +340,21 @@ func readWish(t []string, sel chatSelection, o dsl.Outline) (wish, bool) {
 		if w.among != nil {
 			among = strings.Join(w.among[:], ">")
 		}
-		readings[fmt.Sprintf("%q %q %q %q %q", w.remove, w.field, w.items, w.value, among)] = w
+		key := fmt.Sprintf("%q %q %q %q", w.remove, w.field, w.items, among)
+		w.values = append(w.values, readings[key].values...)
+		readings[key] = w
 	}
-	if len(t) == 0 {
-		return wish{}, false
+	// become is a field of things that takes the rest of the message, from i, as it is.
+	become := func(field string, keys []string, i int) {
+		if i < len(t) {
+			got(wish{field: field, items: keys, values: []string{strings.Join(t[i:], " ")}})
+		}
 	}
+	to := func(i int) bool { return r.is(i, "para") || r.is(i, "pra") }
+	edge := func(a, b string) []string { return []string{"e " + a + ">" + b, "e " + b + ">" + a} }
 	setRole := func(keys []string, end int) {
 		if role := r.role(end); role != "" {
-			got(wish{field: "role", items: keys, value: role})
+			got(wish{field: "role", items: keys, values: []string{role}})
 		}
 	}
 
@@ -324,8 +376,12 @@ func readWish(t []string, sel chatSelection, o dsl.Outline) (wish, bool) {
 				})
 			}
 		}
-		if r.is(1, "a", "ligacao") || r.is(1, "a", "conexao") || r.is(1, "a", "seta") {
-			r.pair(3, func(a, b string) { got(wish{remove: []string{"e " + a + ">" + b, "e " + b + ">" + a}}) })
+		if len(t) > 2 && t[1] == "a" && joint[t[2]] {
+			r.pair(3, func(a, b string, end int) {
+				if end == len(t) {
+					got(wish{remove: edge(a, b)})
+				}
+			})
 		}
 		r.list(1, nil, func(keys []string, end int) {
 			if end == len(t) {
@@ -334,19 +390,69 @@ func readWish(t []string, sel chatSelection, o dsl.Outline) (wish, bool) {
 		})
 	case rename[t[0]]:
 		r.item(1, func(keys []string, end int) {
-			if len(keys) == 1 && end+1 < len(t) && (t[end] == "para" || t[end] == "pra") {
-				got(wish{field: "label", items: keys, value: strings.Join(t[end+1:], " ")})
+			if len(keys) == 1 && to(end) {
+				become("label", keys, end+1)
+			}
+		})
+	case call[t[0]]:
+		r.item(1, func(keys []string, end int) {
+			if len(keys) == 1 && r.is(end, "de") {
+				become("label", keys, end+1)
+			}
+		})
+	case undo[t[0]] && r.is(1, "o", "grupo"):
+		r.item(1, func(keys []string, end int) {
+			if end == len(t) && keys[0][0] == 'g' {
+				got(wish{remove: keys})
+			}
+		})
+	case leave[t[0]] && len(t) > 2 && t[1] == "a" && joint[t[2]]:
+		r.pair(3, func(a, b string, end int) {
+			if r.is(end, "tracejada") || r.is(end, "assincrona") {
+				if end+1 == len(t) {
+					got(wish{field: "line", items: edge(a, b), values: []string{"tracejada"}})
+				}
 			}
 		})
 	case gather[t[0]]:
 		r.list(1, nil, func(keys []string, end int) {
-			if end+1 < len(t) && t[end] == "em" {
-				got(wish{field: "group", items: keys, value: strings.Join(t[end+1:], " ")})
+			if r.is(end, "em") {
+				become("group", keys, end+1)
 			}
 		})
 	case place[t[0]]:
 		for i := 2; i < len(t); i++ {
-			r.pair(i, func(a, b string) { got(wish{among: &[2]string{a, b}}) })
+			r.pair(i, func(a, b string, end int) {
+				if end == len(t) {
+					got(wish{among: &[2]string{a, b}})
+				}
+			})
+		}
+		r.list(1, nil, func(keys []string, end int) {
+			if r.is(end, "no", "grupo") {
+				become("group", keys, end+2)
+			}
+		})
+	}
+	for _, f := range []struct{ article, name, field string }{{"o", "nome", "label"}, {"a", "legenda", "caption"}, {"a", "legenda", "label"}, {"o", "rotulo", "label"}} {
+		if !change[t[0]] || !r.is(1, f.article, f.name) || len(t) < 5 || !of[t[3]] {
+			continue
+		}
+		if joint[t[4]] && t[3] == "da" && f.name != "nome" {
+			if f.field == "label" {
+				r.pair(5, func(a, b string, end int) {
+					if to(end) {
+						become("label", edge(a, b), end+1)
+					}
+				})
+			}
+		}
+		if f.name == "nome" || f.field == "caption" {
+			r.itemOf(3, func(keys []string, end int) {
+				if len(keys) == 1 && to(end) {
+					become(f.field, keys, end+1)
+				}
+			})
 		}
 	}
 	if change[t[0]] {
@@ -354,21 +460,21 @@ func readWish(t []string, sel chatSelection, o dsl.Outline) (wish, bool) {
 		if r.is(1, "o", "papel") || r.is(1, "a", "cor") {
 			from = 3
 		}
-		to := func(keys []string, end int) {
-			if r.is(end, "para") || r.is(end, "pra") {
+		role := func(keys []string, end int) {
+			if to(end) {
 				setRole(keys, end+1)
 			}
 		}
 		if r.is(from, "tudo") {
-			to(everything, from+1)
+			role(everything, from+1)
 		}
 		if from == 3 && r.is(from, "de", "tudo") {
-			to(everything, from+2)
+			role(everything, from+2)
 		}
 		if from == 1 {
-			r.list(from, nil, to)
-		} else if from < len(t) && slices.Contains([]string{"de", "do", "da"}, t[from]) {
-			r.item(from+1, to)
+			r.list(from, nil, role)
+		} else if from < len(t) && of[t[from]] {
+			r.itemOf(from, role)
 		}
 	}
 	if r.is(0, "tudo") && len(t) > 1 && becomes[t[1]] {
@@ -378,14 +484,11 @@ func readWish(t []string, sel chatSelection, o dsl.Outline) (wish, bool) {
 		if end < len(t) && becomes[t[end]] {
 			setRole(keys, end+1)
 		}
+		if len(keys) == 1 && (r.is(end, "agora", "se", "chama") || r.is(end, "se", "chama")) {
+			become("label", keys, slices.Index(t[end:], "chama")+end+1)
+		}
 	})
-	if len(readings) != 1 || r.unsure || r.steps > maxSteps {
-		return wish{}, false
-	}
-	for _, w := range readings {
-		return w, true
-	}
-	return wish{}, false
+	return !r.unsure && r.steps <= maxSteps
 }
 
 // keeps reports whether k stays when keys do: it is one of them, or is around or inside one.
@@ -584,6 +687,14 @@ func effects(a, b dsl.Outline) []effect {
 	for _, x := range fresh {
 		add(effect{Action: "add", Kind: "edge", Text: labels[x.from] + " → " + labels[x.to], key: "e " + x.from + ">" + x.to})
 	}
+	notes := slices.Clone(b.Notes)
+	for _, n := range a.Notes {
+		if at := slices.Index(notes, n); at >= 0 {
+			notes = slices.Delete(notes, at, at+1)
+			continue
+		}
+		add(effect{Action: "remove", Kind: "note", Text: n, follows: true}) // only with what it is about
+	}
 	// In a sequence the order is the time.
 	if (a.Kind == dsl.KindSequence || b.Kind == dsl.KindSequence) && !slices.Equal(orderA, orderB) {
 		add(effect{Action: "change", Kind: "order"})
@@ -626,8 +737,24 @@ func (w wish) allows(e effect, all []effect, a dsl.Outline) bool {
 		return e.Kind != "edge" || between(a, e.key) == 1
 	case e.follows:
 		return true // its cause is judged by itself
-	case e.Action == "change" && e.Kind != "edge" && w.field != "" && e.Field == w.field && slices.Contains(w.items, e.key):
-		return strings.Join(tokens(e.raw), " ") == w.value
+	case e.Action == "change" && w.field != "" && e.Field == w.field && slices.Contains(w.items, e.key):
+		if e.Kind == "edge" && between(a, e.key) != 1 {
+			return false
+		}
+		value := strings.Join(tokens(e.raw), " ")
+		if e.Field == "group" {
+			// Two groups with that name: the message does not say which.
+			same := 0
+			for _, g := range a.Groups {
+				if strings.Join(tokens(g.Name), " ") == value {
+					same++
+				}
+			}
+			if same > 1 {
+				return false
+			}
+		}
+		return slices.Contains(w.values, value)
 	case e.Action == "remove" && e.Kind == "edge" && w.among != nil:
 		x, y, _ := strings.Cut(strings.TrimPrefix(e.key, "e "), ">")
 		if [2]string{x, y} != *w.among && [2]string{y, x} != *w.among || between(a, e.key) != 1 {
@@ -660,9 +787,12 @@ func between(o dsl.Outline, key string) int {
 // when it may go in directly.
 func toConfirm(body chatRequest, before, after dsl.Outline) []effect {
 	all := effects(before, after)
-	t := courtesy(tokens(body.Message))
-	w, _ := readWish(t, body.Selection, before)
-	question := isQuestion(t)
+	w, ok := readWish(body.Message, body.Selection, before)
+	if !ok {
+		w = wish{}
+	}
+	steps, question := courtesy(tokens(body.Message))
+	question = question || isQuestion(steps[len(steps)-1])
 	if slices.ContainsFunc(all, func(e effect) bool { return !w.allows(e, all, before) || question && e.Action == "add" }) {
 		return all
 	}
