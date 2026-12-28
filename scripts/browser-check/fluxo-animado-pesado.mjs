@@ -18,7 +18,7 @@ const casos = (N) => ({
   texto:varios(N).map((i) => ({...comum,id:"t"+i,type:"text",x:i%400,y:(i*7)%480,width:400,height:20,fontSize:16,fontFamily:6,text:"palavras para medir o texto ".repeat(3)})),
   
 });
-const QUASE = { base: 1, opaco: 16, cheio: 32, recorte: 12, pontilhado: 11, traco: 20, setas: 43, tracejado: 64, texto: 900 };
+const QUASE = { base: 1, opaco: 16, cheio: 32, recorte: 10, pontilhado: 11, traco: 20, setas: 43, tracejado: 64, texto: 900 };
 const so = process.argv[2];
 const browser = await launch();
 const { page } = await open(browser, { width: 1280, theme: "claro" });

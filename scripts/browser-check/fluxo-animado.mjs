@@ -265,6 +265,14 @@ if (FASE !== "antes") {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   confere((await janela.count()) === 0, "Esc fecha a janela Exportar");
+  await menu("Exportar imagem…");
+  await janela.waitFor();
+  await page.mouse.click(4, 400);
+  await page.waitForTimeout(400);
+  confere((await janela.count()) === 1, "clique fora não fecha a janela Exportar (como antes)");
+  await janela.getByRole("button", { name: "Fechar" }).click();
+  await page.waitForTimeout(300);
+  confere((await janela.count()) === 0, "o botão Fechar fecha a janela Exportar");
 }
 
 // ------------------------------------------------------------ a janela Compartilhar
@@ -281,6 +289,11 @@ if (FASE !== "antes") {
     await guarda(page, "05-editor-exportar");
     await page.keyboard.press("Escape");
   }
+  // Com o desenho todo selecionado atrás da janela: nenhuma tecla pode chegar nele.
+  await page.mouse.click(width / 2, 740);
+  await page.keyboard.press(`${(await page.evaluate(() => /Mac/.test(navigator.platform))) ? "Meta" : "Control"}+a`);
+  await page.waitForTimeout(1500);
+  const guardado = await versoes(id);
   await page.getByRole("button", { name: "Compartilhar" }).click();
   const janela = page.getByRole("dialog");
   const secao = janela.getByRole("region", { name: "Incorporar como imagem" });
@@ -296,9 +309,17 @@ if (FASE !== "antes") {
   await secao.evaluate((s) => s.scrollIntoView({ block: "end" }));
   await page.waitForTimeout(200);
   await guarda(page, "05-editor-compartilhar");
+  for (const k of ["Delete", "Backspace", "Tab", "Shift+Tab", "ArrowLeft", "ArrowDown"]) await page.keyboard.press(k);
+  await page.waitForTimeout(1500);
+  confere((await versoes(id)) === guardado, "com Compartilhar aberta, Delete, Backspace, Tab e setas não mexem no desenho");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   confere((await janela.count()) === 0, "Esc fecha a janela Compartilhar");
+  await page.getByRole("button", { name: "Compartilhar" }).click();
+  await janela.waitFor();
+  await page.mouse.click(4, 400);
+  await page.waitForTimeout(400);
+  confere((await janela.count()) === 0, "clique fora fecha a janela Compartilhar (como antes)");
 }
 
 // ------------------------------------------------------------ a apresentação
