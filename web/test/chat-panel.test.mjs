@@ -70,13 +70,16 @@ const openPanel = async (answers = [], credit = {}) => {
   document.body.append(host);
   const heard = [];
   const listen = (e) => heard.push(e.key);
-  document.addEventListener("keydown", listen);
+  for (const type of ["keydown", "keyup"]) document.addEventListener(type, listen);
   const reactRoot = lib.createRoot(host);
   await lib.act(async () => reactRoot.render(lib.createElement(lib.ChatPanel, { chat, selection: "", hasDiagram: true })));
   await lib.act(async () => {});
   const field = () => host.querySelector("textarea");
   const button = (text) => [...host.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent).includes(text));
-  const press = (el, key, more = {}) => lib.act(async () => void el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more })));
+  const press = (el, key, more = {}) =>
+    lib.act(async () => {
+      for (const type of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...more }));
+    });
   const type = (value) =>
     lib.act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field(), value);
@@ -88,7 +91,7 @@ const openPanel = async (answers = [], credit = {}) => {
     for (let i = 0; i < 8; i++) await lib.act(async () => new Promise((ok) => setTimeout(ok, 0)));
   };
   const unmount = async () => {
-    document.removeEventListener("keydown", listen);
+    for (const type of ["keydown", "keyup"]) document.removeEventListener(type, listen);
     await lib.act(async () => reactRoot.unmount());
     host.remove();
   };

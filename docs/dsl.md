@@ -299,6 +299,26 @@ serviços", "adicione um cache entre a API e o banco"). Rota: `POST /api/ai/edit
   dele se perdem. Os ids dos **grupos** (`g1`…) seguem a ordem do código: acrescentar ou remover um grupo
   renumera os que vêm depois, sem mudar nome, papel nem o que há dentro deles.
 
+### Conversar com o Draw
+
+**Conversar com o Draw** (botão no cabeçalho e item do menu) abre um painel ao lado do desenho, que continua à vista: uma fala de cada vez,
+e o diagrama muda na hora, sem prévia. Rota: `POST /api/scenes/{id}/chat` (`message`, `dsl`, `selection`, `turns`), só para
+quem edita o workspace. Quem só lê recebe 403, e o link compartilhado não tem a rota.
+
+- **O que a IA recebe.** O código do diagrama, os ids, o que está selecionado ("este", "esses dois") e as últimas 12 falas,
+  cada uma até 400 caracteres e 4 KiB no total. O pedido inteiro tem teto de 64 KiB; as falas saem primeiro, e o diagrama que sozinho passa dele é recusado
+  antes de a IA ser chamada (413, `ai_input_too_large`). O que foi feito à mão e os comentários não vão.
+- **O que ela devolve.** Uma frase e as mesmas operações da edição, conferidas do mesmo jeito. Pergunta sobre o desenho volta só com a
+  frase. No desenho sem diagrama, a fala segue o caminho do "Texto para diagrama". A raia é recusada com a mesma frase da edição, sem gastar crédito.
+- **Aplicar.** É um passo do histórico por fala. Os nós deslizam até o lugar novo, e o que entrou fica destacado só na tela de quem conversa.
+  As operações são aplicadas ao desenho **de agora**: se alguém mudou outra coisa enquanto a IA respondia, ficam as duas mudanças; se
+  mudou a mesma coisa, nada é aplicado e a fala volta ao campo.
+- **"Desfaz"**, escrito ou no botão, volta a última mudança **da conversa**, sem passar pela IA. O que outra pessoa fez depois fica.
+- **Rótulo não é ordem.** O que está escrito no desenho vai para a IA marcado como dado. Se a resposta tira ou renomeia algo que a fala
+  não citou, o painel lista o que é e só aplica se a pessoa disser. A conferência lê a fala, nunca o desenho; o que ela não segura é uma mudança de outro tipo (por exemplo,
+  um papel trocado), que aparece na lista do que mudou e volta com "Desfazer".
+- **Não é guardada.** As falas vivem na aba enquanto o desenho está aberto: nem o banco, nem o log, nem quem está junto as recebe.
+
 ## Diagrama de sequência
 
 `sequencia` (EN `sequence`), sozinha na linha e antes de qualquer nó, liga o modo de sequência: os nós são os

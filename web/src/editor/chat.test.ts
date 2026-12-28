@@ -15,6 +15,9 @@ const fakeEngine = (initial: Partial<El>[] = []) => {
   let scene = initial.map((e) => ({ version: 1, isDeleted: false, x: 0, y: 0, ...e })) as El[];
   let selected: string[] = [];
   let steps = 0;
+  // O motor põe o que entra por cima de tudo: a camada é a ordem do índice.
+  let layer = 0;
+  const top = () => `a${String(++layer).padStart(6, "0")}`;
   const rebound: string[] = [];
   const bump = (el: El, patch: object): El => ({ ...el, ...patch, version: el.version + 1 });
   return {
@@ -31,7 +34,7 @@ const fakeEngine = (initial: Partial<El>[] = []) => {
       const [dx, dy] = core.length ? corner(core).map((v, i) => v - corner(incoming.filter((e) => !isAnnotation(e)))[i]) : [500, 300];
       scene = [
         ...scene.filter((e) => !ids.has(e.id)).map((e) => (gone.has(e.id) && !e.isDeleted ? bump(e, { isDeleted: true }) : e)),
-        ...incoming.map((e) => ({ ...e, x: e.x + dx, y: e.y + dy, version: (old.get(e.id)?.version ?? 0) + 1 })),
+        ...incoming.map((e) => ({ ...e, x: e.x + dx, y: e.y + dy, index: top(), version: (old.get(e.id)?.version ?? 0) + 1 })),
       ];
       selected = [];
     },
@@ -125,10 +128,10 @@ test("o que foi feito à mão e o que não foi citado não mudam", async () => {
   const { chat } = start(engine, [created, redis]);
   await chat.send("desenha");
   const hand = engine.get("mao");
-  const { x: _x, y: _y, version: _v, boundElements: _b, ...api } = engine.get("dsl-n-api");
+  const { x: _x, y: _y, version: _v, boundElements: _b, index: _i, ...api } = engine.get("dsl-n-api");
   await chat.send("põe um Redis");
   assert.equal(engine.get("mao"), hand, "o elemento feito à mão é o mesmo objeto");
-  const { x: _x2, y: _y2, version: _v2, boundElements: _b2, ...after } = engine.get("dsl-n-api");
+  const { x: _x2, y: _y2, version: _v2, boundElements: _b2, index: _i2, ...after } = engine.get("dsl-n-api");
   assert.deepEqual(after, api, "o nó não citado só muda de lugar");
   for (const line of ['cliente "Cliente" [papel: externo]', 'api "API" [papel: servico]', 'banco "Banco" [papel: dados]', "cliente > api"]) assert.ok(code(engine).includes(line), line);
 });
@@ -165,6 +168,35 @@ test("desfaz volta a mudança da conversa mesmo com outra pessoa desenhando, mov
   assert.notEqual(tile.x, tileBefore.x);
   assert.ok(label.x >= tile.x - 77 && label.x <= tile.x + (tile.width as number), `nome em ${label.x}, quadrado em ${tile.x}`);
   assert.equal(chat.get().last, chat.get().entries[1].id, "a próxima a desfazer é a primeira mudança");
+});
+
+test("a camada volta com todos os elementos ou com nenhum: o quadrado não passa por cima do nome dele", async () => {
+  for (const renumbered of [false, true]) {
+    const { chat, engine } = await withRedis();
+    // Ao receber o elemento de outra pessoa, o canvas renumera alguns dos que já tinha.
+    if (renumbered) engine.touch("dsl-n-api", { index: "a000999" }), engine.touch("dsl-n-api-label", { index: "a000999V" });
+    await chat.send("desfaz");
+    const of = (id: string) => String(engine.get(id).index);
+    for (const n of ["cliente", "api", "banco"]) assert.ok(of(`dsl-n-${n}`) < of(`dsl-n-${n}-label`), `${n}: ${of(`dsl-n-${n}`)} e ${of(`dsl-n-${n}-label`)}`);
+    assert.equal(of("dsl-n-cliente") === "a000001", !renumbered);
+  }
+});
+
+test("a ligação que muda de rótulo volta com o texto e a largura dele, mesmo se alguém mexeu na seta", async () => {
+  const engine = fakeEngine();
+  const { chat } = start(engine, [created, { say: "Pronto.", dsl: "x", ops: [{ op: "update_edge", from: "cliente", to: "api", label: "um rótulo bem maior" }] }]);
+  const source = 'cliente "Cliente"\napi "API"\ncliente > api : SQL\n';
+  await drawParsed(engine as never, parseCode(source).diagram, source);
+  const before = engine.get("dsl-e-0-label");
+  await chat.send("rotula"); // `created` não entra: já há diagrama
+  await chat.send("rotula");
+  const arrow = engine.get("dsl-e-0");
+  assert.notEqual(engine.get("dsl-e-0-label").width, before.width);
+  engine.touch("dsl-e-0", { x: arrow.x + 3 });
+  await chat.send("desfaz");
+  const after = engine.get("dsl-e-0-label");
+  assert.deepEqual([after.text, after.width], ["SQL", before.width]);
+  assert.equal(engine.get("dsl-e-0").x, arrow.x + 3);
 });
 
 test("desfaz depois de outra pessoa refazer o diagrama pelo código: sai só o que a conversa pôs", async () => {

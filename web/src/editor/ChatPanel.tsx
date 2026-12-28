@@ -111,8 +111,9 @@ export const ChatPanel = ({ chat, selection, hasDiagram }: { chat: Conversation;
   };
 
   return (
-    // Nenhuma tecla do painel chega ao canvas: nem as que apagam e movem, nem o Esc, que tiraria a seleção de "este".
-    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={(e) => e.stopPropagation()}>
+    // Nenhuma tecla do painel chega ao canvas: nem as que apagam e movem, nem o Esc, que tiraria a seleção de "este". O soltar
+    // também não: ao ouvir uma seta do teclado ser solta, o canvas religa as setas selecionadas.
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}>
       <PanelBody>
         <div className="flex flex-col gap-1 text-xs text-muted-foreground">
           <p role="status" className={cn((notice?.kind === "off" || notice?.kind === "empty") && "text-destructive-ink")}>
