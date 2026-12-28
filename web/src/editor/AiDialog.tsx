@@ -234,8 +234,7 @@ export const AiDialog = ({
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    // Os atalhos do canvas não valem enquanto se digita aqui.
-    e.stopPropagation();
+    // Sem `stopPropagation`: o `Dialog` precisa do Tab para girar o foco dentro dele, e já segura as teclas para o canvas (#534).
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !proposal) {
       e.preventDefault();
       void submit();

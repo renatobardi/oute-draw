@@ -49,6 +49,8 @@ after(async () => {
 });
 
 const mount = async (children) => {
+  // Desmontar a anterior: a janela deixada de pé barraria, no `window`, as teclas das próximas.
+  await lib.act(async () => reactRoot?.unmount());
   document.body.innerHTML = "<div id=root></div>";
   reactRoot = lib.createRoot(document.getElementById("root"));
   await lib.act(async () => reactRoot.render(lib.createElement(lib.Dialog, { open: true, onOpenChange: () => undefined, title: "Janela" }, children)));
@@ -83,4 +85,44 @@ test("nenhuma janela usa rádio: quem puser um trata o grupo no FOCUSABLE antes 
   const files = readdirSync(src, { recursive: true }).filter((path) => /\.tsx$/.test(path) && !/\.test\./.test(path));
   const radios = files.filter((path) => /type=\{?["']radio["']/.test(code(path)));
   assert.deepEqual(radios, []);
+});
+
+test("Gerar diagrama: Tab e Shift+Tab giram dentro da janela e nenhuma tecla chega ao documento (#534)", async (t) => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("{}", { status: 404 });
+  // O happy-dom não calcula caixas: sem isto, a regra do Tab trata todo controle como escondido.
+  t.mock.method(win.HTMLElement.prototype, "getClientRects", () => [{}]);
+  const reached = [];
+  const onDocument = (e) => reached.push(e.key);
+  document.addEventListener("keydown", onDocument);
+  t.after(() => {
+    globalThis.fetch = realFetch;
+    document.removeEventListener("keydown", onDocument);
+  });
+
+  await lib.act(async () => reactRoot?.unmount());
+  document.body.innerHTML = "<div id=root></div>";
+  reactRoot = lib.createRoot(document.getElementById("root"));
+  const props = { open: true, engine: { elements: () => [] }, onCode: () => {}, onEdit: () => {}, hasUnappliedEdit: () => false, onClose: () => {} };
+  await lib.act(async () => reactRoot.render(lib.createElement(lib.AiDialog, props)));
+  const dialog = document.querySelector("dialog");
+
+  const press = async (target, key, shiftKey = false) => {
+    const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
+    await lib.act(async () => target.dispatchEvent(event));
+    return event;
+  };
+  for (const tab of ["Texto para diagrama", "Mermaid", "Editar o desenho"]) {
+    await lib.act(async () => [...dialog.querySelectorAll('[role="tab"]')].find((b) => b.textContent === tab).click());
+    const items = [...dialog.querySelectorAll(lib.FOCUSABLE)];
+    const [first, last] = [items[0], items.at(-1)];
+    first.focus();
+    assert.equal((await press(first, "Tab", true)).defaultPrevented, true, `${tab}: Shift+Tab no primeiro`);
+    assert.equal(document.activeElement, last, `${tab}: vai para o último`);
+    assert.equal((await press(last, "Tab")).defaultPrevented, true, `${tab}: Tab no último`);
+    assert.equal(document.activeElement, first, `${tab}: volta ao primeiro`);
+    const field = dialog.querySelector("textarea");
+    for (const key of ["Delete", "Backspace", "ArrowLeft", "Enter"]) await press(field, key);
+  }
+  assert.deepEqual(reached, []);
 });
