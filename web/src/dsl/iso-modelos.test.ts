@@ -48,8 +48,8 @@ for (const model of all) {
     const kind = flat.parsed.diagram.kind;
     const isoCode = withStyle(model.code, { view: "isometric" }, true);
     if (kind) {
-      // Sequência e raia têm layout próprio: a vista isométrica é recusada, com mensagem.
-      assert.match(parseCode(isoCode).errors[0]?.message ?? "", /A vista isométrica não vale na (sequência|raia)/);
+      // Sequência, raia e tabela têm layout próprio: a vista isométrica é recusada, com mensagem.
+      assert.match(parseCode(isoCode).errors[0]?.message ?? "", /A vista isométrica não vale na (sequência|raia|tabela)/);
       return;
     }
     const iso = await scene(isoCode);
