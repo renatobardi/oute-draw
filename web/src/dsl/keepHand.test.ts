@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { toSceneElement } from "../engine/draw.ts";
 import { drawParsed, type DrawTarget } from "./drawParsed.ts";
-import { codeFromScene, parseCode, restyleScene, withStyle, type SceneElement, type StyleChange } from "./index.ts";
+import { OUTE_STYLE, applyTeamStyle, codeFromScene, parseCode, restyleScene, withStyle, type SceneElement, type StyleChange } from "./index.ts";
 import { drawKeepingHand } from "./keepHand.ts";
 import { STYLE_PRESETS } from "./presets.ts";
 
@@ -108,6 +108,55 @@ test("o que a mão pôs num nó e numa ligação fica; o campo que o código nov
   await draw(drawParsed, fresh, (CODE + MORE).replace("papel: dados", "papel: externo"));
   const { strokeColor, backgroundColor } = fresh.get("dsl-n-banco");
   assert.deepEqual(pick(engine.get("dsl-n-banco")), { ...HAND, strokeColor, backgroundColor });
+});
+
+const TEAM_CODE = 'grupo "API" papel: servico {\n  api "API"\n}\nbanco "Banco" [papel: dados]\ncopia "Cópia" [papel: dados]\nfrio "Frio" [papel: dados]\napi > banco : SQL\n';
+/** O time com outra cor em cada papel. */
+const OTHER = { ...OUTE_STYLE, palette: Object.fromEntries(Object.entries(OUTE_STYLE.palette).map(([role, c], i) => [role, { ...c, stroke: `#12340${i}`, soft: `#abcde${i}` }])) as typeof OUTE_STYLE.palette };
+
+/** Desenha com um estilo de time e aplica com outro; devolve o que entrou sem e com a preservação, e o motor desta. */
+const restyledTeam = async (was: typeof OUTE_STYLE, is: typeof OUTE_STYLE, after: string, paint?: object) => {
+  const [plain, kept] = [fakeEngine(), fakeEngine()];
+  for (const [engine, how] of [[plain, drawParsed], [kept, drawKeepingHand]] as const) {
+    applyTeamStyle(was);
+    await draw(drawParsed, engine, TEAM_CODE);
+    if (paint) engine.patch(new Map([["dsl-n-banco", paint]]));
+    applyTeamStyle(is);
+    await draw(how, engine, after);
+  }
+  applyTeamStyle(OUTE_STYLE);
+  return { plain: plain.sent.at(-1), kept: kept.sent.at(-1), engine: kept, fresh: plain };
+};
+
+test("o time troca a paleta ou o modo da cor: Aplicar repinta", async () => {
+  for (const is of [OTHER, { ...OUTE_STYLE, color: "strong" as const }, { ...OUTE_STYLE, color: "outline" as const }])
+    for (const after of [TEAM_CODE, TEAM_CODE + MORE]) {
+      const { plain, kept } = await restyledTeam(OUTE_STYLE, is, after);
+      assert.equal(kept, plain);
+    }
+});
+
+test("o time troca a paleta com um nó pintado à mão: ele destoa e fica, o resto repinta", async () => {
+  const paint = { strokeColor: "#ff0000", backgroundColor: "#00ff00" };
+  const { engine, fresh } = await restyledTeam(OUTE_STYLE, OTHER, TEAM_CODE + MORE, paint);
+  assert.equal(engine.get("dsl-n-banco").strokeColor, paint.strokeColor);
+  assert.equal(engine.get("dsl-n-banco").backgroundColor, paint.backgroundColor);
+  for (const id of ["dsl-n-copia", "dsl-n-frio", "dsl-n-api", "dsl-g-g1"])
+    for (const f of ["strokeColor", "backgroundColor"]) assert.equal(engine.get(id)[f], fresh.get(id)[f], `${id} ${f}`);
+});
+
+// Convidado não carrega o estilo do time: o "Aplicar" dele já repintava com o padrão, e continua.
+test("sem o estilo do time, Aplicar repinta como antes", async () => {
+  const { plain, kept } = await restyledTeam(OTHER, OUTE_STYLE, TEAM_CODE);
+  assert.equal(kept, plain);
+});
+
+test("um nó só com outra cor é da mão", async () => {
+  const engine = fakeEngine();
+  await draw(drawParsed, engine, 'api "API"\n');
+  engine.patch(new Map([["dsl-n-api", { strokeColor: "#ff0000", backgroundColor: "#00ff00" }]]));
+  await draw(drawKeepingHand, engine, 'api "API"\n' + MORE.replace("api > fila\n", ""));
+  assert.equal(engine.get("dsl-n-api").backgroundColor, "#00ff00");
 });
 
 // Teto de tempo: nos limites da linguagem, "Aplicar" com o código mudado faz dois layouts. O prazo que o servidor dá a um é 20 s.

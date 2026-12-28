@@ -5,6 +5,7 @@
 
 import { toModel, toSceneElement } from "../engine/draw.ts";
 import { groupOrder } from "./cite.ts";
+import { PAPER } from "./colors.ts";
 import { compileDiagram, type ModelElement } from "./compile.ts";
 import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { drawParsed, type DrawTarget } from "./drawParsed.ts";
@@ -87,6 +88,43 @@ const wasPart = (now: Diagram, next: Diagram) => {
   };
 };
 
+const COLOR_FIELDS = ["strokeColor", "backgroundColor"];
+/** O que o estilo da cor governa: troca junto com ela (o modo "forte" engrossa o traço da caixa). */
+const STYLE_FIELDS = [...COLOR_FIELDS, "strokeWidth", "fillStyle"];
+
+/** Os que o código pinta igual: mesmo campo, mesmo tipo de peça, mesmo papel e mesma cor. */
+const likeKey = (f: string, part: string, code: El) => `${f} ${part.split(" ").at(-1)} ${String(code.customData?.role)} ${plain(code[f])}`;
+
+/**
+ * O que difere do código porque o estilo do time mudou (paleta ou modo da cor), e não porque alguém pintou: nenhuma forma de nó
+ * ou de grupo tem mais a cor que o código de agora desenharia (são ao menos duas; com uma só não dá para saber), e os que o
+ * código pinta igual mostram entre si o mesmo. O que destoa deles continua sendo da mão.
+ */
+const staleStyle = (here: ReadonlyMap<string, El>, plainOf: ReadonlyMap<string | null, El>) => {
+  const groups = new Map<string, unknown[]>();
+  const shapes = new Set<string>();
+  let matches = false;
+  for (const [part, mine] of here) {
+    const code = plainOf.get(part);
+    if (!code || code.type !== mine.type) continue;
+    for (const f of STYLE_FIELDS) {
+      const key = likeKey(f, part, code);
+      groups.set(key, [...(groups.get(key) ?? []), mine[f]]);
+      // Papel e transparente são os mesmos em qualquer estilo: não provam nada.
+      if (!COLOR_FIELDS.includes(f) || !/^(n \S+ node|g \S+ group)$/.test(part) || code[f] === PAPER || code[f] === "transparent") continue;
+      shapes.add(part);
+      if (same(mine[f], code[f])) matches = true;
+    }
+  }
+  const drifted = !matches && shapes.size > 1;
+  return (f: string, part: string, mine: unknown, code: El): boolean => {
+    const shown = drifted && STYLE_FIELDS.includes(f) ? groups.get(likeKey(f, part, code)) : undefined;
+    if (!shown || shown.some((v) => same(v, code[f]))) return false;
+    const count = (v: unknown) => shown.filter((o) => same(o, v)).length;
+    return shown.length === 1 || (count(mine) > 1 && shown.every((v) => same(v, mine) || count(v) < count(mine)));
+  };
+};
+
 /**
  * `drawn`, o que o código novo desenha, com o que a mão tinha posto. `base` é o que o código de agora desenha.
  */
@@ -94,6 +132,7 @@ export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: 
   const here = partsNow(elements, now);
   const plainOf = new Map(base.map((el) => [partOf(toSceneElement(el) as El), toSceneElement(el) as El]));
   const was = wasPart(now, next);
+  const stale = staleStyle(here, plainOf);
   return drawn.map((model) => {
     const el = toSceneElement(model) as El;
     const part = partOf(el);
@@ -105,7 +144,8 @@ export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: 
     const turned = !!mine.startArrowhead && !mine.endArrowhead;
     for (const f of [...FIELDS, ...(el.type === "text" ? TEXT_FIELDS : [])]) {
       if (turned && f.endsWith("Arrowhead")) continue;
-      if (!same(mine[f], code[f]) && same(code[f], el[f])) patch[f] = mine[f] ?? null;
+      if (same(mine[f], code[f]) || !same(code[f], el[f])) continue;
+      if (!stale(f, old!, mine[f], code)) patch[f] = mine[f] ?? null;
     }
     // Os grupos da mão vêm por fora do da própria parte, que tem o nome dela no código novo.
     if (patch.groupIds) patch.groupIds = [...((el.groupIds as string[] | undefined) ?? []), ...(mine.groupIds as string[]).filter((g) => !((code.groupIds as string[] | undefined) ?? []).includes(g))];
