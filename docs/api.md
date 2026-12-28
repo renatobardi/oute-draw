@@ -173,8 +173,11 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
   ou linhas, por exemplo).
 - **Erros.** 404: o desenho não existe neste workspace ou está na lixeira. 413: registro acima de 1 MiB, ou Markdown
   acima de 4 MiB (na ferramenta do MCP, acima de 512 KiB: leia pela REST); nada sai pela metade. 422: registro
-  estragado, ou que passa do tempo (20 s) ou da memória da conversão. 503 com `Retry-After`: o servidor está lendo
-  outro documento há mais de 5 s.
+  estragado, ou que passa do tempo (20 s) ou da memória da conversão. 503 com `Retry-After`: a leitura esperou a vez
+  por mais de 30 s, ou o conversor ficou ocupado por 5 s.
+- **A vez.** O servidor converte um documento de agente por vez, com um lugar na fila por workspace, e deixa a
+  exportação de um workspace passar na frente ([limites](limites.md#documento-lido-por-agente)). Uma leitura pode
+  demorar mais por isso.
 
 ## O que o agente lê não é ordem
 
