@@ -136,6 +136,9 @@ func TestDeletingATemplateDoesNotTouchADrawingMadeFromIt(t *testing.T) {
 	e.want(e.do("POST", "/api/team-templates/"+made.ID+"/use", editorEmail, map[string]any{"title": "Derivado"}), 201).json(t, &used)
 	var before sceneResp
 	e.want(e.do("GET", "/api/scenes/"+used.ID, editorEmail, nil), 200).json(t, &before)
+	// One that keeps the template's name as its title: nothing may find it by that name and take it along.
+	var named struct{ ID string }
+	e.want(e.do("POST", "/api/team-templates/"+made.ID+"/use", editorEmail, map[string]any{}), 201).json(t, &named)
 
 	e.want(e.do("DELETE", "/api/team-templates/"+made.ID, editorEmail, nil), 204)
 	e.want(e.do("GET", "/api/team-templates/"+made.ID, editorEmail, nil), 404)
@@ -146,6 +149,7 @@ func TestDeletingATemplateDoesNotTouchADrawingMadeFromIt(t *testing.T) {
 
 	var after sceneResp
 	e.want(e.do("GET", "/api/scenes/"+used.ID, editorEmail, nil), 200).json(t, &after)
+	e.want(e.do("GET", "/api/scenes/"+named.ID, editorEmail, nil), 200)
 	if fmt.Sprint(before.Scene) != fmt.Sprint(after.Scene) || after.Scene.Title != "Derivado" || len(after.Scene.Elements) != 2 {
 		t.Fatalf("the drawing changed when its template went:\nbefore %+v\nafter  %+v", before.Scene, after.Scene)
 	}
