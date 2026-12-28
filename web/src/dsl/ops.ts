@@ -149,6 +149,9 @@ const problem = (name: Op["op"], o: Record<string, unknown>): string | undefined
 /** Raia (#439): na primeira versão, a edição por operações não vale nela. */
 export const SWIMLANE_NO_OPS = "edit_scene ainda não vale para a raia: use update_scene ou apply_diff com o código.";
 
+/** Tabela (#440): idem. */
+export const TABLE_NO_OPS = "edit_scene ainda não vale para a tabela: use update_scene ou apply_diff com o código.";
+
 const edgeName = (e: { from: string; to: string }) => `${e.from} → ${e.to}`;
 
 /** Grupo a que `key` pertence, ele mesmo e os de cima: para impedir que um grupo caia dentro de si. */
@@ -166,6 +169,7 @@ const depthOf = (groups: readonly DiagramGroup[], key: string | null) => lineage
  */
 export const applyOps = (diagram: Diagram, ops: readonly Op[]): Applied => {
   if (diagram.kind === "swimlane") return { ok: false, errors: [SWIMLANE_NO_OPS] };
+  if (diagram.kind === "table") return { ok: false, errors: [TABLE_NO_OPS] };
   const d = clone(diagram);
   const errors: string[] = [];
   const added: PreviewItem[] = [];

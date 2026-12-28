@@ -12,6 +12,7 @@ import { drawParsed, type DrawTarget } from "./drawParsed.ts";
 import { codeFromScene, parseCode } from "./index.ts";
 import { pairGroups } from "./merge.ts";
 import type { Diagram, Problem } from "./model.ts";
+import { TABLE_ID } from "./table.ts";
 
 type El = SceneElement & Record<string, unknown>;
 
@@ -32,6 +33,13 @@ const partOf = (el: El): string | null => {
       return `n ${m.id} ${m.k}`;
     case "nside":
       return `n ${m.id} ${m.part}`;
+    // Tabela (#440): o campo e a marca de chave pela ordem, a célula pela linha e a coluna, o traço pelo id.
+    case "nfield": case "nkey":
+      return `n ${m.id} ${m.k}:${m.i}`;
+    case "cell":
+      return `n ${m.id} cell:${m.r}:${m.c}`;
+    case "nrule":
+      return `n ${m.id} nrule:${el.id.startsWith("dsl-r-") && m.id === TABLE_ID ? el.id : ""}`;
     case "group": case "gpill": case "gname":
       return `g ${m.gid} ${m.k}`;
     case "edge": case "msg":
@@ -50,6 +58,14 @@ const partsNow = (elements: readonly SceneElement[], now: Diagram): Map<string, 
   const out = new Map<string, El>();
   const found = decompile(elements);
   if (!found) return out;
+  // Um campo apagado à mão sai da conta: a ordem é a do código de agora.
+  const fields = new Map<string, number[]>();
+  for (const el of elements as readonly El[]) {
+    const [m, node] = [metaOf(el), found.nodeOf.get(el.id)];
+    if (el.isDeleted || m?.k !== "nfield" || node === undefined || !String(el.text ?? "").trim()) continue;
+    fields.set(node, [...(fields.get(node) ?? []), m.i]);
+  }
+  for (const list of fields.values()) list.sort((a, b) => a - b);
   const keys = new Map(groupOrder(found.diagram).map((key, i) => [key, now.groups[i]?.key]));
   for (const el of elements as readonly El[]) {
     if (el.isDeleted) continue;
@@ -57,6 +73,8 @@ const partsNow = (elements: readonly SceneElement[], now: Diagram): Map<string, 
     const [node, edge] = [found.nodeOf.get(el.id), found.edgeOf.get(el.id)];
     let part: string | null = null;
     if (edge !== undefined) part = el.type === "arrow" ? `e ${edge} line` : m ? `e ${edge} ${m.k}` : null;
+    else if (node !== undefined && (m?.k === "nfield" || m?.k === "nkey")) part = `n ${node} ${m.k}:${fields.get(node)?.indexOf(m.i) ?? -1}`;
+    else if (node !== undefined && m?.k === "nrule") part = `n ${node} nrule:`;
     else if (node !== undefined) part = m ? `n ${node} ${m.k === "nside" ? m.part : m.k}` : null;
     else if (m && "gid" in m && (m.k === "group" || m.k === "gpill" || m.k === "gname")) part = `g ${keys.get(m.gid)} ${m.k}`;
     else part = partOf(el);
@@ -80,8 +98,25 @@ const wasPart = (now: Diagram, next: Diagram) => {
     });
   pass((a, b) => a.label === b.label && a.async === b.async);
   pass(() => true);
+  // Na tabela, uma linha ou um campo a mais empurra os outros: cada um se acha pelo nome, e entre iguais pela ordem.
+  const nth = (names: readonly string[], i: number, before: readonly string[]) => {
+    let left = names.slice(0, i).filter((n) => n === names[i]).length;
+    return before.findIndex((n) => n === names[i] && left-- === 0);
+  };
+  const fieldNames = (d: Diagram, id: string) => (d.nodes.find((n) => n.id === id)?.fields ?? []).map((f) => f.name);
   return (part: string): string | null => {
     const [kind, id, what] = part.split(" ");
+    const [piece, a, b] = what?.split(":") ?? [];
+    if (piece === "nfield" || piece === "nkey") {
+      const at = nth(fieldNames(next, id), Number(a), fieldNames(now, id));
+      return at < 0 ? null : `n ${id} ${piece}:${at}`;
+    }
+    if (piece === "cell") {
+      if (!now.table || !next.table) return null;
+      const r = Number(a) && nth(next.table.rows.map((x) => x[0]), Number(a) - 1, now.table.rows.map((x) => x[0])) + 1;
+      const c = nth(next.table.columns, Number(b), now.table.columns);
+      return (Number(a) && !r) || c < 0 ? null : `n ${id} cell:${r}:${c}`;
+    }
     if (kind === "g") return groups.has(id) ? `g ${groups.get(id)} ${what}` : null;
     if (kind === "e") return edges.has(Number(id)) ? `e ${edges.get(Number(id))} ${what}` : null;
     return part;
@@ -93,7 +128,7 @@ const COLOR_FIELDS = ["strokeColor", "backgroundColor"];
 const STYLE_FIELDS = [...COLOR_FIELDS, "strokeWidth", "fillStyle"];
 
 /** Os que o código pinta igual: mesmo campo, mesmo tipo de peça, mesmo papel e mesma cor. */
-const likeKey = (f: string, part: string, code: El) => `${f} ${part.split(" ").at(-1)} ${String(code.customData?.role)} ${plain(code[f])}`;
+const likeKey = (f: string, part: string, code: El) => `${f} ${part.split(" ").at(-1)!.split(":")[0]} ${String(code.customData?.role)} ${plain(code[f])}`;
 
 /**
  * O que difere do código porque o estilo do time mudou (paleta ou modo da cor), e não porque alguém pintou: nenhuma forma de nó
@@ -164,7 +199,7 @@ export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: 
       // Outra letra, outra caixa: a medida é a de agora (proporcional, se o texto mudou), no mesmo centro.
       const by = same(mine.text, el.text) ? 1 : num(el.width) / (num(code.width) || 1);
       const [w, h] = [num(mine.width) * by, num(mine.height)];
-      Object.assign(patch, { width: w, height: h, x: num(el.x) + (num(el.width) - w) / 2, y: num(el.y) + (num(el.height) - h) / 2 });
+      Object.assign(patch, { width: w, height: h, x: num(el.x) + (el.textAlign === "left" && / (nfield|cell):/.test(part!) ? 0 : (num(el.width) - w) / 2), y: num(el.y) + (num(el.height) - h) / 2 });
     }
     return Object.keys(patch).length ? (toModel({ ...el, ...patch }) as ModelElement) : model;
   });

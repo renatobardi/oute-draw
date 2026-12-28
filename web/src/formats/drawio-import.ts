@@ -281,7 +281,7 @@ const squared = (points: Point[]): Point[] => {
   return out;
 };
 
-const HEADS: Record<string, string> = { classic: "triangle", block: "triangle", classicThin: "triangle", blockThin: "triangle", open: "arrow", openThin: "arrow", oval: "circle", diamond: "diamond", diamondThin: "diamond", dash: "bar", ERone: "bar" };
+const HEADS: Record<string, string> = { classic: "triangle", block: "triangle", classicThin: "triangle", blockThin: "triangle", open: "arrow", openThin: "arrow", oval: "circle", diamond: "diamond", diamondThin: "diamond", dash: "bar", ERone: "bar", ERmany: "crowfoot_many", ERoneToMany: "crowfoot_one_or_many" };
 
 const head = (style: Style, end: "start" | "end"): string | null => {
   const name = style.get(`${end}Arrow`) ?? (end === "end" ? "classic" : "none");
