@@ -60,7 +60,7 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 | Enviar ícone SVG, por pessoa | 30 por minuto, rajada de 120 | 429 |
 | Imagem PNG de um desenho (`?format=png`, `export_image`) | 15 s e 320 MiB por imagem, num processo à parte; uma de cada vez, espera de até 5 s; 4 milhões de pixels; 16 MiB de arquivo (2 MiB pelo MCP) | 422 (pesado demais) ou 503 |
 | Elementos de um ícone, contadas as referências internas | 20.000 | 400, antes de pintar |
-| Modelos do time, por workspace | 50; cada um com os elementos de um desenho (50.000, corpo de 40 MiB), até 20 MiB de imagens, nome de 80 e frase de 200 caracteres | 422 (lista cheia), 413 (grande demais), 400 (texto) |
+| Modelos do time, por workspace | 50; cada um com os elementos de um desenho (50.000, corpo de 40 MiB), até 20 MiB de imagens, nome de 80 e frase de 200 caracteres, código de 80.000 bytes | 422 (lista cheia), 413 (grande demais), 400 (texto) |
 
 As outras rotas JSON (de membro) passam de 40 MiB para 1 MiB, menos as que levam um desenho inteiro
 (`POST /api/scenes`, `PUT …/content`, `PUT /api/library`), que continuam em 40 MiB.

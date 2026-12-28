@@ -21,10 +21,10 @@ const (
 	// MaxTeamTemplates is how many templates a workspace keeps.
 	MaxTeamTemplates = 50
 	// MaxTemplateName, MaxTemplatePhrase and MaxTemplateCode bound the text of a template. The
-	// code is the diagram language's own ceiling (dsl.MaxSource) in bytes.
+	// code is the size the diagram language takes (dsl.MaxSource, 80,000 bytes).
 	MaxTemplateName   = 80
 	MaxTemplatePhrase = 200
-	MaxTemplateCode   = 200_000
+	MaxTemplateCode   = 80_000
 	// MaxTemplateFileBytes is how much image a template carries: what the server takes for one file.
 	MaxTemplateFileBytes = 20 << 20
 )
