@@ -102,19 +102,12 @@ test("Esc na folha não chega ao documento e desfaz a seleção", async (t) => {
   assert.deepEqual(selections, [[], []]);
 });
 
-test("Tab e Shift+Tab giram dentro da folha", async (t) => {
-  // O happy-dom não calcula caixas: sem isto, a regra do Tab trata todo controle como escondido.
-  t.mock.method(win.HTMLElement.prototype, "getClientRects", () => [{}]);
-  const { sheet } = await mount(t);
+test("Tab e Shift+Tab saem da folha: chegam ao documento e o navegador anda sozinho", async (t) => {
+  const { sheet, reached } = await mount(t);
   const items = [...sheet.querySelectorAll("button:not([disabled]), input:not([disabled])")];
-  const [first, last] = [items[0], items.at(-1)];
-  // `ok` com `===`: a diferença de dois nós do DOM, impressa por `equal`, esgota a memória.
-  for (const [from, shiftKey, to] of [[first, true, last], [last, false, first], [sheet, true, last], [sheet, false, first]]) {
-    from.focus();
-    assert.equal(press(from, "Tab", { shiftKey }).defaultPrevented, true);
-    assert.ok(document.activeElement === to, `${from.getAttribute("aria-label") ?? from.textContent}: Tab com Shift=${shiftKey}`);
+  // Nas duas pontas e na própria folha, onde um giro do foco prenderia o teclado.
+  for (const [from, shiftKey] of [[items[0], true], [items.at(-1), false], [sheet, true], [sheet, false]]) {
+    assert.equal(press(from, "Tab", { shiftKey }).defaultPrevented, false);
   }
-  // No meio, quem anda é o navegador.
-  items[1].focus();
-  assert.equal(press(items[1], "Tab").defaultPrevented, false);
+  assert.deepEqual(reached, ["Tab", "Tab", "Tab", "Tab"]);
 });

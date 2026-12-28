@@ -3,7 +3,6 @@
 // camadas e ações.
 import { ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, Copy, MessageSquare, Trash } from "lucide-react";
 import type { KeyboardEvent } from "react";
-import { FOCUSABLE, wrapTab } from "../ui/keys";
 import { canvasColor, type CanvasEngine, type EngineCommand, type EngineElement, type EngineStyle } from "../engine";
 import { Button, Icon, OptionChip } from "../ui/components";
 import { cn } from "../ui/cn";
@@ -87,19 +86,12 @@ export const Properties = ({
   const strokeStyle = first?.strokeStyle as (typeof STROKE_STYLES)[number]["id"] | undefined;
   const rounded = !!first?.roundness;
 
-  // Com o foco na folha, o teclado é dela (#512): apagar e mover não chegam ao desenho, como no painel lateral; Tab e
-  // Shift+Tab giram dentro (para fora, o foco cairia em controles cujas teclas chegam ao canvas); e Esc, a saída pelo
-  // teclado, desfaz a seleção, o que fecha a folha sem deixar nada que um Delete apague.
+  // Com o foco na folha (#512), apagar e mover não chegam ao desenho, como no painel lateral. Esc desfaz a seleção, o que
+  // fecha a folha sem deixar nada que um Delete apague.
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === "Escape") {
       e.stopPropagation();
       engine.select([]);
-    } else if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);
-      const wrap = wrapTab(items, document.activeElement as HTMLElement | null, e.shiftKey);
-      if (!wrap) return;
-      e.preventDefault();
-      (wrap.to === "dialog" ? e.currentTarget : wrap.to).focus();
     } else if (editsDrawing(e.key)) e.stopPropagation();
   };
 
