@@ -21,7 +21,7 @@ import { hasCodeNode } from "../engine/flow";
 import { freeSlot, iconNode } from "../dsl/iconNode";
 import { citedText, citeSelection } from "../dsl/cite";
 import { PIECE_SIZE, pieceNode } from "../dsl/pieceNode";
-import { applyTeamStyle, aspectsOf, codeFromScene, drawParsed, hasUnappliedEdit, parseCode, setTeamStyleSource, styleFromScene, withStyle, type CodeDraft, type StyleChange, type View as DiagramView } from "../dsl";
+import { applyTeamStyle, aspectsOf, codeFromScene, hasUnappliedEdit, parseCode, setTeamStyleSource, styleFromScene, withStyle, type CodeDraft, type StyleChange, type View as DiagramView } from "../dsl";
 import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
 import { figureFor } from "../document/figures";
@@ -40,6 +40,7 @@ import { StartCard } from "./StartCard";
 import { isBlank, showStartCard } from "./startVisibility";
 import { CallBar } from "./CallBar";
 import { CodePanel } from "./CodePanel";
+import { drawKeepingHand } from "../dsl/keepHand";
 import { ChatMarks } from "./ChatMarks";
 import { ChatPanel } from "./ChatPanel";
 import { useConversation } from "./useConversation";
@@ -676,7 +677,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       if (parsed.errors.length) return notice(parsed.errors[0].message);
       setViewBusy(true);
       try {
-        await drawParsed(engine, parsed.diagram, next, ensureTeamPngs, () => true, (warnings) => warnings.forEach((w) => notice(w.message)));
+        await drawKeepingHand(engine, parsed.diagram, next, ensureTeamPngs, () => true, (warnings) => warnings.forEach((w) => notice(w.message)));
       } catch {
         notice("Não foi possível trocar a vista do diagrama.");
       } finally {
