@@ -354,7 +354,9 @@ api --> pessoa : 201
 - **Desenho e código, nos dois sentidos.** Renomear um participante ou uma mensagem no desenho muda o código; tracejar ou
   continuar uma mensagem também. A ordem vale pela altura: arrastar uma mensagem para outra altura troca a ordem no código;
   na mesma altura vale a ordem em que foi escrita. Apagar um participante tira as mensagens dele no próximo "Aplicar".
-  Mover participante ou linha de vida não muda o código, e "Aplicar" refaz o layout.
+  Mover participante ou linha de vida não muda o código, e "Aplicar" refaz o layout. No canvas, o participante arrastado (ou
+  empurrado pelas setas do teclado) leva a linha de vida e as pontas das mensagens dele, com os nomes; só a largura
+  acompanha, porque a altura de uma mensagem é a ordem dela. A linha de vida movida sozinha não leva nada.
 - **Edição por operações** (`edit_scene`, edição com IA): as mensagens são as ligações, e a posição de uma é a ordem
   dela. `add_edge` com `index` põe a mensagem nessa posição, e `update_edge` e `remove_edge` com `index` dizem qual, entre
   mensagens iguais. A sequência não tem grupos: `add_group` é recusada.

@@ -108,3 +108,21 @@ test("elemento hostil (de convidado) não derruba o painel nem ganha cor inventa
   const many = Array.from({ length: 20_000 }, (_, i) => ({ ...shape(`n${i}`, "dados", { a: i }), backgroundColor: { a: i } }) as unknown as SceneElement);
   assert.equal(styleFromScene(many)?.color, "pastel");
 });
+
+test("pintura misturada não marca cor nenhuma, e Pastel repinta", async () => {
+  const elements = await elementsOf("retro");
+  const paint = (els: SceneElement[], color: "pastel" | "strong") => {
+    const { patches } = restyleScene(els, { style: { color } });
+    return els.map((e) => ({ ...e, ...patches.get(e.id) })) as SceneElement[];
+  };
+  assert.equal(styleFromScene(elements)?.mixed, undefined);
+  // Uma forma com cor livre, e outra que ganhou papel num desenho em "Forte" (nasce pastel).
+  const free = elements.map((e, i) => (i === 0 ? { ...e, backgroundColor: "#ff00ff" } : e)) as SceneElement[];
+  const strong = paint(elements, "strong");
+  const added = [...strong, { ...elements.find((e) => e.type === "rectangle")!, id: "nova" }] as SceneElement[];
+  for (const scene of [free, added]) {
+    assert.equal(styleFromScene(scene)?.mixed, true);
+    const after = styleFromScene(paint(scene, "pastel"));
+    assert.deepEqual([after?.color, after?.mixed], ["pastel", undefined]);
+  }
+});
