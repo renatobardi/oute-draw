@@ -9,14 +9,14 @@ const model: Model = {
   keywords: ["spec", "código", "agente", "plano", "tarefas", "pull request", "ia"],
   code: `titulo: Do spec ao código
 estilo direcao: direita
-int "Intenção" [icone: usuario, papel: externo]
+int "Intenção" [icone: usuario, papel: pessoa]
 grupo "Especificar" papel: mensageria {
   spec "Spec" [icone: arquivo]
   plano "Plano técnico" [icone: arquivo]
   tar "Tarefas" [icone: fila]
 }
-rev "Pessoa revisa" [icone: escudo, papel: seguranca]
-grupo "Agente constrói" papel: servico {
+rev "Pessoa revisa" [icone: escudo, papel: pessoa]
+grupo "Agente constrói" papel: ia {
   cod "Código" [icone: ia]
   tst "Testes" [icone: engrenagem]
 }

@@ -9,10 +9,10 @@ const model: Model = {
   keywords: ["agente", "rag", "llm", "vetor", "guardrails", "mcp", "recuperação", "ia"],
   code: `titulo: Agente com RAG
 estilo direcao: direita
-user "Pessoa" [icone: usuario, papel: externo]
+user "Pessoa" [icone: usuario, papel: pessoa]
 grupo "Aplicação de IA" papel: servico {
   guard "Guardrails" [icone: escudo, papel: seguranca]
-  orq "Orquestrador" [icone: ia, papel: destaque]
+  orq "Orquestrador" [icone: ia, papel: ia]
   tools "Ferramentas MCP" [icone: funcao]
   ret "Recuperação" [icone: codigo]
 }
