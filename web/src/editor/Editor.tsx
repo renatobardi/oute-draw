@@ -18,6 +18,7 @@ import { ApiError, api, sceneApi as makeSceneApi, type Comment, type Door, type 
 import { EngineCanvas, commandKey, formatHint, IS_MAC, readSceneFile, type CanvasEngine, type ShortcutCommand, type EngineAppState, type EngineElement, type EngineFiles, type EngineTool } from "../engine";
 import { hasCodeNode } from "../engine/flow";
 import { freeSlot, iconNode } from "../dsl/iconNode";
+import { PIECE_SIZE, pieceNode } from "../dsl/pieceNode";
 import { applyTeamStyle, aspectsOf, codeFromScene, drawParsed, hasUnappliedEdit, parseCode, setTeamStyleSource, styleFromScene, withStyle, type CodeDraft, type StyleChange, type View as DiagramView } from "../dsl";
 import { claimPending, sceneStamp, settlePending } from "../dsl/pending";
 import type { FigureRequest } from "../document/DocumentPane";
@@ -966,6 +967,20 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
 
   const insertIcon = async (icon: string, name: string, caption: string) => {
     if (!engine) return;
+    if (icon.startsWith("piece:")) {
+      // A peça isométrica (#451) entra como uma figura só: sem quadrado, nome nem legenda.
+      const s = engine.appState();
+      let cx = s.width / 2 / s.zoom.value - s.scrollX;
+      const cy = s.height / 2 / s.zoom.value - s.scrollY;
+      const near = () => engine.elements().some((e) => !e.isDeleted && Math.abs(e.x + e.width / 2 - cx) < PIECE_SIZE / 2 && Math.abs(e.y + e.height / 2 - cy) < PIECE_SIZE / 2);
+      for (let i = 0; i < 8 && near(); i++) cx += PIECE_SIZE + 8;
+      const piece = pieceNode({ icon, cx, cy, id: () => crypto.randomUUID() });
+      if (!piece) return notice("Essa peça não está mais disponível.");
+      engine.addFiles([piece.file]);
+      engine.addElements(piece.elements);
+      engine.select(piece.elements.map((e) => e.id as string));
+      return;
+    }
     try {
       await ensureTeamPngs([icon]);
     } catch {
