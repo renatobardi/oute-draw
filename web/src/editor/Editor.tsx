@@ -556,6 +556,16 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
     }
   }, []);
 
+  // Desenho que nasce num canvas vazio (modelo, código colado, IA) é enquadrado na área livre depois de montado (#567).
+  // Até 760 px o painel de código é uma folha sobre o desenho: ele monta o desenho escondido e fecha no fim.
+  const framing = useRef(false);
+  const [quietCode, setQuietCode] = useState(false);
+  const [frameRequest, setFrameRequest] = useState(0);
+  const openForNewDrawing = useCallback(() => {
+    framing.current = true;
+    setQuietCode(true);
+    setPanel("code");
+  }, []);
   // Código colado no "Novo desenho": abre o painel e desenha.
   useEffect(() => {
     if (!engine || !sceneId) return;
@@ -568,12 +578,19 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       return;
     }
     setPasted(claim.code);
-    setPanel("code");
-  }, [engine, sceneId, notice]);
+    openForNewDrawing();
+  }, [engine, sceneId, notice, openForNewDrawing]);
   // Também vale para o código da IA: sem entrada na fila, `settlePending` não faz nada.
-  const dropPasted = useCallback(() => {
+  const dropPasted = useCallback((clean: boolean) => {
     if (sceneId) settlePending(sceneId);
     setPasted(undefined);
+    setQuietCode(false);
+    if (!framing.current) return;
+    framing.current = false;
+    // Com erro ou aviso, o painel fica à vista.
+    if (!clean) return;
+    if (matchMedia("(max-width: 760px)").matches) setPanel(null);
+    setFrameRequest((n) => n + 1);
   }, [sceneId]);
   // O código da IA entra como o colado: o painel abre e desenha. Com o painel já aberto ele é remontado, para ler o código novo.
   const [codeRun, setCodeRun] = useState(0);
@@ -585,8 +602,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const insertAiCode = useCallback((code: string) => {
     setPasted(code);
     setCodeRun((n) => n + 1);
-    setPanel("code");
-  }, []);
+    if (engine && isBlank(engine.elements())) openForNewDrawing();
+    else setPanel("code");
+  }, [engine, openForNewDrawing]);
 
   const onPointer = useCallback(
     (payload: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "up" | "down" }) => {
@@ -894,6 +912,12 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   const fitAll = () => engine?.zoomToFit(canvasBox.current ? measureFitRoom(canvasBox.current) : undefined);
   const fitShortcut = useRef(fitAll);
   fitShortcut.current = fitAll;
+  // Um instante depois: os painéis que abrem ou fecham com o desenho novo já estão no lugar.
+  useEffect(() => {
+    if (!frameRequest) return;
+    const timer = setTimeout(() => fitShortcut.current(), 100);
+    return () => clearTimeout(timer);
+  }, [frameRequest]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Digit1" || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1118,6 +1142,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
   // Os painéis são do canvas: abrir um deles sai do documento.
   const openPanel = (p: Panel) => {
     setView("canvas");
+    setQuietCode(false);
     setPanel(p);
   };
   const toggle = (p: Panel) => openPanel(panel === p ? null : p);
@@ -1317,7 +1342,11 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 pl-16 max-sm:items-start max-sm:pt-16">
               <StartCard
                 onCode={insertAiCode}
-                onTemplate={(t) => (t.code !== undefined ? insertAiCode(t.code) : engine.addElements(t.elements()))}
+                onTemplate={(t) => {
+                  if (t.code !== undefined) return insertAiCode(t.code);
+                  engine.addElements(t.elements());
+                  setFrameRequest((n) => n + 1);
+                }}
                 onPasteCode={() => setPanel("code")}
                 onClose={() => setStartClosed(true)}
               />
@@ -1430,7 +1459,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         </div>
 
         {panel && !bare && (
-          <aside data-panel data-fit-cover="bottom" onKeyDown={(e) => editsDrawing(e.key) && e.stopPropagation()} className="my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg">
+          <aside data-panel data-fit-cover="bottom" onKeyDown={(e) => editsDrawing(e.key) && e.stopPropagation()} className={cn("my-3 mr-3 flex w-85 flex-none flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 max-[760px]:absolute max-[760px]:inset-x-0 max-[760px]:bottom-0 max-[760px]:z-20 max-[760px]:m-0 max-[760px]:max-h-[55%] max-[760px]:w-auto max-[760px]:rounded-b-none max-[760px]:shadow-lg", quietCode && panel === "code" && "max-[760px]:hidden")}>
             <div className="flex shrink-0 items-center gap-2 border-b border-border py-2.5 pl-4 pr-3">
               <h2 className="flex-1 text-base font-medium">{PANEL_TITLES[panel]}</h2>
               <IconButton label="Fechar painel" onClick={() => setPanel(null)} className="size-8">
