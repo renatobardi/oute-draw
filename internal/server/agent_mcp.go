@@ -303,7 +303,7 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			out, err := s.agentReshape(ctx, c, in.ID, in.Version, addShapes(in.Elements))
 			return out, in.ID, err
 		})
-	tool(s, m, c, scopeWrite, "update_elements", "Muda formas de um desenho: mande o id e só os campos que mudam; o resto fica. O rótulo e as setas presas acompanham a forma que se move ou muda de tamanho. Uma forma de um grupo se move sozinha: para mover o grupo, cite todas. O que é do diagrama por código se muda com apply_diff. Para conferir como ficou, peça export_image com format=png.",
+	tool(s, m, c, scopeWrite, "update_elements", "Muda formas de um desenho: mande o id e só os campos que mudam; o resto fica. O rótulo e as setas presas acompanham a forma que se move ou muda de tamanho. Uma forma de um grupo se move sozinha: para mover o grupo, cite todas. Com order (front ou back) a forma vai para cima ou para baixo de tudo, com o rótulo. O que é do diagrama por código se muda com apply_diff. Para conferir como ficou, peça export_image com format=png.",
 		func(ctx context.Context, in updateShapesIn) (shapesChanged, string, error) {
 			out, err := s.agentReshape(ctx, c, in.ID, in.Version, updateShapes(in.Elements))
 			return out, in.ID, err

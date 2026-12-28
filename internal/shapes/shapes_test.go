@@ -424,3 +424,139 @@ func TestTheLargestCallsWithinTheTimeLimit(t *testing.T) {
 		}
 	}
 }
+
+func ids(l []Listed) string {
+	out := make([]string, len(l))
+	for i, s := range l {
+		out[i] = s.ID
+	}
+	return strings.Join(out, " ")
+}
+
+// What is painted last is on top (#390): order moves a shape that is already there, with its label.
+func TestChangingTheOrderOfPainting(t *testing.T) {
+	d := save(t, nil, must(t)(Add(nil, in(t, login))))
+	if got := ids(List(d)); got != "tela titulo entrar nota seta" {
+		t.Fatal(got)
+	}
+	// To the front: the button is over the arrow, and its label is over the button.
+	r := must(t)(Update(d, in(t, `[{"id":"entrar","order":"front"}]`)))
+	for _, raw := range r.Elements {
+		var el element
+		_ = json.Unmarshal(raw, &el)
+		if id := el.str("id"); id != "entrar" && el.str("containerId") != "entrar" {
+			t.Errorf("a call about the button also changes %s", id)
+		}
+	}
+	d2 := save(t, d, r)
+	if got := ids(List(d2)); got != "tela titulo nota seta entrar" {
+		t.Errorf("front: %s", got)
+	}
+	if b, l := find(t, d2, "entrar"), labelOf(t, d2, "entrar"); b.str("index") >= l.str("index") {
+		t.Errorf("the label (%s) is not over its shape (%s)", l.str("index"), b.str("index"))
+	}
+	if b, top := find(t, d2, "seta"), find(t, d2, "entrar"); b.str("index") >= top.str("index") {
+		t.Error("the button is not over the arrow")
+	}
+	if v, was := find(t, d2, "entrar").num("version"), find(t, d, "entrar").num("version"); v <= was {
+		t.Errorf("version %v after %v: the change would lose to the stored copy", v, was)
+	}
+	// To the back: under the screen itself, and what the shape said stays as it was.
+	d3 := save(t, d2, must(t)(Update(d2, in(t, `[{"id":"nota","order":"back"}]`))))
+	if got := ids(List(d3)); got != "nota tela titulo seta entrar" {
+		t.Errorf("back: %s", got)
+	}
+	if n := List(d3)[0]; *n.Text != "vai para a home" || *n.Width != 160 {
+		t.Errorf("the shape was changed besides its order: %+v", n)
+	}
+	// Several at once keep the order they came in, and may come with other changes.
+	d4 := save(t, d3, must(t)(Update(d3, in(t, `[{"id":"entrar","order":"back"},{"id":"titulo","order":"back","x":10},{"id":"tela","order":"front"},{"id":"seta","order":"front"}]`))))
+	if got := ids(List(d4)); got != "entrar titulo nota tela seta" {
+		t.Errorf("the last one sent to the front is on top: %s", got)
+	}
+	if x := *List(d4)[1].X; x != 10 {
+		t.Errorf("x = %v", x)
+	}
+	// A text added in the same call stays under what is sent to the front.
+	d5 := save(t, d4, must(t)(Update(d4, in(t, `[{"id":"nota","text":"fim","order":"front"}]`))))
+	if got := ids(List(d5)); !strings.HasSuffix(got, "nota") {
+		t.Errorf("with a new label: %s", got)
+	}
+	if b, l := find(t, d5, "nota"), labelOf(t, d5, "nota"); l == nil || b.str("index") >= l.str("index") {
+		t.Error("the new label is not over the shape")
+	}
+	// Again and again does not run out of keys quickly, nor repeat one.
+	cur := d5
+	for range 30 {
+		cur = save(t, cur, must(t)(Update(cur, in(t, `[{"id":"tela","order":"back"},{"id":"seta","order":"front"}]`))))
+	}
+	seen := map[string]bool{}
+	for _, raw := range scene.Excalidraw(cur) {
+		var el element
+		_ = json.Unmarshal(raw, &el)
+		if k := el.str("index"); k == "" || seen[k] {
+			t.Errorf("the key %q is empty or used twice", k)
+		} else {
+			seen[k] = true
+		}
+	}
+}
+
+func TestTheOrderIsRefusedWhenItShouldBe(t *testing.T) {
+	d := raws(t, hand()...)
+	for name, body := range map[string]string{
+		"a word of the css":     `[{"id":"mao","order":"z-index: 9999"}]`,
+		"a number as a word":    `[{"id":"mao","order":"1"}]`,
+		"other case":            `[{"id":"mao","order":"Front"}]`,
+		"empty":                 `[{"id":"mao","order":""}]`,
+		"a node of the diagram": `[{"id":"api","order":"front"}]`,
+		"a thing that is not":   `[{"id":"nada","order":"front"}]`,
+		"twice in a call":       `[{"id":"mao","order":"front"},{"id":"mao","order":"back"}]`,
+		"the second is wrong":   `[{"id":"mao","order":"front"},{"id":"mao2","order":"top"}]`,
+		"a slide":               `[{"id":"slide","order":"back"}]`,
+	} {
+		r, err := Update(d, in(t, body))
+		var known *Error
+		if !errors.As(err, &known) || len(r.Elements) != 0 {
+			t.Errorf("%s: %v, %d elements", name, err, len(r.Elements))
+		}
+	}
+	// Not on a shape that is new: it goes on top, in the order it comes.
+	if r, err := Add(d, in(t, `[{"type":"text","x":0,"y":0,"text":"a","order":"back"}]`)); err == nil || len(r.Elements) != 0 {
+		t.Errorf("order in add: %v", err)
+	}
+	// A drawing whose keys cannot be read cannot be sent to the back, and nothing is changed.
+	odd := raws(t, `{"id":"a","type":"rectangle","x":0,"y":0,"width":9,"height":9,"version":1,"index":"?"}`, `{"id":"b","type":"rectangle","x":0,"y":0,"width":9,"height":9,"version":1}`)
+	if r, err := Update(odd, in(t, `[{"id":"a","order":"back"}]`)); err == nil || len(r.Elements) != 0 {
+		t.Errorf("without keys: %v", err)
+	}
+	// Locked by a person: not by this field either.
+	locked := raws(t, `{"id":"l","type":"rectangle","x":0,"y":0,"width":9,"height":9,"version":1,"index":"a0","locked":true}`)
+	if _, err := Update(locked, in(t, `[{"id":"l","order":"front"}]`)); err == nil {
+		t.Error("a locked shape was moved")
+	}
+}
+
+func TestPreviousKeys(t *testing.T) {
+	for k, want := range map[string]string{"a1": "a0", "a0": "Zz", "b00": "az", "c000": "bzz", "a1V": "a1", "aA": "a9", "Z0": "Yzz", "Zz": "Zy", "A0": "", "?": "", "": "", "b1": "", "a!": "", "0": ""} {
+		if got := prevKey(k); got != want {
+			t.Errorf("before %q comes %q, want %q", k, got, want)
+		}
+		if want != "" && k != "" && want >= k {
+			t.Errorf("%q is not before %q", want, k)
+		}
+	}
+	// Going down and coming back up is the same road.
+	for _, k := range []string{"a5", "b10", "Zy", "a1"} {
+		if got := nextKey(prevKey(k)); got != k {
+			t.Errorf("%q, down and up: %q", k, got)
+		}
+	}
+	keys := below(raws(t, `{"index":"b05"}`, `{"order":"a1"}`, `{"index":7}`), 3)
+	if *keys[0] >= *keys[1] || *keys[1] >= *keys[2] || *keys[2] >= "a1" || *keys[2] != "a0" {
+		t.Errorf("%v", []string{*keys[0], *keys[1], *keys[2]})
+	}
+	if below(raws(t, `{"id":"x"}`), 2) != nil {
+		t.Error("keys out of nothing")
+	}
+}

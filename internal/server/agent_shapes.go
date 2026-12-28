@@ -18,7 +18,7 @@ import (
 const shapesGuide = `Desenho livre: wireframe, esboço, ou qualquer forma num ponto escolhido por você. Para arquitetura e fluxo, prefira o diagrama por código, que se arruma sozinho.
 Para um desenho só de formas, crie-o com o código vazio e depois inclua as formas.
 Coordenadas em pixels: x cresce para a direita e y para baixo. Uma tela de celular tem perto de 360 × 640; de computador, 1280 × 800.
-A ordem da lista é a da pintura: o que vem depois fica por cima. Ponha o fundo primeiro.
+A ordem da lista é a da pintura: o que vem depois fica por cima. Ponha o fundo primeiro. Para mudar a ordem de uma forma que já existe, use update_elements com order: front (por cima de tudo) ou back (por baixo de tudo).
 Um rectangle, ellipse ou diamond leva o próprio rótulo em text, centralizado: não crie um text solto por cima.
 Uma arrow com from e to fica presa às formas e acompanha as duas; as pontas são calculadas. Para uma curva ou um desvio, dê points também.
 sketch dá o traço de mão no editor; a imagem exportada mostra a mesma forma com traço liso, então não refaça por isso.
