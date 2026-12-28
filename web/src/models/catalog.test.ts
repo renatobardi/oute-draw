@@ -253,3 +253,14 @@ test("os dois modelos de raia estão na etapa certa, com uma faixa por área e t
     assert.ok(d.nodes.every((n) => n.group !== null), id);
   }
 });
+
+test("os modelos de tabela estão na etapa certa: um de entidades e três tabelas simples (#443)", () => {
+  for (const [id, stage, simple] of [["data-model", "desenhar", false], ["raci", "planejar", true], ["matriz-requisito-teste", "testar", true], ["pessoa-agente", "ia-dados", true]] as const) {
+    const m = MODELS.find((x) => x.id === id);
+    assert.ok(m, `${id} não está no catálogo`);
+    assert.equal(m.stage, stage, id);
+    const d = parseCode(m.code!).diagram;
+    assert.equal(d.kind, "table", id);
+    assert.equal(!!d.table, simple, id);
+  }
+});

@@ -1,5 +1,5 @@
 // Os seis modelos de antes no sistema de estilo (#415): trocar a cor pinta e não move nada, o texto fica preso e a
-// seta presa. Os três com código passam pelo mesmo compilador do "Aplicar"; os outros três, pelos elementos.
+// seta presa. Os de código passam pelo mesmo compilador do "Aplicar"; os outros, pelos elementos.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
@@ -12,7 +12,7 @@ import { safeElements } from "../engine/safe.ts";
 import { MODELS } from "./index.ts";
 
 const SIX = ["architecture", "flow", "sequence", "data-model", "roadmap", "retro"];
-const HAND = ["data-model", "roadmap", "retro"];
+const HAND = ["roadmap", "retro"];
 
 before(async () => {
   await loadBrands();
@@ -57,20 +57,12 @@ test("desenhados à mão: toda forma tem papel, a fonte é a Inter e as ligaçõ
       if (e.type === "rectangle") assert.ok(e.customData?.role, `${id}: forma sem papel`);
       if (e.type === "text") assert.equal(e.fontFamily, 6, `${id}: ${String(e.text)}`);
       if (typeof e.containerId === "string") assert.ok(byId.get(e.containerId)?.boundElements?.some((b) => b.id === e.id), `${id}: texto preso só de um lado`);
-      // A linha do tempo do Roadmap é uma seta que não liga formas; a relação do Modelo de dados liga duas.
-      if (e.type === "arrow" && id === "data-model") {
-        for (const end of [e.startBinding, e.endBinding]) {
-          const target = byId.get((end as { elementId: string }).elementId);
-          assert.ok(target?.boundElements?.some((b) => b.id === e.id), `${id}: seta presa só de um lado`);
-        }
-      }
     }
   }
 });
 
 test("desenhados à mão: o nome de cada caixa fica preso nela, e o modelo entra duas vezes sem id repetido", async () => {
   const bound = async (id: string) => (await elementsOf(id)).flatMap((e) => (typeof e.containerId === "string" ? [String(e.text)] : []));
-  assert.deepEqual(await bound("data-model"), ["Usuário", "id · nome · e-mail", "Desenho", "id · título · dono", "1 : N"]);
   assert.deepEqual(await bound("roadmap"), ["Descoberta", "Construção", "Entrega"]);
   assert.deepEqual(await bound("retro"), ["Bom", "A melhorar", "Ações"]);
   for (const id of HAND) {
