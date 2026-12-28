@@ -112,6 +112,8 @@ type Server struct {
 	exportSlot  chan struct{}
 	exporting   *running
 	docs        *dsl.Engine
+	// documentTurns says when an agent may have a document converted.
+	documentTurns *documentTurns
 
 	// The limits of the routes without a login and of the live connection (limits.go).
 	lim        limits
@@ -198,6 +200,7 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		exportSlot:         make(chan struct{}, exportSlots),
 		exporting:          newRunning(),
 		docs:               dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
+		documentTurns:      newDocumentTurns(),
 	}
 	s.csp = newCSPReports(log)
 	s.setLimits(defaultLimits())
