@@ -38,6 +38,7 @@ func (s *Server) agentRoutes() []agentRoute {
 		{method: "GET", path: "/api/v1/scenes", scope: scopeRead, handle: s.v1Scenes, tools: []string{"list_scenes"}},
 		{method: "POST", path: "/api/v1/scenes", scope: scopeWrite, handle: s.v1CreateScene, tools: []string{"create_scene"}},
 		{method: "GET", path: "/api/v1/scenes/{id}", scope: scopeRead, handle: s.v1Scene, tools: []string{"get_scene"}},
+		{method: "GET", path: "/api/v1/scenes/{id}/document", scope: scopeRead, handle: s.v1Document, tools: []string{"get_document"}},
 		{method: "DELETE", path: "/api/v1/scenes/{id}", scope: scopeWrite, handle: s.v1Trash, tools: []string{"trash_scene"}},
 		{method: "POST", path: "/api/v1/scenes/{id}/restore", scope: scopeWrite, handle: s.v1Restore, tools: []string{"restore_scene"}},
 		{method: "DELETE", path: "/api/v1/trash/{id}", scope: scopeDelete, handle: s.v1Purge, tools: []string{"delete_scene"}},
@@ -140,6 +141,14 @@ func (s *Server) v1Scene(w http.ResponseWriter, r *http.Request, c *agentCall) e
 	sc, err := s.agentGet(r.Context(), c, r.PathValue("id"))
 	if err == nil {
 		writeJSON(w, http.StatusOK, sc)
+	}
+	return err
+}
+
+func (s *Server) v1Document(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	out, err := s.agentDocument(r.Context(), c, r.PathValue("id"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, out)
 	}
 	return err
 }
