@@ -4,6 +4,7 @@ import { NEEDS_ACCEPTANCE, askAcceptance, readLegal, type Legal } from "./legal.
 import { liveProtocols } from "./live.ts";
 import { apiPath, currentWorkspace, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
 import type { Preview } from "./dsl/ops.ts";
+import type { ChatAnswer, ChatRequest } from "./editor/chat.ts";
 import type { AuditPage } from "./pages/workspace/auditText.ts";
 import type { TeamStyle } from "./dsl/team.ts";
 
@@ -639,6 +640,8 @@ export const api = {
   aiModels: (provider: string) => get<{ models: string[]; default: string }>(w(`/api/ai/models?provider=${encodeURIComponent(provider)}`)),
   setAiChoice: (provider: string, model: string) => request<AiStatus>("PUT", w("/api/ai/choice"), { provider, model }),
   editDiagram: (dsl: string, prompt: string) => request<EditDiagram>("POST", w("/api/ai/edit-diagram"), { dsl, prompt }),
+  /** Uma fala da conversa sobre o desenho (#561). O servidor não a guarda. */
+  chat: (id: string, body: ChatRequest) => request<ChatAnswer>("POST", w(`/api/scenes/${id}/chat`), body),
   reviewScene: (id: string) => request<ReviewResult>("POST", w(`/api/scenes/${id}/review`)),
   deleteAiKey: (provider: string) => request<AiStatus>("DELETE", w(`/api/ai/key?provider=${encodeURIComponent(provider)}`)),
   textToDiagram: (prompt: string) => request<TextToDiagram>("POST", w("/api/ai/text-to-diagram"), { prompt }),

@@ -367,14 +367,18 @@ export const createEngine = (
 
     setTextStyle,
 
-    patchElements(patches, files) {
+    patchElements(patches, files, rebind = []) {
       if (!patches.size) return;
-      const elements = api.getSceneElementsIncludingDeleted().map((el) => {
+      const elements: readonly ExcalidrawElement[] = api.getSceneElementsIncludingDeleted().map((el) => {
         const patch = patches.get(el.id);
         return patch ? newElementWith(el, patch as Parameters<typeof newElementWith>[1]) : el;
       });
+      // Quem muda de camada muda também de lugar na lista: a ordem da lista é a dos índices.
+      const layered = [...patches.values()].some((p) => "index" in p);
+      const sorted = layered ? [...elements].sort((a, b) => (((a.index as string) ?? "") < ((b.index as string) ?? "") ? -1 : 1)) : elements;
       api.addFiles(files as unknown as BinaryFileData[]);
-      api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      api.updateScene({ elements: sorted, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      rebindArrows(rebind, CaptureUpdateAction.EVENTUALLY);
     },
 
     setTool(tool: EngineTool, locked = false) {
