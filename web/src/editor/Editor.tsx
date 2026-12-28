@@ -57,6 +57,7 @@ import { HistoryPanel } from "./History";
 import { PresentBar, SlidesPanel, slideName, slidesOf } from "./Presentation";
 import { PanelBody } from "./panel";
 import { editsDrawing } from "./panelKeys";
+import { presentKey } from "./presentKeys";
 import { useSheetArm } from "./sheetArm";
 import { LibraryPanel, SearchPanel, type LibItem } from "./Panels";
 import { LinkDialog } from "./LinkDialog";
@@ -790,13 +791,14 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       else refit();
     };
     const onKey = (e: KeyboardEvent) => {
-      const next = ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key);
-      const prev = ["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key);
-      if (!next && !prev && e.key !== "Escape") return;
-      e.preventDefault();
+      const action = presentKey(e.key, e.target);
+      if (!action) return;
       e.stopPropagation();
-      if (e.key === "Escape") stopPresenting();
-      else setPresenting((i) => (i === null ? i : Math.max(0, Math.min(slides.length - 1, i + (next ? 1 : -1)))));
+      // Sem `preventDefault` o navegador aciona o botão em foco (#575).
+      if (action === "press") return;
+      e.preventDefault();
+      if (action === "exit") stopPresenting();
+      else setPresenting((i) => (i === null ? i : Math.max(0, Math.min(slides.length - 1, i + (action === "next" ? 1 : -1)))));
     };
     window.addEventListener("resize", refit);
     document.addEventListener("fullscreenchange", onFullscreen);

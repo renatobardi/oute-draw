@@ -6,6 +6,7 @@ import { ApiError, timeAgo, type Comment, type SceneApi } from "../api";
 import { Badge, Icon, Segmented, SegmentedItem, Textarea } from "../ui/components";
 import { cn } from "../ui/cn";
 import { useAsk } from "../ui/dialogs";
+import { useEscape } from "../ui/escape";
 import { guardCanvas } from "../ui/keys";
 import { IconButton } from "./Chrome";
 import { Action } from "./controls";
@@ -95,8 +96,12 @@ export const CommentLayer = (p: Props) => {
 
   const open = threads.find((t) => t.root.id === p.openThread);
 
-  // Com o balão aberto, o teclado e a área de transferência não mudam o desenho.
-  const balloon = !!draft || !!open;
+  // Esc sai do modo de marcar (#555); com o balão do comentário novo aberto, o Esc é dele.
+  const marking = p.placing && !draft;
+  useEscape(marking, p.onPlaced);
+
+  // Com o balão aberto ou o modo ligado, o teclado e a área de transferência não mudam o desenho.
+  const balloon = p.placing || !!draft || !!open;
   useEffect(() => {
     if (balloon) return guardCanvas(window);
   }, [balloon]);
@@ -104,9 +109,10 @@ export const CommentLayer = (p: Props) => {
   return (
     <>
       {ask.element}
-      {p.placing && !draft && (
+      {marking && (
+        // Acima do papel e abaixo dos controles (`z-10` em diante): o botão que desliga o modo continua ao alcance (#555).
         <div
-          className="absolute inset-0 z-30 cursor-crosshair"
+          className="absolute inset-0 z-[5] cursor-crosshair"
           title="Clique onde quer comentar"
           onClick={(e) => {
             const pt = viewportToScene(e.clientX, e.clientY, vp);
@@ -127,6 +133,8 @@ export const CommentLayer = (p: Props) => {
                 "absolute z-[16] flex size-[26px] -translate-x-1 -translate-y-[26px] items-center justify-center rounded-[13px_13px_13px_2px] border-2 border-background shadow-md",
                 t.root.resolvedAt ? "bg-muted-foreground" : "bg-primary",
                 t.root.id === p.openThread && "outline-2 outline-offset-2 outline-ring",
+                // Marcando, o clique sobre um pino marca ali, como antes.
+                marking && "pointer-events-none",
               )}
               style={{ left: at.x - p.viewport.offsetLeft, top: at.y - p.viewport.offsetTop }}
               title={`${authorLabel(t.root)}: ${t.root.body}`}

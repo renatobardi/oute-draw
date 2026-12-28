@@ -777,8 +777,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
         flow.current = null;
         setTimeout(() => finishNext(made), 0);
       }
-      const inField = !!(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]");
-      if (arrowReleasedElsewhere(e.key, inField, !!document.querySelector("dialog[open], [data-modal]"))) e.stopPropagation();
+      if (arrowReleasedElsewhere(e.key, e.target, !!document.querySelector("dialog[open], [data-modal]"))) e.stopPropagation();
     };
     // Soltar uma seta do teclado faz a biblioteca religar as setas selecionadas (#538). O retrato é tirado antes dela
     // (captura) e reposto depois (borbulha), no mesmo evento: o que ela solta ou troca não chega a ser salvo.
