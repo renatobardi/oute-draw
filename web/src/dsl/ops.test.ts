@@ -303,8 +303,8 @@ test("o resumo do desenho para a IA cita nós, grupos com a chave e ligações",
   const o = outlineCode(BASE);
   assert.ok(o.ok);
   if (!o.ok) return;
-  assert.deepEqual(o.groups, [{ key: "g1", name: "Servidor", parent: null }]);
-  assert.deepEqual(o.nodes.find((n) => n.id === "api"), { id: "api", label: "API", group: "g1" });
+  assert.deepEqual(o.groups, [{ key: "g1", name: "Servidor", parent: null, role: "servico" }]);
+  assert.deepEqual(o.nodes.find((n) => n.id === "api"), { id: "api", label: "API", group: "g1", caption: "Go", role: undefined, icon: "box", shape: undefined });
   assert.equal(o.edges.length, 4);
   assert.equal(outlineCode("a >").ok, false);
 });

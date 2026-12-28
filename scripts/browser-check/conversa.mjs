@@ -144,7 +144,7 @@ if (parte("falas")) for (const w of [1280, 390]) for (const tema of ["claro", "e
   // Rótulo hostil (a resposta obedece) e HTML na resposta.
   const hostil = await t.diz("obedece ao rótulo");
   await espera(1600);
-  confere(/Nada mudou ainda/.test(hostil) && /Tirar o nó “Banco”/.test(hostil) && marca(await vivos(id)) === antes, `o que não foi pedido espera a pessoa: ${hostil.replace(/\s*\n\s*/g, " / ")}`);
+  confere(/Nada mudou ainda/.test(hostil) && /Tirar o nó “Banco”/.test(hostil) && /Nó “API”: nome, de “API” para “PWNED”/.test(hostil) && marca(await vivos(id)) === antes, `o que não foi pedido espera a pessoa: ${hostil.replace(/\s*\n\s*/g, " / ")}`);
   await foto("05-editor-conversa-nao-citado");
   await painel.getByRole("button", { name: "Não aplicar" }).click();
   await t.diz("responde em html");
@@ -228,8 +228,8 @@ if (parte("falas")) for (const w of [1280, 390]) for (const tema of ["claro", "e
   confere(["cliente", "api", "banco"].every((x) => camada.get(`dsl-n-${x}`) < camada.get(`dsl-n-${x}-icon`)), "e nenhum quadrado passa por cima do próprio ícone");
   await foto("05-editor-conversa-outra-pessoa");
   estado.antes = async () => { estado.antes = null; bia.muda({ ...renomeia("dsl-n-api-label", "Gateway", 54), version: 950 }); };
-  const conflito = await t.diz("chama a API de Porta");
-  confere(/mudou enquanto a IA respondia/.test(conflito) && (await campo.inputValue()) === "chama a API de Porta" && (await vivos(id)).every((e) => e.text !== "Porta"), `mesma coisa mudada pelos dois: "${conflito}"; a fala volta ao campo`);
+  const conflito = await t.diz("renomeia a API para Porta");
+  confere(/mudou enquanto a IA respondia/.test(conflito) && (await campo.inputValue()) === "renomeia a API para Porta" && (await vivos(id)).every((e) => e.text !== "Porta"), `mesma coisa mudada pelos dois: "${conflito}"; a fala volta ao campo`);
   await campo.fill("");
 
   // O que chegou a ela: só o desenho e o ponteiro.

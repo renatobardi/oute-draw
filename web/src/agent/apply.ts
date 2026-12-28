@@ -142,8 +142,8 @@ export type Outline =
   | {
       ok: true;
       kind?: DiagramKind;
-      nodes: { id: string; label: string; group: string | null }[];
-      groups: { key: string; name: string; parent: string | null }[];
+      nodes: ({ id: string; label: string; group: string | null } & Partial<Record<"caption" | "role" | "icon" | "shape", string>>)[];
+      groups: { key: string; name: string; parent: string | null; role?: string }[];
       /** Na sequência, na ordem das mensagens: a posição de uma é a ordem dela na lista, a partir de 1. */
       edges: { from: string; to: string; async: boolean; label?: string }[];
     };
@@ -154,8 +154,8 @@ export const outlineCode = (source: string): Outline => {
   return {
     ok: true,
     ...(diagram.kind ? { kind: diagram.kind } : {}),
-    nodes: diagram.nodes.map((n) => ({ id: n.id, label: n.label, group: n.group })),
-    groups: diagram.groups.map((g) => ({ key: g.key, name: g.name, parent: g.parent })),
+    nodes: diagram.nodes.map((n) => ({ id: n.id, label: n.label, group: n.group, caption: n.caption, role: n.role, icon: n.icon, shape: n.shape })),
+    groups: diagram.groups.map((g) => ({ key: g.key, name: g.name, parent: g.parent, role: g.role })),
     edges: diagram.edges.map((e) => ({ from: e.from, to: e.to, async: e.async, ...(e.label ? { label: e.label } : {}) })),
   };
 };

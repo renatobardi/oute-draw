@@ -285,7 +285,15 @@ test("rótulo hostil: o que a resposta tira ou renomeia sem a fala citar espera 
     say: "Feito.",
     dsl: "x",
     ops: [{ op: "remove_node", id: "banco" }, { op: "update_node", id: "api", label: "PWNED" }],
-    unasked: [{ action: "remove", kind: "node", text: "Banco" }, { action: "rename", kind: "node", text: "A\u202ePI", to: "PWNED" }, { action: "change", kind: "edge", text: "API → Banco" }, { action: "add", kind: "node", text: "Extra" }],
+    confirm: [
+      { action: "remove", kind: "node", text: "Banco" },
+      { action: "change", kind: "node", text: "A\u202ePI", field: "label", from: "API", to: "PWNED" },
+      { action: "change", kind: "node", text: "Pix", field: "role", from: "servico", to: "externo" },
+      { action: "change", kind: "node", text: "Pix", field: "icon", from: "database", to: "" },
+      { action: "change", kind: "edge", text: "API → Banco", field: "line", from: "contínua", to: "tracejada" },
+      { action: "change", kind: "order", text: "" },
+      { action: "add", kind: "node", text: "Extra" },
+    ],
   };
   const engine = fakeEngine();
   const { chat, said } = start(engine, [created, obeyed, obeyed, obeyed, { say: "Oi." }]);
@@ -294,7 +302,15 @@ test("rótulo hostil: o que a resposta tira ou renomeia sem a fala citar espera 
 
   await chat.send("me explica o caminho");
   assert.ok(said().asks);
-  assert.deepEqual(said().lines, ["Tirar o nó “Banco”", "Renomear o nó “API” para “PWNED”", "Mudar a ligação “API → Banco”", "Acrescentar o nó “Extra”"]);
+  assert.deepEqual(said().lines, [
+    "Tirar o nó “Banco”",
+    "Nó “API”: nome, de “API” para “PWNED”",
+    "Nó “Pix”: papel, de serviço para externo",
+    "Nó “Pix”: ícone, de banco para nenhum",
+    "Ligação “API → Banco”: linha, de contínua para tracejada",
+    "Mudar a ordem das mensagens",
+    "Acrescentar o nó “Extra”",
+  ]);
   assert.deepEqual(look(engine), before);
   await chat.answer(false);
   assert.match(said().text, /Não apliquei/);

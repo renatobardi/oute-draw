@@ -1,10 +1,9 @@
 package server
 
 import (
-	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -13,891 +12,659 @@ import (
 )
 
 // What the conversation applies goes in without a preview (#561), and the names in the drawing
-// may have been written by a guest to read like an order to the model. The prompt says not to
-// obey them; this is what holds when the model does anyway.
+// may have been written by a guest to read like an order to the model, or the model may just get
+// it wrong. So what takes out or changes something that exists goes in directly only when the
+// WHOLE message is one of the few forms below, word by word, and the answer does nothing to the
+// drawing besides what that form says. One word left over, or one effect too many, and the
+// screen asks. This does not interpret Portuguese, on purpose: asking too much is a click, and
+// taking out too much is a loss. What only adds goes in directly, except in answer to a question.
 //
-// The default is to ask: an operation that takes out or changes something that already exists is
-// marked, and the screen asks before applying it, unless the person's message proves it was
-// asked for. The proof is of the target and of the kind of change together, inside one clause:
-// "tira o Pix" lets the node Pix out and nothing else. What the reading does not understand
-// proves nothing, so it asks: one more click is fine, a change nobody asked for is not. What only
-// adds goes in directly, except in answer to a question. The drawing is read only to know which
-// names the message says; no text in it can prove anything.
+//	tira <items>                          tira tudo [menos <items>]
+//	tira a ligação entre <item> e <item>
+//	renomeia <item> para <name>
+//	<items> é <role>                      muda [o papel de] <items> para <role>, and with "tudo"
+//	agrupa <items> em <name>
+//	põe <new> entre <item> e <item>       (frees only the connection between the two)
+//
+// An item is the whole name of a node or a group, its id, or "este" for what is selected.
 
-// unaskedChange is one thing the answer would do without the message asking for it.
-type unaskedChange struct {
-	Action string `json:"action"` // "remove", "rename", "change" or "add"
-	Kind   string `json:"kind"`   // "node", "group" or "edge"
-	Text   string `json:"text"`   // its name now
+// effect is one thing an answer does to the drawing, as the screen lists it.
+type effect struct {
+	Action string `json:"action"` // "remove", "change" or "add"
+	Kind   string `json:"kind"`   // "node", "group", "edge", or "order" for the messages of a sequence
+	Text   string `json:"text"`   // its name before
+	Field  string `json:"field,omitempty"`
+	From   string `json:"from,omitempty"`
 	To     string `json:"to,omitempty"`
+
+	raw string // To, before what does not show is taken out
+	key string // "n id", "g key" or "e from>to"
+	// follows: it is only what comes with another thing going out, as the connections of a node.
+	follows bool
 }
 
-type wordSet map[string]bool
+// wish is what a message in one of the forms asks for.
+type wish struct {
+	remove []string   // keys of what goes out
+	field  string     // the field that changes in items
+	items  []string   // keys
+	value  string     // what the field becomes, as tokens
+	among  *[2]string // node ids: something new goes between them
+}
 
-func setOf(text string) wordSet {
-	s := wordSet{}
-	for _, w := range strings.Fields(text) {
-		s[w] = true
+// tokens splits a text the way messages and names are compared: lower case, no accents, quotes
+// and the marks inside a word dropped, any other sign a token by itself.
+func tokens(text string) []string {
+	rs := []rune(norm.NFD.String(strings.ToLower(text)))
+	var out []string
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() > 0 {
+			out = append(out, cur.String())
+			cur.Reset()
+		}
 	}
-	return s
+	letter := func(i int) bool {
+		return i >= 0 && i < len(rs) && (unicode.IsLetter(rs[i]) || unicode.IsDigit(rs[i]) || unicode.Is(unicode.Mn, rs[i]))
+	}
+	for i, r := range rs {
+		switch {
+		case unicode.Is(unicode.Mn, r):
+		case letter(i):
+			cur.WriteRune(r)
+		case unicode.IsSpace(r) && r != '\n', strings.ContainsRune(`"“”«»`, r), (r == '-' || r == '.' || r == '_') && letter(i-1) && letter(i+1):
+			flush()
+		default:
+			flush()
+			out = append(out, string(r))
+		}
+	}
+	flush()
+	return out
 }
 
-// The words are whole forms, without accents, in Portuguese and English: a start would take the
-// name of a node ("Limpeza") for an order.
+func words(list string) map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(list) {
+		m[w] = true
+	}
+	return m
+}
+
 var (
-	removeVerbs = setOf(`tira tire tirar tirem retira retire retirar remove remova remover removam apaga apague apagar apaguem exclui exclua
-		excluir deleta delete deletar elimina elimine eliminar limpa limpe limpar descarta descarte descartar drop clear erase`)
-	cutVerbs = setOf(`desconecta desconecte desconectar desliga desligue desligar solta solte soltar separa separe separar desfaz desfaca desfazer
-		disconnect unlink`)
-	addVerbs = setOf(`poe ponha por poem bota bote botar coloca coloque colocar adiciona adicione adicionar acrescenta acrescente acrescentar
-		inclui inclua incluir insere insira inserir cria crie criar desenha desenhe desenhar liga ligue ligar conecta conecte conectar faz faca fazer
-		add put insert create draw connect link`)
-	swapVerbs   = setOf(`troca troque trocar substitui substitua substituir replace swap`)
-	changeVerbs = setOf(`muda mude mudar altera altere alterar corrige corrija corrigir atualiza atualize atualizar ajusta ajuste ajustar edita edite
-		editar transforma transforme transformar vira vire virar marca marque marcar define defina definir pinta pinte pintar deixa deixe deixar change
-		fix update set make mark turn`)
-	renameVerbs    = setOf(`renomeia renomeie renomear chama chame chamar rotula rotule rotular rename call`)
-	translateVerbs = setOf(`traduz traduza traduzir translate`)
-	groupVerbs     = setOf(`agrupa agrupe agrupar junta junte juntar move mova mover passa passe passar group`)
-	turnVerbs      = setOf(`inverte inverta inverter redireciona redirecione redirecionar reverse`)
-	keepVerbs      = setOf(`mantem mantenha manter mantenham preserva preserve preservar conserva conserve conservar deixa deixe deixar keep leave`)
+	takeOut = words("tira tire tirar retira retire retirar remove remova remover apaga apague apagar exclui exclua excluir deleta delete deletar")
+	rename  = words("renomeia renomeie renomear")
+	change  = words("muda mude mudar troca troque trocar marca marque marcar")
+	gather  = words("agrupa agrupe agrupar")
+	place   = words("poe por ponha coloca coloque colocar adiciona adicione adicionar bota bote inclui inclua incluir")
+	becomes = words("e sao vira viram")
+	article = words("o a os as um uma")
+	asking  = words("explica explique explicar descreve descreva descrever mostra mostre diz diga conta conte qual quais quem como onde quando quanto quantos quantas porque")
+	single  = words("este esta esse essa isto isso")
+	several = words("estes estas esses essas")
 
-	denials = setOf(`nao nem nunca jamais sem evita evite evitar nada ninguem nenhum nenhuma not don never without nothing
-		proibido proibida cuidado pare impede impeca vez inves instead stop`)
-	onlyWords  = setOf(`so somente apenas only just`)
-	exceptions = setOf(`menos exceto salvo except but`)
-	questions  = setOf(`qual quais quem onde quando quanto quantos quanta quantas porque explica explique explicar explicas descreve descreva
-		descrever detalha detalhe detalhar conta conte diz diga mostra mostre what which who where when why how explain describe tell show does`)
-	conditions = setOf(`se caso if`)
-	polite     = setOf(`pode podes poderia podia consegue can could please`)
-	stays      = setOf(`igual quieto quieta paz jeito resto intacto intacta como demais outros outras rest others`)
+	// roleWords are the roles as people write them; the value is the language's own word.
+	roleWords = map[string]string{"externo": "externo", "externa": "externo", "externos": "externo", "externas": "externo", "servico": "servico", "servicos": "servico",
+		"seguranca": "seguranca", "dados": "dados", "mensageria": "mensageria", "destaque": "destaque", "pessoa": "pessoa", "pessoas": "pessoa", "ia": "ia"}
 
-	articles  = setOf(`o a os as um uma uns umas the an este esta esse essa meu minha`)
-	joiners   = setOf(`e ou and or`)
-	places    = setOf(`de da do das dos em no na nos nas num numa ao aos entre com para pra pro por como from of between in to with into as at`)
-	allAlone  = setOf(`tudo everything`)
-	everyWord = setOf(`todo todos toda todas cada all every`)
-	things    = setOf(`elemento elementos caixa caixas componente componentes item itens bloco blocos node nodes`)
-	pointers  = setOf(`ele ela dele dela nele nela esse essa este esta isso isto desse dessa deste desta nesse nessa neste nesta aqui it this that`)
-	pointMany = setOf(`eles elas deles delas esses essas estes estas desses dessas destes destas dois duas ambos ambas them these those both`)
-	edgeNouns = setOf(`ligacao ligacoes conexao conexoes seta setas linha linhas relacao relacoes mensagem mensagens connection connections arrow
-		arrows edge edges message messages link links`)
-	groupNouns = setOf(`grupo grupos group groups`)
-	undoVerbs  = setOf(`desfaz desfaca desfazer desfazes reverte reverta reverter cancela cancele cancelar undo revert`)
-
-	// fieldNouns say which part of a thing a clause talks about.
-	fieldNouns = map[string]wordSet{
-		"label":   setOf(`nome nomes rotulo rotulos texto textos titulo titulos name names label labels text`),
-		"caption": setOf(`legenda legendas descricao descricoes texto textos caption captions text`),
-		"role":    setOf(`papel papeis cor cores role roles color colors`),
-		"icon":    setOf(`icone icones figura figuras icon icons`),
-		"shape":   setOf(`forma formas losango losangos elipse elipses decisao terminal shape shapes`),
-		"async":   setOf(`assincrona assincronas assincrono sincrona sincronas tracejada tracejadas tracejado continua continuas async dashed solid`),
-	}
-	roleNames = setOf(`externo externa externos externas servico servicos seguranca dados mensageria destaque pessoa pessoas ia external service
-		security data messaging highlight person ai`)
+	undoForms = words("desfaz desfaca desfazer desfaz_isso desfaca_isso desfazer_isso desfaz_a_ultima desfaz_a_ultima_mudanca desfaz_o_que_voce_fez desfazer_o_que_voce_fez volta volta_atras")
 )
 
-// commandWords never name a thing by themselves: a node called "Limpa" or "Entre" is not said by them.
-var commandWords = func() wordSet {
-	all := setOf(`mais depois antes agora novo nova caminho meio lado inves lugar mexe mexer mexa toca tocar toque altera`)
-	for _, s := range []wordSet{removeVerbs, cutVerbs, addVerbs, swapVerbs, changeVerbs, renameVerbs, translateVerbs, groupVerbs, turnVerbs, keepVerbs,
-		denials, onlyWords, exceptions, questions, conditions, polite, stays, articles, joiners, places, allAlone, everyWord, pointers, pointMany} {
-		for w := range s {
-			all[w] = true
-		}
+// courtesy takes the politeness and the final stop off the two ends of a message. A "?" stays,
+// unless it is the one of "pode tirar o Pix?".
+func courtesy(t []string) []string {
+	for len(t) > 0 && (t[len(t)-1] == "." || t[len(t)-1] == "!") {
+		t = t[:len(t)-1]
 	}
-	return all
-}()
-
-var verbs = func() wordSet {
-	all := setOf(`mexe mexer mexa toca tocar toque`)
-	for _, s := range []wordSet{removeVerbs, cutVerbs, addVerbs, swapVerbs, changeVerbs, renameVerbs, translateVerbs, groupVerbs, turnVerbs, keepVerbs} {
-		for w := range s {
-			all[w] = true
-		}
+	asked := len(t) > 0 && t[len(t)-1] == "?"
+	if asked {
+		t = t[:len(t)-1]
 	}
-	delete(all, "por") // far more often the preposition
-	return all
-}()
-
-// word is one word of the message: w without accents, raw as it was written. A quoted word is a
-// name: it can say which thing, never what to do.
-type word struct {
-	w, raw string
-	quoted bool
-}
-
-func bareWord(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
-			return -1
-		}
-		return r
-	}, norm.NFD.String(strings.ToLower(s)))
-}
-
-// wordsOf splits a text into words without accents.
-func wordsOf(text string) []string {
-	return strings.FieldsFunc(bareWord(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-}
-
-// clause is a piece of the message with one order in it, or none.
-type clause struct {
-	words []word
-	// refused: it denies, preserves, asks or supposes, so nothing in it is an order.
-	refused  bool
-	question bool
-}
-
-func (c clause) index(sets ...wordSet) int {
-	return slices.IndexFunc(c.words, func(w word) bool {
-		return !w.quoted && slices.ContainsFunc(sets, func(s wordSet) bool { return s[w.w] })
-	})
-}
-func (c clause) has(sets ...wordSet) bool { return c.index(sets...) >= 0 }
-
-// is reports the verb "to be", which without its accent would be the "and".
-func (c clause) is() bool {
-	return slices.ContainsFunc(c.words, func(w word) bool {
-		return !w.quoted && slices.Contains([]string{"é", "são", "ser", "seja", "sejam", "fica", "ficam", "is", "are"}, w.raw)
-	})
-}
-
-// points reports "este", "ele", "esses dois".
-func (c clause) points() bool {
-	return slices.ContainsFunc(c.words, func(w word) bool { return !w.quoted && w.raw != "está" && (pointers[w.w] || pointMany[w.w]) })
-}
-
-// keepsOnly is "deixa só a API": what the clause does not name is what leaves.
-func (c clause) keepsOnly() bool {
-	for i := 1; i < len(c.words); i++ {
-		a, b := c.words[i-1], c.words[i]
-		if !a.quoted && !b.quoted && (keepVerbs[a.w] && onlyWords[b.w] || onlyWords[a.w] && keepVerbs[b.w]) {
-			return true
-		}
-	}
-	return false
-}
-
-func (c clause) preserves() bool {
-	i := c.index(keepVerbs)
-	if i < 0 || c.keepsOnly() {
-		return false
-	}
-	w := c.words[i].w
-	return !strings.HasPrefix(w, "deix") && w != "leave" || c.has(stays)
-}
-
-// readMessage splits the message into clauses.
-func readMessage(message string) []clause {
-	var out []clause
-	var sentence []clause
-	var cur []word
-	var b strings.Builder
-	quoted := false
-	flushWord := func() {
-		if b.Len() > 0 {
-			raw := norm.NFC.String(strings.ToLower(b.String()))
-			cur = append(cur, word{w: bareWord(raw), raw: raw, quoted: quoted})
-			b.Reset()
-		}
-	}
-	// own says that a piece brings its own order; one that does not goes on with the one before.
-	own := func(c clause) bool {
-		return c.has(verbs, denials, questions) || c.is() || len(c.words) > 0 && !c.words[0].quoted && conditions[c.words[0].w]
-	}
-	flushClause := func() {
-		flushWord()
-		if len(cur) == 0 {
-			return
-		}
-		c := clause{words: cur}
-		cur = nil
-		if n := len(sentence); n > 0 && !own(c) {
-			sentence[n-1].words = append(sentence[n-1].words, c.words...)
-			return
-		}
-		sentence = append(sentence, c)
-	}
-	endSentence := func(asked bool) {
-		flushClause()
-		if len(sentence) == 0 {
-			return
-		}
-		if asked {
-			first := sentence[0].words[0]
-			asked = first.quoted || !polite[first.w]
-		}
-		for i := range sentence {
-			c := &sentence[i]
-			first := c.words[0]
-			c.question = asked || i > 0 && sentence[i-1].question || c.has(questions) || !first.quoted && conditions[first.w] ||
-				first.w == "como" || first.w == "por" && len(c.words) > 1 && c.words[1].w == "que" || first.w == "o" && len(c.words) > 1 && c.words[1].w == "que"
-			c.refused = c.question || c.has(denials) || c.preserves()
-		}
-		out = append(out, sentence...)
-		sentence = nil
-	}
-	for _, r := range message {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) {
-			b.WriteRune(r)
-			continue
-		}
-		flushWord()
-		switch r {
-		case '"', '“', '”', '«', '»':
-			quoted = !quoted
-		case ',', ';', ':':
-			if !quoted {
-				flushClause()
-			}
-		case '.', '!', '\n':
-			if !quoted {
-				endSentence(false)
-			}
-		case '?':
-			if !quoted {
-				endSentence(true)
+	can := false
+	for {
+		n := len(t)
+		for _, head := range [][]string{{"por", "favor"}, {"agora"}, {"pode"}, {"poderia"}, {","}} {
+			if len(t) > len(head) && slices.Equal(t[:len(head)], head) {
+				can = can || head[0] == "pode" || head[0] == "poderia"
+				t = t[len(head):]
 			}
 		}
+		for _, tail := range [][]string{{"por", "favor"}, {"obrigado"}, {"obrigada"}, {"agora"}, {","}} {
+			if len(t) > len(tail) && slices.Equal(t[len(t)-len(tail):], tail) {
+				t = t[:len(t)-len(tail)]
+			}
+		}
+		if len(t) == n {
+			break
+		}
 	}
-	endSentence(false)
-	return splitJoined(out)
+	if asked && !can {
+		return append(slices.Clone(t), "?")
+	}
+	return t
 }
 
-// splitJoined opens a clause at "mas" and "sem", and at an "e" that starts another order. What
-// follows a question in the same sentence is still the question.
-func splitJoined(in []clause) []clause {
-	var out []clause
-	for _, c := range in {
-		from := 0
-		cut := func(to int) {
-			if to <= from {
+// asksUndo reports whether the message is, whole, one that takes back the last change.
+func asksUndo(message string) bool { return undoForms[strings.Join(courtesy(tokens(message)), "_")] }
+
+// isQuestion reports whether the message asks something: then not even what comes in goes in by itself.
+func isQuestion(t []string) bool {
+	if len(t) > 0 && t[0] == "me" {
+		t = t[1:]
+	}
+	return slices.Contains(t, "?") || len(t) > 0 && asking[t[0]] || len(t) > 1 && (t[0] == "o" || t[0] == "por") && t[1] == "que"
+}
+
+// reader matches the forms against the items of one drawing.
+type reader struct {
+	t     []string
+	items []struct {
+		key    string
+		tokens []string
+	}
+	// selected are the keys of what "este" is; nil when something else is selected too.
+	selected []string
+	steps    int
+	// unsure: a name in the message is of two things.
+	unsure bool
+}
+
+// maxSteps bounds the ways of splitting a message into names; past it, the message is in no form.
+const maxSteps = 200_000
+
+// item calls found with every way to read one item at i: its keys and where it ends. A name that
+// two things have is no item, unless "grupo" or "nó" tells them apart.
+func (r *reader) item(i int, found func(keys []string, end int)) {
+	starts := []int{i}
+	kind := map[int]string{}
+	if i < len(r.t) && article[r.t[i]] {
+		starts = append(starts, i+1)
+		if i+1 < len(r.t) && (r.t[i+1] == "grupo" || r.t[i+1] == "no") {
+			starts = append(starts, i+2)
+			kind[i+2] = r.t[i+1][:1] // "g" or "n"
+		}
+	}
+	at := map[int][]string{} // end → keys
+	for _, s := range starts {
+		for _, it := range r.items {
+			if r.steps++; r.steps > maxSteps {
 				return
 			}
-			p := clause{words: c.words[from:to], question: c.question}
-			p.refused = c.question || p.has(denials) || p.preserves()
-			out = append(out, p)
-			from = to
-		}
-		for i, w := range c.words {
-			if w.quoted || i == 0 {
+			end := s + len(it.tokens)
+			if len(it.tokens) == 0 || end > len(r.t) || kind[s] != "" && kind[s] != it.key[:1] || !slices.Equal(r.t[s:end], it.tokens) {
 				continue
 			}
-			next := i+1 < len(c.words) && !c.words[i+1].quoted && (verbs[c.words[i+1].w] || denials[c.words[i+1].w])
-			if w.w == "mas" || w.w == "porem" || w.w == "sem" || w.w == "without" || joiners[w.w] && next {
-				cut(i)
+			if !slices.Contains(at[end], it.key) {
+				at[end] = append(at[end], it.key)
 			}
 		}
-		cut(len(c.words))
 	}
-	return out
-}
-
-// thing is a node or a group of the diagram, by the key "n id" or "g key".
-type thing struct {
-	key   string
-	label []string
-}
-
-// cite is a thing that a clause names. place: it comes after a preposition ("da API", "entre a
-// API e o banco"), so it says where, and is not what the verb is about.
-type cite struct {
-	key     string
-	at, end int
-	place   bool
-}
-
-// sameWord takes a plural for its singular.
-func sameWord(a, b string) bool {
-	if a == b {
-		return true
-	}
-	if len(a) > len(b) {
-		a, b = b, a
-	}
-	return len(a) >= 3 && (b == a+"s" || b == a+"es")
-}
-
-// cites lists what the clause names, in order. A whole name counts, the longest first; a part of
-// one counts when a single thing has it. A name that two things share says neither, unless the
-// clause says "todos os".
-func (c clause) cites(all []thing) []cite {
-	used := make([]bool, len(c.words))
-	var out []cite
-	every := func(at int) bool {
-		for at--; at >= 0 && articles[c.words[at].w]; at-- {
-		}
-		return at >= 0 && !c.words[at].quoted && everyWord[c.words[at].w]
-	}
-	take := func(keys []string, at, end int) {
-		for i := at; i < end; i++ {
-			used[i] = true
-		}
-		if len(keys) > 1 && c.has(groupNouns) {
-			if groups := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k[0] != 'g' }); len(groups) == 1 {
-				keys = groups
-			}
-		}
-		if len(keys) > 1 && !every(at) {
-			return
-		}
-		for _, k := range keys {
-			out = append(out, cite{key: k, at: at, end: end})
-		}
-	}
-	names := func(w word) bool { return w.quoted || !commandWords[w.w] }
-	// Things with the same name are taken together, at the first of them.
-	keysOf := map[string][]string{}
-	for _, t := range all {
-		name := strings.Join(t.label, " ")
-		keysOf[name] = append(keysOf[name], t.key)
-	}
-	byName := slices.Clone(all)
-	slices.SortStableFunc(byName, func(a, b thing) int { return len(b.label) - len(a.label) })
-	for _, t := range byName {
-		name := strings.Join(t.label, " ")
-		keys := keysOf[name]
-		if name == "" || len(keys) == 0 {
+	for end, keys := range at {
+		if len(keys) > 1 {
+			r.unsure = true
 			continue
 		}
-		delete(keysOf, name)
-		for at := 0; at+len(t.label) <= len(c.words); at++ {
-			said, matched := false, true
-			for j, l := range t.label {
-				w := c.words[at+j]
-				if used[at+j] || !sameWord(w.w, l) {
-					matched = false
-					break
-				}
-				said = said || names(w)
-			}
-			if matched && said {
-				take(keys, at, at+len(t.label))
-			}
-		}
+		found(keys, end)
 	}
-	for at, w := range c.words {
-		if used[at] || !names(w) || len(w.w) < 3 {
-			continue
+	if n := len(r.selected); i < len(r.t) && (n == 1 && single[r.t[i]] || n > 1 && several[r.t[i]]) {
+		end := i + 1
+		if end < len(r.t) && (r.t[end] == "aqui" || n == 2 && (r.t[end] == "dois" || r.t[end] == "duas")) {
+			end++
 		}
-		var keys []string
-		for _, t := range all {
-			if slices.ContainsFunc(t.label, func(l string) bool { return sameWord(w.w, l) }) {
-				keys = append(keys, t.key)
-			}
-		}
-		if len(keys) > 0 {
-			take(keys, at, at+1)
-		}
+		found(r.selected, end)
 	}
-	slices.SortStableFunc(out, func(a, b cite) int { return a.at - b.at })
-	for i := range out {
-		at := out[i].at - 1
-		for ; at >= 0; at-- {
-			if w := c.words[at]; !articles[w.w] && !things[w.w] && !groupNouns[w.w] && w.raw != "nó" && w.raw != "nós" {
-				break
-			}
-		}
-		if at < 0 {
-			continue
-		}
-		if joiners[c.words[at].w] {
-			for _, before := range out[:i] {
-				if before.end == at {
-					out[i].place = before.place
-				}
-			}
-			continue
-		}
-		out[i].place = places[c.words[at].w]
-	}
-	return out
 }
 
-// everything says what an affirmed "tudo" reaches: "" when there is none, or "all", "node",
-// "group", "edge" or "field". "Todos os bancos" reaches the banks, and is in cites.
-func (c clause) everything() string {
-	start := c.index(verbs) + 1
-	for i := start; i < len(c.words); i++ {
-		w := c.words[i]
-		if w.quoted {
-			return ""
+// list calls found with every way to read "<item>, <item> e <item>" at i.
+func (r *reader) list(i int, before []string, found func(keys []string, end int)) {
+	r.item(i, func(keys []string, end int) {
+		all := append(slices.Clone(before), keys...)
+		found(all, end)
+		if end < len(r.t) && r.t[end] == "," {
+			r.list(end+1, all, found)
 		}
-		scope := ""
-		switch {
-		case allAlone[w.w]:
-			scope = "all"
-		case everyWord[w.w]:
-			j := i + 1
-			for j < len(c.words) && articles[c.words[j].w] {
-				j++
-			}
-			switch {
-			case j == len(c.words):
-				scope = "all"
-			case c.words[j].quoted:
-			case things[c.words[j].w] || c.words[j].raw == "nós":
-				scope = "node"
-			case edgeNouns[c.words[j].w]:
-				scope = "edge"
-			case groupNouns[c.words[j].w]:
-				scope = "group"
-			case slices.ContainsFunc(fields, func(f string) bool { return fieldNouns[f][c.words[j].w] }):
-				scope = "field"
-			}
+		if end < len(r.t) && r.t[end] == "e" {
+			r.item(end+1, func(last []string, end int) { found(append(slices.Clone(all), last...), end) })
 		}
-		if scope != "" {
-			return scope
-		}
-		// "Tira o Pix, tudo bem" is about the Pix: only the parts of a thing may come before ("a cor de tudo").
-		part := slices.ContainsFunc(fields, func(f string) bool { return fieldNouns[f][w.w] })
-		if !part && !articles[w.w] && !pointers[w.w] && !(w.w == "de" && len(c.namedFields()) > 0) {
-			return ""
-		}
-	}
-	return ""
-}
-
-var fields = []string{"label", "caption", "role", "icon", "shape", "async"}
-
-func (c clause) namedFields() map[string]bool {
-	out := map[string]bool{}
-	for _, f := range fields {
-		if c.has(fieldNouns[f]) {
-			out[f] = true
-		}
-	}
-	return out
-}
-
-// order is what one clause asks for.
-type order struct {
-	clause
-	named []cite
-	// about are the keys the clause is about besides the names: "este", "ele".
-	about []string
-	// edges are the selected connections, by position; all is what "tudo" reaches.
-	edges []int
-	all   string
-	// fields may change in what the clause is about; loose lets them change in a thing said by a
-	// place ("a legenda da API").
-	fields map[string]bool
-	loose  bool
-	remove bool
-	cut    bool
-	swap   bool
-	group  bool
-	add    bool
-	turn   bool
-}
-
-// order reads the clause. before is what "ele" is, and "eles" with many, when nothing is selected.
-func (c clause) order(all []thing, sel chatSelection, before func(many bool) []string) order {
-	o := order{clause: c, named: c.cites(all), fields: map[string]bool{}}
-	if c.points() || len(o.named) == 0 {
-		for _, id := range sel.Nodes {
-			o.about = append(o.about, "n "+id)
-		}
-		for _, k := range sel.Groups {
-			o.about = append(o.about, "g "+k)
-		}
-		o.edges = sel.Edges
-		if len(o.about) == 0 && len(o.edges) == 0 && c.points() {
-			o.about = before(c.has(pointMany))
-		}
-	}
-	if c.refused {
-		return o
-	}
-	o.all = c.everything()
-	named := c.namedFields()
-	first := c.index(verbs)
-	verb := ""
-	if first >= 0 {
-		verb = c.words[first].w
-	}
-	o.loose = len(named) > 0
-	grant := func(list ...string) {
-		for _, f := range list {
-			o.fields[f] = true
-		}
-	}
-	role := c.has(roleNames)
-	if first > 0 && (removeVerbs[verb] || cutVerbs[verb] || swapVerbs[verb] || turnVerbs[verb]) && c.tells(first, o.named) {
-		return o
-	}
-	switch {
-	case removeVerbs[verb] || cutVerbs[verb]:
-		switch {
-		case len(named) > 0:
-			o.fields = named // "tira a legenda da API"
-		default:
-			o.remove, o.cut = removeVerbs[verb], true
-			o.group = c.has(groupNouns)
-		}
-	case addVerbs[verb]:
-		o.add = true
-		// "põe a legenda X na API": the part comes right after the verb.
-		for i := first + 1; i < len(c.words) && i <= first+2; i++ {
-			for _, f := range fields {
-				if !c.words[i].quoted && fieldNouns[f][c.words[i].w] {
-					grant(f)
-				}
-			}
-		}
-		o.loose = len(o.fields) > 0
-		if i := slices.IndexFunc(c.words, func(w word) bool { return !w.quoted && (w.w == "como" || w.w == "as") }); role && i >= 0 {
-			grant("role")
-		}
-		o.group = c.has(groupNouns) || slices.ContainsFunc(c.words, func(w word) bool { return w.w == "dentro" })
-	case renameVerbs[verb]:
-		grant("label")
-	case translateVerbs[verb]:
-		grant("label", "caption")
-		if len(o.named) == 0 && len(o.about) == 0 && len(o.edges) == 0 {
-			o.all = "all"
-		}
-	case groupVerbs[verb]:
-		o.group = true
-	case turnVerbs[verb]:
-		o.turn = true
-	case swapVerbs[verb], changeVerbs[verb], verb == "" && (c.is() || role || len(named) > 0):
-		o.swap = swapVerbs[verb] && len(named) == 0
-		o.group = c.has(groupNouns)
-		switch {
-		case role && !o.swap:
-			o.fields = named
-			grant("role")
-		case len(named) > 0:
-			o.fields = named
-		case verb != "" && !strings.HasPrefix(verb, "deix"):
-			grant(fields...)
-		}
-	}
-	return o
-}
-
-// tells reports that the verb is said of something, and is not an order: "a API apaga o Pix",
-// "o serviço que apaga o Pix", "antes de apagar o Pix".
-func (c clause) tells(verb int, named []cite) bool {
-	before := c.words[verb-1]
-	return places[before.w] || before.w == "que" || before.w == "that" || before.w == "which" ||
-		slices.ContainsFunc(c.words[:verb], func(w word) bool { return w.quoted || articles[w.w] }) ||
-		slices.ContainsFunc(named, func(x cite) bool { return x.at < verb })
-}
-
-// antecedent is what "ele" is when nothing is selected: the first thing that the person's last
-// message with a name in it was about; for "eles", all of them.
-func antecedent(all []thing, turns []chatTurn, many bool) []string {
-	for i := len(turns) - 1; i >= 0 && i >= len(turns)-6; i-- {
-		if turns[i].Who != "person" {
-			continue
-		}
-		var out []string
-		for _, c := range readMessage(cutBytes(turns[i].Text, 4*maxChatTurn)) {
-			for _, x := range c.cites(all) {
-				out = append(out, x.key)
-			}
-		}
-		if len(out) > 0 && !many {
-			return out[:1]
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
-	return nil
-}
-
-func (o order) says(key string) bool {
-	return slices.ContainsFunc(o.named, func(c cite) bool { return c.key == key })
-}
-
-// isAbout reports whether the verb of the clause falls on the thing. places lets in what is named
-// after a preposition.
-func (o order) isAbout(key string, places bool) bool {
-	return slices.Contains(o.about, key) || slices.ContainsFunc(o.named, func(c cite) bool { return c.key == key && (places || !c.place) })
-}
-
-// joins reports whether the clause names the connection: both ends when it names two things or
-// more, the one end when it names one.
-func (o order) joins(from, to string, at int) bool {
-	if o.all == "all" || o.all == "edge" || slices.Contains(o.edges, at) {
-		return true
-	}
-	ends := map[string]bool{}
-	for _, c := range o.named {
-		if c.key[0] == 'n' {
-			ends[c.key] = true
-		}
-	}
-	for _, k := range o.about {
-		if k[0] == 'n' {
-			ends[k] = true
-		}
-	}
-	if len(ends) > 1 {
-		return ends["n "+from] && ends["n "+to]
-	}
-	return ends["n "+from] || ends["n "+to]
-}
-
-func (o order) removes(key string) bool {
-	if !o.remove && !o.swap || o.has(edgeNouns) {
-		return false // "tira a ligação da API"
-	}
-	if o.all == "all" || o.all == "node" && key[0] == 'n' || o.all == "group" && key[0] == 'g' {
-		return true
-	}
-	if o.group && key[0] == 'n' {
-		return false // "tira a API do grupo"
-	}
-	if key[0] == 'g' && !o.group && slices.ContainsFunc(o.named, func(c cite) bool { return c.key[0] == 'n' }) {
-		return false // "tira a API do Servidor"
-	}
-	return o.isAbout(key, false)
-}
-
-func (o order) changes(key, field string) bool {
-	switch field {
-	case "group":
-		return o.group && (o.all == "all" || o.all == "node" || o.isAbout(key, false))
-	case "name":
-		field = "label"
-	case "parent":
-		return o.group && o.isAbout(key, false)
-	}
-	if !o.fields[field] || o.has(edgeNouns) {
-		return false
-	}
-	return o.all == "all" || o.all == "field" || o.all == "node" && key[0] == 'n' || o.all == "group" && key[0] == 'g' || o.isAbout(key, o.loose)
-}
-
-// asksUndo reports whether the person's own words ask to take something back.
-func asksUndo(message string) bool {
-	return slices.ContainsFunc(readMessage(message), func(c clause) bool {
-		first := c.words[0]
-		return !c.refused && (c.has(undoVerbs) || !first.quoted && (first.w == "volta" || first.w == "volte"))
 	})
 }
 
-// chatOp is one operation, with the fields it sends.
-type chatOp struct {
-	Op, ID, From, To string
-	Label, Name      *string
-	Index            int
-	sent             []string
+func (r *reader) is(i int, w ...string) bool {
+	return i+len(w) <= len(r.t) && slices.Equal(r.t[i:i+len(w)], w)
 }
 
-func readOps(raw []json.RawMessage) []chatOp {
-	out := make([]chatOp, 0, len(raw))
-	for _, r := range raw {
-		var x chatOp
-		var all map[string]json.RawMessage
-		if json.Unmarshal(r, &x) != nil || json.Unmarshal(r, &all) != nil {
-			continue
-		}
-		for _, f := range []string{"label", "name", "caption", "role", "icon", "shape", "group", "parent", "async"} {
-			if _, ok := all[f]; ok {
-				x.sent = append(x.sent, f)
-			}
-		}
-		out = append(out, x)
+// role reads the role that ends the message at i.
+func (r *reader) role(i int) string {
+	if i < len(r.t) && (r.t[i] == "um" || r.t[i] == "uma") {
+		i++
 	}
-	return out
+	if i != len(r.t)-1 {
+		return ""
+	}
+	return roleWords[r.t[i]]
 }
 
-// unasked lists what the operations do to what already exists and the message does not ask for.
-// preview, when there is one, leaves out the updates that change nothing.
-func unasked(body chatRequest, outline dsl.Outline, raw []json.RawMessage, preview *dsl.Preview) []unaskedChange {
-	ops := readOps(raw)
-	names := map[string]string{}
-	var all []thing
-	for _, n := range outline.Nodes {
-		names["n "+n.ID] = n.Label
-		all = append(all, thing{"n " + n.ID, wordsOf(n.Label)})
+// pair calls found with every "entre <node> e <node>" that ends the message.
+func (r *reader) pair(i int, found func(a, b string)) {
+	if !r.is(i, "entre") {
+		return
 	}
-	for _, g := range outline.Groups {
-		names["g "+g.Key] = g.Name
-		all = append(all, thing{"g " + g.Key, wordsOf(g.Name)})
+	r.item(i+1, func(a []string, end int) {
+		if !r.is(end, "e") {
+			return
+		}
+		r.item(end+1, func(b []string, end int) {
+			if end == len(r.t) && len(a) == 1 && len(b) == 1 && a[0][0] == 'n' && b[0][0] == 'n' && a[0] != b[0] {
+				found(a[0][2:], b[0][2:])
+			}
+		})
+	})
+}
+
+// readWish reads the message. ok is false when it is in no form, or can be read in two ways.
+func readWish(t []string, sel chatSelection, o dsl.Outline) (wish, bool) {
+	r := &reader{t: t}
+	add := func(key, name string) {
+		r.items = append(r.items, struct {
+			key    string
+			tokens []string
+		}{key, tokens(name)})
+	}
+	var everything []string
+	for _, n := range o.Nodes {
+		everything = append(everything, "n "+n.ID)
+		add("n "+n.ID, n.Label)
+		add("n "+n.ID, n.ID)
+	}
+	for _, g := range o.Groups {
+		everything = append(everything, "g "+g.Key)
+		add("g "+g.Key, g.Name)
+	}
+	if sel.Loose == 0 && len(sel.Edges) == 0 {
+		for _, k := range everything {
+			if slices.Contains(sel.Nodes, k[2:]) && k[0] == 'n' || slices.Contains(sel.Groups, k[2:]) && k[0] == 'g' {
+				r.selected = append(r.selected, k)
+			}
+		}
+	}
+	readings := map[string]wish{}
+	got := func(w wish) {
+		slices.Sort(w.remove)
+		slices.Sort(w.items)
+		among := ""
+		if w.among != nil {
+			among = strings.Join(w.among[:], ">")
+		}
+		readings[fmt.Sprintf("%q %q %q %q %q", w.remove, w.field, w.items, w.value, among)] = w
+	}
+	if len(t) == 0 {
+		return wish{}, false
+	}
+	setRole := func(keys []string, end int) {
+		if role := r.role(end); role != "" {
+			got(wish{field: "role", items: keys, value: role})
+		}
 	}
 
-	var orders []order
-	guarded := map[string]bool{}
-	question, command := false, false
-	one := sync.OnceValue(func() []string { return antecedent(all, body.Turns, false) })
-	several := sync.OnceValue(func() []string { return antecedent(all, body.Turns, true) })
-	before := func(many bool) []string {
-		if many {
-			return several()
-		}
-		return one()
-	}
-	for _, c := range readMessage(body.Message) {
-		o := c.order(all, body.Selection, before)
-		question = question || c.question
-		command = command || !c.refused && (c.has(verbs) || c.is())
-		switch except := c.index(exceptions); {
-		case c.refused && !c.question:
-			for _, x := range o.named {
-				guarded[x.key] = true // "não mexe na API"
+	switch {
+	case takeOut[t[0]]:
+		if r.is(1, "tudo") {
+			if len(t) == 2 {
+				got(wish{remove: everything})
 			}
-			for _, k := range o.about {
-				if c.points() {
-					guarded[k] = true
+			if r.is(2, "menos") || r.is(2, "exceto") || r.is(2, ",", "menos") || r.is(2, ",", "exceto") {
+				from := 3
+				if t[2] == "," {
+					from = 4
 				}
-			}
-		case except >= 0:
-			for _, x := range o.named {
-				if x.at > except {
-					guarded[x.key] = true // "apaga tudo menos a API"
-				}
+				r.list(from, nil, func(keys []string, end int) {
+					if end == len(t) {
+						got(wish{remove: slices.DeleteFunc(slices.Clone(everything), func(k string) bool { return keeps(o, keys, k) })})
+					}
+				})
 			}
 		}
-		if !c.refused {
-			orders = append(orders, o)
+		if r.is(1, "a", "ligacao") || r.is(1, "a", "conexao") || r.is(1, "a", "seta") {
+			r.pair(3, func(a, b string) { got(wish{remove: []string{"e " + a + ">" + b, "e " + b + ">" + a}}) })
+		}
+		r.list(1, nil, func(keys []string, end int) {
+			if end == len(t) {
+				got(wish{remove: keys})
+			}
+		})
+	case rename[t[0]]:
+		r.item(1, func(keys []string, end int) {
+			if len(keys) == 1 && end+1 < len(t) && (t[end] == "para" || t[end] == "pra") {
+				got(wish{field: "label", items: keys, value: strings.Join(t[end+1:], " ")})
+			}
+		})
+	case gather[t[0]]:
+		r.list(1, nil, func(keys []string, end int) {
+			if end+1 < len(t) && t[end] == "em" {
+				got(wish{field: "group", items: keys, value: strings.Join(t[end+1:], " ")})
+			}
+		})
+	case place[t[0]]:
+		for i := 2; i < len(t); i++ {
+			r.pair(i, func(a, b string) { got(wish{among: &[2]string{a, b}}) })
 		}
 	}
-	allowed := func(test func(o order) bool) bool { return slices.ContainsFunc(orders, test) }
-	// keptOnly: "deixa só a API" lets out what it does not name.
-	keptOnly := func(key string) bool {
-		return allowed(func(o order) bool { return o.keepsOnly() && len(o.named) > 0 && !o.says(key) })
+	if change[t[0]] {
+		from := 1
+		if r.is(1, "o", "papel") || r.is(1, "a", "cor") {
+			from = 3
+		}
+		to := func(keys []string, end int) {
+			if r.is(end, "para") || r.is(end, "pra") {
+				setRole(keys, end+1)
+			}
+		}
+		if r.is(from, "tudo") {
+			to(everything, from+1)
+		}
+		if from == 3 && r.is(from, "de", "tudo") {
+			to(everything, from+2)
+		}
+		if from == 1 {
+			r.list(from, nil, to)
+		} else if from < len(t) && slices.Contains([]string{"de", "do", "da"}, t[from]) {
+			r.item(from+1, to)
+		}
 	}
-	canRemove := func(key string) bool {
-		return !guarded[key] && (keptOnly(key) || allowed(func(o order) bool { return o.removes(key) }))
+	if r.is(0, "tudo") && len(t) > 1 && becomes[t[1]] {
+		setRole(everything, 2)
 	}
+	r.list(0, nil, func(keys []string, end int) {
+		if end < len(t) && becomes[t[end]] {
+			setRole(keys, end+1)
+		}
+	})
+	if len(readings) != 1 || r.unsure || r.steps > maxSteps {
+		return wish{}, false
+	}
+	for _, w := range readings {
+		return w, true
+	}
+	return wish{}, false
+}
 
-	created := map[string]bool{}
-	joined := map[[2]string]bool{}
-	for _, x := range ops {
-		switch x.Op {
-		case "add_node":
-			created[x.ID] = true
-		case "add_edge":
-			joined[[2]string{x.From, x.To}] = true
+// keeps reports whether k stays when keys do: it is one of them, or is around or inside one.
+func keeps(o dsl.Outline, keys []string, k string) bool {
+	parent := map[string]string{}
+	for _, n := range o.Nodes {
+		if n.Group != nil {
+			parent["n "+n.ID] = "g " + *n.Group
 		}
 	}
-	// through: the answer joins the same two ends by way of a node it makes.
-	through := func(from, to string) bool {
-		for id := range created {
-			if joined[[2]string{from, id}] && joined[[2]string{id, to}] {
+	for _, g := range o.Groups {
+		if g.Parent != nil {
+			parent["g "+g.Key] = "g " + *g.Parent
+		}
+	}
+	within := func(a, b string) bool {
+		for n := 0; a != "" && n < 100; a, n = parent[a], n+1 {
+			if a == b {
 				return true
 			}
 		}
 		return false
 	}
-	position := func(x chatOp) int {
-		if x.Index > 0 {
-			return x.Index
-		}
-		return 1 + slices.IndexFunc(outline.Edges, func(e struct {
-			From  string `json:"from"`
-			To    string `json:"to"`
-			Async bool   `json:"async"`
-			Label string `json:"label"`
-		}) bool {
-			return e.From == x.From && e.To == x.To
-		})
-	}
-	changed := func(kind, id string) bool {
-		return preview == nil || slices.ContainsFunc(preview.Changed, func(i dsl.PreviewItem) bool { return i.Kind == kind && i.ID == id })
+	return slices.ContainsFunc(keys, func(x string) bool { return within(x, k) || within(k, x) })
+}
+
+// effects compares the drawing before and after the answer: what counts is what comes out, not
+// which operations did it.
+func effects(a, b dsl.Outline) []effect {
+	var out []effect
+	add := func(e effect) {
+		e.raw = e.To
+		e.Text, e.From, e.To = plainWords(e.Text), plainWords(e.From), plainWords(e.To)
+		out = append(out, e)
 	}
 
-	var out []unaskedChange
-	mark := func(action, kind, text, to string) {
-		c := unaskedChange{Action: action, Kind: kind, Text: plainWords(text), To: plainWords(to)}
-		if !slices.Contains(out, c) {
-			out = append(out, c)
+	// The keys of the groups follow the order of the code: a group is found again by the names
+	// from the top down, or, with another name, by having the same nodes and parent.
+	pathsA, pathsB := groupPaths(a), groupPaths(b)
+	pair := map[string]string{} // key in a → key in b
+	taken := map[string]bool{}
+	for _, g := range a.Groups {
+		for _, h := range b.Groups {
+			if pathsA[g.Key] == pathsB[h.Key] {
+				pair[g.Key], taken[h.Key] = h.Key, true
+			}
 		}
 	}
-	for _, x := range ops {
-		switch x.Op {
-		case "remove_node", "remove_group":
-			kind := strings.TrimPrefix(x.Op, "remove_")
-			key := kind[:1] + " " + x.ID
-			if name, ok := names[key]; ok && !canRemove(key) {
-				mark("remove", kind, name, "")
+	members := func(o dsl.Outline, key string) string {
+		var ids []string
+		for _, n := range o.Nodes {
+			if n.Group != nil && *n.Group == key {
+				ids = append(ids, n.ID)
 			}
-		case "update_node", "update_group":
-			kind := strings.TrimPrefix(x.Op, "update_")
-			key := kind[:1] + " " + x.ID
-			name, ok := names[key]
-			if !ok || !changed(kind, x.ID) {
-				continue
+		}
+		slices.Sort(ids)
+		return strings.Join(ids, " ")
+	}
+	for _, g := range a.Groups {
+		if pair[g.Key] != "" || members(a, g.Key) == "" {
+			continue
+		}
+		for _, h := range b.Groups {
+			if !taken[h.Key] && members(a, g.Key) == members(b, h.Key) {
+				pair[g.Key], taken[h.Key] = h.Key, true
+				break
 			}
-			for _, f := range x.sent {
-				to := x.Label
-				if f == "name" {
-					to = x.Name
-				}
-				naming := f == "label" || f == "name"
-				if naming && (to == nil || strings.TrimSpace(*to) == name) {
-					continue
-				}
-				if !guarded[key] && allowed(func(o order) bool {
-					return o.changes(key, f) || naming && o.is() && o.isAbout(key, false) && o.quotes(*to)
-				}) {
-					continue
-				}
-				if naming {
-					mark("rename", kind, name, *to)
-				} else {
-					mark("change", kind, name, "")
-				}
-			}
-		case "remove_edge", "update_edge":
-			from, okFrom := names["n "+x.From]
-			to, okTo := names["n "+x.To]
-			at := position(x)
-			if !okFrom || !okTo || at == 0 {
-				continue // made by the answer itself
-			}
-			text := from + " → " + to
-			safe := !guarded["n "+x.From] && !guarded["n "+x.To]
-			if x.Op == "update_edge" {
-				if !changed("edge", text) && !changed("edge", x.From+" → "+x.To) {
-					continue
-				}
-				if !safe || slices.ContainsFunc(x.sent, func(f string) bool {
-					return !allowed(func(o order) bool {
-						return o.joins(x.From, x.To, at) && (o.fields[f] || o.turn)
-					})
-				}) {
-					mark("change", "edge", text, "")
-				}
-				continue
-			}
-			if safe && (allowed(func(o order) bool {
-				if !o.joins(x.From, x.To, at) {
-					return false
-				}
-				both := o.says("n "+x.From) && o.says("n "+x.To) || slices.Contains(o.edges, at)
-				return o.cut && len(o.fields) == 0 && (o.has(edgeNouns, cutVerbs) || o.all == "all" || slices.Contains(o.edges, at)) ||
-					o.turn && both || o.add && through(x.From, x.To)
-			}) || canRemove("n "+x.From) || canRemove("n "+x.To)) {
-				continue
-			}
-			mark("remove", "edge", text, "")
 		}
 	}
-	// A question changes nothing, so not even what comes in goes in by itself.
-	if question && !command && preview != nil {
-		for _, i := range preview.Added {
-			mark("add", i.Kind, i.Text, "")
+	names := func(o dsl.Outline) map[string]string {
+		m := map[string]string{"": ""}
+		for _, g := range o.Groups {
+			m[g.Key] = g.Name
 		}
+		return m
+	}
+	namesA, namesB := names(a), names(b)
+	parentA := map[string]string{}
+	for _, g := range a.Groups {
+		parentA[g.Key] = deref(g.Parent)
+	}
+	// home is where a thing of the group k ends up when only the groups that went out are gone.
+	home := func(k string) string {
+		for n := 0; k != "" && pair[k] == "" && n < 100; n++ {
+			k = parentA[k]
+		}
+		return pair[k]
+	}
+	moved := func(kind, key, text, was, is string) {
+		if pair[was] == is && (was == "") == (is == "") {
+			return
+		}
+		add(effect{Action: "change", Kind: kind, Text: text, Field: "group", From: namesA[was], To: namesB[is], key: key, follows: home(was) == is})
+	}
+	set := func(kind, key, text, field, was, is string) {
+		if was != is {
+			add(effect{Action: "change", Kind: kind, Text: text, Field: field, From: was, To: is, key: key})
+		}
+	}
+
+	labels, gone := map[string]string{}, map[string]bool{}
+	var orderA, orderB []string
+	for _, n := range a.Nodes {
+		labels[n.ID] = n.Label
+		at := slices.IndexFunc(b.Nodes, func(m dsl.OutlineNode) bool { return m.ID == n.ID })
+		key := "n " + n.ID
+		if at < 0 {
+			gone[n.ID] = true
+			add(effect{Action: "remove", Kind: "node", Text: n.Label, key: key})
+			continue
+		}
+		m := b.Nodes[at]
+		orderA = append(orderA, key)
+		set("node", key, n.Label, "label", n.Label, m.Label)
+		set("node", key, n.Label, "caption", n.Caption, m.Caption)
+		set("node", key, n.Label, "role", n.Role, m.Role)
+		set("node", key, n.Label, "icon", n.Icon, m.Icon)
+		set("node", key, n.Label, "shape", n.Shape, m.Shape)
+		moved("node", key, n.Label, deref(n.Group), deref(m.Group))
+	}
+	for _, n := range b.Nodes {
+		if _, old := labels[n.ID]; !old {
+			labels[n.ID] = n.Label
+			add(effect{Action: "add", Kind: "node", Text: n.Label, key: "n " + n.ID})
+			continue
+		}
+		orderB = append(orderB, "n "+n.ID)
+	}
+	for _, g := range a.Groups {
+		key := "g " + g.Key
+		if pair[g.Key] == "" {
+			add(effect{Action: "remove", Kind: "group", Text: g.Name, key: key})
+			continue
+		}
+		for _, h := range b.Groups {
+			if h.Key == pair[g.Key] {
+				set("group", key, g.Name, "label", g.Name, h.Name)
+				set("group", key, g.Name, "role", g.Role, h.Role)
+				moved("group", key, g.Name, deref(g.Parent), deref(h.Parent))
+			}
+		}
+	}
+	for _, h := range b.Groups {
+		if !taken[h.Key] {
+			add(effect{Action: "add", Kind: "group", Text: h.Name, key: "+ " + h.Key})
+		}
+	}
+
+	// Connections have no id: the ones that are the same in every field cancel out, and what is left
+	// between the same two ends is a change.
+	type edge struct {
+		from, to, label string
+		async           bool
+	}
+	left := map[edge]int{}
+	for _, e := range b.Edges {
+		left[edge{e.From, e.To, e.Label, e.Async}]++
+	}
+	var lost []edge
+	for _, e := range a.Edges {
+		x := edge{e.From, e.To, e.Label, e.Async}
+		if left[x] == 0 {
+			lost = append(lost, x)
+			continue
+		}
+		left[x]--
+		orderA = append(orderA, fmt.Sprintf("%v", x))
+	}
+	var fresh []edge
+	for _, e := range b.Edges {
+		x := edge{e.From, e.To, e.Label, e.Async}
+		if left[x] > 0 {
+			left[x]--
+			fresh = append(fresh, x)
+			continue
+		}
+		orderB = append(orderB, fmt.Sprintf("%v", x))
+	}
+	line := func(async bool) string {
+		if async {
+			return "tracejada"
+		}
+		return "contínua"
+	}
+	for _, x := range lost {
+		key, text := "e "+x.from+">"+x.to, labels[x.from]+" → "+labels[x.to]
+		at := slices.IndexFunc(fresh, func(y edge) bool { return y.from == x.from && y.to == x.to })
+		if at < 0 {
+			add(effect{Action: "remove", Kind: "edge", Text: text, key: key, follows: gone[x.from] || gone[x.to]})
+			continue
+		}
+		set("edge", key, text, "label", x.label, fresh[at].label)
+		set("edge", key, text, "line", line(x.async), line(fresh[at].async))
+		fresh = slices.Delete(fresh, at, at+1)
+	}
+	for _, x := range fresh {
+		add(effect{Action: "add", Kind: "edge", Text: labels[x.from] + " → " + labels[x.to], key: "e " + x.from + ">" + x.to})
+	}
+	// In a sequence the order is the time.
+	if (a.Kind == dsl.KindSequence || b.Kind == dsl.KindSequence) && !slices.Equal(orderA, orderB) {
+		add(effect{Action: "change", Kind: "order"})
 	}
 	return out
 }
 
-// quotes reports whether the clause has the whole name in it.
-func (o order) quotes(name string) bool {
-	want := wordsOf(name)
-	for at := 0; len(want) > 0 && at+len(want) <= len(o.words); at++ {
-		if slices.EqualFunc(o.words[at:at+len(want)], want, func(w word, n string) bool { return w.w == n }) {
-			return true
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// groupPaths names each group by the names above it; a second one with the same path is told apart.
+func groupPaths(o dsl.Outline) map[string]string {
+	name, parent := map[string]string{}, map[string]string{}
+	for _, g := range o.Groups {
+		name[g.Key], parent[g.Key] = g.Name, deref(g.Parent)
+	}
+	out, seen := map[string]string{}, map[string]int{}
+	for _, g := range o.Groups {
+		path := ""
+		for k, n := g.Key, 0; k != "" && n < 100; k, n = parent[k], n+1 {
+			path = fmt.Sprintf("%q/%s", name[k], path)
 		}
+		seen[path]++
+		out[g.Key] = fmt.Sprintf("%s#%d", path, seen[path])
+	}
+	return out
+}
+
+// allows reports whether the effect is one the form says.
+func (w wish) allows(e effect, all []effect, a dsl.Outline) bool {
+	switch {
+	case e.Action == "add":
+		return true
+	case e.Action == "remove" && slices.Contains(w.remove, e.key):
+		// "A ligação entre X e Y" is one: with two between them the message does not say which.
+		return e.Kind != "edge" || between(a, e.key) == 1
+	case e.follows:
+		return true // its cause is judged by itself
+	case e.Action == "change" && e.Kind != "edge" && w.field != "" && e.Field == w.field && slices.Contains(w.items, e.key):
+		return strings.Join(tokens(e.raw), " ") == w.value
+	case e.Action == "remove" && e.Kind == "edge" && w.among != nil:
+		x, y, _ := strings.Cut(strings.TrimPrefix(e.key, "e "), ">")
+		if [2]string{x, y} != *w.among && [2]string{y, x} != *w.among || between(a, e.key) != 1 {
+			return false
+		}
+		added := func(key string) bool {
+			return slices.ContainsFunc(all, func(f effect) bool { return f.Action == "add" && f.key == key })
+		}
+		return slices.ContainsFunc(all, func(f effect) bool {
+			id, isNode := strings.CutPrefix(f.key, "n ")
+			return f.Action == "add" && isNode && added("e "+x+">"+id) && added("e "+id+">"+y)
+		})
 	}
 	return false
+}
+
+// between counts the connections that join the two ends of the key, either way.
+func between(o dsl.Outline, key string) int {
+	x, y, _ := strings.Cut(strings.TrimPrefix(key, "e "), ">")
+	n := 0
+	for _, e := range o.Edges {
+		if e.From == x && e.To == y || e.From == y && e.To == x {
+			n++
+		}
+	}
+	return n
+}
+
+// toConfirm is everything the answer does, when some of it is not what the message says; empty
+// when it may go in directly.
+func toConfirm(body chatRequest, before, after dsl.Outline) []effect {
+	all := effects(before, after)
+	t := courtesy(tokens(body.Message))
+	w, _ := readWish(t, body.Selection, before)
+	question := isQuestion(t)
+	if slices.ContainsFunc(all, func(e effect) bool { return !w.allows(e, all, before) || question && e.Action == "add" }) {
+		return all
+	}
+	return nil
 }

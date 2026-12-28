@@ -37,6 +37,9 @@ const (
 	maxChatBody = 256 << 10
 )
 
+// undoHint is what the person reads when the model undoes and the message did not ask it in so many words.
+const undoHint = "Não desfiz nada. Para voltar a minha última mudança, escreva “desfaz”."
+
 // chatSystem is the whole prompt of a turn over a diagram that exists.
 const chatSystem = `You are talking with one person about the diagram that is open in front of them, on a whiteboard. Each message either asks for a change in the diagram or asks something about it. You do NOT rewrite the code: you reply with the operations that make the change, and one short sentence.
 
@@ -95,9 +98,9 @@ type chatAnswer struct {
 	DSL     string            `json:"dsl,omitempty"`
 	Ops     []json.RawMessage `json:"ops,omitempty"`
 	Preview *dsl.Preview      `json:"preview,omitempty"`
-	// Unasked is what the answer takes out or changes and the message does not ask for: the screen
-	// asks before applying it.
-	Unasked []unaskedChange `json:"unasked,omitempty"`
+	// Confirm is everything the answer does, when some of it is not what the message says: the
+	// screen asks before applying it (ai_chat_guard.go).
+	Confirm []effect `json:"confirm,omitempty"`
 }
 
 // handleChat is one turn of the conversation. The route needs an editor of the workspace, so
@@ -163,6 +166,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, u store.User
 	if got.code == "" {
 		// A label may tell the model to undo: it only holds when the person's own words do.
 		answer.Undo = said.Undo && asksUndo(body.Message)
+		if said.Undo && !answer.Undo {
+			answer.Say = undoHint // what the model says was not done
+		}
 		if answer.Say == "" && !answer.Undo {
 			writeError(w, http.StatusBadGateway, "AI returned no operations")
 			return
@@ -171,7 +177,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, u store.User
 		return
 	}
 	answer.DSL, answer.Ops, answer.Preview = got.code, said.Ops, &got.preview
-	answer.Unasked = unasked(body, outline, said.Ops, answer.Preview)
+	after, err := s.dsl.OutlineOf(r.Context(), got.code)
+	if err != nil {
+		s.aiError(w, r, err)
+		return
+	}
+	answer.Confirm = toConfirm(body, outline, after)
 	writeJSON(w, http.StatusOK, answer)
 }
 

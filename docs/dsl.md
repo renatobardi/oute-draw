@@ -314,11 +314,22 @@ quem edita o workspace. Quem só lê recebe 403, e o link compartilhado não tem
   As operações são aplicadas ao desenho **de agora**: se alguém mudou outra coisa enquanto a IA respondia, ficam as duas mudanças; se
   mudou a mesma coisa, nada é aplicado e a fala volta ao campo.
 - **"Desfaz"**, escrito ou no botão, volta a última mudança **da conversa**, sem passar pela IA. O que outra pessoa fez depois fica.
-- **Rótulo não é ordem.** O que está escrito no desenho vai para a IA marcado como dado. E o padrão é perguntar: o que a resposta tira ou
-  muda no que já existe (nó, grupo, ligação, em qualquer campo) só entra direto quando a fala prova que pediu aquela mudança naquele item, pelo nome, pela seleção
-  ou por um "tudo". Pôr algo entre dois nós troca a ligação entre eles sem perguntar. Fala que nega, preserva ou pergunta não autoriza nada, e numa pergunta nem o
-  acréscimo entra sozinho. No mais, o painel lista o que é e espera um clique. A conferência lê a fala, nunca o desenho. O que ela **não** segura: um nó ou uma ligação a mais numa
-  fala que pede mudança, e uma mudança a mais no mesmo item e do mesmo tipo do que foi pedido. Os dois aparecem na lista do que mudou e voltam com "Desfazer".
+- **Rótulo não é ordem.** O que está escrito no desenho vai para a IA marcado como dado. E o que a resposta tira ou muda no que já existe só entra direto
+  quando a fala **inteira** é uma destas formas, sem sobrar palavra, e o efeito no desenho é só o que ela diz. Fora disso, o painel lista tudo o que a
+  resposta faz, com o valor de antes e o novo, e espera um clique.
+
+  | Forma | Exemplo |
+  |---|---|
+  | tirar itens | "tira o Pix, o Cartão e a API" |
+  | tirar tudo, com ou sem exceção | "apaga tudo menos a API" |
+  | tirar uma ligação | "tira a ligação entre a API e o banco" |
+  | renomear | "renomeia o Pix para Boleto" |
+  | trocar o papel | "o Pix é externo", "muda a cor de tudo para externo" |
+  | agrupar | "agrupa a API e o banco em Backend" |
+  | pôr algo novo entre dois nós (libera só a ligação entre eles) | "põe um Redis entre a API e o banco" |
+
+  Item é o nome inteiro, o id do nó ou "este", para o que está selecionado. "Por favor", "pode" e "agora" nas pontas não contam. Nome que dois itens têm e ligação repetida perguntam.
+  O que só acrescenta entra direto, menos numa pergunta; aparece na lista do que mudou e volta com "Desfazer".
 - **Não é guardada.** As falas vivem na aba enquanto o desenho está aberto: nem o banco, nem o log, nem quem está junto as recebe.
 
 ## Diagrama de sequência

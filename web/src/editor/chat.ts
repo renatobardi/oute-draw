@@ -7,13 +7,19 @@ import { citeSelection } from "../dsl/cite.ts";
 import { metaOf, readDoc } from "../dsl/decompile.ts";
 import { codeFromScene, drawParsed, parseCode, printDsl, type Diagram, type DrawTarget, type Preview, type SceneElement } from "../dsl/index.ts";
 import { rebaseOps, revertDiagram } from "../dsl/merge.ts";
-import { emptyDiagram } from "../dsl/model.ts";
+import { emptyDiagram, type Shape } from "../dsl/model.ts";
+import { iconWord, shapeWord } from "../dsl/vocab.ts";
 import { recordChange, snapshot, undoPlan, wasRedrawn, type ChatChange } from "./chatUndo.ts";
 
-export interface Unasked {
-  action: "remove" | "rename" | "change" | "add";
-  kind: "node" | "group" | "edge";
+/** Uma coisa que a resposta faz no desenho, como o servidor a mediu: o de antes contra o de depois. */
+export interface Effect {
+  action: "remove" | "change" | "add";
+  /** `order`: a ordem das mensagens de uma sequência. */
+  kind: "node" | "group" | "edge" | "order";
   text: string;
+  /** Em "change": o campo, e o valor de antes e o novo; vazio é não ter nenhum. */
+  field?: "label" | "caption" | "role" | "icon" | "shape" | "group" | "line";
+  from?: string;
   to?: string;
 }
 
@@ -24,7 +30,8 @@ export interface ChatAnswer {
   dsl?: string;
   ops?: unknown[];
   preview?: Preview;
-  unasked?: Unasked[];
+  /** Tudo o que a resposta faz, quando nem tudo é o que a fala diz: a pessoa confere antes. */
+  confirm?: Effect[];
 }
 
 export interface ChatRequest {
@@ -102,14 +109,25 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const createdText = (d: Diagram) =>
   `Desenhei ${plural(d.nodes.length, "nó", "nós")}${d.edges.length ? ` e ${plural(d.edges.length, "ligação", "ligações")}` : ""}. Diga o que mudar.`;
 
-const KINDS = { node: "o nó", group: "o grupo", edge: "a ligação" } as const;
+const KINDS = { node: "nó", group: "grupo", edge: "ligação" } as const;
+const FIELDS = { label: "nome", caption: "legenda", role: "papel", icon: "ícone", shape: "forma", group: "grupo", line: "linha" } as const;
+/** Os papéis com o acento que o código não tem. */
+const ROLES: Record<string, string> = { servico: "serviço", seguranca: "segurança" };
 
-/** O que a resposta faz sem a fala pedir, para a pessoa decidir. */
-export const unaskedLines = (list: readonly Unasked[]): string[] =>
-  list.map((u) => {
-    const what = `${KINDS[u.kind]} “${plainName(u.text)}”`;
-    if (u.action === "rename") return `Renomear ${what} para “${plainName(u.to ?? "")}”`;
-    return `${{ remove: "Tirar", change: "Mudar", add: "Acrescentar" }[u.action]} ${what}`;
+/** Tudo o que a resposta faz, uma linha por item: "Nó “Pix”: papel, de serviço para externo". */
+export const effectLines = (list: readonly Effect[]): string[] =>
+  list.map(({ action, kind, text, field, from = "", to = "" }) => {
+    if (kind === "order") return "Mudar a ordem das mensagens";
+    const name = `“${plainName(text)}”`;
+    if (action !== "change" || !field) return `${{ remove: "Tirar", add: "Acrescentar", change: "Mudar" }[action]} ${kind === "edge" ? "a" : "o"} ${KINDS[kind]} ${name}`;
+    const value = (v: string) => {
+      if (!v) return "nenhum";
+      if (field === "role") return ROLES[v] ?? v;
+      if (field === "shape") return shapeWord(v as Shape, "pt");
+      if (field === "icon") return iconWord(v, "pt");
+      return field === "line" ? v : `“${plainName(v)}”`;
+    };
+    return `${kind === "node" ? "Nó" : kind === "group" ? "Grupo" : "Ligação"} ${name}: ${FIELDS[field]}, de ${value(from)} para ${value(to)}`;
   });
 
 /** Os elementos do que a mudança trouxe: os nós, grupos e ligações novos; sem nenhum, os que mudaram. */
@@ -236,8 +254,8 @@ export class Conversation {
       this.add({ who: "draw", text: answer.say });
       return true;
     }
-    if (answer.unasked?.length) {
-      const entry = this.add({ who: "draw", text: "A resposta faz isto, que não achei na sua fala. Nada mudou ainda.", lines: unaskedLines(answer.unasked), asks: true });
+    if (answer.confirm?.length) {
+      const entry = this.add({ who: "draw", text: "A resposta faz tudo isto, e não é só o que a sua fala diz. Nada mudou ainda.", lines: effectLines(answer.confirm), asks: true });
       this.pending = { entry, asked, answer };
       return true;
     }

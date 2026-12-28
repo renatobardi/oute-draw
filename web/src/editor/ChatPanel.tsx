@@ -11,9 +11,6 @@ import type { ChatEntry, Conversation } from "./chat";
 import { Action } from "./controls";
 import { PanelBody, PanelFooter } from "./panel";
 
-/** Quantas linhas do que mudou uma fala mostra. */
-const SHOWN_LINES = 8;
-
 const FIRST_EXAMPLES = ["Desenhe um cliente ligado a uma API e a um banco", "Desenhe o fluxo de aprovação de um pedido"];
 const NEXT_EXAMPLES = ["Ponha um cache entre a API e o banco", "Me explique o caminho do pedido"];
 
@@ -31,11 +28,15 @@ const Entry = ({ entry, canUndo, busy, onUndo, onAnswer }: { entry: ChatEntry; c
       <span className="sr-only">{entry.who === "person" ? "Você: " : "Draw: "}</span>
       <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.text}</p>
       {lines.length > 0 && (
-        <ul className={cn("flex flex-col gap-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]", entry.undone && "line-through")}>
-          {lines.slice(0, SHOWN_LINES).map((l, i) => (
+        // A lista vem inteira, e rola: cortada, ela esconderia o que a pessoa está para aceitar.
+        <ul
+          tabIndex={lines.length > 8 ? 0 : undefined}
+          aria-label={entry.asks ? `O que a resposta faz: ${lines.length}` : "O que mudou"}
+          className={cn("flex max-h-48 flex-col gap-0.5 overflow-y-auto text-xs text-muted-foreground [overflow-wrap:anywhere]", entry.undone && "line-through")}
+        >
+          {lines.map((l, i) => (
             <li key={i}>{l}</li>
           ))}
-          {lines.length > SHOWN_LINES && <li>e mais {lines.length - SHOWN_LINES}</li>}
         </ul>
       )}
       {entry.asks && (
