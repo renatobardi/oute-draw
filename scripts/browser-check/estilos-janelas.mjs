@@ -231,6 +231,7 @@ for (const tema of TEMAS) {
         const aberta = async () => (s.janela ? (await page.locator("dialog[open]").count()) > 0 : await page.locator(raiz).first().isVisible().catch(() => false));
         const esperar = () => page.locator(s.janela ? "dialog[open]" : raiz).first().waitFor({ timeout: 8000 }).catch(() => undefined);
         const reabre = async () => { if (!(await aberta())) { await noEditor(page, id); await s.abrir(page).catch(() => undefined); } await esperar(); };
+        await esperar();
         const x = page.locator(s.janela ? "dialog[open]" : raiz).first().getByRole("button", { name: /^Fechar/ }).first();
         if (await x.isVisible().catch(() => false)) { await x.click(); await page.waitForTimeout(250); fecha.push(`Fechar (X): ${(await aberta()) ? "NÃO fecha" : "fecha"}`); await reabre(); } else fecha.push("Fechar (X): não há");
         const cancel = page.locator("dialog[open]").getByRole("button", { name: "Cancelar" });
@@ -242,6 +243,7 @@ for (const tema of TEMAS) {
         // teclado com a janela aberta
         if (s.janela) {
           await reabre();
+          expect(await aberta(), `${tag} ${s.nome} aberta para o teste de teclado`);
           const g0 = await elementosGuardados(page, id);
           const teclas = ["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Control+a", "Tab", "Shift+Tab"];
           const dentro = [];
