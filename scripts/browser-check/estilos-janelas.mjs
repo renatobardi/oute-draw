@@ -141,7 +141,9 @@ for (const tema of TEMAS) {
     const tag = `${tagEng}-${tema}-${largura}`;
     const linhas = [];
     const row = (area, acao, visto) => {
-      linhas.push(`| ${area} | ${String(acao).replace(/\|/g, "\\|")} | ${String(visto).replace(/\|/g, "\\|").replace(/\n/g, " ")} |`);
+      // A barra invertida se escapa antes da barra vertical, senão `\|` de dentro do texto desfaz o escape (CodeQL js/incomplete-sanitization).
+      const cel = (v) => String(v).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, " ");
+      linhas.push(`| ${cel(area)} | ${cel(acao)} | ${cel(visto)} |`);
       log(`[${tag}] ${area} · ${acao} → ${visto}`);
     };
     const aberto = await open(b, { width: largura, theme: tema });
