@@ -122,9 +122,9 @@ const SUPERFICIES = [
   { n: "exportar", nome: "Exportar imagem", janela: true, abrir: async (p) => { await p.getByRole("button", { name: "Menu" }).click(); await p.getByRole("menuitem", { name: /Exportar imagem/ }).click(); } },
   { n: "outros", nome: "Outros formatos", janela: true, abrir: async (p) => { await p.getByRole("button", { name: "Menu" }).click(); await p.getByRole("menuitem", { name: /Outros formatos/ }).click(); } },
   { n: "ia", nome: "Gerar diagrama (IA)", janela: true, abrir: async (p) => { await p.getByRole("button", { name: "Menu" }).click(); await p.getByRole("menuitem", { name: /Texto para diagrama/ }).click(); } },
-  { n: "chamada", nome: "Chamada", janela: true, abrir: (p) => abrir(p, "Chamada", "Entrar na chamada") },
   { n: "atalhos", nome: "Atalhos de teclado", janela: true, abrir: async (p) => { await p.getByRole("button", { name: "Menu" }).click(); await p.getByRole("menuitem", { name: /Atalhos/ }).click(); } },
   { n: "limpar", nome: "Limpar o desenho", janela: true, abrir: async (p) => { await p.getByRole("button", { name: "Menu" }).click(); await p.getByRole("menuitem", { name: /Limpar o desenho/ }).click(); } },
+  { n: "chamada", nome: "Chamada", janela: true, abrir: (p) => abrir(p, "Chamada", "Entrar na chamada") },
 ];
 
 const raizDe = (s) => (s.janela ? "dialog[open]" : "aside:not([aria-label='Estilo do diagrama']):last-of-type");
@@ -175,7 +175,8 @@ for (const tema of TEMAS) {
         const total = await page.locator(raiz).first().locator(SEL).count();
         row("Editor", `${s.nome}: inventário dos controles de dentro`, `${total} controles`);
         await shot(page, PR, `05-editor-${s.n}-${tema}-aberta-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
-        for (let i = 0; i < total; i++) {
+        let entrar = false;
+      for (let i = 0; i < total; i++) {
           if (!(await page.locator(raiz).first().isVisible().catch(() => false))) {
             await noEditor(page, id);
             await s.abrir(page).catch(() => undefined);
@@ -189,9 +190,10 @@ for (const tema of TEMAS) {
           const antes = await estado(page, raiz);
           let extra = "";
           try {
-            if (engine === "webkit" && s.n === "chamada" && /^Entrar na chamada/.test(nome)) {
-            // Medido: o WebKit WPE sem tela derruba a página ao clicar em "Entrar na chamada" ("Page crashed"); a causa não foi investigada.
-            row("Editor", `${s.nome}: ${nome} (${tipo})`, "não clicado no WebKit sem tela: a página cai ao pedir o microfone (visto nesta rodada, sem relação com estilos); o clique está exercitado no Chromium");
+            if (s.n === "chamada" && /^Entrar na chamada/.test(nome)) {
+            // Entrar de fato muda o estado da conexão do usuário de teste: fica para o fim da janela (abaixo). No WebKit
+            // sem tela a página cai ao clicar ("Page crashed", medido numa rodada anterior; a causa não foi investigada).
+            entrar = true;
             continue;
           }
           if (await c.isDisabled()) {
@@ -258,6 +260,18 @@ for (const tema of TEMAS) {
           await page.waitForTimeout(300);
           row("Teclado (editor)", `${s.nome} aberta: Delete, Backspace, setas, Ctrl+A, Tab, Esc`, `${dentro.join(", ")}; desenho guardado igual: ${g0 === g1}; janela aberta antes do Esc: ${tela}`);
           expect(g0 === g1, `${tag} ${s.nome}: teclado não mexeu no desenho`);
+        }
+        if (entrar) {
+          if (engine === "webkit") {
+            row("Editor", `${s.nome}: Entrar na chamada (button)`, "não clicado no WebKit sem tela: a página caiu ao clicar numa rodada anterior (\"Page crashed\"); a causa não foi investigada; o clique está exercitado no Chromium");
+          } else {
+            await reabre();
+            const antes = await estado(page, "dialog[open]");
+            await page.locator("dialog[open]").getByRole("button", { name: "Entrar na chamada" }).click();
+            await page.waitForTimeout(1500);
+            row("Editor", `${s.nome}: Entrar na chamada (button)`, diferenca(antes, await estado(page, "dialog[open]"), `botões do cabeçalho com “chamada” no nome: ${await page.getByRole("button", { name: /chamada/i }).evaluateAll((l) => l.map((e) => e.getAttribute("aria-label") ?? e.textContent.trim()).join(", "))}`));
+            await shot(page, PR, `05-editor-chamada-${tema}-depois-de-entrar-${largura}${engine === "chromium" ? "" : `-${engine}`}`);
+          }
         }
       } catch (e) {
         row("Editor", `${s.nome}: não concluiu`, String(e).split("\n")[0].slice(0, 160));
