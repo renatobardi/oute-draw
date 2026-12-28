@@ -118,6 +118,10 @@ export interface Held {
   binding: Binding;
 }
 
+// O desenho pode ter sido escrito por um convidado: o que não está no formato é ignorado.
+const isBinding = (b: unknown): b is Binding => typeof (b as Binding | null)?.elementId === "string";
+const boundList = (el: Item) => (Array.isArray(el.boundElements) ? el.boundElements.filter((b) => typeof b?.id === "string") : []);
+
 /**
  * Antes de soltar uma seta do teclado (#538): as ligações das setas selecionadas cujo alvo está selecionado
  * também. Os dois andaram juntos, mas a biblioteca religa a ponta mesmo assim, ao nome ou ao ícone do nó, ou a
@@ -129,7 +133,7 @@ export const heldBindings = (elements: readonly Item[], selected: Readonly<Recor
       ? []
       : (["startBinding", "endBinding"] as End[]).flatMap((end) => {
           const binding = el[end];
-          return binding && selected[binding.elementId] ? [{ arrow: el.id, end, binding: { ...binding } }] : [];
+          return isBinding(binding) && selected[binding.elementId] ? [{ arrow: el.id, end, binding: { ...binding } }] : [];
         }),
   );
 
@@ -140,17 +144,17 @@ export const restoreBindings = (elements: readonly Item[], held: readonly Held[]
   const targets = new Set<string>(); // alvos que ganham ou perdem uma seta
   for (const { arrow, end, binding } of held) {
     const now = byId.get(arrow);
-    if (!now || !byId.has(binding.elementId) || now[end]?.elementId === binding.elementId) continue;
+    if (!now || !isBinding(binding) || !byId.has(binding.elementId) || now[end]?.elementId === binding.elementId) continue;
     arrows.set(arrow, { ...arrows.get(arrow), [end]: binding });
     targets.add(binding.elementId);
-    if (now[end]) targets.add(now[end].elementId);
+    if (isBinding(now[end])) targets.add(now[end].elementId);
   }
   if (!arrows.size) return null;
   const onto = new Map<string, Set<string>>(); // alvo → setas de `arrows` presas a ele depois da reposição
   for (const [id, patch] of arrows) {
     const a = { ...byId.get(id)!, ...patch };
     for (const b of [a.startBinding, a.endBinding]) {
-      if (!b) continue;
+      if (!isBinding(b)) continue;
       if (!onto.has(b.elementId)) onto.set(b.elementId, new Set());
       onto.get(b.elementId)!.add(id);
     }
@@ -159,7 +163,7 @@ export const restoreBindings = (elements: readonly Item[], held: readonly Held[]
     const patch = arrows.get(el.id);
     if (patch) return bumped(el, patch);
     if (!targets.has(el.id)) return el;
-    const rest = (el.boundElements ?? []).filter((b) => !arrows.has(b.id));
+    const rest = boundList(el).filter((b) => !arrows.has(b.id));
     return bumped(el, { boundElements: [...rest, ...[...(onto.get(el.id) ?? [])].map((id) => ({ id, type: "arrow" }))] });
   });
 };

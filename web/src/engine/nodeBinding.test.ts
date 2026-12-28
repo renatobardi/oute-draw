@@ -190,3 +190,25 @@ test("setas do teclado (#538): teto de tempo com 20 mil setas num nó só, todas
   assert.equal(out[0].boundElements!.length, ids.length);
   assert.ok(ms < 2000, `${ms} ms`);
 });
+
+test("setas do teclado (#538): entrada hostil nas ligações não derruba a reposição", () => {
+  const all = { "dsl-n-a": true, "dsl-n-b": true, e: true } as const;
+  const good = [...scene("rectangle"), arrow("e", "dsl-n-a", "dsl-n-b")];
+  const held = heldBindings(good as never, all);
+  const loose = { ...good[4], startBinding: null, endBinding: null };
+  for (const junk of [null, undefined, 7, "x", {}, [null, 1, "x", {}, { id: 3 }, { type: "arrow" }]]) {
+    const els = [{ ...good[0], boundElements: junk }, good[1], { ...good[2], boundElements: junk }, good[3], loose];
+    const out = restoreBindings(els as never, held)!;
+    assert.deepEqual(out[0].boundElements, [{ id: "e", type: "arrow" }]);
+    assert.deepEqual(out[2].boundElements, [{ id: "e", type: "arrow" }]);
+  }
+  // Ligação fora do formato, no desenho ou guardada, e ligação para elemento que não existe.
+  for (const binding of [null, 7, "x", {}, { elementId: null }, { elementId: { toString: 1 } }, { elementId: "nada" }]) {
+    const bad = [...scene("rectangle"), { ...good[4], startBinding: binding, endBinding: binding }];
+    assert.deepEqual(heldBindings(bad as never, all), []);
+    assert.equal(restoreBindings(good as never, [{ arrow: "e", end: "startBinding", binding: binding as never }]), null);
+    const by = restoreBindings(bad as never, held)!;
+    assert.equal((by[4].startBinding as { elementId: string }).elementId, "dsl-n-a");
+    assert.equal((by[4].endBinding as { elementId: string }).elementId, "dsl-n-b");
+  }
+});
