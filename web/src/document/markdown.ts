@@ -62,11 +62,102 @@ const withAddresses = (node: JSONContent, found: Set<string>): JSONContent => {
   return node.content ? { ...node, content: node.content.map((child) => withAddresses(child, found)) } : node;
 };
 
+/** O maior Markdown entregue a um agente, em caracteres. É o mesmo teto de `maxAgentMarkdown`, no servidor. */
+export const MAX_AGENT_MARKDOWN = 4 << 20;
+
+export class MarkdownTooLarge extends Error {
+  /** Quantos caracteres tinham sido gerados quando a conversão parou. */
+  readonly generated: number;
+  constructor(generated: number) {
+    super("o Markdown passa do teto");
+    this.generated = generated;
+  }
+}
+
+/** O que o conversor chama por dentro, fora dos tipos do pacote. */
+interface Internals {
+  renderNodeToMarkdown: (node: JSONContent, ...rest: unknown[]) => string;
+  renderNodes: (nodes: unknown, ...rest: unknown[]) => string;
+  getMarkOpening: (...args: unknown[]) => string;
+  getMarkClosing: (...args: unknown[]) => string;
+}
+
+/**
+ * Um conversor que para assim que o texto passa de `limit`, em vez de montá-lo inteiro para recusar depois: um
+ * documento pequeno escreve muito mais do que guarda (cada citação repete o recuo em todas as linhas, cada célula
+ * ganha a largura da maior). `size` é o que já foi gerado.
+ */
+const bounded = (limit: number) => {
+  const own = new MarkdownManager({ extensions: [...baseExtensions, Figure] });
+  const inner = own as unknown as Internals;
+  let size = 0;
+  const reach = (total: number) => {
+    size = Math.max(size, total);
+    if (size > limit) throw new MarkdownTooLarge(size);
+  };
+  /** O que cada célula de tabela desenha, pela lista de nós que a tabela manda desenhar. */
+  const cells = new WeakMap<object, (text: string) => void>();
+  // A tabela enche cada célula até a largura da coluna só no fim: a conta é feita célula a célula, antes disso.
+  const watch = (table: JSONContent) => {
+    const rows = table.content ?? [];
+    const columns = rows.reduce((most, row) => Math.max(most, row.content?.length ?? 0), 0);
+    const widths = new Array<number>(columns).fill(3);
+    let width = 3 * columns;
+    // Cada linha, com a do traço, tem a largura de todas as colunas e " | " entre elas.
+    const check = () => {
+      const padded = (rows.length + 1) * (width + 3 * columns);
+      if (padded > limit) throw new MarkdownTooLarge(size);
+    };
+    check();
+    for (const row of rows)
+      row.content?.forEach((cell, column) => {
+        let length = 0;
+        const add = (text: string) => {
+          length += text.replace(/\s+/g, " ").trim().length;
+          if (length <= widths[column]) return;
+          width += length - widths[column];
+          widths[column] = length;
+          check();
+        };
+        const children = cell.content ?? [];
+        if (children.length > 1) for (const child of children) cells.set(child.content ?? child, add);
+        else cells.set(children, add);
+      });
+  };
+
+  const node = inner.renderNodeToMarkdown.bind(own);
+  inner.renderNodeToMarkdown = (n, ...rest) => {
+    const before = size;
+    if (n.type === "table") watch(n);
+    const out = node(n, ...rest);
+    // O que o nó escreve já contém o dos filhos; o dos irmãos soma.
+    reach(before + out.length);
+    return out;
+  };
+  const nodes = inner.renderNodes.bind(own);
+  inner.renderNodes = (list, ...rest) => {
+    const out = nodes(list, ...rest);
+    if (list && typeof list === "object") cells.get(list)?.(out);
+    return out;
+  };
+  // As marcas são escritas fora do nó: um link longo se repete a cada quebra de linha.
+  for (const name of ["getMarkOpening", "getMarkClosing"] as const) {
+    const mark = inner[name].bind(own);
+    inner[name] = (...args) => {
+      const out = mark(...args);
+      reach(size + out.length);
+      return out;
+    };
+  }
+  return own;
+};
+
 /** O documento como um agente o lê: cada figura é uma imagem com o endereço `draw:figura/…`. */
-export const toAgentMarkdown = (doc: JSONContent): { markdown: string; warnings: string[] } => {
+export const toAgentMarkdown = (doc: JSONContent, limit = MAX_AGENT_MARKDOWN): { markdown: string; warnings: string[] } => {
   const found = new Set<string>();
   losses(doc, found);
-  const markdown = `${manager.serialize(withAddresses(doc, found)).trim()}\n`;
+  const markdown = `${bounded(limit).serialize(withAddresses(doc, found)).trim()}\n`;
+  if (markdown.length > limit) throw new MarkdownTooLarge(markdown.length);
   return { markdown, warnings: [...found] };
 };
 

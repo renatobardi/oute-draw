@@ -5,7 +5,7 @@ import "./documentHost.ts";
 import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
-import { toAgentMarkdown, toMarkdown } from "../document/markdown.ts";
+import { MarkdownTooLarge, toAgentMarkdown, toMarkdown } from "../document/markdown.ts";
 import { DOC_FIELD } from "../document/schema.ts";
 
 /** `updates` são os registros do documento, do mais antigo ao mais novo. `json` é null quando não há texto. */
@@ -36,11 +36,20 @@ export const documentMarkdown = (updates: Uint8Array[]): string => {
 };
 
 /** A leitura por agente: com o endereço de cada figura e o que o Markdown deixou de fora. */
-export const documentForAgent = (updates: Uint8Array[]): { unreadable: boolean; markdown: string; warnings: string[] } => {
+export const documentForAgent = (updates: Uint8Array[]): { unreadable: boolean; tooLarge: boolean; markdown: string; warnings: string[] } => {
   const { unreadable, damaged, json } = read(updates);
-  const { markdown, warnings } = !unreadable && json ? toAgentMarkdown(json) : { markdown: "", warnings: [] };
-  if (damaged && !unreadable) warnings.push("Há registro do documento que não pôde ser lido: o texto pode estar incompleto.");
-  return { unreadable, markdown, warnings };
+  const answer = { unreadable, tooLarge: false, markdown: "", warnings: [] as string[] };
+  if (unreadable) return answer;
+  if (json) {
+    try {
+      Object.assign(answer, toAgentMarkdown(json));
+    } catch (error) {
+      if (!(error instanceof MarkdownTooLarge)) throw error;
+      return { ...answer, tooLarge: true };
+    }
+  }
+  if (damaged) answer.warnings.push("Há registro do documento que não pôde ser lido: o texto pode estar incompleto.");
+  return answer;
 };
 
 const bytes = (updates: ArrayBuffer[]) => updates.map((u) => new Uint8Array(u));
