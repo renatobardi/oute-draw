@@ -439,6 +439,82 @@ func TestWhoWritesTheDocument(t *testing.T) {
 	e.want(e.writeDoc(write.Secret, made.ID, "novo\n", version), 200)
 }
 
+// A token that writes and does not read learns nothing of the text that is there, by either
+// door: not from a refusal, not from a warning, and not by guessing the version and the text.
+func TestWriteWithoutReadDoesNotSeeTheDocument(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	reads, writes := e.token(editor, "read", "write"), e.token(editor, "write")
+	s, offered := e.tools(writes.Secret)
+	if offered["update_document"] == nil || offered["get_document"] != nil {
+		t.Fatalf("a write token is offered %v", keys(offered))
+	}
+	doors := map[string]func(id string, body map[string]any) string{
+		"route": func(id string, body map[string]any) string {
+			r := e.agent("PUT", "/api/v1/scenes/"+id+"/document", writes.Secret, body)
+			return fmt.Sprint(r.status, " ", string(r.body))
+		},
+		"tool": func(id string, body map[string]any) string {
+			args := map[string]any{"id": id}
+			for k, v := range body {
+				args[k] = v
+			}
+			text, failed := e.call(s, "update_document", args, nil)
+			return fmt.Sprint(failed, " ", text)
+		},
+	}
+	// The document, and one of the same shape with other words.
+	fill := func(word string) (sceneRead, sceneDocument) {
+		made := e.create(reads, "")
+		e.storeUpdates(made.ID, richDocument(t))
+		doc := e.readDoc(reads.Secret, made.ID)
+		if word != "" {
+			e.want(e.writeDoc(reads.Secret, made.ID, strings.ReplaceAll(doc.Markdown, "citado", word), doc.Version), 200)
+			doc = e.readDoc(reads.Secret, made.ID)
+		}
+		return made, doc
+	}
+	numbers := regexp.MustCompile(`"(id|version)":("[^"]*"|\d+)`)
+	for door, write := range doors {
+		// Every answer is the same over the two documents, but for the id and the version.
+		for name, body := range map[string]func(guess string, version int64) map[string]any{
+			"no version":  func(g string, _ int64) map[string]any { return map[string]any{"markdown": g} },
+			"old version": func(g string, v int64) map[string]any { return map[string]any{"markdown": g, "version": v - 1} },
+			"not converted": func(_ string, v int64) map[string]any {
+				return map[string]any{"markdown": strings.Repeat(">", 50), "version": v}
+			},
+			"too large": func(_ string, v int64) map[string]any {
+				return map[string]any{"markdown": strings.Repeat("a", dsl.MaxMarkdown+1), "version": v}
+			},
+			"a guess of all": func(g string, v int64) map[string]any { return map[string]any{"markdown": g, "version": v} },
+			// The merged cell goes, and passages change places: a reader is warned of both.
+			"over it all": func(g string, v int64) map[string]any {
+				return map[string]any{"markdown": "> citado\n\n## Plano de pagamento\n\n| Nome |\n| --- |\n| api e db |\n", "version": v}
+			},
+		} {
+			right, doc := fill("")
+			wrong, other := fill("diferente")
+			hit, miss := write(right.ID, body(doc.Markdown, doc.Version)), write(wrong.ID, body(doc.Markdown, other.Version))
+			if a, b := numbers.ReplaceAllString(hit, ""), numbers.ReplaceAllString(miss, ""); a != b {
+				t.Errorf("%s, %s tells what is there:\n%s\n%s", door, name, hit, miss)
+			}
+			for _, part := range []string{"pagamento", "citado", "diferente", "junta colunas", "não pôde ser lido", "mesmo texto de antes"} {
+				if strings.Contains(hit+miss, part) {
+					t.Errorf("%s, %s answers with %q: %s %s", door, name, part, hit, miss)
+				}
+			}
+			// The version moves even when the guess was the very text, which stays the same.
+			if name == "a guess of all" {
+				for id, was := range map[string]int64{right.ID: doc.Version, wrong.ID: other.Version} {
+					if now := e.readDoc(reads.Secret, id); now.Version == was || now.Markdown != doc.Markdown {
+						t.Errorf("%s: after the guess the version was %d and is %d", door, was, now.Version)
+					}
+				}
+			}
+		}
+	}
+}
+
 // Hostile text by both doors: what is stored has no address the editor would not take, and
 // what is refused leaves no record.
 func TestHostileMarkdownByBothDoors(t *testing.T) {

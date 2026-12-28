@@ -84,11 +84,11 @@ version é opcional nas mudanças: mande a que você leu (a primeira é 0) para 
 // read what comes back. The language itself is in create_scene and in the guide.
 const mcpInstructions = `O Draw guarda desenhos feitos por código: você escreve o diagrama e o layout é automático.
 A linguagem está na descrição de create_scene e no recurso ` + guideURI + `.
-Para mudar um desenho, leia o código e os ids com get_scene e use edit_scene (operações por id), apply_diff (trechos do código) ou update_scene (troca tudo).
-O texto que acompanha o desenho (a aba Documento) se lê com get_document e se troca com update_document, sempre nessa ordem.
+Para mudar um desenho, leia o código e os ids com get_scene e use edit_scene (operações por id), apply_diff (trechos) ou update_scene (tudo).
+Texto da aba Documento: get_document, depois update_document.
 Para wireframe, esboço ou uma forma num ponto escolhido, use add_elements, update_elements e remove_elements.
-whoami diz de quem é o token, em que workspace ele vale e o que ele pode fazer agora.
-Para entregar um desenho a uma pessoa, use o campo url da resposta.
+whoami diz de quem é o token, em que workspace vale e o que pode fazer agora.
+Para entregar um desenho, use o campo url da resposta.
 ` + untrusted
 
 // editSceneGuide is the description of edit_scene: the nine operations and how to cite what they change.

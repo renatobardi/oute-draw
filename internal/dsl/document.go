@@ -87,6 +87,9 @@ type Applied struct {
 	Damaged bool `json:"damaged"`
 	// Warnings is what became something else in the conversion.
 	Warnings []string `json:"warnings"`
+	// OwnWarnings is what of Warnings speaks only of the Markdown given, for a caller who may
+	// not know what the document had.
+	OwnWarnings []string `json:"ownWarnings"`
 }
 
 // ApplyMarkdown returns the change that takes the document in updates to the whole Markdown an

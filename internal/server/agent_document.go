@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -207,6 +208,10 @@ func (s *Server) agentDocument(ctx context.Context, c *agentCall, id string) (sc
 	return out, nil
 }
 
+// writeOnlyWarning goes with every write over a document by a token that may not read it,
+// whatever was there.
+const writeOnlyWarning = "Este token não tem o escopo read: a resposta não diz se o texto já era esse nem o que pode ter se perdido do que havia."
+
 type documentWritten struct {
 	ID       string   `json:"id"`
 	URL      string   `json:"url,omitempty" jsonschema:"o endereço completo do desenho; ausente quando o servidor não sabe o próprio endereço"`
@@ -303,6 +308,20 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	if applied.Damaged {
 		write.State = nil
 	}
+	warnings := applied.Warnings
+	if !c.can(scopeRead) {
+		// A token that only writes may not learn what was there: neither by a warning about it
+		// nor by "that is already the text", which would confirm a guess (a version is a small
+		// number, and can be guessed too). The same text is stored like any other, as a change
+		// that says nothing.
+		warnings = applied.OwnWarnings
+		if last != 0 {
+			warnings = append(slices.Clone(warnings), writeOnlyWarning)
+		}
+		if len(write.Update) == 0 {
+			write.Update = []byte{0, 0}
+		}
+	}
 	out.Version, err = s.store.WriteDocument(ctx, id, write)
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -312,10 +331,10 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	case err != nil:
 		return out, err
 	}
-	if len(applied.Update) > 0 {
+	if len(write.Update) > 0 {
 		// Only that it changed: whoever has it open reads it by the door they came in.
 		s.hub.Notify(id, "document", nil)
 	}
-	out.Warnings = append([]string{}, applied.Warnings...)
+	out.Warnings = append([]string{}, warnings...)
 	return out, nil
 }
