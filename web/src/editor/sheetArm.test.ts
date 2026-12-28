@@ -74,3 +74,16 @@ test("trocar de seleção no meio da janela conta o tempo da nova", async () => 
   await wait(SHEET_ARM_MS - 100);
   assert.equal(armed, false);
 });
+
+test("X, vazio, X dentro da janela: o temporizador antigo não encurta a nova", async () => {
+  await select("");
+  await select("x");
+  await wait(300);
+  await select("");
+  await wait(100);
+  await select("x");
+  await wait(SHEET_ARM_MS - 300); // passa da hora em que o primeiro temporizador dispararia
+  assert.equal(armed, true);
+  await wait(300);
+  assert.equal(armed, false);
+});

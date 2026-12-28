@@ -36,6 +36,23 @@ no documento. O arquivo `.draw` também não leva o documento. Duplicar o desenh
 - **Workspace inteiro:** a [exportação do workspace](retencao.md) leva o documento de cada desenho em Markdown, sem as
   figuras. É o mesmo código, executado no servidor (`web/src/agent/document.ts`).
 
+## Leitura por agente
+
+A ferramenta `get_document` do MCP e `GET /api/v1/scenes/{id}/document` ([API](api.md#ler-o-documento-get_document))
+devolvem o documento em Markdown. Só nessa leitura a figura sai como imagem com endereço próprio, para não se perder
+numa gravação futura:
+
+```
+![legenda](draw:figura/slide?ids=ID)
+![legenda](draw:figura/selection?ids=ID1,ID2)
+```
+
+- `slide` ou `selection` diz o tipo de figura; `ids` são os ids do canvas, separados por vírgula, só com letras sem
+  acento, dígitos, `_` e `-` (um id fora disso fica de fora, com aviso).
+- A legenda vem numa linha só, com ``\ [ ] ( ) < > ` * _ ~ &`` protegidos por `\`. Sem legenda, fica vazia: `![](draw:…)`.
+- Não é um endereço que se busque: o SVG da figura não é entregue.
+- O `.md`/`.zip` do editor, o PDF e a exportação do workspace seguem como antes.
+
 ## Como é guardado
 
 A tabela `scene_doc_updates` (migração `0004_documents.sql`, aplicada na subida) é um registro que só

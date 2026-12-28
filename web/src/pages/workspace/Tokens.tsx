@@ -5,7 +5,9 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, api, timeAgo, type ApiCall, type ApiToken, type Me, type NewToken, type Scope } from "../../api";
 import { SCOPES, scopeLabel } from "../../scopes";
 import { Badge, Button, Card, Icon, Input, Label, Select, Skeleton } from "../../ui/components";
+import { swap } from "./autoRefresh";
 import { ConfirmDialog, Modal } from "./dialogs";
+import { useAutoRefresh } from "./useAutoRefresh";
 
 const DAYS = [
   [7, "7 dias"],
@@ -157,6 +159,14 @@ export const Tokens = ({ me, onGuide }: { me: Me | null; onGuide: () => void }) 
     }
   }, [all]);
   useEffect(() => void load(), [load]);
+  // Sem pedido da pessoa, falha não aparece: o ciclo seguinte tenta outra vez (#496).
+  useAutoRefresh(async () => {
+    if (!tokens || !calls) return;
+    await Promise.all([
+      api.tokens(all, tokens).then((next) => setTokens(swap<ApiToken[] | null>(tokens, next))),
+      api.tokenCalls(all, calls).then((next) => setCalls(swap<ApiCall[] | null>(calls, next))),
+    ]).catch(() => undefined);
+  });
 
   const revoke = async (t: ApiToken) => {
     setError("");

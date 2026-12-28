@@ -2,11 +2,12 @@
 // O roteiro desenha o mesmo traço com o mouse no editor, lê o desenho salvo, pede ao servidor o SVG e o PNG
 // (`/api/v1/scenes/{id}/export`) e mede a espessura média da tinta nos três por pixel. Depois monta uma página
 // com as duas imagens lado a lado e a captura na largura pedida. Passa quando o servidor fica a até 25% da espessura do editor.
+// Depois, com o fundo "Escuro", a 1280 e 390 px, confere a pintura da prévia e do PNG baixado e repete o teclado.
 // Uso: DRAW_PR=<n> [DRAW_PASSO=6] [BROWSER=chromium|webkit] [DRAW_FASE=antes|depois] PLAYWRIGHT_CORE=… node traco-livre-lado-a-lado.mjs
 //  - DRAW_URL: app local em DRAW_AUTH_MODE=dev. Dados de teste só: o repositório é público.
 //  - `DRAW_FASE=antes` contra um app da `main` (o servidor sem o #468): o esperado é a diferença passar de 25%.
 import { createRequire } from "node:module";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE ?? "playwright-core");
@@ -42,13 +43,19 @@ await page.mouse.move(x0, y0);
 await page.mouse.down();
 const PASSO = Number(process.env.DRAW_PASSO ?? 6); // px entre pontos: quanto menor, mais devagar o traço
 const N = Math.round(396 / PASSO);
-for (let i = 1; i <= N; i++) await page.mouse.move(x0 + i * PASSO, y0 + 60 * Math.sin((i / N) * Math.PI * 2), { steps: 1 });
+// um quadro entre os pontos: sem ele o WebKit sem tela junta os movimentos, e a onda sai com um trecho reto
+for (let i = 1; i <= N; i++) {
+  await page.mouse.move(x0 + i * PASSO, y0 + 60 * Math.sin((i / N) * Math.PI * 2), { steps: 1 });
+  await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+}
 await page.mouse.up();
 await page.keyboard.press("Escape");
 await page.waitForTimeout(2500);
 
 const salvo = (await (await api("GET", `/api/scenes/${id}`)).json()).scene.elements.filter((e) => !e.isDeleted && e.type === "freedraw");
 confere(salvo.length === 1, `um traço livre salvo (${salvo.length}), strokeWidth ${salvo[0]?.strokeWidth}`);
+// a comparação só vale se o editor guardou a onda desenhada: todos os pontos, com a altura toda
+confere(salvo[0]?.points.length >= N && salvo[0]?.height > 110, `a onda inteira: ${salvo[0]?.points.length} pontos para ${N} passos, ${salvo[0]?.width.toFixed(0)}×${salvo[0]?.height.toFixed(0)}`);
 const bearer = { Authorization: `Bearer ${token}` };
 const svgText = await (await api("GET", `/api/v1/scenes/${id}/export`, undefined, bearer)).text();
 const vb = /viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/.exec(svgText);
@@ -125,6 +132,63 @@ confere(depois.length === 1 && JSON.stringify(depois.map((e) => [e.x, e.y, e.ver
 await page.keyboard.press("Escape");
 await page.waitForTimeout(400);
 confere(await janela.count() === 0, "Esc fecha a janela");
+// o fundo "Escuro" da exportação, a 1280 e 390 px: a prévia e o PNG baixado pintam o traço claro sobre fundo escuro, e o
+// teclado com a janela aberta não mexe no desenho. A tinta é o que se afasta do fundo (cor do canto) em mais de 90 de luz.
+const pintura = async (src) => {
+  const p = await ctx.newPage();
+  const r = await p.evaluate(async (s) => {
+    const img = new Image(); img.src = s; await img.decode();
+    const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    const luz = (i) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    const canto = (Math.round(c.height / 2) * c.width + 4) * 4;
+    const fundo = luz(canto);
+    let claros = 0, maximo = 0;
+    for (let i = 0; i < d.length; i += 4) { const l = luz(i); if (l - fundo > 90) claros++; maximo = Math.max(maximo, l); }
+    return { w: c.width, h: c.height, fundo: Math.round(fundo), alfa: d[canto + 3], maximo: Math.round(maximo), claros };
+  }, src);
+  await p.close();
+  return r;
+};
+const escuroOk = (r) => r.alfa === 255 && r.fundo < 60 && r.maximo > 170 && r.claros > 300;
+for (const width of [1280, 390]) {
+  await page.setViewportSize({ width, height: width < 500 ? 844 : 800 });
+  await page.goto(`${base}/scene/${id}`);
+  await page.waitForSelector("canvas", { timeout: 20000 });
+  await page.waitForTimeout(1500);
+  await page.mouse.click(width - 30, 160);
+  await page.keyboard.press("Control+a");
+  await page.waitForTimeout(400);
+  const folha = page.locator("aside[data-panel]").getByRole("button", { name: "Fechar painel" });
+  if (width < 500 && await folha.count()) await folha.first().click();
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("menuitem", { name: /Exportar imagem/ }).click();
+  await janela.waitFor({ timeout: 5000 });
+  await janela.getByText("Escuro", { exact: true }).click();
+  const previa = janela.locator('img[data-background="dark"]');
+  await previa.waitFor({ timeout: 5000 });
+  await page.waitForTimeout(600);
+  const rp = await pintura(await previa.getAttribute("src"));
+  confere(escuroOk(rp), `${width} px, fundo "Escuro", prévia: traço claro sobre fundo escuro (${JSON.stringify(rp)})`);
+  await page.screenshot({ path: join(dir, `traco-livre-exportar-escuro-${FASE}-${eng}-${width}.png`) });
+  const baixa = page.waitForEvent("download", { timeout: 20000 });
+  await janela.getByRole("button", { name: "Exportar", exact: true }).click();
+  const png = readFileSync(await (await baixa).path());
+  const rd = await pintura(b64(png, "image/png"));
+  confere(escuroOk(rd), `${width} px, fundo "Escuro", PNG baixado: traço claro sobre fundo escuro (${JSON.stringify(rd)})`);
+  if (width === 1280) writeFileSync(join(dir, `traco-livre-baixado-escuro-${FASE}-${eng}.png`), png);
+  if (await janela.count()) {
+    const versao = async () => JSON.stringify((await (await api("GET", `/api/scenes/${id}`)).json()).scene.elements.filter((e) => !e.isDeleted && e.type === "freedraw").map((e) => [e.x, e.y, e.version]));
+    const marca = await versao();
+    for (const k of ["Delete", "Backspace", "Tab", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"]) { await page.keyboard.press(k); await page.waitForTimeout(150); }
+    await page.waitForTimeout(2500);
+    confere(await janela.count() === 1 && await versao() === marca && marca !== "[]", `${width} px, fundo "Escuro": Delete, Backspace, Tab e setas não mexem no desenho e a janela fica`);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    confere(await janela.count() === 0, `${width} px, fundo "Escuro": Esc fecha a janela`);
+  } else console.log(`    ${width} px: a janela fechou depois de "Exportar"`);
+}
 await api("DELETE", `/api/scenes/${id}`);
 await browser.close();
 console.log(falhas ? `${falhas} falha(s)` : "tudo ok");

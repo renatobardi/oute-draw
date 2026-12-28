@@ -198,7 +198,7 @@ func (s *Server) auditedScene(pattern string, h func(http.ResponseWriter, *http.
 const auditPage = 50
 
 // handleAudit is one page of the trail, newest first; ?before= is the "next" of the page before.
-func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ store.User) {
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, u store.User) {
 	list, next, err := s.store.ListAudit(r.Context(), r.URL.Query().Get("before"), auditPage)
 	if errors.Is(err, store.ErrBadCursor) {
 		writeError(w, http.StatusBadRequest, "before is not a page of this list")
@@ -211,7 +211,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ store.Use
 	if list == nil {
 		list = []store.AuditEvent{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": list, "next": next})
+	s.writeList(w, r, u, map[string]any{"events": list, "next": next})
 }
 
 // withoutWorkspace is inWorkspace the other way: the pattern as the tables above write it.

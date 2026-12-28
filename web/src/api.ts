@@ -1,4 +1,5 @@
 import { knownMessage, serverMessage } from "./apiMessages.ts";
+import { ifNoneMatch, readAnswer } from "./conditional.ts";
 import { NEEDS_ACCEPTANCE, askAcceptance, readLegal, type Legal } from "./legal.ts";
 import { liveProtocols } from "./live.ts";
 import { apiPath, currentWorkspace, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
@@ -436,11 +437,11 @@ export async function request<T>(
   method: string,
   path: string,
   body?: unknown,
-  init: { headers?: Record<string, string>; keepalive?: boolean; raw?: BodyInit } = {},
+  init: { headers?: Record<string, string>; keepalive?: boolean; raw?: BodyInit; have?: T } = {},
 ): Promise<T> {
   // Asking for JSON makes the login proxy answer 401 instead of redirecting a
   // background request to the identity provider.
-  const headers: Record<string, string> = { Accept: "application/json", ...init.headers };
+  const headers: Record<string, string> = { Accept: "application/json", ...ifNoneMatch(init.have), ...init.headers };
   let payload: BodyInit | undefined = init.raw;
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -454,7 +455,7 @@ export async function request<T>(
   } catch {
     throw new ApiError(0, "Sem conexão com o servidor.");
   }
-  if (!res.ok) {
+  if (!res.ok && res.status !== 304) {
     let detail = "";
     let reason: string | undefined;
     let problems: string[] | undefined;
@@ -480,12 +481,13 @@ export async function request<T>(
   if (res.status === 204) {
     return undefined as T;
   }
-  return (await res.json()) as T;
+  return readAnswer(res, init.have, () => res.json() as Promise<T>);
 }
 
 const send = request;
 
-const get = <T>(path: string) => request<T>("GET", path);
+/** `have` é a lista que já está na tela: se o servidor disser que nada mudou (304), volta ela mesma. */
+const get = <T>(path: string, have?: T) => request<T>("GET", path, undefined, { have });
 
 /** Ícone do time: o servidor pinta o SVG enviado e só guarda e devolve o PNG (base64). */
 export interface TeamIcon {
@@ -553,11 +555,11 @@ export const api = {
   acceptInvite: (token: string) => request<WorkspaceRef>("POST", "/api/invites/accept", { token }),
 
   /** As pessoas do workspace, com o papel de verdade. */
-  users: () => get<Member[]>(w("/api/users")),
+  users: (have?: Member[]) => get<Member[]>(w("/api/users"), have),
   removeMember: (id: string) => request<void>("DELETE", w(`/api/users/${id}`)),
   leave: () => request<void>("POST", w("/api/leave")),
   usage: () => get<Usage>(w("/api/usage")),
-  invites: () => get<Invite[]>(w("/api/invites")),
+  invites: (have?: Invite[]) => get<Invite[]>(w("/api/invites"), have),
   createInvite: (email: string, role: Role) => request<NewInvite>("POST", w("/api/invites"), { email, role }),
   deleteInvite: (id: string) => request<void>("DELETE", w(`/api/invites/${id}`)),
   profile: () => get<Profile>("/api/profile"),
@@ -574,17 +576,17 @@ export const api = {
   library: () => get<unknown[]>(w("/api/library")),
   saveLibrary: (items: unknown) => request<void>("PUT", w("/api/library"), items),
 
-  collections: () => get<Collection[]>(w("/api/collections")),
+  collections: (have?: Collection[]) => get<Collection[]>(w("/api/collections"), have),
   createCollection: (name: string) => request<Collection>("POST", w("/api/collections"), { name }),
   renameCollection: (id: string, name: string) => request<void>("PATCH", w(`/api/collections/${id}`), { name }),
   deleteCollection: (id: string) => request<void>("DELETE", w(`/api/collections/${id}`)),
 
-  scenes: (f: { collection?: string; q?: string; trash?: boolean }) => {
+  scenes: (f: { collection?: string; q?: string; trash?: boolean }, have?: SceneMeta[]) => {
     const p = new URLSearchParams();
     if (f.collection) p.set("collection", f.collection);
     if (f.q) p.set("q", f.q);
     if (f.trash) p.set("trash", "1");
-    return get<SceneMeta[]>(w(`/api/scenes?${p}`));
+    return get<SceneMeta[]>(w(`/api/scenes?${p}`), have);
   },
   createScene: (s: { title: string; collectionId?: string | null; elements?: unknown[]; appState?: unknown }) =>
     request<{ id: string }>("POST", w("/api/scenes"), s),
@@ -611,10 +613,10 @@ export const api = {
   createEmbed: (id: string) => request<Embed>("POST", w(`/api/scenes/${id}/embeds`)),
   deleteEmbed: (id: string, eid: string) => request<void>("DELETE", w(`/api/scenes/${id}/embeds/${eid}`)),
 
-  tokens: (all: boolean) => get<ApiToken[]>(w(`/api/tokens${all ? "?all=1" : ""}`)),
+  tokens: (all: boolean, have?: ApiToken[]) => get<ApiToken[]>(w(`/api/tokens${all ? "?all=1" : ""}`), have),
   /** Uma página da auditoria; `before` é o `next` da página anterior. */
-  audit: (before: string) => get<AuditPage>(w(`/api/audit${before ? `?before=${encodeURIComponent(before)}` : ""}`)),
-  tokenCalls: (all: boolean) => get<ApiCall[]>(w(`/api/tokens/calls${all ? "?all=1" : ""}`)),
+  audit: (before: string, have?: AuditPage) => get<AuditPage>(w(`/api/audit${before ? `?before=${encodeURIComponent(before)}` : ""}`), have),
+  tokenCalls: (all: boolean, have?: ApiCall[]) => get<ApiCall[]>(w(`/api/tokens/calls${all ? "?all=1" : ""}`), have),
   createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", w("/api/tokens"), t),
   revokeToken: (id: string) => request<void>("DELETE", w(`/api/tokens/${id}`)),
   connectionAsk: (q: ConnectionRequest) => get<ConnectionAsk>(`/api/oauth/request?${new URLSearchParams(q)}`),
