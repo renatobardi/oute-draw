@@ -302,6 +302,7 @@ if (parte("larguras")) {
     if (w === 768) await t.diz("desenha um cliente ligado a uma API e a um banco");
     await t.diz("me explica o caminho do pedido");
     const a = await cabe();
+    if (w === 768) { const z = await page.getByTitle("Zoom 100%").innerText(); confere(parseInt(z) >= 40, `768 px: com a conversa aberta, o diagrama fica à vista (zoom de ${z}); o painel de estilo volta ao fechar`); }
     if (dir && engine === "chromium") await page.screenshot({ path: `${dir}/05-editor-conversa-aberta-claro-depois-${w}.png` });
     const caixa = await painel.boundingBox();
     confere(!f.fora.length && !a.fora.length && !f.rola && !a.rola && caixa.x + caixa.width <= w, `${w} px: fechado e aberto, nada sai da tela (painel de ${Math.round(caixa.x)} a ${Math.round(caixa.x + caixa.width)}; título com ${a.titulo} px)`);

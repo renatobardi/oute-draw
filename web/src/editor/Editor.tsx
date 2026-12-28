@@ -1351,13 +1351,14 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 </div>
                 )}
                 {canEdit && isMember && selected.length === 0 && diagramStyle && (
-                  <div className="pointer-events-auto">
+                  // Até 1100 px os dois painéis juntos cobririam o papel, e a conversa é sobre o que se vê nele (#561).
+                  <div className={cn("pointer-events-auto", panel === "chat" && "min-[761px]:max-[1100px]:hidden")}>
                     <DiagramStylePanel style={diagramStyle} waiting={styleWaiting > 0} teamStyles={teamStyles} styleId={styleId} onPick={pickStyle} onChange={(style) => changeStyle({ style })} onView={(view) => void changeView(view)} viewBusy={viewBusy} />
                   </div>
                 )}
                 {canEdit && selected.length > 0 && engine && (
                   // Na tela estreita, o mapa vivo leva a um elemento selecionado: as propriedades o cobririam.
-                  <div className={cn("pointer-events-auto", sheetArmed && "max-[760px]:pointer-events-none", panel === "map" && "max-[760px]:hidden")}>
+                  <div className={cn("pointer-events-auto", sheetArmed && "max-[760px]:pointer-events-none", panel === "map" && "max-[760px]:hidden", panel === "chat" && "max-[1100px]:hidden")}>
                     <Properties
                       engine={engine}
                       selected={selected}
