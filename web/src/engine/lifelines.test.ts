@@ -1,0 +1,224 @@
+// Sequência (#415): o participante leva a linha de vida e as mensagens, com o diagrama como o compilador o faz.
+import assert from "node:assert/strict";
+import { before, test } from "node:test";
+
+import { compileDiagram } from "../dsl/compile.ts";
+import { parseCode } from "../dsl/index.ts";
+import { loadBrands } from "../dsl/packs.ts";
+import { toSceneElement } from "./draw.ts";
+import { followLifelines, type LifelinePatch } from "./lifelines.ts";
+
+type El = Record<string, any>;
+
+before(async () => {
+  await loadBrands();
+});
+
+const CODE = `sequencia
+pessoa "Pessoa" [icone: usuario]
+api "API"
+banco "Banco"
+pessoa > api : pedido
+api > api : valida
+api > banco : consulta
+banco --> api : dados
+api --> pessoa : resposta
+`;
+
+const scene = async (): Promise<El[]> => {
+  const { elements } = await compileDiagram(parseCode(CODE).diagram, CODE);
+  return elements.map((e) => ({ version: 1, ...(toSceneElement(e) as El) }));
+};
+const dsl = (e: El) => e.customData?.dsl ?? {};
+const apply = (elements: El[], moves: Map<string, LifelinePatch>) => elements.map((e) => ({ ...e, ...moves.get(e.id), version: e.version + (moves.has(e.id) ? 1 : 0) }));
+const drag = (elements: El[], who: (e: El) => boolean, dx: number, dy: number) => elements.map((e) => (who(e) ? { ...e, x: e.x + dx, y: e.y + dy, version: e.version + 1 } : e));
+/** Quanto cada pílula e nome está do meio da mensagem dele. */
+const offsets = (els: El[]) =>
+  els
+    .filter((e) => ["epill", "elabel"].includes(dsl(e).k))
+    .map((e) => {
+      const msg = els.find((x) => x.id === dsl(e).edge)!;
+      return Math.round(e.x + e.width / 2 - msg.x - (msg.points[0][0] + msg.points.at(-1)[0]) / 2);
+    });
+/** O participante no canvas: o quadrado, o ícone e o nome. */
+const partsOf = (id: string) => (e: El) => e.groupIds?.includes(`dsl-ng-${id}`);
+const lifeOf = (els: El[], id: string) => els.find((e) => dsl(e).k === "life" && dsl(e).id === id)!;
+const ends = (els: El[]) =>
+  els
+    .filter((e) => dsl(e).k === "msg")
+    .map((e) => ({ from: dsl(e).from, to: dsl(e).to, a: e.x + e.points[0][0], b: e.x + e.points.at(-1)[0], y: e.y }));
+
+test("arrastar o participante leva a linha de vida e as pontas das mensagens dele, sem mudar a ordem", async () => {
+  const first = await scene();
+  const follow = followLifelines();
+  assert.equal(follow.behind(first).size, 0, "abrir não muda nada");
+  // Para baixo além da primeira mensagem, como no arrasto do roteiro de navegador: ela continua sendo dele.
+  const dragged = drag(first, partsOf("api"), 60, 90);
+  const out = apply(dragged, follow.behind(dragged));
+  const [was, life] = [lifeOf(first, "api"), lifeOf(out, "api")];
+  assert.deepEqual([life.x - was.x, life.y - was.y, life.y + life.height], [60, 90, was.y + was.height]);
+  ends(out).forEach((m, i) => {
+    const old = ends(first)[i];
+    assert.equal(m.a - old.a, m.from === "api" ? 60 : 0, `saída da mensagem ${i}`);
+    // A autochamada volta à mesma linha.
+    assert.equal(m.b - old.b, m.to === "api" ? 60 : 0, `chegada da mensagem ${i}`);
+    assert.equal(m.y, old.y);
+  });
+  // A pílula e o nome vão com o meio da mensagem.
+  assert.deepEqual(offsets(out), offsets(first));
+  assert.equal(follow.behind(out).size, 0, "o que já andou não anda de novo");
+  // Desfazer devolve os participantes e o resto junto (um passo só), ou só eles: nos dois casos tudo volta.
+  const undone = drag(out, partsOf("api"), -60, -90);
+  const back = apply(undone, follow.behind(undone));
+  assert.deepEqual(ends(back), ends(first));
+});
+
+test("dois participantes juntos, e a seleção inteira: nada anda em dobro", async () => {
+  const first = await scene();
+  const follow = followLifelines();
+  follow.behind(first);
+  const two = drag(first, (e) => partsOf("pessoa")(e) || partsOf("api")(e), 40, 0);
+  const out = apply(two, follow.behind(two));
+  ends(out).forEach((m, i) => {
+    const old = ends(first)[i];
+    assert.deepEqual([m.a - old.a, m.b - old.b], [m.from === "banco" ? 0 : 40, m.to === "banco" ? 0 : 40], `mensagem ${i}`);
+  });
+  const all = drag(out, () => true, 100, 50);
+  assert.equal(follow.behind(all).size, 0);
+});
+
+test("mover só a linha de vida, ou o que um colaborador moveu, não é refeito", async () => {
+  const first = await scene();
+  const follow = followLifelines();
+  follow.behind(first);
+  const line = drag(first, (e) => dsl(e).k === "life" && dsl(e).id === "api", 30, 0);
+  assert.equal(follow.behind(line).size, 0);
+  const remote = drag(line, partsOf("banco"), 25, 0);
+  follow.accept(remote.filter(partsOf("banco")));
+  assert.equal(follow.behind(remote).size, 0);
+});
+
+test("cópia do diagrama (mesmos ids do código): só a cópia arrastada anda", async () => {
+  const first = await scene();
+  const copy = first.map((e) => ({ ...e, id: `${e.id}-copia`, y: e.y + 600 }));
+  const both = [...first, ...copy];
+  const follow = followLifelines();
+  follow.behind(both);
+  const dragged = drag(both, (e) => e.id.endsWith("-copia") && partsOf("api")(e), 45, 0);
+  const moves = follow.behind(dragged);
+  assert.ok(moves.size > 0);
+  for (const id of moves.keys()) assert.ok(id.endsWith("-copia"), id);
+});
+
+/** Arrasta um participante como o navegador faz (o quadrado e o nome), e acerta o resto. */
+const step = (follow: ReturnType<typeof followLifelines>, els: El[], id: string, dx: number, dy: number) => {
+  const dragged = drag(els, partsOf(id), dx, dy);
+  return apply(dragged, follow.behind(dragged));
+};
+const lines = (els: El[]) => els.filter((e) => dsl(e).k === "life").map((e) => [e.x, e.y, e.height, e.points.at(-1)[1], dsl(e).cut ?? 0]);
+
+for (const [name, code] of [
+  ["uma mensagem", 'sequencia\napi "API"\nbanco "Banco"\napi > banco : consulta\n'],
+  ["cinco mensagens", CODE],
+] as const) {
+  test(`${name}: descer além do fim da linha de vida e voltar deixa tudo como era, também depois de reabrir`, async () => {
+    const { elements } = await compileDiagram(parseCode(code).diagram, code);
+    const first: El[] = elements.map((e) => ({ version: 1, ...(toSceneElement(e) as El) }));
+    const down = lifeOf(first, "api").height + 200;
+    let follow = followLifelines();
+    follow.behind(first);
+    const low = step(follow, first, "api", 30, down);
+    assert.equal(lifeOf(low, "api").height, 16, "a linha não some");
+    // Desfazer (o participante volta) e refazer.
+    const undone = step(follow, low, "api", -30, -down);
+    assert.deepEqual(lines(undone), lines(first));
+    assert.deepEqual(ends(undone), ends(first));
+    const redone = step(follow, undone, "api", 30, down);
+    assert.deepEqual([lines(redone), ends(redone)], [lines(low), ends(low)]);
+    // Solto embaixo, salvo e reaberto: o JSON é o que sobra, e o fim verdadeiro continua lá.
+    const reopened = JSON.parse(JSON.stringify(low)) as El[];
+    follow = followLifelines();
+    follow.behind(reopened);
+    // Em dois tempos, e passando pelo meio do caminho.
+    const half = step(follow, reopened, "api", -30, -150);
+    const back = step(follow, half, "api", 0, -(down - 150));
+    assert.deepEqual(lines(back), lines(first));
+    assert.deepEqual(ends(back), ends(first));
+  });
+}
+
+test("linha cortada redimensionada à mão vale o que está desenhado, e um `cut` hostil é ignorado", async () => {
+  const first = await scene();
+  for (const cut of [1e9, -Infinity, "-50", { toString: null }, 50]) {
+    const hostile = first.map((e) => (dsl(e).k === "life" ? { ...e, customData: { dsl: { ...dsl(e), cut } } } : e));
+    const follow = followLifelines();
+    follow.behind(hostile);
+    const out = step(follow, hostile, "api", 10, 20);
+    assert.equal(lifeOf(out, "api").height, lifeOf(first, "api").height - 20, JSON.stringify(cut));
+  }
+});
+
+test("mensagem arrastada para outra altura, com desvio lateral, continua indo com o participante", async () => {
+  const first = await scene();
+  const follow = followLifelines();
+  follow.behind(first);
+  const moved = first.map((e) => (dsl(e).k === "msg" && dsl(e).i === 0 ? { ...e, x: e.x + 4, y: e.y + 16, version: 2 } : e));
+  assert.equal(follow.behind(moved).size, 0);
+  const out = step(follow, moved, "api", 80, 0);
+  assert.equal(ends(out)[0].b - ends(moved)[0].b, 80);
+  assert.equal(ends(out)[0].a, ends(moved)[0].a);
+});
+
+test("duas pessoas arrastando participantes ao mesmo tempo: as mensagens entre eles seguem os dois", async () => {
+  const first = await scene();
+  const [a, b] = [followLifelines(), followLifelines()];
+  a.behind(first);
+  b.behind(first);
+  // B solta o Banco enquanto A ainda segura a API.
+  const fromB = step(b, first, "banco", 60, 0);
+  const holding = drag(first, partsOf("api"), 40, 0);
+  const touched = fromB.filter((e, i) => e.version !== first[i].version);
+  a.accept(touched);
+  const byId = new Map(touched.map((e) => [e.id, e]));
+  const merged = holding.map((e) => byId.get(e.id) ?? e);
+  const out = apply(merged, a.behind(merged));
+  ends(out).forEach((m, i) => {
+    const old = ends(first)[i];
+    const moved = (id: string) => (id === "api" ? 40 : id === "banco" ? 60 : 0);
+    assert.deepEqual([m.a - old.a, m.b - old.b], [moved(m.from), moved(m.to)], `mensagem ${i}`);
+  });
+  // O nome segue onde estava em relação ao meio da mensagem (o da autochamada fica ao lado do laço).
+  assert.deepEqual(offsets(out), offsets(first));
+});
+
+test("desenho hostil: número que não é finito e milhares de peças empilhadas com o mesmo id, dentro do tempo", () => {
+  // O desenho vem de quem escreve nele, inclusive convidado sem login.
+  const n = 20_000;
+  const make = (i: number, k: string, extra: El = {}): El => ({
+    id: `${k}${i}`,
+    type: k === "node" ? "rectangle" : k === "life" ? "line" : "arrow",
+    x: 0,
+    y: 0,
+    width: 0,
+    height: k === "node" ? 40 : 400,
+    version: 1,
+    points: k === "node" ? undefined : [[0, 0], [0, 400]],
+    customData: { dsl: { k, id: "a", from: "a", to: "a" } },
+    ...extra,
+  });
+  const els = [
+    ...Array.from({ length: n }, (_, i) => make(i, "node")),
+    ...Array.from({ length: n }, (_, i) => make(i, "life", { x: 0, y: 40 })),
+    ...Array.from({ length: n }, (_, i) => make(i, "msg", { y: 100 })),
+    make(n, "node", { x: Number.NaN }),
+    make(n, "life", { points: [[0, 0], [Number.POSITIVE_INFINITY, 1]] }),
+    make(n, "msg", { customData: { dsl: { k: "msg", from: JSON.parse('{"toString": null, "valueOf": null}'), to: "__proto__" } } }),
+    make(n + 1, "node", { customData: { dsl: { k: "node", id: JSON.parse('{"toString": null, "valueOf": null}') } } }),
+  ];
+  const follow = followLifelines();
+  const start = performance.now();
+  follow.behind(els);
+  const moves = follow.behind(els.map((e) => (e.type === "rectangle" ? { ...e, x: e.x + 10, version: 2 } : e)));
+  assert.ok(performance.now() - start < 3000, `${Math.round(performance.now() - start)} ms`);
+  for (const patch of moves.values()) assert.ok(Number.isFinite(patch.x));
+});
