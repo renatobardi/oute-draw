@@ -91,3 +91,16 @@ test("paleta de time salva com seis papéis abre: os dois novos ficam com a cor 
   assert.equal(ROLE_COLORS.ia.stroke, "#09707a");
   applyTeamStyle(OUTE_STYLE);
 });
+
+test("papel hostil num arquivo de fora não vira papel: o painel e o repintor o ignoram", async () => {
+  const { roleOf } = await import("../editor/style.ts");
+  for (const hostil of ['ia"><img src=x onerror=alert(1)>', "pessoa ", "IA", "__proto__", "constructor", 7, null, { toString: () => "ia" }]) {
+    assert.equal(roleOf({ customData: { role: hostil } } as never), null, String(hostil));
+  }
+  assert.equal(roleOf({ customData: { role: "ia" } } as never), "ia");
+  const source = 'a "A" [papel: pessoa]\nb "B" [papel: ia]\na > b';
+  const { elements } = await compileDiagram(parseCode(source).diagram, source);
+  const scene = elements.map(toSceneElement) as unknown as (SceneElement & Record<string, any>)[];
+  for (const e of scene) if (e.customData?.dsl?.k === "node") e.customData.role = 'ia"><script>';
+  assert.doesNotThrow(() => restyleScene(scene, { style: { color: "strong" } }));
+});
