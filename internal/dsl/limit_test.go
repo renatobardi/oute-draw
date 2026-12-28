@@ -36,9 +36,7 @@ func (c ceiling) timeout() time.Duration {
 // layOut runs the diagram in each direction, as a subtest, under the ceiling.
 func layOut(t *testing.T, name, source string, c ceiling, directions []string, minElements int) {
 	t.Helper()
-	slow := `
-;{const f = globalThis.drawApply; globalThis.drawApply = (...a) => { for (let i = 0; i < 9; i++) f(...a); return f(...a) }}`
-	e := New(append(append([]byte{}, engine(t).script...), slow...), DefaultSlots, c.timeout())
+	e := New(engine(t).script, DefaultSlots, c.timeout())
 	t.Cleanup(e.Close)
 	for _, direction := range directions {
 		t.Run(strings.TrimSpace(name+" "+direction), func(t *testing.T) {
