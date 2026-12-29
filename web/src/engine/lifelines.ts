@@ -113,9 +113,8 @@ export const followLifelines = (): Lifelines => {
       const before = settled;
       settled = next;
       // Abrir um desenho não muda nada nele.
-      if (!before) {
-        return moves;
-      }
+      if (!before) return moves;
+
       // Participantes e linhas de vida ficam em gavetas pelo código e pela largura, para não comparar tudo com tudo:
       // cópias do diagrama repetem o id (a posição diz qual é qual), e quem escreve no desenho repete quanto quiser.
       const centre = (s: Seen) => s.x + s.width / 2;
@@ -177,8 +176,10 @@ export const followLifelines = (): Lifelines => {
         };
         // Uma versão de fora com turno MENOR que o desta página numa ponta: quem a escreveu não viu a nossa escrita. A ponta
         // volta ao x que tinha aqui, e o turno ao maior. Só se a linha dessa ponta ainda está ao alcance desse x e não foi
-        // mudada pelo que chegou (uma versão restaurada a leva junto). Se a ponta já está na linha, só o turno sobe: sem
-        // isso a página perde o maior e não reconhece a escrita atrasada que ainda vai chegar.
+        // mudada pelo que chegou (uma versão antiga que traz a linha em outro lugar a leva junto). Restaurar uma versão
+        // com a linha no mesmo x chega com turnos iguais ou maiores: o servidor mantém o maior de cada ponta (`RestoreTo`).
+        // Se a ponta já está na linha, só o turno sobe: sem isso a página perde o maior e não reconhece a escrita
+        // atrasada que ainda vai chegar.
         const had = was.turns;
         const turns = turnsOf(message);
         const arrived = remote.get(message.id) === message.version;

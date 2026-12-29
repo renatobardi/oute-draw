@@ -303,7 +303,8 @@ test("desenho hostil: número que não é finito e milhares de peças empilhadas
   for (const patch of moves.values()) assert.ok(Number.isFinite(patch.x));
 });
 
-test("acerto das pontas com desenho hostil: milhares de linhas e mensagens do mesmo id que andam juntas, e números enormes, dentro do tempo", () => {
+// Milhares de linhas e mensagens do mesmo id que andam juntas, e números enormes: cada entrada é um teste, para medir uma a uma.
+{
   const n = 20_000;
   const piece = (i: number, k: string, x: number, extra: El = {}): El => ({
     id: `${k}${i}`,
@@ -323,7 +324,7 @@ test("acerto das pontas com desenho hostil: milhares de linhas e mensagens do me
     ...Array.from({ length: n }, (_, i) => piece(i, "msg", x)),
   ];
   // Também o salto de um extremo finito ao oposto: a diferença não cabe num número.
-  for (const [from, far] of [[0, 10], [0, 1e15], [0, 1.7e308], [-1.7e308, 1.7e308]]) {
+  for (const [from, far] of [[0, 10], [0, 1e15], [0, 1.7e308], [-1.7e308, 1.7e308]]) test(`acerto das pontas com entrada hostil, de ${from} a ${far}, dentro do tempo`, () => {
     const follow = followLifelines();
     const label = (id: string, k: string): El => ({ id, type: "text", x: from, y: 120, width: 10, height: 10, version: 1, customData: { dsl: { k, edge: "msg0" } } });
     // Com o nome e a pílula de uma autochamada (as duas pontas andam o mesmo): a soma dos dois saltos não cabe num número.
@@ -346,8 +347,8 @@ test("acerto das pontas com desenho hostil: milhares de linhas e mensagens do me
     follow.accept(back);
     for (let round = 0; round < 3; round++) finiteAll(follow.behind(back), "ao repor");
     assert.ok(performance.now() - start < 3000, `${far}: ${Math.round(performance.now() - start)} ms`);
-  }
-});
+  });
+}
 
 /** Põe a ponta `end` da mensagem de `from` a `to` à distância `by` da linha de vida dela, como quem a arrasta à mão. */
 const nudge = (els: El[], from: string, to: string, end: 0 | 1, by: number) => {
@@ -717,7 +718,7 @@ for (const seed of Array.from({ length: 16 }, (_, i) => i + 1)) {
   }
 }
 
-test("versão antiga restaurada por outra pessoa não é desfeita", async () => {
+test("versão antiga restaurada por outra pessoa, com as linhas em outro x, não é desfeita", async () => {
   const w = await world(2, 1);
   publish(w, 0, drag(w.pages[0].els, partsOf("banco"), 30, 0));
   drain(w);
@@ -728,6 +729,41 @@ test("versão antiga restaurada por outra pessoa não é desfeita", async () => 
   same2(w, "depois de restaurar");
   for (const page of w.pages) assert.deepEqual(page.els.map((e) => [e.id, e.x, e.y, e.width, JSON.stringify(e.points)]), w.first.map((e) => [e.id, e.x, e.y, e.width, JSON.stringify(e.points)]));
 });
+
+for (const by of [10, -12, 20]) {
+  test(`restaurar uma versão em que a ponta estava ${by} px fora da linha, com a linha no mesmo x: ninguém escreve e a ponta fica onde a versão a tinha`, async () => {
+    const w = await world(2, 3);
+    const lineX = lifeOf(w.first, "banco").x;
+    const endOf = (els: El[]) => ends(els).find((m) => m.from === "api" && m.to === "banco")!.b;
+    // A põe a ponta de chegada de `consulta` fora da linha do Banco: é a versão V1.
+    publish(w, 0, nudge(w.pages[0].els, "api", "banco", 1, by));
+    drain(w);
+    const v1 = w.pages[0].els;
+    assert.equal(Math.round(endOf(v1)), Math.round(lineX + by));
+    // Depois volta a ponta à linha, arrasta o Banco e desfaz: a linha fica no mesmo x de V1, e os turnos subiram.
+    publish(w, 0, nudge(w.pages[0].els, "api", "banco", 1, 0));
+    drain(w);
+    publish(w, 0, drag(w.pages[0].els, partsOf("banco"), 30, 0));
+    drain(w);
+    publish(w, 0, drag(w.pages[0].els, partsOf("banco"), -30, 0));
+    drain(w);
+    assert.equal(lifeOf(w.pages[0].els, "banco").x, lineX);
+    const now = w.pages[1].els;
+    const message = now.find((e) => dsl(e).k === "msg" && dsl(e).from === "api" && dsl(e).to === "banco")!;
+    assert.ok(dsl(message).turns[1] >= 2, `os turnos subiram: ${JSON.stringify(dsl(message).turns)}`);
+    // B restaura V1 como o servidor (`RestoreTo`): versão acima da atual, e cada ponta com o maior dos turnos.
+    const restored = v1.map((e) => {
+      const cur = now.find((x) => x.id === e.id)!;
+      const turns = dsl(e).k === "msg" ? [0, 1].map((n) => Math.max(dsl(e).turns?.[n] ?? 0, dsl(cur).turns?.[n] ?? 0)) : undefined;
+      return { ...e, version: cur.version + 1, versionNonce: 1 + Math.floor(w.random() * 1e9), ...(turns ? { customData: { dsl: { ...dsl(e), turns } } } : {}) };
+    });
+    // A página que restaura também recebe o resultado (a restauração passa por `applyRemote`).
+    for (const page of w.pages) page.inbox.push(restored);
+    assert.equal(drain(w), 0, "ninguém escreve ao receber a versão restaurada");
+    same2(w, "depois de restaurar");
+    for (const page of w.pages) assert.equal(Math.round(endOf(page.els)), Math.round(lineX + by));
+  });
+}
 
 test("`turns` ausente, negativo, texto, enorme ou de outro tipo vale 0, e o que se escreve é inteiro de 0 a 1e9", async () => {
   const first = await scene();

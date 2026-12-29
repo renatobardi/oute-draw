@@ -38,9 +38,16 @@ func asVersion(v any) int64 {
 // hold: at the top of the range the bump saturates instead of overflowing.
 func RestoreTo(current, snapshot []json.RawMessage) []json.RawMessage {
 	curVersion := map[string]int64{}
+	curTurns := map[string][2]int64{}
 	for _, raw := range current {
 		if m, ok := parse(raw); ok {
 			curVersion[m.ID] = clampVersion(m.Version)
+			var el map[string]any
+			if json.Unmarshal(raw, &el) == nil {
+				if turns, ok := turnsOf(el); ok {
+					curTurns[m.ID] = turns
+				}
+			}
 		}
 	}
 	inSnapshot := map[string]bool{}
@@ -59,6 +66,14 @@ func RestoreTo(current, snapshot []json.RawMessage) []json.RawMessage {
 			v = cv
 		}
 		el["version"] = v + 1
+		// The turns of a message end are a record of what the pages did to the drawing, not content of the version:
+		// a restored message must not come back with fewer turns than it has now, or a page would read it as a write
+		// that did not see its own (web/src/engine/lifelines.ts).
+		if deleted == nil {
+			if cur, ok := curTurns[id]; ok {
+				keepTurns(el, cur)
+			}
+		}
 		nonceKey, deletedKey := "versionNonce", "isDeleted"
 		if IsModel(raw) {
 			nonceKey, deletedKey = "nonce", "deleted"
@@ -94,4 +109,49 @@ func RestoreTo(current, snapshot []json.RawMessage) []json.RawMessage {
 		}
 	}
 	return out
+}
+
+// maxTurn bounds a turn counter, as in the browser: a number outside 0..maxTurn is not a count and reads as 0.
+const maxTurn = 1e9
+
+// dslOf is the dsl object in an element's customData (custom in the model shape), or nil.
+func dslOf(el map[string]any) map[string]any {
+	for _, key := range []string{"customData", "custom"} {
+		if custom, ok := el[key].(map[string]any); ok {
+			if dsl, ok := custom["dsl"].(map[string]any); ok {
+				return dsl
+			}
+		}
+	}
+	return nil
+}
+
+// turnsOf reads dsl.turns, one counter per end of a sequence message; what is not an integer from 0 to maxTurn
+// reads as 0. ok is false when the element has no turns array.
+func turnsOf(el map[string]any) (turns [2]int64, ok bool) {
+	dsl := dslOf(el)
+	if dsl == nil {
+		return turns, false
+	}
+	list, isList := dsl["turns"].([]any)
+	if !isList {
+		return turns, false
+	}
+	for i := 0; i < 2 && i < len(list); i++ {
+		if f, isNum := list[i].(float64); isNum && f >= 0 && f <= maxTurn && f == float64(int64(f)) {
+			turns[i] = int64(f)
+		}
+	}
+	return turns, true
+}
+
+// keepTurns sets the turns of el to the larger of its own and cur, end by end. An element without a dsl object is
+// left as it is.
+func keepTurns(el map[string]any, cur [2]int64) {
+	dsl := dslOf(el)
+	if dsl == nil {
+		return
+	}
+	own, _ := turnsOf(el)
+	dsl["turns"] = []any{float64(max(own[0], cur[0])), float64(max(own[1], cur[1]))}
 }
