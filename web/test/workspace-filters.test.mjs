@@ -126,3 +126,158 @@ test("barra lateral: menos de 8 coleções depois de buscar mostra todas", async
   assert.equal(shownCollections(view.host).length, 7, "o texto que sobrou não esconde coleção sem campo para apagá-lo");
   await view.unmount();
 });
+
+// ---------------------------------------------------------------- o botão de ordem e filtro
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const toolsButton = (host) => host.querySelector('button[aria-label^="Ordenar e filtrar"]');
+const tools = async (host) => {
+  if (toolsButton(host).getAttribute("aria-expanded") !== "true") await click(toolsButton(host));
+  return host.querySelector('[role="group"][aria-label="Ordenar e filtrar"]');
+};
+/** O campo do painel pelo rótulo, abrindo o painel se preciso. */
+const tool = async (host, label, kind = "select") => {
+  const panel = await tools(host);
+  return [...panel.querySelectorAll("label")].find((l) => l.firstChild.textContent === label)?.querySelector(kind);
+};
+const options = (select) => [...select.querySelectorAll("option")].map((o) => o.textContent);
+/** A primeira célula de cada linha da primeira tabela. */
+const firstCells = (host, pick) => [...(host.querySelector("table")?.querySelectorAll("tbody tr") ?? [])].map(pick);
+
+// ---------------------------------------------------------------- membros
+
+const people = [
+  person("eu", "Érica", "owner", { joinedAt: "2026-03-01T00:00:00Z", email: "erica@exemplo.test" }),
+  person("bruno", "bruno", "editor", { joinedAt: "2026-01-01T00:00:00Z" }),
+  person("ana", "Ana", "viewer", { joinedAt: "2026-02-01T00:00:00Z", email: "ana.souza@exemplo.test" }),
+];
+const members = async () => {
+  globalThis.fetch = async () => json([]);
+  const view = await mount(lib.createElement(lib.Members, { me: meWith("owner", people[0]), users: people, onChanged: () => {}, onLeft: () => {} }));
+  return { ...view, names: () => firstCells(view.host, (tr) => tr.querySelector("td span span").textContent), search: () => field(view.host, "Buscar por nome ou e-mail") };
+};
+
+test("membros: por nome ao abrir; busca por nome e e-mail sem acento; filtro por papel; ordem por entrada", async () => {
+  const view = await members();
+  assert.deepEqual(view.names(), ["Ana", "bruno", "Érica"]);
+  await fill(view.search(), "erica");
+  assert.deepEqual(view.names(), ["Érica"]);
+  await fill(view.search(), "SOUZA");
+  assert.deepEqual(view.names(), ["Ana"]);
+  await fill(view.search(), "");
+
+  const role = await tool(view.host, "Papel");
+  assert.deepEqual(options(role), ["Todos", "Dono", "Admin", "Editor", "Leitor"]);
+  await fill(role, "editor");
+  assert.deepEqual(view.names(), ["bruno"]);
+  assert.match(toolsButton(view.host).getAttribute("aria-label"), /1 em uso/);
+  await fill(await tool(view.host, "Papel"), "");
+  const order = await tool(view.host, "Ordenar por");
+  assert.deepEqual(options(order), ["Nome de A a Z", "Entrada mais recente"]);
+  await fill(order, "joined");
+  assert.deepEqual(view.names(), ["Érica", "Ana", "bruno"]);
+  await view.unmount();
+});
+
+test("membros: sem resultado, o vazio de sempre; limpar a busca e limpar os filtros", async () => {
+  const view = await members();
+  await fill(view.search(), "zzz");
+  assert.ok(view.host.textContent.includes("Nada encontrado"));
+  assert.deepEqual(view.names(), []);
+  await click(buttonNamed(view.host, "Limpar busca"));
+  assert.equal(view.names().length, 3);
+  await fill(await tool(view.host, "Papel"), "admin");
+  assert.ok(view.host.textContent.includes("Nada encontrado"));
+  await click(buttonNamed(view.host, "Limpar filtros"));
+  assert.equal(view.names().length, 3);
+  await view.unmount();
+});
+
+test("o painel de ordem e filtro: abre no primeiro campo, fecha por Esc, pelo botão, por clique fora e quando o foco sai", async () => {
+  const view = await members();
+  const button = toolsButton(view.host);
+  const open = () => button.getAttribute("aria-expanded") === "true";
+  const panel = () => view.host.querySelector('[role="group"][aria-label="Ordenar e filtrar"]');
+  assert.equal(panel(), null);
+  await click(button);
+  assert.ok(open());
+  assert.equal(document.activeElement, panel().querySelector("select"), "o foco entra no primeiro campo");
+  // Delete e setas no painel não fecham nem mudam a lista.
+  for (const k of ["Delete", "ArrowDown", "ArrowUp", "Tab"]) await key(document.activeElement, k);
+  assert.ok(open());
+  assert.equal(view.names().length, 3);
+  await key(document.activeElement, "Escape");
+  assert.ok(!open());
+  assert.equal(panel(), null);
+  assert.equal(document.activeElement, button, "o foco volta ao botão");
+
+  await click(button);
+  await click(button);
+  assert.ok(!open(), "o próprio botão fecha");
+
+  await click(button);
+  await lib.act(async () => void document.body.dispatchEvent(new win.Event("pointerdown", { bubbles: true })));
+  assert.ok(!open(), "clique fora fecha");
+
+  await click(button);
+  await lib.act(async () => void panel().querySelector("select").dispatchEvent(new win.Event("pointerdown", { bubbles: true })));
+  assert.ok(open(), "clique dentro não fecha");
+  await lib.act(async () => view.search().focus());
+  assert.ok(!open(), "o foco que sai fecha");
+  await view.unmount();
+});
+
+// ---------------------------------------------------------------- tokens
+
+const apiToken = (id, name, createdAt, lastUsedAt, extra = {}) => ({ id, userEmail: "eu@exemplo.test", name, hint: "abcd", scopes: ["read"], createdAt, lastUsedAt, expiresAt: "2099-01-01T00:00:00Z", revokedAt: null, ...extra });
+const TOKENS = [
+  apiToken("1", "agente", "2026-12-01T00:00:00Z", null),
+  apiToken("2", "Cópia noturna", "2026-10-01T00:00:00Z", "2026-12-20T00:00:00Z"),
+  apiToken("3", "Antigo", "2026-01-01T00:00:00Z", "2026-12-28T00:00:00Z", { expiresAt: "2026-06-01T00:00:00Z" }),
+  apiToken("4", "Velho revogado", "2026-11-01T00:00:00Z", null, { revokedAt: "2026-11-02T00:00:00Z" }),
+];
+const tokensScreen = async (list) => {
+  globalThis.fetch = async (path) => json(String(path).includes("/tokens/calls") ? [] : list);
+  const view = await mount(lib.createElement(lib.Tokens, { me: meWith(), onGuide: () => {} }));
+  return { ...view, names: () => firstCells(view.host, (tr) => tr.querySelector("td span span").textContent), search: () => field(view.host, "Buscar token") };
+};
+
+test("tokens: busca por nome sem acento; filtro por situação; ordem por criação e por último uso", async () => {
+  const view = await tokensScreen(TOKENS);
+  assert.deepEqual(view.names(), ["agente", "Cópia noturna", "Antigo", "Velho revogado"]);
+  await fill(view.search(), "COPIA");
+  assert.deepEqual(view.names(), ["Cópia noturna"]);
+  await fill(view.search(), "");
+  const state = await tool(view.host, "Situação");
+  assert.deepEqual(options(state), ["Todas", "Ativo", "Revogado", "Vencido"]);
+  for (const [value, want] of [["ativo", ["agente", "Cópia noturna"]], ["vencido", ["Antigo"]], ["revogado", ["Velho revogado"]]]) {
+    await fill(await tool(view.host, "Situação"), value);
+    assert.deepEqual(view.names(), want, value);
+  }
+  await fill(await tool(view.host, "Situação"), "");
+  const order = await tool(view.host, "Ordenar por");
+  assert.deepEqual(options(order), ["Criação mais recente", "Último uso"]);
+  await fill(order, "used");
+  assert.deepEqual(view.names(), ["Antigo", "Cópia noturna", "agente", "Velho revogado"]);
+  await view.unmount();
+});
+
+test("tokens: sem resultado, o vazio de sempre; sem token nenhum, não há o que buscar", async () => {
+  const view = await tokensScreen(TOKENS);
+  await fill(view.search(), "zzz");
+  assert.ok(view.host.textContent.includes("Nada encontrado"));
+  assert.equal(view.host.querySelector("table"), null);
+  await click(buttonNamed(view.host, "Limpar busca"));
+  assert.equal(view.names().length, 4);
+  await fill(await tool(view.host, "Situação"), "vencido");
+  await fill(view.search(), "agente");
+  await click(buttonNamed(view.host, "Limpar busca"));
+  assert.deepEqual(view.names(), ["Antigo"], "o filtro continua");
+  await view.unmount();
+
+  const none = await tokensScreen([]);
+  assert.ok(none.host.textContent.includes("Nenhum token ainda"));
+  assert.equal(none.search(), null);
+  assert.equal(toolsButton(none.host), null);
+  await none.unmount();
+});
