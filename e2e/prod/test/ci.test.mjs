@@ -98,6 +98,17 @@ test("a lista de puladas só tem jornada que existe, com motivo", () => {
   }
 });
 
+test("o Postgres só conta como pronto depois do segundo \"ready to accept connections\" (o provisório da imagem não vale)", () => {
+  const bin = mkdtempSync(join(tmpdir(), "e2e-docker-"));
+  dirs.push(bin);
+  writeFileSync(join(bin, "docker"), '#!/bin/bash\ncase "$1" in\n  logs) printf "%b" "$FAKE_LOGS" ;;\n  exec) exit 0 ;;\nesac\n', { mode: 0o755 });
+  const ready = (logs) => spawnSync("bash", ["-c", `source <(sed '/^case "\${1:-}" in/,$d' "${ci}"); pg_pronto x`], { encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, FAKE_LOGS: logs } }).status;
+  const line = "LOG:  database system is ready to accept connections\n";
+  assert.notEqual(ready(""), 0);
+  assert.notEqual(ready(line), 0, "só o servidor provisório estava pronto");
+  assert.equal(ready(line + line), 0);
+});
+
 test("ci.sh sem argumento diz o uso e sai com 2", () => {
   const r = spawnSync("bash", [ci], { encoding: "utf8" });
   assert.equal(r.status, 2);

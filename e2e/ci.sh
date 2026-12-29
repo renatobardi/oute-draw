@@ -37,6 +37,11 @@ espera() {
   return 1
 }
 
+# Verdadeiro quando o Postgres do container já disse duas vezes que aceita conexões (provisório e definitivo) e responde.
+pg_pronto() {
+  [[ "$(docker logs "$1" 2>&1 | grep -c 'ready to accept connections')" -ge 2 ]] && docker exec "$1" pg_isready -U postgres
+}
+
 pids=() containers=() tmp=""
 limpa() {
   local p c
@@ -71,7 +76,9 @@ parte() {
   else
     docker run -d --name "e2e-pg-$n" -p "127.0.0.1:$pg:5432" -e POSTGRES_PASSWORD=ci postgres:16 >/dev/null
     containers+=("e2e-pg-$n")
-    espera 60 docker exec "e2e-pg-$n" pg_isready -U postgres || { echo "o Postgres não ficou pronto" >&2; exit 1; }
+    # A imagem sobe um servidor provisório para criar o banco e o reinicia: o primeiro "pronto" não é o definitivo, e uma
+    # conexão feita entre os dois é derrubada (foi o que o app viu no CI). Só vale o segundo.
+    espera 90 pg_pronto "e2e-pg-$n" || { echo "o Postgres não ficou pronto" >&2; docker logs "e2e-pg-$n" 2>&1 | tail -20 >&2; exit 1; }
     # Como em produção: um papel comum, dono do schema, sem poder criar outros.
     docker exec "e2e-pg-$n" psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE app_draw_e2e LOGIN PASSWORD 'e2e'" -c "CREATE SCHEMA draw AUTHORIZATION app_draw_e2e" >/dev/null
     banco="postgres://app_draw_e2e:e2e@127.0.0.1:$pg/postgres"
