@@ -9,7 +9,7 @@
 
 import { readDoc, type SceneElement } from "../dsl/decompile.ts";
 import { BLOCK_H } from "../dsl/iso.ts";
-import { resolveStyle, restyle } from "../dsl/restyle.ts";
+import { resolveStyle, restyle, routeHolds } from "../dsl/restyle.ts";
 
 type Point = readonly [number, number];
 type End = "startBinding" | "endBinding";
@@ -23,6 +23,7 @@ interface Item {
   height: number;
   angle?: number;
   version: number;
+  versionNonce?: number;
   isDeleted?: boolean;
   elbowed?: boolean;
   roundness?: unknown;
@@ -57,8 +58,25 @@ const BENT = 2;
 /** Posições de um par de nós de que se guarda o traçado, para o desfazer e o refazer. */
 const REMEMBERED = 20;
 /** Depois de mover um nó, por quanto tempo o traçado é conferido contra o que um colaborador manda, e quantas vezes. */
-const WATCH_MS = 3000;
-const WATCH_TIMES = 2;
+const WATCH_MS = 10_000;
+const WATCH_TIMES = 5;
+/** O que está no quadro chega logo atrás dele. Passado isto, a peça que chega sozinha foi movida sozinha. */
+const TRAIL_MS = 1500;
+
+/** O quadro que esta tela leva: onde cada peça fica em relação a ele, para quando outra pessoa arrasta o mesmo quadro. */
+interface Lead {
+  offsets: Map<string, Point>;
+  until: number;
+  left: number;
+  /** Quando o quadro andou pela última vez, aqui ou lá. */
+  moved: number;
+  /** A cena de antes de a outra pessoa começar a mover o quadro, quando ela começou primeiro: é dela que saem os lugares. */
+  base?: Map<string, Seen>;
+  /** Chegou de fora outra posição do quadro. */
+  contested: boolean;
+  /** Chegou de fora o quadro ou uma peça dele, e ainda não foi conferido. */
+  dirty: boolean;
+}
 
 const metaOf = (el: Item) => {
   const m = el.customData?.dsl;
@@ -123,7 +141,9 @@ export interface DiagramFollower {
 
 export const followDiagram = (now: () => number = Date.now): DiagramFollower => {
   let settled: Map<string, Seen> | null = null;
-  const remote = new Map<string, number>();
+  const remote = new Map<string, string>();
+  /** Duas pessoas podem chegar à mesma versão com conteúdos diferentes: o desempate também conta. */
+  const stamp = (el: Item) => `${el.version} ${el.versionNonce}`;
   /** Traçados já vistos de cada ligação, pela posição de um nó em relação ao outro: desfazer volta ao que era, dobra à mão inclusive. */
   const routes = new Map<string, Map<string, Route>>();
   /** Ligações com dobra posta à mão: ficam com o que a biblioteca faz. */
@@ -135,9 +155,65 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   /** O quadro que saiu de uma cópia (Alt e arrastar): o que estava dentro é do que ficou no lugar. */
   const emptied = new Set<string>();
 
-  const isRemote = (el: Item) => remote.get(el.id) === el.version;
+  const leads = new Map<string, Lead>();
+  /**
+   * O quadro que chega movido de fora: quando, e a cena de antes. As mensagens de um arrasto trazem o quadro um passo à frente do que
+   * está dentro dele, então um retrato tirado no meio teria os lugares errados.
+   */
+  const news = new Map<string, { at: number; scene: Map<string, Seen> }>();
 
-  const carry = (all: readonly Item[], before: Map<string, Seen>, frames: Item[]) => {
+  /** Uma peça andou com o quadro parado há algum tempo: o retrato de antes dele já não diz o lugar dela. */
+  const outdated = (el: Item, was: Seen | undefined) => {
+    if (!was || placed(was, el) || metaOf(el)?.k !== "node") return;
+    for (const [id, heard] of news) if (now() - heard.at > TRAIL_MS) news.delete(id);
+  };
+
+  const lead = (frame: Item): Lead => {
+    const until = now() + WATCH_MS;
+    const known = leads.get(frame.id);
+    if (known && now() <= known.until) return Object.assign(known, { until, left: WATCH_TIMES, moved: now() });
+    const heard = news.get(frame.id);
+    const base = heard && now() - heard.at <= WATCH_MS ? heard.scene : undefined;
+    const fresh: Lead = { offsets: new Map(), until, left: WATCH_TIMES, moved: now(), base, contested: !!base, dirty: !!base };
+    leads.set(frame.id, fresh);
+    return fresh;
+  };
+
+  /**
+   * Duas pessoas arrastando o mesmo quadro: de cada peça vale a última escrita, então o quadro pode ficar com a posição de uma e um
+   * nó com a da outra. As duas telas sabem onde cada peça fica no quadro e a repõem ali.
+   */
+  const regroup = (all: readonly Item[], before: Map<string, Seen>, moves: Map<string, DiagramPatch>, rest: boolean) => {
+    for (const [id, l] of leads) if (now() > l.until) leads.delete(id);
+    if (!leads.size) return;
+    const live = new Map(all.filter((el) => !el.isDeleted && finite(el)).map((el) => [el.id, el]));
+    for (const [id, l] of leads) {
+      const [frame, was] = [live.get(id), before.get(id)];
+      if (!frame || !was) continue;
+      const led = !placed(was, frame) && !isRemote(frame);
+      // A peça que a pessoa moveu dentro do quadro tem outro lugar agora.
+      if (placed(was, frame)) for (const key of l.offsets.keys()) {
+        const [el, old] = [live.get(key), before.get(key)];
+        if (el && old && !placed(old, el) && !isRemote(el)) l.offsets.delete(key);
+      }
+      if (!l.contested || !(led || (rest && l.dirty && l.left > 0))) continue;
+      const to = moves.get(id);
+      let wrote = false;
+      for (const [key, [ox, oy]] of l.offsets) {
+        const el = live.get(key);
+        const [x, y] = [(to?.x ?? frame.x) + ox, (to?.y ?? frame.y) + oy];
+        if (!el || placed({ ...el, ...moves.get(key) }, { ...el, x, y })) continue;
+        moves.set(key, { ...moves.get(key), x, y });
+        wrote = true;
+      }
+      if (rest) l.dirty = false;
+      if (!led && wrote) l.left--;
+    }
+  };
+
+  const isRemote = (el: Item) => remote.get(el.id) === stamp(el);
+
+  const carry = (all: readonly Item[], before: Map<string, Seen>, frames: Item[], labelsOf: (el: Item) => Item[]) => {
     const moves = new Map<string, DiagramPatch>();
     const rebind = new Set<string>();
     const pulled = new Set<string>();
@@ -176,9 +252,10 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         if (own === undefined || parent === undefined) continue;
         if (m.k === "group") add(children, parent, own);
         const was = before.get(el.id);
-        if (!was || isRemote(el)) continue;
+        // A que um colaborador acabou de mover, ele mesmo levou (`still`); a que ele moveu antes, ou só mandou, é do quadro como as outras.
+        if (!was) continue;
         add(members, parent, el);
-        if (m.k === "node" && !placed(was, el)) strays.set(parent, (strays.get(parent) ?? new Set()).add(`${Math.round(el.x - was.x)},${Math.round(el.y - was.y)}`));
+        if (m.k === "node" && !placed(was, el) && !isRemote(el)) strays.set(parent, (strays.get(parent) ?? new Set()).add(`${Math.round(el.x - was.x)},${Math.round(el.y - was.y)}`));
       } else if (m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" || m?.k === "nside") add(pieces, `n ${text(m.id)}`, el);
       else if (m?.k === "gpill" || m?.k === "gname") add(pieces, `g ${text(m.gid)}`, el);
       else if (m?.k === "note" || m?.k === "mark") notes.push(el);
@@ -192,28 +269,43 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       if (claimed.has(frame.id) || emptied.has(frame.id)) continue;
       const was = before.get(frame.id)!;
       const [dx, dy] = [frame.x - was.x, frame.y - was.y];
-      const area = areaOf(was);
+      const session = lead(frame);
+      const from = session.base ?? before;
+      const area = areaOf(from.get(frame.id) ?? was);
       const within = new Set<string>([text(metaOf(frame)!.gid)!]);
       for (const gid of within) for (const child of children.get(gid) ?? []) within.add(child);
       // Nó de dentro que andou outro tanto: o desenho foi refeito (desfazer de "Aplicar"), e não arrastado.
       const same = `${Math.round(dx)},${Math.round(dy)}`;
-      if ([...within].some((gid) => [...(strays.get(gid) ?? [])].some((d) => d !== same))) continue;
+      if (!session.base && [...within].some((gid) => [...(strays.get(gid) ?? [])].some((d) => d !== same))) continue;
       const unit = new Set<string>([frame.id]);
+      const shift = (el: Item) => {
+        note(el);
+        if (still(el)) moves.set(el.id, { x: el.x + dx, y: el.y + dy });
+      };
+      const note = (el: Item) => {
+        const [spot, corner] = [from.get(el.id), from.get(frame.id)];
+        if (spot && corner && !session.offsets.has(el.id)) session.offsets.set(el.id, [spot.x - corner.x, spot.y - corner.y]);
+        for (const other of leads.values()) if (other !== session) other.offsets.delete(el.id);
+      };
+      // A etiqueta e o nome do quadro a biblioteca move com ele: só entram na conta de quem arrasta junto.
+      for (const p of pieces.get(`g ${text(metaOf(frame)!.gid)}`) ?? []) {
+        const old = before.get(p.id);
+        if (old && inner(p) === inner(frame)) note(p);
+      }
       const take = (el: Item) => {
         unit.add(el.id);
         claimed.add(el.id);
-        if (still(el)) moves.set(el.id, { x: el.x + dx, y: el.y + dy });
-        for (const t of inside.get(el.id) ?? []) if (still(t)) moves.set(t.id, { x: t.x + dx, y: t.y + dy });
+        for (const t of [el, ...(inside.get(el.id) ?? [])]) shift(t);
       };
       // As partes de uma peça: as do mesmo grupo do canvas (a cópia do diagrama repete os ids do código).
       const takeWith = (owner: Item, key: string) => {
         take(owner);
-        for (const p of pieces.get(key) ?? []) if (!claimed.has(p.id) && (inner(p) === undefined ? holds(area, before.get(p.id) ?? seenOf(p)) : inner(p) === inner(owner))) take(p);
+        for (const p of pieces.get(key) ?? []) if (!claimed.has(p.id) && (inner(p) === undefined ? holds(area, from.get(p.id) ?? seenOf(p)) : inner(p) === inner(owner))) take(p);
       };
       const nodes = new Set<string>();
       for (const gid of within) {
         for (const el of members.get(gid) ?? []) {
-          if (claimed.has(el.id) || !holds(area, before.get(el.id)!)) continue;
+          if (claimed.has(el.id) || !holds(area, from.get(el.id) ?? before.get(el.id)!)) continue;
           const m = metaOf(el)!;
           if (m.k === "node") nodes.add(text(m.id)!);
           takeWith(el, m.k === "node" ? `n ${text(m.id)}` : `g ${text(m.gid)}`);
@@ -224,16 +316,16 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         const list = (v: unknown) => (Array.isArray(v) ? v : []);
         const [ids, gids] = m.k === "note" ? [m.node === undefined ? [] : [m.node], m.gid === undefined ? [] : [m.gid]] : [list(m.nodes), list(m.gids)];
         if (claimed.has(el.id) || !before.has(el.id) || !(ids.length || gids.length)) continue;
-        if (holds(area, before.get(el.id)!) && ids.every((id) => nodes.has(id as string)) && gids.every((id) => within.has(id as string))) takeWith(el, `${m.k === "note" ? "t" : "m"} ${order(m.i)}`);
+        if (holds(area, from.get(el.id) ?? before.get(el.id)!) && ids.every((id) => nodes.has(id as string)) && gids.every((id) => within.has(id as string))) takeWith(el, `${m.k === "note" ? "t" : "m"} ${order(m.i)}`);
       }
       for (const el of arrows) {
         const [a, b] = [endOf(el, "startBinding"), endOf(el, "endBinding")];
         const [ha, hb] = [a !== undefined && unit.has(a), b !== undefined && unit.has(b)];
-        if (claimed.has(el.id) || !(ha || hb) || !still(el)) continue;
+        if (claimed.has(el.id) || !(ha || hb)) continue;
+        if (!(ha && hb) && !still(el)) continue;
         if (ha && hb) {
           claimed.add(el.id);
-          moves.set(el.id, { x: el.x + dx, y: el.y + dy });
-          for (const t of inside.get(el.id) ?? []) if (still(t)) moves.set(t.id, { x: t.x + dx, y: t.y + dy });
+          for (const t of [el, ...(inside.get(el.id) ?? []), ...labelsOf(el)]) shift(t);
         } else if (el.elbowed) rebind.add((ha ? a : b)!);
         else {
           // A que cruza a borda: a ponta presa vai com a forma, e o resto fica. A do código é traçada depois.
@@ -278,13 +370,15 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       if (el.isDeleted || (!m && el.type !== "arrow" && !el.containerId) || !finite(el)) continue;
       if ((el.type === "arrow" || el.type === "line") && !drawable(el)) continue;
       next.set(el.id, seenOf(el));
+      if (news.size && !isRemote(el)) outdated(el, before?.get(el.id));
       if (m || el.containerId) byId.set(el.id, el);
       if (m?.k === "group" && text(m.gid) !== undefined) frames.push(el);
       else if (m?.k === "edge" && el.type === "arrow") links.push(el);
       else if ((m?.k === "epill" || m?.k === "elabel") && text(m.edge) !== undefined) add(named, text(m.edge)!, el);
     }
 
-    const { moves, rebind, pulled } = carry(all, before ?? new Map(), frames);
+    const { moves, rebind, pulled } = carry(all, before ?? new Map(), frames, labelsOf);
+    if (before) regroup(all, before, moves, rest);
     const edges = new Set<string>();
     const at = (el: Item): Item => (moves.has(el.id) ? { ...el, ...moves.get(el.id) } as Item : el);
 
@@ -306,7 +400,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     for (const el of links) {
       const [a0, b0] = [byId.get(endOf(el, "startBinding") ?? ""), byId.get(endOf(el, "endBinding") ?? "")];
       // A biblioteca já traça a seta em cotovelo dela; a curva escolhida à mão e a vista isométrica ficam como estão.
-      if (!a0 || !b0 || a0 === b0 || metaOf(a0)?.k !== "node" || metaOf(b0)?.k !== "node" || el.elbowed || el.roundness || el.angle) continue;
+      if (!a0 || !b0 || metaOf(a0)?.k !== "node" || metaOf(b0)?.k !== "node" || el.elbowed || el.roundness || el.angle) continue;
       const [a, b] = [at(a0), at(b0)];
       const key = [b.x - a.x, b.y - a.y, a.width, a.height, b.width, b.height].map((v) => Math.round(v * 10)).join();
       pairs.push({ el, a, key });
@@ -328,7 +422,8 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         }
         continue;
       }
-      if (!((movedA && !isRemote(a0)) || (movedB && !isRemote(b0)))) {
+      const here = (el: Item) => moves.has(el.id) || !isRemote(el);
+      if (!((movedA && here(a0)) || (movedB && here(b0)))) {
         routes.delete(el.id);
         if (shared(el)) wanted.push({ el, a, b, key });
         mended.add(el.id);
@@ -337,8 +432,6 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const iso = metaOf(a0)?.iso || metaOf(b0)?.iso;
       if (moves.has(el.id) && !pulled.has(el.id)) {
         // Levada inteira pelo quadro, com o rótulo.
-        const [dx, dy] = [moves.get(el.id)!.x! - el.x, moves.get(el.id)!.y! - el.y];
-        for (const label of labelsOf(el)) if (before!.has(label.id) && placed(before!.get(label.id)!, label)) moves.set(label.id, { x: label.x + dx, y: label.y + dy });
         edges.add(el.id);
         continue;
       }
@@ -383,7 +476,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         }
       };
       // Dobra posta à mão: os dois nós estavam no lugar do código e a linha não. Só no cotovelo, que não depende dos outros.
-      const doubt = elbow ? wanted.filter(({ el, a, b }) => !ours.has(el.id) && atBirth(el, before!.get(a.id)!, before!.get(b.id)!)) : [];
+      const doubt = elbow ? wanted.filter(({ el, a, b }) => !mended.has(el.id) && !ours.has(el.id) && routeHolds(el as never, { ...a, ...before!.get(a.id) } as never, { ...b, ...before!.get(b.id) } as never)) : [];
       if (doubt.length) {
         const born = trace(doubt, (el) => (before!.has(el.id) ? ({ ...el, ...before!.get(el.id) } as Item) : el));
         for (const { el } of doubt) {
@@ -441,11 +534,26 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   return {
     accept(elements) {
-      for (const el of elements as readonly Item[]) remote.set(el.id, el.version);
+      for (const el of elements as readonly Item[]) {
+        remote.set(el.id, stamp(el));
+        if (news.size) outdated(el, settled?.get(el.id));
+        const old = metaOf(el)?.k === "group" && settled?.get(el.id);
+        if (old && !placed(old, el)) {
+          const heard = news.get(el.id);
+          news.set(el.id, { at: now(), scene: heard && now() - heard.at <= WATCH_MS ? heard.scene : settled! });
+        }
+        for (const [id, l] of leads) {
+          const was = id === el.id && settled?.get(id);
+          // Enquanto a outra pessoa ainda arrasta o quadro, a conferência espera: numa máquina lenta a última posição demora.
+          if (was && !placed(was, el)) Object.assign(l, { contested: true, until: now() + WATCH_MS, moved: now() });
+          if (id !== el.id && l.offsets.has(el.id) && now() - l.moved > TRAIL_MS) l.offsets.delete(el.id);
+          if (id === el.id || l.offsets.has(el.id)) l.dirty = true;
+        }
+      }
     },
     reset() {
       settled = null;
-      for (const known of [routes, bent, ours, watched, emptied]) known.clear();
+      for (const known of [routes, bent, ours, watched, emptied, leads, news]) known.clear();
     },
     behind,
     redraw(raw) {
@@ -458,12 +566,6 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       return out;
     },
   };
-};
-
-/** Os dois nós estão um do outro como o código os pôs. */
-const atBirth = (el: Item, a: Box, b: Box) => {
-  const rel = metaOf(el)!.rel;
-  return Array.isArray(rel) && Math.abs(b.x - a.x - Number(rel[0])) <= 1 && Math.abs(b.y - a.y - Number(rel[1])) <= 1;
 };
 
 const extent = (points: readonly Point[]) => {

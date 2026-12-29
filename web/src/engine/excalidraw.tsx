@@ -958,6 +958,8 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   // arrasta e, por fim, quando solta, antes de a biblioteca registrar o passo (`EVENTUALLY`). Fora de um arrasto (teclado,
   // alinhar) o passo já foi registrado: o acerto não entra no histórico (`NEVER`), e o desfazer do movimento o refaz ao
   // contrário. Com `EVENTUALLY` ali, o desfazer da ação seguinte o devolvia ao lugar antigo (#483).
+  // Durante o arrasto só se guarda que setas em cotovelo da biblioteca ela tem de recalcular; o recálculo é ao soltar.
+  const toRebind = useRef(new Set<string>());
   const settle = (when: "drag" | "drop" | "rest") => {
     const lib = apiRef.current;
     if (!lib || latest.current.readOnly) return;
@@ -966,9 +968,12 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
       patches.size && lib.updateScene({ elements: lib.getSceneElementsIncludingDeleted().map((el) => (patches.has(el.id) ? newElementWith(el, patches.get(el.id) as never) : el)), captureUpdate });
     const { patches, edges, rebind } = diagram.behind(lib.getSceneElementsIncludingDeleted(), when === "rest");
     apply(patches);
+    for (const id of rebind) toRebind.current.add(id);
     if (when === "drag") return;
-    if (rebind.length) {
-      rebindArrows(rebind, captureUpdate);
+    if (toRebind.current.size) {
+      const ids = [...toRebind.current];
+      toRebind.current.clear();
+      rebindArrows(ids, captureUpdate);
       apply(diagram.redraw(lib.getSceneElementsIncludingDeleted()));
     }
     apply(labels.behind(lib.getSceneElementsIncludingDeleted(), edges));

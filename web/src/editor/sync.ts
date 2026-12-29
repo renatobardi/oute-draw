@@ -2,7 +2,7 @@ import { ApiError, KEEPALIVE_BYTES, type SceneApi } from "../api";
 import { blobToDataURL, drawPreview, type CanvasEngine, type EngineAppState, type EngineElement, type EngineFile, type EngineFiles } from "../engine";
 import { pickAppState } from "./appState";
 import type { Collab } from "./collab";
-import { nextUpdate } from "./relay";
+import { createSentLog, nextUpdate } from "./relay";
 
 export type SaveState = "saved" | "dirty" | "saving" | "error";
 
@@ -23,7 +23,7 @@ export class SceneSync {
   /** Element versions the server has acknowledged. */
   private saved = new Map<string, number>();
   /** Element versions already relayed (or received) on the socket. */
-  private sent = new Map<string, number>();
+  private sent = createSentLog();
   private savedAppState = "";
   private knownFiles = new Set<string>();
   private uploads = new Set<Promise<void>>();
@@ -53,7 +53,7 @@ export class SceneSync {
   seed(elements: readonly EngineElement[], appState: Record<string, unknown>, fileIds: string[]) {
     for (const el of elements) {
       this.saved.set(el.id, el.version);
-      this.sent.set(el.id, el.version);
+      this.sent.load(el);
     }
     this.savedAppState = JSON.stringify(pickAppState(appState));
     void this.loadFiles(fileIds);
@@ -92,11 +92,11 @@ export class SceneSync {
   private relay() {
     const collab = this.collab();
     if (!collab?.online) return;
-    const changed = this.elements.filter((el) => this.sent.get(el.id) !== el.version);
+    const changed = this.elements.filter((el) => this.sent.pending(el));
     if (!changed.length) return;
     const { batch, skipped, wait } = nextUpdate(changed);
     if (batch.length) collab.send({ t: "update", elements: batch });
-    for (const el of [...batch, ...skipped]) this.sent.set(el.id, el.version);
+    for (const el of [...batch, ...skipped]) this.sent.mark(el);
     // What did not fit, and what changes until then, goes after the wait.
     this.scheduleRelay(wait);
   }
@@ -104,14 +104,16 @@ export class SceneSync {
   /** Someone joined: they loaded the saved scene, which may lag what is on screen. */
   relayAll() {
     if (!this.canEdit) return;
-    for (const el of this.elements) if (this.saved.get(el.id) !== el.version) this.sent.delete(el.id);
+    for (const el of this.elements) if (this.saved.get(el.id) !== el.version) this.sent.forget(el.id);
     this.scheduleRelay();
   }
 
   /** Merges elements that came from a collaborator or from the server. */
   applyRemote(raw: unknown[]) {
     const remote = this.engine.applyRemote(raw);
-    for (const el of remote) this.sent.set(el.id, el.version);
+    for (const el of remote) this.sent.mark(el);
+    // Where this screen's copy won over one of the same version, the other person still has theirs.
+    if (this.canEdit) this.scheduleRelay();
     const fileIds = remote.flatMap((el) => (el.type === "image" && el.fileId && !el.isDeleted ? [el.fileId] : []));
     if (fileIds.length) void this.loadFiles(fileIds);
   }

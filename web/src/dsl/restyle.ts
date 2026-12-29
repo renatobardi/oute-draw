@@ -7,8 +7,9 @@ import type { DslMeta, ModelFile } from "./compile.ts";
 import { ROLE_IDS, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
-import type { Diagram, DiagramStyle, Role } from "./model.ts";
-import { overlapping, segments, spatial, type Segment } from "./route.ts";
+import type { Cardinality, Diagram, DiagramStyle, Role } from "./model.ts";
+import { crosses, overlapping, segments, spatial, type Segment } from "./route.ts";
+import { PITCH, gapOf } from "./table.ts";
 import { applyPalette, paletteOf, teamStyle } from "./team.ts";
 
 export type StyleAspect = "color" | "finish" | "font" | "connector" | "text";
@@ -228,9 +229,9 @@ const parts = (s: Shape) => (s.name ? [s.tile, s.name] : [s.tile]);
 
 /**
  * Reta de um nó a outro: sai de onde termina o quadrado e o nome da origem e chega antes dos do
- * destino. `null`: passaria por cima de outro nó. `shift` separa a ida da volta.
+ * destino. `null`: passaria por cima de outro nó (`blocked`). `shift` separa a ida da volta.
  */
-const straight = (from: Shape, to: Shape, others: Shape[], shift: number): Point[] | null => {
+const straight = (from: Shape, to: Shape, blocked: (a: Point, b: Point) => boolean, shift: number): Point[] | null => {
   const a = centre(from.tile);
   const z = centre(to.tile);
   const length = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1;
@@ -243,7 +244,7 @@ const straight = (from: Shape, to: Shape, others: Shape[], shift: number): Point
   if (start >= end) return null;
   const at = (t: number): Point => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
   const line = [at(start), at(end)];
-  return others.some((s) => parts(s).some((b) => clip(line[0], line[1], b))) ? null : line;
+  return blocked(line[0], line[1]) ? null : line;
 };
 
 /** Cotovelo novo, para quando os nós foram movidos à mão ou não há rota guardada. */
@@ -263,6 +264,46 @@ const elbowBetween = (from: Shape, to: Shape): Point[] => {
   const end: Point = [zx, down ? to.tile.y : bottom(to)];
   const mid = (start[1] + end[1]) / 2;
   return Math.abs(zx - ax) < 1 ? [start, end] : [start, [start[0], mid], [end[0], mid], end];
+};
+
+/** Do lado da entidade ao trecho em pé de uma relação refeita, e entre dois deles. */
+const TABLE_AWAY = 24;
+const TABLE_STEP = 8;
+
+/**
+ * Relação de uma tabela (#440) cuja entidade saiu do lugar: cada ponta fica na altura que o layout deu a ela, do lado que olha para a
+ * outra. Do centro ao centro, as relações do mesmo lado chegariam todas ao mesmo ponto.
+ */
+const tableBetween = (data: Partial<EdgeRoute> & { i?: unknown; ends?: { from?: Cardinality; to?: Cardinality } }, a: Box, z: Box): Point[] | null => {
+  if (!wellFormed(data)) return null;
+  const [first, end] = [data.route[0], data.route[data.route.length - 1]];
+  // A que mudou de lado fica entre as alturas das que já estavam nele.
+  const height = (b: Box, y: number, was: boolean, is: boolean) => b.y + Math.max(0, Math.min(b.height, y + (was === is ? 0 : PITCH / 2)));
+  const [ga, gz] = [data.ends?.from, data.ends?.to].map((c) => (c === "0..1" ? gapOf(c) : 0));
+  const right = z.x - a.x - a.width;
+  const left = a.x - z.x - z.width;
+  // Relações vizinhas não descem pela mesma linha.
+  const lane = Math.abs(Math.trunc(num(data.i))) % 5;
+  const between = (from: number, to: number) => {
+    const step = Math.min(TABLE_STEP, Math.abs(to - from) / 8);
+    return (from + to) / 2 + (lane - 2) * step;
+  };
+  let [xa, xz, turn] = [0, 0, 0];
+  let [outA, outZ] = [true, true]; // sai e chega pela direita
+  if (Math.max(right, left) >= TABLE_AWAY) {
+    const side = right >= left ? 1 : -1;
+    xa = side > 0 ? a.x + a.width + ga : a.x - ga;
+    xz = side > 0 ? z.x - gz : z.x + z.width + gz;
+    turn = between(xa, xz);
+    [outA, outZ] = [side > 0, side < 0];
+  } else {
+    // Uma sobre a outra: as duas pontas pela direita, por fora.
+    xa = a.x + a.width + ga;
+    xz = z.x + z.width + gz;
+    turn = Math.max(xa, xz) + TABLE_AWAY + lane * TABLE_STEP;
+  }
+  const [ya, yz] = [height(a, first[1], first[0] > 0, outA), height(z, end[1] - data.rel[1], end[0] - data.rel[0] > 0, outZ)];
+  return Math.abs(ya - yz) < 1 && (xa < turn) !== (xz < turn) ? [[xa, ya], [xz, yz]] : [[xa, ya], [turn, ya], [turn, yz], [xz, yz]];
 };
 
 // ---------------------------------------------------------------- o que a ligação de volta evita
@@ -309,6 +350,8 @@ const obstacleMap = () => {
     node(owner: string, box: Box) {
       nodes.add({ box, owner }, box.x, box.y, box.x + box.width, box.y + box.height);
     },
+    /** A reta encosta num nó que não é das duas pontas. */
+    blocked: (a: Point, b: Point, ends: string[]) => nodes.some(...bounds([a, b]), (o) => !ends.includes(o.owner) && clip(a, b, o.box) !== null),
     name(owner: string, box: Box) {
       names.set(owner, box);
       nameCells.add({ box, owner }, box.x, box.y, box.x + box.width, box.y + box.height);
@@ -340,11 +383,38 @@ const obstacleMap = () => {
 
 const isPoint = (p: unknown): p is Point => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number" && Number.isFinite(n));
 
-/** Rota guardada, se ainda vale: os dois quadrados continuam na mesma posição um do outro. */
-const storedRoute = (data: Partial<EdgeRoute> | undefined, from: Box, to: Box): Point[] | null => {
-  if (!data || !Array.isArray(data.route) || data.route.length < 2 || !data.route.every(isPoint) || !isPoint(data.rel)) return null;
-  if (Math.abs(to.x - from.x - data.rel[0]) > 1 || Math.abs(to.y - from.y - data.rel[1]) > 1) return null;
-  return data.route.map(([x, y]) => [from.x + x, from.y + y] as Point);
+/** O layout produz pouco mais de dez pontos por ligação; uma rota com milhares foi escrita por fora do app. */
+const ROUTE_POINTS = 64;
+const wellFormed = <T extends Partial<EdgeRoute>>(data: T | undefined): data is T & EdgeRoute =>
+  !!data && Array.isArray(data.route) && data.route.length >= 2 && data.route.length <= ROUTE_POINTS && data.route.every(isPoint) && isPoint(data.rel);
+
+/** A ponta da rota está no contorno do nó. Embaixo de um ícone fica o nome, e a ponta sai de baixo dele. */
+const onOutline = ([x, y]: Point, { tile, form, name }: Shape): boolean => {
+  const [cx, cy] = centre(tile);
+  const [rx, ry] = [tile.width / 2 || 1, tile.height / 2 || 1];
+  const [u, v] = [Math.abs(x - cx), Math.abs(y - cy)];
+  const out = form === "diamond" ? (u / rx + v / ry - 1) * Math.min(rx, ry) : form === "ellipse" ? (Math.hypot(u / rx, v / ry) - 1) * Math.min(rx, ry) : Math.max(u - rx, v - ry);
+  return out >= -2 && (!!name || out <= 6);
+};
+
+/**
+ * Rota guardada, se ainda vale: os dois nós continuam na mesma posição um do outro e do mesmo tamanho. O tamanho não é guardado:
+ * quem foi redimensionado tem a ponta fora do contorno, ou a rota por cima dele.
+ */
+const storedRoute = (data: Partial<EdgeRoute> | undefined, from: Shape, to: Shape): Point[] | null => {
+  if (!wellFormed(data)) return null;
+  const [a, z] = [from.tile, to.tile];
+  if (Math.abs(z.x - a.x - data.rel[0]) > 1 || Math.abs(z.y - a.y - data.rel[1]) > 1) return null;
+  const route = data.route.map(([x, y]) => [a.x + x, a.y + y] as Point);
+  if (!onOutline(route[0], from) || !onOutline(route[route.length - 1], to)) return null;
+  const inside = [grow(a, -2), grow(z, -2)];
+  return segments(route).some((s) => inside.some((b) => crosses(s, b))) ? null : route;
+};
+
+/** A ligação ainda está onde o código a pôs: a rota guardada vale para estes dois nós. */
+export const routeHolds = (edge: SceneElement, from: SceneElement, to: SceneElement): boolean => {
+  const shape = (el: SceneElement): Shape => ({ tile: box(el), form: FORMS.get(el.type), ...((dslOf(el) as { icon?: unknown } | undefined)?.icon ? { name: box(el) } : {}) });
+  return storedRoute(dslOf(edge) as unknown as Partial<EdgeRoute>, shape(from), shape(to)) !== null;
 };
 
 function towardsExact([x1, y1]: Point, [x2, y2]: Point, by: number): Point {
@@ -408,6 +478,17 @@ const restyleWith = (
       nodeOf.set(m.id, el);
     } else if (m?.k === "group") groupRoles.set(m.gid, role ?? (isRole(m.eff) ? m.eff : "externo"));
   }
+  // O nome e a legenda de cada nó: o primeiro de cada, sem percorrer o desenho a cada nó.
+  const nameTexts = new Map<unknown, { el: SceneElement; at: number }>();
+  const boundTexts = new Map<unknown, { el: SceneElement; at: number }>();
+  const captions = new Map<unknown, SceneElement>();
+  live.forEach((el, at) => {
+    const m = dslOf(el);
+    if (m?.k === "ncaption" && !captions.has(m.id)) captions.set(m.id, el);
+    if (el.type !== "text") return;
+    if (typeof el.containerId === "string" && !boundTexts.has(el.containerId)) boundTexts.set(el.containerId, { el, at });
+    if (m?.k === "nlabel" && !nameTexts.has(m.id)) nameTexts.set(m.id, { el, at });
+  });
   const roleOfTile = (tile: SceneElement): Role => {
     const m = dslOf(tile) as { eff?: unknown };
     return isRole(tile.customData?.role) ? (tile.customData!.role as Role) : isRole(m.eff) ? m.eff : "externo";
@@ -554,7 +635,7 @@ const restyleWith = (
     if (m?.k !== "ncaption") continue;
     const tile = nodeOf.get(m.id);
     if (!tile) continue;
-    const name = live.find((t) => t.type === "text" && dslOf(t)?.k === "nlabel" && (dslOf(t) as { id: string }).id === m.id);
+    const name = nameTexts.get(m.id)?.el;
     const patch: Patch = {};
     const iso = isoOf(tile);
     // No bloco a legenda está numa lateral, que é cheia no modo forte e mais escura que o papel nos outros.
@@ -574,14 +655,13 @@ const restyleWith = (
   const reroute = wanted?.view !== "isometric" && (does.has("connector") || (style.connector !== "elbow" && (does.has("font") || does.has("text"))));
   const shapeOf = (tile: SceneElement): Shape => {
     const id = (dslOf(tile) as { id: string }).id;
-    const text = iconOf(tile)
-      ? live.find((el) => el.type === "text" && (el.containerId === tile.id || (dslOf(el)?.k === "nlabel" && (dslOf(el) as { id: string }).id === id)))
-      : undefined;
+    const [bound, loose] = [boundTexts.get(tile.id), nameTexts.get(id)];
+    const text = iconOf(tile) ? (bound && loose ? (bound.at < loose.at ? bound : loose) : (bound ?? loose))?.el : undefined;
     const form = FORMS.get(tile.type);
     if (!text) return { tile: box(tile), ...(form ? { form } : {}) };
     // Com as medidas que o nome terá depois desta troca, e a legenda embaixo dele.
     const name = box({ ...text, ...patches.get(text.id) });
-    const caption = live.find((el) => dslOf(el)?.k === "ncaption" && (dslOf(el) as { id: string }).id === id);
+    const caption = captions.get(id);
     if (caption) {
       const under = box({ ...caption, ...patches.get(caption.id) });
       const x = Math.min(name.x, under.x);
@@ -610,7 +690,8 @@ const restyleWith = (
   const drawn = arrows.flatMap((a) => (a.meta?.k === "edge" ? [{ id: a.el.id, meta: a.meta }] : [])).sort((a, b) => num(a.meta.i) - num(b.meta.i));
   const isBack = returnEdges({ edges: drawn.map((a) => a.meta) } as unknown as Diagram);
   // Na raia nenhuma ligação passa sobre um passo (#439), nem na tabela sobre uma entidade (#440): todas são conferidas como as de volta, com qualquer conector.
-  const table = [...tiles.values()].some((el) => (dslOf(el) as { table?: unknown }).table === 1);
+  const isEntity = (el: SceneElement) => (dslOf(el) as { table?: unknown }).table === 1;
+  const table = [...tiles.values()].some(isEntity);
   const strict = live.some((el) => {
     const m = dslOf(el) as { doc?: { kind?: unknown } } | undefined;
     return table || m?.doc?.kind === "swimlane";
@@ -626,8 +707,9 @@ const restyleWith = (
     if (!reroute || meta?.k !== "edge" || !from || !to) return [];
     const a = box(from);
     const data = meta as unknown as Partial<EdgeRoute>;
-    const stored = storedRoute(data, a, box(to));
-    const route = stored ?? (from === to ? null : elbowBetween(shapes.get(from)!, shapes.get(to)!));
+    const stored = storedRoute(data, shapes.get(from)!, shapes.get(to)!);
+    const relation = !stored && from !== to && isEntity(from) && isEntity(to) ? tableBetween(data, a, box(to)) : null;
+    const route = stored ?? relation ?? (from === to ? null : elbowBetween(shapes.get(from)!, shapes.get(to)!));
     // Laço num nó movido: sem rota que valha, a linha fica como está.
     if (!route) return [];
     const labels = labelsOf.get(el.id) ?? [];
@@ -652,10 +734,9 @@ const restyleWith = (
   for (const e of [...edges.filter((e) => !e.back), ...edges.filter((e) => e.back)]) {
     const { el, from, to, route, size, kept } = e;
     let direct: Point[] | null = null;
-    if (style.connector === "straight" && from !== to) {
+    if (avoid && style.connector === "straight" && from !== to) {
       // Com um nó ou um nome no caminho, a ligação continua dando a volta.
-      const others = [...shapes].filter(([t]) => t !== from && t !== to).map(([, s]) => s);
-      direct = straight(shapes.get(from)!, shapes.get(to)!, others, linked.has(`${to.id} ${from.id}`) ? 8 : 0);
+      direct = straight(shapes.get(from)!, shapes.get(to)!, (a, b) => avoid.blocked(a, b, [from.id, to.id]), linked.has(`${to.id} ${from.id}`) ? 8 : 0);
     } else if (style.connector === "arc") direct = arc(route);
 
     // Do traçado preferido ao cotovelo como o layout fez, que já desviou de tudo.

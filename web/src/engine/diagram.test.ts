@@ -40,7 +40,9 @@ destaque banco : "aqui"
 `;
 
 const scene = async (code: string): Promise<El[]> => {
-  const { elements } = await compileDiagram(parseCode(code).diagram, code);
+  const { diagram, errors } = parseCode(code);
+  assert.deepEqual(errors, []);
+  const { elements } = await compileDiagram(diagram, code);
   return elements.map((e) => ({ version: 1, ...(toSceneElement(e) as El) }));
 };
 const dsl = (e: El) => e.customData?.dsl ?? {};
@@ -316,3 +318,209 @@ test("desenho grande sem diagrama não paga nada", () => {
   console.log(`# diagram sem diagrama, 5.000 elementos: mediana ${times[50].toFixed(3)} ms`);
   assert.ok(times[50] < 5);
 });
+
+const quadro = (e: El) => dsl(e).gid === "g1" && ["group", "gpill", "gname"].includes(dsl(e).k);
+
+test("com outra pessoa no desenho, parada ou tendo mexido antes, o quadro leva tudo do mesmo jeito", async () => {
+  const first = await scene(GROUPS);
+  const follow = followDiagram();
+  // Quando outra tela entra, o desenho inteiro volta de fora, nas mesmas versões.
+  follow.accept(first);
+  follow.behind(first, true);
+  const out = settle(follow, drag(first, quadro, 40, 110));
+  for (const e of first) if (!node("cliente")(e) && !/^dsl-e-0/.test(e.id)) assert.deepEqual([Math.round(get(out, e.id).x - e.x), Math.round(get(out, e.id).y - e.y)], [40, 110], e.id);
+  straightAngles(out, "dsl-e-0");
+  // O colega moveu um nó de dentro; depois, o quadro o leva de onde ele ficou.
+  const theirs = drag(out, node("banco"), 10, 5);
+  follow.accept(theirs.filter((e, i) => e !== out[i]));
+  assert.equal(follow.behind(theirs, true).patches.size, 0);
+  const again = settle(follow, drag(theirs, quadro, 20, 0));
+  assert.equal(get(again, "dsl-n-banco").x - get(theirs, "dsl-n-banco").x, 20);
+});
+
+/** Um sorteio repetível. */
+const dice = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+
+test("duas pessoas arrastando o mesmo quadro, 200 sorteios: as telas ficam iguais, com cada peça no lugar dela no quadro", async () => {
+  const first = (await scene(GROUPS)).map((e) => ({ ...e, versionNonce: 0 }));
+  const inside = first.filter((e) => !node("cliente")(e) && !/^dsl-e-0/.test(e.id)).map((e) => e.id);
+  for (let seed = 1; seed <= 200; seed++) {
+    const roll = dice(seed);
+    let clock = 0;
+    const people = [0, 1].map(() => ({ follow: followDiagram(() => clock), els: first as El[], at: [0, 0], sent: first as El[], inbox: [] as El[][] }));
+    for (const p of people) p.follow.behind(p.els, true);
+    const fresh = (was: El[], now: El[]) => now.map((e, k) => (e.version !== was[k].version ? { ...e, versionNonce: roll() } : e));
+    const run = (i: number, next: El[], rest: boolean) => {
+      const p = people[i];
+      p.els = fresh(p.els, next);
+      // A mensagem pode sair entre o passo da biblioteca e o acerto: leva o quadro sem o que está dentro.
+      if (roll() < 0.3) send(i);
+      p.els = fresh(p.els, apply(p.els, p.follow.behind(p.els, rest).patches));
+    };
+    const receive = (p: (typeof people)[0], got: El[]) => {
+      const by = new Map(got.map((e) => [e.id, e]));
+      p.follow.accept(got);
+      const next = p.els.map((e) => {
+        const o = by.get(e.id);
+        return o && (o.version > e.version || (o.version === e.version && o.versionNonce < e.versionNonce)) ? o : e;
+      });
+      p.els = next;
+      // O que chega e o próximo passo do ponteiro podem cair no mesmo quadro da tela: o acerto vê os dois de uma vez.
+      if (p.at.length && roll() < 0.5) return;
+      const done = p.follow.behind(next, !p.at.length).patches;
+      p.els = next.map((e) => (done.has(e.id) ? { ...e, ...done.get(e.id), version: e.version + 1, versionNonce: roll() } : e));
+    };
+    const send = (i: number) => {
+      const p = people[i];
+      const news = p.els.filter((e, k) => e.version !== p.sent[k].version || e.versionNonce !== p.sent[k].versionNonce);
+      p.sent = p.els;
+      if (news.length) people[1 - i].inbox.push(news);
+    };
+    const steps = [0, 1].map(() => 3 + Math.floor(roll() * 6));
+    for (let turn = 0; turn < 120; turn++) {
+      clock += 20;
+      const i = roll() < 0.5 ? 0 : 1;
+      const p = people[i];
+      if (steps[i] > 0) {
+        // A biblioteca põe o quadro na posição do começo mais o quanto o ponteiro andou, venha o que vier de fora.
+        p.at = [p.at[0] + Math.round(roll() * 40 - 15), p.at[1] + Math.round(roll() * 30 - 5)];
+        const last = --steps[i] === 0;
+        run(i, p.els.map((e) => (quadro(e) ? { ...e, x: get(first, e.id).x + p.at[0], y: get(first, e.id).y + p.at[1], version: e.version + 1 } : e)), last);
+        if (last) p.at = [];
+      }
+      if (roll() < 0.5) send(i);
+      if (roll() < 0.5 && p.inbox.length) receive(p, p.inbox.shift()!);
+    }
+    for (let k = 0; k < 20; k++) for (const i of [0, 1]) {
+      send(i);
+      while (people[i].inbox.length) receive(people[i], people[i].inbox.shift()!);
+    }
+    const [a, b] = people.map((p) => p.els);
+    assert.deepEqual(places(a), places(b), `sorteio ${seed}: telas iguais`);
+    assert.ok(!people.some((p) => p.inbox.length), `sorteio ${seed}: ninguém escreve mais`);
+    const by = (els: El[], id: string) => [get(els, id).x - get(first, id).x, get(els, id).y - get(first, id).y].map(Math.round);
+    for (const id of inside) assert.deepEqual(by(a, id), by(a, "dsl-g-g1"), `sorteio ${seed}: ${id}`);
+    straightAngles(a, "dsl-e-0");
+  }
+});
+
+test("depois de dois arrastarem o mesmo quadro, o nó que um deles move sozinho fica onde ele pôs", async () => {
+  const first = await scene(GROUPS);
+  let clock = 0;
+  const follow = followDiagram(() => clock);
+  follow.behind(first, true);
+  const mine = settle(follow, drag(first, quadro, 40, 30));
+  const theirs = drag(mine, (e) => !node("cliente")(e) && e.type !== "arrow", 20, 10);
+  follow.accept(theirs.filter((e, i) => e !== mine[i]));
+  const both = settle(follow, theirs);
+  clock += 3000;
+  const alone = drag(both, node("banco"), 12, 8);
+  follow.accept(alone.filter((e, i) => e !== both[i]));
+  const patched = follow.behind(alone, true).patches;
+  assert.ok(![...patched.keys()].some((id) => id.startsWith("dsl-n-")));
+  // E é dali que o quadro o leva, também quando os dois voltam a arrastá-lo.
+  clock += 3000;
+  const still = apply(alone, patched);
+  const again = drag(still, quadro, 5, 5);
+  follow.accept(again.filter((e, i) => e !== still[i]));
+  const out = settle(follow, drag(settle(follow, again), quadro, 30, 0));
+  const spot = (els: El[], id: string) => [get(els, id).x - get(els, "dsl-g-g1").x, get(els, id).y - get(els, "dsl-g-g1").y].map(Math.round);
+  for (const id of ["dsl-n-banco", "dsl-n-api", "dsl-n-fila"]) assert.deepEqual(spot(out, id), spot(still, id), id);
+});
+
+for (const connector of ["cotovelo", "reto", "arco"]) {
+  for (const [corner, [sx, sy]] of Object.entries({ "cima à esquerda": [-1, -1], "cima à direita": [1, -1], "baixo à esquerda": [-1, 1], "baixo à direita": [1, 1] })) {
+    test(`nó redimensionado por ${corner}, conector ${connector}: as pontas ficam no contorno`, async () => {
+      const first = await scene(`estilo conector: ${connector}\na "A"\nb "B"\nc "C"\nl "L" [forma: decisao]\nt "T" [forma: terminal]\na > b\nb > c\nb > l\nl > t\n`);
+      for (const id of ["b", "l", "t"]) for (const [dw, dh] of [[70, 60], [-40, -16], [0, 60], [70, 0]]) {
+        const follow = followDiagram();
+        follow.behind(first, true);
+        const out = settle(follow, first.map((e) => (e.id === `dsl-n-${id}` ? { ...e, x: e.x - (sx < 0 ? dw : 0), y: e.y - (sy < 0 ? dh : 0), width: e.width + dw, height: e.height + dh, version: 2 } : e)));
+        for (const e of out.filter((x) => x.type === "arrow")) for (const [end, p] of [[e.startBinding, e.points[0]], [e.endBinding, e.points.at(-1)]] as const) {
+          const t = get(out, end.elementId);
+          const [rx, ry] = [t.width / 2, t.height / 2];
+          const [u, v] = [Math.abs(e.x + p[0] - t.x - rx), Math.abs(e.y + p[1] - t.y - ry)];
+          const px = t.type === "diamond" ? (u / rx + v / ry - 1) * Math.min(rx, ry) : t.type === "ellipse" ? (Math.hypot(u / rx, v / ry) - 1) * Math.min(rx, ry) : Math.max(u - rx, v - ry);
+          assert.ok(Math.abs(px) <= 2.5, `${id} ${dw},${dh}: ${e.id} a ${px.toFixed(1)} px de ${t.id}`);
+        }
+      }
+    });
+  }
+}
+
+test("ligação de um nó com ele mesmo anda inteira com ele", async () => {
+  const first = await scene('a "A"\nb "B"\na > b\na > a : de novo\n');
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const out = settle(follow, drag(first, node("a"), 40, 60));
+  for (const id of ["dsl-e-1", "dsl-e-1-pill"]) assert.deepEqual([Math.round(get(out, id).x - get(first, id).x), Math.round(get(out, id).y - get(first, id).y)], [40, 60], id);
+  assert.equal(get(out, "dsl-e-1").points.length, get(first, "dsl-e-1").points.length);
+});
+
+const TABLE = `tabela
+usuario "Usuário" {
+  id: uuid chave
+  nome: texto
+  email: texto
+}
+desenho "Desenho" {
+  id: uuid chave
+  dono: uuid ref
+  autor: uuid ref
+}
+versao "Versão" {
+  id: uuid chave
+  desenho: uuid ref
+}
+usuario 1 > * desenho : dono
+usuario 1 > 0..1 desenho : autor
+desenho 1 > * versao
+usuario 1 > * versao
+`;
+
+for (const [dx, dy] of [[-20, -60], [60, 160], [-500, 220], [10, 400]]) {
+  test(`entidade da tabela movida (${dx}, ${dy}): pontas na borda, cada uma no lugar dela, e o código igual`, async () => {
+    const first = await scene(TABLE);
+    assert.ok(get(first, "dsl-n-desenho"));
+    const follow = followDiagram();
+    follow.behind(first, true);
+    const out = settle(follow, drag(first, node("desenho"), dx, dy));
+    const tips: number[][] = [];
+    for (const e of out.filter((x) => x.type === "arrow")) {
+      straightAngles(out, e.id, 5);
+      tips.push([e.x, e.y], [e.x + e.points.at(-1)[0], e.y + e.points.at(-1)[1]]);
+    }
+    assert.ok(tips.length === 8);
+    tips.forEach((p, i) => tips.forEach((q, k) => assert.ok(k <= i || Math.hypot(p[0] - q[0], p[1] - q[1]) >= 10, `pontas ${i} e ${k} juntas`)));
+    assert.deepEqual(readable(out), readable(first));
+    // Com folga de um décimo: somar e tirar 400 px muda a última casa de alguns campos.
+    const flat = (els: El[]) => places(els).flat(4).filter((v): v is number => typeof v === "number");
+    const [back, was] = [flat(settle(follow, drag(out, node("desenho"), -dx, -dy))), flat(first)];
+    assert.ok(back.length === was.length && back.every((v, i) => Math.abs(v - was[i]) <= 1), "voltar repõe tudo");
+  });
+}
+
+for (const connector of ["cotovelo", "reto", "arco"]) {
+  test(`teto com o conector ${connector}: nó enorme, nó muito longe e rota forjada com milhares de pontos`, async () => {
+    const code = `estilo conector: ${connector}\na "A"\nb "B"\nc "C"\nd "D"\na > b : um\nb > c : dois\nc > a : volta\na > d\n`;
+    const first = await scene(code);
+    const hostile: Record<string, (e: El) => El> = {
+      "nó de 1e6 px": (e) => (e.id === "dsl-n-d" ? { ...e, width: 1e6, height: 1e6 } : e),
+      "nó a 1e9 px": (e) => (node("d")(e) ? { ...e, x: 1e9, y: 1e9 } : e),
+      "nó de 1e300 px": (e) => (e.id === "dsl-n-d" ? { ...e, width: 1e300, height: 1e300 } : e),
+      "rótulo de 1e8 px": (e) => (e.id === "dsl-e-0-pill" ? { ...e, width: 1e8, height: 1e8 } : e),
+      "rota de 200 mil pontos": (e) => (dsl(e).k === "edge" ? { ...e, customData: { dsl: { ...dsl(e), route: Array.from({ length: 200_000 }, (_, i) => [i, i % 9]) } } } : e),
+    };
+    for (const [name, twist] of Object.entries(hostile)) {
+      const els = first.map(twist);
+      const follow = followDiagram();
+      follow.behind(els, true);
+      const moved = drag(els, node("a"), 30, 40);
+      const start = performance.now();
+      const { patches } = follow.behind(moved, false);
+      const ms = performance.now() - start;
+      assert.ok(ms < 500, `${name}: ${ms.toFixed(0)} ms`);
+      for (const p of patches.values()) assert.ok([p.x ?? 0, p.y ?? 0, ...(p.points ?? []).flat()].every(Number.isFinite), name);
+    }
+  });
+}

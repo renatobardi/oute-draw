@@ -9,7 +9,7 @@ import { layoutDiagram } from "./layout.ts";
 import { returnEdges } from "./layout.ts";
 import type { Box, Layout } from "./layout.ts";
 import type { Diagram } from "./model.ts";
-import { MAX_GRID_BYTES, crosses, routeGrid, segments, type Port } from "./route.ts";
+import { MAX_GRID_BYTES, crosses, overlapping, routeGrid, segments, spatial, type Port } from "./route.ts";
 
 const MIB = 2 ** 20;
 const mib = (bytes: number) => `${(bytes / MIB).toFixed(1)} MiB`;
@@ -260,4 +260,19 @@ test("routeGrid: em grade acima de TWIN_MAX_POINTS não há segunda busca", () =
   const far = Array.from({ length: 60 }, (_, i): Box => ({ x: 1000 + i * 61, y: 1000 + i * 61, width: 20, height: 20 }));
   const { after, left } = twinCase(far);
   assert.deepEqual(after[0], left.at);
+});
+
+test("índice por ladrilhos: caixa e pergunta enormes respondem o mesmo que olhar tudo, sem visitar milhões de ladrilhos", () => {
+  const boxes = Array.from({ length: 200 }, (_, i) => ({ x: (i * 977) % 9000, y: (i * 613) % 7000, width: 40 + (i % 90), height: 40 }));
+  boxes.push({ x: -5e8, y: 100, width: 1e9, height: 1e9 }, { x: 1e12, y: 1e12, width: 1e7, height: 10 });
+  const index = spatial<(typeof boxes)[0]>();
+  const start = performance.now();
+  for (const b of boxes) index.add(b, b.x, b.y, b.x + b.width, b.y + b.height);
+  for (const q of [...boxes, { x: 0, y: 0, width: 1e9, height: 1e9 }, { x: 300, y: 50, width: 60, height: 20 }, { x: 0, y: -90, width: 5, height: 5 }]) {
+    for (const skip of boxes.slice(-2)) {
+      const test = (o: (typeof boxes)[0]) => o !== q && o !== skip && overlapping(q, o);
+      assert.equal(index.some(q.x, q.y, q.x + q.width, q.y + q.height, test), boxes.some(test));
+    }
+  }
+  assert.ok(performance.now() - start < 1000);
 });

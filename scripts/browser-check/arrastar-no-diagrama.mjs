@@ -3,7 +3,8 @@
 //      rótulo ao lado; um Ctrl+Z volta tudo, e outra ação feita e desfeita depois não mexe no rótulo;
 //   2. quadro de um grupo: leva nós, grupo de dentro e setas, já durante o arrasto; as que cruzam a borda seguem presas; um
 //      Ctrl+Z volta tudo; pelas setas do teclado também;
-//   3. duas páginas arrastando ao mesmo tempo terminam iguais, e o desenho para de mudar.
+//   3. com outra pessoa no desenho, parada ou mexendo (num nó ou no mesmo quadro), tudo vai com o quadro, e o desenho para de mudar;
+//   4. a seta em cotovelo da biblioteca que cruza a borda do quadro segue presa; nó redimensionado tem as pontas na borda.
 // Uso: BROWSER=chromium|webkit [DRAW_FASE=antes: só as capturas] DRAW_PR=<n> node arrastar-no-diagrama.mjs
 import { api, base, engine, launch, log, open, shot } from "./lib.mjs";
 
@@ -229,26 +230,110 @@ for (const width of engine === "chromium" ? [1280, 390] : [1280]) {
       agora = await salvo(page, id);
       iguais(agora, els, "Ctrl+Z desfaz o teclado");
 
-      // Duas páginas: uma arrasta o quadro e a outra, o nó de fora.
-      const outra = await ctx.newPage();
+      // Outra pessoa no desenho, em outro contexto do navegador. Primeiro parada: o quadro leva tudo do mesmo jeito.
+      const { ctx: ctx2, page: outra } = await open(b, { width, theme: "claro" });
       outra.on("pageerror", (e) => erros.push(String(e)));
       await outra.goto(`${base}/scene/${id}`);
-      await outra.waitForTimeout(2500);
-      const c = v.ponto(centro(de(els, "dsl-n-cliente")));
+      await outra.waitForTimeout(3000);
       const w = await olho(outra, agora);
-      const c2 = w.ponto(centro(de(agora, "dsl-n-cliente")));
-      log("duas páginas", c.map(Math.round).join(), c2.map(Math.round).join());
-      await Promise.all([arrasta(page, alca, [alca[0] + 40, alca[1] + 90]), arrasta(outra, c2, [c2[0] - 20, c2[1] - 100])]);
+      const junto = (antes, depois, gesto) => {
+        const q = andou(de(antes, "dsl-g-g1"), de(depois, "dsl-g-g1"));
+        const fora = depois.filter((e) => !/cliente|dsl-e-0|mao/.test(e.id) && andou(de(antes, e.id), e).some((x, k) => Math.abs(x - q[k]) > 1)).map((e) => `${e.id} ${andou(de(antes, e.id), e)}`);
+        confere(q.some(Boolean) && !fora.length, `${gesto}: tudo o que está dentro foi com o quadro`, `quadro ${q}; ${fora.join("; ")}`);
+        retas(depois, gesto);
+      };
+      const quieto = async (gesto) => {
+        const versoes = JSON.stringify(agora.map((e) => e.version));
+        await page.waitForTimeout(4000);
+        confere(JSON.stringify((await salvo(page, id)).map((e) => e.version)) === versoes, `${gesto}: o desenho parou de mudar`);
+      };
+      await arrasta(page, alca, [alca[0] + 40, alca[1] + 60]);
       agora = await salvo(page, id);
-      confere(andou(de(els, "dsl-n-cliente"), de(agora, "dsl-n-cliente")).some(Boolean) && andou(quadro, de(agora, "dsl-g-g1")).some(Boolean), "as duas pessoas moveram");
-      retas(agora, "duas pessoas ao mesmo tempo");
-      const versoes = JSON.stringify(agora.map((e) => e.version));
-      await page.waitForTimeout(4000);
-      confere(JSON.stringify((await salvo(page, id)).map((e) => e.version)) === versoes, "o desenho parou de mudar");
-      await outra.close();
+      junto(els, agora, "outra pessoa parada");
+      // A outra move um nó de dentro; depois o quadro o leva de onde ficou.
+      const api0 = de(agora, "dsl-n-api");
+      const naOutra = w.ponto(centro(api0));
+      await arrasta(outra, naOutra, [naOutra[0], naOutra[1] + 15]);
+      let antes = await salvo(outra, id);
+      confere(andou(api0, de(antes, "dsl-n-api"))[1] > 0, "a outra pessoa moveu um nó");
+      await arrasta(page, [alca[0] + 40, alca[1] + 60], [alca[0] + 20, alca[1] + 30]);
+      agora = await salvo(page, id);
+      junto(antes, agora, "depois de a outra mover um nó");
+      // As duas ao mesmo tempo: o quadro e o nó de fora; e o mesmo quadro.
+      antes = agora;
+      const c2 = w.ponto(centro(de(agora, "dsl-n-cliente")));
+      await Promise.all([arrasta(page, [alca[0] + 20, alca[1] + 30], [alca[0] + 40, alca[1] + 90]), arrasta(outra, c2, [c2[0] - 20, c2[1] - 100])]);
+      agora = await salvo(page, id);
+      confere(andou(de(antes, "dsl-n-cliente"), de(agora, "dsl-n-cliente")).some(Boolean), "a outra pessoa moveu o nó de fora");
+      junto(antes, agora, "uma no quadro e outra no nó de fora");
+      await quieto("uma no quadro e outra no nó de fora");
+      for (let vez = 1; vez <= 4; vez++) {
+        antes = agora;
+        const q = de(agora, "dsl-g-g1");
+        const [m1, m2] = [v, w].map((o) => o.ponto([q.x + 8, q.y + q.height - 8]));
+        const s = vez % 2 ? 1 : -1;
+        await Promise.all([arrasta(page, m1, [m1[0] + 50 * s, m1[1] - 40 * s]), outra.waitForTimeout(60 * vez).then(() => arrasta(outra, m2, [m2[0] - 30 * s, m2[1] + 30 * s]))]);
+        await page.waitForTimeout(1500);
+        agora = await salvo(page, id);
+        junto(antes, agora, `as duas no mesmo quadro, vez ${vez}`);
+      }
+      await quieto("as duas no mesmo quadro");
+      await ctx2.close();
     }
   }
   if (FASE === "antes" || width < 500) await foto("grupo-movido");
+
+  if (FASE !== "antes" && width > 500) {
+    // Seta em cotovelo da biblioteca, feita à mão, do nó de fora a um de dentro.
+    ({ els } = await novo(page, GRUPO));
+    const [c, f] = [de(els, "dsl-n-cliente"), de(els, "dsl-n-fila")];
+    const [x0, y0, x1, y1] = [c.x + c.width / 2, c.y + c.height + 5, f.x + f.width / 2, f.y + f.height + 5];
+    const mao = {
+      ...de(els, "dsl-e-0"), id: "mao", x: x0, y: y0, width: x1 - x0, height: y1 + 40 - y0, elbowed: true, fixedSegments: null, groupIds: [], customData: undefined,
+      points: [[0, 0], [0, y1 + 40 - y0], [x1 - x0, y1 + 40 - y0], [x1 - x0, y1 - y0]],
+      startBinding: { elementId: c.id, focus: 0, gap: 5, fixedPoint: [0.5001, 1.1] },
+      endBinding: { elementId: f.id, focus: 0, gap: 5, fixedPoint: [0.5001, 1.1] },
+    };
+    const presas = els.map((e) => (e.id === c.id || e.id === f.id ? { ...e, boundElements: [...(e.boundElements ?? []), { id: "mao", type: "arrow" }] } : e));
+    id = (await api(page, "POST", "/api/scenes", { title: "Cotovelo à mão", elements: [...presas, { ...mao, index: null }] })).body.id;
+    await page.goto(`${base}/scene/${id}`);
+    await page.waitForTimeout(2000);
+    els = await salvo(page, id);
+    v = await olho(page, els);
+    const longe = (cena) => {
+      const m = de(cena, "mao");
+      return Math.max(...[[m.startBinding, m.points[0]], [m.endBinding, m.points.at(-1)]].map(([bind, [x, y]]) => borda(de(cena, bind?.elementId), [m.x + x, m.y + y])));
+    };
+    const q = de(els, "dsl-g-g1");
+    const m = v.ponto([q.x + 8, q.y + q.height - 8]);
+    confere(longe(els) <= 10, "a seta em cotovelo da biblioteca começa presa", `${longe(els)} px`);
+    await arrasta(page, m, [m[0] + 30, m[1] + 100]);
+    const fim = await salvo(page, id);
+    confere(andou(q, de(fim, "dsl-g-g1")).some(Boolean) && longe(fim) <= 10, "quadro movido: a seta em cotovelo da biblioteca segue presa nas duas pontas", `${longe(fim).toFixed(1)} px`);
+    retas(fim.filter((e) => e.id !== "mao"), "as do código, com a da biblioteca junto");
+    await page.keyboard.press(`${mod}+z`);
+    const volta = await salvo(page, id);
+    iguais(volta.filter((e) => e.id !== "mao"), els.filter((e) => e.id !== "mao"), "um Ctrl+Z volta o quadro");
+    confere(longe(volta) <= 10, "e a seta em cotovelo da biblioteca", `${longe(volta).toFixed(1)} px`);
+    await page.keyboard.press(`${mod}+Shift+z`);
+    const vai = await salvo(page, id);
+    iguais(vai.filter((e) => e.id !== "mao"), fim.filter((e) => e.id !== "mao"), "refazer leva o quadro");
+    confere(longe(vai) <= 10, "e a seta em cotovelo da biblioteca segue presa", `${longe(vai).toFixed(1)} px`);
+
+    // Redimensionar um nó pelo canto de baixo, à direita: a ponta da seta sai da borda nova.
+    ({ id, els } = await novo(page, 'a "A"\nb "B"\nc "C"\na > b\nb > c\n'));
+    v = await olho(page, els);
+    const caixa = de(els, "dsl-n-b");
+    await page.mouse.click(...v.ponto([caixa.x + 12, caixa.y + 8]));
+    await page.waitForTimeout(300);
+    const canto = v.ponto([caixa.x + caixa.width, caixa.y + caixa.height]);
+    await arrasta(page, [canto[0] + 6, canto[1] + 6], [canto[0] + 56, canto[1] + 56]);
+    agora = await salvo(page, id);
+    confere(de(agora, "dsl-n-b").width > caixa.width + 10, "o nó cresceu", `${Math.round(de(agora, "dsl-n-b").width - caixa.width)} px`);
+    retas(agora, "nó redimensionado");
+    await page.keyboard.press(`${mod}+z`);
+    iguais(await salvo(page, id), els, "um Ctrl+Z desfaz o redimensionar");
+  }
   await ctx.close();
 }
 await b.close();
