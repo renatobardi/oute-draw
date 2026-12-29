@@ -72,3 +72,35 @@ func TestMarkdownWithinTheTimeLimit(t *testing.T) {
 		})
 	}
 }
+
+// ReplaceMarkdown, which a token that may not read takes (#519), builds the text alone before it
+// opens the document: the heaviest of the cases above, over the document each made, within the
+// same limit.
+func TestReplaceMarkdownWithinTheTimeLimit(t *testing.T) {
+	e := documentEngine(t, ceiling{1, 3}.timeout())
+	t.Cleanup(e.Close)
+	ctx := context.Background()
+	heavy := map[string]bool{"table at the ceiling": true, "paragraphs from bold to italic": true, "figures": true}
+	ran := 0
+	for _, c := range hostileMarkdown() {
+		if !heavy[c.name] {
+			continue
+		}
+		ran++
+		t.Run(c.name, func(t *testing.T) {
+			made, err := e.ApplyMarkdown(ctx, nil, c.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			got, err := e.ReplaceMarkdown(ctx, [][]byte{made.State}, c.change)
+			t.Logf("replaced: %v, %d bytes of document, %v", time.Since(start).Round(time.Millisecond), len(got.State), err)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if ran != len(heavy) {
+		t.Errorf("%d of %d cases are there", ran, len(heavy))
+	}
+}
