@@ -8,17 +8,17 @@ const CALLBACK = "http://127.0.0.1:18015/oauth2/callback";
 let server, base;
 
 before(async () => {
-  server = await start({ port: 0, ...CLIENT });
+  server = await start({ port: 0, ...CLIENT, redirectUris: [CALLBACK] });
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => server.close());
 
-const authUrl = (over = {}) => `${base}/auth?${new URLSearchParams({ client_id: CLIENT.clientId, redirect_uri: CALLBACK, response_type: "code", state: "nonce:/w/x", ...over })}`;
+const authUrl = (over = {}) => `${base}/auth?${new URLSearchParams({ client_id: CLIENT.clientId, redirect_uri: CALLBACK, response_type: "code", scope: "profile email", state: "nonce:/w/x", ...over })}`;
 const form = (path, fields) => fetch(`${base}${path}`, { method: "POST", redirect: "manual", body: new URLSearchParams(fields) });
 
 /** A pessoa escolhe quem é na página e continua: o código que volta ao proxy. */
 const authorize = async (fields) => {
-  const r = await form("/auth", { redirect_uri: CALLBACK, state: "nonce:/w/x", ...fields });
+  const r = await form("/auth", { redirect_uri: CALLBACK, scope: "profile email", state: "nonce:/w/x", ...fields });
   assert.equal(r.status, 302);
   return new URL(r.headers.get("location"));
 };
@@ -62,6 +62,23 @@ test("quem a pessoa escolheu vai no id_token, com o e-mail verificado só se ela
     assert.ok(claims(token.id_token).sub);
     assert.ok(token.access_token && token.expires_in > 0);
     assert.equal((await fetch(`${base}/tokeninfo?access_token=${token.access_token}`)).status, 200);
+  }
+});
+
+test("como o Google, só volta para o endereço registrado, e não para qualquer um desta máquina", async () => {
+  for (const redirect_uri of ["http://127.0.0.1:18015/oauth2/voltar", "http://127.0.0.1:18015/oauth2/callback/", "http://127.0.0.1:1/oauth2/callback", `${CALLBACK}?x=1`]) {
+    assert.equal((await fetch(authUrl({ redirect_uri }))).status, 400, redirect_uri);
+    assert.equal((await form("/auth", { redirect_uri, scope: "profile email", state: "s", email: "a@exemplo.test" })).status, 400, redirect_uri);
+  }
+});
+
+test("como o Google, o e-mail só vai no id_token se o proxy pediu o escopo `email`", async () => {
+  assert.match(await (await fetch(authUrl({ scope: "openid profile" }))).text(), /name="scope" value="openid profile"/);
+  for (const [scope, has] of [["profile email", true], ["openid email", true], ["openid", false], ["openid profile", false], ["emails", false]]) {
+    const back = await authorize({ scope, email: "a@exemplo.test", verificado: "1" });
+    const token = await (await exchange(back.searchParams.get("code"))).json();
+    assert.equal("email" in claims(token.id_token), has, scope);
+    assert.equal("email_verified" in claims(token.id_token), has, scope);
   }
 });
 
