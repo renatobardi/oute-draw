@@ -171,7 +171,7 @@ export const Audit = ({ users }: { users?: Member[] | null }) => {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <ListTools label="Filtrar" active={new URLSearchParams(query).size}>
+        <ListTools label="Filtrar" active={[...new URLSearchParams(query)].length}>
           <ToolSelect label="Ação" value={filter.action} options={ACTION_OPTIONS} onChange={(action) => pick({ action })} />
           <ToolSelect label="Pessoa" value={filter.actor} options={[["", "Qualquer pessoa"], ...people(users ?? [], seen)]} onChange={(actor) => pick({ actor })} />
           <ToolField label="De">

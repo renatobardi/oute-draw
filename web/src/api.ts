@@ -621,7 +621,9 @@ export const api = {
   audit: (before: string, have?: AuditPage, filter = "") => {
     const p = new URLSearchParams(filter);
     if (before) p.set("before", before);
-    return get<AuditPage>(w(`/api/audit${p.size ? `?${p}` : ""}`), have);
+    // Pelo texto, e não por `p.size`: Safari e iOS 16.4 e Chrome 111, que a build atende, não o têm.
+    const query = p.toString();
+    return get<AuditPage>(w(`/api/audit${query && `?${query}`}`), have);
   },
   tokenCalls: (all: boolean, have?: ApiCall[]) => get<ApiCall[]>(w(`/api/tokens/calls${all ? "?all=1" : ""}`), have),
   createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", w("/api/tokens"), t),
