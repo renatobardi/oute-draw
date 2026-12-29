@@ -793,6 +793,39 @@ for (const [dx, dy, copyFirst] of [[45, 0, false], [45, 0, true], [58, 0, false]
   }
 });
 
+// Muitas cópias do diagrama no mesmo lugar ou quase: a procura lê só as primeiras linhas de cada gaveta (`PER_SPOT`), e a linha
+// certa podia ficar de fora. Cada cópia fica deslocada da anterior; o original entra antes, no meio ou depois delas.
+test("Aplicar com 1 a 30 cópias empilhadas: nenhuma ponta do original fica fora da linha dele", async () => {
+  let run = 0;
+  for (const count of [1, 4, 7, 8, 9, 12, 30]) {
+    for (const place of ["antes", "no meio", "depois"] as const) {
+      for (const [dx, dy] of [[0, 2000], [0, -2000], [3, 2000], [58, 0], [20, 300], [2, -300]] as const) {
+        for (const by of [58, -40, 30]) {
+          const code = await scene();
+          const copies = Array.from({ length: count }, (_, k) => code.map((e) => ({ ...e, id: `${e.id}-c${k}`, x: e.x + dx * (k + 1), y: e.y + dy * (k + 1) })));
+          const at = place === "antes" ? 0 : place === "depois" ? count : Math.floor(count / 2);
+          const first = [...copies.slice(0, at).flat(), ...code, ...copies.slice(at).flat()];
+          const w = await world(2, 100 + run++, first);
+          const mine = (e: El) => code.some((c) => c.id === e.id);
+          const what = `${count} cópias, original ${place}, (${dx},${dy}), arrasto ${by}`;
+          const onOriginal = (when: string) => {
+            for (const [i, page] of w.pages.entries()) for (const row of miss(page.els.filter(mine))) assert.ok(row[0] <= 2 && row[1] <= 2, `${what}, ${when}: página ${i}: ${JSON.stringify(row)}`);
+          };
+          publish(w, 0, drag(w.pages[0].els, (e) => mine(e) && !!partsOf("api")(e), by, 0));
+          drain(w);
+          onOriginal("depois do arrasto");
+          publish(w, 0, w.pages[0].els.map((e) => {
+            const was = code.find((c) => c.id === e.id);
+            return was ? { ...was, version: e.version + 1 } : e;
+          }));
+          drain(w);
+          onOriginal("depois de Aplicar");
+        }
+      }
+    }
+  }
+});
+
 test("`turns` ausente, negativo, texto, enorme ou de outro tipo vale 0, e o que se escreve é inteiro de 0 a 1e9", async () => {
   const first = await scene();
   // [o que a mensagem trazia, os turnos de `pessoa > api` depois de a API andar]: a ponta da API (a segunda) sobe um.
