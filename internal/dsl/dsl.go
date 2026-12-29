@@ -36,9 +36,9 @@ const (
 
 	maxCallStack = 4_000
 
-	// keepPart of keepOf is how much of the deadline may be gone when Apply starts to keep what
-	// was put by hand.
-	keepPart, keepOf = 9, 10
+	// keepPart of keepOf is the part of the deadline by which Apply has to be done keeping what
+	// was put by hand; the rest is for writing the answer.
+	keepPart, keepOf = 19, 20
 
 	// FrameMaxNodes and FrameMaxEdges are the AI's budget for one frame (web/src/dsl/frames.ts).
 	FrameMaxNodes = 9
@@ -158,8 +158,8 @@ func (e *Engine) ApplyWith(ctx context.Context, source string, elements []json.R
 		team = []TeamIcon{}
 	}
 	icons, _ := json.Marshal(team)
-	// Keeping what is by hand comes after the layout and must not cost the answer: past this
-	// part of the deadline the diagram goes out without it, with a warning.
+	// Keeping what is by hand comes after the layout and must not cost the answer: when it would
+	// not end by this part of the deadline, the diagram goes out without it, with a warning.
 	keep, err := json.Marshal(struct {
 		Team   json.RawMessage `json:"team,omitempty"`
 		Within int64           `json:"within"`

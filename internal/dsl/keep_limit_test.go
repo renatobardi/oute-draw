@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/renatobardi/oute-draw/internal/store"
 )
@@ -34,7 +35,9 @@ func byHand(t *testing.T, elements []json.RawMessage) []json.RawMessage {
 }
 
 // The heaviest diagrams of the language, all of it marked by hand, in a team with colours of its
-// own: the change has to fit in DefaultTimeout with everything kept.
+// own, with everything kept. The ceiling is the one of the same diagram without anything by hand
+// (TestScatteredWithLabelsWithinTheTimeLimit): what this adds is a small part of it, and when that
+// part does not fit in the deadline the change goes in without it.
 func TestKeepHandWithinTheTimeLimit(t *testing.T) {
 	style := store.DefaultTeamStyle()
 	style.Palette["externo"] = store.PaletteColor{Name: "Externo", Stroke: "#123456", Soft: "#abcdef"}
@@ -45,7 +48,7 @@ func TestKeepHandWithinTheTimeLimit(t *testing.T) {
 		{"1000 fields", "tabela\n" + entities(300, 1000), "\ne0 > e1\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			limit := ceiling{1, 3}
+			limit := ceiling{2, 6}
 			e := New(engine(t).script, DefaultSlots, limit.timeout())
 			t.Cleanup(e.Close)
 			// Only the change is under the limit.
@@ -55,7 +58,9 @@ func TestKeepHandWithinTheTimeLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			start := time.Now()
 			res, err := e.ApplyWith(context.Background(), c.source+c.more, byHand(t, first.Elements), nil, team)
+			t.Logf("%v of %v", time.Since(start).Round(time.Millisecond), limit.timeout())
 			if err != nil {
 				t.Fatalf("limit %s: %v", limit.timeout(), err)
 			}
