@@ -58,7 +58,12 @@ na gravação:
 O caminho de volta: `Engine.ApplyMarkdown` (`internal/dsl/document.go`, com o código de `web/src/agent/`) recebe os
 registros do documento e o Markdown inteiro de um agente, e devolve a mudança que leva um ao outro, o documento junto num
 registro só e os avisos do que foi convertido. Quem o usa é a ferramenta `update_document` do MCP e
-`PUT /api/v1/scenes/{id}/document` ([API](api.md#gravar-o-documento-update_document)).
+`PUT /api/v1/scenes/{id}/document` ([API](api.md#gravar-o-documento-update_document)). Para mudar só trechos,
+`edit_document` e `POST …/document/edits` ([API](api.md#trocar-trechos-do-documento-edit_document)) trocam os trechos no
+Markdown da leitura e passam o texto que resulta pelo mesmo caminho.
+
+Um token sem o escopo `read` não tem com o que comparar: tudo o que havia sai e o texto entra inteiro
+(`Engine.ReplaceMarkdown`).
 
 O que mudou se acha comparando o Markdown novo com a leitura do documento gravado. O bloco que voltou como a leitura o
 escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mesmo tempo é preservado; dentro de uma lista

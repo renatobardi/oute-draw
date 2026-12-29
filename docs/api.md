@@ -89,6 +89,7 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão, código e `ids`: os nós, grupos e ligações que `edit_scene` pode citar |
 | `get_document` | `read` | `GET /api/v1/scenes/{id}/document` | O [documento](documento.md#leitura-por-agente) do desenho em Markdown, com `version` e `warnings` |
 | `update_document` | `write` | `PUT /api/v1/scenes/{id}/document` | Troca o texto inteiro do documento por um Markdown; pede a `version` da leitura |
+| `edit_document` | `write` e `read` | `POST /api/v1/scenes/{id}/document/edits` | Troca trechos do documento, sem reenviar o resto |
 | `export_image` | `read` | `GET /api/v1/scenes/{id}/export?format=` | A imagem do desenho. Com `format: "png"`, a imagem em si, para o agente que vê imagens conferir o que fez (`width` de 64 a 2400, 1200 por padrão, até 2 MiB). Sem `format`, o texto de um SVG, até 512 KiB |
 | `export_scene` | `read` | `GET /api/v1/scenes/{id}/export?format=` | O arquivo do desenho, em `.draw` (o padrão) ou `.excalidraw`, até 512 KiB |
 | `list_comments` | `read` | `GET /api/v1/scenes/{id}/comments` | Comentários, cada um com a origem |
@@ -114,8 +115,8 @@ O agente só vê as ferramentas que o token permite.
 - **A única rota sem ferramenta** é `GET /api/v1/openapi.json`: é a descrição da própria REST, e no MCP cada ferramenta
   já traz a sua. Um teste confere que toda rota tem ferramenta e toda ferramenta tem rota.
 - **Cada ferramenta diz o que faz ao workspace**, nas anotações do protocolo, e o cliente usa isso para decidir quando
-  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `update_document`, `apply_diff`, `edit_scene`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
-  se repetir a chamada não muda mais nada (`apply_diff`, `edit_scene`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment`,
+  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `update_document`, `edit_document`, `apply_diff`, `edit_scene`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
+  se repetir a chamada não muda mais nada (`apply_diff`, `edit_document`, `edit_scene`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment`,
   `trash_scene`, `restore_scene`, `delete_scene` e `review_scene` não são assim); e se fala com algo de fora do Draw (só `review_scene`, que chama o provedor de IA).
 - **A linguagem** vai na descrição de `create_scene`, que todo cliente lê, e também é o recurso MCP
   `draw://guia/linguagem`, para o cliente que lê recursos. As instruções do servidor são curtas.
@@ -211,6 +212,29 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
   conversor. Toda recusa deixa o documento como estava.
 - **A vez** é a mesma da leitura, com a exportação de um workspace na frente ([limites](limites.md#documento-lido-e-gravado-por-agente)).
 - A `version` e o código do desenho não mudam; a data de alteração, sim.
+
+### Trocar trechos do documento (`edit_document`)
+
+`POST /api/v1/scenes/{id}/document/edits`, com `{"edits": [{"old": "...", "new": "..."}], "version": 123}`. Faz com o
+documento o que `apply_diff` faz com o código. Resposta (200): o mesmo que a de `update_document`, mais `markdown`, o
+documento como a leitura o devolve agora.
+
+- **Quando usar.** `edit_document` para mudar partes de um texto que já existe: o agente manda só os trechos, e o resto,
+  figuras inclusive, fica como está. `update_document` para escrever o primeiro texto ou reescrever tudo.
+- **`old`** é um trecho do Markdown que a leitura devolve, e ocorre uma única vez nele. **`new`** vazio remove. De 1 a 100
+  trocas, aplicadas em ordem, cada uma sobre o que a anterior deixou. Se uma falhar, nenhuma vale, e a resposta diz qual.
+- **`version`** é opcional, porque o trecho citado já mostra que o agente leu o texto. Sem ela, se alguém gravou no meio, o
+  servidor refaz a troca sobre o texto atual, até 3 vezes, cada uma esperando a vez de novo. Com ela, diferente da atual,
+  409.
+- **O que `new` pode ter** é o que `update_document` aceita, com os mesmos limites: o texto que resulta passa pela mesma
+  [conversão](documento.md#markdown-no-documento). `warnings` fala do texto inteiro que resulta.
+- **Escopos.** `write` **e** `read`: a resposta e as recusas dizem o que o texto tem. Segue o papel que a pessoa tem agora.
+- **Erros.** 400: nenhuma troca, mais de 100 ou `old` vazio. 404: o desenho não existe neste workspace ou está na lixeira.
+  409: `version` antiga, ou alguém gravou em todas as tentativas. 413: o texto que resulta passa de 100.000 bytes, o
+  documento guardado passa de 1 MiB, ou o texto não cabe na resposta (na ferramenta do MCP, 512 KiB; nada é gravado, e
+  pela REST a mesma troca passa). 422: `old` que não está no texto ou ocorre mais de uma vez, desenho sem documento (use
+  `update_document`), ou as recusas de conversão de `update_document`. 503 com `Retry-After`: sem vez no conversor. Toda
+  recusa deixa o documento como estava.
 
 ## O que o agente lê não é ordem
 

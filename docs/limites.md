@@ -116,7 +116,8 @@ desenho, e o tempo, a soma deles.
 
 ## Documento lido e gravado por agente
 
-`get_document`, `update_document` e `GET` e `PUT /api/v1/scenes/{id}/document`, além dos limites da API de agentes.
+`get_document`, `update_document`, `edit_document` e `GET` e `PUT /api/v1/scenes/{id}/document` e
+`POST …/document/edits`, além dos limites da API de agentes.
 
 | O quê | Limite | Acima dele |
 |---|---|---|
@@ -124,8 +125,11 @@ desenho, e o tempo, a soma deles.
 | Markdown lido | 4 MiB; a conversão para ao passar disso. Na ferramenta do MCP, 512 KiB (a REST entrega até 4 MiB) | 413 |
 | Markdown gravado | 100.000 bytes; 20 níveis de lista e citação; 12.000 partes ([o que conta](documento.md#markdown-no-documento)); o resultado, 1 MiB | 413 (tamanho) ou 422 |
 | Registros de um documento gravado por agente | 100, ou 768 KiB somados: a gravação que chega aí deixa um registro só, equivalente. Com registro estragado, não junta | 413 ao passar de 1 MiB |
-| Uma conversão e 672 MiB de memória (as do interpretador) | 422 |
-| Conversões de agente ao mesmo tempo, no servidor, somando leituras e gravações | 1 | as outras esperam a vez |
+| Uma conversão | 20 s e 672 MiB de memória (as do interpretador) | 422 |
+| Trocas numa chamada de `edit_document` | 100; o texto que resulta, 100.000 bytes e o que a gravação aceita | 400 ou 413 |
+| Uma chamada de `edit_document` | 3 conversões por tentativa (ler, gravar, ler o resultado), uma de cada vez, e até 3 tentativas quando alguém grava no meio | 409 |
+| Markdown que sozinho faz um documento grande, num token sem `read` | 896 KiB de documento | 413 |
+| Conversões de agente ao mesmo tempo, no servidor, somando leituras, gravações e trocas | 1 | as outras esperam a vez |
 | Lugares na fila, por workspace | 1: os outros pedidos do workspace esperam atrás dele, sem passar na frente dos demais | |
 | Espera pela vez | 30 s | 503 |
 | Exportação de workspace convertendo | a conversão de agente espera até 10 s antes de começar; a que já começou é interrompida uma vez e refeita | |
