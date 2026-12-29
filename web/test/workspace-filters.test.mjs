@@ -410,6 +410,7 @@ const drawings = async (address, answer = () => [scene("44444444-4444-4444-8444-
     if (url.pathname === "/api/w/time-teste/scenes") {
       const q = Object.fromEntries(url.searchParams);
       asked.push(q);
+      if (q.collection && q.collection !== "none" && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.collection)) return json({ error: "sort, owner or collection is not on the list" }, 400);
       return json(answer(q));
     }
     if (url.pathname === "/api/w/time-teste/users") return json([person(EU, "Eu", "owner"), person(BIA, "Bia", "editor")]);
@@ -513,4 +514,20 @@ test("desenhos: abrir um desenho guarda a tela com a ordem e o filtro, para volt
   assert.equal(win.location.pathname, "/w/time-teste/scene/44444444-4444-4444-8444-444444444444");
   assert.deepEqual(win.history.state.from, { kind: "all", choice: { sort: "created", owner: BIA } });
   await view.unmount();
+});
+
+test("desenhos: endereço de coleção com um id que o servidor recusa abre vazio, sem erro e sem o pedido", async () => {
+  for (const id of ["abc", "ABCDEF00-1111-4222-8333-444444444444", "a_b-1", "a".repeat(64)]) {
+    const view = await drawings(`/colecao/${id}`, () => []);
+    const text = view.host.textContent;
+    assert.ok(text.includes("Nenhum desenho aqui ainda"), `${id}: ${text.slice(0, 200)}`);
+    assert.ok(!text.includes("Não foi possível carregar") && !text.includes("O pedido não foi aceito"), id);
+    assert.ok(view.asked.every((q) => !q.collection), `${id}: ${JSON.stringify(view.asked)}`);
+    // A atualização sozinha também não pergunta.
+    const before = view.asked.length;
+    await lib.act(async () => void win.dispatchEvent(new win.Event("focus")));
+    await view.settle();
+    assert.ok(view.asked.slice(before).every((q) => !q.collection), `${id}: ${JSON.stringify(view.asked.slice(before))}`);
+    await view.unmount();
+  }
 });
