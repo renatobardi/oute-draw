@@ -512,3 +512,16 @@ func TestAnAnswerInTheTableModeIsRefused(t *testing.T) {
 		t.Fatalf("%d calls: %+v", len(calls), calls)
 	}
 }
+
+// Nor is the grid (#441).
+func TestAnAnswerInTheGridModeIsRefused(t *testing.T) {
+	e := withAI(t, true, true)
+	e.fake.reply("// tipo: dados\n"+cardGrid, flowReply)
+	if a := e.answer(e.ask("story map"), 200); a.Code != flowReply {
+		t.Fatalf("answer = %+v", a)
+	}
+	calls := e.fake.calls()
+	if len(calls) != 2 || !strings.Contains(calls[1].prompt, "the mode grade (grid) is not available to the AI: use one of the types") {
+		t.Fatalf("%d calls: %+v", len(calls), calls)
+	}
+}

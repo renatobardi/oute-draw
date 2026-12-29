@@ -257,6 +257,7 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
       if (el.type === "text") {
         style.set("strokeColor", "none").set("fillColor", "none").set("verticalAlign", "top");
         textStyle(style, el);
+        if (el.angle) style.set("rotation", String(round((el.angle * 180) / Math.PI)));
       } else if (el.type === "image") {
         const file = el.fileId ? files[el.fileId] : undefined;
         style.clear();

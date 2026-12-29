@@ -4,7 +4,7 @@ import type { Diagram, DiagramEdge, DiagramField, DiagramNode } from "./model.ts
 import { KEYWORDS, STYLE_KEYS, fold, iconWord, roleWord, shapeWord, styleWord } from "./vocab.ts";
 
 /** As palavras que, sozinhas na primeira linha, ligam um modo. */
-const MODES: string[] = [KEYWORDS.pt.sequence, KEYWORDS.en.sequence, KEYWORDS.pt.swimlane, KEYWORDS.en.swimlane, KEYWORDS.pt.table, KEYWORDS.en.table];
+const MODES: string[] = [KEYWORDS.pt.sequence, KEYWORDS.en.sequence, KEYWORDS.pt.swimlane, KEYWORDS.en.swimlane, KEYWORDS.pt.table, KEYWORDS.en.table, KEYWORDS.pt.grid, KEYWORDS.en.grid];
 
 const quote = (s: string) => `"${s.replace(/\s+/g, " ").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
@@ -31,13 +31,18 @@ export const printDsl = (d: Diagram): string => {
   if (d.title) blocks.push(`${words.title}: ${edgeLabel(d.title)}`);
 
   const node = (n: DiagramNode) => {
+    const track = (names: string[] | number | undefined, i: number) => (Array.isArray(names) ? quote(names[i]) : String(i + 1));
+    const cell = d.board && n.cell;
     const attrs = [
+      ...(cell ? [`${words.column}: ${track(d.board!.columns, cell.column)}`] : []),
+      ...(cell && d.board!.rows ? [`${words.row}: ${track(d.board!.rows, cell.row)}`] : []),
+      ...(cell && cell.span > 1 ? [`${words.span}: ${cell.span}`] : []),
       ...(n.icon ? [`${words.icon}: ${iconWord(n.icon, d.lang)}`] : []),
       ...(n.shape ? [`${words.shape}: ${shapeWord(n.shape, d.lang)}`] : []),
       ...(n.caption ? [`${words.caption}: ${quote(n.caption)}`] : []),
       ...(n.role ? [`${words.role}: ${roleWord(n.role, d.lang)}`] : []),
     ];
-    // Um nó chamado `sequencia`, `raia` ou `tabela` e mais nada, sozinho na linha, seria lido como o modo (#382, #439, #440): o rótulo escrito evita.
+    // Um nó chamado `sequencia`, `raia`, `tabela` ou `grade` e mais nada, sozinho na linha, seria lido como o modo (#382, #439, #440, #441): o rótulo escrito evita.
     const bare = n.label === n.id && !attrs.length && MODES.includes(fold(n.id));
     const label = n.label === n.id && !bare ? "" : ` ${quote(n.label)}`;
     return `${n.id}${label}${attrs.length ? ` [${attrs.join(", ")}]` : ""}`;
@@ -48,6 +53,13 @@ export const printDsl = (d: Diagram): string => {
   const entity = (n: DiagramNode) => [`${node(n)} {`, ...n.fields!.map(field), "}"].join("\n");
   if (d.table) {
     blocks.push([`${words.columns}: ${d.table.columns.map(quote).join(", ")}`, ...d.table.rows.map((r) => `${words.row}: ${r.map(word).join(", ")}`)].join("\n"));
+  }
+
+  // Grade (#441): as colunas, as linhas e os eixos vêm antes dos cartões.
+  if (d.board) {
+    const { columns, rows, axes } = d.board;
+    const list = (key: string, names: string[] | number | undefined) => (names ? [`${key}: ${Array.isArray(names) ? names.map(quote).join(", ") : names}`] : []);
+    blocks.push([...list(words.columns, columns), ...list(words.rows, rows), ...list(words.axes, axes)].join("\n"));
   }
 
   const inside = (parent: string | null, indent: string): { order: number; lines: string[]; group: boolean }[] =>

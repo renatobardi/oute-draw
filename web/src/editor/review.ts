@@ -13,7 +13,7 @@ export const reviewSummary = (r: Pick<ReviewResult, "created" | "skipped">): str
 };
 
 /** Por que a revisão não rodou, em português (o servidor responde em inglês). */
-export const reviewFailureText = (status: number, swimlane = false, table = false): string => {
+export const reviewFailureText = (status: number, swimlane = false, table = false, grid = false): string => {
   switch (status) {
     case 402:
       return "O crédito de IA do workspace acabou. Ponha sua própria chave nas Configurações.";
@@ -22,6 +22,7 @@ export const reviewFailureText = (status: number, swimlane = false, table = fals
     case 422:
       if (swimlane) return "A revisão ainda não vale para a raia: ela confere arquitetura e segurança.";
       if (table) return "A revisão ainda não vale para a tabela: ela confere arquitetura e segurança.";
+      if (grid) return "A revisão ainda não vale para a grade: ela confere arquitetura e segurança.";
       return "Este desenho não tem diagrama feito por código para revisar.";
     case 429:
       return "A IA pediu para esperar. Tente de novo em instantes.";
