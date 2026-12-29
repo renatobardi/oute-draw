@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { actionText, detailText, targetText, type AuditEvent } from "./auditText.ts";
+import { ACTION_OPTIONS, auditQuery, actionText, detailText, targetText, type AuditEvent } from "./auditText.ts";
 
 const event = (over: Partial<AuditEvent>): AuditEvent => ({ id: "1", at: "2026-12-23T10:00:00Z", action: "scene.trashed", actor: "Ana", actorEmail: "", targetKind: "scene", targetId: "3f2a1b9c-0000-4000-8000-000000000000", target: "Fluxo", detail: {}, ip: "192.0.2.1", ...over });
 
@@ -42,4 +42,38 @@ test("a ação de um agente aparece como feita por agente, a da pessoa não", ()
   // O valor tem de ser exatamente "api": o que vier de outro jeito não vira "por agente".
   for (const via of ["API", "web", "", 1, null, {}, ["api"]]) assert.equal(detailText(event({ detail: { via } })), "");
   assert.equal(detailText(event({ action: "scene.trashed", detail: { via: "<b>api</b>" } })), "");
+});
+
+// ---------------------------------------------------------------- filtros (#497)
+
+const none = { action: "", actor: "", from: "", to: "" };
+const local = (y: number, m: number, d: number) => new Date(y, m - 1, d).toISOString();
+
+test("o pedido leva só o filtro preenchido", () => {
+  assert.equal(auditQuery(none), "");
+  assert.equal(auditQuery({ ...none, action: "link.created" }), "action=link.created");
+  assert.equal(auditQuery({ ...none, actor: "a&b" }), "actor=a%26b");
+});
+
+test("o período vai do começo do dia 'de' ao fim do dia 'até', no fuso de quem olha", () => {
+  const q = new URLSearchParams(auditQuery({ ...none, from: "2026-12-05", to: "2026-12-31" }));
+  assert.equal(q.get("from"), local(2026, 12, 5));
+  assert.equal(q.get("to"), local(2027, 1, 1), "o dia 'até' inteiro entra");
+  assert.equal(new URLSearchParams(auditQuery({ ...none, to: "2026-02-28" })).get("to"), local(2026, 3, 1));
+});
+
+test("data pela metade, ou que não é data, fica fora do pedido", () => {
+  // Enquanto se digita o ano, o campo de data passa por 0002, 0020 e 0202.
+  for (const bad of ["0002-12-05", "0202-12-05", "1999-12-31", "2026-13-01", "2026-02-30", "12026-01-01", "ontem", "2026-12", "2026-12-05T10:00"]) {
+    assert.equal(auditQuery({ ...none, from: bad, to: bad }), "", bad);
+  }
+});
+
+test("as ações que se pode escolher são as que têm texto, em ordem", () => {
+  const values = ACTION_OPTIONS.map(([v]) => v);
+  assert.equal(values[0], "");
+  assert.ok(values.includes("scene.trashed") && values.includes("platform.suspended"));
+  const labels = ACTION_OPTIONS.slice(1).map(([, l]) => l);
+  assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b, "pt-BR")));
+  for (const [v, l] of ACTION_OPTIONS.slice(1)) assert.notEqual(v, l);
 });

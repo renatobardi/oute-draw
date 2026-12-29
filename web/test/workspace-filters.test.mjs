@@ -281,3 +281,84 @@ test("tokens: sem resultado, o vazio de sempre; sem token nenhum, não há o que
   assert.equal(toolsButton(none.host), null);
   await none.unmount();
 });
+
+// ---------------------------------------------------------------- auditoria
+
+const line = (id, extra = {}) => ({ id, at: "2026-12-20T12:00:00Z", action: "scene.trashed", actor: "Érica", actorEmail: "erica@exemplo.test", actorId: "eu", targetKind: "scene", targetId: id, target: `Desenho ${id}`, detail: {}, ip: "192.0.2.1", ...extra });
+/** A auditoria com um servidor que guarda cada pedido; `answer` diz o que volta. */
+const auditScreen = async (answer = () => ({ events: [line("1"), line("2", { actor: "Saiu", actorEmail: "saiu@exemplo.test", actorId: "saiu" })], next: "" })) => {
+  const asked = [];
+  globalThis.fetch = async (path) => {
+    const url = new URL(String(path), "http://draw.test");
+    assert.equal(url.pathname, "/api/w/time-teste/audit");
+    asked.push(url.searchParams);
+    return json(await answer(url.searchParams));
+  };
+  const view = await mount(lib.createElement(lib.Audit, { users: people }));
+  return { ...view, asked, last: () => Object.fromEntries(asked.at(-1)), rows: () => firstCells(view.host, (tr) => tr.querySelectorAll("td")[2].textContent) };
+};
+
+test("auditoria: ação, pessoa e período vão no pedido ao servidor", async () => {
+  const view = await auditScreen();
+  assert.deepEqual(view.last(), {});
+  const action = await tool(view.host, "Ação");
+  assert.ok(options(action).includes("Criou um link"));
+  await fill(action, "link.created");
+  assert.deepEqual(view.last(), { action: "link.created" });
+  const who = await tool(view.host, "Pessoa");
+  // Os membros e quem aparece no registro, mesmo já fora do workspace.
+  assert.deepEqual(options(who), ["Qualquer pessoa", "Ana (ana.souza@exemplo.test)", "bruno (bruno@exemplo.test)", "Érica (erica@exemplo.test)", "Saiu (saiu@exemplo.test)"]);
+  await fill(who, "saiu");
+  assert.deepEqual(view.last(), { action: "link.created", actor: "saiu" });
+  await fill(await tool(view.host, "De", "input"), "2026-12-01");
+  await fill(await tool(view.host, "Até", "input"), "2026-12-10");
+  assert.deepEqual(view.last(), { action: "link.created", actor: "saiu", from: new Date(2026, 11, 1).toISOString(), to: new Date(2026, 11, 11).toISOString() });
+  assert.match(toolsButton(view.host).getAttribute("aria-label"), /4 em uso/);
+  assert.equal(toolsButton(view.host).getAttribute("aria-expanded"), "true", "escolher não fecha o painel");
+  await view.unmount();
+});
+
+test("auditoria: 'Carregar mais' e a atualização sozinha pedem com o mesmo filtro", async () => {
+  const view = await auditScreen((q) => (q.get("before") ? { events: [line("3")], next: "" } : { events: [line("1")], next: "1_a" }));
+  await fill(await tool(view.host, "Ação"), "scene.trashed");
+  await click(toolsButton(view.host));
+  await click(buttonNamed(view.host, "Carregar mais"));
+  assert.deepEqual(view.last(), { action: "scene.trashed", before: "1_a" });
+  assert.deepEqual(view.rows(), ["Desenho 1", "Desenho 3"]);
+  await view.unmount();
+
+  const fresh = await auditScreen();
+  await fill(await tool(fresh.host, "Ação"), "link.created");
+  await click(toolsButton(fresh.host));
+  await lib.act(async () => document.activeElement?.blur());
+  const before = fresh.asked.length;
+  await lib.act(async () => void win.dispatchEvent(new win.Event("focus")));
+  await lib.act(async () => {});
+  assert.equal(fresh.asked.length, before + 1, "a janela que volta pede de novo");
+  assert.deepEqual(fresh.last(), { action: "link.created" });
+  await fresh.unmount();
+});
+
+test("auditoria: filtro sem resultado diz 'Nada encontrado' e limpa; a resposta do filtro antigo não aparece", async () => {
+  let release;
+  const held = new Promise((r) => (release = r));
+  const view = await auditScreen(async (q) => {
+    if (q.get("action") === "link.created") {
+      await held;
+      return { events: [line("velha")], next: "" };
+    }
+    if (q.get("action") === "token.created") return { events: [], next: "" };
+    return { events: [line("1")], next: "" };
+  });
+  await fill(await tool(view.host, "Ação"), "link.created");
+  await fill(await tool(view.host, "Ação"), "token.created");
+  await lib.act(async () => release());
+  await lib.act(async () => new Promise((r) => setTimeout(r, 10)));
+  assert.ok(view.host.textContent.includes("Nada encontrado"));
+  assert.ok(!view.host.textContent.includes("Nada registrado ainda"));
+  assert.ok(!view.host.textContent.includes("Desenho velha"));
+  await click(buttonNamed(view.host, "Limpar filtros"));
+  assert.deepEqual(view.last(), {});
+  assert.deepEqual(view.rows(), ["Desenho 1"]);
+  await view.unmount();
+});
