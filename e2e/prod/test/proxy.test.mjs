@@ -21,7 +21,7 @@ test("sem a linha das rotas livres, o proxy não sobe", () => {
 
 test("a identidade vem só do cookie, e um e-mail que não é e-mail vale como sem login", () => {
   assert.equal(identityOf(`a=b; ${IDENTITY_COOKIE}=${encodeURIComponent("Ana-E2E@Exemplo.test")}; c=d`), "ana-e2e@exemplo.test");
-  for (const v of ["", "a=b", `${IDENTITY_COOKIE}=`, `${IDENTITY_COOKIE}=sem-arroba`, `${IDENTITY_COOKIE}=${encodeURIComponent("a@b.test\r\nX-Evil: 1")}`]) assert.equal(identityOf(v), "", v);
+  for (const v of ["", "a=b", `${IDENTITY_COOKIE}=`, `${IDENTITY_COOKIE}=sem-arroba`, `${IDENTITY_COOKIE}=%E0`, `${IDENTITY_COOKIE}=${encodeURIComponent("a@b.test\r\nX-Evil: 1")}`]) assert.equal(identityOf(v), "", v);
 });
 
 test("o que o cliente manda de identidade é descartado, o cookie do proxy não segue e o Host fica", () => {

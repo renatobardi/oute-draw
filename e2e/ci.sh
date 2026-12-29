@@ -18,7 +18,7 @@ plano() {
   [[ "$partes" =~ ^[1-9][0-9]*$ ]] || { echo "E2E_PARTES inválido: $partes" >&2; exit 2; }
   todas="[$(seq -s, 1 "$partes")]"
   # Na dúvida roda: sem as duas pontas, ou sem a lista, o PR conta como mudança do produto.
-  if [[ -n "$base" && -n "$head" ]] && arquivos="$(git diff --name-only "$base...$head" 2>/dev/null)" && [[ -n "$arquivos" ]]; then
+  if [[ -n "$base" && -n "$head" ]] && arquivos="$(git diff --name-only --no-renames "$base...$head" 2>/dev/null)" && [[ -n "$arquivos" ]]; then
     fora="$(grep -cvE '^(docs/|[^/]+\.md$)' <<<"$arquivos" || true)"
     if [[ "$fora" == 0 ]]; then
       printf 'partes=[]\nmotivo=PR só de documentação (%s arquivo(s), todos em docs/ ou .md na raiz): o produto não mudou, o roteiro não roda\n' "$(wc -l <<<"$arquivos" | tr -d ' ')" >>"$saida_gh"

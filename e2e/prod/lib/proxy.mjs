@@ -31,7 +31,12 @@ export const isFree = (routes, method, path) => routes.some((r) => (!r.method ||
 export const identityOf = (cookieHeader = "") => {
   for (const part of cookieHeader.split(/;\s*/)) {
     if (!part.startsWith(`${COOKIE}=`)) continue;
-    const v = decodeURIComponent(part.slice(COOKIE.length + 1)).toLowerCase();
+    let v;
+    try {
+      v = decodeURIComponent(part.slice(COOKIE.length + 1)).toLowerCase();
+    } catch {
+      return ""; // um cookie malformado vale como sem login, e não derruba o proxy
+    }
     return EMAIL.test(v) ? v : "";
   }
   return "";

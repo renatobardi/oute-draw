@@ -65,8 +65,8 @@ roteiro para na suíte 02 e não escreve nada.
 
 ## O que ele não cobre
 
-- **Segunda conta, na produção:** aceitar convite, trocar papel, sair do workspace, menção e o e-mail de menção. No CI a
-  jornada `19-duas-contas` convida, aceita, troca o papel de Leitor para Editor e sai do workspace; menção continua de fora.
+- **Segunda conta, na produção:** aceitar convite, trocar papel, remover membro, sair do workspace, menção e o e-mail de menção. No CI a
+  jornada `19-duas-contas` convida, aceita, troca o papel de Leitor para Editor e sai do workspace; menção e remover membro (pela tela, por quem é dono) continuam de fora.
 - **IA paga:** texto para diagrama, imagem para diagrama, edição e revisão gastam crédito real.
 - **Chamada de voz e de tela.**
 - **Admin da plataforma** e **excluir a conta**: barrados pela guarda.
@@ -141,7 +141,7 @@ resultado de cada passo.
 - **Sem segredo e sem produção.** Nada vem de `secrets.*`. O banco, o app, o proxy e o e-mail são locais e somem no fim do
   job. A IA existe com uma chave de mentira, e o app não tem como sair (`HTTPS_PROXY` aponta para uma porta fechada):
   o roteiro não gasta crédito, e nenhuma chamada de IA é feita. O e-mail vai para um servidor que só guarda; o convite
-  da jornada de duas contas confere que a mensagem chegou lá e a apaga no fim (a pasta não entra no artefato).
+  da jornada de duas contas confere que a mensagem chegou lá, e o `ci.sh` apaga a pasta no fim (ela não entra no artefato).
 - **O app sobe em `DRAW_AUTH_MODE=proxy`**, como na produção. Quem faz o papel do oauth2-proxy é `e2e/prod/lib/proxy.mjs`:
   quem leva o cookie `e2e_identidade` entra com aquele e-mail (o proxy o põe em `X-Forwarded-Email` e descarta o que o
   cliente mandar nesses cabeçalhos). Sem o cookie, só passa a lista de rotas livres que ele **lê do `deploy/compose.yaml`**
@@ -164,6 +164,8 @@ resultado de cada passo.
 Para reproduzir uma parte fora do CI, sem Docker, com um binário do app e um Postgres seu:
 
 ```sh
+make web                                   # o app embute web/dist; sem ele sobe sem tela
+(cd e2e/prod && npm ci && npx playwright install chromium)
 go build -o /tmp/draw ./cmd/oute-draw
 E2E_BINARIO=/tmp/draw E2E_BANCO_URL=postgres://…@127.0.0.1:5432/postgres E2E_SEM_INSTALAR=1 \
   SAIDA=/tmp/e2e-saida bash e2e/ci.sh parte 1 3      # o schema `draw` tem de existir e ser do papel

@@ -57,6 +57,23 @@ test("PR que muda o produto (ou o próprio E2E, ou o workflow) roda nas três pa
   }
 });
 
+test("arquivo do produto movido para docs/ conta como mudança do produto", () => {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-plano-"));
+  dirs.push(dir);
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@exemplo.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@exemplo.test" };
+  const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", env }).trim();
+  git("init", "-q", "-b", "main");
+  mkdirSync(join(dir, "web"));
+  writeFileSync(join(dir, "web/a.txt"), "conteúdo do produto, longo o bastante para o git ver o renome\n".repeat(5));
+  git("add", ".");
+  git("commit", "-qm", "base");
+  const base = git("rev-parse", "HEAD");
+  mkdirSync(join(dir, "docs"));
+  git("mv", "web/a.txt", "docs/a.txt");
+  git("commit", "-qm", "move");
+  assert.equal(plano({ dir, base, head: git("rev-parse", "HEAD") }).partes, "[1,2,3]");
+});
+
 test("na dúvida (sem as pontas, ou sem lista) roda", () => {
   const p = pr(["docs/a.md"]);
   assert.equal(plano({ ...p, base: "", head: "" }).partes, "[1,2,3]");
