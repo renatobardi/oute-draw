@@ -74,7 +74,7 @@ export const ToolSelect = ({ label, value, options, onChange }: { label: string;
 const LABEL = "Ordenar e filtrar";
 
 /**
- * O botão "Ordenar e filtrar" e o que ele abre: os campos que quem usa passa. Não é uma janela modal:
+ * O botão "Ordenar e filtrar" (ou o `label` de quem não tem ordem) e os campos que quem usa passa. Não é uma janela modal:
  * fecha pelo próprio botão, por Esc, por clique fora e quando o Tab sai dele. `active` é quantas
  * escolhas estão fora do padrão.
  */

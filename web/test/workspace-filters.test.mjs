@@ -133,7 +133,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 const toolsButton = (host) => host.querySelector('button[aria-label^="Ordenar e filtrar"], button[aria-label^="Filtrar"]');
 const tools = async (host) => {
   if (toolsButton(host).getAttribute("aria-expanded") !== "true") await click(toolsButton(host));
-  return host.querySelector('[role="group"][aria-label="Ordenar e filtrar"]');
+  return host.querySelector(`[role="group"][aria-label="${toolsButton(host).title}"]`);
 };
 /** O campo do painel pelo rótulo, abrindo o painel se preciso. */
 const tool = async (host, label, kind = "select") => {
