@@ -83,9 +83,10 @@ test("tokens: busca por nome, filtro por estado e ordem por criação ou último
   const pick = (query: string, state: "" | "ativo" | "revogado" | "vencido", sort: "created" | "used") => names(pickTokens(tokens, { query, state, sort }, now));
   assert.deepEqual(pick("copia", "", "created"), ["Cópia noturna"]);
   assert.deepEqual(pick("ANT", "", "created"), ["Antigo"]);
-  assert.deepEqual(pick("", "", "created"), ["agente", "Revogado e vencido", "Cópia noturna", "Antigo"]);
-  // Nunca usado vai para o fim.
-  assert.deepEqual(pick("", "", "used"), ["Antigo", "Cópia noturna", "Revogado e vencido", "agente"]);
+  // O revogado continua no fim da lista, como o servidor já mandava.
+  assert.deepEqual(pick("", "", "created"), ["agente", "Cópia noturna", "Antigo", "Revogado e vencido"]);
+  // Nunca usado vai depois dos usados.
+  assert.deepEqual(pick("", "", "used"), ["Antigo", "Cópia noturna", "agente", "Revogado e vencido"]);
   assert.deepEqual(pick("", "ativo", "created"), ["agente", "Cópia noturna"]);
   assert.deepEqual(pick("", "vencido", "created"), ["Antigo"]);
   assert.deepEqual(pick("", "revogado", "created"), ["Revogado e vencido"]);
