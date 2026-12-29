@@ -2,11 +2,16 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf16"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/renatobardi/oute-draw/internal/dsl"
 )
@@ -264,5 +269,239 @@ func TestAnEditThatDoesNotHoldChangesNothing(t *testing.T) {
 	}
 	if m := open.next(ctx); m["t"] != "document" {
 		t.Errorf("who has it open got %v", m)
+	}
+}
+
+// paragraphs is a document of one paragraph for each text, written by client 1, and where each
+// text is in it: its clock and its length.
+func paragraphs(texts ...string) (update []byte, at [][2]int) {
+	d := &ydoc{}
+	before := -1
+	for _, s := range texts {
+		before = d.element(yref{yroot, before}, "paragraph")
+		t := d.item(yref{before, -1}, "", 7, 1, yuint(nil, 6))
+		n := len(utf16.Encode([]rune(s)))
+		at = append(at, [2]int{d.item(yref{t, -1}, "", 4, n, ystring(nil, s)), n})
+	}
+	return d.update(), at
+}
+
+// typed is what another client adds at the end of a paragraph of paragraphs.
+func typed(client int, at [2]int, s string) []byte {
+	d := &ydoc{client: client}
+	d.item(yref{0, at[0] + at[1] - 1}, "", 4, len(utf16.Encode([]rune(s))), ystring(nil, s))
+	return d.update()
+}
+
+// erased takes the text of a paragraph of paragraphs out: no structs, and one range deleted.
+func erased(at [2]int) []byte {
+	out := yuint(nil, 0)                   // no client with structs
+	out = yuint(yuint(out, 1), 1)          // the ranges of one client, the client 1
+	out = yuint(out, 1)                    // one range
+	return yuint(yuint(out, at[0]), at[1]) // from this clock, this long
+}
+
+// meanwhile holds the drawing's row, so a write of an agent waits at its very end, after it
+// converted, and then puts what write gives in the document before it, n times. done waits for
+// the n writes and says how many were made.
+func (e *env) meanwhile(sceneID string, n int, write func(i int) []byte) (done func() int) {
+	e.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	conn := testConn(e.t)
+	seeEveryWorkspace(e.t, conn)
+	hold := func() pgx.Tx {
+		tx, err := conn.Begin(ctx)
+		if err == nil {
+			_, err = tx.Exec(ctx, `SELECT 1 FROM scenes WHERE id = $1 FOR NO KEY UPDATE`, sceneID)
+		}
+		if err != nil {
+			e.t.Error(err)
+			return nil
+		}
+		return tx
+	}
+	watch := testConn(e.t)
+	var made atomic.Int32
+	over := make(chan struct{})
+	stop := make(chan struct{})
+	// waiting is true once a write is at the row; false when there will be none.
+	waiting := func() bool {
+		for {
+			var held bool
+			if err := watch.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FROM scenes%FOR NO KEY UPDATE%')`).Scan(&held); err != nil {
+				return false
+			}
+			if held {
+				return true
+			}
+			select {
+			case <-stop:
+				return false
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}
+	tx := hold()
+	go func() {
+		defer close(over)
+		for i := 0; i < n && tx != nil; i++ {
+			if !waiting() {
+				_ = tx.Rollback(ctx)
+				return
+			}
+			e.storeUpdates(sceneID, write(i))
+			made.Add(1)
+			if err := tx.Commit(ctx); err != nil {
+				e.t.Error(err)
+			}
+			if i+1 < n {
+				tx = hold() // behind the write that was waiting, ahead of the next
+			}
+		}
+	}()
+	return func() int {
+		close(stop)
+		<-over
+		cancel()
+		return int(made.Load())
+	}
+}
+
+// Without a version, an edit made while somebody else writes is redone on what they wrote, and
+// both stay; with the version read, it is refused, and with an old one too.
+func TestAnEditKeepsWhatWasWrittenMeanwhile(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	tok := e.token(editor, "read", "write")
+	s, _ := e.tools(tok.Secret)
+	start := func() (string, [][2]int, int64) {
+		made := e.create(tok, "")
+		update, at := paragraphs("um", "dois")
+		e.storeUpdates(made.ID, update)
+		return made.ID, at, e.readDoc(tok.Secret, made.ID).Version
+	}
+	read := func(id string) string { return e.readDoc(tok.Secret, id).Markdown }
+
+	// Another paragraph, without a version: by both doors.
+	for _, door := range []string{"route", "tool"} {
+		id, at, _ := start()
+		done := e.meanwhile(id, 1, func(int) []byte { return typed(2, at[1], " e da pessoa") })
+		var got editedDoc
+		if door == "route" {
+			e.want(e.editDoc(tok.Secret, id, -1, "um", "um do agente"), 200).json(t, &got)
+		} else if text, failed := e.call(s, "edit_document", map[string]any{"id": id, "edits": []codeEdit{{"um", "um do agente"}}}, &got); failed {
+			t.Error(text)
+		}
+		const want = "um do agente\n\ndois e da pessoa\n"
+		if n := done(); n != 1 || got.Markdown != want || read(id) != want {
+			t.Errorf("%s: %d writes meanwhile, answered %q, read %q, want %q", door, n, got.Markdown, read(id), want)
+		}
+	}
+
+	// With the version read, a write in the middle is a 409, and the person's stays.
+	id, at, version := start()
+	done := e.meanwhile(id, 1, func(int) []byte { return typed(2, at[1], " e da pessoa") })
+	r := e.editDoc(tok.Secret, id, version, "um", "um do agente")
+	if n := done(); n != 1 || r.status != 409 || read(id) != "um\n\ndois e da pessoa\n" {
+		t.Errorf("a write in the middle with a version = %d %s, %d writes, read %q", r.status, r.body, n, read(id))
+	}
+
+	// An old version, or one nobody has: refused before anything, and stored to the byte as it was.
+	before := e.records(id)
+	for name, v := range map[string]int64{"old": version, "zero": 0, "future": version + 1000} {
+		if r := e.editDoc(tok.Secret, id, v, "um", "x"); r.status != 409 || !strings.Contains(string(r.body), "read it again") {
+			t.Errorf("%s version = %d %s", name, r.status, r.body)
+		}
+	}
+	if text, failed := e.call(s, "edit_document", map[string]any{"id": id, "version": version, "edits": []codeEdit{{"um", "x"}}}, nil); !failed || !strings.Contains(text, "read it again") {
+		t.Errorf("an old version by the tool: %v %s", failed, text)
+	}
+	if e.records(id) != before {
+		t.Error("a refused edit changed the document")
+	}
+	// The current one goes through.
+	e.want(e.editDoc(tok.Secret, id, e.readDoc(tok.Secret, id).Version, "um", "um só"), 200)
+
+	// The passage itself is taken out meanwhile: the new try says so.
+	id, at, _ = start()
+	done = e.meanwhile(id, 1, func(int) []byte { return erased(at[0]) })
+	r = e.editDoc(tok.Secret, id, -1, "um", "x")
+	if n := done(); n != 1 || r.status != 422 || !strings.Contains(string(r.body), "old is not in the document") || strings.Contains(read(id), "x") {
+		t.Errorf("the passage gone meanwhile = %d %s, %d writes, read %q", r.status, r.body, n, read(id))
+	}
+
+	// Somebody writes at every try: after saveAttempts it gives up, and their writes stay.
+	id, at, _ = start()
+	done = e.meanwhile(id, saveAttempts, func(i int) []byte { return typed(2+i, at[1], fmt.Sprint(" ", i)) })
+	r = e.editDoc(tok.Secret, id, -1, "um", "um do agente")
+	if n := done(); n != saveAttempts || r.status != 409 || strings.Contains(read(id), "agente") {
+		t.Errorf("writes at every try = %d %s, %d writes, read %q", r.status, r.body, n, read(id))
+	}
+}
+
+// Each new try stands in the line again: while another conversion has the turn, it waits.
+func TestEachNewTryOfAnEditGoesBackToTheLine(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	made := e.create(tok, "")
+	update, at := paragraphs("um", "dois")
+	e.storeUpdates(made.ID, update)
+
+	held := make(chan struct{})
+	done := e.meanwhile(made.ID, 1, func(int) []byte {
+		e.srv.documentTurns.reading <- struct{}{} // the first try left its turn before the write
+		close(held)
+		return typed(2, at[1], " e da pessoa")
+	})
+	answer := make(chan resp)
+	go func() { answer <- e.editDoc(tok.Secret, made.ID, -1, "um", "um do agente") }()
+	select {
+	case <-held:
+	case r := <-answer:
+		t.Fatalf("answered before the write of the person: %d %s", r.status, r.body)
+	}
+	select {
+	case r := <-answer:
+		t.Fatalf("the new try did not wait for its turn: %d %s", r.status, r.body)
+	case <-time.After(2 * time.Second):
+	}
+	<-e.srv.documentTurns.reading
+	var got editedDoc
+	e.want(<-answer, 200).json(t, &got)
+	if done() != 1 || got.Markdown != "um do agente\n\ndois e da pessoa\n" {
+		t.Errorf("after the turn: %q", got.Markdown)
+	}
+}
+
+// The longest a call takes: the three tries, each on the largest document accepted, within the
+// time the server gives a request (requestTime). The text is at the ceiling of the size and of
+// the parts, and somebody writes at every try but the last.
+func TestThreeTriesOfAnEditOfTheLargestDocumentFitInARequest(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	made := e.create(tok, "")
+	var text strings.Builder
+	for i := 0; i < 5_900 && text.Len() < dsl.MaxMarkdown-200; i++ {
+		fmt.Fprintf(&text, "**abcdefgh%d**\n\n", i%1000)
+	}
+	e.want(e.writeDoc(tok.Secret, made.ID, text.String()+"fim", -1), 200)
+
+	done := e.meanwhile(made.ID, saveAttempts-1, func(i int) []byte {
+		d := &ydoc{client: 2 + i}
+		d.text(d.element(yref{yroot, -1}, "paragraph"), fmt.Sprint("pessoa ", i))
+		return d.update()
+	})
+	start := time.Now()
+	r := e.editDoc(tok.Secret, made.ID, -1, "fim", "o fim")
+	took := time.Since(start)
+	n := done()
+	t.Logf("%d bytes of Markdown, %d tries: %v, %d", text.Len(), n+1, took.Round(time.Millisecond), r.status)
+	var got editedDoc
+	e.want(r, 200).json(t, &got)
+	if n != saveAttempts-1 || !strings.Contains(got.Markdown, "o fim") || !strings.Contains(got.Markdown, "pessoa 1") {
+		t.Errorf("%d writes meanwhile, answered %d bytes", n, len(got.Markdown))
+	}
+	if took > requestTime/2 {
+		t.Errorf("%v, over half of the %v a request has", took, requestTime)
 	}
 }
