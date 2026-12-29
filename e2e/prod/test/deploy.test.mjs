@@ -44,6 +44,22 @@ test("cada um dos três endereços reprova, em cada forma de defini-lo", () => {
   }
 });
 
+test("com o nome escapado no YAML, reprova também na linha de comando de outro serviço e num serviço de perfil inativo", () => {
+  const other = (yaml) => compose.replace("services:\n", `services:\n  outro:\n    image: busybox\n${yaml}`);
+  for (const what of ["login", "redeem", "validate"]) {
+    const forms = {
+      command: `    command: ["--${what}\\x2Durl=http://127.0.0.1:1/x"]\n`,
+      entrypoint: `    entrypoint: ["/x", "--${what}\\x2Durl=http://127.0.0.1:1/x"]\n`,
+      "perfil inativo": `    profiles: ["desligado"]\n    environment:\n      "OAUTH2_PROXY_${what.toUpperCase()}\\x5FURL": http://127.0.0.1:1/x\n`,
+    };
+    for (const [how, yaml] of Object.entries(forms)) {
+      const text = other(yaml);
+      assert.notEqual(text, compose, `o defeito "${how}" não entrou no compose`);
+      assert.notDeepEqual(deployOffenses(deployWith({ "compose.yaml": text })), [], `${what}: ${how} passou`);
+    }
+  }
+});
+
 test("o proxy só se configura pelo ambiente: linha de comando, entrypoint ou outro arquivo montado reprovam", () => {
   const forms = {
     command: inService('    command: ["--config=/etc/x.cfg"]\n'),
