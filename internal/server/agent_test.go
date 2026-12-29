@@ -634,6 +634,33 @@ func TestCodeEdits(t *testing.T) {
 	}
 }
 
+// apply_diff shares its rules with edit_document (#519) and answers what it always did: the
+// first edit that fails names the refusal, in order.
+func TestCodeEditRefusalsAreThoseOfAlways(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	tok := e.token(editor, "read", "write")
+	id := e.create(tok, "aa\n").ID
+	blank := e.create(tok, "").ID
+	for name, c := range map[string]struct {
+		id     string
+		edits  []codeEdit
+		status int
+		says   string
+	}{
+		"none":                  {id, nil, 400, `"send from 1 to 100 edits"`},
+		"empty old":             {id, []codeEdit{{"", "x"}}, 400, `"edit 1: old is empty"`},
+		"missing, then empty":   {id, []codeEdit{{"zz", "x"}, {"", "x"}}, 422, `"edit 1: old is not in the code; nothing was changed"`},
+		"empty, on no code yet": {blank, []codeEdit{{"", "x"}}, 422, `"this drawing has no code yet: send the whole code instead"`},
+		"too large":             {id, []codeEdit{{"aa", strings.Repeat("y", 90_000)}}, 413, `"the code became too large"`},
+	} {
+		r := e.agent("POST", "/api/v1/scenes/"+c.id+"/code/edits", tok.Secret, map[string]any{"edits": c.edits})
+		if r.status != c.status || strings.TrimSpace(string(r.body)) != `{"error":`+c.says+`}` {
+			t.Errorf("%s = %d %s, want %d %s", name, r.status, r.body, c.status, c.says)
+		}
+	}
+}
+
 // Agents that change the same drawing at once do not lose each other's edits.
 func TestConcurrentEdits(t *testing.T) {
 	e := setup(t)
