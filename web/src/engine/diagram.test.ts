@@ -66,7 +66,7 @@ const drag = (els: El[], who: (e: El) => boolean, dx: number, dy: number): El[] 
     return { ...e, x: abs[0][0], y: abs[0][1], points: abs.map(([x, y]: number[]) => [x - abs[0][0], y - abs[0][1]]), version: e.version + 1 };
   });
 };
-const settle = (follow: DiagramFollower, els: El[], rest = true) => apply(els, follow.behind(els, rest).patches);
+const settle = (follow: DiagramFollower, els: El[], rest = true, drop = false) => apply(els, follow.behind(els, rest, drop).patches);
 const places = (els: El[]) => els.map((e) => [e.id, Math.round(e.x * 10), Math.round(e.y * 10), (e.points ?? []).map((p: number[]) => p.map((v) => Math.round(v * 10)))]);
 const readable = (els: El[]) => decompile(els as never)!.diagram;
 
@@ -249,13 +249,66 @@ test("o rótulo da ligação traçada aqui não é movido de novo pelo acerto do
   assert.equal(labels.behind(out).size, 0);
 });
 
-test("raia: a faixa anda sozinha; o passo arrastado sobre a dobra fica com a ponta na borda", async () => {
-  const first = await scene(`raia\ngrupo "A" {\n  um "Um"\n  tres "Três"\n}\ngrupo "B" {\n  dois "Dois"\n}\num > dois\ndois > tres : volta\n`);
+const LANES = `raia\ngrupo "A" {\n  um "Um"\n  tres "Três"\n}\ngrupo "B" {\n  dois "Dois"\n}\num > dois : vai\ndois > tres : volta\n`;
+const lane = (gid: string) => (e: El) => dsl(e).gid === gid && ["group", "gpill", "gname"].includes(dsl(e).k);
+const laneBox = (els: El[], gid: string) => els.find((e) => dsl(e).k === "group" && dsl(e).gid === gid)!;
+const overlap = (a: El, b: El) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+const ends = (els: El[], id: string) => {
+  const e = get(els, id);
+  return [0, e.points.length - 1].map((i) => [e.x + e.points[i][0], e.y + e.points[i][1]]);
+};
+
+test("raia: a faixa leva os passos, os nomes e as setas dela, e as setas entre faixas ficam presas nas duas pontas (#589)", async () => {
+  const first = await scene(LANES);
   const follow = followDiagram();
   follow.behind(first, true);
-  const lane = (e: El) => dsl(e).gid === "g1" && ["group", "gpill", "gname"].includes(dsl(e).k);
-  assert.equal(follow.behind(drag(first, lane, 30, 0), true).patches.size, 0);
-  follow.reset();
+  const mid = settle(follow, drag(first, lane("g1"), 30, 20), false);
+  for (const id of ["dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(mid, id).x - get(first, id).x, get(mid, id).y - get(first, id).y], [30, 20], id);
+  for (const id of ["dsl-n-um-label", "dsl-n-tres-label", "dsl-g-g1-pill", "dsl-g-g1-name", "dsl-g-g1"]) assert.equal(get(mid, id).x - get(first, id).x, 30, id);
+  for (const id of ["dsl-n-dois-label", "dsl-g-g2", "dsl-g-g2-pill"]) assert.equal(get(mid, id).x, get(first, id).x, id);
+  assert.equal(get(mid, "dsl-n-dois").x, get(first, "dsl-n-dois").x);
+  // As setas entre faixas: a ponta do passo andou, a outra não.
+  const [a, b] = [ends(first, "dsl-e-0"), ends(mid, "dsl-e-0")];
+  assert.deepEqual(b[0].map(Math.round), [a[0][0] + 30, a[0][1] + 20].map(Math.round));
+  assert.deepEqual(b[1].map(Math.round), a[1].map(Math.round));
+  straightAngles(mid, "dsl-e-0");
+});
+
+test("raia: ao soltar, nenhuma faixa fica por cima da outra, tudo volta junto e o código lido é o mesmo (#589)", async () => {
+  const first = await scene(LANES);
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const code = readable(first);
+  const [a, b] = [laneBox(first, "g1"), laneBox(first, "g2")];
+  const horizontal = Math.abs(a.x - b.x) < 1;
+  const [dx, dy] = horizontal ? [40, b.y - a.y - 10] : [b.x - a.x - 10, 40];
+  const moved = drag(first, lane("g1"), dx, dy);
+  assert.ok(overlap(laneBox(moved, "g1"), b), "a faixa solta cai por cima da vizinha");
+  const out = settle(follow, moved, false, true);
+  assert.ok(!overlap(laneBox(out, "g1"), laneBox(out, "g2")));
+  const [x, y] = [laneBox(out, "g1").x - a.x, laneBox(out, "g1").y - a.y];
+  // O eixo das faixas volta; o do processo fica onde a pessoa deixou, e os passos seguem a faixa.
+  assert.deepEqual([horizontal ? y : x, horizontal ? x : y].map((v, i) => (i ? Math.round(v) : v)), [0, Math.round(horizontal ? dx : dy)]);
+  for (const id of ["dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(out, id).x - get(first, id).x, get(out, id).y - get(first, id).y].map(Math.round), [x, y].map(Math.round), id);
+  const rested = settle(follow, out);
+  assert.deepEqual(places(rested), places(out));
+  assert.deepEqual(readable(rested), code);
+  // Desfazer: a biblioteca volta ao desenho de antes, e o acerto não deixa nada para trás.
+  assert.deepEqual(readable(settle(follow, first)), code);
+});
+
+test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
+  const first = await scene(LANES);
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const out = settle(follow, drag(first, node("um"), 25, 0));
+  for (const e of first) if (e.type !== "arrow" && !["epill", "elabel"].includes(dsl(e).k) && !node("um")(e)) assert.deepEqual([get(out, e.id).x, get(out, e.id).y], [e.x, e.y], e.id);
+  assert.equal(get(out, "dsl-n-um").x - get(first, "dsl-n-um").x, 25);
+});
+
+test("raia: o passo arrastado sobre a dobra fica com a ponta na borda", async () => {
+  const first = await scene(LANES);
+  const follow = followDiagram();
   follow.behind(first, true);
   const e = get(first, "dsl-e-0");
   const mid = e.points[Math.floor(e.points.length / 2)];

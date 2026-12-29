@@ -966,7 +966,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     const captureUpdate = when === "rest" ? CaptureUpdateAction.NEVER : CaptureUpdateAction.EVENTUALLY;
     const apply = (patches: ReadonlyMap<string, object>) =>
       patches.size && lib.updateScene({ elements: lib.getSceneElementsIncludingDeleted().map((el) => (patches.has(el.id) ? newElementWith(el, patches.get(el.id) as never) : el)), captureUpdate });
-    const { patches, edges, rebind } = diagram.behind(lib.getSceneElementsIncludingDeleted(), when === "rest");
+    const { patches, edges, rebind } = diagram.behind(lib.getSceneElementsIncludingDeleted(), when === "rest", when === "drop");
     apply(patches);
     for (const id of rebind) toRebind.current.add(id);
     if (when === "drag") return;

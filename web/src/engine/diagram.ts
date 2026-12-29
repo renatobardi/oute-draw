@@ -134,7 +134,7 @@ export interface DiagramFollower {
   /** O desenho foi trocado inteiro (código aplicado, versão restaurada): o que vier é o novo ponto de partida. */
   reset(): void;
   /** O que ficou para trás desde a última vez. `rest`: a mão está solta, e o traçado de agora é guardado para o desfazer. */
-  behind(elements: readonly unknown[], rest: boolean): Followed;
+  behind(elements: readonly unknown[], rest: boolean, drop?: boolean): Followed;
   /** De volta ao traçado daqui, as ligações que a biblioteca mexeu ao recalcular as setas de `rebind`. */
   redraw(elements: readonly unknown[]): Map<string, DiagramPatch>;
 }
@@ -213,7 +213,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   const isRemote = (el: Item) => remote.get(el.id) === stamp(el);
 
-  const carry = (all: readonly Item[], before: Map<string, Seen>, frames: Item[], labelsOf: (el: Item) => Item[]) => {
+  const carry = (all: readonly Item[], before: Map<string, Seen>, frames: Item[], labelsOf: (el: Item) => Item[], snapped: ReadonlySet<string>) => {
     const moves = new Map<string, DiagramPatch>();
     const rebind = new Set<string>();
     const pulled = new Set<string>();
@@ -225,8 +225,6 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // Alt e arrastar: a biblioteca põe a cópia nova no lugar do original e leva o original.
     const fresh = frames.filter((el) => !before.has(el.id));
     for (const el of fresh.length ? moved : []) if (fresh.some((f) => metaOf(f)!.gid === metaOf(el)!.gid && placed(before.get(el.id)!, f))) emptied.add(el.id);
-    // Na raia a faixa anda sozinha: o passo é da célula, não do quadro.
-    if (readDoc(all as unknown as SceneElement[])?.doc.kind === "swimlane") return { moves, rebind, pulled };
 
     // O que está direto em cada grupo, e a parte de cada nó, grupo ou anotação pelo id do código.
     const children = new Map<string, string[]>();
@@ -290,8 +288,12 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       // A etiqueta e o nome do quadro a biblioteca move com ele: só entram na conta de quem arrasta junto.
       for (const p of pieces.get(`g ${text(metaOf(frame)!.gid)}`) ?? []) {
         const old = before.get(p.id);
-        if (old && inner(p) === inner(frame)) note(p);
+        if (!old || inner(p) !== inner(frame)) continue;
+        // A faixa devolvida ao lugar: a biblioteca não a move, então ela e o que a acompanha vão por aqui.
+        if (snapped.has(frame.id)) shift(p);
+        else note(p);
       }
+      if (snapped.has(frame.id)) moves.set(frame.id, { x: frame.x, y: frame.y });
       const take = (el: Item) => {
         unit.add(el.id);
         claimed.add(el.id);
@@ -340,7 +342,30 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     return { moves, rebind, pulled };
   };
 
-  const behind = (raw: readonly unknown[], rest: boolean): Followed => {
+  /** Onde cada faixa da raia fica quando a mão está solta: ao soltar, ela volta à linha ou à coluna daqui (#589). */
+  const slots = new Map<string, Seen>();
+
+  /**
+   * As faixas da raia são coladas, então uma faixa solta em outro lugar ficaria por cima da vizinha. Devolve, por faixa, a cópia dela no
+   * lugar de fora do eixo em que as faixas se empilham; o eixo do processo fica onde a pessoa deixou. Com uma faixa só não há vizinha.
+   */
+  const settleLanes = (frames: Item[]): Set<string> => {
+    const snapped = new Set<string>();
+    const lanes = frames.filter((f) => slots.has(f.id));
+    if (lanes.length < 2) return snapped;
+    const [first, ...others] = lanes.map((f) => slots.get(f.id)!);
+    const axis = others.every((o) => Math.abs(o.x - first.x) < 1) ? "y" : others.every((o) => Math.abs(o.y - first.y) < 1) ? "x" : undefined;
+    if (!axis) return snapped;
+    frames.forEach((f, i) => {
+      const slot = slots.get(f.id);
+      if (!slot || isRemote(f) || f.angle || !sized(slot, f) || Math.abs(slot[axis] - f[axis]) < NEAR) return;
+      frames[i] = { ...f, [axis]: slot[axis] };
+      snapped.add(f.id);
+    });
+    return snapped;
+  };
+
+  const behind = (raw: readonly unknown[], rest: boolean, drop = false): Followed => {
     const all = raw as readonly Item[];
     const none: Followed = { patches: new Map(), edges: new Set(), rebind: [] };
     let any = false;
@@ -377,7 +402,8 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       else if ((m?.k === "epill" || m?.k === "elabel") && text(m.edge) !== undefined) add(named, text(m.edge)!, el);
     }
 
-    const { moves, rebind, pulled } = carry(all, before ?? new Map(), frames, labelsOf);
+    const swimlane = !!before && (rest || drop) && readDoc(all as unknown as SceneElement[])?.doc.kind === "swimlane";
+    const { moves, rebind, pulled } = carry(all, before ?? new Map(), frames, labelsOf, swimlane ? settleLanes(frames) : new Set());
     if (before) regroup(all, before, moves, rest);
     const edges = new Set<string>();
     const at = (el: Item): Item => (moves.has(el.id) ? { ...el, ...moves.get(el.id) } as Item : el);
@@ -505,6 +531,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // O que sai daqui é o novo ponto de partida.
     for (const [id, p] of moves) if (next.has(id)) next.set(id, { ...next.get(id)!, ...p });
     if (rest) {
+      for (const f of frames) if (next.has(f.id) && !isRemote(f)) slots.set(f.id, next.get(f.id)!);
       for (const { el, a, key } of pairs) {
         const seen = next.get(el.id)!;
         let known = routes.get(el.id);
@@ -553,7 +580,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     },
     reset() {
       settled = null;
-      for (const known of [routes, bent, ours, watched, emptied, leads, news]) known.clear();
+      for (const known of [routes, bent, ours, watched, emptied, leads, news, slots]) known.clear();
     },
     behind,
     redraw(raw) {
