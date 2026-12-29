@@ -54,6 +54,10 @@ type Route = { x: number; y: number; points: readonly Point[]; labels: Map<strin
 /** Abaixo disto é arredondamento. */
 /** Quantos quadros de fora se sobem na busca de dono: a linguagem aceita 8 níveis, e o desenho feito à mão não vale mais que o dobro. */
 const LEVELS = 16;
+/** Quantas comparações irmã-quadro uma conta de dono pode gastar: muitas cópias uma por cima da outra voltam à ordem do desenho. */
+const SISTER_BUDGET = 20000;
+/** Quanto o lugar da peça dentro do quadro pode diferir do das irmãs e ainda valer como o mesmo: uma tecla de seta (1 px) e o ruído. */
+const SAME_PLACE = 1.5;
 const NEAR = 0.5;
 /** Uma dobra a mais do que isto do lugar do código foi posta à mão. */
 const BENT = 2;
@@ -247,14 +251,60 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       } else if (m?.k === "node" && text(m.id) !== undefined && text(m.group) !== undefined) gidOfNode.set(text(m.id)!, text(m.group)!);
     });
     const info = new Map<string, { el: Item; i: number; spot: Seen; gid: string | undefined }>();
+    // As irmãs de uma peça (mesmo código, nas outras cópias), só montadas quando há mais de um quadro candidato.
+    let sisters: Map<string, Item[]> | undefined;
+    let budget = SISTER_BUDGET;
+    const codeOf = (el: Item) => {
+      const m = metaOf(el);
+      if (m?.k === "node" && text(m.id) !== undefined) return `n ${text(m.id)}`;
+      if (m?.k === "group" && text(m.gid) !== undefined) return `g ${text(m.gid)}`;
+      return (m?.k === "note" || m?.k === "mark") && order(m.i) !== undefined ? `${m.k} ${order(m.i)}` : undefined;
+    };
+    /**
+     * Mais de um quadro do mesmo código contém a peça (cópias uma por cima da outra): o certo é aquele em que o lugar da peça dentro dele
+     * se repete em mais pares irmã-quadro. Sem repetição, ou com empate, ficam os empatados (valem a ordem do desenho).
+     */
+    const byDistance = (el: Item, spot: Seen, g: string, same: { el: Item; at: number }[]) => {
+      const key = codeOf(el);
+      if (key === undefined) return same;
+      if (!sisters) {
+        sisters = new Map();
+        for (const e of all) {
+          const k = !e.isDeleted && finite(e) ? codeOf(e) : undefined;
+          if (k !== undefined) add(sisters, k, e);
+        }
+      }
+      const kin = (sisters.get(key) ?? []).filter((q) => q !== el);
+      const where = frames.get(g) ?? [];
+      if (!kin.length || kin.length * where.length * same.length > budget) return same;
+      budget -= kin.length * where.length * same.length;
+      const pos = (id: string, fallback: Item) => at(id) ?? seenOf(fallback);
+      const counts = same.map((f) => {
+        const fp = pos(f.el.id, f.el);
+        const [dx, dy] = [spot.x - fp.x, spot.y - fp.y];
+        let n = 0;
+        for (const q of kin) {
+          const qp = pos(q.id, q);
+          for (const h of where) {
+            if (h.el === f.el) continue;
+            const hp = pos(h.el.id, h.el);
+            if (Math.abs(qp.x - hp.x - dx) <= SAME_PLACE && Math.abs(qp.y - hp.y - dy) <= SAME_PLACE) n++;
+          }
+        }
+        return n;
+      });
+      const best = Math.max(...counts);
+      return best > 0 ? same.filter((_, k) => counts[k] === best) : same;
+    };
     const holder = (el: Item, i: number, spot: Seen, from: string | undefined, own: boolean, child: boolean, climb = true) => {
       const seen = new Set<string>();
       for (let g = from, depth = 0; g !== undefined && !seen.has(g) && depth < (climb ? LEVELS : 1); g = parentOf.get(g), depth++) {
         seen.add(g);
         const lane = (f: { el: Item }) => metaOf(f.el)?.lane !== undefined;
         const same = (frames.get(g) ?? []).filter((f) => f.el !== el && !((child || !own || depth > 0) && lane(f)) && holds(areaOf(at(f.el.id) ?? seenOf(f.el)), spot));
-        const owner = [...same].reverse().find((f) => f.at < i) ?? same[0];
-        if (owner) return owner.el.id;
+        const owner = same.length > 1 ? byDistance(el, spot, g, same) : same;
+        const pick = [...owner].reverse().find((f) => f.at < i) ?? owner[0];
+        if (pick) return pick.el.id;
       }
       return undefined;
     };
@@ -744,8 +794,8 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       let anyMoved = false;
       if (rested) for (const f of frames) if (rested.has(f.id) && next.has(f.id) && !placed(rested.get(f.id)!, next.get(f.id)!)) anyMoved = true;
       if (rested && (anyMoved || trips.size)) {
-        const [alsoWas, alsoNow] = [new Map<string, string>(), new Map<string, string>()];
-        const [was, now] = [ownersOf(all, (id) => rested!.get(id) ?? next.get(id), alsoWas), ownersOf(all, (id) => next.get(id), alsoNow)];
+        const alsoNow = new Map<string, string>();
+        const now = ownersOf(all, (id) => next.get(id), alsoNow);
         for (const [fid, list] of trips) {
           const f = next.get(fid);
           const keep = list.filter((t) => f && sameBox(f, t.to) && next.get(t.piece) && sameBox(next.get(t.piece)!, t.spot));
@@ -753,11 +803,19 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
           else trips.delete(fid);
         }
         for (const [id, first] of now) {
-          // Quem leva a peça agora (o dono e, se houver, o quadro antepassado) e não a levava no repouso anterior.
-          for (const owner of [first, alsoNow.get(id)]) {
-            if (!owner || owner === was.get(id) || owner === alsoWas.get(id)) continue;
-            const [fa, fb, pa, pb] = [rested.get(owner), next.get(owner), rested.get(id), next.get(id)];
-            if (!fa || !fb || !pa || !pb || placed(fa, fb) || !placed(pa, pb)) continue;
+          const [pa, pb] = [rested.get(id), next.get(id)];
+          if (!pa || !pb || !placed(pa, pb)) continue;
+          // Peça parada: cada quadro da cadeia de donos dela (o dono, o antepassado que também a leva, o dono do dono) que andou neste repouso
+          // guarda a viagem, ganhe ele a peça andando ou não a tenha levado (cópias uma por cima da outra): a volta exata a deixa onde está.
+          const seen = new Set<string>();
+          const queue = [first, alsoNow.get(id)];
+          for (let n = 0; n < queue.length && seen.size < 2 * LEVELS; n++) {
+            const owner = queue[n];
+            if (!owner || seen.has(owner)) continue;
+            seen.add(owner);
+            queue.push(now.get(owner), alsoNow.get(owner));
+            const [fa, fb] = [rested.get(owner), next.get(owner)];
+            if (!fa || !fb || placed(fa, fb)) continue;
             add(trips, owner, { from: fa, to: fb, piece: id, spot: pb });
             if (trips.get(owner)!.length > 64) trips.get(owner)!.shift();
             if (trips.size > 500) trips.delete(trips.keys().next().value!);
