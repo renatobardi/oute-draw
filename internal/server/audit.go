@@ -232,14 +232,16 @@ func auditFilter(q url.Values) (f store.AuditFilter, ok bool) {
 }
 
 // handleAudit is one page of the trail, newest first; ?before= is the "next" of the page
-// before, and the filters narrow it (auditFilter).
+// before, and the filters narrow it (auditFilter). The first page also says who has lines,
+// filtered or not: what the filter by person offers.
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, u store.User) {
 	f, ok := auditFilter(r.URL.Query())
 	if !ok {
 		writeError(w, http.StatusBadRequest, "action, actor, from or to is not on the list")
 		return
 	}
-	list, next, err := s.store.ListAudit(r.Context(), r.URL.Query().Get("before"), auditPage, f)
+	before := r.URL.Query().Get("before")
+	list, next, err := s.store.ListAudit(r.Context(), before, auditPage, f)
 	if errors.Is(err, store.ErrBadCursor) {
 		writeError(w, http.StatusBadRequest, "before is not a page of this list")
 		return
@@ -251,7 +253,14 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, u store.Use
 	if list == nil {
 		list = []store.AuditEvent{}
 	}
-	s.writeList(w, r, u, map[string]any{"events": list, "next": next})
+	page := map[string]any{"events": list, "next": next}
+	if before == "" {
+		if page["people"], err = s.store.AuditPeople(r.Context()); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	s.writeList(w, r, u, page)
 }
 
 // withoutWorkspace is inWorkspace the other way: the pattern as the tables above write it.

@@ -28,8 +28,9 @@ motivo; `TestEveryWriteIsAuditedOrSaysWhyNot` percorre as rotas e falha enquanto
 
 - **Filtros da tela:** por ação, por pessoa e por período, aplicados no servidor sobre o registro inteiro, página a
   página (#497): `?action=`, `?actor=` (o id da conta), `?from=` e `?to=` (RFC 3339; `from` entra, `to` fica de fora).
-  Ação que não está na lista, id ou data fora do formato respondem 400. As linhas da plataforma e as de uma conta
-  excluída não têm pessoa a escolher.
+  Ação que não está na lista, id ou data fora do formato respondem 400. "Pessoa" oferece os membros e todos os que
+  têm linhas no registro, mesmo tendo saído; a primeira página os traz em `people`. As linhas da plataforma e as de
+  uma conta excluída não têm pessoa a escolher.
 - **Quando grava:** depois que o pedido deu certo. Se a gravação falhar, o que foi feito fica feito e o log do app
   leva uma linha `audit` com a ação, o workspace e a pessoa. Procure por ela.
 - **Exportação do workspace:** deixa linha mesmo se o download for cortado no meio, porque dados já saíram. Baixar os

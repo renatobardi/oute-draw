@@ -4,7 +4,9 @@
 // pessoa vê: respostas, ordem das listas, a auditoria inteira, e para onde os endereços e o "Voltar aos
 // desenhos" levam. Fica fora, porque a #497 manda mudar:
 //   - os parâmetros novos (sort, owner; action, actor, from, to) e as escolhas no endereço: a base não os tem;
-//   - os campos novos das respostas (joinedAt em membros, actorId na auditoria): só servem aos filtros;
+//   - os campos novos das respostas (joinedAt em membros, people na auditoria): só servem aos filtros;
+//   - a lista de desenhos pedida com uma coleção que não é id, que o servidor passa a recusar (400): a tela
+//     não faz mais esse pedido e mostra o vazio de antes (web/test/workspace-filters.test.mjs);
 //   - a ordem dos membros na tela, que passa a ser por nome (item 3): o servidor segue por e-mail, comparado aqui.
 // carga: a mesma listagem com 5000 desenhos de título no limite e 100 mil linhas de auditoria.
 import { execFileSync, spawn } from "node:child_process";

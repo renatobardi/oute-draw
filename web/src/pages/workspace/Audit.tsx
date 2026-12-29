@@ -4,16 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Member } from "../../api";
 import { Button, Card, Icon, Input, Skeleton } from "../../ui/components";
-import { ACTION_OPTIONS, NO_AUDIT_FILTER, actionText, auditQuery, detailText, targetText, type AuditEvent, type AuditFilter, type AuditPage } from "./auditText";
+import { ACTION_OPTIONS, NO_AUDIT_FILTER, actionText, auditQuery, detailText, targetText, type AuditEvent, type AuditFilter, type AuditPage, type AuditPerson } from "./auditText";
 import { ListTools, NoMatch, ToolField, ToolSelect } from "./ListTools";
 import { useAutoRefresh } from "./useAutoRefresh";
 
 const when = (iso: string): string => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "medium" });
 
-type Person = { name: string; email: string };
-
 /** O registro já filtrado. Quem monta dá uma `key` por filtro: a resposta de um filtro antigo não chega aqui. */
-const AuditList = ({ filter, onSeen, onClear }: { filter: string; onSeen: (events: AuditEvent[]) => void; onClear: () => void }) => {
+const AuditList = ({ filter, onPeople, onClear }: { filter: string; onPeople: (people: AuditPerson[]) => void; onClear: () => void }) => {
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,6 +31,7 @@ const AuditList = ({ filter, onSeen, onClear }: { filter: string; onSeen: (event
       const page = await api.audit(before, undefined, filter);
       if (!alive.current) return;
       if (!before) first.current = page;
+      if (page.people) onPeople(page.people);
       setEvents((had) => (before && had ? [...had, ...page.events] : page.events));
       setNext(page.next);
     } catch (e) {
@@ -41,10 +40,7 @@ const AuditList = ({ filter, onSeen, onClear }: { filter: string; onSeen: (event
       loading.current = false;
       if (alive.current) setBusy(false);
     }
-  }, [filter]);
-  useEffect(() => {
-    if (events) onSeen(events);
-  }, [events, onSeen]);
+  }, [filter, onPeople]);
   useEffect(() => {
     alive.current = true;
     void load("");
@@ -61,6 +57,7 @@ const AuditList = ({ filter, onSeen, onClear }: { filter: string; onSeen: (event
     // "Carregar mais" clicado com este pedido no ar: trocar a primeira página agora deixaria um buraco
     // entre ela e a seguinte, que sai com o cursor antigo.
     if (!alive.current || loading.current || page === had) return;
+    if (page.people) onPeople(page.people);
     setEvents((current) => {
       if (current !== had.events) return current;
       first.current = page;
@@ -147,24 +144,15 @@ const AuditList = ({ filter, onSeen, onClear }: { filter: string; onSeen: (event
   );
 };
 
-/** Quem se pode escolher no filtro por pessoa: os membros e quem já apareceu no registro, mesmo tendo saído. */
-const people = (users: Member[], seen: Record<string, Person>): [string, string][] => {
-  const all = new Map<string, Person>(Object.entries(seen));
-  for (const u of users) all.set(u.id, u);
-  return [...all]
-    .map(([id, p]): [string, string] => [id, p.name && p.email ? `${p.name} (${p.email})` : p.name || p.email])
+/** Quem se pode escolher no filtro por pessoa: os membros e quem tem linhas no registro, mesmo tendo saído. */
+const choices = (users: Member[], acted: AuditPerson[]): [string, string][] =>
+  [...new Map([...acted, ...users].map((p) => [p.id, p])).values()]
+    .map((p): [string, string] => [p.id, p.name && p.email ? `${p.name} (${p.email})` : p.name || p.email])
     .sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
-};
 
 export const Audit = ({ users }: { users?: Member[] | null }) => {
   const [filter, setFilter] = useState<AuditFilter>(NO_AUDIT_FILTER);
-  const [seen, setSeen] = useState<Record<string, Person>>({});
-  const note = useCallback((events: AuditEvent[]) => {
-    setSeen((had) => {
-      const fresh = events.filter((e) => e.actorId && !had[e.actorId]);
-      return fresh.length ? { ...had, ...Object.fromEntries(fresh.map((e) => [e.actorId!, { name: e.actor, email: e.actorEmail }])) } : had;
-    });
-  }, []);
+  const [acted, setActed] = useState<AuditPerson[]>([]);
   const query = auditQuery(filter);
   const pick = (part: Partial<AuditFilter>) => setFilter((had) => ({ ...had, ...part }));
   const clear = () => setFilter(NO_AUDIT_FILTER);
@@ -173,7 +161,7 @@ export const Audit = ({ users }: { users?: Member[] | null }) => {
       <div className="flex justify-end">
         <ListTools label="Filtrar" active={[...new URLSearchParams(query)].length}>
           <ToolSelect label="Ação" value={filter.action} options={ACTION_OPTIONS} onChange={(action) => pick({ action })} />
-          <ToolSelect label="Pessoa" value={filter.actor} options={[["", "Qualquer pessoa"], ...people(users ?? [], seen)]} onChange={(actor) => pick({ actor })} />
+          <ToolSelect label="Pessoa" value={filter.actor} options={[["", "Qualquer pessoa"], ...choices(users ?? [], acted)]} onChange={(actor) => pick({ actor })} />
           <ToolField label="De">
             <Input type="date" min="2000-01-01" value={filter.from} onChange={(e) => pick({ from: e.target.value })} />
           </ToolField>
@@ -187,7 +175,7 @@ export const Audit = ({ users }: { users?: Member[] | null }) => {
           )}
         </ListTools>
       </div>
-      <AuditList key={query} filter={query} onSeen={note} onClear={clear} />
+      <AuditList key={query} filter={query} onPeople={setActed} onClear={clear} />
     </div>
   );
 };

@@ -28,14 +28,11 @@ type AuditEntry struct {
 // AuditEvent is one line of the trail as it is read. The names are the ones of now: who
 // deleted their account is GoneName, a target that is gone has no name, and what the platform did is by PlatformName.
 type AuditEvent struct {
-	ID         string    `json:"id"`
-	At         time.Time `json:"at"`
-	Action     string    `json:"action"`
-	Actor      string    `json:"actor"`
-	ActorEmail string    `json:"actorEmail"`
-	// ActorID is what the screen asks with for this person's lines; "" for the platform and
-	// for an account that is gone.
-	ActorID    string          `json:"actorId"`
+	ID         string          `json:"id"`
+	At         time.Time       `json:"at"`
+	Action     string          `json:"action"`
+	Actor      string          `json:"actor"`
+	ActorEmail string          `json:"actorEmail"`
 	TargetKind string          `json:"targetKind"`
 	TargetID   string          `json:"targetId"`
 	Target     string          `json:"target"`
@@ -97,7 +94,7 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int, f Audit
 				WHEN 'token' THEN (SELECT name FROM api_tokens WHERE id = p.target_id)
 				WHEN 'client' THEN (SELECT name FROM oauth_clients WHERE id = p.target_id)
 				WHEN 'user' THEN (SELECT name FROM users WHERE id = p.target_id)
-			END, ''), p.detail, coalesce(host(p.ip), ''), coalesce(p.actor_id::text, '')
+			END, ''), p.detail, coalesce(host(p.ip), '')
 		FROM page p LEFT JOIN users a ON a.id = p.actor_id ORDER BY p.created_at DESC, p.id DESC`,
 		at, id, limit+1, GoneName, PlatformName, f.Action, f.Actor, instant(f.From), instant(f.To))
 	if err != nil {
@@ -105,7 +102,7 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int, f Audit
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AuditEvent, error) {
 		var e AuditEvent
-		return e, r.Scan(&e.ID, &e.At, &e.Action, &e.Actor, &e.ActorEmail, &e.TargetKind, &e.TargetID, &e.Target, &e.Detail, &e.IP, &e.ActorID)
+		return e, r.Scan(&e.ID, &e.At, &e.Action, &e.Actor, &e.ActorEmail, &e.TargetKind, &e.TargetID, &e.Target, &e.Detail, &e.IP)
 	})
 	if err != nil {
 		return nil, "", err
@@ -115,6 +112,26 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int, f Audit
 	}
 	last := list[limit-1]
 	return list[:limit], strconv.FormatInt(last.At.UnixMicro(), 10) + "_" + last.ID, nil
+}
+
+// AuditPerson is somebody with lines in the trail, in the workspace or not any more.
+type AuditPerson struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// AuditPeople is who the trail of the workspace of the context can be narrowed to. The
+// platform's lines and those of deleted accounts name nobody.
+func (s *Store) AuditPeople(ctx context.Context) ([]AuditPerson, error) {
+	rows, err := s.db.Query(ctx, `SELECT u.id, u.name, u.email FROM users u JOIN (
+			SELECT DISTINCT actor_id FROM audit_events
+			WHERE workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid) a ON a.actor_id = u.id
+		ORDER BY u.email`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditPerson])
 }
 
 // instant is a time as a parameter of a query: nil when there is none.

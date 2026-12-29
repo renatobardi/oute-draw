@@ -115,19 +115,6 @@ func TestAuditFiltersEveryCombinationWithPages(t *testing.T) {
 	}
 }
 
-// A line says who by id, so the screen can ask for that person's lines; the platform's say nobody.
-func TestAuditLinesSayWhoActed(t *testing.T) {
-	e, a, _ := twoTenants(t)
-	boss := e.me(alice).ID
-	e.line(a, "platform.suspended", "", time.Now().Add(-time.Minute))
-	e.line(a, "link.created", boss, time.Now())
-	var page struct{ Events []struct{ ActorID string } }
-	e.want(e.do("GET", "/api/w/oute/audit", alice, nil), 200).json(t, &page)
-	if len(page.Events) != 2 || page.Events[0].ActorID != boss || page.Events[1].ActorID != "" {
-		t.Fatalf("events: %+v", page.Events)
-	}
-}
-
 // The filter by person offers whoever has lines in the trail, still a member or not, however
 // old the line is, whatever the filter; never the platform, nor the neighbour's people.
 func TestAuditSaysWhoHasLines(t *testing.T) {

@@ -9,8 +9,6 @@ export interface AuditEvent {
   /** O nome de hoje; "Pessoa removida" quando a conta foi excluída, "Plataforma" quando foi quem administra a plataforma. */
   actor: string;
   actorEmail: string;
-  /** "" para a plataforma e para uma conta excluída. */
-  actorId?: string;
   targetKind: string;
   targetId: string;
   /** O nome do alvo, enquanto ele existe. */
@@ -18,10 +16,19 @@ export interface AuditEvent {
   detail: Record<string, unknown>;
   ip: string;
 }
+/** Alguém com linhas no registro, ainda no workspace ou não. */
+export interface AuditPerson {
+  id: string;
+  name: string;
+  email: string;
+}
+
 export interface AuditPage {
   events: AuditEvent[];
   /** Por onde continua ("" na última página). */
   next: string;
+  /** Só na primeira página: quem tem linhas no registro, com ou sem filtro. */
+  people?: AuditPerson[];
 }
 
 const ACTIONS: Record<string, string> = {
