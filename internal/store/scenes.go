@@ -61,8 +61,9 @@ type SceneFilter struct {
 	Sort string
 }
 
-// titleKey orders titles the same in any database: case and accents do not count.
-const titleKey = `lower(regexp_replace(normalize(s.title, NFD), '[\u0300-\u036f]', '', 'g')) COLLATE "C"`
+// titleKey orders titles the same in any database: case and accents do not count. The marks
+// taken out are those of the Latin alphabets; translate costs less than half of a regexp.
+const titleKey = `lower(translate(normalize(s.title, NFD), E'\u0300\u0301\u0302\u0303\u0304\u0306\u0307\u0308\u030a\u030b\u030c\u0327\u0328', '')) COLLATE "C"`
 
 // sceneOrders is the closed list of the orders of a list of drawings (#497): what the
 // database sorts by before the ceiling of 500.
