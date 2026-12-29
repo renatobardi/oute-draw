@@ -727,6 +727,96 @@ for (const direction of ["direita", "baixo"]) test(`raia ${direction}: teclado c
   }
 });
 
+/** Passos parados fora do quadro do grupo; o quadro é arrastado até cobri-los e um Ctrl+Z (a volta exata) não pode levá-los junto (#589). */
+for (const passos of [100, 200]) test(`volta exata: o quadro arrastado até cobrir ${passos} passos parados e o Ctrl+Z deixam todos eles onde estão (#589)`, async () => {
+  const code = `grupo "S" {\n${Array.from({ length: passos }, (_, i) => `  p${i} "P"`).join("\n")}\n}\n`;
+  const frame = (e: El) => ["dsl-g-g1", "dsl-g-g1-pill", "dsl-g-g1-name"].includes(e.id);
+  // O quadro fica noutro canto, sem nenhum passo dentro; arrastado, passa a cobrir todos.
+  const first = (await scene(code)).map((e) => (e.id === "dsl-g-g1" ? { ...e, x: -6200, y: -100, width: 6000, height: passos * 70 + 200, version: e.version + 1 } : e));
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const moved = arrasta(follow, first, frame, 2000, 0);
+  const cover = get(moved, "dsl-g-g1");
+  const steps = first.filter((e) => dsl(e).k === "node");
+  assert.equal(steps.filter((e) => dentro(cover, get(moved, e.id))).length, passos, "o quadro cobre todos os passos");
+  for (const e of steps) assert.deepEqual([get(moved, e.id).x, get(moved, e.id).y], [e.x, e.y], `${e.id} ao cobrir`);
+  const undone = settle(follow, first);
+  for (const e of steps) assert.deepEqual([get(undone, e.id).x, get(undone, e.id).y], [e.x, e.y], `${e.id} no Ctrl+Z`);
+});
+
+const LANE_FRAME = /^dsl-g-g1(-pill|-name)?$/;
+/** Alt e arrastar: a biblioteca deixa no lugar uma cópia nova do quadro e leva o original (os passos, que não estavam selecionados, ficam). */
+const altArrasta = (follow: DiagramFollower, els: El[], dx: number, dy: number, n = 3) => {
+  let now = [...els, ...pasted(els, "~alt", 0, LANE_FRAME)];
+  for (let i = 0; i < n; i++) now = settle(follow, drag(now, (e) => LANE_FRAME.test(e.id), dx, dy), false);
+  return now;
+};
+
+test("raia: Alt e arrastar uma faixa até cobrir a vizinha: ao soltar ela não cobre, e Ctrl+Z e um arrasto comum seguinte levam os passos (#589)", async () => {
+  for (const [fx, fy] of [[0.5, 1], [1, 1], [1.5, 1], [0.5, -1]]) {
+    const first = await scene(LANES);
+    const follow = followDiagram();
+    follow.behind(first, true);
+    const [a, b] = [laneBox(first, "g1"), laneBox(first, "g2")];
+    const horizontal = Math.abs(a.x - b.x) < 1;
+    const [dx, dy] = horizontal ? [40, (b.y - a.y) * fx] : [(b.x - a.x) * fx, 40];
+    const alt = altArrasta(follow, first, dx / 3, dy / 3);
+    const out = settle(follow, settle(follow, alt, false, true), true);
+    const moved = out.find((e) => e.id === "dsl-g-g1")!;
+    assert.ok(!overlap(moved, laneBox(out, "g2")), `a faixa do Alt cobre a vizinha (${fx})`);
+    // Ctrl+Z: o desenho de antes volta, e o arrasto comum leva os passos com a faixa e não a deixa sobre a vizinha.
+    const undone = settle(follow, first);
+    const again = arrasta(follow, undone, lane("g1"), dx / 3, dy / 3);
+    assert.ok(!overlap(laneBox(again, "g1"), laneBox(again, "g2")), `depois do Ctrl+Z a faixa cobre a vizinha (${fx})`);
+    const by = [laneBox(again, "g1").x - a.x, laneBox(again, "g1").y - a.y].map(Math.round);
+    for (const id of ["dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(again, id).x - get(first, id).x, get(again, id).y - get(first, id).y].map(Math.round), by, id);
+  }
+});
+
+test("raia: Alt e arrastar para longe e arrastar de novo: a faixa leva só o que está dentro dela, e a cópia deixada fica com os passos (#589)", async () => {
+  const first = await scene(LANES);
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const alt = settle(follow, settle(follow, altArrasta(follow, first, 200, 150), false, true), true);
+  // A cópia deixada tem a caixa no lugar de antes, com os passos dentro.
+  for (const id of ["dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(alt, id).x, get(alt, id).y], [get(first, id).x, get(first, id).y], id);
+  const again = arrasta(follow, alt, (e) => e.id === "dsl-g-g1" || e.id === "dsl-g-g1-pill" || e.id === "dsl-g-g1-name", 40, 30);
+  for (const id of ["dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(again, id).x, get(again, id).y], [get(first, id).x, get(first, id).y], `${id} fica com a cópia`);
+  // E um arrasto da cópia leva os passos dela.
+  const copy = arrasta(follow, again, (e) => /^dsl-g-g1(-pill|-name)?~alt$/.test(e.id), 25, 0);
+  for (const id of ["dsl-n-um", "dsl-n-tres"]) assert.equal(get(copy, id).x - get(first, id).x, 75, id);
+});
+
+test("raia: Alt e arrastar a faixa de uma cópia e o Ctrl+Z (que tira a cópia nova) deixam os passos onde estão (#589)", async () => {
+  for (const arr of (await arranjos()).filter((a) => ["lado a lado", "empilhadas", "coladas", "fluxo com grupos ao lado"].includes(a.name))) {
+    for (const [ax, ay] of [[60, 65], [180, 197], [-200, 300], [400, -250], [-264, 130], [-3000, 0]]) {
+      const first = arr.els;
+      const follow = followDiagram();
+      follow.behind(first, true);
+      const sufixo = arr.name === "fluxo com grupos ao lado" ? "~r" : "~b";
+      const quem = (e: El) => e.id.startsWith("dsl-g-g1") && e.id.endsWith(sufixo) && /^dsl-g-g1(-pill|-name)?~/.test(e.id);
+      let alt = [...first, ...pasted(first, "~alt", 0, new RegExp(`^dsl-g-g1(-pill|-name)?${sufixo}$`))];
+      for (let i = 0; i < 3; i++) alt = settle(follow, drag(alt, quem, ax / 3, ay / 3), false);
+      alt = settle(follow, settle(follow, alt, false, true), true);
+      const undone = settle(follow, first.map((e) => ({ ...e, version: e.version + 50 })), true);
+      assert.deepEqual(lugares(undone, first), [], `${arr.name}/${arr.direction} Alt ${ax},${ay}`);
+    }
+  }
+});
+
+test("raia: a faixa girada (0,02 rad) leva os passos ao ser arrastada e ao soltar não cobre a vizinha (#589)", async () => {
+  const first = (await scene(LANES)).map((e) => (/^dsl-g-g1$/.test(e.id) ? { ...e, angle: 0.02, version: e.version + 1 } : e));
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const [a, b] = [laneBox(first, "g1"), laneBox(first, "g2")];
+  const horizontal = Math.abs(a.x - b.x) < 1;
+  const [dx, dy] = horizontal ? [40, b.y - a.y - 10] : [b.x - a.x - 10, 40];
+  const out = arrasta(follow, first, lane("g1"), dx / 3, dy / 3);
+  assert.ok(!overlap(laneBox(out, "g1"), laneBox(out, "g2")), "a faixa girada cobre a vizinha");
+  const by = [laneBox(out, "g1").x - a.x, laneBox(out, "g1").y - a.y].map(Math.round);
+  for (const id of ["dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(out, id).x - get(first, id).x, get(out, id).y - get(first, id).y].map(Math.round), by, id);
+});
+
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();
@@ -1162,7 +1252,7 @@ const dono_incerto = (prev: El[], init: El[]) => {
 };
 
 /** O que tem de valer depois de um gesto, comparado com o repouso de antes dele. */
-const confere = (label: string, prev: El[], now: El[], g: Gesto, oldPairs: Set<string>, init: El[]) => {
+const confere = (label: string, prev: El[], now: El[], g: Gesto, oldPairs: Set<string>, init: El[], inversa = false) => {
   const chosen = new Set(g.units);
   const [mx, my] = g.total;
   // Já se cobriam antes do gesto, ou é um par visto nos mesmos lugares num repouso (voltar a ele, como no desfazer, não é novo).
@@ -1193,7 +1283,8 @@ const confere = (label: string, prev: El[], now: El[], g: Gesto, oldPairs: Set<s
     if (via) return delta(prev, now, via.id);
     return chosen.has(`N:${dsl(n).id}${suffixOf(n.id)}`) ? [mx, my] : [0, 0];
   };
-  const incerto = dono_incerto(prev, init);
+  // Um arrasto que é a volta exata do anterior não se distingue de um desfazer: a peça que ficou coberta fica onde está.
+  const incerto = inversa || dono_incerto(prev, init);
   for (const e of incerto ? [] : prev) {
     const k = dsl(e).k;
     let want: number[] | undefined;
@@ -1305,16 +1396,18 @@ const roda = async (summary: Map<string, number> | null) => {
     if (process.env.FUZZ_ARR && !arr.name.startsWith(process.env.FUZZ_ARR)) continue;
     for (let seed = Number(process.env.FUZZ_FROM) || 1; seed <= (Number(process.env.FUZZ_N) || 25); seed++) {
       const rnd = sorteio(seed * 7919 + arr.name.length);
+      const alea = sorteio(seed * 104729 + arr.name.length); // o Alt tem o sorteio dele, para não mudar os gestos dos outros
       let code = readable(arr.els);
       const vistas = new Set<string>(); // o que um repouso já mostrou, como o seguidor lembra
       let follow = followDiagram();
       follow.behind(arr.els, true);
       let now = arr.els;
       let bump = 1000;
+      let anterior: Gesto | undefined; // o gesto de antes, para saber se este é a volta exata dele
       for (let step = 0; step < 6; step++) {
         const label = `${arr.name}/${arr.direction}/semente ${seed}/gesto ${step}`;
         if (rnd() < 0.12) {
-          follow = followDiagram();
+            follow = followDiagram();
           vistas.clear();
           assert.equal(follow.behind(now, true).patches.size, 0, `${label}: reabrir não muda nada`);
         }
@@ -1322,7 +1415,7 @@ const roda = async (summary: Map<string, number> | null) => {
         if (rnd() < 0.2) {
           const mexe = now.filter((e) => ["node", "note", "mark", "group"].includes(dsl(e).k));
           const alvo = mexe[Math.floor(rnd() * mexe.length)];
-          const reordered = rnd() < 0.5 ? toBack(now, alvo.id) : toFront(now, alvo.id);
+              const reordered = rnd() < 0.5 ? toBack(now, alvo.id) : toFront(now, alvo.id);
           assert.equal(follow.behind(reordered, true).patches.size, 0, `${label}: mudar a ordem não escreve`);
           now = reordered;
           code = readable(now); // a ordem do desenho é a ordem em que o código se lê
@@ -1331,7 +1424,7 @@ const roda = async (summary: Map<string, number> | null) => {
         const quadros = now.filter((e) => dsl(e).k === "group");
         if (rnd() < 0.1) {
           const alvo = quadros[Math.floor(rnd() * quadros.length)];
-          const gone = settle(follow, now.map((e) => (e.id === alvo.id ? { ...e, isDeleted: true, version: e.version + 1 } : e)), true);
+            const gone = settle(follow, now.map((e) => (e.id === alvo.id ? { ...e, isDeleted: true, version: e.version + 1 } : e)), true);
           const back = settle(follow, gone.map((e) => (e.id === alvo.id ? { ...e, isDeleted: false, version: e.version + 2 } : e)), true);
           assert.deepEqual(lugares(back, now), [], `${label}: apagar e desfazer moveu algo`);
           now = back.map((e) => ({ ...e, version: e.version + 10 }));
@@ -1340,8 +1433,27 @@ const roda = async (summary: Map<string, number> | null) => {
         const comuns = quadros.filter((e) => !isLane(e));
         if (comuns.length && rnd() < 0.1) {
           const alvo = comuns[Math.floor(rnd() * comuns.length)];
-          const [gw, gh] = [Math.round(rnd() * 250), Math.round(rnd() * 250)];
+            const [gw, gh] = [Math.round(rnd() * 250), Math.round(rnd() * 250)];
           now = settle(follow, now.map((e) => (e.id === alvo.id ? { ...e, width: e.width + gw, height: e.height + gh, version: e.version + 1 } : e)), true);
+        }
+        // Alt e arrastar uma faixa (a cópia nova fica no lugar, o original anda) e desfazer o Alt: a faixa não fica por cima de outra, e nada fica mudado.
+        const faixas = quadros.filter(isLane);
+        if (faixas.length && alea() < 0.12 && !process.env.FUZZ_SEMALT) {
+          const alvo = faixas[Math.floor(alea() * faixas.length)];
+          const donos = new Set(now.filter((e) => dsl(e).gid === dsl(alvo).gid && suffixOf(e.id) === suffixOf(alvo.id) && ["group", "gpill", "gname"].includes(dsl(e).k)).map((e) => e.id));
+          const quem = (e: El) => donos.has(e.id);
+          const [ax, ay] = [(alea() < 0.5 ? -1 : 1) * (20 + Math.round(alea() * 580)), (alea() < 0.5 ? -1 : 1) * (20 + Math.round(alea() * 580))];
+          let alt = [...now, ...pasted(now, "~alt", 0, new RegExp(`^(${[...donos].join("|")})$`))];
+          for (let i = 0; i < 3; i++) alt = settle(follow, drag(alt, (e) => quem(e), ax / 3, ay / 3), false);
+          alt = settle(follow, settle(follow, alt, false, true), true);
+          for (const outra of faixas) {
+            if (outra.id === alvo.id || overlap(get(now, alvo.id), get(now, outra.id))) continue;
+            assert.ok(!overlap(get(alt, alvo.id), get(alt, outra.id)), `${label}: Alt e arrastar deixou a faixa ${alvo.id} por cima de ${outra.id}`);
+          }
+          const undone = settle(follow, now.map((e) => ({ ...e, version: ++bump })), true);
+          assert.deepEqual(lugares(undone, now), [], `${label}: desfazer o Alt moveu algo ${alvo.id} ${ax},${ay}`);
+          assert.equal(follow.behind(undone, true).patches.size, 0, `${label}: continua escrevendo depois de desfazer o Alt`);
+          now = undone;
         }
         const g = sortear(rnd, now);
         const prev = now;
@@ -1351,17 +1463,19 @@ const roda = async (summary: Map<string, number> | null) => {
         const desc = `${label} ${g.kind} ${g.units} ${JSON.stringify(g.moves)}`;
         try {
           now = faz(follow, prev, g);
-          confere(desc, prev, now, g, oldPairs, arr.els);
+          const inversa = !!anterior && (g.total[0] || g.total[1]) !== 0 && g.total[0] === -anterior.total[0] && g.total[1] === -anterior.total[1];
+          anterior = g;
+          confere(desc, prev, now, g, oldPairs, arr.els, inversa);
           assert.deepEqual(readable(now), code, `${desc}: o código lido mudou`);
           assert.equal(follow.behind(now, true).patches.size, 0, `${desc}: continua escrevendo`);
           if (rnd() < 0.4) {
             const undone = settle(follow, desfaz(prev, now, g, ++bump), true);
             // Com cópia por cima e peças mexidas dentro do quadro, nem uma pessoa sabe de quem elas são: o desfazer exato só vale com dono certo.
-            if (!dono_incerto(now, arr.els)) assert.deepEqual(lugares(undone, prev), [], `${desc}: desfazer não voltou tudo`);
+            if (!inversa && !dono_incerto(prev, arr.els) && !dono_incerto(now, arr.els)) assert.deepEqual(lugares(undone, prev), [], `${desc}: desfazer não voltou tudo`);
             assert.equal(follow.behind(undone, true).patches.size, 0, `${desc}: continua escrevendo depois de desfazer`);
             // Refazer: o mouse traz a cena toda de volta; o teclado, só o que a biblioteca mesma moveu.
             const redone = settle(follow, g.kind === "mouse" ? now.map((e) => ({ ...e, version: ++bump })) : desfaz(now, undone, g, ++bump), true);
-            if (!dono_incerto(now, arr.els)) assert.deepEqual(lugares(redone, now), [], `${desc}: refazer não voltou tudo`);
+            if (!inversa && !dono_incerto(prev, arr.els) && !dono_incerto(now, arr.els)) assert.deepEqual(lugares(redone, now), [], `${desc}: refazer não voltou tudo`);
             else now = redone;
             assert.equal(follow.behind(redone, true).patches.size, 0, `${desc}: continua escrevendo depois de refazer`);
             now = redone;
@@ -1450,7 +1564,7 @@ for (const [nome, code] of [["grupos comuns", GROUPS], ["três camadas", CAMADAS
           follow.behind(now, true);
         } else if (op < 0.3) {
           const alvo = quadros[Math.floor(rnd() * quadros.length)];
-          const gone = settle(follow, now.map((e) => (e.id === alvo.id ? { ...e, isDeleted: true, version: e.version + 1 } : e)), true);
+            const gone = settle(follow, now.map((e) => (e.id === alvo.id ? { ...e, isDeleted: true, version: e.version + 1 } : e)), true);
           now = settle(follow, gone.map((e) => (e.id === alvo.id ? { ...e, isDeleted: false, version: e.version + 2 } : e)), true).map((e) => ({ ...e, version: e.version + 10 }));
         } else if (op < 0.45) {
           const alvo = quadros[Math.floor(rnd() * quadros.length)];
@@ -1776,7 +1890,7 @@ for (const [copias, passos] of [[6, 40], [5, 100], [8, 300], [30, 40]]) test(`${
 });
 
 /** Muitas cópias no mesmo lugar (0 px): todos os lugares peça-quadro caem na mesma casela da tabela e a consulta tem de continuar barata. */
-for (const copias of [300, 1000]) test(`teto com ${copias} cópias de um grupo de 1 passo no mesmo lugar: abrir, arrastar um quadro e soltar, abaixo do teto (#589)`, async () => {
+for (const copias of [300, 1000, 2000, 3000]) test(`teto com ${copias} cópias de um grupo de 1 passo no mesmo lugar: abrir, arrastar um quadro e soltar, abaixo do teto (#589)`, async () => {
   const base = await scene(`grupo "S" {\n  p0 "P"\n}\n`);
   const todos = [...base, ...Array.from({ length: copias - 1 }, (_, i) => pasted(base, `~c${i}`, 0, undefined, 0)).flat()];
   const follow = followDiagram();
@@ -1790,7 +1904,7 @@ for (const copias of [300, 1000]) test(`teto com ${copias} cópias de um grupo d
 });
 
 /** Cópias em lugares todos diferentes (o pior caso da tabela de distâncias): uma por cima do original e as outras espalhadas. */
-for (const copias of [1000, 2000, 3000]) test(`teto com ${copias} cópias de um grupo de 1 passo em lugares diferentes, uma delas por cima: abrir, arrastar um quadro e soltar, sem erro e abaixo do teto (#589)`, async () => {
+for (const copias of [1000, 2000, 3000, 4000, 10000]) test(`teto com ${copias} cópias de um grupo de 1 passo em lugares diferentes, uma delas por cima: abrir, arrastar um quadro e soltar, sem erro e abaixo do teto (#589)`, async () => {
   const base = await scene(`grupo "S" {\n  p0 "P"\n}\n`);
   const todos = [
     ...base,
@@ -1807,6 +1921,31 @@ for (const copias of [1000, 2000, 3000]) test(`teto com ${copias} cópias de um 
   assert.ok(Math.abs(delta(todos, out, "dsl-g-g1")[0] - 30) < 1);
   assert.deepEqual(delta(todos, out, "dsl-n-p0").map(Math.round), [30, 30], "o passo do original vai com o quadro dele");
   assert.deepEqual(delta(todos, out, "dsl-n-p0~over").map(Math.round), [0, 0], "o da cópia por cima fica");
+});
+
+/** O pior caso da busca de dono: as cópias a até 20 px uma da outra (quase no mesmo lugar) e quadros enormes, então cada peça está dentro de quase todos. */
+const abrirArrastarSoltar = (todos: El[], ms: { limite: number; rotulo: string }) => {
+  const follow = followDiagram();
+  const start = performance.now();
+  follow.behind(todos, true);
+  const out = arrasta(follow, todos, (e) => gframe("g1")(e) && !/~/.test(e.id), 10, 10);
+  const gasto = performance.now() - start;
+  console.log(`# diagram teto: ${todos.length} elementos, ${ms.rotulo}, ${gasto.toFixed(0)} ms`);
+  assert.ok(gasto < ms.limite, `${gasto} ms`);
+  assert.ok(Math.abs(get(out, "dsl-g-g1").x - get(todos, "dsl-g-g1").x - 30) < 1);
+  return out;
+};
+for (const copias of [2000, 3000]) test(`teto com ${copias} cópias de um grupo de 1 passo a até 20 px uma da outra: abrir, arrastar um quadro e soltar, abaixo do teto (#589)`, async () => {
+  const base = await scene(`grupo "S" {\n  p0 "P"\n}\n`);
+  const todos = [...base, ...Array.from({ length: copias - 1 }, (_, j) => pasted(base, `~c${j}`, ((j * 7) % 41) - 20, undefined, ((j * 11) % 23) - 11)).flat()];
+  abrirArrastarSoltar(todos, { limite: 10_000, rotulo: `${copias} cópias a até 20 px` });
+});
+
+test("teto com 400 cópias de um grupo de 20 passos em quadros de 20.000 px, a até 20 px uma da outra: abrir, arrastar um quadro e soltar, abaixo do teto (#589)", async () => {
+  const code = `grupo "S" {\n${Array.from({ length: 20 }, (_, i) => `  p${i} "P"`).join("\n")}\n}\n`;
+  const base = (await scene(code)).map((e) => (e.id === "dsl-g-g1" ? { ...e, x: e.x - 10000, y: e.y - 10000, width: 20000, height: 20000, version: e.version + 1 } : e));
+  const todos = [...base, ...Array.from({ length: 399 }, (_, j) => pasted(base, `~c${j}`, ((j * 7) % 41) - 20, undefined, ((j * 11) % 23) - 11)).flat()];
+  abrirArrastarSoltar(todos, { limite: 5000, rotulo: "400 cópias de 20 passos em quadros de 20.000 px" });
 });
 
 /** O desenho com uma cópia inteira ao lado (mesmos códigos, sufixo ~b), fora da raia ou do grupo de origem. */

@@ -53,10 +53,12 @@ type Route = { x: number; y: number; points: readonly Point[]; labels: Map<strin
 
 /** Quantos quadros de fora se sobem na busca de dono: a linguagem aceita 8 níveis, e o desenho feito à mão não vale mais que o dobro. */
 const LEVELS = 16;
-/** Quantos pares irmã-quadro uma conta de dono confere (soma de todos os códigos): acima disto, o código que passa volta à ordem do desenho. */
-const PAIR_BUDGET = 10_000_000;
-/** Quantos lugares diferentes a conta guarda (soma de todos os códigos). */
-const ENTRY_BUDGET = 1_000_000;
+/** Quantas viagens (quadro, peça parada que ele cobriu) se guardam para o desfazer, no total; acima disto saem as mais antigas. */
+const TRIP_BUDGET = 50_000;
+/** Quantos pares irmã-quadro (a irmã dentro do quadro) uma conta de dono guarda, somando todos os códigos: acima disto, o código que passa volta à ordem do desenho. */
+const PAIR_BUDGET = 300_000;
+/** Acima de quantos quadros de um mesmo gid a busca do quadro que contém um ponto usa uma grade por tamanho. */
+const GRID_FROM = 32;
 /** Abaixo disto é arredondamento. */
 const NEAR = 0.5;
 /** Uma dobra a mais do que isto do lugar do código foi posta à mão. */
@@ -127,6 +129,11 @@ const holds = (area: Box, el: Seen) => {
   const [x, y] = [e.x + e.width / 2, e.y + e.height / 2];
   return x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height;
 };
+
+/** Chave numérica de uma casela (x, y inteiros): somar 1 ao x ou ao y dá a vizinha. Fora da faixa, -1. */
+const CELL_OFF = 2 ** 25;
+const CELL_SPAN = 2 ** 26;
+const cellKey = (x: number, y: number) => (Math.abs(x) < CELL_OFF - 1 && Math.abs(y) < CELL_OFF - 1 ? (x + CELL_OFF) * CELL_SPAN + (y + CELL_OFF) : -1);
 
 const add = <K, T>(map: Map<K, T[]>, key: K, item: T) => {
   const list = map.get(key);
@@ -236,7 +243,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
    * ordem do desenho; sem nenhum antes, o primeiro que o contém. Sem dono no próprio gid, vale o quadro de um gid antepassado dele no código
    * que o contém (o passo tirado do grupo de dentro e deixado no de fora); a faixa de raia não é antepassado de ninguém.
    */
-  const ownersOf = (all: readonly Item[], at: (id: string) => Seen | undefined, also?: Map<string, string>) => {
+  const ownersOf = (all: readonly Item[], at: (id: string) => Seen | undefined, also?: Map<string, string>, rivals?: { moved: ReadonlySet<string>; into: Map<string, string[]> }) => {
     const out = new Map<string, string | undefined>();
     const gidOfNode = new Map<string, string>();
     // Os quadros por gid, na ordem do desenho: as cópias repetem o gid, e a busca fica só entre elas.
@@ -251,12 +258,55 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       } else if (m?.k === "node" && text(m.id) !== undefined && text(m.group) !== undefined) gidOfNode.set(text(m.id)!, text(m.group)!);
     });
     const info = new Map<string, { el: Item; i: number; spot: Seen; gid: string | undefined }>();
+    // Os quadros de um gid com a área de cada um, calculada uma vez por conta; acima de GRID_FROM, numa grade por tamanho: o quadro vai na
+    // casela do canto dele, numa grade de lado igual à potência de 2 que o comporta, e o ponto olha só as caselas vizinhas do centro dele.
+    type Frame = { el: Item; at: number; pos: Seen; area: Box };
+    type Index = { list: Frame[]; grid?: Map<number, Map<number, Frame[]>>; far: Frame[] };
+    const indexes = new Map<string, Index>();
+    const indexOf = (g: string): Index => {
+      const known = indexes.get(g);
+      if (known) return known;
+      const list = (frames.get(g) ?? []).map((f): Frame => {
+        const pos = at(f.el.id) ?? seenOf(f.el);
+        return { el: f.el, at: f.at, pos, area: areaOf(pos) };
+      });
+      const index: Index = { list, far: [] };
+      if (list.length > GRID_FROM) {
+        index.grid = new Map();
+        for (const f of list) {
+          const side = 2 ** Math.max(4, Math.ceil(Math.log2(Math.max(f.area.width, f.area.height, 1))));
+          const key = cellKey(Math.floor(f.area.x / side), Math.floor(f.area.y / side));
+          if (key < 0 || !Number.isFinite(side)) {
+            index.far.push(f);
+            continue;
+          }
+          let cells = index.grid.get(side);
+          if (!cells) index.grid.set(side, (cells = new Map()));
+          add(cells, key, f);
+        }
+      }
+      indexes.set(g, index);
+      return index;
+    };
+    /** Os quadros do gid que contêm o ponto, na ordem do desenho. */
+    const holding = (g: string, spot: Seen): Frame[] => {
+      const index = indexOf(g);
+      if (!index.grid) return index.list.filter((f) => holds(f.area, spot));
+      const e = boxOf(spot);
+      const [px, py] = [e.x + e.width / 2, e.y + e.height / 2];
+      const out = index.far.filter((f) => holds(f.area, spot));
+      for (const [side, cells] of index.grid) {
+        const [cx, cy] = [Math.floor(px / side), Math.floor(py / side)];
+        for (let a = -1; a <= 0; a++)
+          for (let b = -1; b <= 0; b++) for (const f of cells.get(cellKey(cx + a, cy + b)) ?? []) if (holds(f.area, spot)) out.push(f);
+      }
+      return out.sort((a, b) => a.at - b.at);
+    };
     // As irmãs de uma peça (mesmo código, nas outras cópias) e a tabela dos lugares peça-quadro, montadas uma vez por conta e só quando há
     // mais de um quadro candidato.
     let sisters: Map<string, Item[]> | undefined;
-    const tables = new Map<string, Map<string, number> | null>();
+    const tables = new Map<string, Map<number, number> | null>();
     let work = PAIR_BUDGET;
-    let entries = ENTRY_BUDGET;
     const codeOf = (el: Item) => {
       const m = metaOf(el);
       if (m?.k === "node" && text(m.id) !== undefined) return `n ${text(m.id)}`;
@@ -264,38 +314,31 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       return (m?.k === "note" || m?.k === "mark") && order(m.i) !== undefined ? `${m.k} ${order(m.i)}` : undefined;
     };
     const pos = (id: string, fallback: Item) => at(id) ?? seenOf(fallback);
-    const cellKey = (x: number, y: number) => `${x},${y}`;
     /**
-     * Para um código e um gid, quantos pares irmã-quadro (a irmã dentro do quadro) têm cada lugar dentro do quadro, arredondado a 1 px.
-     * A consulta soma as 9 caselas vizinhas. `null` se passar de um dos dois orçamentos: pares conferidos e lugares guardados.
+     * Para um código e um gid, quantos pares irmã-quadro (a irmã dentro do quadro) têm cada lugar dentro do quadro, arredondado a 1 px, e
+     * para cada casela guardada a soma dela com as 8 vizinhas. `null` se os pares guardados passarem do orçamento.
      */
     const tableOf = (key: string, g: string) => {
       const id = `${key}|${g}`;
       const known = tables.get(id);
       if (known !== undefined) return known;
-      const [kin, where] = [sisters!.get(key) ?? [], frames.get(g) ?? []];
-      if (kin.length * where.length > work) {
-        tables.set(id, null);
-        return null;
-      }
-      work -= kin.length * where.length;
-      const wherePos = where.map((h) => pos(h.el.id, h.el));
-      const areas = wherePos.map(areaOf);
-      const table = new Map<string, number>();
-      for (const q of kin) {
+      const counts = new Map<number, number>();
+      for (const q of sisters!.get(key) ?? []) {
         const qp = pos(q.id, q);
-        for (let i = 0; i < where.length; i++) {
-          if (!holds(areas[i], qp)) continue;
-          const [x, y] = [Math.round(qp.x - wherePos[i].x), Math.round(qp.y - wherePos[i].y)];
-          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-          const k = cellKey(x, y);
-          const n = table.get(k);
-          if (n === undefined && --entries < 0) {
+        for (const f of holding(g, qp)) {
+          if (--work < 0) {
             tables.set(id, null);
             return null;
           }
-          table.set(k, (n ?? 0) + 1);
+          const k = cellKey(Math.round(qp.x - f.pos.x), Math.round(qp.y - f.pos.y));
+          if (k >= 0) counts.set(k, (counts.get(k) ?? 0) + 1);
         }
+      }
+      const table = new Map<number, number>();
+      for (const [k, n] of counts) {
+        let sum = n;
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) sum += counts.get(k + a * CELL_SPAN + b) ?? 0;
+        table.set(k, sum);
       }
       tables.set(id, table);
       return table;
@@ -305,7 +348,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
      * se repete em mais pares irmã-quadro. O par da própria peça vale 1 em todos os candidatos, então repetir é contar mais de 1. Sem
      * repetição, ou com empate, ficam os empatados (valem a ordem do desenho).
      */
-    const byDistance = (el: Item, spot: Seen, g: string, same: { el: Item; at: number }[]) => {
+    const byDistance = (el: Item, spot: Seen, g: string, same: Frame[]) => {
       const key = codeOf(el);
       if (key === undefined) return same;
       if (!sisters) {
@@ -317,14 +360,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       }
       const table = tableOf(key, g);
       if (!table) return same;
-      const counts = same.map((f) => {
-        const fp = pos(f.el.id, f.el);
-        const [x, y] = [Math.round(spot.x - fp.x), Math.round(spot.y - fp.y)];
-        let n = 0;
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += table.get(cellKey(x + a, y + b)) ?? 0;
-        return n;
-      });
-      const best = Math.max(...counts);
+      const counts = same.map((f) => table.get(cellKey(Math.round(spot.x - f.pos.x), Math.round(spot.y - f.pos.y))) ?? 0);
+      let best = 0;
+      for (const n of counts) if (n > best) best = n;
       return best > 1 ? same.filter((_, k) => counts[k] === best) : same;
     };
     const holder = (el: Item, i: number, spot: Seen, from: string | undefined, own: boolean, child: boolean, climb = true) => {
@@ -332,8 +370,13 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       for (let g = from, depth = 0; g !== undefined && !seen.has(g) && depth < (climb ? LEVELS : 1); g = parentOf.get(g), depth++) {
         seen.add(g);
         const lane = (f: { el: Item }) => metaOf(f.el)?.lane !== undefined;
-        const same = (frames.get(g) ?? []).filter((f) => f.el !== el && !((child || !own || depth > 0) && lane(f)) && holds(areaOf(at(f.el.id) ?? seenOf(f.el)), spot));
+        const same = holding(g, spot).filter((f) => f.el !== el && !((child || !own || depth > 0) && lane(f)));
         const owner = same.length > 1 ? byDistance(el, spot, g, same) : same;
+        // Cópias uma por cima da outra: o quadro que andou e também contém a peça (e perdeu para a cópia) guarda a viagem dela, que o desfazer lê.
+        if (rivals && own && depth === 0 && same.length > 1) {
+          const lost = same.filter((f) => rivals.moved.has(f.el.id) && !owner.includes(f)).map((f) => f.el.id);
+          if (lost.length) rivals.into.set(el.id, lost);
+        }
         const pick = [...owner].reverse().find((f) => f.at < i) ?? owner[0];
         if (pick) return pick.el.id;
       }
@@ -382,6 +425,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   /** A viagem de um quadro que passou a cobrir uma peça parada: se ele faz a volta exata e a peça está no mesmo lugar, ela fica (desfazer). */
   type Trip = { to: Box; from: Box; piece: string; spot: Box };
   const trips = new Map<string, Trip[]>();
+  let tripTotal = 0;
   const sameBox = (a: Box, b: Box) => Math.abs(a.x - b.x) < NEAR && Math.abs(a.y - b.y) < NEAR && Math.abs(a.width - b.width) < NEAR && Math.abs(a.height - b.height) < NEAR;
 
   const carry = (all: readonly Item[], before: Map<string, Seen>, frames: Item[], labelsOf: (el: Item) => Item[], snapped: ReadonlyMap<string, Item>) => {
@@ -392,7 +436,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     const homed = new Set<string>();
     const moved = frames.filter((el) => {
       const was = before.get(el.id);
-      return was && sized(was, el) && (!placed(was, el) || snapped.has(el.id)) && !el.angle && !emptied.has(el.id) && !isRemote(el);
+      return was && sized(was, el) && (!placed(was, el) || snapped.has(el.id)) && !isRemote(el);
     });
     if (!moved.length) return { moves, rebind, pulled, homed };
     // Alt e arrastar: a biblioteca põe a cópia nova no lugar do original e leva o original.
@@ -411,7 +455,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const was = before.get(el.id);
       return !!was && drawnAlike(was, seenOf(el));
     };
+    const byId = new Map<string, Item>();
     for (const el of all) {
+      if (!byId.has(el.id)) byId.set(el.id, el);
       if (el.isDeleted || !finite(el)) continue;
       const m = metaOf(el);
       if (el.type === "arrow") {
@@ -442,7 +488,10 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     const size = (el: Item) => before.get(el.id)!.width * before.get(el.id)!.height;
     // De fora para dentro: o quadro de fora leva o de dentro, que não leva de novo o que já foi.
     for (const frame of moved.sort((a, b) => size(b) - size(a))) {
-      if (claimed.has(frame.id) || emptied.has(frame.id)) continue;
+      if (claimed.has(frame.id)) continue;
+      // O quadro que a biblioteca levou com Alt (a cópia nova ficou no lugar dele, com o que havia dentro) não leva nada neste gesto; a faixa dele
+      // volta ao lugar como as outras. No repouso a marca sai: no gesto seguinte ele é um quadro como os outros.
+      const empty = emptied.has(frame.id);
       const was = before.get(frame.id)!;
       const [dx, dy] = [frame.x - was.x, frame.y - was.y];
       const session = lead(frame);
@@ -458,7 +507,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         const [rest, now] = [hold(frame.id, before), seenOf(frame)];
         for (const t of trips.get(frame.id) ?? []) {
           // A peça está agora onde estava quando o quadro a cobriu: se este mesmo arrasto já a levou, ela é do quadro como as outras.
-          const piece = rest && sameBox(t.to, rest) && sameBox(t.from, now) ? all.find((e) => e.id === t.piece) : undefined;
+          const piece = rest && sameBox(t.to, rest) && sameBox(t.from, now) ? byId.get(t.piece) : undefined;
           if (piece && sameBox(t.spot, seenOf(piece)) && hold(t.piece, before) && sameBox(t.spot, hold(t.piece, before)!)) left.add(t.piece);
         }
       }
@@ -497,7 +546,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         return verdicts.get(start)!;
       };
       const mine = (id: string) => !left.has(id) && (reach(owners.get(id)) || reach(also.get(id)));
-      const within = new Set<string>([text(metaOf(frame)!.gid)!]);
+      const within = new Set<string>(empty ? [] : [text(metaOf(frame)!.gid)!]);
       // A faixa da raia não tem grupo filho: os gids filhos podem ser de um fluxo ao lado.
       if (stackOf(frame) === undefined) for (const gid of within) for (const child of children.get(gid) ?? []) within.add(child);
       // Nó de dentro que andou outro tanto: o desenho foi refeito (desfazer de "Aplicar"), e não arrastado.
@@ -602,7 +651,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     const snapped = new Map<string, Item>();
     const lanes = frames.filter((f) => stackOf(f) !== undefined && slots.has(f.id));
     const by = (f: Item): [number, number] => [f.x - slots.get(f.id)!.x, f.y - slots.get(f.id)!.y];
-    const free = (f: Item) => !isRemote(f) && !f.angle && sized(slots.get(f.id)!, f);
+    const free = (f: Item) => !isRemote(f) && sized(slots.get(f.id)!, f);
     const groups: Item[][] = [];
     for (const f of lanes) {
       const [dx, dy] = by(f);
@@ -820,26 +869,30 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // O que sai daqui é o novo ponto de partida.
     for (const [id, p] of moves) if (next.has(id)) next.set(id, { ...next.get(id)!, ...p });
     if (rest) {
+      emptied.clear();
       // O dono de cada peça se recalcula a cada repouso, só pelo lugar de agora. Só a viagem que cobriu uma peça parada fica guardada (desfazer).
       // Só um quadro que andou neste repouso pode ter passado a cobrir uma peça parada.
       let anyMoved = false;
       if (rested) for (const f of frames) if (rested.has(f.id) && next.has(f.id) && !placed(rested.get(f.id)!, next.get(f.id)!)) anyMoved = true;
       if (rested && (anyMoved || trips.size)) {
         const alsoNow = new Map<string, string>();
-        const now = ownersOf(all, (id) => next.get(id), alsoNow);
+        const rivals = { moved: new Set(frames.filter((f) => rested!.has(f.id) && next.has(f.id) && !placed(rested!.get(f.id)!, next.get(f.id)!)).map((f) => f.id)), into: new Map<string, string[]>() };
+        const now = ownersOf(all, (id) => next.get(id), alsoNow, rivals);
         for (const [fid, list] of trips) {
           const f = next.get(fid);
           const keep = list.filter((t) => f && sameBox(f, t.to) && next.get(t.piece) && sameBox(next.get(t.piece)!, t.spot));
           if (keep.length) trips.set(fid, keep);
           else trips.delete(fid);
         }
+        tripTotal = 0;
+        for (const list of trips.values()) tripTotal += list.length;
         for (const [id, first] of now) {
           const [pa, pb] = [rested.get(id), next.get(id)];
           if (!pa || !pb || !placed(pa, pb)) continue;
           // Peça parada: cada quadro da cadeia de donos dela (o dono, o antepassado que também a leva, o dono do dono) que andou neste repouso
           // guarda a viagem, ganhe ele a peça andando ou não a tenha levado (cópias uma por cima da outra): a volta exata a deixa onde está.
           const seen = new Set<string>();
-          const queue = [first, alsoNow.get(id)];
+          const queue = [first, alsoNow.get(id), ...(rivals.into.get(id) ?? [])];
           for (let n = 0; n < queue.length && seen.size < 2 * LEVELS; n++) {
             const owner = queue[n];
             if (!owner || seen.has(owner)) continue;
@@ -848,10 +901,17 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
             const [fa, fb] = [rested.get(owner), next.get(owner)];
             if (!fa || !fb || placed(fa, fb)) continue;
             add(trips, owner, { from: fa, to: fb, piece: id, spot: pb });
-            if (trips.get(owner)!.length > 64) trips.get(owner)!.shift();
-            if (trips.size > 500) trips.delete(trips.keys().next().value!);
+            tripTotal++;
           }
         }
+      }
+      // O total de viagens guardadas tem um teto: acima dele saem as mais antigas.
+      while (tripTotal > TRIP_BUDGET) {
+        const [fid, list] = trips.entries().next().value!;
+        const cut = Math.min(list.length, tripTotal - TRIP_BUDGET);
+        list.splice(0, cut);
+        tripTotal -= cut;
+        if (!list.length) trips.delete(fid);
       }
       // Faixas que já se cobriam em repouso, com os lugares: voltar a elas (desfazer) não é sobreposição nova. Vale também depois de reset().
       const lanesNow = frames.filter((f) => stackOf(f) !== undefined && next.has(f.id)).map((f) => ({ id: f.id, ...next.get(f.id)! }));
@@ -916,6 +976,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       settled = null;
       rested = null;
       for (const known of [routes, bent, ours, watched, emptied, leads, news, slots, trips]) known.clear();
+      tripTotal = 0;
     },
     behind,
     redraw(raw) {
