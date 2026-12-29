@@ -37,7 +37,9 @@ test("a página pede quem entra, sem senha, e devolve o state do proxy sem deixa
   assert.match(html, /name="verificado"/);
   assert.match(html, /Continuar/);
   assert.doesNotMatch(html, /type="password"/);
-  assert.doesNotMatch(html, /<script>/);
+  // O state volta inteiro dentro do atributo, com cada caractere especial escrito como entidade.
+  assert.ok(html.includes('name="state" value="&#34;&#62;&#60;script&#62;alert(1)&#60;/script&#62;">'), "o state não voltou escapado");
+  assert.doesNotMatch(html, /<script/i);
 });
 
 test("cliente desconhecido, ou volta para fora do loopback, é recusado", async () => {
