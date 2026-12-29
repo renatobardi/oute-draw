@@ -1,0 +1,16 @@
+# O que o E2E no CI muda no serviço oauth2-proxy do deploy/compose.yaml (#611), e só isso: o endereço em que ele escuta,
+# o app de destino e os três endereços do provedor, que apontam para o Google de mentira (e2e/prod/lib/google.mjs). A
+# lista de e-mails e as credenciais aleatórias entram pelo .env e pelo volume, como na produção. A imagem e o resto da
+# configuração são os do compose.yaml. Só o CI usa este arquivo (e2e/ci.sh): nada daqui entra em deploy/.
+services:
+  oauth2-proxy:
+    # Na rede do host para alcançar o app e o provedor falso, que só escutam em loopback.
+    network_mode: host
+    ports: !reset []
+    depends_on: !reset []
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 127.0.0.1:${E2E_LOGIN_PORT:?}
+      OAUTH2_PROXY_UPSTREAMS: http://127.0.0.1:${E2E_APP_PORT:?}
+      OAUTH2_PROXY_LOGIN_URL: http://127.0.0.1:${E2E_GOOGLE_PORT:?}/auth
+      OAUTH2_PROXY_REDEEM_URL: http://127.0.0.1:${E2E_GOOGLE_PORT:?}/token
+      OAUTH2_PROXY_VALIDATE_URL: http://127.0.0.1:${E2E_GOOGLE_PORT:?}/tokeninfo
