@@ -81,9 +81,12 @@ test("o Tab alcança summary e audio/video com controls, e não o vídeo sem con
 });
 
 // Que arquivos de `src` a varredura de rádio lê, e o que neles conta como um rádio.
-const scanned = (path) => /\.tsx$/.test(path) && !/\.test\./.test(path);
+const scanned = (path) => /\.[cm]?[jt]sx?$/.test(path) && !/\.test\./.test(path);
 const code = (text) => text.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "");
-const usesRadio = (text) => /type=\{?["']radio["']/.test(code(text));
+// A palavra só passa como valor de `role` (o botão com papel de rádio, que o Tab alcança um a um); qualquer outro "radio" no
+// código, venha de JSX, de `createElement`, de `setAttribute` ou de HTML em texto, conta como rádio.
+const ROLE = /\brole(?:["']?\s*[:=]\s*\{?|["']\s*,)\s*(["'`])radio\1/g;
+const usesRadio = (text) => /(["'`])radio\1|\btype=radio\b/.test(code(text).replace(ROLE, ""));
 
 test("a varredura de rádio pega qualquer forma de criar um, e não o papel ARIA (#533)", () => {
   for (const form of [
