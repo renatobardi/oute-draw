@@ -211,18 +211,18 @@ const miss = (els: El[]) => {
   return ends(els).map((m) => [Math.abs(m.a - life(m.from)), Math.abs(m.b - life(m.to))]);
 };
 
-for (const [pair, down] of [[["api", "banco"], 0], [["pessoa", "api"], 0], [["pessoa", "banco"], 0], [["api", "banco"], 90], [["banco", "api"], 90]] as const) {
+for (const [pair, down, by] of [[["api", "banco"], 0, [50, -35]], [["pessoa", "api"], 0, [50, -35]], [["pessoa", "banco"], 0, [50, -35]], [["api", "banco"], 90, [50, -35]], [["banco", "api"], 90, [50, -35]], [["api", "banco"], 0, [5, -5]], [["banco", "api"], 0, [-5, 5]]] as const) {
   for (const winner of ["mine", "theirs"] as const) {
     for (const order of ["a-primeiro", "b-primeiro"] as const) {
-      test(`dois arrastos soltos no mesmo instante (${pair.join(" e ")}${pair.join() === "pessoa,banco" ? ", controle: sem mensagem entre eles" : ""}${down ? `, ${pair[0]} desce ${down}` : ""}, ganha ${winner}, ${order}): toda ponta termina na linha, nas duas páginas, e param de escrever`, async () => {
+      test(`dois arrastos soltos no mesmo instante (${by[0] === 5 || by[0] === -5 ? "curtos, 5 px, " : ""}${pair.join(" e ")}${pair.join() === "pessoa,banco" ? ", controle: sem mensagem entre eles" : ""}${down ? `, ${pair[0]} desce ${down}` : ""}, ganha ${winner}, ${order}): toda ponta termina na linha, nas duas páginas, e param de escrever`, async () => {
         const first = await scene();
         const [a, b] = [followLifelines(), followLifelines()];
         a.behind(first);
         b.behind(first);
         // Quem ganha um empate de versão: o de menor `versionNonce`.
         const [biasA, biasB] = winner === "mine" ? [0, 1e6] : [1e6, 0];
-        const fromA = stamp(step(a, first, pair[0], 50, down), first, biasA);
-        const fromB = stamp(step(b, first, pair[1], -35, 0), first, biasB);
+        const fromA = stamp(step(a, first, pair[0], by[0], down), first, biasA);
+        const fromB = stamp(step(b, first, pair[1], by[1], 0), first, biasB);
         const [sentA, sentB] = [touchedBy(fromA, first), touchedBy(fromB, first)];
         // A ordem de chegada: quem recebe primeiro o do outro, antes ou depois de acertar o seu.
         let onA = meet(fromA, fromB);
@@ -303,7 +303,7 @@ test("desenho hostil: número que não é finito e milhares de peças empilhadas
   for (const patch of moves.values()) assert.ok(Number.isFinite(patch.x));
 });
 
-test("rastro das linhas de vida com desenho hostil: milhares de linhas e mensagens do mesmo id que andam juntas, e números enormes, dentro do tempo", () => {
+test("acerto das pontas com desenho hostil: milhares de linhas e mensagens do mesmo id que andam juntas, e números enormes, dentro do tempo", () => {
   const n = 20_000;
   const piece = (i: number, k: string, x: number, extra: El = {}): El => ({
     id: `${k}${i}`,
@@ -482,7 +482,15 @@ for (const seed of Array.from({ length: 16 }, (_, i) => i + 1)) {
     for (let step_ = 0; step_ < 20; step_++) {
       const [me, other] = random() < 0.5 ? [pages[0], pages[1]] : [pages[1], pages[0]];
       let after: El[];
-      if (random() < 0.5) {
+      const kind = random();
+      if (kind < 0.25) {
+        // Move a mensagem inteira à mão: fica onde foi solta, e a outra página não escreve.
+        const [from, to] = pick(messages);
+        const [dx, dy] = [pick([-30, 30, 12]), pick([0, 40])];
+        const id = messageId(me.els, from, to);
+        log.push(`${me === pages[0] ? "A" : "B"} move ${from}>${to} inteira ${dx},${dy}`);
+        after = drag(me.els, (e) => e.id === id, dx, dy);
+      } else if (kind < 0.6) {
         const [id, dx, dy] = [pick(people), Math.round(random() * 120 - 60), random() < 0.3 ? 90 : 0];
         log.push(`${me === pages[0] ? "A" : "B"} arrasta ${id} ${dx},${dy}`);
         after = step(me.follow, me.els, id, dx, dy);
@@ -505,3 +513,240 @@ for (const seed of Array.from({ length: 16 }, (_, i) => i + 1)) {
     }
   });
 }
+
+for (const dy of [0, 40]) {
+  test(`duas páginas: B move a mensagem inteira (dy ${dy}) ou põe a ponta no x antigo em outra altura, depois de A levar o participante: A não escreve`, async () => {
+    const first = await scene();
+    const oldBank = lifeOf(first, "banco").x;
+    const msgId = first.find((e) => dsl(e).k === "msg" && dsl(e).from === "api" && dsl(e).to === "banco")!.id;
+    for (const how of ["inteira", "ponta", "inteira depois de outras edições de A"]) {
+      const [a, b] = [followLifelines(), followLifelines()];
+      a.behind(first);
+      b.behind(first);
+      // A leva o Banco sozinho, sem conflito: a página de A escreve `consulta`, e B recebe sem escrever.
+      let onA = step(a, first, "banco", 30, 0);
+      let onB = send(b, first, onA, first);
+      assert.equal(b.behind(onB).size, 0, "B recebe sem escrever");
+      if (how.includes("outras")) {
+        const more = step(a, onA, "pessoa", 20, 0);
+        onB = send(b, onB, more, onA);
+        assert.equal(b.behind(onB).size, 0);
+        onA = more;
+      }
+      // B mexe na mensagem: o que chega a A é uma edição posterior.
+      let edited: El[];
+      if (how === "ponta") {
+        const msg = onB.find((e) => e.id === msgId)!;
+        const points = msg.points.map((q: number[], i: number) => (i === msg.points.length - 1 ? [oldBank - msg.x, dy] : q));
+        edited = onB.map((e) => (e.id === msgId ? { ...e, points, width: Math.max(...points.map((q: number[]) => q[0])), version: e.version + 1 } : e));
+      } else {
+        edited = drag(onB, (e) => e.id === msgId, -30, dy);
+      }
+      assert.equal(b.behind(edited).size, 0, "B deixa o que pôs");
+      const received = send(a, onA, edited, onB);
+      const patch = a.behind(received);
+      assert.equal(patch.size, 0, `${how}, dy ${dy}: A não escreve: ${JSON.stringify([...patch])}`);
+    }
+  });
+}
+
+test("`turns` de uma mensagem passa pelo filtro do navegador como veio, e o resto de `dsl` também", async () => {
+  const { safeElement } = await import("./safe.ts");
+  const msg = { id: "m", type: "arrow", customData: { dsl: { k: "msg", from: "a", to: "b", turns: [3, 1] }, hostil: 1 } };
+  assert.deepEqual(safeElement(msg), { id: "m", type: "arrow", customData: { dsl: { k: "msg", from: "a", to: "b", turns: [3, 1] } } });
+});
+
+// ── Várias páginas e a rede entre elas ────────────────────────────────────────────────────────────────────────────
+// Cada edição de uma página vira um lote que as outras recebem, em qualquer ordem. Quem recebe junta pela regra de
+// conflito da biblioteca (versão maior; empatada, o menor `versionNonce`), avisa o acerto (`accept`) e acerta o que lhe cabe.
+
+type Page = { follow: ReturnType<typeof followLifelines>; els: El[]; inbox: El[][] };
+const world = async (count: number, seed: number) => {
+  const first = await scene();
+  const pages: Page[] = Array.from({ length: count }, () => ({ follow: followLifelines(), els: first, inbox: [] }));
+  for (const page of pages) page.follow.behind(first);
+  return { first, random: seeded(seed), pages };
+};
+type World = Awaited<ReturnType<typeof world>>;
+/** A biblioteca sorteia um `versionNonce` novo a cada mudança. */
+const renonce = (w: World, els: El[], was: El[]) => els.map((e, i) => (e.version !== was[i].version ? { ...e, versionNonce: 1 + Math.floor(w.random() * 1e9) } : e));
+/** Acerta o que o código acerta, até parar; devolve os elementos e quantos patches escreveu. */
+const settle = (w: World, page: Page, els: El[]) => {
+  let written = 0;
+  for (let round = 0; ; round++) {
+    assert.ok(round < 10, "a página não para de escrever");
+    const patch = page.follow.behind(els);
+    if (!patch.size) return { els, written };
+    written += patch.size;
+    els = renonce(w, apply(els, patch), els);
+  }
+};
+const changedFrom = (els: El[], was: El[]) => els.filter((e, k) => e.version !== was[k].version || e.versionNonce !== was[k].versionNonce);
+/** A pessoa da página `i` faz `after`; a página acerta e manda o que mudou às outras. Devolve quantos patches escreveu. */
+const publish = (w: World, i: number, after: El[]) => {
+  const page = w.pages[i];
+  const mine = renonce(w, after, page.els);
+  const { els, written } = settle(w, page, mine);
+  const batch = changedFrom(els, page.els);
+  page.els = els;
+  for (const [k, other] of w.pages.entries()) if (k !== i && batch.length) other.inbox.push(batch);
+  return written;
+};
+/** A página `i` recebe o lote `index` da sua caixa de entrada. Devolve quantos patches escreveu ao acertar. */
+const deliver = (w: World, i: number, index: number) => {
+  const page = w.pages[i];
+  const [batch] = page.inbox.splice(index, 1);
+  page.follow.accept(batch);
+  const byId = new Map(batch.map((e) => [e.id, e]));
+  const merged = page.els.map((e) => {
+    const r = byId.get(e.id);
+    if (!r) return e;
+    return e.version > r.version || (e.version === r.version && e.versionNonce <= r.versionNonce) ? e : r;
+  });
+  const { els, written } = settle(w, page, merged);
+  const sent = changedFrom(els, merged);
+  page.els = els;
+  for (const [k, other] of w.pages.entries()) if (k !== i && sent.length) other.inbox.push(sent);
+  return written;
+};
+/** Entrega tudo, em ordem sorteada, até a rede esvaziar. Devolve quantos patches as páginas escreveram ao receber. */
+const drain = (w: World) => {
+  let written = 0;
+  for (let turn = 0; w.pages.some((p) => p.inbox.length); turn++) {
+    assert.ok(turn < 3000, "a rede não esvazia");
+    const waiting = w.pages.flatMap((p, i) => (p.inbox.length ? [i] : []));
+    const i = waiting[Math.floor(w.random() * waiting.length)];
+    written += deliver(w, i, Math.floor(w.random() * w.pages[i].inbox.length));
+  }
+  return written;
+};
+const same2 = (w: World, what: string) => {
+  const view = (els: El[]) => JSON.stringify(els.map((e) => [e.id, e.version, e.versionNonce, e.x, e.y, e.width, e.height, e.points, e.customData]));
+  for (const page of w.pages.slice(1)) assert.equal(view(page.els), view(w.pages[0].els), `${what}: as telas são diferentes`);
+};
+const onLines = (w: World, what: string) => {
+  for (const [i, page] of w.pages.entries()) for (const row of miss(page.els)) assert.ok(row[0] <= 2 && row[1] <= 2, `${what}: página ${i}: ${JSON.stringify(miss(page.els))}`);
+};
+const pick = <T>(w: World, list: readonly T[]) => list[Math.floor(w.random() * list.length)];
+const PEOPLE = ["pessoa", "api", "banco"];
+const messageId = (els: El[], from: string, to: string) => els.find((e) => dsl(e).k === "msg" && dsl(e).from === from && dsl(e).to === to)!.id;
+/** Cada página arrasta só os participantes que são dela, em vários passos; as páginas andam intercaladas, sem entregar nada. */
+const dragsInSteps = (w: World, owner: Record<string, number>, steps: number) => {
+  const todo = w.pages.flatMap((_, i) => Array.from({ length: steps }, () => i));
+  // As edições de cada página seguem em ordem; entre páginas, a ordem é sorteada.
+  for (let n = todo.length; n > 1; n--) {
+    const j = Math.floor(w.random() * n);
+    [todo[n - 1], todo[j]] = [todo[j], todo[n - 1]];
+  }
+  for (const i of todo) {
+    const id = pick(w, PEOPLE.filter((p) => owner[p] === i));
+    const [dx, dy] = [Math.round(w.random() * 120 - 60), w.random() < 0.3 ? 60 : 0];
+    publish(w, i, drag(w.pages[i].els, partsOf(id), dx, dy));
+  }
+};
+
+for (const seed of Array.from({ length: 12 }, (_, i) => i + 1)) {
+  test(`duas pessoas arrastando participantes ao mesmo tempo, em vários passos, mensagens entregues em qualquer ordem (semente ${seed}): as pontas acabam nas linhas e as duas telas ficam iguais`, async () => {
+    const w = await world(2, seed);
+    const owner = { pessoa: 0, banco: 1, api: Math.floor(w.random() * 2) };
+    dragsInSteps(w, owner, 2 + Math.floor(w.random() * 4));
+    drain(w);
+    same2(w, `semente ${seed}`);
+    onLines(w, `semente ${seed}`);
+    for (const page of w.pages) assert.equal(page.follow.behind(page.els).size, 0, "param de escrever");
+  });
+
+  test(`três páginas ao mesmo tempo e depois edições à mão (semente ${seed}): as pontas acabam nas linhas, e nenhuma página escreve o que não devia`, async () => {
+    const w = await world(3, seed);
+    dragsInSteps(w, { pessoa: 0, api: 1, banco: 2 }, 2 + Math.floor(w.random() * 3));
+    drain(w);
+    same2(w, `semente ${seed}, arrastos`);
+    onLines(w, `semente ${seed}, arrastos`);
+    // Depois, uma edição à mão por vez, entregue a todas: ninguém escreve, nem quem editou, nem quem recebeu.
+    const been = new Map(PEOPLE.map((id) => [id, [lifeOf(w.first, id).x, lifeOf(w.pages[0].els, id).x]]));
+    const pairs = [["pessoa", "api"], ["api", "banco"], ["banco", "api"], ["api", "pessoa"]] as const;
+    const log: string[] = [];
+    for (let n = 0; n < 8; n++) {
+      const i = Math.floor(w.random() * 3);
+      const els = w.pages[i].els;
+      const [from, to] = pick(w, pairs);
+      let after: El[];
+      if (w.random() < 0.5) {
+        const end = w.random() < 0.5 ? 0 : 1;
+        const owner = end ? to : from;
+        const target = w.random() < 0.5 ? pick(w, been.get(owner)!) + pick(w, [0, 2, -2]) : lifeOf(els, owner).x + Math.round(w.random() * 16 - 8);
+        log.push(`${i} põe ${from}>${to} ponta ${end} em ${target}`);
+        after = nudge(els, from, to, end, target - lifeOf(els, owner).x);
+      } else {
+        const [dx, dy] = [pick(w, [-30, 30, 12]), pick(w, [0, 40])];
+        log.push(`${i} move ${from}>${to} inteira ${dx},${dy}`);
+        after = drag(els, (e) => e.id === messageId(els, from, to), dx, dy);
+      }
+      const written = publish(w, i, after) + drain(w);
+      assert.equal(written, 0, `escrita indevida: ${log.join("; ")}`);
+      same2(w, log.join("; "));
+    }
+  });
+}
+
+for (const seed of Array.from({ length: 16 }, (_, i) => i + 1)) {
+  for (const [dx, dy] of [[30, 0], [-30, 0], [30, 40], [-24, 36]] as const) {
+    test(`depois do conflito, mover a mensagem inteira à mão (${dx},${dy}, semente ${seed}): ela fica onde foi solta, em todas as páginas`, async () => {
+      const w = await world(2, seed);
+      // Dois arrastos soltos no mesmo instante, em qualquer ordem de chegada.
+      publish(w, 0, drag(w.pages[0].els, partsOf("api"), 50, 0));
+      publish(w, 1, drag(w.pages[1].els, partsOf("banco"), -35, 0));
+      drain(w);
+      onLines(w, "depois do conflito");
+      // Um arrasto sozinho, sem conflito, que quem recebe não precisa acertar.
+      const j = Math.floor(w.random() * 2);
+      publish(w, j, drag(w.pages[j].els, partsOf("banco"), 30, 0));
+      assert.equal(drain(w), 0, "o arrasto sozinho não escreve na outra página");
+      onLines(w, "depois do arrasto sozinho");
+      const id = messageId(w.pages[0].els, "api", "banco");
+      const was = w.pages[0].els.find((e) => e.id === id)!;
+      const i = Math.floor(w.random() * 2);
+      const written = publish(w, i, drag(w.pages[i].els, (e) => e.id === id, dx, dy)) + drain(w);
+      assert.equal(written, 0, "ninguém escreve");
+      same2(w, "depois de mover");
+      for (const page of w.pages) {
+        const now = page.els.find((e) => e.id === id)!;
+        assert.deepEqual([now.x, now.y, now.width, JSON.stringify(now.points)], [was.x + dx, was.y + dy, was.width, JSON.stringify(was.points)]);
+      }
+    });
+  }
+}
+
+test("versão antiga restaurada por outra pessoa não é desfeita", async () => {
+  const w = await world(2, 1);
+  publish(w, 0, drag(w.pages[0].els, partsOf("banco"), 30, 0));
+  drain(w);
+  onLines(w, "antes de restaurar");
+  // A outra pessoa restaura o desenho de antes: o conteúdo antigo, todo com versão maior.
+  const restored = w.first.map((e) => ({ ...e, version: e.version + 10 }));
+  assert.equal(publish(w, 1, restored) + drain(w), 0, "ninguém escreve por cima do que foi restaurado");
+  same2(w, "depois de restaurar");
+  for (const page of w.pages) assert.deepEqual(page.els.map((e) => [e.id, e.x, e.y, e.width, JSON.stringify(e.points)]), w.first.map((e) => [e.id, e.x, e.y, e.width, JSON.stringify(e.points)]));
+});
+
+test("`turns` ausente, negativo, texto, enorme ou de outro tipo vale 0, e o que se escreve é inteiro de 0 a 1e9", async () => {
+  const first = await scene();
+  // [o que a mensagem trazia, os turnos de `pessoa > api` depois de a API andar]: a ponta da API (a segunda) sobe um.
+  const cases: [unknown, number[]][] = [
+    [undefined, [0, 1]], [null, [0, 1]], ["[3,1]", [0, 1]], [[-5, 3], [0, 4]], [["7", 2], [0, 3]], [[1e12, 2e9], [0, 1]], [[1.5, Number.NaN], [0, 1]],
+    [[null, {}], [0, 1]], [[], [0, 1]], [[1], [1, 1]], [{ 0: 4 }, [0, 1]], [[Number.MAX_SAFE_INTEGER, -1], [0, 1]], [[4, 2], [4, 3]], [[1e9, 1e9], [1e9, 1e9]],
+  ];
+  for (const [turns, want] of cases) {
+    const els = first.map((e) => (dsl(e).k === "msg" ? { ...e, customData: { dsl: { ...dsl(e), ...(turns === undefined ? {} : { turns }) } } } : e));
+    const follow = followLifelines();
+    follow.behind(els);
+    const out = step(follow, els, "api", 60, 0);
+    for (const e of out.filter((x) => dsl(x).k === "msg")) {
+      const got = dsl(e).turns;
+      if (got === undefined) continue;
+      assert.ok(Array.isArray(got) && got.length === 2 && got.every((n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 1e9), `${JSON.stringify(turns)} => ${JSON.stringify(got)}`);
+    }
+    const moved = out.find((e) => dsl(e).k === "msg" && dsl(e).from === "pessoa" && dsl(e).to === "api")!;
+    assert.deepEqual(dsl(moved).turns, want, JSON.stringify(turns));
+  }
+});

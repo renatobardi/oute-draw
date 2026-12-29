@@ -13,12 +13,12 @@ interface Item {
   version: number;
   isDeleted?: boolean;
   points?: readonly (readonly [number, number])[];
-  customData?: { dsl?: { k?: string; id?: string; from?: string; to?: string; edge?: string; cut?: unknown } };
+  customData?: { dsl?: { k?: string; id?: string; from?: string; to?: string; edge?: string; cut?: unknown; turns?: unknown } };
 }
 
 export type LifelinePatch = { x: number; y?: number; width?: number; height?: number; points?: [number, number][]; customData?: Item["customData"] };
 
-type Seen = { x: number; y: number; width: number; height: number; points: string; ends: [number, number][]; cut: number };
+type Seen = { x: number; y: number; width: number; height: number; points: string; ends: [number, number][]; cut: number; turns: [number, number] };
 
 /** Folga de arredondamento entre o meio do participante, a linha de vida e a ponta da mensagem. */
 const NEAR = 2;
@@ -44,10 +44,23 @@ const cutOf = (el: Item) => {
   return el.customData?.dsl?.k === "life" && typeof cut === "number" && Number.isFinite(cut) && cut < 0 && cut >= -MAX_CUT && Math.abs(el.height - SHORTEST) <= NEAR ? cut : 0;
 };
 
+/** O tamanho máximo de um contador de turnos: um número maior é lixo, não uma contagem. */
+const MAX_TURN = 1e9;
+const turnOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= MAX_TURN ? v : 0);
+/**
+ * Os turnos de cada ponta de uma mensagem (`customData.dsl.turns`): quantas vezes uma página a levou para seguir a
+ * linha de vida. Duas páginas que a levam ao mesmo tempo escrevem contadores diferentes; a que lê um contador menor que
+ * o seu sabe que a outra não viu a escrita dela. Ausente, ou o que não for inteiro de 0 a 1e9, vale 0.
+ */
+const turnsOf = (el: Item): [number, number] => {
+  const t = el.customData?.dsl?.turns;
+  return Array.isArray(t) ? [turnOf(t[0]), turnOf(t[1])] : [0, 0];
+};
+
 const seenOf = (el: Item): Seen => {
   const points = el.points ?? [];
   const ends = points.length > 1 ? [points[0], points[points.length - 1]].map(([px, py]): [number, number] => [el.x + px, el.y + py]) : [];
-  return { x: el.x, y: el.y, width: el.width, height: el.height, points: JSON.stringify(points), ends, cut: cutOf(el) };
+  return { x: el.x, y: el.y, width: el.width, height: el.height, points: JSON.stringify(points), ends, cut: cutOf(el), turns: el.customData?.dsl?.k === "msg" ? turnsOf(el) : [0, 0] };
 };
 
 const same = (a: Seen, el: Item) => a.x === el.x && a.y === el.y && a.width === el.width && a.height === el.height && a.points === JSON.stringify(el.points ?? []);
@@ -62,10 +75,6 @@ export interface Lifelines {
 export const followLifelines = (): Lifelines => {
   let settled: Map<string, Seen> | null = null;
   const remote = new Map<string, number>();
-  // O que ESTA página escreveu ao seguir uma linha, por mensagem e por ponta: o x de antes e o de depois. Duas pessoas que
-  // soltam juntas escrevem a mesma mensagem, uma em cada ponta, e só uma das versões vence: a ponta que a vencida levou
-  // volta ao x de antes. A primeira versão de fora apaga o registro; repor a ponta cria outro.
-  const wrote = new Map<string, ({ pid: string; from: number; to: number } | undefined)[]>();
   return {
     accept(elements) {
       for (const el of elements as readonly Item[]) remote.set(el.id, el.version);
@@ -98,7 +107,6 @@ export const followLifelines = (): Lifelines => {
       // Sem linha de vida não é sequência, e não há o que guardar.
       if (!lives.length) {
         settled = next;
-        wrote.clear();
         return moves;
       }
       for (const el of [...tiles, ...lives, ...messages]) next.set(el.id, seenOf(el));
@@ -106,7 +114,6 @@ export const followLifelines = (): Lifelines => {
       settled = next;
       // Abrir um desenho não muda nada nele.
       if (!before) {
-        wrote.clear();
         return moves;
       }
       // Participantes e linhas de vida ficam em gavetas pelo código e pela largura, para não comparar tudo com tudo:
@@ -120,9 +127,8 @@ export const followLifelines = (): Lifelines => {
         if (list) list.push(item);
         else map.set(k, [item]);
       };
-      for (const [id] of wrote) if (!next.has(id)) wrote.delete(id);
       const livesNow = new Map<string, Item[]>();
-      for (const life of lives) add(livesNow, key(life.customData!.dsl!.id, life.x), life);
+      for (const life of lives) add(livesNow, key(life.customData!.dsl!.id, life.x, REACH), life);
 
       const tilesAt = new Map<string, { tile: Item; was: Seen }[]>();
       for (const tile of tiles) {
@@ -153,7 +159,6 @@ export const followLifelines = (): Lifelines => {
         moves.set(life.id, { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]], customData: { ...life.customData, dsl: whole < height ? { ...dsl, cut: whole - height } : dsl } });
       }
 
-      const pending = new Map<string, ({ pid: string; from: number; to: number } | undefined)[]>();
       for (const message of messages) {
         const was = before.get(message.id);
         if (!was || !was.ends.length) continue;
@@ -170,41 +175,39 @@ export const followLifelines = (): Lifelines => {
           const found = near(livesAt, id, x, (l) => Math.abs(l.was.x - x) <= REACH && y <= bottom(l) + NEAR, REACH);
           return found.sort((p, q) => Math.abs(p.was.x - x) - Math.abs(q.was.x - x) || bottom(p) - bottom(q))[0]?.dx ?? 0;
         };
-        // A ponta que esta página levou e a versão de fora trouxe de volta ao x de antes: volta ao x de depois, se a linha
-        // ainda está lá e se a versão mudou mais alguma coisa da mensagem. Se só essa ponta mudou, a pessoa a pôs à mão.
-        const rec = wrote.get(message.id);
+        // Uma versão de fora com turno MENOR que o desta página numa ponta: quem a escreveu não viu a nossa escrita. A ponta
+        // volta ao x que tinha aqui, e o turno ao maior. Só se a linha dessa ponta ainda está ao alcance desse x e não foi
+        // mudada pelo que chegou (uma versão restaurada a leva junto). Se a ponta já está na linha, só o turno sobe: sem
+        // isso a página perde o maior e não reconhece a escrita atrasada que ainda vai chegar.
+        const had = was.turns;
+        const turns = turnsOf(message);
         const arrived = remote.get(message.id) === message.version;
-        if (arrived && rec) wrote.delete(message.id);
-        const repose = (end: 0 | 1) => {
-          const r = arrived ? rec?.[end] : undefined;
-          if (!r) return 0;
-          const [x, y] = now[end];
-          // Voltou nesta versão: estava no x de depois (o que esta página escreveu) e chegou no de antes.
-          if (Math.abs(was.ends[end][0] - r.to) > NEAR || Math.abs(x - r.from) > 0.01 || !near(livesNow, r.pid, r.to, (l) => Math.abs(l.x - r.to) <= NEAR)[0]) return 0;
-          if (from !== to) {
-            const [ox, oy] = now[1 - end];
-            const [wx, wy] = was.ends[1 - end];
-            if (Math.abs(ox - wx) <= NEAR && Math.abs(oy - wy) <= NEAR && Math.abs(y - was.ends[end][1]) <= NEAR) return 0;
-          }
-          return r.to - x;
-        };
+        const lag = [0, 1].map((end): number | null => {
+          if (!arrived || turns[end] >= had[end]) return null;
+          const hadX = was.ends[end][0];
+          const life = near(livesNow, end ? to : from, hadX, (l) => Math.abs(l.x - hadX) <= REACH, REACH)[0];
+          const lifeWas = life && before.get(life.id);
+          if (!life || !lifeWas || Math.abs(lifeWas.x - life.x) > NEAR) return null;
+          if (Math.abs(now[end][0] - life.x) > NEAR) return hadX - now[end][0];
+          // Já na linha: só o turno sobe, e só se o x que esta página tinha também estava nela.
+          return Math.abs(hadX - life.x) <= NEAR ? 0 : null;
+        });
         const shiftA = shift(from, 0);
-        const shiftB = from === to ? 0 : shift(to, 1);
-        const a = shiftA || repose(0);
+        const shiftB = from === to ? shiftA : shift(to, 1);
         // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
-        const b = from === to ? a : shiftB || repose(1);
-        if (!a && !b) continue;
+        const a = shiftA || (lag[0] ?? 0);
+        const b = shiftB || (lag[1] ?? 0);
+        const raised = (end: 0 | 1, shifted: number) =>
+          shifted ? Math.min(MAX_TURN, Math.max(turns[end], had[end]) + 1) : lag[end] !== null ? Math.max(turns[end], had[end]) : turns[end];
+        if (!a && !b && lag[0] === null && lag[1] === null) continue;
         // Um salto de um extremo ao outro não cabe num número: o desenho fica como está.
         if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(message.x + a)) continue;
         const points = message.points!;
         const local = points.map(([px, py], i): [number, number] => [px + ((b - a) * i) / (points.length - 1), py]);
         let [left, right] = [0, 0];
         for (const [px] of local) [left, right] = [Math.min(left, px), Math.max(right, px)];
-        moves.set(message.id, { x: message.x + a, width: right - left, points: local });
-        pending.set(message.id, [
-          a ? { pid: from as string, from: now[0][0], to: now[0][0] + a } : undefined,
-          b ? { pid: to as string, from: now[1][0], to: now[1][0] + b } : undefined,
-        ]);
+        const dsl = { ...message.customData!.dsl!, turns: [raised(0, shiftA), raised(1, shiftB)] };
+        moves.set(message.id, { x: message.x + a, width: right - left, points: local, customData: { ...message.customData, dsl } });
         // O nome vai junto aqui, fora do histórico como a seta: deixado para o acerto dos rótulos, o desfazer de outra
         // ação o devolveria ao lugar antigo. Soma-se ao que ele tiver (a outra ponta pode ter vindo de um colaborador).
         // Metade de cada: a soma de dois saltos finitos enormes não cabe num número.
@@ -217,7 +220,6 @@ export const followLifelines = (): Lifelines => {
         const numbers = [patch.x, patch.y, patch.width, patch.height, ...(patch.points ?? []).flat()];
         if (numbers.some((v) => v !== undefined && !Number.isFinite(v))) moves.delete(id);
       }
-      for (const [id, recs] of pending) if (moves.has(id)) wrote.set(id, recs);
       // O que sai daqui é o novo ponto de partida.
       const patched = new Map((raw as readonly Item[]).map((el) => [el.id, el]));
       for (const [id, patch] of moves) next.set(id, seenOf({ ...patched.get(id)!, ...patch } as Item));
