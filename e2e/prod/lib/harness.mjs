@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 
+export const IDENTITY_COOKIE = "e2e_identidade";
 export const SLUG_RE = /^e2e-\d{8}-\d{6}$/;
 
 /** Sem a variável, ou com ela vazia, vale o padrão (um input vazio do workflow chega como ""). */
@@ -18,6 +19,11 @@ export const config = () => {
     local: /^(127\.0\.0\.1|localhost)(:|$)/.test(new URL(base).host),
     cookie: env("E2E_SESSION_COOKIE"),
     cookieName: env("E2E_COOKIE_NAME", "_oute_draw"),
+    // No CI o app sobe em DRAW_AUTH_MODE=proxy atrás de lib/proxy.mjs, que faz o papel do proxy de login: quem leva o
+    // cookie de identidade entra com aquele e-mail. Só vale num app local; contra a produção entra a sessão do segredo.
+    identity: env("E2E_IDENTITY_EMAIL").toLowerCase(),
+    // A versão dos termos do app de teste: cada conta que o roteiro cria os aceita ao entrar, como a pessoa faria.
+    legalVersion: env("E2E_LEGAL_VERSION"),
     expectEmail: env("E2E_EXPECT_EMAIL").toLowerCase(),
     suites: env("E2E_SUITES").split(",").map((s) => s.trim()).filter(Boolean),
     browser: env("E2E_BROWSER", "chromium"),
@@ -91,7 +97,7 @@ export class Run {
     this.member = await this.newContext({ member: true });
   }
 
-  async newContext({ member = false, width = 1280, theme = "light" } = {}) {
+  async newContext({ member = false, width = 1280, theme = "light", as = member ? this.cfg.identity : "" } = {}) {
     const ctx = await this.browser.newContext({
       viewport: { width, height: width < 500 ? 844 : 800 },
       colorScheme: theme,
@@ -100,6 +106,13 @@ export class Run {
       acceptDownloads: true,
     });
     ctx.setDefaultTimeout(this.cfg.timeout);
+    if (as) {
+      await ctx.addCookies([this.identityCookie(as)]);
+      if (this.cfg.legalVersion) {
+        const r = await this.api("POST", "/api/legal/accept", { version: this.cfg.legalVersion }, { ctx });
+        assert.equal(r.status, 204, `aceitar os termos do app de teste respondeu ${r.status}`);
+      }
+    }
     if (member && this.cfg.cookie) await ctx.addCookies(parseCookies(this.cfg.cookie, this.cfg.cookieName, this.cfg.base));
     ctx.on("response", (r) => this.noteStatus(r.status()));
     await ctx.route(/\/api\//, (route) => {
@@ -120,8 +133,8 @@ export class Run {
     if (method === "GET" || method === "HEAD") return "";
     if (path === "/api/account") return "excluir a conta nunca faz parte do roteiro";
     if (path.startsWith("/api/admin/")) return "ações de admin da plataforma ficam fora do roteiro";
-    if (path === "/api/legal/accept") return "o aceite dos termos é da pessoa, não do roteiro";
-    if (path === "/api/invites/accept") return "aceitar convite pede uma segunda conta";
+    if (path === "/api/legal/accept") return this.twoAccounts ? "" : "o aceite dos termos é da pessoa, não do roteiro";
+    if (path === "/api/invites/accept") return this.twoAccounts ? "" : "aceitar convite pede uma segunda conta";
     if (path === "/api/workspaces") {
       let slug = "";
       try {
@@ -151,6 +164,17 @@ export class Run {
     // Pelo link ou pelo token que o próprio roteiro criou, dentro do workspace descartável.
     if (path.startsWith("/api/public/") || path.startsWith("/api/v1/") || path === "/mcp") return "";
     return "escrita que o roteiro não conhece";
+  }
+
+  /** O cookie que o proxy do E2E troca pela identidade. Nunca sai para um endereço que não é local. */
+  identityCookie(email) {
+    assert.ok(this.cfg.local, "a identidade posta pelo roteiro só vale contra um app local");
+    return { name: IDENTITY_COOKIE, value: encodeURIComponent(email), domain: new URL(this.cfg.base).hostname, path: "/", httpOnly: true, sameSite: "Lax" };
+  }
+
+  /** Há como entrar com outra conta: o app é local e quem decide a identidade é o roteiro. */
+  get twoAccounts() {
+    return Boolean(this.cfg.local && this.cfg.identity);
   }
 
   url(path) {
