@@ -138,6 +138,29 @@ require("node:http").createServer((req, res) => res.end("ok")).listen(Number(por
   assert.match(readFileSync(join(dir, "segredo"), "utf8"), /^[0-9a-f]{64}$/);
 });
 
+test("sem Docker, o ci.sh pede também o binário do proxy de login", () => {
+  const r = spawnSync("bash", [ci, "parte", "1", "1"], { encoding: "utf8", env: { PATH: process.env.PATH, E2E_BINARIO: "/bin/false", SAIDA: "/nao-usada" } });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /E2E_PROXY_BINARIO/);
+});
+
+test("o proxy de login que não sobe derruba a parte e deixa o log na pasta do artefato", () => {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-semlogin-"));
+  dirs.push(dir);
+  // Um app de mentira que se comporta como o de verdade diante de uma identidade sem prova.
+  writeFileSync(join(dir, "app"), `#!/usr/bin/env node
+const [host, port] = process.env.DRAW_LISTEN.split(":");
+require("node:http").createServer((req, res) => res.writeHead(req.url === "/api/me" ? 401 : 200).end("ok")).listen(Number(port), host);
+`, { mode: 0o755 });
+  writeFileSync(join(dir, "proxy"), "#!/bin/bash\necho \"fatal: porta ocupada em $OAUTH2_PROXY_HTTP_ADDRESS\"\nexit 1\n", { mode: 0o755 });
+  const saida = join(dir, "saida");
+  const env = { PATH: process.env.PATH, HOME: dir, E2E_BINARIO: join(dir, "app"), E2E_PROXY_BINARIO: join(dir, "proxy"), E2E_BANCO_URL: "postgres://x@127.0.0.1:1/x", E2E_SEM_INSTALAR: "1", E2E_ESPERA_APP: "10", E2E_ESPERA_LOGIN: "1", E2E_SEM_TESTES: "1", SAIDA: saida };
+  const r = spawnSync("bash", [ci, "parte", "1", "1"], { encoding: "utf8", timeout: 120000, env });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /o proxy de login \(fechado\) não subiu/);
+  assert.match(readFileSync(join(saida, "login-fechado.log"), "utf8"), /porta ocupada em 127\.0\.0\.1:18015/);
+});
+
 test("ci.sh sem argumento diz o uso e sai com 2", () => {
   const r = spawnSync("bash", [ci], { encoding: "utf8" });
   assert.equal(r.status, 2);
