@@ -347,7 +347,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   /**
    * As faixas da raia são coladas, então uma faixa solta em outro lugar ficaria por cima da vizinha. Devolve, por faixa, a cópia dela no
-   * lugar de fora do eixo em que as faixas se empilham; o eixo do processo fica onde a pessoa deixou. Com uma faixa só não há vizinha.
+   * lugar de fora do eixo em que as faixas se empilham; o eixo do processo fica onde a pessoa deixou. Com uma faixa só não há vizinha, e com todas andando juntas não há o que devolver.
    */
   const settleLanes = (frames: Item[]): Set<string> => {
     const snapped = new Set<string>();
@@ -356,6 +356,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     const [first, ...others] = lanes.map((f) => slots.get(f.id)!);
     const axis = others.every((o) => Math.abs(o.x - first.x) < 1) ? "y" : others.every((o) => Math.abs(o.y - first.y) < 1) ? "x" : undefined;
     if (!axis) return snapped;
+    // Todas as faixas andaram o mesmo (tudo selecionado): a ordem e a colagem seguem, não há faixa para devolver.
+    const gone = lanes.map((f) => f[axis] - slots.get(f.id)![axis]);
+    if (gone.every((g) => Math.abs(g - gone[0]) < NEAR)) return snapped;
     frames.forEach((f, i) => {
       const slot = slots.get(f.id);
       if (!slot || isRemote(f) || f.angle || !sized(slot, f) || Math.abs(slot[axis] - f[axis]) < NEAR) return;

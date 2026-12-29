@@ -297,6 +297,19 @@ test("raia: ao soltar, nenhuma faixa fica por cima da outra, tudo volta junto e 
   assert.deepEqual(readable(settle(follow, first)), code);
 });
 
+test("raia: com tudo selecionado e solto, o desenho todo fica onde foi solto, sem faixa voltar sozinha (#589)", async () => {
+  const first = await scene(LANES.replace("raia\n", "raia\ntitulo: Processo\n"));
+  const follow = followDiagram();
+  follow.behind(first, true);
+  // O arrasto real chega em vários passos, cada um com o que o acerto anterior devolveu.
+  let now = first;
+  for (let i = 1; i <= 5; i++) now = settle(follow, drag(now, (e) => e.type !== "arrow", 7, 9), false);
+  const out = settle(follow, now, false, true);
+  for (const e of first) if (e.type !== "arrow") assert.deepEqual([get(out, e.id).x - e.x, get(out, e.id).y - e.y].map(Math.round), [35, 45], e.id);
+  assert.ok(!overlap(laneBox(out, "g1"), laneBox(out, "g2")));
+  straightAngles(out, "dsl-e-0");
+});
+
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();
