@@ -192,3 +192,5 @@ Uma suíte é um arquivo em `e2e/prod/suites/`, com `id`, `title` e `tests`. Cad
 capturas) e `run` (API de apoio, registro do que foi criado). O que o teste cria entra em `run.created(...)` com a
 forma de apagar; o que ele apaga, em `run.deleted(...)`. Rota nova que escreve fora de `/api/w/<workspace>/` precisa
 entrar na guarda, com teste.
+
+<!-- prova do #604: PR só de documentação; será fechado -->
