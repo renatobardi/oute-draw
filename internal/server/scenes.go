@@ -77,11 +77,18 @@ func (s *Server) handleDeleteCollection(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) handleListScenes(w http.ResponseWriter, r *http.Request, u store.User) {
 	q := r.URL.Query()
-	list, err := s.store.ListScenes(r.Context(), store.SceneFilter{
+	f := store.SceneFilter{
 		Collection: q.Get("collection"),
 		Query:      strings.TrimSpace(q.Get("q")),
 		Trash:      q.Get("trash") == "1",
-	})
+		Owner:      q.Get("owner"),
+		Sort:       q.Get("sort"),
+	}
+	if !f.Listed() {
+		writeError(w, http.StatusBadRequest, "sort, owner or collection is not on the list")
+		return
+	}
+	list, err := s.store.ListScenes(r.Context(), f)
 	if err != nil {
 		s.fail(w, r, err)
 		return
