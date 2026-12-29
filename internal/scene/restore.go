@@ -1,6 +1,7 @@
 package scene
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
@@ -42,8 +43,9 @@ func RestoreTo(current, snapshot []json.RawMessage) []json.RawMessage {
 	for _, raw := range current {
 		if m, ok := parse(raw); ok {
 			curVersion[m.ID] = clampVersion(m.Version)
+			// Only an element that names `turns` is read again: a long stroke or an image pays a scan, not a second decode.
 			var el map[string]any
-			if json.Unmarshal(raw, &el) == nil {
+			if bytes.Contains(raw, []byte(`"turns"`)) && json.Unmarshal(raw, &el) == nil {
 				if turns, ok := turnsOf(el); ok {
 					curTurns[m.ID] = turns
 				}
