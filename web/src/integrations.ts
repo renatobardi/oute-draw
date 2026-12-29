@@ -142,7 +142,7 @@ export const CLIENTS: Client[] = [
       token: (o) => [
         TOKEN,
         {
-          text: "O Devin Desktop é um app de janela, e a documentação não diz de onde ele lê a variável. Guarde o token numa variável de ambiente que o app veja ao abrir (por exemplo, abra o app a partir deste terminal), no lugar das reticências.",
+          text: "O Devin Desktop é um app de janela, e a documentação não diz de onde ele lê a variável. Guarde o token numa variável de ambiente que o app veja ao abrir, no lugar das reticências; como fazer isso depende do seu sistema.",
           code: "export DRAW_TOKEN='draw_…'",
         },
         {

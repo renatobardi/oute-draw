@@ -175,8 +175,7 @@ divide o agente com a CLI e que toda customização usa o formato e a descoberta
 no Devin (CLI).
 
 O Devin Desktop é um app de janela, e a documentação não diz de onde ele lê a variável `DRAW_TOKEN`. Guarde o token numa variável de
-ambiente que o app veja ao abrir (por exemplo, abra o app a partir do terminal em que você fez o `export`) e confira, em Customize,
-MCPs, que o Draw conectou.
+ambiente que o app veja ao abrir (como fazer isso depende do seu sistema) e confira, em Customize, MCPs, que o Draw conectou.
 
 O conteúdo é o mesmo da entrada do Cursor, com a variável:
 

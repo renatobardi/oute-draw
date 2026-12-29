@@ -79,5 +79,7 @@ test("Devin Desktop é app de janela: o passo da variável não manda usar o ter
   assert.doesNotMatch(env.text, /terminal em que o cliente roda/);
   assert.match(env.text, /app/);
   assert.match(env.text, /documentação não diz/);
+  assert.doesNotMatch(env.text, /por exemplo|a partir deste terminal/);
+  assert.doesNotMatch(guide.split("## Devin Desktop")[1].split("\n## ")[0].replace(/\s+/g, " "), /por exemplo, abra o app/);
   assert.match(guide.split("## Devin Desktop")[1].split("\n## ")[0].replace(/\s+/g, " "), /documentação não diz de onde ele lê a variável/);
 });
