@@ -18,7 +18,7 @@ const rendered = (deploy) => {
     mkdirSync(join(dir, "deploy"));
     writeFileSync(join(dir, ".env"), REQUIRED.map((k) => `${k}=1\n`).join(""));
     writeFileSync(join(dir, "emails.txt"), "");
-    return render({ dir, compose: join(deploy, "compose.yaml") });
+    return render({ dir, compose: join(deploy, "compose.yaml"), everyProfile: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -34,8 +34,10 @@ export const deployOffenses = (deploy) => {
     });
   }
   const { services } = rendered(deploy);
+  // O que o compose montou, e não o texto: um nome escapado no YAML aparece aqui como o processo o recebe.
   for (const [name, service] of Object.entries(services))
-    for (const key of Object.keys(service.environment ?? {})) if (ADDRESS.test(key)) offenses.push(`o serviço ${name} recebe ${key}`);
+    for (const key of [...Object.keys(service.environment ?? {}), ...[service.command ?? [], service.entrypoint ?? []].flat()])
+      if (ADDRESS.test(key)) offenses.push(`o serviço ${name} recebe ${key}`);
   const proxy = services[SERVICE];
   if (!proxy) return [...offenses, `o compose.yaml não tem o serviço ${SERVICE}`];
   if (proxy.command) offenses.push(`o ${SERVICE} tem command: a guarda só aceita configuração pelo ambiente`);

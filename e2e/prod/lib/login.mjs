@@ -14,9 +14,9 @@ export const SERVICE = "oauth2-proxy";
 /** O ambiente de quem chama não entra na configuração: uma variável solta trocaria, calada, o que o compose.yaml diz. */
 const cleanEnv = () => Object.fromEntries(["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR"].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
 
-const compose = ({ dir, compose: file = COMPOSE, override, project }, args) => {
+const compose = ({ dir, compose: file = COMPOSE, override, project, everyProfile }, args) => {
   const files = [file, override].filter(Boolean).flatMap((f) => ["-f", f]);
-  const flags = [...(project ? ["-p", project] : []), ...files, "--project-directory", join(dir, "deploy"), "--env-file", join(dir, ".env")];
+  const flags = [...(project ? ["-p", project] : []), ...(everyProfile ? ["--profile", "*"] : []), ...files, "--project-directory", join(dir, "deploy"), "--env-file", join(dir, ".env")];
   const r = spawnSync("docker", ["compose", ...flags, ...args], { encoding: "utf8", env: cleanEnv() });
   if (r.status !== 0) throw new Error(`docker compose ${args[0]} falhou: ${r.stderr || r.error?.message}`);
   return r.stdout;
