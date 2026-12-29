@@ -130,7 +130,7 @@ test("barra lateral: menos de 8 coleções depois de buscar mostra todas", async
 // ---------------------------------------------------------------- o botão de ordem e filtro
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const toolsButton = (host) => host.querySelector('button[aria-label^="Ordenar e filtrar"]');
+const toolsButton = (host) => host.querySelector('button[aria-label^="Ordenar e filtrar"], button[aria-label^="Filtrar"]');
 const tools = async (host) => {
   if (toolsButton(host).getAttribute("aria-expanded") !== "true") await click(toolsButton(host));
   return host.querySelector('[role="group"][aria-label="Ordenar e filtrar"]');
@@ -297,6 +297,15 @@ const auditScreen = async (answer = () => ({ events: [line("1"), line("2", { act
   const view = await mount(lib.createElement(lib.Audit, { users: people }));
   return { ...view, asked, last: () => Object.fromEntries(asked.at(-1)), rows: () => firstCells(view.host, (tr) => tr.querySelectorAll("td")[2].textContent) };
 };
+
+test("auditoria: não há ordem a escolher, e o botão diz só 'Filtrar'", async () => {
+  const view = await auditScreen();
+  assert.equal(toolsButton(view.host).getAttribute("aria-label"), "Filtrar");
+  assert.equal(toolsButton(view.host).textContent, "Filtrar");
+  await click(toolsButton(view.host));
+  assert.equal(view.host.querySelector('[role="group"]').getAttribute("aria-label"), "Filtrar");
+  await view.unmount();
+});
 
 test("auditoria: ação, pessoa e período vão no pedido ao servidor", async () => {
   const view = await auditScreen();
