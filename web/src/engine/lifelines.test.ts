@@ -209,15 +209,15 @@ const miss = (els: El[]) => {
 };
 const geometry = (els: El[]) => els.map((e) => [e.id, e.x, e.y, e.width, e.height, JSON.stringify(e.points)]);
 
-for (const pair of [["api", "banco"], ["pessoa", "api"], ["pessoa", "banco"]] as const) {
+for (const [pair, down] of [[["api", "banco"], 0], [["pessoa", "api"], 0], [["pessoa", "banco"], 0], [["api", "banco"], 90], [["banco", "api"], 90]] as const) {
   for (const winner of ["mine", "theirs"] as const) {
     for (const order of ["a-primeiro", "b-primeiro"] as const) {
-      test(`dois arrastos soltos no mesmo instante (${pair.join(" e ")}, ganha ${winner}, ${order}): toda ponta termina na linha, nas duas páginas, e param de escrever`, async () => {
+      test(`dois arrastos soltos no mesmo instante (${pair.join(" e ")}${down ? `, ${pair[0]} desce ${down}` : ""}, ganha ${winner}, ${order}): toda ponta termina na linha, nas duas páginas, e param de escrever`, async () => {
         const first = await scene();
         const [a, b] = [followLifelines(), followLifelines()];
         a.behind(first);
         b.behind(first);
-        const fromA = step(a, first, pair[0], 50, 0);
+        const fromA = step(a, first, pair[0], 50, down);
         const fromB = step(b, first, pair[1], -35, 0);
         const [sentA, sentB] = [touchedBy(fromA, first), touchedBy(fromB, first)];
         // A ordem de chegada: quem recebe primeiro o do outro, antes ou depois de acertar o seu.
@@ -295,4 +295,34 @@ test("desenho hostil: número que não é finito e milhares de peças empilhadas
   const moves = follow.behind(els.map((e) => (e.type === "rectangle" ? { ...e, x: e.x + 10, version: 2 } : e)));
   assert.ok(performance.now() - start < 3000, `${Math.round(performance.now() - start)} ms`);
   for (const patch of moves.values()) assert.ok(Number.isFinite(patch.x));
+});
+
+test("rastro das linhas de vida com desenho hostil: milhares de linhas e mensagens do mesmo id que andam juntas, e números enormes, dentro do tempo", () => {
+  const n = 20_000;
+  const piece = (i: number, k: string, x: number, extra: El = {}): El => ({
+    id: `${k}${i}`,
+    type: k === "node" ? "rectangle" : k === "life" ? "line" : "arrow",
+    x,
+    y: k === "life" ? 40 : k === "msg" ? 100 : 0,
+    width: k === "node" ? 80 : 0,
+    height: k === "node" ? 40 : 400,
+    version: 1,
+    points: k === "node" ? undefined : [[0, 0], [0, 400]],
+    customData: { dsl: { k, id: "a", from: "a", to: "a" } },
+    ...extra,
+  });
+  const at = (x: number) => [
+    ...Array.from({ length: n }, (_, i) => piece(i, "node", x - 40)),
+    ...Array.from({ length: n }, (_, i) => piece(i, "life", x)),
+    ...Array.from({ length: n }, (_, i) => piece(i, "msg", x)),
+  ];
+  for (const far of [10, 1e15, 1.7e308]) {
+    const follow = followLifelines();
+    follow.behind(at(0));
+    const start = performance.now();
+    // A linha e o quadrado andam juntos (como chegam de um colaborador); a mensagem fica para trás.
+    const els = [...at(far).slice(0, 2 * n), ...at(0).slice(2 * n)];
+    for (let round = 0; round < 3; round++) for (const patch of follow.behind(els).values()) assert.ok(Number.isFinite(patch.x));
+    assert.ok(performance.now() - start < 3000, `${far}: ${Math.round(performance.now() - start)} ms`);
+  }
 });
