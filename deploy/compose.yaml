@@ -76,7 +76,7 @@ services:
       # produção (502 "timeout awaiting response headers" em 30,016 s). O app corta a chamada à
       # IA em 90 s (internal/ai/ai.go, callTimeout); 120 s deixa a resposta dele chegar.
       OAUTH2_PROXY_UPSTREAM_TIMEOUT: "120s"
-      OAUTH2_PROXY_REDIRECT_URL: ${DRAW_PUBLIC_URL:?defina no .env}/oauth2/voltar
+      OAUTH2_PROXY_REDIRECT_URL: ${DRAW_PUBLIC_URL:?defina no .env}/oauth2/callback
       # Quem entra: a lista de emails. O que cada um faz depois: papéis dentro do app.
       OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE: /etc/oauth2-proxy/emails.txt
       # Além da lista: vazio (o padrão), mais ninguém; "*", qualquer conta Google. O app não sobe
