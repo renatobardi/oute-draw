@@ -837,3 +837,23 @@ func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T)
 		}
 	}
 }
+
+// The number that names each copy of the document is drawn among few in the server's
+// interpreter, so whoever wrote before may have had any of them. The text of a write without the
+// read scope stays all the same.
+func TestTheTextWrittenWithoutReadStaysWhoeverWroteBefore(t *testing.T) {
+	e := setup(t)
+	full := e.token(editor, "read", "write")
+	writeOnly := e.token(editor, "write")
+	made := e.create(full, "")
+	for client := 1; client < 256; client++ {
+		d := &ydoc{client: client}
+		d.text(d.element(yref{yroot, -1}, "paragraph"), strings.Repeat("a", 100))
+		e.storeUpdates(made.ID, d.update())
+	}
+	version := e.readDoc(full.Secret, made.ID).Version
+	e.want(e.writeDoc(writeOnly.Secret, made.ID, "o texto novo\n", version), 200)
+	if got := e.readDoc(full.Secret, made.ID).Markdown; got != "o texto novo\n" {
+		t.Errorf("after the write: %.100q", got)
+	}
+}
