@@ -1113,6 +1113,74 @@
             "$ref": "#/components/responses/E503"
           }
         }
+      },
+      "put": {
+        "operationId": "putDocument",
+        "summary": "Troca o texto do documento de um desenho",
+        "description": "Escopo: `write`. O documento não tem histórico: o que sair do texto não volta. Leia antes, mude o Markdown que veio e mande-o de volta com a `version` dele. Quem está com o documento aberto vê a mudança. Texto igual ao que está lá não grava nada e responde com a mesma `version`. Toda recusa deixa o documento como estava: 400 sem `version` em documento que já tem conteúdo, 409 quando ele mudou desde a `version` enviada, 413 pelo tamanho, 422 com o motivo quando o Markdown não se converte (ou passa do tempo ou da memória).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "markdown": {
+                    "type": "string",
+                    "description": "O documento inteiro, até 100.000 bytes. O que cada Markdown vira está em docs/documento.md; HTML vira texto. Vazio apaga o texto."
+                  },
+                  "version": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "A `version` da leitura. Obrigatória, menos quando a leitura responde 0."
+                  }
+                },
+                "required": [
+                  "markdown"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Gravado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
       }
     },
     "/api/v1/scenes/{id}/comments": {
@@ -1715,6 +1783,36 @@
               "type": "string"
             },
             "description": "O que o documento tem e o Markdown não representa."
+          }
+        }
+      },
+      "DocumentWritten": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "warnings"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string",
+            "description": "Ausente quando o servidor não sabe o próprio endereço."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A versão nova do documento, para a próxima gravação; a mesma de antes quando o texto já era esse."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "O que foi convertido em outra coisa, e o que pode ter se perdido."
           }
         }
       },

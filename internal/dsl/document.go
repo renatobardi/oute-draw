@@ -83,8 +83,13 @@ type Applied struct {
 	Update []byte `json:"update"`
 	// State is the whole document after Update, in one record. Damaged records are not in it.
 	State []byte `json:"state"`
+	// Damaged: some record could not be read, so State is not all that is stored.
+	Damaged bool `json:"damaged"`
 	// Warnings is what became something else in the conversion.
 	Warnings []string `json:"warnings"`
+	// OwnWarnings is what of Warnings speaks only of the Markdown given, for a caller who may
+	// not know what the document had.
+	OwnWarnings []string `json:"ownWarnings"`
 }
 
 // ApplyMarkdown returns the change that takes the document in updates to the whole Markdown an

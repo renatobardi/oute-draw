@@ -34,7 +34,7 @@ func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 	args := func(n int) map[string]any {
 		return map[string]any{
 			"id": seedID(n, 3), "collectionId": seedID(n, 2), "collection": seedID(n, 2), "threadId": seedID(n, 6), "nodeId": "a",
-			"title": "intruso", "name": "intruso", "code": "a\n", "body": "intruso", "text": "intruso", "format": "svg",
+			"title": "intruso", "name": "intruso", "code": "a\n", "body": "intruso", "text": "intruso", "format": "svg", "markdown": "intruso",
 			"edits":    []codeEdit{{"a", "b"}},
 			"ops":      []map[string]any{{"op": "remove_node", "id": "a"}},
 			"elements": []any{map[string]any{"id": "intruso", "type": "text", "x": 1, "y": 1, "text": "intruso"}}, "ids": []string{"a"},
@@ -82,7 +82,7 @@ func neighbourIsOutOfReach(t *testing.T, e *env, b string, tok tokenResp) {
 	if walked < 7 {
 		t.Errorf("walked %d routes: it proves little", walked)
 	}
-	e.srv.agentLimit = newLimiter(agentPerMinute, agentBurst) // two calls a route spent it
+	e.srv.agentLimit = newLimiter(agentPerMinute, 2*agentBurst) // two calls a route spent it, and two a tool do not fit in one
 
 	s, err := e.mcp(tok.Secret)
 	if err != nil {

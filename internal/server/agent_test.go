@@ -457,7 +457,7 @@ func TestWriteWithoutReadDoesNotSeeTheCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tl := range tools.Tools {
-		if !slices.Contains([]string{"create_scene", "update_scene", "create_collection", "rename_scene", "move_scene", "whoami", "add_elements", "update_elements", "remove_elements", "trash_scene", "restore_scene"}, tl.Name) {
+		if !slices.Contains([]string{"create_scene", "update_scene", "create_collection", "rename_scene", "move_scene", "whoami", "add_elements", "update_elements", "remove_elements", "trash_scene", "restore_scene", "update_document"}, tl.Name) {
 			t.Errorf("a write token sees %s", tl.Name)
 		}
 	}
