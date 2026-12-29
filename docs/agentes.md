@@ -34,10 +34,11 @@ que foi feito e visto. "Não conferido" quer dizer que ninguém tentou, não que
 | Manus | — | Não conferido | Não conferido | Não conferido |
 | Cursor (chamado Grok Build desde 30/11/2026) | — | Não conferido | Não conferido | Não conferido |
 | Devin (CLI) | 3000.18.1 | Não conferido | Sim (o JSON da entrada do Cursor, com variável) | As cinco, com sucesso: criar, ler, mudar, exportar e comentar |
+| Devin Desktop | — | Não conferido | Não conferido | Não conferido |
 
 A linha do Devin (CLI) é de outra conferência: feita pelo dono da instalação em **28/12/2026**, contra a produção.
 
-Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida na mesma data. O registro de cliente do
+Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida em 26/12/2026 (a do Devin (CLI), em 28/12/2026; a do Devin Desktop, em 29/12/2026). O registro de cliente do
 Draw aceita os endereços de retorno que Claude, Antigravity e Cursor documentam (conferido registrando cada um).
 
 ## Claude Code
@@ -163,6 +164,34 @@ do Devin, lida em 28/12/2026: para só você, `.devin/mcp_config.local.json`, qu
 v3000.3; antes disso os servidores ficavam no `config.json`. Sem `"transport"`, um endereço é tratado como HTTP.
 
 Ver o que ele leu: `devin mcp list`. [Documentação](https://docs.devin.ai/cli/extensibility/mcp/configuration).
+
+## Devin Desktop
+
+Não conferido: ninguém conectou o Draw por ele ainda. O Devin Desktop roda o agente Devin Local, que usa o mesmo formato e os mesmos
+arquivos do Devin (CLI). A documentação, lida em 29/12/2026, diz que o MCP se configura em arquivos locais: `.devin/mcp_config.json`
+na raiz do projeto (vai para o Git), `.devin/mcp_config.local.json` (o Git ignora) e `~/.config/devin/mcp_config.json` para todos os
+seus projetos. Ela diz também que o agente aceita os transportes stdio, HTTP e SSE, e OAuth para servidor remoto. Ela diz que o Devin Local
+divide o agente com a CLI e que toda customização usa o formato e a descoberta da CLI, então vale o JSON com `${env:…}` conferido
+no Devin (CLI).
+
+O Devin Desktop é um app de janela, e a documentação não diz de onde ele lê a variável `DRAW_TOKEN`. Guarde o token numa variável de
+ambiente que o app veja ao abrir (como fazer isso depende do seu sistema) e confira, em Customize, MCPs, que o Draw conectou.
+
+O conteúdo é o mesmo da entrada do Cursor, com a variável:
+
+```json
+{
+  "mcpServers": {
+    "draw": {
+      "url": "https://draw.oute.pro/mcp",
+      "headers": { "Authorization": "Bearer ${env:DRAW_TOKEN}" }
+    }
+  }
+}
+```
+
+Ver o que ele leu: na janela Agents, Customize, aba MCPs, "This computer"; ali se liga, desliga e atualiza cada servidor. O agente pede
+aprovação antes de chamar cada ferramenta. [Documentação](https://docs.devin.ai/desktop/devin-local/customizations).
 
 ## Agente sem MCP
 

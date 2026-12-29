@@ -24,7 +24,7 @@ test("cada cliente tem ao menos uma forma, e cada passo é o do guia", () => {
 
 test("o que a tela chama de conferido é o que a matriz do guia diz", () => {
   const row = (name: string) => guide.split("\n").find((l) => l.startsWith(`| ${name}`))!.split("|").map((x) => x.trim());
-  for (const [id, name] of [["claude-code", "Claude Code |"], ["codex", "Codex (CLI)"], ["pi", "Pi |"], ["claude", "Claude (app e web)"], ["antigravity", "Antigravity"], ["manus", "Manus"], ["cursor", "Cursor"], ["devin-cli", "Devin (CLI)"]]) {
+  for (const [id, name] of [["claude-code", "Claude Code |"], ["codex", "Codex (CLI)"], ["pi", "Pi |"], ["claude", "Claude (app e web)"], ["antigravity", "Antigravity"], ["manus", "Manus"], ["cursor", "Cursor"], ["devin-cli", "Devin (CLI)"], ["devin-desktop", "Devin Desktop"]]) {
     const [, , , oauth, token] = row(name);
     const checked = CLIENTS.find((c) => c.id === id)!.checked;
     assert.equal(checked.includes("oauth"), oauth.startsWith("Sim"), `${id} oauth`);
@@ -71,4 +71,15 @@ test("o que cada resposta quer dizer, e o nome de cada chamada", () => {
   assert.equal(callText(call({})), "primeiro contato pelo MCP");
   assert.equal(callText(call({ method: "GET", route: "/api/v1/me" })), "GET /api/v1/me");
   assert.equal(callText(call({ route: "(none)" })), "endereço que não existe na API");
+});
+
+test("Devin Desktop é app de janela: o passo da variável não manda usar o terminal do cliente", () => {
+  const steps = CLIENTS.find((c) => c.id === "devin-desktop")!.steps.token!("https://x.test");
+  const env = steps.find((s) => s.code?.startsWith("export DRAW_TOKEN"))!;
+  assert.doesNotMatch(env.text, /terminal em que o cliente roda/);
+  assert.match(env.text, /app/);
+  assert.match(env.text, /documentação não diz/);
+  assert.doesNotMatch(env.text, /por exemplo|a partir deste terminal/);
+  assert.doesNotMatch(guide.split("## Devin Desktop")[1].split("\n## ")[0].replace(/\s+/g, " "), /por exemplo, abra o app/);
+  assert.match(guide.split("## Devin Desktop")[1].split("\n## ")[0].replace(/\s+/g, " "), /documentação não diz de onde ele lê a variável/);
 });
