@@ -151,7 +151,7 @@ export const readDoc = (elements: readonly SceneElement[]): { doc: DslDocument; 
     const doc = meta && (meta.k === "node" || meta.k === "group" || meta.k === "board") ? meta.doc : undefined;
     if (!doc || typeof doc.source !== "string" || typeof doc.style !== "object" || doc.style === null) continue;
     const found = { doc, el, live: !el.isDeleted, native: native(el), updated: Number(el.updated) || 0 };
-    const wins = !best || found.live !== best.live ? found.live : found.native !== best.native ? found.native : found.updated > best.updated;
+    const wins = !best || (found.live !== best.live ? found.live : found.native !== best.native ? found.native : found.updated > best.updated);
     if (wins) best = found;
   }
   return best;
