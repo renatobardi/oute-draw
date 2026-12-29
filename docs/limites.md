@@ -114,19 +114,21 @@ desenho de 50.000 elementos e um documento de 16 MB): 567 MB em 5 s na máquina 
 mais de memória (`TestExportCeiling`). As cotas não contam elementos nem documentos: a memória acompanha o maior
 desenho, e o tempo, a soma deles.
 
-## Documento lido por agente
+## Documento lido e gravado por agente
 
-`get_document` e `GET /api/v1/scenes/{id}/document`, além dos limites da API de agentes.
+`get_document`, `update_document` e `GET` e `PUT /api/v1/scenes/{id}/document`, além dos limites da API de agentes.
 
 | O quê | Limite | Acima dele |
 |---|---|---|
 | Documento guardado | 1 MiB | 413 |
-| Markdown | 4 MiB; a conversão para ao passar disso. Na ferramenta do MCP, 512 KiB (a REST entrega até 4 MiB) | 413 |
-| Uma conversão | 20 s e 672 MiB de memória (as do interpretador) | 422 |
-| Conversões de agente ao mesmo tempo, no servidor | 1 | as outras esperam a vez |
+| Markdown lido | 4 MiB; a conversão para ao passar disso. Na ferramenta do MCP, 512 KiB (a REST entrega até 4 MiB) | 413 |
+| Markdown gravado | 100.000 bytes; 20 níveis de lista e citação; 12.000 partes ([o que conta](documento.md#markdown-no-documento)); o resultado, 1 MiB | 413 (tamanho) ou 422 |
+| Registros de um documento gravado por agente | 100, ou 768 KiB somados: a gravação que chega aí deixa um registro só, equivalente. Com registro estragado, não junta | 413 ao passar de 1 MiB |
+| Uma conversão e 672 MiB de memória (as do interpretador) | 422 |
+| Conversões de agente ao mesmo tempo, no servidor, somando leituras e gravações | 1 | as outras esperam a vez |
 | Lugares na fila, por workspace | 1: os outros pedidos do workspace esperam atrás dele, sem passar na frente dos demais | |
 | Espera pela vez | 30 s | 503 |
-| Exportação de workspace convertendo | a leitura espera até 10 s antes de começar; a que já começou é interrompida uma vez e refeita | |
+| Exportação de workspace convertendo | a conversão de agente espera até 10 s antes de começar; a que já começou é interrompida uma vez e refeita | |
 
 A exportação que encontra o conversor ocupado tenta de novo, dentro dos 2 min dela.
 

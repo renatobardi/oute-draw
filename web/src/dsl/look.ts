@@ -5,6 +5,7 @@ import { toSceneElement } from "../engine/draw.ts";
 import { compileLayout } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
 import { byPart, type Parts } from "./keepHand.ts";
+import { layoutGrid } from "./grid.ts";
 import { labelSize, type Box, type Layout } from "./layout.ts";
 import type { Diagram } from "./model.ts";
 import { restyle } from "./restyle.ts";
@@ -16,6 +17,8 @@ const BOX: Box = { x: 0, y: 0, width: 100, height: 60 };
 
 /** Um layout de mentira com todas as peças, uma em cima da outra. */
 const nowhere = (d: Diagram): Layout => {
+  // A grade não passa pelo layout caro: vale a dela.
+  if (d.kind === "grid") return layoutGrid(d);
   const all = <T>(ids: readonly string[], value: () => T): Record<string, T> => Object.fromEntries(ids.map((id) => [id, value()]));
   const nodes = d.nodes.map((n) => n.id);
   const groups = d.groups.map((g) => g.key);

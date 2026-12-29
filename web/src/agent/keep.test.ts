@@ -48,6 +48,7 @@ const VARIED = [
   'sequencia\ncliente "Cliente"\napi "API"\ncliente > api : pede\napi --> cliente : responde\n',
   'raia\ngrupo "Venda" papel: dados {\n  a "A"\n}\ngrupo "Caixa" {\n  b "B" [papel: ia]\n}\na > b : vai\n',
   'tabela\ncliente "Cliente" [papel: dados] {\n  id: uuid chave\n  nome\n}\npedido "Pedido" {\n  cliente_id: uuid ref\n}\npedido > cliente : de\n',
+  'grade\n\ncolunas: "Um", "Dois"\nlinhas: "Já"\n\na "A" [coluna: "Um", linha: "Já", papel: dados, icone: cubo]\nb "B" [coluna: "Dois", linha: "Já", legenda: "x"]\n',
   'tabela\n\ncolunas: "Atividade", "Ana"\nlinha: "Desenhar", "R"\nlinha: "Construir", ""\n',
 ];
 

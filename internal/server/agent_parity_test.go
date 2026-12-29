@@ -97,6 +97,7 @@ func TestEveryToolSaysWhatItDoes(t *testing.T) {
 		"create_scene": {},
 		"update_scene": {overwrites: true, repeatable: true},
 		"apply_diff":   {overwrites: true},
+		"get_document": {reads: true, repeatable: true}, "update_document": {overwrites: true, repeatable: true},
 		"rename_scene": {overwrites: true, repeatable: true},
 		"move_scene":   {repeatable: true},
 		// Both are destructive to a client, which asks the person; only the trash has a way back.

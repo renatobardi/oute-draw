@@ -658,3 +658,38 @@ func TestEditSceneRefusesATableOnBothDoors(t *testing.T) {
 		t.Errorf("code = %q", got)
 	}
 }
+
+// A grid (#441) goes the same way.
+const cardGrid = "grade\ncolunas: \"Agora\", \"Depois\"\nc1 \"Login\" [coluna: \"Agora\"]\n"
+
+func TestEditSceneRefusesAGridOnBothDoors(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	var id string
+	for _, d := range e.doors(tok) {
+		t.Run(d.name, func(t *testing.T) {
+			made := e.create(tok, cardGrid)
+			if id = made.ID; made.Code != cardGrid {
+				t.Fatalf("the code of the grid came back as %q", made.Code)
+			}
+			before := e.read(tok, made.ID)
+			_, status, text := d.run(made.ID, ops{{"op": "add_node", "id": "x", "label": "x"}}, nil)
+			if status == http.StatusOK || !strings.Contains(text, "edit_scene ainda não vale para a grade: use update_scene ou apply_diff com o código.") {
+				t.Fatalf("status %d: %s", status, text)
+			}
+			if after := e.read(tok, made.ID); after.Version != before.Version || after.Code != before.Code {
+				t.Errorf("the refused edit changed the drawing: version %d to %d, code %q", before.Version, after.Version, after.Code)
+			}
+		})
+	}
+	s, err := e.mcp(tok.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, failed := e.call(s, "apply_diff", map[string]any{"id": id, "edits": []map[string]any{{"old": "[coluna: \"Agora\"]", "new": "[coluna: \"Depois\"]"}}}, nil); failed {
+		t.Fatalf("apply_diff: %s", text)
+	}
+	if got, want := e.read(tok, id).Code, strings.Replace(cardGrid, "[coluna: \"Agora\"]", "[coluna: \"Depois\"]", 1); got != want {
+		t.Errorf("code = %q, want %q", got, want)
+	}
+}

@@ -56,6 +56,23 @@ export interface DiagramTable {
   rows: string[][];
 }
 
+/**
+ * Grade (#441): os nomes das colunas e das linhas, ou só quantas são (sem nome, citadas pelo número). Sem `rows`, há uma
+ * linha só, sem nome. `axes`: o eixo horizontal e, se houver, o vertical.
+ */
+export interface DiagramBoard {
+  columns: string[] | number;
+  rows?: string[] | number;
+  axes?: string[];
+}
+
+/** Onde o cartão fica na grade, a partir de 0, e quantas colunas ele ocupa. */
+export interface DiagramCell {
+  column: number;
+  row: number;
+  span: number;
+}
+
 export interface DiagramNode {
   id: string;
   label: string;
@@ -72,6 +89,8 @@ export interface DiagramNode {
   order: number;
   /** Só na tabela (#440): os campos da entidade, na ordem do código. */
   fields?: DiagramField[];
+  /** Só na grade (#441). */
+  cell?: DiagramCell;
 }
 
 export interface DiagramGroup {
@@ -110,7 +129,7 @@ export interface DiagramHighlight {
 }
 
 /** Modos da linguagem com layout próprio. */
-export type DiagramKind = "sequence" | "swimlane" | "table";
+export type DiagramKind = "sequence" | "swimlane" | "table" | "grid";
 
 export interface Diagram {
   lang: Lang;
@@ -119,10 +138,12 @@ export interface Diagram {
    * Sem grupos, título, notas nem destaques.
    * `swimlane` (#439): cada grupo é uma faixa e os nós, passos em colunas, na ordem das conexões.
    * `table` (#440): entidades (os nós) com campos e relações (as conexões), ou uma tabela simples (`table`), nunca as duas.
+   * `grid` (#441): cartões (os nós) em colunas e linhas (`board`), sem conexões nem grupos.
    * Sem ele, o diagrama é o de sempre.
    */
   kind?: DiagramKind;
   table?: DiagramTable;
+  board?: DiagramBoard;
   title?: string;
   notes?: DiagramNote[];
   highlights?: DiagramHighlight[];
@@ -147,7 +168,10 @@ export interface ParseResult {
   warnings: Problem[];
 }
 
-/** Tetos para o layout não travar o navegador. `fields`: os campos de todas as entidades juntas, ou as células de uma tabela simples. */
-export const DSL_LIMITS = { source: 20_000, nodes: 300, edges: 600, depth: 8, fields: 1_000, notes: 30, highlights: 30, title: 120, note: 500, label: 80 };
+/** Tetos para o layout não travar o navegador. `fields`: os campos de todas as entidades juntas, ou as células de uma tabela simples. `tracks`: colunas, ou linhas, de uma grade; `cards`: cartões numa célula dela. */
+export const DSL_LIMITS = { source: 20_000, nodes: 300, edges: 600, depth: 8, fields: 1_000, tracks: 60, cards: 20, notes: 30, highlights: 30, title: 120, note: 500, label: 80 };
 
 export const emptyDiagram = (): Diagram => ({ lang: "pt", style: {}, nodes: [], groups: [], edges: [] });
+
+/** Quantas colunas, ou linhas, uma grade tem (#441). */
+export const trackCount = (tracks: string[] | number | undefined): number => (typeof tracks === "number" ? tracks : (tracks?.length ?? 1));

@@ -5,7 +5,7 @@ import type { DslDocument, DslMeta } from "./compile.ts";
 import { isIconId } from "./icons.ts";
 import { parseFieldText } from "./parser.ts";
 import { cardinalityOf, fieldText, keyText } from "./table.ts";
-import { DSL_LIMITS, type Diagram, type DiagramField, type DiagramTable, type DiagramEdge, type DiagramHighlight, type DiagramNode, type DiagramNote, type Role, type Shape } from "./model.ts";
+import { DSL_LIMITS, trackCount, type Diagram, type DiagramBoard, type DiagramCell, type DiagramField, type DiagramTable, type DiagramEdge, type DiagramHighlight, type DiagramNode, type DiagramNote, type Role, type Shape } from "./model.ts";
 
 export interface SceneElement {
   id: string;
@@ -77,6 +77,12 @@ export const metaOf = (el: SceneElement): DslMeta | null => {
     case "epill":
     case "elabel":
       return str("edge") ? (m as unknown as DslMeta) : null;
+    case "board":
+      return m as unknown as DslMeta;
+    case "bname":
+      return (m.of === "column" || m.of === "row" || m.of === "axis") && Number.isInteger(m.i) ? (m as unknown as DslMeta) : null;
+    case "brule":
+      return (m.of === "column" || m.of === "row") && Number.isInteger(m.i) ? (m as unknown as DslMeta) : null;
     case "title":
       return m as unknown as DslMeta;
     case "note":
@@ -118,7 +124,7 @@ export const readDoc = (elements: readonly SceneElement[]): { doc: DslDocument; 
   let best: { doc: DslDocument; el: SceneElement; live: boolean; updated: number } | null = null;
   for (const el of elements) {
     const meta = metaOf(el);
-    const doc = meta && (meta.k === "node" || meta.k === "group") ? meta.doc : undefined;
+    const doc = meta && (meta.k === "node" || meta.k === "group" || meta.k === "board") ? meta.doc : undefined;
     if (!doc || typeof doc.source !== "string" || typeof doc.style !== "object" || doc.style === null) continue;
     const found = { doc, el, live: !el.isDeleted, updated: Number(el.updated) || 0 };
     // Vale o do elemento vivo; entre iguais, o mais novo.
@@ -177,6 +183,54 @@ const tableNow = (frame: SceneElement, cells: readonly SceneElement[]): DiagramT
   return { columns: all[0], rows: all.slice(1) };
 };
 
+/**
+ * As colunas, as linhas e os eixos de uma grade (#441), com o nome que está no desenho. Um nome apagado, ou trocado por um que
+ * já existe, vale como estava no código. `null`: o arquivo não diz uma grade que a linguagem aceita.
+ */
+const boardNow = (frame: SceneElement, names: readonly SceneElement[]): DiagramBoard | null => {
+  const m = metaOf(frame) as unknown as Record<"columns" | "rows" | "axes", unknown>;
+  const typed = (of: string) => {
+    const out = new Map<number, string>();
+    for (const el of names) {
+      const n = metaOf(el) as { of: string; i: number };
+      if (n.of === of && !out.has(n.i)) out.set(n.i, content(el));
+    }
+    return out;
+  };
+  const read = (raw: unknown, of: string, max: number, unique = true): string[] | number | null => {
+    if (!Array.isArray(raw)) return Number.isInteger(raw) && (raw as number) >= 1 && (raw as number) <= max ? (raw as number) : null;
+    if (raw.length < 1 || raw.length > max || !raw.every((n) => typeof n === "string")) return null;
+    const was = (raw as string[]).map((n, i) => n.replace(/\s+/g, " ").trim() || String(i + 1));
+    const now = typed(of);
+    const list = was.map((n, i) => now.get(i) || n);
+    if (!unique) return list;
+    const times = new Map<string, number>();
+    for (const n of list) times.set(n, (times.get(n) ?? 0) + 1);
+    const used = new Set<string>();
+    return list.map((n, i) => {
+      const base = times.get(n)! > 1 ? was[i] : n;
+      let name = base;
+      for (let k = 2; used.has(name) || (name !== n && times.has(name)); k++) name = `${base} ${k}`;
+      used.add(name);
+      return name;
+    });
+  };
+  const columns = read(m.columns, "column", DSL_LIMITS.tracks);
+  const rows = m.rows === undefined ? undefined : read(m.rows, "row", DSL_LIMITS.tracks);
+  const axes = Array.isArray(m.axes) ? read(m.axes, "axis", 2, false) : undefined;
+  if (columns === null || rows === null) return null;
+  return { columns, ...(rows !== undefined ? { rows } : {}), ...(Array.isArray(axes) ? { axes } : {}) };
+};
+
+/** A célula de um cartão. `null`: não é um cartão, ou é de uma célula que esta grade não tem. */
+const cellNow = (el: SceneElement, board: DiagramBoard): DiagramCell | null => {
+  const at = (metaOf(el) as { at?: unknown }).at;
+  if (!Array.isArray(at) || at.length !== 3 || !at.every((n) => Number.isInteger(n) && n >= 0)) return null;
+  const [column, row, span] = at as number[];
+  const wide = trackCount(board.columns);
+  return column < wide && row < trackCount(board.rows) ? { column, row, span: Math.min(Math.max(1, span), wide - column) } : null;
+};
+
 export const decompile = (elements: readonly SceneElement[]): Decompiled | null => {
   const live = elements.filter((el) => !el.isDeleted);
   const held = readDoc(elements);
@@ -203,9 +257,14 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   const frame = doc?.kind === "table" && held && !held.el.isDeleted && (metaOf(held.el) as NodeMeta).grid ? held.el : undefined;
   const grid = frame ? tableNow(frame, together(frame).filter((el) => metaOf(el)?.k === "cell")) : null;
   const entity = (el: SceneElement) => metaOf(el)?.k === "node" && (metaOf(el) as NodeMeta).table === 1;
-  const table = !grid && (doc ? doc.kind === "table" : true) && live.some(entity);
+  // Grade (#441): vale o quadro que guarda o documento. Sem ele, um cartão é um nó comum; com um quadro de outro desenho, é dele.
+  const boardEl = doc?.kind === "grid" && held && !held.el.isDeleted && metaOf(held.el)?.k === "board" ? held.el : undefined;
+  const board = boardEl ? boardNow(boardEl, together(boardEl).filter((el) => metaOf(el)?.k === "bname")) : null;
+  const foreignBoard = !board && live.some((el) => metaOf(el)?.k === "board");
+  const table = !grid && !board && (doc ? doc.kind === "table" : true) && live.some(entity);
   /** O que é do código de outro desenho: não entra no código nem é trocado por "Aplicar". */
   const strays = new Set<string>();
+  if (foreignBoard) for (const el of live) if (["board", "bname", "brule"].includes(metaOf(el)?.k ?? "")) strays.add(el.id);
 
   const groups: Diagram["groups"] = [];
   const nameTexts = new Map<string, SceneElement>();
@@ -217,7 +276,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   for (const el of live) {
     const m = metaOf(el);
     if (m?.k !== "group" || keys.has(m.gid)) continue;
-    if (table || grid) {
+    if (table || grid || board) {
       for (const p of [el, ...together(el)]) strays.add(p.id);
       continue;
     }
@@ -258,12 +317,12 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   }
   /**
    * Na raia, o passo cuja faixa foi apagada sai do código com ela; o colado de outro desenho, sem faixa aqui, fica como está.
-   * Na tabela, só entidade; fora dela, só o que não é.
+   * Na tabela, só entidade; fora dela, só o que não é. Na grade, só cartão de uma célula que ela tem.
    */
   const inLane = (el: SceneElement) => {
     const m = metaOf(el) as NodeMeta;
     if (el === frame && grid) return false;
-    if (grid || m.grid || entity(el) !== table) {
+    if (grid || m.grid || entity(el) !== table || (board ? !cellNow(el, board) : foreignBoard && m.at)) {
       for (const p of [el, ...together(el)]) strays.add(p.id);
       return false;
     }
@@ -308,6 +367,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
       group: alive(m.group),
       order: Number(m.order) || 0,
       ...(fields.length ? { fields } : {}),
+      ...(board ? { cell: cellNow(el, board)! } : {}),
     });
     for (const p of [el, ...own, ...(bound ? [bound] : [])]) {
       partOf.set(p.id, id);
@@ -346,6 +406,11 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     let from = meta?.k === "msg" ? finalId.get(meta.from) : bindingTo(el.startBinding);
     let to = meta?.k === "msg" ? finalId.get(meta.to) : bindingTo(el.endBinding);
     if (strays.has(el.id)) continue;
+    // Na grade nada se liga: a seta feita à mão entre dois cartões é só desenho.
+    if (board) {
+      loose.add(el.id);
+      continue;
+    }
     if (!from || !to) {
       // Seta do código cujo nó foi apagado sai no próximo "Aplicar". Solta à mão (os dois nós
       // ainda existem) ou feita à mão: fica no desenho, fora do código.
@@ -370,7 +435,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     for (const p of [...mine, ...(bound ? [bound] : [])]) owned.add(p.id);
   }
 
-  if (!nodes.length && !groups.length && !grid) return null;
+  if (!nodes.length && !groups.length && !grid && !board) return null;
 
   // Anotações: a que perdeu o alvo sai no próximo "Aplicar", como a conexão de um nó apagado.
   const texts = (k: "ntext" | "mlabel", el: SceneElement, i: number) => {
@@ -406,10 +471,10 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
 
   // Sequência não tem grupo, título, nota nem destaque: um metadado de mensagem plantado num desenho que tem algum deles
   // não o transforma em sequência (o código sairia com `sequencia` e `grupo`, que o leitor recusa).
-  const plainOnly = !groups.length && !title && !notes.length && !highlights.length;
+  const plainOnly = !board && !groups.length && !title && !notes.length && !highlights.length;
   const sequence = plainOnly && (doc?.kind === "sequence" || arrows.some((a) => a.meta?.k === "msg"));
   return {
-    diagram: { lang: doc?.lang === "en" ? "en" : "pt", ...(sequence ? { kind: "sequence" as const } : swimlane ? { kind: "swimlane" as const } : table || grid ? { kind: "table" as const, ...(grid ? { table: grid } : {}) } : {}), style: doc?.style ?? {},
+    diagram: { lang: doc?.lang === "en" ? "en" : "pt", ...(sequence ? { kind: "sequence" as const } : swimlane ? { kind: "swimlane" as const } : table || grid ? { kind: "table" as const, ...(grid ? { table: grid } : {}) } : board ? { kind: "grid" as const, board } : {}), style: doc?.style ?? {},
       ...(title ? { title } : {}),
       ...(notes.length ? { notes: notes.slice(0, DSL_LIMITS.notes) } : {}),
       ...(highlights.length ? { highlights: highlights.slice(0, DSL_LIMITS.highlights) } : {}),

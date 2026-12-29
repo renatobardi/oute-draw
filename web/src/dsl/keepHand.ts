@@ -41,6 +41,11 @@ export const partOf = (el: El): string | null => {
       return `n ${m.id} cell:${m.r}:${m.c}`;
     case "nrule":
       return `n ${m.id} nrule:${el.id.startsWith("dsl-r-") && m.id === TABLE_ID ? el.id : ""}`;
+    // Grade (#441): o quadro, e cada nome e cada traço pela ordem.
+    case "board":
+      return "b board board";
+    case "bname": case "brule":
+      return `b board ${m.k}:${m.of}:${m.i}`;
     case "group": case "gpill": case "gname":
       return `g ${m.gid} ${m.k}`;
     case "edge": case "msg":
@@ -116,6 +121,14 @@ const wasPart = (now: Diagram, next: Diagram) => {
       const r = Number(a) && nth(next.table.rows.map((x) => x[0]), Number(a) - 1, now.table.rows.map((x) => x[0])) + 1;
       const c = nth(next.table.columns, Number(b), now.table.columns);
       return (Number(a) && !r) || c < 0 ? null : `n ${id} cell:${r}:${c}`;
+    }
+    // Na grade, o nome segue a coluna ou a linha dele quando entra outra antes.
+    if (piece === "bname" && a !== "axis") {
+      const names = (d: Diagram) => (a === "column" ? d.board?.columns : d.board?.rows);
+      const [old, list] = [names(now), names(next)];
+      if (!Array.isArray(old) || !Array.isArray(list)) return null;
+      const at = old.indexOf(list[Number(b)]);
+      return at < 0 ? null : `b board bname:${a}:${at}`;
     }
     if (kind === "g") return groups.has(id) ? `g ${groups.get(id)} ${what}` : null;
     if (kind === "e") return edges.has(Number(id)) ? `e ${edges.get(Number(id))} ${what}` : null;

@@ -68,6 +68,8 @@ export class DocSync {
   private failed = false;
   private loaded = false;
   private disposed = false;
+  private checking = false;
+  private changedAgain = false;
   /** Cursores que cada pessoa da sala mandou, para tirar quando ela sai. */
   private cursors = new Map<string, Set<number>>();
 
@@ -144,6 +146,21 @@ export class DocSync {
     if (!this.canEdit || !this.loaded) return;
     clearTimeout(this.leaveTimer);
     this.leaveTimer = setTimeout(() => void this.reconcile(), LEAVE_DELAY);
+  }
+
+  /** O registro mudou no servidor sem passar pela sala. Avisos em sequência não viram um pedido cada um. */
+  async storedChanged(): Promise<void> {
+    this.changedAgain = true;
+    if (this.checking) return;
+    this.checking = true;
+    try {
+      while (this.changedAgain && !this.disposed) {
+        this.changedAgain = false;
+        await this.reconcile();
+      }
+    } finally {
+      this.checking = false;
+    }
   }
 
   /** Junta o que o servidor tem com o que está aqui, e deixa para gravar o que só está aqui. */

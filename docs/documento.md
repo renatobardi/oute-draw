@@ -40,7 +40,7 @@ no documento. O arquivo `.draw` também não leva o documento. Duplicar o desenh
 
 A ferramenta `get_document` do MCP e `GET /api/v1/scenes/{id}/document` ([API](api.md#ler-o-documento-get_document))
 devolvem o documento em Markdown. Só nessa leitura a figura sai como imagem com endereço próprio, para não se perder
-numa gravação futura:
+na gravação:
 
 ```
 ![legenda](draw:figura/slide?ids=ID)
@@ -57,8 +57,8 @@ numa gravação futura:
 
 O caminho de volta: `Engine.ApplyMarkdown` (`internal/dsl/document.go`, com o código de `web/src/agent/`) recebe os
 registros do documento e o Markdown inteiro de um agente, e devolve a mudança que leva um ao outro, o documento junto num
-registro só e os avisos do que foi convertido. Ainda não há rota nem ferramenta que o use
-([#518](https://github.com/renatobardi/oute-draw/issues/518)).
+registro só e os avisos do que foi convertido. Quem o usa é a ferramenta `update_document` do MCP e
+`PUT /api/v1/scenes/{id}/document` ([API](api.md#gravar-o-documento-update_document)).
 
 O que mudou se acha comparando o Markdown novo com a leitura do documento gravado. O bloco que voltou como a leitura o
 escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mesmo tempo é preservado; dentro de uma lista
@@ -124,7 +124,8 @@ A chamada inteira é recusada, com o motivo e sem conversão pela metade, quando
 
 A tabela `scene_doc_updates` (migração `0004_documents.sql`, aplicada na subida) é um registro que só
 cresce, com as mudanças em binário. O servidor não as interpreta. Quem abre, podendo editar, um documento com 100
-registros ou mais os troca por um só, equivalente. O limite é 16 MiB por documento. Uma imagem
+registros ou mais os troca por um só, equivalente. A gravação de um agente faz o mesmo ao chegar a 100 registros ou a 768 KiB
+somados, já contando o dela, porque ninguém precisa abrir o editor; com um registro estragado no meio, nenhum dos dois junta. O limite é 16 MiB por documento. Uma imagem
 anterior ignora a tabela.
 
 | Rota (em `/api/scenes/{id}` e `/api/public/s/{token}`) | Acesso | O que faz |
@@ -134,4 +135,5 @@ anterior ignora a tabela.
 | `PUT /document?last=N` | edição | troca os registros até `N` por um; 409 se alguém já trocou |
 
 Ao vivo, as mudanças vão pelo mesmo socket do canvas, em `doc`, `doc-cursor` (só de quem edita) e
-`doc-sync` (pede o que falta).
+`doc-sync` (pede o que falta). Quando é um agente que grava, o servidor manda `{"t":"document"}` a quem está no desenho, sem
+conteúdo nenhum: o editor que tem o documento aberto busca o registro pela rota de leitura e o junta com o que está na tela.

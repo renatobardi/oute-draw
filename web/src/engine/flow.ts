@@ -50,8 +50,9 @@ export const nodeOf = (selected: readonly FlowItem[]): FlowItem | null => {
   if (selected.length === 1) return isFlowShape(selected[0]) ? selected[0] : null;
   const tiles = selected.filter((el) => isFlowShape(el) && metaOf(el));
   if (tiles.length !== 1) return null;
-  // A tabela (#440) não tem próximo nó: uma forma solta ao lado dela não entraria no código.
-  if ((tiles[0].customData?.dsl as { table?: unknown }).table) return null;
+  // A tabela (#440) e a grade (#441) não têm próximo nó: uma forma solta ao lado não entraria no código.
+  const { table, at } = tiles[0].customData?.dsl as { table?: unknown; at?: unknown };
+  if (table || at) return null;
   const id = metaOf(tiles[0])!.id;
   const part = (el: FlowItem) => {
     const m = el.customData?.dsl as { k?: unknown; id?: unknown } | undefined;
@@ -105,7 +106,7 @@ export const bottomOf = (shape: FlowItem, elements: readonly FlowItem[]): number
 };
 
 /**
- * O duplo clique no nome (ou na legenda, no campo ou na célula de uma tabela) de um nó do código edita o texto (#485). O nome é um texto solto, agrupado com o
+ * O duplo clique no nome (ou na legenda, no campo ou na célula de uma tabela, ou no nome de uma coluna, linha ou eixo da grade) de um nó do código edita o texto (#485). O nome é um texto solto, agrupado com o
  * quadrado: o primeiro duplo clique só entra no grupo, e a biblioteca abre o editor no segundo. Depois do primeiro, com o grupo
  * aberto e o texto como única seleção, o editor abre na hora. Vale só com edição, sem janela, sem texto já em edição.
  */
@@ -113,7 +114,7 @@ export const opensNameEditor = (state: { readOnly: boolean; dialogOpen: boolean;
   if (state.readOnly || state.dialogOpen || state.editingText || !state.editingGroupId || state.selected.length !== 1) return false;
   const [el] = state.selected;
   const m = el.customData?.dsl as { k?: unknown; id?: unknown } | undefined;
-  return !el.isDeleted && !el.locked && el.type === "text" && !el.containerId && ["nlabel", "ncaption", "nfield", "cell"].includes(String(m?.k)) && typeof m?.id === "string";
+  return !el.isDeleted && !el.locked && el.type === "text" && !el.containerId && (m?.k === "bname" || (["nlabel", "ncaption", "nfield", "cell"].includes(String(m?.k)) && typeof m?.id === "string"));
 };
 
 /**
@@ -126,7 +127,7 @@ export const liftAboveSheet = (bottom: number, sheetTop: number | null, gap = 16
 export const hasCodeNode = (selected: readonly { customData?: Record<string, unknown> }[]): boolean =>
   selected.some((el) => {
     const m = el.customData?.dsl as { k?: unknown; id?: unknown } | undefined;
-    return typeof m?.id === "string" && ["node", "nlabel", "ncaption", "nfield", "cell"].includes(String(m.k));
+    return m?.k === "board" || m?.k === "bname" || (typeof m?.id === "string" && ["node", "nlabel", "ncaption", "nfield", "cell"].includes(String(m.k)));
   });
 
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];

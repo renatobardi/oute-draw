@@ -226,7 +226,12 @@ func TestEachActionLeavesALine(t *testing.T) {
 	last("invite.created", first, boss.ID, "invite", inv.Invite.ID, `{"role": "viewer"}`)
 	her := e.me(guest)
 	_, token, _ := strings.Cut(inv.Link, "#")
-	do("POST", "/api/invites/accept", guest, map[string]string{"token": "x" + token[1:]}, 404)
+	// Never the token itself: one that already starts with x gets a y.
+	wrong := "x" + token[1:]
+	if wrong == token {
+		wrong = "y" + token[1:]
+	}
+	do("POST", "/api/invites/accept", guest, map[string]string{"token": wrong}, 404)
 	none("an invitation that does not open")
 	do("POST", "/api/invites/accept", guest, map[string]string{"token": token}, 200)
 	last("invite.accepted", first, her.ID, "", "", `{"role": "viewer"}`)

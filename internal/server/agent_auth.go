@@ -45,7 +45,9 @@ const (
 // agentCall is one authenticated request from an agent.
 type agentCall struct {
 	token store.APIToken
-	user  store.User
+	// secret is the token as it came, to look at it again before a late write.
+	secret string
+	user   store.User
 	// space is the workspace of the token; base, the address people open the app at ("" when
 	// the deployment does not say it).
 	space store.Workspace
@@ -81,6 +83,41 @@ func callOf(ctx context.Context) *agentCall {
 // still allows it.
 func (c *agentCall) can(scope string) bool {
 	return slices.Contains(c.token.Scopes, scope) && roleRank[c.user.Role] >= roleRank[scopeRole[scope]]
+}
+
+// stillMay looks again at what agentGate and the scope let in, for a call that waited long
+// (a line, a conversion) before it writes: the token may have been revoked meanwhile, the
+// workspace suspended, or the person given another role.
+func (s *Server) stillMay(ctx context.Context, c *agentCall, scope string) error {
+	token, user, err := s.store.UseToken(ctx, c.secret)
+	gone := refuse(http.StatusUnauthorized, "a valid API token is required")
+	switch {
+	case errors.Is(err, store.ErrTokenRevoked), errors.Is(err, store.ErrTokenExpired), errors.Is(err, store.ErrNotFound):
+		return gone
+	case err != nil:
+		return err
+	}
+	ws, _, err := s.workspaceNow(ctx, token.WorkspaceID, false)
+	if err != nil {
+		return err
+	}
+	if user.Role, err = s.roleIn(ctx, token.WorkspaceID, user.ID); err != nil {
+		return err
+	}
+	listed, err := s.listed(user.Email)
+	if err != nil {
+		return err
+	}
+	switch refused := refusal(ws, doorAgent, nil); {
+	case refused == http.StatusUnauthorized, user.Role == "", !listed:
+		return gone
+	case refused != 0:
+		return refuse(refused, suspendedMessage)
+	}
+	if now := (&agentCall{token: token, user: user}); !now.can(scope) {
+		return refuse(http.StatusForbidden, "this token, or your role, does not allow %s", scope)
+	}
+	return nil
 }
 
 // author is the name left in history and comments.
@@ -173,7 +210,7 @@ func (s *Server) agentGate(next http.Handler) http.Handler {
 			s.noteAccount(r, user.Email)
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		call := &agentCall{token: token, user: user, space: space, base: s.cfg.PublicURL, ip: s.sourceIP(r)}
+		call := &agentCall{token: token, secret: bearer(r), user: user, space: space, base: s.cfg.PublicURL, ip: s.sourceIP(r)}
 		r = r.WithContext(context.WithValue(r.Context(), agentCallKey{}, call))
 		if dead {
 			deny(rec, r, true)
