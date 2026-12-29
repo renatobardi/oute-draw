@@ -2,7 +2,7 @@
 // Google de mentira de lib/google.mjs. Só roda no CI, onde o e2e/ci.sh sobe os dois; contra a produção o login é o do
 // Google e a jornada é pulada. As outras suítes continuam pelo proxy do roteiro (lib/proxy.mjs).
 import { assert } from "../lib/harness.mjs";
-import { blank, byType, canvasReady, closeStartCard, drag, purge, saved, scene, tool } from "../lib/app.mjs";
+import { byType, canvasReady, closeStartCard, drag, purge, saved, scene, tool } from "../lib/app.mjs";
 
 const OUTSIDE = "carla-e2e@exemplo.test"; // fora da lista de e-mails do proxy
 const WEEK = 7 * 24 * 3600;
@@ -207,7 +207,7 @@ export default {
     },
     "Login aberto: uma conta nova chega a “Criar workspace” e não vê dado de outra conta": async (t, run) => {
       const { open } = addresses(t, run);
-      const s = await blank(t, "E2E de outra conta");
+      const s = await scene(run, "E2E de outra conta");
       const ctx = await t.guest();
       const page = await signIn(t, run, { base: open, path: "/", email: OUTSIDE, ctx });
       await t.step("aceitar os termos leva a “Criar workspace”", async () => {
