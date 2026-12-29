@@ -63,7 +63,9 @@ sobe_login() {
   local n="$1" app="$2" google="$3" fechado="$4" aberto="$5" prova="$6"
   local modo porta dominios pasta cliente segredo_cliente
   cliente="e2e-$(aleatorio 8)"; segredo_cliente="$(aleatorio 24)"
-  E2E_GOOGLE_CLIENT_ID="$cliente" E2E_GOOGLE_CLIENT_SECRET="$segredo_cliente" node e2e/prod/lib/google.mjs "$google" >"$SAIDA/google.log" 2>&1 & pids+=($!)
+  # Os endereços de volta que um dono registraria no console do Google: um por proxy.
+  E2E_GOOGLE_CLIENT_ID="$cliente" E2E_GOOGLE_CLIENT_SECRET="$segredo_cliente" \
+    E2E_GOOGLE_REDIRECT_URIS="http://127.0.0.1:$fechado/oauth2/callback http://127.0.0.1:$aberto/oauth2/callback" node e2e/prod/lib/google.mjs "$google" >"$SAIDA/google.log" 2>&1 & pids+=($!)
   espera 20 curl -fsS "http://127.0.0.1:$google/ping" || { echo "o Google de mentira não subiu" >&2; exit 1; }
   for modo in fechado aberto; do
     if [[ "$modo" == fechado ]]; then porta="$fechado" dominios=""; else porta="$aberto" dominios="*"; fi
