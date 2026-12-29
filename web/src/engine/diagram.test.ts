@@ -335,6 +335,93 @@ test("teto da raia: 3 faixas de 100 passos e 297 setas, arrastar a faixa e solta
   assert.ok(!overlap(laneBox(now, "g1"), laneBox(now, "g2")));
 });
 
+/** Nenhum par de faixas, entre as que o filtro dá, se cobre. */
+const apart = (els: El[], keep: (e: El) => boolean = () => true) => {
+  const boxes = els.filter((e) => dsl(e).k === "group" && keep(e));
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) assert.ok(!overlap(boxes[i], boxes[j]), `${boxes[i].id} cobre ${boxes[j].id}`);
+};
+const LANES3 = `raia\ngrupo "A" {\n  um "Um"\n}\ngrupo "B" {\n  dois "Dois"\n}\ngrupo "C" {\n  tres "Três"\n}\num > dois\ndois > tres\n`;
+const stackAxis = (els: El[]) => (Math.abs(laneBox(els, "g1").x - laneBox(els, "g2").x) < 1 ? "y" : "x");
+
+test("raia: soltar sem um passo de arrasto antes leva a etiqueta e o nome da faixa com a caixa (#589)", async () => {
+  const first = await scene(LANES);
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const a = laneBox(first, "g1");
+  const axis = stackAxis(first);
+  const moved = drag(first, lane("g1"), axis === "y" ? 40 : 82, axis === "y" ? 82 : 40);
+  const out = settle(follow, moved, false, true);
+  const by = [get(out, "dsl-g-g1").x - a.x, get(out, "dsl-g-g1").y - a.y];
+  assert.deepEqual(by.map(Math.round), axis === "y" ? [40, 0] : [0, 40]);
+  for (const id of ["dsl-g-g1-pill", "dsl-g-g1-name", "dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(out, id).x - get(first, id).x, get(out, id).y - get(first, id).y].map(Math.round), by.map(Math.round), id);
+  apart(out);
+});
+
+test("raia: a faixa empurrada pelo teclado para o lado das outras volta e não leva os passos, e para o lado do processo leva (#589)", async () => {
+  const first = await scene(LANES);
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const axis = stackAxis(first);
+  // Só a caixa, a etiqueta e o nome andam (os passos não): o que a biblioteca faz com as setas do teclado.
+  let now = first;
+  for (let i = 0; i < 10; i++) now = settle(follow, drag(now, lane("g1"), axis === "y" ? 0 : 10, axis === "y" ? 10 : 0), true);
+  apart(now);
+  assert.deepEqual(places(now), places(first));
+  // Ao longo do processo: a faixa fica onde foi posta e os passos vão com ela.
+  now = first;
+  for (let i = 0; i < 3; i++) now = settle(follow, drag(now, lane("g1"), axis === "y" ? 10 : 0, axis === "y" ? 0 : 10), true);
+  for (const id of ["dsl-g-g1", "dsl-g-g1-pill", "dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(now, id).x - get(first, id).x, get(now, id).y - get(first, id).y].map(Math.round), axis === "y" ? [30, 0] : [0, 30], id);
+});
+
+for (const direction of ["direita", "baixo"]) test(`raia ${direction}: vários gestos seguidos, de faixas diferentes e da mesma, nunca deixam uma faixa por cima de outra (#589)`, async () => {
+  const first = await scene(LANES3.replace("raia\n", `raia\nestilo direcao: ${direction}\n`));
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const axis = stackAxis(first);
+  assert.equal(axis, direction === "direita" ? "y" : "x");
+  const [along, across] = axis === "y" ? [0, 1] : [1, 0];
+  let now = first;
+  for (const [g, o, c] of [["g1", 40, 95], ["g2", 30, -100], ["g1", 0, 60], ["g3", -20, -190], ["g1", 15, 100]] as [string, number, number][]) {
+    const by = [0, 0];
+    by[along] = o;
+    by[across] = c;
+    // Um passo de arrasto, depois a soltura, depois a mão solta: o que a biblioteca manda num gesto.
+    now = settle(follow, settle(follow, drag(now, lane(g), by[0], by[1]), false), true);
+    apart(now);
+  }
+  for (const g of ["g1", "g2", "g3"]) assert.equal(Math.round(laneBox(now, g)[axis] - laneBox(first, g)[axis]), 0, g);
+});
+
+test("raia: duas cópias lado a lado: soltar uma faixa de uma cópia a devolve, e a outra cópia não muda (#589)", async () => {
+  const one = await scene(LANES);
+  const axis = stackAxis(one);
+  const suffix = "~c";
+  const ids = new Set(one.map((e) => e.id));
+  const re = (id?: string) => (id && ids.has(id) ? id + suffix : id);
+  const copy = one.map((e) => ({
+    ...e,
+    id: e.id + suffix,
+    x: e.x + 3000,
+    groupIds: e.groupIds?.map((g: string) => g + suffix),
+    containerId: re(e.containerId),
+    startBinding: e.startBinding && { ...e.startBinding, elementId: re(e.startBinding.elementId) },
+    endBinding: e.endBinding && { ...e.endBinding, elementId: re(e.endBinding.elementId) },
+  }));
+  const first = [...one, ...copy];
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const mine = (e: El) => !e.id.endsWith(suffix);
+  const [a, b] = [laneBox(one, "g1"), laneBox(one, "g2")];
+  // A faixa A de uma cópia solta em cima da B dela, com um deslocamento ao longo do processo.
+  const [dx, dy] = axis === "y" ? [40, b.y - a.y - 10] : [b.x - a.x - 10, 40];
+  const out = settle(follow, drag(first, (e) => mine(e) && lane("g1")(e), dx, dy), false, true);
+  apart(out, mine);
+  apart(out, (e) => !mine(e));
+  const moved = get(out, "dsl-g-g1");
+  assert.equal(Math.round(moved[axis] - a[axis]), 0);
+  for (const e of copy) assert.deepEqual([get(out, e.id).x, get(out, e.id).y], [e.x, e.y], e.id);
+});
+
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();
