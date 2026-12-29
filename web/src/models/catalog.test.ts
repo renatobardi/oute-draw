@@ -264,3 +264,30 @@ test("os modelos de tabela estão na etapa certa: um de entidades e três tabela
     assert.equal(!!d.table, simple, id);
   }
 });
+
+// Os doze modelos de grade (#444). Roadmap e Retro deixam de ser desenho fixo.
+const GRID_MODELS: [string, string][] = [
+  ["story-map", "requisitos"],
+  ["event-storming", "descobrir"],
+  ["matriz-impacto-esforco", "planejar"],
+  ["painel-blocos", "desenhar"],
+  ["mapa-riscos", "decidir-proteger"],
+  ["cronograma-marcos", "planejar"],
+  ["roadmap", "planejar"],
+  ["estrategia-testes", "testar"],
+  ["go-no-go", "entregar"],
+  ["linha-do-tempo-postmortem", "operar-encerrar"],
+  ["retro", "operar-encerrar"],
+  ["wireframe", "desenhar"],
+];
+
+test("os doze modelos de grade estão na etapa certa, com código em modo grade e sem desenho fixo (#444)", () => {
+  for (const [id, stage] of GRID_MODELS) {
+    const m = MODELS.find((x) => x.id === id);
+    assert.ok(m, `${id} não está no catálogo`);
+    assert.equal(m.stage, stage, id);
+    assert.ok(m.code !== undefined && m.elements === undefined, `${id}: sem código`);
+    assert.equal(parseCode(m.code).diagram.kind, "grid", id);
+    assert.deepEqual(problems(m), [], id);
+  }
+});
