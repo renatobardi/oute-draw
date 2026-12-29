@@ -49,11 +49,43 @@ export const currentWorkspace = (): string | null => current;
 
 // ---------------------------------------------------------------- endereços do app
 
+// ---------------------------------------------------------------- a ordem e o filtro de uma lista de desenhos
+
+/** As ordens da lista de desenhos, na ordem em que a tela as oferece. A primeira é a de quem não escolhe. */
+export const SCENE_SORTS = ["updated", "name", "name-desc", "created", "created-asc"] as const;
+export type SceneSort = (typeof SCENE_SORTS)[number];
+
+/** O que a pessoa escolheu numa tela de desenhos (#497). Vai no endereço; o que falta é o padrão. */
+export interface ListChoice {
+  sort?: SceneSort;
+  /** O id de quem criou. */
+  owner?: string;
+  /** Só em "Todos": o id de uma coleção, ou "none" para os desenhos sem coleção. */
+  collection?: string;
+}
+
+// Os ids que o servidor aceita num filtro (`store.SceneFilter.Listed`).
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const uuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+
+const LISTS = new Set(["all", "none", "collection", "trash"]);
+
+/** A escolha como veio do endereço ou do histórico, só com valores conhecidos; `undefined` quando não sobra nada. */
+export const readChoice = (raw: unknown, kind: Page["kind"]): ListChoice | undefined => {
+  if (!LISTS.has(kind) || !raw || typeof raw !== "object") return undefined;
+  const { sort, owner, collection } = raw as Record<string, unknown>;
+  const out: ListChoice = {};
+  if (sort !== SCENE_SORTS[0] && SCENE_SORTS.includes(sort as SceneSort)) out.sort = sort as SceneSort;
+  if (uuid(owner)) out.owner = owner;
+  if (kind === "all" && (collection === "none" || uuid(collection))) out.collection = collection;
+  return Object.keys(out).length ? out : undefined;
+};
+
 export type Page =
-  | { kind: "all" }
-  | { kind: "none" }
-  | { kind: "collection"; id: string }
-  | { kind: "trash" }
+  | { kind: "all"; choice?: ListChoice }
+  | { kind: "none"; choice?: ListChoice }
+  | { kind: "collection"; id: string; choice?: ListChoice }
+  | { kind: "trash"; choice?: ListChoice }
   | { kind: "members" }
   | { kind: "integrations" }
   | { kind: "tokens" }
@@ -100,7 +132,8 @@ const pageSuffix = (page: Page): string => {
 export const appPath = (slug: string, page: Page = { kind: "all" }): string => {
   if (!validSlug(slug)) throw new Error("workspace inválido");
   if ((page.kind === "scene" || page.kind === "collection") && !validId(page.id)) throw new Error("id inválido");
-  return `/w/${slug}${pageSuffix(page)}`;
+  const query = "choice" in page ? new URLSearchParams({ ...page.choice }).toString() : "";
+  return `/w/${slug}${pageSuffix(page)}${query && `?${query}`}`;
 };
 
 export const NEW_WORKSPACE_PATH = "/w/new";
@@ -141,7 +174,9 @@ export const parseRoute = (pathname: string, search = ""): Route => {
     if (pathname === NEW_WORKSPACE_PATH) return { kind: "newWorkspace" };
     if (parts.length < 2 || !validSlug(parts[1])) return { kind: "notFound" };
     const page = readPage(parts.slice(2));
-    return page ? { kind: "workspace", slug: parts[1], page } : { kind: "notFound" };
+    if (!page) return { kind: "notFound" };
+    const choice = readChoice(Object.fromEntries(new URLSearchParams(search)), page.kind);
+    return { kind: "workspace", slug: parts[1], page: choice ? ({ ...page, choice } as Page) : page };
   }
   // Qualquer outro caminho sempre abriu os desenhos: continua abrindo.
   return { kind: "root" };
