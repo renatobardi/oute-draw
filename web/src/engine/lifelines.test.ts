@@ -191,6 +191,80 @@ test("duas pessoas arrastando participantes ao mesmo tempo: as mensagens entre e
   assert.deepEqual(offsets(out), offsets(first));
 });
 
+/** Duas páginas que soltam no mesmo instante: onde as duas mudaram a peça, ganha a de `winner`; o resto chega como está. */
+const meet = (mine: El[], theirs: El[], base: El[], winner: "mine" | "theirs") => {
+  const was = new Map(base.map((e) => [e.id, e]));
+  const changed = (e: El) => e.version !== was.get(e.id)?.version;
+  const other = new Map(theirs.map((e) => [e.id, e]));
+  return mine.map((e) => {
+    const t = other.get(e.id)!;
+    return changed(t) && (!changed(e) || winner === "theirs") ? t : e;
+  });
+};
+const touchedBy = (els: El[], base: El[]) => els.filter((e, i) => e.version !== base[i].version);
+/** Quanto cada ponta está fora da linha de vida do participante dela. */
+const miss = (els: El[]) => {
+  const life = (id: string) => lifeOf(els, id).x;
+  return ends(els).map((m) => [Math.abs(m.a - life(m.from)), Math.abs(m.b - life(m.to))]);
+};
+const geometry = (els: El[]) => els.map((e) => [e.id, e.x, e.y, e.width, e.height, JSON.stringify(e.points)]);
+
+for (const pair of [["api", "banco"], ["pessoa", "api"], ["pessoa", "banco"]] as const) {
+  for (const winner of ["mine", "theirs"] as const) {
+    for (const order of ["a-primeiro", "b-primeiro"] as const) {
+      test(`dois arrastos soltos no mesmo instante (${pair.join(" e ")}, ganha ${winner}, ${order}): toda ponta termina na linha, nas duas páginas, e param de escrever`, async () => {
+        const first = await scene();
+        const [a, b] = [followLifelines(), followLifelines()];
+        a.behind(first);
+        b.behind(first);
+        const fromA = step(a, first, pair[0], 50, 0);
+        const fromB = step(b, first, pair[1], -35, 0);
+        const [sentA, sentB] = [touchedBy(fromA, first), touchedBy(fromB, first)];
+        // A ordem de chegada: quem recebe primeiro o do outro, antes ou depois de acertar o seu.
+        let onA = meet(fromA, fromB, first, winner);
+        let onB = meet(fromB, fromA, first, winner === "mine" ? "theirs" : "mine");
+        a.accept(sentB);
+        b.accept(sentA);
+        const rounds = order === "a-primeiro" ? [a, b] : [b, a];
+        const pages = new Map([[a, onA], [b, onB]]);
+        for (const follow of rounds) {
+          const els = pages.get(follow)!;
+          pages.set(follow, apply(els, follow.behind(els)));
+        }
+        [onA, onB] = [pages.get(a)!, pages.get(b)!];
+        // O que cada página escreveu no acerto chega à outra, que pode acertar de novo; até parar.
+        for (let round = 0; round < 6; round++) {
+          const [nextA, nextB] = [meet(onA, onB, first, "theirs"), meet(onB, onA, first, "theirs")];
+          a.accept(touchedBy(onB, first));
+          b.accept(touchedBy(onA, first));
+          [onA, onB] = [apply(nextA, a.behind(nextA)), apply(nextB, b.behind(nextB))];
+        }
+        for (const [name, els] of [["A", onA], ["B", onB]] as const) {
+          for (const row of miss(els)) assert.ok(row[0] <= 2 && row[1] <= 2, `${name}: ${JSON.stringify(miss(els))}`);
+          assert.equal(a.behind(els).size + b.behind(els).size, 0, `${name} ainda escreve`);
+        }
+      });
+    }
+  }
+}
+
+test("`cut` negativo enorme numa linha já cortada é ignorado, como os outros valores inválidos", async () => {
+  const first = await scene();
+  const down = lifeOf(first, "api").height + 200;
+  const follow = followLifelines();
+  follow.behind(first);
+  const low = step(follow, first, "api", 0, down);
+  assert.equal(lifeOf(low, "api").height, 16);
+  for (const cut of [-1e9, -Number.MAX_VALUE]) {
+    const hostile = low.map((e) => (dsl(e).k === "life" ? { ...e, customData: { dsl: { ...dsl(e), cut } } } : e));
+    const other = followLifelines();
+    other.behind(hostile);
+    const out = step(other, hostile, "api", 0, -down);
+    assert.ok(lifeOf(out, "api").height < 1e6, String(cut));
+    assert.equal(lifeOf(out, "api").height, 16 + down, String(cut));
+  }
+});
+
 test("desenho hostil: número que não é finito e milhares de peças empilhadas com o mesmo id, dentro do tempo", () => {
   // O desenho vem de quem escreve nele, inclusive convidado sem login.
   const n = 20_000;
