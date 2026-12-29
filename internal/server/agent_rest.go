@@ -174,6 +174,10 @@ func (s *Server) v1PutDocument(w http.ResponseWriter, r *http.Request, c *agentC
 }
 
 func (s *Server) v1EditDocument(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	// What an edit answers, even when refused, tells what the text says.
+	if !c.can(scopeRead) {
+		return refuse(http.StatusForbidden, "editing passages of a document also needs the read scope")
+	}
 	var body struct {
 		Edits   []codeEdit `json:"edits"`
 		Version *int64     `json:"version"`
