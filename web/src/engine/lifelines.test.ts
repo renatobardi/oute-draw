@@ -730,9 +730,9 @@ test("versão antiga restaurada por outra pessoa, com as linhas em outro x, não
   for (const page of w.pages) assert.deepEqual(page.els.map((e) => [e.id, e.x, e.y, e.width, JSON.stringify(e.points)]), w.first.map((e) => [e.id, e.x, e.y, e.width, JSON.stringify(e.points)]));
 });
 
-for (const by of [10, -12, 20]) {
-  test(`restaurar uma versão em que a ponta estava ${by} px fora da linha, com a linha no mesmo x: ninguém escreve e a ponta fica onde a versão a tinha`, async () => {
-    const w = await world(2, 3);
+for (const [by, seed] of [[10, 3], [-12, 4], [20, 5], [7, 11], [-30, 12], [15, 13], [-5, 14], [23, 15]]) {
+  test(`restaurar uma versão em que a ponta estava ${by} px fora da linha (semente ${seed}), com a linha no mesmo x: ninguém escreve e a ponta fica onde a versão a tinha`, async () => {
+    const w = await world(2, seed);
     const lineX = lifeOf(w.first, "banco").x;
     const endOf = (els: El[]) => ends(els).find((m) => m.from === "api" && m.to === "banco")!.b;
     // A põe a ponta de chegada de `consulta` fora da linha do Banco: é a versão V1.
