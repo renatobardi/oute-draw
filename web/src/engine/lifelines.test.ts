@@ -562,8 +562,8 @@ test("`turns` de uma mensagem passa pelo filtro do navegador como veio, e o rest
 // conflito da biblioteca (versão maior; empatada, o menor `versionNonce`), avisa o acerto (`accept`) e acerta o que lhe cabe.
 
 type Page = { follow: ReturnType<typeof followLifelines>; els: El[]; inbox: El[][] };
-const world = async (count: number, seed: number) => {
-  const first = await scene();
+const world = async (count: number, seed: number, start?: El[]) => {
+  const first = start ?? (await scene());
   const pages: Page[] = Array.from({ length: count }, () => ({ follow: followLifelines(), els: first, inbox: [] }));
   for (const page of pages) page.follow.behind(first);
   return { first, random: seeded(seed), pages };
@@ -764,6 +764,32 @@ for (const [by, seed] of [[10, 3], [-12, 4], [20, 5], [7, 11], [-30, 12], [15, 1
     for (const page of w.pages) assert.equal(Math.round(endOf(page.els)), Math.round(lineX + by));
   });
 }
+
+test("Aplicar com uma cópia do diagrama 45 px ao lado: a ponta do original fica na linha dele na outra página, como na main", async () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const code = await scene();
+    const copy = code.map((e) => ({ ...e, id: `${e.id}-copia`, x: e.x + 45 }));
+    const w = await world(2, seed, [...code, ...copy]);
+    const original = (e: El) => !e.id.endsWith("-copia");
+    // `miss` procura a linha pelo código: só as peças do original, e as da cópia à parte, cada uma na linha dela.
+    const onOriginal = (what: string) => {
+      for (const [i, page] of w.pages.entries()) for (const part of [original, (e: El) => !original(e)]) for (const row of miss(page.els.filter(part))) assert.ok(row[0] <= 2 && row[1] <= 2, `${what}: página ${i}: ${JSON.stringify(row)}`);
+    };
+    // A arrasta a API 58 px; as duas páginas recebem tudo.
+    publish(w, 0, drag(w.pages[0].els, (e) => original(e) && !!partsOf("api")(e), 58, 0));
+    drain(w);
+    onOriginal(`depois do arrasto (semente ${seed})`);
+    // Aplicar: as peças do original voltam ao lugar do código, sem `turns`, com versão acima da atual.
+    const applied = w.pages[0].els.map((e) => {
+      const was = code.find((c) => c.id === e.id);
+      return was ? { ...was, version: e.version + 1 } : e;
+    });
+    publish(w, 0, applied);
+    drain(w);
+    onOriginal(`depois de Aplicar (semente ${seed})`);
+    same2(w, `depois de Aplicar (semente ${seed})`);
+  }
+});
 
 test("`turns` ausente, negativo, texto, enorme ou de outro tipo vale 0, e o que se escreve é inteiro de 0 a 1e9", async () => {
   const first = await scene();

@@ -126,8 +126,13 @@ export const followLifelines = (): Lifelines => {
         if (list) list.push(item);
         else map.set(k, [item]);
       };
-      const livesNow = new Map<string, Item[]>();
-      for (const life of lives) add(livesNow, key(life.customData!.dsl!.id, life.x, REACH), life);
+      // As linhas pelo lugar que tinham ANTES: com uma cópia do diagrama por perto, a linha de agora de outra peça pode
+      // estar mais perto do x que a ponta tinha aqui do que a que era dela.
+      const livesBefore = new Map<string, { life: Item; was: Seen }[]>();
+      for (const life of lives) {
+        const was = before.get(life.id);
+        if (was) add(livesBefore, key(life.customData!.dsl!.id, was.x, REACH), { life, was });
+      }
 
       const tilesAt = new Map<string, { tile: Item; was: Seen }[]>();
       for (const tile of tiles) {
@@ -186,9 +191,10 @@ export const followLifelines = (): Lifelines => {
         const lag = [0, 1].map((end): number | null => {
           if (!arrived || turns[end] >= had[end]) return null;
           const hadX = was.ends[end][0];
-          const life = near(livesNow, end ? to : from, hadX, (l) => Math.abs(l.x - hadX) <= REACH, REACH)[0];
-          const lifeWas = life && before.get(life.id);
-          if (!life || !lifeWas || Math.abs(lifeWas.x - life.x) > NEAR) return null;
+          const found = near(livesBefore, end ? to : from, hadX, (l) => Math.abs(l.was.x - hadX) <= REACH, REACH)
+            .sort((p, q) => Math.abs(p.was.x - hadX) - Math.abs(q.was.x - hadX))[0];
+          if (!found || Math.abs(found.was.x - found.life.x) > NEAR) return null;
+          const { life } = found;
           if (Math.abs(now[end][0] - life.x) > NEAR) return hadX - now[end][0];
           // Já na linha: só o turno sobe, e só se o x que esta página tinha também estava nela.
           return Math.abs(hadX - life.x) <= NEAR ? 0 : null;
