@@ -435,7 +435,7 @@ test("raia: duas cópias lado a lado: soltar uma faixa de uma cópia a devolve, 
 });
 
 /** Uma cópia colada de `els` (só as faixas pedidas, com o que elas têm), com ids novos e `dx` à direita. */
-const pasted = (els: El[], suffix: string, dx: number, only?: RegExp) => {
+const pasted = (els: El[], suffix: string, dx: number, only?: RegExp, dy = 0) => {
   const keep = els.filter((e) => !only || only.test(e.id));
   const ids = new Set(keep.map((e) => e.id));
   const re = (id?: string) => (id && ids.has(id) ? id + suffix : id);
@@ -443,6 +443,7 @@ const pasted = (els: El[], suffix: string, dx: number, only?: RegExp) => {
     ...e,
     id: e.id + suffix,
     x: e.x + dx,
+    y: e.y + dy,
     groupIds: e.groupIds?.map((g: string) => g + suffix),
     containerId: re(e.containerId),
     startBinding: e.startBinding && { ...e.startBinding, elementId: re(e.startBinding.elementId) },
@@ -609,6 +610,31 @@ test("raia: de 2 a 6 faixas, todas as seleções, vários deslocamentos e as dua
   }
   assert.ok(runs > 5000, `${runs} combinações`);
 });
+
+for (const direction of ["direita", "baixo"]) for (const caso of ["a faixa só ao longo do processo", "a faixa na diagonal", "a raia inteira na diagonal"]) {
+  test(`duas raias lado a lado, raia ${direction}: ${caso} até a outra raia: nenhuma faixa pousa por cima da faixa de lá (#589)`, async () => {
+    const one = await scene(LANES3.replace("raia\n", `raia\nestilo direcao: ${direction}\n`));
+    const axis = stackAxis(one);
+    const boxes = one.filter((e) => dsl(e).k === "group");
+    const along = axis === "y" ? "x" : "y";
+    const span = Math.max(...boxes.map((e) => e[along] + e[along === "x" ? "width" : "height"])) - Math.min(...boxes.map((e) => e[along])) + 20;
+    const second = pasted(one, "~b", axis === "y" ? span : 0, undefined, axis === "y" ? 0 : span);
+    const all = [...one, ...second];
+    const pitch = laneBox(one, "g2")[axis] - laneBox(one, "g1")[axis];
+    const oy = pitch * 0.7;
+    const pick = caso === "a raia inteira na diagonal" ? ["g1", "g2", "g3"] : ["g1"];
+    const [along0, across0] = caso === "a faixa só ao longo do processo" ? [span, 0] : [span, oy];
+    const by = axis === "y" ? [along0, across0] : [across0, along0];
+    const follow = followDiagram();
+    follow.behind(all, true);
+    let now = settle(follow, drag(all, (e) => !e.id.endsWith("~b") && pick.includes(dsl(e).gid) && ["group", "gpill", "gname"].includes(dsl(e).k), by[0], by[1]), false, true);
+    for (let i = 0; i < 4; i++) {
+      const boxesNow = now.filter((e) => dsl(e).k === "group");
+      for (let a = 0; a < boxesNow.length; a++) for (let b = a + 1; b < boxesNow.length; b++) assert.ok(!overlap(boxesNow[a], boxesNow[b]), `mão solta ${i}: ${boxesNow[a].id} cobre ${boxesNow[b].id}`);
+      now = settle(follow, now, true);
+    }
+  });
+}
 
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);

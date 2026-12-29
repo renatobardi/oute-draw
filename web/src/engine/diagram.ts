@@ -359,36 +359,52 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   /**
    * As faixas da raia são coladas, então uma faixa solta sobre a vizinha ficaria por cima dela. Na soltura, e só pelo que está no desenho
-   * agora (sem lembrar de que cópia é cada faixa), a faixa que andou no eixo em que as faixas se empilham e cobre uma faixa que não andou
-   * o mesmo volta ao lugar de fora desse eixo; o eixo do processo fica onde a pessoa deixou. Uma raia inteira movida (tudo selecionado,
-   * a cópia colada) anda junto: as faixas dela não se comparam entre si e ficam onde foram soltas, e se uma cobre outra faixa as que andaram o mesmo voltam juntas. Só entram os quadros de raia, cada um
-   * com o eixo que o próprio quadro diz. Devolve a faixa como a biblioteca a deixou, por id.
+   * agora (sem lembrar de que cópia é cada faixa), as faixas que andaram o mesmo formam um grupo, e o grupo decide de uma vez: se uma
+   * delas cobre uma faixa fora do grupo, todas voltam, primeiro só no eixo em que as faixas se empilham (o do processo fica onde a pessoa
+   * deixou) e, se no lugar onde pousam ainda cobrem alguma, ao lugar de antes nos dois eixos. Uma raia inteira movida (tudo selecionado,
+   * a cópia colada) é um grupo: as faixas dela não se comparam entre si e ficam onde foram soltas, a menos que cubram a faixa de outra raia.
+   * Só entram os quadros de raia, cada um com o eixo que o próprio quadro diz. Devolve a faixa como a biblioteca a deixou, por id.
    */
   const settleLanes = (frames: Item[]): Map<string, Item> => {
     const snapped = new Map<string, Item>();
     const lanes = frames.filter((f) => stackOf(f) !== undefined && slots.has(f.id));
-    const gone = new Map(lanes.map((f) => [f.id, f[stackOf(f)!] - slots.get(f.id)![stackOf(f)!]]));
-    const moved = lanes.filter((f) => Math.abs(gone.get(f.id)!) >= NEAR && !isRemote(f) && !f.angle && sized(slots.get(f.id)!, f));
-    const back = new Set<string>();
-    for (const f of moved) {
-      const axis = stackOf(f)!;
-      const [along, size, extent] = axis === "y" ? (["x", "width", "height"] as const) : (["y", "height", "width"] as const);
-      const covers = lanes.some((g) => {
-        if (g === f || stackOf(g) !== axis || Math.abs(gone.get(g.id)! - gone.get(f.id)!) < NEAR) return false;
-        const shared = Math.min(f[along] + f[size], g[along] + g[size]) - Math.max(f[along], g[along]);
-        const over = Math.min(f[axis] + f[extent], g[axis] + g[extent]) - Math.max(f[axis], g[axis]);
-        return shared > NEAR && over > NEAR;
+    const by = (f: Item): [number, number] => [f.x - slots.get(f.id)!.x, f.y - slots.get(f.id)!.y];
+    const free = (f: Item) => !isRemote(f) && !f.angle && sized(slots.get(f.id)!, f);
+    const groups: Item[][] = [];
+    for (const f of lanes) {
+      const [dx, dy] = by(f);
+      if ((Math.abs(dx) < NEAR && Math.abs(dy) < NEAR) || !free(f)) continue;
+      const same = groups.find(([g]) => Math.abs(by(g)[0] - dx) < NEAR && Math.abs(by(g)[1] - dy) < NEAR);
+      if (same) same.push(f);
+      else groups.push([f]);
+    }
+    if (!groups.length) return snapped;
+    const groupOf = new Map<string, number>();
+    groups.forEach((g, i) => g.forEach((f) => groupOf.set(f.id, i)));
+    // 0: onde a biblioteca deixou; 1: devolvida no eixo das faixas; 2: ao lugar de antes.
+    const level = groups.map(() => 0);
+    const at = (f: Item): Item => {
+      const i = groupOf.get(f.id);
+      if (i === undefined || !level[i]) return f;
+      const slot = slots.get(f.id)!;
+      return level[i] === 2 ? { ...f, x: slot.x, y: slot.y } : { ...f, [stackOf(f)!]: slot[stackOf(f)!] };
+    };
+    const covers = (a: Item, b: Item) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > NEAR && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > NEAR;
+    for (let again = true; again; ) {
+      again = false;
+      groups.forEach((group, i) => {
+        if (level[i] === 2 || !group.some((f) => lanes.some((h) => groupOf.get(h.id) !== i && covers(at(f), at(h))))) return;
+        level[i] = group.every((f) => Math.abs(by(f)[stackOf(f) === "x" ? 0 : 1]) < NEAR) || level[i] === 1 ? 2 : 1;
+        again = true;
       });
-      if (!covers) continue;
-      // O que andou junto volta junto: devolver só a que cobre deixaria a seguinte por cima da que ficou.
-      for (const g of moved) if (stackOf(g) === axis && Math.abs(gone.get(g.id)! - gone.get(f.id)!) < NEAR) back.add(g.id);
     }
-    for (const f of moved) {
-      if (!back.has(f.id)) continue;
-      const axis = stackOf(f)!;
-      frames[frames.indexOf(f)] = { ...f, [axis]: slots.get(f.id)![axis] };
-      snapped.set(f.id, f);
-    }
+    groups.forEach((group, i) => {
+      if (!level[i]) return;
+      for (const f of group) {
+        frames[frames.indexOf(f)] = at(f);
+        snapped.set(f.id, f);
+      }
+    });
     return snapped;
   };
 
