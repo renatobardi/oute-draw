@@ -1755,6 +1755,26 @@ test("teto com 60 cópias do mesmo grupo, uma por cima da outra: abrir, arrastar
   assert.ok(Math.abs(delta(todos, out, "dsl-g-g1")[0] - 30) < 1);
 });
 
+/** Muitas cópias de um grupo grande, uma por cima da outra: o desempate por distância não pode ficar sem orçamento (achado da volta 9). */
+for (const [copias, passos] of [[6, 40], [5, 100], [8, 300], [30, 40]]) test(`${copias} cópias por cima de um grupo de ${passos} passos, nós das cópias para trás e o quadro original para frente, reabrindo: o original leva os ${passos} passos dele e só eles (#589)`, async () => {
+  const code = `grupo "S" {\n${Array.from({ length: passos }, (_, i) => `  p${i} "P${i}"`).join("\n")}\n}\n`;
+  const base = await scene(code);
+  const all = [...base, ...Array.from({ length: copias - 1 }, (_, i) => pasted(base, `~c${i}`, 20 * (i + 1), undefined, 20 * (i + 1))).flat()];
+  const first = toFront(all.filter((e) => /~c/.test(e.id) && dsl(e).k === "node").reduce((acc, e) => toBack(acc, e.id), all), "dsl-g-g1");
+  const follow = followDiagram();
+  const start = performance.now();
+  follow.behind(first, true);
+  const now = arrasta(follow, first, (e) => gframe("g1")(e) && !/~/.test(e.id), 10, 10);
+  const ms = performance.now() - start;
+  console.log(`# diagram teto: ${copias} cópias de ${passos} passos por cima, ${ms.toFixed(0)} ms`);
+  assert.ok(ms < 5000, `${ms} ms`);
+  const nodes = base.filter((e) => dsl(e).k === "node").map((e) => e.id);
+  const parados = nodes.filter((id) => Math.round(delta(first, now, id)[0]) !== 30);
+  assert.deepEqual(parados, [], "ficaram para trás");
+  const levados = nodes.flatMap((id) => Array.from({ length: copias - 1 }, (_, i) => `${id}~c${i}`)).filter((id) => Math.round(delta(first, now, id)[0]) !== 0);
+  assert.deepEqual(levados, [], "as cópias não andam");
+});
+
 /** O desenho com uma cópia inteira ao lado (mesmos códigos, sufixo ~b), fora da raia ou do grupo de origem. */
 const comCopiaAoLado = (one: El[], axis: "x" | "y" | null) => {
   const ext = (a: "x" | "y") => Math.max(...one.map((e) => e[a] + (a === "x" ? e.width : e.height))) - Math.min(...one.map((e) => e[a]));

@@ -51,13 +51,13 @@ type Seen = Box & { points?: readonly Point[] };
 /** O traçado de uma ligação e o lugar do rótulo, a partir do canto do nó de origem. */
 type Route = { x: number; y: number; points: readonly Point[]; labels: Map<string, Point> };
 
-/** Abaixo disto é arredondamento. */
 /** Quantos quadros de fora se sobem na busca de dono: a linguagem aceita 8 níveis, e o desenho feito à mão não vale mais que o dobro. */
 const LEVELS = 16;
-/** Quantas comparações irmã-quadro uma conta de dono pode gastar: muitas cópias uma por cima da outra voltam à ordem do desenho. */
-const SISTER_BUDGET = 20000;
+/** Quantos lugares peça-quadro a tabela de uma conta de dono guarda: acima disto, muitas cópias uma por cima da outra voltam à ordem do desenho. */
+const TABLE_BUDGET = 4_000_000;
 /** Quanto o lugar da peça dentro do quadro pode diferir do das irmãs e ainda valer como o mesmo: uma tecla de seta (1 px) e o ruído. */
 const SAME_PLACE = 1.5;
+/** Abaixo disto é arredondamento. */
 const NEAR = 0.5;
 /** Uma dobra a mais do que isto do lugar do código foi posta à mão. */
 const BENT = 2;
@@ -251,14 +251,49 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       } else if (m?.k === "node" && text(m.id) !== undefined && text(m.group) !== undefined) gidOfNode.set(text(m.id)!, text(m.group)!);
     });
     const info = new Map<string, { el: Item; i: number; spot: Seen; gid: string | undefined }>();
-    // As irmãs de uma peça (mesmo código, nas outras cópias), só montadas quando há mais de um quadro candidato.
+    // As irmãs de uma peça (mesmo código, nas outras cópias) e a tabela dos lugares peça-quadro, montadas uma vez por conta e só quando há
+    // mais de um quadro candidato.
     let sisters: Map<string, Item[]> | undefined;
-    let budget = SISTER_BUDGET;
+    const tables = new Map<string, Map<string, number[][]> | null>();
+    let cells = TABLE_BUDGET;
     const codeOf = (el: Item) => {
       const m = metaOf(el);
       if (m?.k === "node" && text(m.id) !== undefined) return `n ${text(m.id)}`;
       if (m?.k === "group" && text(m.gid) !== undefined) return `g ${text(m.gid)}`;
       return (m?.k === "note" || m?.k === "mark") && order(m.i) !== undefined ? `${m.k} ${order(m.i)}` : undefined;
+    };
+    const pos = (id: string, fallback: Item) => at(id) ?? seenOf(fallback);
+    const SPAN = 2 * SAME_PLACE;
+    const bucket = (v: number) => Math.floor(v / SPAN);
+    /** Todos os lugares peça-quadro de um código e um gid (cada irmã contra cada quadro), por casela de 3 px; `null` se passar do orçamento. */
+    const tableOf = (key: string, g: string) => {
+      const id = `${key}|${g}`;
+      const known = tables.get(id);
+      if (known !== undefined) return known;
+      const [kin, where] = [sisters!.get(key) ?? [], frames.get(g) ?? []];
+      if (kin.length * where.length > cells) {
+        tables.set(id, null);
+        return null;
+      }
+      cells -= kin.length * where.length;
+      const table = new Map<string, number[][]>();
+      for (const q of kin) {
+        const qp = pos(q.id, q);
+        for (const h of where) {
+          const hp = pos(h.el.id, h.el);
+          const rel = [qp.x - hp.x, qp.y - hp.y];
+          if (!rel.every(Number.isFinite)) continue;
+          add(table, `${bucket(rel[0])},${bucket(rel[1])}`, rel);
+        }
+      }
+      tables.set(id, table);
+      return table;
+    };
+    const near = (table: Map<string, number[][]>, dx: number, dy: number) => {
+      let n = 0;
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) for (const r of table.get(`${bucket(dx) + a},${bucket(dy) + b}`) ?? []) if (Math.abs(r[0] - dx) <= SAME_PLACE && Math.abs(r[1] - dy) <= SAME_PLACE) n++;
+      return n;
     };
     /**
      * Mais de um quadro do mesmo código contém a peça (cópias uma por cima da outra): o certo é aquele em que o lugar da peça dentro dele
@@ -274,22 +309,22 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
           if (k !== undefined) add(sisters, k, e);
         }
       }
-      const kin = (sisters.get(key) ?? []).filter((q) => q !== el);
-      const where = frames.get(g) ?? [];
-      if (!kin.length || kin.length * where.length * same.length > budget) return same;
-      budget -= kin.length * where.length * same.length;
-      const pos = (id: string, fallback: Item) => at(id) ?? seenOf(fallback);
+      const table = tableOf(key, g);
+      if (!table) return same;
+      const [kin, where] = [(sisters.get(key) ?? []).filter((q) => q !== el), frames.get(g) ?? []];
+      const close = (a: number, b: number, c: number, d: number) => Math.abs(a - c) <= SAME_PLACE && Math.abs(b - d) <= SAME_PLACE;
       const counts = same.map((f) => {
         const fp = pos(f.el.id, f.el);
         const [dx, dy] = [spot.x - fp.x, spot.y - fp.y];
-        let n = 0;
+        // Todos os pares que repetem o lugar, menos os da própria peça e os do próprio quadro (e o par dela com ele, que vale nos dois).
+        let n = near(table, dx, dy);
+        for (const h of where) {
+          const hp = pos(h.el.id, h.el);
+          if (close(spot.x - hp.x, spot.y - hp.y, dx, dy)) n--;
+        }
         for (const q of kin) {
           const qp = pos(q.id, q);
-          for (const h of where) {
-            if (h.el === f.el) continue;
-            const hp = pos(h.el.id, h.el);
-            if (Math.abs(qp.x - hp.x - dx) <= SAME_PLACE && Math.abs(qp.y - hp.y - dy) <= SAME_PLACE) n++;
-          }
+          if (close(qp.x - fp.x, qp.y - fp.y, dx, dy)) n--;
         }
         return n;
       });
