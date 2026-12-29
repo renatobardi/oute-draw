@@ -61,14 +61,17 @@ func TestSceneListByNameIgnoresOnlyCaseAndAccents(t *testing.T) {
 	e := setup(t)
 	want := []string{
 		"03 plano", "3 planos",
-		"álbum", "az",
+		"ẢA", "álbum", "az", "Ạzo", // the marks of Vietnamese too: hook above and dot below
 		"cafe\u0301 da manhã", "Cafez",
 		"Çedilha", "cz",
 		"u", "ua", "Último", "umbu",
 		"Zürich 1", "zurich 2",
 	}
-	for _, i := range []int{9, 1, 13, 3, 5, 7, 11, 0, 2, 4, 6, 8, 10, 12} {
-		e.newScene(want[i])
+	for i := range want {
+		e.newScene(want[(i*5+3)%len(want)]) // made out of order; 5 and len(want) share no factor
+	}
+	if len(want)%5 == 0 {
+		t.Fatal("the walk would not reach every title")
 	}
 	if got := e.titles("/api/scenes?sort=name", admin); !slices.Equal(got, want) {
 		t.Errorf("A to Z: %q, want %q", got, want)
