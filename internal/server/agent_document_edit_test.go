@@ -324,11 +324,11 @@ func (e *env) meanwhile(sceneID string, n int, write func(i int) []byte) (done f
 	var made atomic.Int32
 	over := make(chan struct{})
 	stop := make(chan struct{})
-	// waiting is true once a write is at the row; false when there will be none.
+	// waiting is true once a write waits for this very hold; false when there will be none.
 	waiting := func() bool {
 		for {
 			var held bool
-			if err := watch.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FROM scenes%FOR NO KEY UPDATE%')`).Scan(&held); err != nil {
+			if err := watch.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`, int32(conn.PgConn().PID())).Scan(&held); err != nil {
 				return false
 			}
 			if held {
@@ -499,7 +499,7 @@ func TestThreeTriesOfAnEditOfTheLargestDocumentFitInARequest(t *testing.T) {
 	var got editedDoc
 	e.want(r, 200).json(t, &got)
 	if n != saveAttempts-1 || !strings.Contains(got.Markdown, "o fim") || !strings.Contains(got.Markdown, "pessoa 1") {
-		t.Errorf("%d writes meanwhile, answered %d bytes", n, len(got.Markdown))
+		t.Errorf("%d writes meanwhile, answered %d bytes: %.200q … %q", n, len(got.Markdown), got.Markdown, got.Markdown[max(len(got.Markdown)-100, 0):])
 	}
 	if took > requestTime/2 {
 		t.Errorf("%v, over half of the %v a request has", took, requestTime)

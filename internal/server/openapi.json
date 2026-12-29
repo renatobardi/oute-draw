@@ -1214,6 +1214,11 @@
                     "items": {
                       "$ref": "#/components/schemas/Edit"
                     }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "A `version` da leitura. Se o documento mudou desde então, a resposta é 409. Sem ela, a troca é refeita sobre o que foi gravado no meio."
                   }
                 },
                 "required": [

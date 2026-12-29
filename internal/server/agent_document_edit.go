@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -16,9 +17,11 @@ type documentEdited struct {
 	Markdown string `json:"markdown" jsonschema:"o documento como get_document o devolve agora"`
 }
 
-// agentEditDocument changes passages of a drawing's document and leaves the rest as it is.
-// All of the edits hold, or nothing changes.
-func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string, edits []codeEdit) (documentEdited, error) {
+// agentEditDocument changes passages of a drawing's document and leaves the rest as it is. All
+// of the edits hold, or nothing changes. version, when given, must be the document's current
+// one; without it, an edit somebody wrote in the middle of is redone on what they wrote, each
+// try standing in the line again.
+func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string, edits []codeEdit, version *int64) (documentEdited, error) {
 	if err := checkEdits(edits); err != nil {
 		return documentEdited{}, err
 	}
@@ -27,18 +30,8 @@ func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string,
 		return documentEdited{}, err
 	}
 	out := documentEdited{documentWritten: documentWritten{ID: sc.ID, URL: c.summary(sc.SceneMeta).URL}}
-	size, last, err := s.store.DocumentSize(ctx, id)
-	if err != nil {
-		return out, err
-	}
 	noDocument := refuse(http.StatusUnprocessableEntity, "this drawing has no document yet: write it with update_document; nothing was changed")
-	if last == 0 {
-		return out, noDocument
-	}
-	if size > dsl.MaxDocument {
-		return out, documentTooLarge()
-	}
-	err = s.changeDocument(ctx, c, &out.documentWritten, last, func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
+	change := func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
 		// Three conversions, one after the other: the turn is of one at a time.
 		doc, err := s.docs.AgentDocument(ctx, updates)
 		if err != nil {
@@ -61,6 +54,23 @@ func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string,
 		after, err := s.docs.AgentDocument(ctx, [][]byte{applied.State})
 		out.Markdown = after.Markdown
 		return applied, err
-	})
-	return out, err
+	}
+	for attempt := 1; ; attempt++ {
+		size, last, err := s.store.DocumentSize(ctx, id)
+		switch {
+		case err != nil:
+			return out, err
+		case version != nil && *version != last:
+			return out, errDocumentChanged
+		case last == 0:
+			return out, noDocument
+		case size > dsl.MaxDocument:
+			return out, documentTooLarge()
+		}
+		err = s.changeDocument(ctx, c, &out.documentWritten, last, change)
+		if errors.Is(err, errDocumentChanged) && version == nil && attempt < saveAttempts {
+			continue
+		}
+		return out, err
+	}
 }

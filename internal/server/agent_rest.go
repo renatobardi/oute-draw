@@ -175,12 +175,13 @@ func (s *Server) v1PutDocument(w http.ResponseWriter, r *http.Request, c *agentC
 
 func (s *Server) v1EditDocument(w http.ResponseWriter, r *http.Request, c *agentCall) error {
 	var body struct {
-		Edits []codeEdit `json:"edits"`
+		Edits   []codeEdit `json:"edits"`
+		Version *int64     `json:"version"`
 	}
 	if !readJSON(w, r, &body) {
 		return nil
 	}
-	out, err := s.agentEditDocument(r.Context(), c, r.PathValue("id"), body.Edits)
+	out, err := s.agentEditDocument(r.Context(), c, r.PathValue("id"), body.Edits, body.Version)
 	if err == nil {
 		writeJSON(w, http.StatusOK, out)
 	}
