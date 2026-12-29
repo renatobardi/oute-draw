@@ -157,11 +157,16 @@ resultado de cada passo.
 - **O login de verdade** ([#611](https://github.com/renatobardi/oute-draw/issues/611)). A suíte `20-login` e a jornada
   "Entrar com Google" passam pelo oauth2-proxy, e não pelo proxy do roteiro:
     - A imagem e a configuração saem do `deploy/compose.yaml`, montadas pelo próprio `docker compose`. Mudou o
-      `compose.yaml`, o CI prova o que vai para a produção.
-    - `e2e/compose.login.yaml` troca só o que é do ambiente: o endereço, o app de destino e os três endereços do
-      provedor. A lista de e-mails e as credenciais são do CI, aleatórias a cada execução.
+      `compose.yaml`, o CI roda o que vai para a produção.
+    - `e2e/compose.login.yaml` troca só o que é do ambiente: a rede (a do host, sem porta publicada e sem
+      `depends_on`), o endereço, o app de destino e os três endereços do provedor. A lista de e-mails e as
+      credenciais são do CI, aleatórias a cada execução.
     - O provedor é `e2e/prod/lib/google.mjs`: uma página em que o teste escolhe quem entra, sem senha, e a troca do
       código pelo token. Só escuta em `127.0.0.1`. A jornada não precisa de rede externa.
+    - O navegador abre o provedor por `localhost` e o proxy por `127.0.0.1`: para ele são dois sites, como o Google e o
+      Draw. Assim um cookie `SameSite=Strict` reprova aqui também.
+    - Como o Google, ele só volta para um endereço registrado (`E2E_GOOGLE_REDIRECT_URIS`, um por proxy) e só manda o
+      e-mail a quem pediu o escopo `email`. No resto ele aceita mais que o Google (por exemplo, `approval_prompt`).
     - Sobem dois proxies: um com o login fechado (só a lista) e um com o login aberto (`DRAW_LOGIN_DOMAINS=*`).
     - O provedor falso não chega à produção: `e2e/` fica fora do contexto do build da imagem, e o `npm test` do roteiro
       falha se `deploy/` definir um dos três endereços (`e2e/prod/lib/deploy-guard.mjs`).

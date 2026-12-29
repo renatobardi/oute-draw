@@ -87,7 +87,9 @@ test("sem login, a página vai ao login e a chamada de API leva 401; o Google n�
 /** O que o app da produção aceita como prova: a senha do Basic, em qualquer das credenciais separadas por vírgula. */
 const basicOf = (authorization = "") => authorization.split(",").map((c) => /^Basic (.+)$/.exec(c.trim())?.[1]).filter(Boolean).map((v) => Buffer.from(v, "base64").toString("utf8"));
 
-test("com o segredo, quem entrou leva a prova do proxy como o oauth2-proxy a manda; rota livre e sem login, não", async () => {
+// O oauth2-proxy de verdade manda identidade e prova também na rota livre, quando há sessão. O proxy do roteiro
+// simplifica e não manda nenhuma das duas lá; quem prova o proxy de verdade é a suíte 20-login.
+test("com o segredo, quem entrou leva a prova do proxy no formato do oauth2-proxy; o proxy do roteiro não a manda na rota livre", async () => {
   const secret = "s".repeat(32);
   const seen = [];
   const echo = http.createServer((req, res) => (seen.push(req.headers), res.end("ok")));
