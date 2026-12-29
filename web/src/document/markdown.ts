@@ -9,6 +9,7 @@ import { FIGURE_SCHEME, Figure, baseExtensions, figureAttrs } from "./schema.ts"
 interface Internals {
   renderNodeToMarkdown: (node: JSONContent, ...rest: unknown[]) => string;
   renderNodes: (nodes: unknown, ...rest: unknown[]) => string;
+  encodeTextForMarkdown: (text: string, ...rest: unknown[]) => string;
   renderNodesWithMarkBoundaries: (nodes: JSONContent[], ...rest: unknown[]) => string;
   getMarkOpening: (type: string, mark: unknown, mode?: "markdown" | "html", ...rest: unknown[]) => string;
   getMarkClosing: (type: string, mark: unknown, mode?: "markdown" | "html", ...rest: unknown[]) => string;
@@ -18,6 +19,8 @@ interface Internals {
 const DELIMITED: Record<string, string> = { bold: "b", italic: "i", strike: "s" };
 const FORMS: Record<string, readonly [string, string]> = { b: ["**", "strong"], i: ["*", "em"], s: ["~~", "del"] };
 
+/** Mais marcadores encostados do que um documento dá (três abrem e três fecham). */
+const MAX_RUN = 6;
 const SPACE = /\s/;
 const PUNCTUATION = /[\p{P}\p{S}]/u;
 
@@ -34,8 +37,9 @@ const delimit = (marked: string): string => {
   const opens = (d: number) => parts[2 * d + 1] === kind(d);
   const partner = new Array<number>(count).fill(-1);
   const open: Record<string, number[]> = { b: [], i: [], s: [] };
+  // Uma formatação não se abre dentro dela mesma: um marcador a mais fica sem par, e a pilha não cresce.
   for (let d = 0; d < count; d++) {
-    if (opens(d)) open[kind(d)].push(d);
+    if (opens(d)) open[kind(d)] = [d];
     else {
       const start = open[kind(d)].pop();
       if (start !== undefined) [partner[start], partner[d]] = [d, start];
@@ -50,8 +54,8 @@ const delimit = (marked: string): string => {
   const joined = (a: number, b: number) => !parts[2 * b] && !html[a] && !html[b] && written(a)[0] === written(b)[0];
   const fits = (d: number) => {
     let [from, to] = [d, d];
-    while (from > 0 && joined(from - 1, from)) from--;
-    while (to < count - 1 && joined(to, to + 1)) to++;
+    while (from > 0 && d - from < MAX_RUN && joined(from - 1, from)) from--;
+    while (to < count - 1 && to - d < MAX_RUN && joined(to, to + 1)) to++;
     const left = parts[2 * from] || (from ? written(from - 1) : " ");
     const right = parts[2 * to + 2] || (to < count - 1 ? written(to + 1) : " ");
     // O último caractere da esquerda pode ser a metade de um par (emoji).
@@ -62,7 +66,7 @@ const delimit = (marked: string): string => {
   };
   // Pares que se cruzam (`*a ~~b* c~~`) também não se leem: o que fecha por cima do outro sai como marcação.
   // Na mesma sequência de asteriscos (`***a** b*`) a ordem de quem abre ou fecha não importa: aí não há cruzamento.
-  const together = (a: number, b: number): boolean => a === b || (joined(a, a + 1) && together(a + 1, b));
+  const together = (a: number, b: number): boolean => a === b || (b - a < MAX_RUN && joined(a, a + 1) && together(a + 1, b));
   const stack: number[] = [];
   for (let d = 0; d < count; d++) {
     const start = partner[d];
@@ -88,15 +92,6 @@ const delimit = (marked: string): string => {
   return parts.join("");
 };
 
-/**
- * O caractere nulo é o dos marcadores: em qualquer texto ou atributo do documento, sai como o de substituição, que é
- * como a leitura o lê. Assim quem escreve no documento não forja um marcador.
- */
-const withoutNull = (doc: JSONContent): JSONContent => {
-  const json = JSON.stringify(doc);
-  return json?.includes("\\u0000") ? (JSON.parse(json, (_, v) => (typeof v === "string" ? v.replaceAll("\0", "\ufffd") : v)) as JSONContent) : doc;
-};
-
 /** Um conversor do documento, com o ajuste dos delimitadores. */
 const converter = () => {
   const own = new MarkdownManager({ extensions: [...baseExtensions, Figure] });
@@ -105,11 +100,14 @@ const converter = () => {
     const mark = inner[name].bind(own);
     inner[name] = (type, value, mode, ...rest) => {
       const letter = DELIMITED[type];
-      return letter && mode !== "html" ? `\0${closing ? letter.toUpperCase() : letter}` : mark(type, value, mode, ...rest);
+      if (letter && mode !== "html") return `\0${closing ? letter.toUpperCase() : letter}`;
+      // O endereço de um link também é de quem escreve no documento.
+      return mark(type, value, mode, ...rest).replaceAll("\0", "\ufffd");
     };
   }
-  const serialize = own.serialize.bind(own);
-  own.serialize = (doc) => serialize(withoutNull(doc));
+  const encode = inner.encodeTextForMarkdown.bind(own);
+  // O caractere nulo é o dos marcadores: no texto sai como o de substituição, que é como a leitura o lê.
+  inner.encodeTextForMarkdown = (text, ...rest) => encode(text.includes("\0") ? text.replaceAll("\0", "\ufffd") : text, ...rest);
   const inline = inner.renderNodesWithMarkBoundaries.bind(own);
   inner.renderNodesWithMarkBoundaries = (nodes, ...rest) => {
     const out = inline(nodes, ...rest);
