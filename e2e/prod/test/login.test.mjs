@@ -32,7 +32,8 @@ const instance = (env = ENV) => {
 const CHANGED = {
   OAUTH2_PROXY_HTTP_ADDRESS: "127.0.0.1:18015",
   OAUTH2_PROXY_UPSTREAMS: "http://127.0.0.1:18010",
-  OAUTH2_PROXY_LOGIN_URL: "http://127.0.0.1:18014/auth",
+  // Só este o navegador abre: por `localhost`, para o provedor ser outro site, como o Google é.
+  OAUTH2_PROXY_LOGIN_URL: "http://localhost:18014/auth",
   OAUTH2_PROXY_REDEEM_URL: "http://127.0.0.1:18014/token",
   OAUTH2_PROXY_VALIDATE_URL: "http://127.0.0.1:18014/tokeninfo",
 };
@@ -59,6 +60,12 @@ test("a configuração é a da produção: só mudam o endereço, o app de desti
   const { environment: _b, network_mode: mode, ...now } = ci;
   assert.equal(mode, "host");
   assert.deepEqual(now, before);
+});
+
+test("para o navegador, o provedor é outro site: um cookie `SameSite=Strict` se perde na volta, como com o Google", () => {
+  const env = render({ dir: instance(), override: OVERRIDE }).services["oauth2-proxy"].environment;
+  // `127.0.0.1` em duas portas é o mesmo site; `localhost` e `127.0.0.1` são dois.
+  assert.notEqual(new URL(env.OAUTH2_PROXY_LOGIN_URL).hostname, new URL(env.OAUTH2_PROXY_REDIRECT_URL).hostname);
 });
 
 test("sem Docker, o binário recebe o mesmo ambiente, com o $ literal e a lista de e-mails no lugar certo", () => {

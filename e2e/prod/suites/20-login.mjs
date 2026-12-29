@@ -63,8 +63,12 @@ export default {
       const { closed, google } = addresses(t, run);
       const ctx = await t.guest();
       await t.step("pedir o workspace sem sessão, clicar em “Entrar com Google” e escolher a conta", async () => {
+        let callback;
+        ctx.on("request", (r) => new URL(r.url()).pathname === "/oauth2/callback" && (callback = r));
         const page = await signIn(t, run, { base: closed, path: `/w/${run.slug}`, ctx });
         await page.waitForURL(`${closed}/w/${run.slug}`);
+        // Como com o Google: a volta vem de outro site, e um cookie que o navegador não manda assim quebra o login.
+        assert.equal((await callback.allHeaders())["sec-fetch-site"], "cross-site", "a volta do provedor não vem de outro site");
         await t.see(page.getByRole("heading", { level: 1, name: "Todos os desenhos" }));
         const r = await me(page);
         assert.equal(r.status, 200, "a API não reconheceu quem entrou");
