@@ -83,13 +83,13 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   const fresh = convert();
   const ownWarnings = [...warnings];
 
-  /** O texto num documento novo, sozinho: antes de abrir o gravado, que não decide se ele é grande demais. */
-  let alone: Uint8Array | null = null;
+  /** Sem ler não há com o que comparar um bloco: todos entram como novos. */
+  const unseen = { readingOf: () => null, changed: () => {} };
   if (blind) {
+    // O tamanho do texto sozinho, num documento à parte: antes de abrir o gravado, que não decide se ele é grande demais.
     const own = new Y.Doc();
-    own.transact(() => mergeChildren(own, own.getXmlFragment(DOC_FIELD), fresh, new Rewrites(), { readingOf: () => null, changed: () => {} }));
-    alone = Y.encodeStateAsUpdate(own);
-    if (alone.length > MAX_ALONE) return { tooLarge: true };
+    own.transact(() => mergeChildren(own, own.getXmlFragment(DOC_FIELD), fresh, new Rewrites(), unseen));
+    if (Y.encodeStateAsUpdate(own).length > MAX_ALONE) return { tooLarge: true };
   }
 
   const { doc, damaged, unreadable } = open(updates);
@@ -129,20 +129,26 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   const changes: Uint8Array[] = [];
   doc.on("update", (u: Uint8Array) => changes.push(u));
   const fragment = doc.getXmlFragment(DOC_FIELD);
-  if (alone) {
-    doc.transact(() => fragment.delete(0, fragment.length));
-    Y.applyUpdate(doc, alone);
-  } else {
-    doc.transact(() =>
-      mergeChildren(doc, fragment, fresh, rewrites, {
-        readingOf,
-        changed: (node) => {
-          if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
-        },
-      }),
+  // Sempre dentro do próprio documento: uma mudança feita noutro pode trazer o número de cópia de quem já escreveu
+  // aqui (o interpretador sorteia poucos), e o Yjs a ignoraria como já sabida.
+  doc.transact(() => {
+    if (blind) fragment.delete(0, fragment.length);
+    mergeChildren(
+      doc,
+      fragment,
+      fresh,
+      rewrites,
+      blind
+        ? unseen
+        : {
+            readingOf,
+            changed: (node) => {
+              if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
+            },
+          },
     );
-    if (rewrites.any()) warnings.add(REWRITTEN);
-  }
+  });
+  if (rewrites.any()) warnings.add(REWRITTEN);
   const state = Y.encodeStateAsUpdate(doc);
   if (state.length > MAX_DOCUMENT) return { tooLarge: true };
   return { update: changes.length > 1 ? Y.mergeUpdates(changes) : (changes[0] ?? new Uint8Array()), state, damaged: damaged > 0, ownWarnings, warnings: [...warnings] };
