@@ -284,9 +284,14 @@ test("tokens: sem resultado, o vazio de sempre; sem token nenhum, não há o que
 
 // ---------------------------------------------------------------- auditoria
 
-const line = (id, extra = {}) => ({ id, at: "2026-12-20T12:00:00Z", action: "scene.trashed", actor: "Érica", actorEmail: "erica@exemplo.test", actorId: "eu", targetKind: "scene", targetId: id, target: `Desenho ${id}`, detail: {}, ip: "192.0.2.1", ...extra });
+const line = (id, extra = {}) => ({ id, at: "2026-12-20T12:00:00Z", action: "scene.trashed", actor: "Érica", actorEmail: "erica@exemplo.test", targetKind: "scene", targetId: id, target: `Desenho ${id}`, detail: {}, ip: "192.0.2.1", ...extra });
 /** A auditoria com um servidor que guarda cada pedido; `answer` diz o que volta. */
-const auditScreen = async (answer = () => ({ events: [line("1"), line("2", { actor: "Saiu", actorEmail: "saiu@exemplo.test", actorId: "saiu" })], next: "" })) => {
+/** Quem tem linhas no registro, como o servidor diz: "Longe" saiu e não está na primeira página. */
+const ACTED = [
+  { id: "longe", name: "Longe", email: "longe@exemplo.test" },
+  { id: "saiu", name: "Saiu", email: "saiu@exemplo.test" },
+];
+const auditScreen = async (answer = () => ({ events: [line("1")], next: "", people: ACTED })) => {
   const asked = [];
   globalThis.fetch = async (path) => {
     const url = new URL(String(path), "http://draw.test");
@@ -315,8 +320,8 @@ test("auditoria: ação, pessoa e período vão no pedido ao servidor", async ()
   await fill(action, "link.created");
   assert.deepEqual(view.last(), { action: "link.created" });
   const who = await tool(view.host, "Pessoa");
-  // Os membros e quem aparece no registro, mesmo já fora do workspace.
-  assert.deepEqual(options(who), ["Qualquer pessoa", "Ana (ana.souza@exemplo.test)", "bruno (bruno@exemplo.test)", "Érica (erica@exemplo.test)", "Saiu (saiu@exemplo.test)"]);
+  // Os membros e quem tem linhas no registro, mesmo já fora do workspace e longe da primeira página.
+  assert.deepEqual(options(who), ["Qualquer pessoa", "Ana (ana.souza@exemplo.test)", "bruno (bruno@exemplo.test)", "Érica (erica@exemplo.test)", "Longe (longe@exemplo.test)", "Saiu (saiu@exemplo.test)"]);
   await fill(who, "saiu");
   assert.deepEqual(view.last(), { action: "link.created", actor: "saiu" });
   await fill(await tool(view.host, "De", "input"), "2026-12-01");

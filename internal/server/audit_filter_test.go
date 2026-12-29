@@ -128,6 +128,55 @@ func TestAuditLinesSayWhoActed(t *testing.T) {
 	}
 }
 
+// The filter by person offers whoever has lines in the trail, still a member or not, however
+// old the line is, whatever the filter; never the platform, nor the neighbour's people.
+func TestAuditSaysWhoHasLines(t *testing.T) {
+	e, a, b := twoTenants(t)
+	const left, long = "saiu@exemplo.test", "antigo@exemplo.test"
+	boss, gone, old := e.me(alice).ID, e.me(left).ID, e.me(long).ID
+	e.sql(`DELETE FROM memberships WHERE user_id = ANY($1::uuid[])`, []string{gone, old})
+	e.srv.forgetUsers()
+	// Somebody whose only line is past the first page.
+	e.line(a, "link.created", old, time.Now().Add(-30*24*time.Hour))
+	for i := range auditPage {
+		e.line(a, "link.created", boss, time.Now().Add(-time.Duration(i+1)*time.Second))
+	}
+	e.line(a, "scene.trashed", gone, time.Now())
+	e.line(a, "platform.suspended", "", time.Now())
+	e.line(b, "link.created", e.me(bob).ID, time.Now())
+
+	type answer struct {
+		Next   string
+		People *[]struct{ ID, Email string }
+	}
+	ask := func(query string) (out answer) {
+		e.want(e.do("GET", "/api/w/oute/audit"+query, alice, nil), 200).json(t, &out)
+		return out
+	}
+	want := []string{alice, long, left}
+	slices.Sort(want)
+	for _, query := range []string{"", "?action=scene.trashed", "?actor=" + gone} {
+		people := ask(query).People
+		var got []string
+		if people != nil {
+			for _, p := range *people {
+				got = append(got, p.Email)
+				if p.ID == "" {
+					t.Errorf("%q: %s without id", query, p.Email)
+				}
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: people %v, want %v", query, got, want)
+		}
+	}
+	// Only the first page brings the list.
+	next := ask("").Next
+	if next == "" || ask("?before="+next).People != nil {
+		t.Errorf("the next page (%q) repeats the list of people", next)
+	}
+}
+
 // Every action the trail writes is one that can be asked for.
 func TestAuditFilterTakesEveryAction(t *testing.T) {
 	e, _, _ := twoTenants(t)
