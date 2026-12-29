@@ -53,8 +53,10 @@ type Route = { x: number; y: number; points: readonly Point[]; labels: Map<strin
 
 /** Quantos quadros de fora se sobem na busca de dono: a linguagem aceita 8 níveis, e o desenho feito à mão não vale mais que o dobro. */
 const LEVELS = 16;
-/** Quantos lugares peça-quadro a tabela de uma conta de dono guarda: acima disto, muitas cópias uma por cima da outra voltam à ordem do desenho. */
-const TABLE_BUDGET = 4_000_000;
+/** Quantos pares irmã-quadro uma conta de dono confere (soma de todos os códigos): acima disto, o código que passa volta à ordem do desenho. */
+const PAIR_BUDGET = 10_000_000;
+/** Quantos lugares diferentes a conta guarda (soma de todos os códigos). */
+const ENTRY_BUDGET = 1_000_000;
 /** Abaixo disto é arredondamento. */
 const NEAR = 0.5;
 /** Uma dobra a mais do que isto do lugar do código foi posta à mão. */
@@ -253,7 +255,8 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // mais de um quadro candidato.
     let sisters: Map<string, Item[]> | undefined;
     const tables = new Map<string, Map<string, number> | null>();
-    let cells = TABLE_BUDGET;
+    let work = PAIR_BUDGET;
+    let entries = ENTRY_BUDGET;
     const codeOf = (el: Item) => {
       const m = metaOf(el);
       if (m?.k === "node" && text(m.id) !== undefined) return `n ${text(m.id)}`;
@@ -263,35 +266,37 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     const pos = (id: string, fallback: Item) => at(id) ?? seenOf(fallback);
     const cellKey = (x: number, y: number) => `${x},${y}`;
     /**
-     * Para um código e um gid, quantos pares irmã-quadro têm cada lugar (arredondado a 1 px), já somados com as 8 caselas vizinhas: uma
-     * consulta por peça e por quadro candidato, mesmo com milhares de cópias no mesmo lugar. `null` se passar do orçamento.
+     * Para um código e um gid, quantos pares irmã-quadro (a irmã dentro do quadro) têm cada lugar dentro do quadro, arredondado a 1 px.
+     * A consulta soma as 9 caselas vizinhas. `null` se passar de um dos dois orçamentos: pares conferidos e lugares guardados.
      */
     const tableOf = (key: string, g: string) => {
       const id = `${key}|${g}`;
       const known = tables.get(id);
       if (known !== undefined) return known;
       const [kin, where] = [sisters!.get(key) ?? [], frames.get(g) ?? []];
-      if (kin.length * where.length > cells) {
+      if (kin.length * where.length > work) {
         tables.set(id, null);
         return null;
       }
-      cells -= kin.length * where.length;
+      work -= kin.length * where.length;
       const wherePos = where.map((h) => pos(h.el.id, h.el));
-      const counts = new Map<string, { x: number; y: number; n: number }>();
+      const areas = wherePos.map(areaOf);
+      const table = new Map<string, number>();
       for (const q of kin) {
         const qp = pos(q.id, q);
-        for (const hp of wherePos) {
-          const [x, y] = [Math.round(qp.x - hp.x), Math.round(qp.y - hp.y)];
+        for (let i = 0; i < where.length; i++) {
+          if (!holds(areas[i], qp)) continue;
+          const [x, y] = [Math.round(qp.x - wherePos[i].x), Math.round(qp.y - wherePos[i].y)];
           if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
           const k = cellKey(x, y);
-          const c = counts.get(k);
-          if (c) c.n++;
-          else counts.set(k, { x, y, n: 1 });
+          const n = table.get(k);
+          if (n === undefined && --entries < 0) {
+            tables.set(id, null);
+            return null;
+          }
+          table.set(k, (n ?? 0) + 1);
         }
       }
-      const table = new Map<string, number>();
-      for (const { x, y, n } of counts.values())
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) table.set(cellKey(x + a, y + b), (table.get(cellKey(x + a, y + b)) ?? 0) + n);
       tables.set(id, table);
       return table;
     };
@@ -314,7 +319,10 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       if (!table) return same;
       const counts = same.map((f) => {
         const fp = pos(f.el.id, f.el);
-        return table.get(cellKey(Math.round(spot.x - fp.x), Math.round(spot.y - fp.y))) ?? 0;
+        const [x, y] = [Math.round(spot.x - fp.x), Math.round(spot.y - fp.y)];
+        let n = 0;
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += table.get(cellKey(x + a, y + b)) ?? 0;
+        return n;
       });
       const best = Math.max(...counts);
       return best > 1 ? same.filter((_, k) => counts[k] === best) : same;

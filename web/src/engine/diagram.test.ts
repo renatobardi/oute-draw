@@ -1789,6 +1789,26 @@ for (const copias of [300, 1000]) test(`teto com ${copias} cópias de um grupo d
   assert.ok(Math.abs(delta(todos, out, "dsl-g-g1")[0] - 30) < 1);
 });
 
+/** Cópias em lugares todos diferentes (o pior caso da tabela de distâncias): uma por cima do original e as outras espalhadas. */
+for (const copias of [1000, 2000, 3000]) test(`teto com ${copias} cópias de um grupo de 1 passo em lugares diferentes, uma delas por cima: abrir, arrastar um quadro e soltar, sem erro e abaixo do teto (#589)`, async () => {
+  const base = await scene(`grupo "S" {\n  p0 "P"\n}\n`);
+  const todos = [
+    ...base,
+    ...pasted(base, "~over", 20, undefined, 20),
+    ...Array.from({ length: copias - 2 }, (_, j) => pasted(base, `~c${j}`, 5000 + j * 600, undefined, 5000 + j * j * 7)).flat(),
+  ];
+  const follow = followDiagram();
+  const start = performance.now();
+  follow.behind(todos, true);
+  const out = arrasta(follow, todos, (e) => gframe("g1")(e) && !/~/.test(e.id), 10, 10);
+  const ms = performance.now() - start;
+  console.log(`# diagram teto: ${todos.length} elementos em ${copias} cópias espalhadas, ${ms.toFixed(0)} ms`);
+  assert.ok(ms < 5000, `${ms} ms`);
+  assert.ok(Math.abs(delta(todos, out, "dsl-g-g1")[0] - 30) < 1);
+  assert.deepEqual(delta(todos, out, "dsl-n-p0").map(Math.round), [30, 30], "o passo do original vai com o quadro dele");
+  assert.deepEqual(delta(todos, out, "dsl-n-p0~over").map(Math.round), [0, 0], "o da cópia por cima fica");
+});
+
 /** O desenho com uma cópia inteira ao lado (mesmos códigos, sufixo ~b), fora da raia ou do grupo de origem. */
 const comCopiaAoLado = (one: El[], axis: "x" | "y" | null) => {
   const ext = (a: "x" | "y") => Math.max(...one.map((e) => e[a] + (a === "x" ? e.width : e.height))) - Math.min(...one.map((e) => e[a]));
