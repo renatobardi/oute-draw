@@ -2,7 +2,8 @@
 // sem slides mostra um aviso, e o aviso não pode cobrir o de somente leitura nem o zoom. O aviso é aberto e fechado só pelo
 // teclado; no "pode ver", as teclas que mexeriam num desenho não mudam o que está salvo.
 // DRAW_PR=<n> guarda capturas a 1280 e 390 px, com os nomes das do PR 524 (`06-link-pode-ver-…`) e a do aviso no "pode
-// editar". Nenhuma sai com texto selecionado (a seleção azul na tela). Para refazer as do PR 524: `DRAW_PR=524`.
+// editar". Nenhuma sai com texto selecionado (a seleção azul na tela). `DRAW_PR=524` refaz as cinco do PR 524 e
+// grava também as duas do "pode editar".
 // Uso: DRAW_URL=… BROWSER=chromium node scripts/browser-check/link-so-leitura.mjs
 import { api, base, engine, launch, log, open, shot, widths } from "./lib.mjs";
 
