@@ -65,6 +65,13 @@ test("quem a pessoa escolheu vai no id_token, com o e-mail verificado só se ela
   }
 });
 
+test("nem registrando ele devolve alguém para fora desta máquina", async () => {
+  for (const uri of ["https://draw.oute.pro/oauth2/callback", "http://127.0.0.1.evil.test/oauth2/callback", "http://localhost.evil.test/x"]) {
+    const outcome = await start({ port: 0, ...CLIENT, redirectUris: [CALLBACK, uri] }).then((s) => (s.close(), "subiu"), () => "recusou");
+    assert.equal(outcome, "recusou", uri);
+  }
+});
+
 test("como o Google, só volta para o endereço registrado, e não para qualquer um desta máquina", async () => {
   for (const redirect_uri of ["http://127.0.0.1:18015/oauth2/voltar", "http://127.0.0.1:18015/oauth2/callback/", "http://127.0.0.1:1/oauth2/callback", `${CALLBACK}?x=1`]) {
     assert.equal((await fetch(authUrl({ redirect_uri }))).status, 400, redirect_uri);
