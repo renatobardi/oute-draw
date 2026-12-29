@@ -91,7 +91,7 @@ func TestAnEditChangesOnlyThePassage(t *testing.T) {
 
 	// Several in order, each on what the one before left, by the tool.
 	var byTool editedDoc
-	if text, failed := e.call(s, "edit_document", map[string]any{"id": made.ID, "version": before.Version,
+	if text, failed := e.call(s, "edit_document", map[string]any{"id": made.ID,
 		"edits": []codeEdit{{"Prosa com", "Lista de"}, {"Lista de **negrito**", "Só **negrito**"}}}, &byTool); failed {
 		t.Fatal(text)
 	}

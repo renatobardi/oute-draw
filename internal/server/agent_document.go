@@ -219,22 +219,28 @@ type documentWritten struct {
 	Warnings []string `json:"warnings" jsonschema:"o que foi convertido em outra coisa, e o que pode ter se perdido"`
 }
 
+// documentChange is what takes the stored records of a document to what a call asks.
+type documentChange func(ctx context.Context, updates [][]byte) (dsl.Applied, error)
+
+// errDocumentChanged: the document is no longer the one the change was to be made from.
+var errDocumentChanged = refuse(http.StatusConflict, "the document changed since the version you read: read it again and redo your change; nothing was written")
+
+// documentTooLarge refuses to change a document that stores more than the server converts.
+func documentTooLarge() error {
+	return refuse(http.StatusRequestEntityTooLarge, "the stored document is too large to be changed here (over %d bytes stored)", dsl.MaxDocument)
+}
+
 // agentWriteDocument puts the whole Markdown of an agent in place of a drawing's document.
 // version is the one the agent read; only a document nobody has written to goes without it.
-// The conversion takes seconds and holds no lock: what it makes is stored only if the document
-// is still the one it was made from. Every refusal leaves the document as it was.
+// Every refusal leaves the document as it was.
 func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markdown string, version *int64) (documentWritten, error) {
 	sc, err := s.liveScene(ctx, id)
 	if err != nil {
 		return documentWritten{}, err
 	}
 	out := documentWritten{ID: sc.ID, URL: c.summary(sc.SceneMeta).URL}
-	changed := refuse(http.StatusConflict, "the document changed since the version you read: read it again and redo your change; nothing was written")
-	tooLarge := refuse(http.StatusRequestEntityTooLarge, "the stored document is too large to be changed here (over %d bytes stored)", dsl.MaxDocument)
-	markdownTooLarge := refuse(http.StatusRequestEntityTooLarge, "this Markdown is too large (over %d bytes); nothing was written", dsl.MaxMarkdown)
-	busy := refuse(http.StatusServiceUnavailable, "busy converting other documents: nothing was written, try again in a few seconds")
 	if len(markdown) > dsl.MaxMarkdown {
-		return out, markdownTooLarge
+		return out, refuse(http.StatusRequestEntityTooLarge, "this Markdown is too large (over %d bytes); nothing was written", dsl.MaxMarkdown)
 	}
 	size, last, err := s.store.DocumentSize(ctx, id)
 	if err != nil {
@@ -247,12 +253,27 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 		version = &last
 	}
 	if *version != last {
-		return out, changed
+		return out, errDocumentChanged
 	}
 	if size > dsl.MaxDocument {
-		return out, tooLarge
+		return out, documentTooLarge()
 	}
+	convert := s.docs.ApplyMarkdown
+	if !c.can(scopeRead) {
+		convert = s.docs.ReplaceMarkdown
+	}
+	err = s.changeDocument(ctx, c, &out, last, func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
+		return convert(ctx, updates, markdown)
+	})
+	return out, err
+}
 
+// changeDocument makes a change over the document whose last record is `last`, and puts the new
+// version and the warnings in out. The conversion takes seconds and holds no lock: what it
+// makes is stored only if the document is still the one it was made from.
+func (s *Server) changeDocument(ctx context.Context, c *agentCall, out *documentWritten, last int64, change documentChange) error {
+	id := out.ID
+	busy := refuse(http.StatusServiceUnavailable, "busy converting other documents: nothing was written, try again in a few seconds")
 	applied, err := func() (dsl.Applied, error) {
 		// The turn comes before the document is in memory, and ends before the write.
 		done, ok, err := s.documentTurns.read(ctx, c.token.WorkspaceID)
@@ -267,15 +288,11 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 		if err != nil {
 			return dsl.Applied{}, err
 		}
-		if stored.Last != *version {
-			return dsl.Applied{}, changed
-		}
-		convert := s.docs.ApplyMarkdown
-		if !c.can(scopeRead) {
-			convert = s.docs.ReplaceMarkdown
+		if stored.Last != last {
+			return dsl.Applied{}, errDocumentChanged
 		}
 		return convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (dsl.Applied, error) {
-			return convert(ctx, stored.Updates, markdown)
+			return change(ctx, stored.Updates)
 		})
 	}()
 	var known *agentError
@@ -283,32 +300,32 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	switch {
 	case err == nil:
 	case errors.As(err, &known), errors.Is(err, store.ErrNotFound), errors.Is(err, dsl.ErrUnavailable), ctx.Err() != nil:
-		return out, err
+		return err
 	case errors.Is(err, dsl.ErrBusy):
-		return out, busy
+		return busy
 	case errors.As(err, &refused):
-		return out, refuse(http.StatusUnprocessableEntity, "this Markdown was not converted, and nothing was written: %s", refused.Problem)
+		return refuse(http.StatusUnprocessableEntity, "this Markdown was not converted, and nothing was written: %s", refused.Problem)
 	case errors.Is(err, dsl.ErrMarkdownOverLimit):
-		return out, markdownTooLarge
+		return refuse(http.StatusRequestEntityTooLarge, "this Markdown is too large (over %d bytes); nothing was written", dsl.MaxMarkdown)
 	case errors.Is(err, dsl.ErrResultTooLarge): // before ErrDocumentTooLarge, which it also is
-		return out, refuse(http.StatusRequestEntityTooLarge, "the document this Markdown makes is too large to be read back: make it smaller; nothing was written")
+		return refuse(http.StatusRequestEntityTooLarge, "the document this Markdown makes is too large to be read back: make it smaller; nothing was written")
 	case errors.Is(err, dsl.ErrDocumentTooLarge):
-		return out, tooLarge
+		return documentTooLarge()
 	case errors.Is(err, dsl.ErrDocumentUnreadable):
-		return out, refuse(http.StatusUnprocessableEntity, "the stored records of this document are damaged: it cannot be changed here; nothing was written")
+		return refuse(http.StatusUnprocessableEntity, "the stored records of this document are damaged: it cannot be changed here; nothing was written")
 	case errors.Is(err, dsl.ErrTooHeavy): // before ErrTimeout, which it also is
-		return out, refuse(http.StatusUnprocessableEntity, "this document took too much memory to convert: make it smaller; nothing was written")
+		return refuse(http.StatusUnprocessableEntity, "this document took too much memory to convert: make it smaller; nothing was written")
 	case errors.Is(err, dsl.ErrTimeout):
-		return out, refuse(http.StatusUnprocessableEntity, "this document took too long to convert: make it smaller; nothing was written")
+		return refuse(http.StatusUnprocessableEntity, "this document took too long to convert: make it smaller; nothing was written")
 	default:
 		s.log.Warn("markdown not applied", "scene", id, "err", err)
-		return out, refuse(http.StatusUnprocessableEntity, "this document could not be converted: its stored records are damaged or too deeply nested; nothing was written")
+		return refuse(http.StatusUnprocessableEntity, "this document could not be converted: its stored records are damaged or too deeply nested; nothing was written")
 	}
 
 	if err := s.stillMay(ctx, c, scopeWrite); err != nil {
-		return out, err
+		return err
 	}
-	write := store.DocumentWrite{Last: *version, Update: applied.Update, State: applied.State, MaxBytes: dsl.MaxDocument}
+	write := store.DocumentWrite{Last: last, Update: applied.Update, State: applied.State, MaxBytes: dsl.MaxDocument}
 	if applied.Damaged {
 		write.State = nil
 	}
@@ -329,16 +346,16 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	out.Version, err = s.store.WriteDocument(ctx, id, write)
 	switch {
 	case errors.Is(err, store.ErrConflict):
-		return out, changed
+		return errDocumentChanged
 	case errors.Is(err, store.ErrTooLarge):
-		return out, tooLarge
+		return documentTooLarge()
 	case err != nil:
-		return out, err
+		return err
 	}
 	if len(write.Update) > 0 {
 		// Only that it changed: whoever has it open reads it by the door they came in.
 		s.hub.Notify(id, "document", nil)
 	}
 	out.Warnings = append([]string{}, warnings...)
-	return out, nil
+	return nil
 }
