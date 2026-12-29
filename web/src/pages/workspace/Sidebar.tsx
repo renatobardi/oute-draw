@@ -1,4 +1,5 @@
 import { ChevronsUpDown, Folder, LogOut, Moon, Plus, ShieldCheck, Sun } from "lucide-react";
+import { useState } from "react";
 
 import type { Collection, Me } from "../../api";
 import { Avatar } from "../../ui/Avatar";
@@ -7,8 +8,10 @@ import { Button, Icon, Logo } from "../../ui/components";
 import { setTheme } from "../../ui/theme";
 import { useTheme } from "../../ui/useTheme";
 import { ROLE_LABEL, administers } from "../../workspace";
+import { SearchField } from "./ListTools";
 import { ActionsMenu } from "./Menu";
 import { viewKey, type View } from "./model";
+import { pickCollections } from "./search";
 
 export interface Counts {
   all?: number;
@@ -16,6 +19,9 @@ export interface Counts {
   trash?: number;
   members?: number;
 }
+
+/** A partir de quantas coleções a barra tem o campo de busca (#497). */
+const SEARCH_FROM = 8;
 
 export const Sidebar = ({
   me,
@@ -46,6 +52,10 @@ export const Sidebar = ({
 }) => {
   // O tema também se troca no Perfil.
   const dark = useTheme() === "dark";
+  const [query, setQuery] = useState("");
+  const searchable = collections.length >= SEARCH_FROM;
+  // Sem o campo na tela, o que sobrou nele não filtra.
+  const shown = searchable ? pickCollections(collections, query) : collections;
 
   const item = (v: View, label: string, count?: number, folder = false) => {
     // "Tokens de API" se abre por Integrações, e é parte dela na barra.
@@ -109,10 +119,19 @@ export const Sidebar = ({
           </Button>
         )}
       </div>
-      {collections.map((c) => (
+      {searchable && <SearchField className="shrink-0 pb-1" label="Buscar coleção" value={query} onChange={setQuery} />}
+      {shown.map((c) => (
         <div key={c.id}>{item({ kind: "collection", id: c.id }, c.name, c.sceneCount, true)}</div>
       ))}
       {collections.length === 0 && <p className="px-2 text-xs text-muted-foreground">Nenhuma coleção ainda.</p>}
+      {collections.length > 0 && shown.length === 0 && (
+        <div className="flex shrink-0 flex-col items-start gap-1.5 px-2 text-xs">
+          <span className="text-muted-foreground">Nada encontrado</span>
+          <Button variant="outline" size="xs" onClick={() => setQuery("")}>
+            Limpar busca
+          </Button>
+        </div>
+      )}
       <div className="h-3 shrink-0" />
       {item({ kind: "trash" }, "Lixeira", counts.trash)}
       {item({ kind: "members" }, "Membros", counts.members)}

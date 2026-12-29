@@ -76,7 +76,7 @@ const field = (inside, label) => inside.querySelector(`input[aria-label="${label
 
 // ---------------------------------------------------------------- barra lateral
 
-const COLLECTIONS = ["Arquitetura", "Produção", "PRODUTO", "Integrações", "Vendas", "Marketing", "Jurídico", "Time de Dados"];
+const COLLECTIONS = ["Arquitetura", "Produção", "PRODUTO", "Integração", "Vendas", "Marketing", "Jurídico", "Time de Dados"];
 const collections = (n) => COLLECTIONS.slice(0, n).map((name, i) => ({ id: `c${i}`, name, sceneCount: i }));
 const sidebar = (cols) =>
   lib.createElement(lib.Sidebar, { me: meWith(), view: { kind: "all" }, collections: cols, counts: {}, canEdit: true, open: true, onView: () => {}, onNewCollection: () => {}, onWorkspace: () => {}, onNewWorkspace: () => {}, onPlatform: () => {} });
@@ -100,8 +100,8 @@ test("barra lateral: a busca filtra por nome sem acento nem caixa, e sem resulta
   const search = () => field(view.host, "Buscar coleção");
   await fill(search(), "produ");
   assert.deepEqual(shownCollections(view.host), ["Produção", "PRODUTO"]);
-  await fill(search(), "integracoes");
-  assert.deepEqual(shownCollections(view.host), ["Integrações"]);
+  await fill(search(), "integracao");
+  assert.deepEqual(shownCollections(view.host), ["Integração"]);
   await fill(search(), "zzz");
   assert.deepEqual(shownCollections(view.host), []);
   assert.ok(view.host.textContent.includes("Nada encontrado"));
