@@ -189,3 +189,80 @@ func TestAHostileNewGoesThroughTheSameConversion(t *testing.T) {
 		}
 	}
 }
+
+// An edit that does not hold refuses all of them, says which, and the stored document stays as
+// it was to the byte: an old that is not there, that is there more than once, or empty.
+func TestAnEditThatDoesNotHoldChangesNothing(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	tok := e.token(editor, "read", "write")
+	s, _ := e.tools(tok.Secret)
+	made := e.create(tok, "")
+	e.want(e.writeDoc(tok.Secret, made.ID, "um dois\n\ndois três\n\nquatro\n", -1), 200)
+	before := e.records(made.ID)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	open := e.live(ctx, "/api/scenes/"+made.ID+"/ws", "X-Forwarded-Email", editor)
+
+	many := make([]string, 0, 2*(maxEdits+1))
+	for range maxEdits + 1 {
+		many = append(many, "quatro", "quatro")
+	}
+	for name, c := range map[string]struct {
+		pairs  []string
+		status int
+		says   string
+	}{
+		"not there":                  {[]string{"cinco", "x"}, 422, "edit 1: old is not in the document"},
+		"there twice":                {[]string{"dois", "x"}, 422, "edit 1: old occurs 2 times"},
+		"empty":                      {[]string{"", "x"}, 400, "edit 1: old is empty"},
+		"the second is not there":    {[]string{"quatro", "4", "cinco", "x"}, 422, "edit 2: old is not in the document"},
+		"the third is empty":         {[]string{"quatro", "4", "três", "3", "", "x"}, 400, "edit 3: old is empty"},
+		"gone by the one before":     {[]string{"quatro", "4", "quatro", "5"}, 422, "edit 2: old is not in the document"},
+		"twice after the one before": {[]string{"quatro", "três", "três", "x"}, 422, "edit 2: old occurs 2 times"},
+		"no edit":                    {nil, 400, "from 1 to 100 edits"},
+		"too many":                   {many, 400, "from 1 to 100 edits"},
+		"over the size together":     {[]string{"um", strings.Repeat("a", dsl.MaxMarkdown)}, 413, "too large"},
+	} {
+		r := e.editDoc(tok.Secret, made.ID, -1, c.pairs...)
+		if r.status != c.status || !strings.Contains(string(r.body), c.says) || !strings.Contains(string(r.body), "nothing") {
+			t.Errorf("%s = %d %.300s, want %d %q", name, r.status, r.body, c.status, c.says)
+		}
+		edits := []codeEdit{}
+		for i := 0; i+1 < len(c.pairs); i += 2 {
+			edits = append(edits, codeEdit{c.pairs[i], c.pairs[i+1]})
+		}
+		if text, failed := e.call(s, "edit_document", map[string]any{"id": made.ID, "edits": edits}, nil); !failed || !strings.Contains(text, c.says) {
+			t.Errorf("%s by the tool: %v %.300s", name, failed, text)
+		}
+		if e.records(made.ID) != before {
+			t.Fatalf("%s: the document changed", name)
+		}
+	}
+
+	// A drawing with no text, one whose text was taken out, and one that never had a document.
+	emptied := e.create(tok, "")
+	var out documentWritten
+	e.want(e.writeDoc(tok.Secret, emptied.ID, "texto\n", -1), 200).json(t, &out)
+	e.want(e.writeDoc(tok.Secret, emptied.ID, "", out.Version), 200)
+	for name, id := range map[string]string{"never written": e.create(tok, "").ID, "emptied": emptied.ID} {
+		before := e.records(id)
+		r := e.editDoc(tok.Secret, id, -1, "texto", "x")
+		if r.status != 422 || !strings.Contains(string(r.body), "update_document") {
+			t.Errorf("%s = %d %s", name, r.status, r.body)
+		}
+		if e.records(id) != before {
+			t.Errorf("%s: the document changed", name)
+		}
+	}
+
+	// Nothing of all that was told to who has the drawing open: the next thing is a real write.
+	var got editedDoc
+	e.want(e.editDoc(tok.Secret, made.ID, -1, "quatro", ""), 200).json(t, &got)
+	if got.Markdown != "um dois\n\ndois três\n" {
+		t.Errorf("an empty new = %q", got.Markdown)
+	}
+	if m := open.next(ctx); m["t"] != "document" {
+		t.Errorf("who has it open got %v", m)
+	}
+}
