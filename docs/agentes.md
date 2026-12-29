@@ -38,7 +38,7 @@ que foi feito e visto. "Não conferido" quer dizer que ninguém tentou, não que
 
 A linha do Devin (CLI) é de outra conferência: feita pelo dono da instalação em **28/12/2026**, contra a produção.
 
-Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida em 26/12/2026 (a do Devin, em 28/12/2026). O registro de cliente do
+Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida em 26/12/2026 (a do Devin, em 28/12/2026; a do Devin Desktop, em 29/12/2026). O registro de cliente do
 Draw aceita os endereços de retorno que Claude, Antigravity e Cursor documentam (conferido registrando cada um).
 
 ## Claude Code
@@ -170,8 +170,9 @@ Ver o que ele leu: `devin mcp list`. [Documentação](https://docs.devin.ai/cli/
 Não conferido: ninguém conectou o Draw por ele ainda. O Devin Desktop roda o agente Devin Local, que usa o mesmo formato e os mesmos
 arquivos do Devin (CLI). A documentação, lida em 29/12/2026, diz que o MCP se configura em arquivos locais: `.devin/mcp_config.json`
 na raiz do projeto (vai para o Git), `.devin/mcp_config.local.json` (o Git ignora) e `~/.config/devin/mcp_config.json` para todos os
-seus projetos. Ela diz também que o agente aceita os transportes stdio, HTTP e SSE, e OAuth para servidor remoto. Ela não diz se o
-arquivo aceita `${env:…}`; vale o que foi conferido no Devin (CLI), e o Desktop pode diferir.
+seus projetos. Ela diz também que o agente aceita os transportes stdio, HTTP e SSE, e OAuth para servidor remoto. Ela diz que o Devin Local
+divide o agente com a CLI e que toda customização usa o formato e a descoberta da CLI, então vale o JSON com `${env:…}` conferido
+no Devin (CLI).
 
 O conteúdo é o mesmo da entrada do Cursor, com a variável:
 
