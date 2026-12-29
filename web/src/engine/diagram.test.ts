@@ -318,10 +318,16 @@ test("raia com uma faixa só: não há vizinha, e a faixa solta fica onde foi so
   for (const id of ["dsl-g-g1", "dsl-n-um", "dsl-n-dois"]) assert.deepEqual([get(out, id).x - get(first, id).x, get(out, id).y - get(first, id).y], [30, 40], id);
 });
 
-test("teto da raia: 3 faixas de 100 passos e 297 setas, arrastar a faixa e soltar, e todas juntas, abaixo do teto (#589)", async () => {
+test("teto da raia: 3 faixas de 100 passos e 600 setas, arrastar a faixa e soltar, e todas juntas, abaixo do teto (#589)", async () => {
   const lanes = ["A", "B", "C"].map((l, k) => `grupo "${l}" {\n${Array.from({ length: 100 }, (_, i) => `  p${k}_${i} "P ${k} ${i}"`).join("\n")}\n}`);
-  const arrows = Array.from({ length: 297 }, (_, i) => `p${Math.floor(i / 99)}_${i % 99} > p${Math.floor((i + 1) / 99) % 3}_${(i + 1) % 99}`);
+  const arrows = [
+    ...Array.from({ length: 297 }, (_, i) => `p${Math.floor(i / 99)}_${i % 99} > p${Math.floor(i / 99)}_${(i % 99) + 1}`),
+    ...Array.from({ length: 300 }, (_, i) => `p${Math.floor(i / 100)}_${i % 100} > p${(Math.floor(i / 100) + 1) % 3}_${i % 100}`),
+    ...[0, 1, 2].map((k) => `p${k}_0 > p${k}_50`),
+  ];
   const first = await scene(`raia\n${lanes.join("\n")}\n${arrows.join("\n")}\n`);
+  assert.equal(first.filter((e) => dsl(e).k === "node").length, 300);
+  assert.equal(first.filter((e) => dsl(e).k === "edge").length, 600);
   const follow = followDiagram();
   follow.behind(first, true);
   const start = performance.now();
@@ -420,6 +426,56 @@ test("raia: duas cópias lado a lado: soltar uma faixa de uma cópia a devolve, 
   const moved = get(out, "dsl-g-g1");
   assert.equal(Math.round(moved[axis] - a[axis]), 0);
   for (const e of copy) assert.deepEqual([get(out, e.id).x, get(out, e.id).y], [e.x, e.y], e.id);
+});
+
+/** Uma cópia colada de `els` (só as faixas pedidas, com o que elas têm), com ids novos e `dx` à direita. */
+const pasted = (els: El[], suffix: string, dx: number, only?: RegExp) => {
+  const keep = els.filter((e) => !only || only.test(e.id));
+  const ids = new Set(keep.map((e) => e.id));
+  const re = (id?: string) => (id && ids.has(id) ? id + suffix : id);
+  return keep.filter((e) => e.type !== "arrow" || (ids.has(e.startBinding?.elementId) && ids.has(e.endBinding?.elementId))).map((e) => ({
+    ...e,
+    id: e.id + suffix,
+    x: e.x + dx,
+    groupIds: e.groupIds?.map((g: string) => g + suffix),
+    containerId: re(e.containerId),
+    startBinding: e.startBinding && { ...e.startBinding, elementId: re(e.startBinding.elementId) },
+    endBinding: e.endBinding && { ...e.endBinding, elementId: re(e.endBinding.elementId) },
+  }));
+};
+const shifted = (a: El[], b: El[], ids: string[]) => ids.map((id) => [Math.round(get(b, id).x - get(a, id).x), Math.round(get(b, id).y - get(a, id).y)]);
+
+test("raia: cola só as faixas B e C, depois a raia inteira, e move a segunda cópia inteira: ela fica onde foi solta e nenhuma faixa cobre outra (#589)", async () => {
+  const one = await scene(LANES3);
+  const axis = stackAxis(one);
+  const follow = followDiagram();
+  follow.behind(one, true);
+  const part = pasted(one, "~p", 3000, /^dsl-(g-g[23]|n-(dois|tres)|e-1)/);
+  const withPart = [...one, ...part];
+  follow.behind(withPart, true);
+  const full = pasted(one, "~q", 6000);
+  const all = [...withPart, ...full];
+  follow.behind(all, true);
+  const by = axis === "y" ? [0, 50] : [50, 0];
+  const out = settle(follow, drag(all, (e) => e.id.endsWith("~q") && ["group", "gpill", "gname"].includes(dsl(e).k), by[0], by[1]), false, true);
+  for (const e of full) assert.deepEqual([get(out, e.id).x - e.x, get(out, e.id).y - e.y].map(Math.round), by, e.id);
+  for (const e of [...one, ...part]) assert.deepEqual([get(out, e.id).x, get(out, e.id).y], [e.x, e.y], e.id);
+  apart(out, (e) => e.id.endsWith("~q"));
+});
+
+test("raia: duas cópias inteiras coladas, com a faixa A da segunda enviada para trás: mover a primeira inteira a deixa onde foi solta (#589)", async () => {
+  const one = await scene(LANES3);
+  const axis = stackAxis(one);
+  const [first, second] = [pasted(one, "~a", 3000), pasted(one, "~b", 6000)];
+  const back = second.filter((e) => e.id.startsWith("dsl-g-g1") || e.id.startsWith("dsl-n-um"));
+  const all = [...back, ...first, ...second.filter((e) => !back.includes(e))];
+  const follow = followDiagram();
+  follow.behind(all, true);
+  const by = axis === "y" ? [0, 50] : [50, 0];
+  const out = settle(follow, drag(all, (e) => e.id.endsWith("~a") && ["group", "gpill", "gname"].includes(dsl(e).k), by[0], by[1]), false, true);
+  for (const e of first) assert.deepEqual([get(out, e.id).x - e.x, get(out, e.id).y - e.y].map(Math.round), by, e.id);
+  for (const e of second) assert.deepEqual([get(out, e.id).x, get(out, e.id).y], [e.x, e.y], e.id);
+  apart(out, (e) => e.id.endsWith("~a"));
 });
 
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {

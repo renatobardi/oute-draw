@@ -53,6 +53,8 @@ type Route = { x: number; y: number; points: readonly Point[]; labels: Map<strin
 
 /** Abaixo disto é arredondamento. */
 const NEAR = 0.5;
+/** O vão máximo entre duas faixas coladas da mesma raia, em px de cena. */
+const LANE_GAP = 40;
 /** Uma dobra a mais do que isto do lugar do código foi posta à mão. */
 const BENT = 2;
 /** Posições de um par de nós de que se guarda o traçado, para o desfazer e o refazer. */
@@ -346,6 +348,34 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   /** Onde cada faixa da raia fica quando a mão está solta: ao soltar, ela volta à linha ou à coluna daqui (#589). */
   const slots = new Map<string, Seen>();
+  /** De que cópia do diagrama é cada faixa, decidido quando ela aparece (as colagens chegam inteiras). */
+  const copyOf = new Map<string, number>();
+  let copies = 0;
+
+  /**
+   * Junta as faixas que ainda não têm cópia: as coladas no eixo das faixas (vão uma ao lado da outra, a menos de um vão) que cobrem o
+   * mesmo trecho do processo, e de ids de código diferentes, são do mesmo diagrama. A conta vale só no momento em que elas aparecem,
+   * quando ainda estão onde foram postas; depois disso o deslocamento ao longo do processo não muda a cópia.
+   */
+  const assignCopies = (frames: Item[], at: Map<string, Seen>, axis: "x" | "y") => {
+    const fresh = frames.filter((f) => !copyOf.has(f.id) && at.has(f.id));
+    const [along, size, across, extent] = axis === "y" ? (["x", "width", "y", "height"] as const) : (["y", "height", "x", "width"] as const);
+    const root = new Map(fresh.map((f) => [f.id, f.id]));
+    const find = (id: string): string => (root.get(id) === id ? id : find(root.get(id)!));
+    for (const a of fresh) for (const b of fresh) {
+      if (a.id >= b.id || text(metaOf(a)!.gid) === text(metaOf(b)!.gid)) continue;
+      const [p, q] = [at.get(a.id)!, at.get(b.id)!];
+      const shared = Math.min(p[along] + p[size], q[along] + q[size]) - Math.max(p[along], q[along]);
+      const gap = Math.max(p[across] - (q[across] + q[extent]), q[across] - (p[across] + p[extent]));
+      if (shared > 0 && gap <= LANE_GAP) root.set(find(a.id), find(b.id));
+    }
+    const named = new Map<string, number>();
+    for (const f of fresh) {
+      const r = find(f.id);
+      if (!named.has(r)) named.set(r, ++copies);
+      copyOf.set(f.id, named.get(r)!);
+    }
+  };
 
   /**
    * As faixas da raia são coladas, então uma faixa solta em outro lugar ficaria por cima da vizinha. Troca, por faixa, a cópia dela pela
@@ -354,15 +384,8 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
    */
   const settleLanes = (frames: Item[], axis: "x" | "y"): Map<string, Item> => {
     const snapped = new Map<string, Item>();
-    // As cópias do diagrama (coladas) repetem os ids do código mas não os do elemento: a n-ésima faixa de mesmo id de código fora do id de origem é da n-ésima cópia.
-    const copies = new Map<string, Item[]>();
-    const seen = new Map<string, number>();
-    for (const f of frames) {
-      if (!slots.has(f.id)) continue;
-      const gid = text(metaOf(f)!.gid)!;
-      const nth = f.id === `dsl-g-${gid}` ? 0 : (seen.set(gid, (seen.get(gid) ?? 0) + 1), seen.get(gid)!);
-      add(copies, String(nth), f);
-    }
+    const copies = new Map<number, Item[]>();
+    for (const f of frames) if (slots.has(f.id) && copyOf.has(f.id)) add(copies, copyOf.get(f.id)!, f);
     for (const lanes of copies.values()) {
       if (lanes.length < 2) continue;
       const gone = lanes.map((f) => f[axis] - slots.get(f.id)![axis]);
@@ -414,8 +437,10 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       else if ((m?.k === "epill" || m?.k === "elabel") && text(m.edge) !== undefined) add(named, text(m.edge)!, el);
     }
 
-    const swimlane = !!before && (rest || drop) && readDoc(all as unknown as SceneElement[])?.doc.kind === "swimlane";
-    const doc = swimlane ? readDoc(all as unknown as SceneElement[])!.doc : undefined;
+    const doc = readDoc(all as unknown as SceneElement[])?.doc;
+    const lanes = doc?.kind === "swimlane";
+    const swimlane = !!before && (rest || drop) && lanes;
+    // O eixo em que as faixas se empilham: linhas na raia deitada, colunas na em pé.
     const stack = doc && (doc.style.direction === "down" || doc.style.direction === "up") ? "x" : "y";
     const { moves, rebind, pulled } = carry(all, before ?? new Map(), frames, labelsOf, swimlane ? settleLanes(frames, stack) : new Map());
     if (before) regroup(all, before, moves, rest);
@@ -545,6 +570,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // O que sai daqui é o novo ponto de partida.
     for (const [id, p] of moves) if (next.has(id)) next.set(id, { ...next.get(id)!, ...p });
     if (rest) {
+      if (lanes) assignCopies(frames, next, stack);
       for (const f of frames) if (next.has(f.id)) slots.set(f.id, next.get(f.id)!);
       for (const { el, a, key } of pairs) {
         const seen = next.get(el.id)!;
@@ -594,7 +620,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     },
     reset() {
       settled = null;
-      for (const known of [routes, bent, ours, watched, emptied, leads, news, slots]) known.clear();
+      for (const known of [routes, bent, ours, watched, emptied, leads, news, slots, copyOf]) known.clear();
     },
     behind,
     redraw(raw) {
