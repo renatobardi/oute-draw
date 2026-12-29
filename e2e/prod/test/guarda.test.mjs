@@ -106,3 +106,22 @@ test("o relatório não leva o segredo nem o e-mail da conta", () => {
   assert.ok(!out.includes("empresa.com.br"));
   assert.ok(out.includes("exemplo@example.com"));
 });
+
+test("com a identidade posta pelo roteiro (CI), aceitar convite e termos passam; conta e admin continuam fora", () => {
+  const ci = new Run({ base: "http://127.0.0.1:18011", local: true, identity: "ana-e2e@exemplo.test" });
+  ci.slug = "e2e-20261226-013000";
+  for (const [method, path] of [["POST", "/api/invites/accept"], ["POST", "/api/legal/accept"]]) assert.equal(ci.forbidden(method, path), "", `${method} ${path} devia passar no CI`);
+  for (const [method, path] of [["DELETE", "/api/account"], ["POST", "/api/admin/workspaces/abc/delete"], ["POST", "/api/w/workspace-real/scenes"]]) assert.notEqual(ci.forbidden(method, path), "", `${method} ${path} devia seguir barrado`);
+});
+
+test("sem app local com identidade posta, o aceite continua barrado e o cookie de identidade não se cria", () => {
+  for (const cfg of [
+    { base: "http://127.0.0.1:8080", local: true, identity: "" }, // app local em modo dev
+    { base: "https://draw.example.com", local: false, identity: "ana-e2e@exemplo.test" }, // um endereço de verdade
+  ]) {
+    const r = new Run(cfg);
+    assert.notEqual(r.forbidden("POST", "/api/invites/accept"), "");
+    assert.notEqual(r.forbidden("POST", "/api/legal/accept"), "");
+  }
+  assert.throws(() => new Run({ base: "https://draw.example.com", local: false, identity: "ana-e2e@exemplo.test" }).identityCookie("ana-e2e@exemplo.test"), /só vale contra um app local/);
+});

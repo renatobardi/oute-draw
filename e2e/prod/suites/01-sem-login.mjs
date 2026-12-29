@@ -2,7 +2,8 @@
 import { assert } from "../lib/harness.mjs";
 
 const anon = async (t, run, opts) => {
-  if (run.cfg.local) t.skip("No app local (modo dev) todo pedido já chega com sessão.");
+  // No app local em modo dev todo pedido já chega com sessão. Atrás do proxy do E2E (lib/proxy.mjs) quem não leva o cookie é convidado.
+  if (run.cfg.local && !run.twoAccounts) t.skip("No app local (modo dev) todo pedido já chega com sessão.");
   return t.guest(opts);
 };
 
@@ -24,6 +25,7 @@ export default {
       }
     },
     "“Entrar” e “Entrar com Google” levam ao login do Google, com volta para o Draw": async (t, run) => {
+      if (run.twoAccounts) t.skip("O login do Google é do oauth2-proxy da produção; o CI usa o proxy do E2E, sem Google e sem rede.");
       for (const [path, where, name] of [["/", "banner", "Entrar"], ["/", "body", "Entrar com Google"], ["/login", "body", "Entrar com Google"]]) {
         const ctx = await anon(t, run);
         const page = await t.open(path, { ctx, absolute: true });

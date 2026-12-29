@@ -1,7 +1,11 @@
-# Teste de ponta a ponta na produção
+# Teste de ponta a ponta: na produção e no CI
 
-Um roteiro que usa o Draw pela interface, como uma pessoa, do login até a exclusão do que criou. Roda à mão, pelo
-workflow **E2E produção**, e entrega um relatório em HTML. O código está em `e2e/prod/`.
+Um roteiro que usa o Draw pela interface, como uma pessoa, do login até a exclusão do que criou. O código está em
+`e2e/prod/` e roda de dois jeitos, com o mesmo roteiro:
+
+- **Na produção**, à mão, pelo workflow **E2E produção**: entra com a sua sessão e entrega um relatório em HTML.
+- **No CI, em todo PR que muda o produto**, pelo workflow **E2E**, contra a imagem construída no próprio PR, com banco
+  novo e sem segredo. Está em [No CI de cada PR](#no-ci-de-cada-pr).
 
 ## Como ele não toca no que é seu
 
@@ -61,7 +65,8 @@ roteiro para na suíte 02 e não escreve nada.
 
 ## O que ele não cobre
 
-- **Segunda conta:** aceitar convite, trocar papel, remover membro, sair do workspace, menção e o e-mail de menção.
+- **Segunda conta, na produção:** aceitar convite, trocar papel, remover membro, sair do workspace, menção e o e-mail de menção. No CI a
+  jornada `19-duas-contas` convida, aceita, troca o papel de Leitor para Editor e sai do workspace; menção e remover membro (pela tela, por quem é dono) continuam de fora.
 - **IA paga:** texto para diagrama, imagem para diagrama, edição e revisão gastam crédito real.
 - **Chamada de voz e de tela.**
 - **Admin da plataforma** e **excluir a conta**: barrados pela guarda.
@@ -120,6 +125,52 @@ rodaram; isso não muda o resultado da execução.
 
 A execução falha quando uma jornada falha, quando sobra algo que não foi apagado, ou quando a sessão não vale.
 
+## No CI de cada PR
+
+O workflow `.github/workflows/e2e.yml` (gatilho `pull_request`, token só de leitura, actions fixadas por hash) é fino de
+propósito: o App dos agentes não pode mudá-lo. Ele constrói a imagem do PR e chama `e2e/ci.sh`, que decide e sobe tudo.
+O check que vale é **`e2e completo`**: ele roda sempre (um job pulado conta como verde para o GitHub) e confere o
+resultado de cada passo.
+
+| Passo do `ci.sh` | O que faz |
+|---|---|
+| `plano` | Diz se o roteiro roda. PR que só muda `docs/` ou `.md` na raiz **não roda**: o check fica verde e o resumo escreve o motivo. Qualquer outro PR, inclusive o que só mexe em `e2e/` ou no workflow, roda em 3 partes, também em rascunho. Sem as pontas do PR para comparar, roda. |
+| `parte n 3` | Cada parte tem Postgres novo (papel comum, dono do schema), o app da imagem do PR, o proxy de login do roteiro e um servidor de e-mail de teste. Roda a parte `n` das suítes. |
+| `resumo` | Reprova se faltou resultado de uma parte, se nenhuma jornada rodou, se alguma falhou, se uma jornada do roteiro não rodou em parte nenhuma, se alguma pulou fora da lista, ou se uma parte passou de 10 minutos de teste. O tempo de cada parte está no resumo. |
+
+- **Sem segredo e sem produção.** Nada vem de `secrets.*`. O banco, o app, o proxy e o e-mail são locais e somem no fim do
+  job. A IA existe com uma chave de mentira, e o app não tem como sair (`HTTPS_PROXY` aponta para uma porta fechada):
+  o roteiro não gasta crédito, e nenhuma chamada de IA é feita. O e-mail vai para um servidor que só guarda; o convite
+  da jornada de duas contas confere que a mensagem chegou lá, e o `ci.sh` apaga a pasta no fim (ela não entra no artefato).
+- **O app sobe em `DRAW_AUTH_MODE=proxy`**, como na produção. Quem faz o papel do oauth2-proxy é `e2e/prod/lib/proxy.mjs`:
+  quem leva o cookie `e2e_identidade` entra com aquele e-mail (o proxy o põe em `X-Forwarded-Email` e descarta o que o
+  cliente mandar nesses cabeçalhos). Sem o cookie, só passa a lista de rotas livres que ele **lê do `deploy/compose.yaml`**
+  (`OAUTH2_PROXY_SKIP_AUTH_ROUTES`), e a resposta é a do oauth2-proxy: 302 ao login para uma página, 401 para a API. Por
+  isso as jornadas sem login e a de duas contas rodam. Termos e privacidade ficam ligados, e cada conta do roteiro os
+  aceita ao entrar, como uma pessoa. A guarda só libera aceitar termos e convite com essa identidade posta, num app local;
+  contra a produção continuam barrados.
+- **As partes.** `e2e/prod/lib/partes.mjs` reparte as suítes pelo peso (segundos medidos); as suítes 02 e 99 entram em
+  todas as partes, e cada parte tem app e banco próprios. Suíte nova entra sozinha: sem peso, conta como 30 s, e o teste
+  `partes.test.mjs` pede que se meça.
+- **Puladas.** `e2e/prod/ci-puladas.json` lista as jornadas que podem pular no CI, cada uma com o motivo. Hoje só uma:
+  "Entrar com Google", que depende do login real. Pular fora da lista reprova.
+- **Resultado.** Cada parte publica o artefato `e2e-parte-<n>` por 7 dias: o relatório HTML (com a captura da tela no
+  momento de cada falha), o `resumo.json` e o log do app. O resumo de todas as partes está na página da execução. **O
+  repositório é público:** o relatório só tem dados de teste, e o nome e o e-mail da conta são cobertos como na produção.
+- **Falhou, e como ver.** Baixe o artefato da parte que falhou e abra o HTML: cada jornada traz os passos e, na que falhou,
+  a captura "no momento da falha". O `app.log` diz o que o servidor viu.
+- **Obrigatório na `main`.** Tornar `e2e completo` obrigatório na regra da branch é do dono, depois do primeiro verde.
+
+Para reproduzir uma parte fora do CI, sem Docker, com um binário do app e um Postgres seu:
+
+```sh
+make web                                   # o app embute web/dist; sem ele sobe sem tela
+(cd e2e/prod && npm ci && npx playwright install chromium)
+go build -o /tmp/draw ./cmd/oute-draw
+E2E_BINARIO=/tmp/draw E2E_BANCO_URL=postgres://…@127.0.0.1:5432/postgres E2E_SEM_INSTALAR=1 \
+  SAIDA=/tmp/e2e-saida bash e2e/ci.sh parte 1 3      # o schema `draw` tem de existir e ser do papel
+```
+
 ## Rodar contra o app local
 
 Com o app em modo `dev` e `DRAW_SIGNUP=open` (README, "Desenvolvimento"):
@@ -127,11 +178,12 @@ Com o app em modo `dev` e `DRAW_SIGNUP=open` (README, "Desenvolvimento"):
 ```sh
 cd e2e/prod
 npm ci && npx playwright install chromium
-npm test                                   # a guarda, o veredito do relatório e a leitura do zip
+npm test                                   # a guarda, o veredito, o zip, o proxy, as partes e o resumo do CI
 E2E_BASE_URL=http://127.0.0.1:8099 node run.mjs
 ```
 
-A suíte `01-sem-login` é pulada no modo `dev`, em que todo pedido já chega com sessão. Variáveis: `E2E_SUITES`,
+A suíte `01-sem-login` e a jornada de duas contas são puladas no modo `dev`, em que todo pedido já chega com sessão e
+não há outra conta (o CI as roda atrás do proxy do roteiro). Variáveis: `E2E_SUITES`,
 `E2E_BROWSER`, `E2E_OUT` (pasta do relatório), `E2E_TIMEOUT_MS`.
 
 ## Jornada nova

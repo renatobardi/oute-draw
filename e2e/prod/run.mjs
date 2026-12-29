@@ -5,6 +5,7 @@ import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Run, SLUG_RE, Skip, T, config } from "./lib/harness.mjs";
+import { parseParte, partir } from "./lib/partes.mjs";
 import { render, stamp } from "./lib/report.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -68,7 +69,15 @@ async function main() {
   const files = readdirSync(join(here, "suites")).filter((f) => f.endsWith(".mjs")).sort();
   const suites = [];
   for (const f of files) suites.push({ file: f, ...(await import(pathToFileURL(join(here, "suites", f)).href)).default });
-  const wanted = (s) => !run.cfg.suites.length || s.always || run.cfg.suites.some((w) => s.id === w || s.id.startsWith(`${w}-`) || s.id.split("-")[0] === w);
+  // O que o CI roda em cada parte (E2E_PARTE=n/total) sai da lista das suítes, e não de uma lista escrita à mão.
+  const parte = parseParte(process.env.E2E_PARTE);
+  const mine = parte ? partir(suites.filter((s) => !s.always).map((s) => s.id), parte.total)[parte.n - 1] : null;
+  const wanted = (s) => (mine ? s.always || mine.includes(s.id) : !run.cfg.suites.length || s.always || run.cfg.suites.some((w) => s.id === w || s.id.startsWith(`${w}-`) || s.id.split("-")[0] === w));
+  if (process.argv.includes("--listar")) {
+    // Sem navegador e sem rede: o que o roteiro tem, para o CI conferir que nenhuma jornada ficou de fora.
+    console.log(JSON.stringify({ jornadas: suites.flatMap((s) => Object.keys(s.tests).map((name) => ({ suite: s.id, name }))), partes: parte ? undefined : suites.map((s) => s.id) }));
+    return;
+  }
   await run.launch();
   try {
     await preflight().catch((e) => {
@@ -124,6 +133,9 @@ async function main() {
   const failed = run.results.filter((r) => r.status === "falhou").length;
   const left = run.ledger.filter((e) => e.state === "criado" || e.state.startsWith("FICOU")).length;
   const summary = { relatorio: file, jornadas: run.results.length, passaram: run.results.filter((r) => r.status === "ok").length, falharam: failed, puladas: run.results.filter((r) => r.status === "pulado" || r.status === "bloqueado").length, ficaram: left, barrados: run.blocked.length, fatal: run.fatal ? run.mask(run.fatal) : "" };
+  // O que o `resumo` do e2e/ci.sh confere: cada jornada com o seu fim, e o tempo da parte.
+  const jornadas = run.results.map((r) => ({ suite: r.suite, name: r.name, status: r.status, reason: r.reason ?? "", ms: r.ms }));
+  Object.assign(summary, { parte: parte ? `${parte.n}/${parte.total}` : "", tempoMs: finished - run.startedAt, jornadasLista: jornadas });
   writeFileSync(join(run.cfg.out, "resumo.json"), `${JSON.stringify(summary, null, 2)}\n`);
   log(JSON.stringify(summary));
   process.exitCode = failed || left || run.fatal ? 1 : 0;

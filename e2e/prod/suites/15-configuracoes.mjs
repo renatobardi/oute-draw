@@ -1,6 +1,6 @@
 // Configurações do workspace: nome, uso, estilo do time, presets de IA e a trilha de auditoria.
 import { assert } from "../lib/harness.mjs";
-import { content, purge, scene } from "../lib/app.mjs";
+import { content, createFromModel, purge, scene } from "../lib/app.mjs";
 
 export default {
   id: "15-configuracoes",
@@ -72,7 +72,7 @@ export default {
         await page.getByRole("main").getByRole("combobox", { name: "Cor", exact: true }).selectOption({ label: "Forte" });
         await page.getByRole("combobox", { name: "Conector" }).selectOption({ label: "Reto" });
         await page.getByRole("button", { name: "Salvar estilo" }).click();
-        await t.see(page.getByRole("status").filter({ hasText: "Estilo do time salvo." }));
+        await t.see(page.getByRole("status").filter({ hasText: /^Estilo salvo/ }));
         assert.match(JSON.stringify(await style()), /Estilo E2E/);
         assert.match(JSON.stringify(await style()), /#123456/);
         await t.shot(page, "estilo do time salvo");
@@ -87,12 +87,14 @@ export default {
       await t.step("o desenho novo oferece o estilo do time", async () => {
         const editor = await t.open();
         await editor.getByRole("main").getByRole("button", { name: "Novo desenho" }).first().click();
-        await editor.getByRole("dialog", { name: "Novo desenho" }).getByRole("button", { name: /^Arquitetura/ }).click();
+        await createFromModel(editor, "Arquitetura");
         await editor.waitForURL(/\/scene\/[0-9a-f-]{36}$/);
         const id = editor.url().split("/").pop();
         const entry = run.created("desenho", "modelo com o estilo do time", () => purge(run, id));
         await t.until(async () => (await content(run, id)).elements.length > 0, "o modelo não desenhou");
-        await editor.getByRole("banner").getByRole("button", { name: "Código do diagrama", exact: true }).click();
+        // O modelo novo já abre o painel de código; se não abrir, o roteiro o abre antes de fechá-lo.
+        const code = editor.getByRole("banner").getByRole("button", { name: "Código do diagrama", exact: true });
+        if ((await code.getAttribute("aria-pressed")) !== "true") await code.click();
         await editor.getByRole("button", { name: "Fechar painel" }).click();
         await editor.mouse.click(1200, 700);
         const panel = editor.getByRole("complementary", { name: "Estilo do diagrama" });
@@ -103,15 +105,17 @@ export default {
         await purge(run, id);
         run.deleted(entry);
       });
-      await t.step("“Voltar ao Padrão do Draw” desfaz o estilo", async () => {
+      await t.step("“Voltar ao Padrão do Draw” devolve cores e padrões, e o nome fica; salvar com o nome de antes desfaz o estilo", async () => {
+        const name = page.getByRole("textbox", { name: "Nome do estilo" });
         await page.getByRole("button", { name: "Voltar ao Padrão do Draw" }).click();
-        const confirm = page.getByRole("dialog").getByRole("button", { name: /^(Voltar|Confirmar|Restaurar)/ });
-        await page.waitForTimeout(400);
-        if (await confirm.count()) await confirm.click();
-        if (await page.getByRole("button", { name: "Salvar estilo" }).isEnabled()) await page.getByRole("button", { name: "Salvar estilo" }).click();
+        assert.equal(await name.inputValue(), "Estilo E2E", "o botão trocou o nome do estilo (a tela promete só cores e padrões)");
+        assert.notEqual(await page.getByRole("textbox", { name: "Traço de Serviço" }).inputValue(), "#123456", "a cor do teste continua no formulário");
+        await name.fill(original.style.name);
+        await page.getByRole("button", { name: "Salvar estilo" }).click();
+        await t.see(page.getByRole("status").filter({ hasText: /^Estilo salvo/ }));
         await t.until(async () => !JSON.stringify(await style()).includes("Estilo E2E"), "o estilo do teste continua salvo");
-        assert.equal(await page.getByRole("textbox", { name: "Nome do estilo" }).inputValue(), "Padrão do Draw");
-        run.deleted(restore, "pelo roteiro (voltou ao padrão)");
+        assert.deepEqual((await style()).style, original.style, "o estilo salvo não voltou ao de antes");
+        run.deleted(restore, "pelo roteiro (voltou ao de antes)");
       });
     },
     "Presets de IA: salvar regras, modelo e referência, e limpar": async (t, run) => {

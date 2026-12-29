@@ -175,7 +175,9 @@ export default {
         await t.gone(region);
         assert.equal((await run.api("GET", run.w("/api/notifications"))).json.unread, 0);
       });
-      run.note("Menção, e-mail de menção, aceitar convite, trocar papel, remover membro e sair do workspace pedem uma segunda conta e não foram cobertos.");
+      run.note(run.twoAccounts
+        ? "Menção, e-mail de menção e remover membro pela tela pedem mais do que a jornada 19-duas-contas faz e não foram cobertos; aceitar convite, trocar papel e sair do workspace são da 19."
+        : "Menção, e-mail de menção, aceitar convite, trocar papel, remover membro e sair do workspace pedem uma segunda conta e não foram cobertos.");
     },
     "Excluir a conta: a janela pede o e-mail, e o roteiro nunca confirma": async (t, run) => {
       const page = await t.open("/perfil");
