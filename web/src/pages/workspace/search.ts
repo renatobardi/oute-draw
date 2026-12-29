@@ -34,12 +34,12 @@ export type TokenSort = "created" | "used";
 export const tokenState = (t: { revokedAt: string | null; expiresAt: string }, now = Date.now()): TokenState =>
   t.revokedAt ? "revogado" : Date.parse(t.expiresAt) <= now ? "vencido" : "ativo";
 
-/** O mais novo primeiro, pela criação ou pelo último uso; o nunca usado vai para o fim. */
+/** O mais novo primeiro, pela criação ou pelo último uso (o nunca usado depois); o revogado sempre no fim. */
 export const pickTokens = <T extends { name: string; createdAt: string; lastUsedAt: string | null; revokedAt: string | null; expiresAt: string }>(
   list: T[],
   { query, state, sort }: { query: string; state: TokenState | ""; sort: TokenSort },
   now = Date.now(),
 ): T[] => {
   const at = (t: T) => Date.parse((sort === "used" ? t.lastUsedAt : t.createdAt) ?? "") || 0;
-  return list.filter((t) => (!state || tokenState(t, now) === state) && found(query, t.name)).sort((a, b) => at(b) - at(a));
+  return list.filter((t) => (!state || tokenState(t, now) === state) && found(query, t.name)).sort((a, b) => Number(!!a.revokedAt) - Number(!!b.revokedAt) || at(b) - at(a));
 };
