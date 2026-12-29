@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { loginTarget } from "../lib/harness.mjs";
 import { COMPOSE, OVERRIDE, localProxy, render } from "../lib/login.mjs";
 
 const dirs = [];
@@ -96,4 +97,25 @@ test("o ci.sh recebe o ambiente separado por NUL, e a falha do compose aparece",
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /E2E_APP_PORT/);
   assert.equal(spawnSync("node", [login], { encoding: "utf8" }).status, 2);
+});
+
+test("“Entrar com Google” roda no CI, contra o provedor falso, e contra a produção continua conferindo o Google", () => {
+  const skippable = JSON.parse(readFileSync(new URL("../ci-puladas.json", import.meta.url), "utf8"));
+  assert.deepEqual(skippable.filter((s) => s.name.includes("Entrar com Google")), [], "a jornada continua na lista de puladas");
+
+  // Contra a produção, nada do ambiente troca o destino: é o Google.
+  const production = loginTarget({ local: false, identity: "", base: "https://draw.oute.pro", loginUrl: "http://127.0.0.1:1", googleUrl: "http://127.0.0.1:2" });
+  assert.equal(production.base, "https://draw.oute.pro");
+  assert.ok(production.provider(new URL("https://accounts.google.com/o/oauth2/auth")));
+  for (const other of ["http://127.0.0.1:2/auth", "https://accounts.google.com.evil.test/auth"]) assert.ok(!production.provider(new URL(other)), other);
+
+  // No CI, o endereço do proxy de verdade e o Google de mentira.
+  const ci = loginTarget({ local: true, identity: "ana@exemplo.test", base: "http://127.0.0.1:9", loginUrl: "http://127.0.0.1:1", googleUrl: "http://127.0.0.1:2" });
+  assert.equal(ci.base, "http://127.0.0.1:1");
+  assert.ok(ci.provider(new URL("http://127.0.0.1:2/auth?x=1")));
+  assert.ok(!ci.provider(new URL("https://accounts.google.com/o/oauth2/auth")), "no CI nada sai para o Google");
+
+  // Sem o proxy de login a jornada falha no CI (não pula calada); no app local em modo dev não há o que conferir.
+  assert.throws(() => loginTarget({ local: true, identity: "ana@exemplo.test", base: "http://127.0.0.1:9", loginUrl: "", googleUrl: "" }), /e2e\/ci\.sh/);
+  assert.equal(loginTarget({ local: true, identity: "", base: "http://127.0.0.1:9", loginUrl: "", googleUrl: "" }), null);
 });
