@@ -15,9 +15,9 @@ import (
 // person still waits for a restore, with room for a loaded machine. Under the race detector it
 // runs a tenth of the size, as in version_time_test.go.
 func TestRestoreToWithinTheTimeLimit(t *testing.T) {
-	n, points := MaxElements, 3_800_000
+	n, points, turns := MaxElements, 3_800_000, 200_000
 	if raceEnabled {
-		n, points = n/10, points/10
+		n, points, turns = n/10, points/10, turns/10
 	}
 	list := func(n, version int, tail string) []json.RawMessage {
 		out := make([]json.RawMessage, n)
@@ -38,7 +38,7 @@ func TestRestoreToWithinTheTimeLimit(t *testing.T) {
 		{"every element a long stroke", n, path(60)},
 		{"one element with millions of points", 1, path(points)},
 		{"every element a message with turns", n, `,"customData":{"dsl":{"k":"msg","turns":[7,9]}}`},
-		{"turns with a huge array", 40, `,"customData":{"dsl":{"k":"msg","turns":[` + strings.Repeat("1,", 200_000) + `1]}}`},
+		{"turns with a huge array", 40, `,"customData":{"dsl":{"k":"msg","turns":[` + strings.Repeat("1,", turns) + `1]}}`},
 		{"nested as deep as the reader goes", 40, `,"customData":{"turns":` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `}`},
 	} {
 		current, snapshot := list(c.n, 8, c.tail), list(c.n, 7, "")
