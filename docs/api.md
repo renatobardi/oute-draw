@@ -240,7 +240,8 @@ curl -sS https://draw.oute.pro/api/v1/scenes/$ID/elements -H "Authorization: Bea
 
 - Renomear e mover (`PATCH /api/v1/scenes/{id}`, `rename_scene`, `move_scene`) não mexem no desenho: a versão dele
   fica a mesma. Chave ausente deixa como está; `"collectionId": null` tira o desenho de qualquer coleção.
-- O código novo substitui só o diagrama que veio de código. O que foi feito à mão fica como está.
+- O código novo substitui só o diagrama que veio de código. O que foi feito à mão fica como está, e o que foi posto à mão no próprio
+  diagrama também: veja [O que foi posto à mão no diagrama](#o-que-foi-posto-à-mão-no-diagrama).
 - Num diff, cada trecho `old` tem que ocorrer **uma única vez** no código. Se uma troca falhar, nenhuma vale.
 - Sem o escopo `read`, a resposta de uma mudança não traz `code`.
 - Mande a `version` que você leu para ser avisado (409) se alguém mudou o desenho no meio. Sem ela, a mudança é
@@ -248,6 +249,20 @@ curl -sS https://draw.oute.pro/api/v1/scenes/$ID/elements -H "Authorization: Bea
 - Código com erro responde 422 com linha e coluna, e nada é gravado.
 - Quem está com o desenho aberto vê a mudança ao vivo.
 - A miniatura do workspace só muda quando alguém abre o desenho no editor.
+
+### O que foi posto à mão no diagrama
+
+Vale para `update_scene`, `edit_scene`, `apply_diff` e as rotas deles.
+
+- **O que fica.** No nó, grupo ou ligação que continua no desenho: link, cadeado, opacidade, cor, preenchimento, espessura e acabamento
+  do traço, ponta da seta, letra e grupo feito no editor. É a mesma regra do "Aplicar" do editor ([`dsl.md`](dsl.md)). Se o código
+  novo muda aquele campo (outro papel ou outro `estilo`), vale o código. Posição, tamanho, forma e textos são refeitos.
+- **Cores do time.** A cor do estilo que o desenho segue não conta como posta à mão. O que não é da mão entra sem o estilo do time,
+  como sempre: num desenho pintado com as cores do time, elas saem até alguém aplicar o código ou escolher o estilo no editor.
+  Os limites são os do editor: num desenho de um papel só que ainda tem a cor de um estilo antigo do time, ela conta como da mão.
+- **Link.** Só `http`, `https` e `mailto`; outro endereço não é gravado de novo.
+- **Sem tempo para a conta.** Se o layout gastou quase todo o prazo, ou o código que está no desenho não se lê mais (um ícone do time
+  excluído, por exemplo), a mudança entra sem manter o que era da mão, com um aviso em `warnings`.
 
 ## Limites
 

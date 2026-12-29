@@ -94,6 +94,17 @@ export const applyTeamStyle = (style: TeamStyle) => {
   applyPalette(style.palette);
 };
 
+/** Roda `draw`, que não pode ser assíncrona, com outro estilo de time em vigor. */
+export const inTeamStyle = <T>(style: TeamStyle, draw: () => T): T => {
+  const was = active;
+  applyTeamStyle(style);
+  try {
+    return draw();
+  } finally {
+    applyTeamStyle(was);
+  }
+};
+
 /** De onde vem o estilo do time (o navegador aponta para a API; os testes, para nada). */
 export const setTeamStyleSource = (fn: (() => Promise<TeamStyle>) | undefined) => {
   source = fn;

@@ -4,8 +4,9 @@
 // do código foi posto à mão, e fica, a menos que a mudança pedida seja nele. Sem canvas: roda no Node.
 
 import { toModel, toSceneElement } from "../engine/draw.ts";
+import { validLink } from "../engine/safe.ts";
 import { groupOrder } from "./cite.ts";
-import { PAPER } from "./colors.ts";
+import { INK, PAPER } from "./colors.ts";
 import { compileDiagram, type ModelElement } from "./compile.ts";
 import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { drawParsed, type DrawTarget } from "./drawParsed.ts";
@@ -17,16 +18,16 @@ import { TABLE_ID } from "./table.ts";
 type El = SceneElement & Record<string, unknown>;
 
 /** O que a mão muda sem o layout mudar. O tracejado de uma ligação está no código. */
-const FIELDS = ["link", "locked", "opacity", "strokeColor", "backgroundColor", "fillStyle", "strokeWidth", "roughness", "roundness", "startArrowhead", "endArrowhead", "groupIds"];
-const TEXT_FIELDS = ["fontFamily", "fontSize", "textAlign"];
+export const FIELDS = ["link", "locked", "opacity", "strokeColor", "backgroundColor", "fillStyle", "strokeWidth", "roughness", "roundness", "startArrowhead", "endArrowhead", "groupIds"];
+export const TEXT_FIELDS = ["fontFamily", "fontSize", "textAlign"];
 
 // Falta, nulo, `false` e lista vazia dizem a mesma coisa nestes campos.
 const plain = (v: unknown) => JSON.stringify(v === undefined || v === false || (Array.isArray(v) && !v.length) ? null : v);
-const same = (a: unknown, b: unknown) => plain(a) === plain(b);
+const same = (a: unknown, b: unknown) => a === b || plain(a) === plain(b);
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
 /** A que parte do diagrama um elemento desenhado pelo código corresponde. */
-const partOf = (el: El): string | null => {
+export const partOf = (el: El): string | null => {
   const m = metaOf(el);
   switch (m?.k) {
     case "node": case "nlabel": case "ncaption": case "icon": case "life":
@@ -54,9 +55,8 @@ const partOf = (el: El): string | null => {
 };
 
 /** Os elementos de agora, por parte do código de agora. */
-const partsNow = (elements: readonly SceneElement[], now: Diagram): Map<string, El> => {
+export const partsNow = (elements: readonly SceneElement[], now: Diagram, found = decompile(elements)): ReadonlyMap<string, El> => {
   const out = new Map<string, El>();
-  const found = decompile(elements);
   if (!found) return out;
   // Um campo apagado à mão sai da conta: a ordem é a do código de agora.
   const fields = new Map<string, number[]>();
@@ -171,12 +171,48 @@ const staleStyle = (here: ReadonlyMap<string, El>, plainOf: ReadonlyMap<string |
   };
 };
 
+/** Peças desenhadas pelo código, por parte. */
+export type Parts = ReadonlyMap<string | null, El>;
+
+export const byPart = (drawn: readonly El[]): Parts => new Map(drawn.map((el) => [partOf(el), el] as const));
+
+/** Cores que valem em qualquer estilo: não dizem de qual o desenho é. */
+const NEUTRAL = new Set<unknown>([PAPER, INK, "transparent"]);
+
+/** Dos desenhos do código de agora, um por estilo, o que tem mais cores de nó e de grupo iguais às da tela (`here`, de `partsNow`). Empate: o último. */
+export const closestBase = (here: ReadonlyMap<string, El>, bases: readonly Parts[]): number => {
+  if (bases.length < 2) return 0;
+  const hits = bases.map((base) => {
+    let n = 0;
+    for (const [part, code] of base) {
+      if (part === null || !/^(n \S+ node|g \S+ group)$/.test(part)) continue;
+      const mine = here.get(part);
+      for (const f of COLOR_FIELDS) if (mine && !NEUTRAL.has(code[f]) && same(mine[f], code[f])) n++;
+    }
+    return n;
+  });
+  return hits.lastIndexOf(Math.max(...hits));
+};
+
+export interface Looks {
+  /** O desenho de agora, de `partsNow`. */
+  here: ReadonlyMap<string, El>;
+  /** O que o código de agora desenha, no estilo em que o desenho está. */
+  base: Parts;
+  /** O que o código novo desenha nesse mesmo estilo: é ele que diz que campo o código muda. Sem isto, `drawn` já está nele. */
+  asked?: Parts;
+  /** O código de agora nos outros estilos que o desenho pode ter: a cor de um deles também não é da mão. */
+  also?: readonly Parts[];
+}
+
 /**
  * `drawn`, o que o código novo desenha, com o que a mão tinha posto. `base` é o que o código de agora desenha.
  */
-export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: readonly ModelElement[], next: Diagram, drawn: readonly ModelElement[]): ModelElement[] => {
-  const here = partsNow(elements, now);
-  const plainOf = new Map(base.map((el) => [partOf(toSceneElement(el) as El), toSceneElement(el) as El]));
+export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: readonly ModelElement[], next: Diagram, drawn: readonly ModelElement[]): ModelElement[] =>
+  keepLooks({ here: partsNow(elements, now), base: byPart(base.map((el) => toSceneElement(el) as El)) }, now, next, drawn);
+
+/** A conta de `keepHand`, com as peças já lidas. */
+export const keepLooks = ({ here, base: plainOf, asked: askedOf, also = [] }: Looks, now: Diagram, next: Diagram, drawn: readonly ModelElement[]): ModelElement[] => {
   const was = wasPart(now, next);
   const stale = staleStyle(here, plainOf);
   return drawn.map((model) => {
@@ -184,20 +220,25 @@ export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: 
     const part = partOf(el);
     const old = part === null ? null : was(part);
     const [mine, code] = [here.get(old ?? ""), plainOf.get(old ?? "")];
-    if (!mine || !code || mine.type !== el.type) return model;
+    const asked = askedOf ? askedOf.get(part) : el;
+    if (!mine || !code || !asked || mine.type !== el.type) return model;
     const patch: Record<string, unknown> = {};
     // Uma seta virada à mão já está virada no código: a ponta dela não é um enfeite.
     const turned = !!mine.startArrowhead && !mine.endArrowhead;
     for (const f of [...FIELDS, ...(el.type === "text" ? TEXT_FIELDS : [])]) {
       if (turned && f.endsWith("Arrowhead")) continue;
-      if (same(mine[f], code[f]) || !same(code[f], el[f])) continue;
+      if (same(mine[f], code[f]) || !same(code[f], asked[f])) continue;
+      // O desenho pode ter vindo de um arquivo ou de um convidado: só endereço aceito é gravado de novo.
+      if (f === "link" && !validLink(mine.link)) continue;
+      if (f === "groupIds" && !Array.isArray(mine.groupIds)) continue;
+      if (COLOR_FIELDS.includes(f) && !NEUTRAL.has(mine[f]) && also.some((o) => same(mine[f], o.get(old)?.[f]))) continue;
       if (!stale(f, old!, mine[f], code)) patch[f] = mine[f] ?? null;
     }
     // Os grupos da mão vêm por fora do da própria parte, que tem o nome dela no código novo.
     if (patch.groupIds) patch.groupIds = [...((el.groupIds as string[] | undefined) ?? []), ...(mine.groupIds as string[]).filter((g) => !((code.groupIds as string[] | undefined) ?? []).includes(g))];
     if ("fontSize" in patch || "fontFamily" in patch) {
       // Outra letra, outra caixa: a medida é a de agora (proporcional, se o texto mudou), no mesmo centro.
-      const by = same(mine.text, el.text) ? 1 : num(el.width) / (num(code.width) || 1);
+      const by = same(mine.text, el.text) ? 1 : num(asked.width) / (num(code.width) || 1);
       const [w, h] = [num(mine.width) * by, num(mine.height)];
       Object.assign(patch, { width: w, height: h, x: num(el.x) + (el.textAlign === "left" && / (nfield|cell):/.test(part!) ? 0 : (num(el.width) - w) / 2), y: num(el.y) + (num(el.height) - h) / 2 });
     }
@@ -212,7 +253,7 @@ const TRIES = 3;
  * O código novo com a paleta escolhida no painel (#583), que mora no desenho e não no código. O Alto contraste não usa a `cor`
  * do código: se o código novo diz outra, vale o código, e a paleta sai.
  */
-const withPalette = (next: Diagram, now: Diagram | undefined, palette: DiagramStyle["palette"]): Diagram =>
+export const withPalette = (next: Diagram, now: Diagram | undefined, palette: DiagramStyle["palette"]): Diagram =>
   !palette || (palette === "contraste" && next.style.color && next.style.color !== now?.style.color) ? next : { ...next, style: { ...next.style, palette } };
 
 /**

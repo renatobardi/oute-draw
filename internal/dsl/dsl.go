@@ -36,6 +36,10 @@ const (
 
 	maxCallStack = 4_000
 
+	// keepPart of keepOf is how much of the deadline may be gone when Apply starts to keep what
+	// was put by hand.
+	keepPart, keepOf = 9, 10
+
 	// FrameMaxNodes and FrameMaxEdges are the AI's budget for one frame (web/src/dsl/frames.ts).
 	FrameMaxNodes = 9
 	FrameMaxEdges = 12
@@ -140,15 +144,26 @@ func New(script []byte, slots int, timeout time.Duration) *Engine {
 // Apply lays the code out and returns what changes in a drawing that has these
 // elements (`.excalidraw` shape). Elements that did not come from code are kept.
 func (e *Engine) Apply(ctx context.Context, source string, elements []json.RawMessage) (Result, error) {
-	return e.ApplyWith(ctx, source, elements, nil)
+	return e.ApplyWith(ctx, source, elements, nil, nil)
 }
 
-// ApplyWith is Apply for code that may also name the team's icons.
-func (e *Engine) ApplyWith(ctx context.Context, source string, elements []json.RawMessage, team []TeamIcon) (Result, error) {
+// ApplyWith is Apply for code that may also name the team's icons. style is the team's style (JSON)
+// the drawing follows, nil for none: it does not paint what comes out, it only tells the colours of
+// the style from the ones someone put by hand, which stay.
+func (e *Engine) ApplyWith(ctx context.Context, source string, elements []json.RawMessage, team []TeamIcon, style json.RawMessage) (Result, error) {
 	if team == nil {
 		team = []TeamIcon{}
 	}
 	icons, _ := json.Marshal(team)
+	// Keeping what is by hand comes after the layout and must not cost the answer: past this
+	// part of the deadline the diagram goes out without it, with a warning.
+	keep, err := json.Marshal(struct {
+		Team   json.RawMessage `json:"team,omitempty"`
+		Within int64           `json:"within"`
+	}{style, (e.timeout * keepPart / keepOf).Milliseconds()})
+	if err != nil {
+		return Result{}, err
+	}
 	var res struct {
 		Result
 		OK     bool      `json:"ok"`
@@ -157,7 +172,7 @@ func (e *Engine) ApplyWith(ctx context.Context, source string, elements []json.R
 	if len(source) > MaxSource {
 		return Result{}, &InvalidError{[]Problem{{Line: 1, Column: 1, Message: "Código grande demais."}}}
 	}
-	out, err := e.call(ctx, "drawApply", source, list(elements), string(icons))
+	out, err := e.call(ctx, "drawApply", source, list(elements), string(icons), string(keep))
 	if err != nil {
 		return Result{}, err
 	}

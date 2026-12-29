@@ -104,7 +104,7 @@ const paint = (elements: ModelElement[], style: DiagramStyle): Compiled => {
   return { elements: scene.map((el) => toModel({ ...el, ...patches.get(el.id) }) as ModelElement), files };
 };
 
-export const compileLayout = (d: Diagram, layout: Layout, source: string): Compiled => {
+export const compileLayout = (d: Diagram, layout: Layout, source: string, finish = paint): Compiled => {
   const elements: ModelElement[] = [];
   let doc: DslDocument | undefined = { lang: d.lang, style: d.style, source, ...(d.kind ? { kind: d.kind } : {}) };
   // Só o primeiro nó ou grupo leva o documento.
@@ -352,7 +352,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
 
   // Muito bloco pesa e fica difícil de ler (#447).
   const heavy: Problem[] = layout.iso && d.nodes.length > BLOCK_WARNING ? [{ line: 1, column: 1, message: `A vista isométrica tem ${d.nodes.length} blocos: acima de ${BLOCK_WARNING} fica pesada e difícil de ler. Use a vista plana ou divida o diagrama.` }] : [];
-  if (!d.title && !d.notes?.length && !d.highlights?.length) return { ...paint(elements, d.style), ...(heavy.length ? { warnings: heavy } : {}) };
+  if (!d.title && !d.notes?.length && !d.highlights?.length) return { ...finish(elements, d.style), ...(heavy.length ? { warnings: heavy } : {}) };
   // Por cima do diagrama, em volta do que o layout fez.
   const notes = annotate(d, layout);
   const { stroke: ring, ink } = ROLE_COLORS.destaque;
@@ -383,7 +383,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     addText(`dsl-t-${i}-text`, { k: "ntext", i }, groups, leftText(lines.join("\n"), { x: box.x + pad, y: box.y + pad, width: box.width - 2 * pad, height: box.height - 2 * pad }, NOTE_TEXT, INK));
   });
   if (d.title && notes.title) addText("dsl-title", { k: "title" }, [], leftText(d.title, notes.title, TITLE_TEXT, INK));
-  return { ...paint(elements, d.style), warnings: [...heavy, ...notes.warnings] };
+  return { ...finish(elements, d.style), warnings: [...heavy, ...notes.warnings] };
 };
 
 /** As posições do diagrama, com o layout do modo dele. */

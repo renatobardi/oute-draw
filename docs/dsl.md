@@ -15,7 +15,8 @@ pintado à mão antes da troca se perde, e o mesmo acontece se todos os nós e g
 da tela conta como da mão; se o time trocou a cor de só alguns papéis, a antiga fica até escolher o estilo no painel. A
 paleta escolhida no painel fica no desenho, não no código, e "Aplicar" a mantém. A exceção é o Alto contraste, que não usa a
 chave `cor`: se o código novo diz outra `cor`, vale o código, e a paleta sai.
-"Desfazer" volta num passo só. A API e o MCP (`update_scene`, `edit_scene`, `apply_diff`) ainda refazem tudo, sem manter o que era da mão.
+"Desfazer" volta num passo só. A API e o MCP (`update_scene`, `edit_scene`, `apply_diff`) mantêm o mesmo, com a diferença de que o que
+não é da mão sai sem o estilo do time, como sempre: veja [`api.md`](api.md#o-que-foi-posto-à-mão-no-diagrama).
 
 ```
 // comentário

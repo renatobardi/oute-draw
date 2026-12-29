@@ -216,10 +216,13 @@ func (p *AIPresets) Validate() error {
 
 // TeamStyle is the default style of the workspace, or "Padrão do Draw" when it has none yet. The drawings
 // that did not pick a style follow it.
-func (s *Store) TeamStyle(ctx context.Context) (TeamStyle, error) {
+func (s *Store) TeamStyle(ctx context.Context) (TeamStyle, error) { return s.SceneStyle(ctx, nil) }
+
+// SceneStyle is the style a drawing follows: the one it picked (id), or the default of the workspace.
+func (s *Store) SceneStyle(ctx context.Context, id *string) (TeamStyle, error) {
 	var raw []byte
 	var name string
-	err := s.db.QueryRow(ctx, `SELECT style, name FROM team_styles WHERE is_default`).Scan(&raw, &name)
+	err := s.db.QueryRow(ctx, `SELECT style, name FROM team_styles WHERE is_default OR id = $1 ORDER BY id = $1 DESC NULLS LAST LIMIT 1`, id).Scan(&raw, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DefaultTeamStyle(), nil
 	}

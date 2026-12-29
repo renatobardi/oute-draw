@@ -1,7 +1,7 @@
 // Porta de entrada da linguagem de diagrama para o app.
 
 import { PAPER, ROLE_COLORS } from "./colors.ts";
-import { ROLE_IDS, decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
+import { ROLE_IDS, decompile, metaOf, readDoc, type Decompiled, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { isMermaidEr, parseMermaidEr } from "./mermaid-er.ts";
 import { isPlantUml, parsePlantUml } from "./plantuml.ts";
@@ -49,7 +49,11 @@ export const parseCode = (source: string): ParseResult & { converted: boolean } 
  */
 export const codeFromScene = (elements: readonly SceneElement[]): string | null => {
   const found = decompile(elements);
-  if (!found) return null;
+  return found && codeFromFound(found);
+};
+
+/** `codeFromScene` de um desenho já lido. */
+export const codeFromFound = (found: Decompiled): string => {
   const printed = printDsl(found.diagram);
   if (found.source) {
     const { diagram, errors } = parseDsl(found.source);

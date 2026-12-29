@@ -33,6 +33,7 @@ const (
 // the ones that read resources.
 const mcpGuide = `O Draw guarda desenhos feitos por código: você escreve o diagrama e o layout é automático.
 Para mudar um desenho, leia o código e os ids com get_scene e use edit_scene (operações por id), apply_diff (trechos do código) ou update_scene (troca tudo).
+Os três mantêm o que alguém pôs à mão no nó, grupo ou ligação que continua (link, cadeado, opacidade, cor, traço, letra), menos no campo que o código novo muda.
 
 Linguagem, uma instrução por linha:
   // comentário
