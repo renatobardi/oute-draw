@@ -29,3 +29,27 @@ export const nextUpdate = <T>(changed: readonly T[]): { batch: T[]; skipped: T[]
   }
   return { batch, skipped, wait: Math.max(MIN_WAIT, (total / RELAY_BYTES_PER_SECOND) * 1000) };
 };
+
+interface Versioned {
+  id: string;
+  version: number;
+  versionNonce?: number;
+}
+
+/**
+ * O que já saiu daqui, ou chegou, pelo canal ao vivo. A versão sozinha não basta: duas pessoas que mexem na mesma peça chegam à
+ * mesma versão com conteúdos diferentes, e vale o de menor `versionNonce`. Quem ficou com o próprio ainda precisa mandá-lo.
+ */
+export const createSentLog = () => {
+  const sent = new Map<string, { version: number; nonce?: number }>();
+  return {
+    /** Veio do servidor ao abrir: ainda sem comparar o desempate. */
+    load: (el: Versioned) => void sent.set(el.id, { version: el.version }),
+    mark: (el: Versioned) => void sent.set(el.id, { version: el.version, nonce: el.versionNonce }),
+    forget: (id: string) => void sent.delete(id),
+    pending(el: Versioned) {
+      const was = sent.get(el.id);
+      return !was || was.version !== el.version || (was.nonce !== undefined && was.nonce !== el.versionNonce);
+    },
+  };
+};

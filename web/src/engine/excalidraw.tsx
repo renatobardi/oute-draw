@@ -46,6 +46,7 @@ import { orderKeys } from "./order";
 import { isoPaintOrder } from "./isoOrder";
 import { followLifelines, type Lifelines } from "./lifelines";
 import { followArrowLabels, type ArrowLabels } from "./arrowLabels";
+import { followDiagram, type DiagramFollower } from "./diagram";
 import { heldBindings, retargetToTiles, restoreBindings, type Held } from "./nodeBinding";
 import { containerSizes, fontSizeAction, fontSizeKey, fontSizeStep, grownWithArrows, rebindAction, rebindKey } from "./rebind";
 import { PresenceLayer, type PresenceBox, type PresenceScene } from "./Presence";
@@ -189,6 +190,7 @@ export const createEngine = (
   presence: PresenceStore = createPresenceStore(),
   labels: ArrowLabels = followArrowLabels(),
   lifelines: Lifelines = followLifelines(),
+  diagram: DiagramFollower = followDiagram(),
 ): CanvasEngine => {
   for (const cmd of ["alignCenterX", "alignCenterY"] as const) api.registerAction(centerAction(cmd) as never);
   api.registerAction(rebindAction(() => rebinding) as never);
@@ -441,6 +443,7 @@ export const createEngine = (
       const remote = restore(raw);
       labels.accept(remote);
       lifelines.accept(remote);
+      diagram.accept(remote);
       const merged = reconcileElements(
         api.getSceneElementsIncludingDeleted() as readonly OrderedExcalidrawElement[],
         remote as RemoteExcalidrawElement[],
@@ -482,6 +485,7 @@ export const createEngine = (
         updated: Date.now(),
       }));
       const gone = softDelete(current.filter((el) => !incomingIds.has(el.id)));
+      diagram.reset();
       api.updateScene({
         elements: [...gone, ...kept] as readonly OrderedExcalidrawElement[],
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
@@ -553,6 +557,7 @@ export const createEngine = (
       });
       const kept = current.filter((el) => !ids.has(el.id)).map((el) => (gone.has(el.id) && !el.isDeleted ? newElementWith(el, { isDeleted: true }) : el));
       api.addFiles(files as unknown as BinaryFileData[]);
+      diagram.reset();
       api.updateScene({
         elements: [...kept, ...placed] as readonly OrderedExcalidrawElement[],
         appState: { selectedElementIds: {}, selectedGroupIds: {} } as never,
@@ -707,13 +712,14 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
   const [presence] = useState(createPresenceStore);
   const [labels] = useState(followArrowLabels);
   const [lifelines] = useState(followLifelines);
+  const [diagram] = useState(() => followDiagram());
   const scene = useMemo(() => (api ? presenceScene(api) : null), [api]);
   const engine = useMemo(
     () =>
       api
-        ? createEngine(api, () => box.current, presence, labels, lifelines)
+        ? createEngine(api, () => box.current, presence, labels, lifelines, diagram)
         : null,
-    [api, presence, labels, lifelines],
+    [api, presence, labels, lifelines, diagram],
   );
   engineRef.current = engine;
   useEffect(() => {
@@ -947,21 +953,45 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     else if (now?.id !== id) typing.current = { id, sizes: containerSizes(elements.filter((el) => el.id === id) as never) };
   };
 
-  // Arrastar uma forma leva a seta presa e deixa a posição gravada do rótulo dela para trás: ele é acertado
-  // quando a mão solta. Sem passo próprio no desfazer.
-  const settleLabels = (elements: readonly EngineElement[], state: { cursorButton?: string; editingTextElement?: unknown; newElement?: unknown }) => {
-    if (latest.current.readOnly || state.cursorButton === "down" || state.editingTextElement || state.newElement) return;
-    const moves = labels.behind(elements);
-    if (!moves.size) return;
-    queueMicrotask(() =>
-      api?.updateScene({
-        elements: api.getSceneElementsIncludingDeleted().map((el) => {
-          const to = moves.get(el.id);
-          return to ? newElementWith(el, to) : el;
-        }),
-        captureUpdate: CaptureUpdateAction.EVENTUALLY,
+  // O que acompanha a peça que andou: o que está dentro do quadro de um grupo, o traçado das ligações do código e o
+  // rótulo das setas (`diagram.ts`, `arrowLabels.ts`). Num arrasto entra no mesmo passo do desfazer que ele: enquanto a mão
+  // arrasta e, por fim, quando solta, antes de a biblioteca registrar o passo (`EVENTUALLY`). Fora de um arrasto (teclado,
+  // alinhar) o passo já foi registrado: o acerto não entra no histórico (`NEVER`), e o desfazer do movimento o refaz ao
+  // contrário. Com `EVENTUALLY` ali, o desfazer da ação seguinte o devolvia ao lugar antigo (#483).
+  // Durante o arrasto só se guarda que setas em cotovelo da biblioteca ela tem de recalcular; o recálculo é ao soltar.
+  const toRebind = useRef(new Set<string>());
+  const settle = (when: "drag" | "drop" | "rest") => {
+    const lib = apiRef.current;
+    if (!lib || latest.current.readOnly) return;
+    const captureUpdate = when === "rest" ? CaptureUpdateAction.NEVER : CaptureUpdateAction.EVENTUALLY;
+    const apply = (patches: ReadonlyMap<string, object>) =>
+      patches.size && lib.updateScene({ elements: lib.getSceneElementsIncludingDeleted().map((el) => (patches.has(el.id) ? newElementWith(el, patches.get(el.id) as never) : el)), captureUpdate });
+    const { patches, edges, rebind } = diagram.behind(lib.getSceneElementsIncludingDeleted(), when === "rest");
+    apply(patches);
+    for (const id of rebind) toRebind.current.add(id);
+    if (when === "drag") return;
+    if (toRebind.current.size) {
+      const ids = [...toRebind.current];
+      toRebind.current.clear();
+      rebindArrows(ids, captureUpdate);
+      apply(diagram.redraw(lib.getSceneElementsIncludingDeleted()));
+    }
+    apply(labels.behind(lib.getSceneElementsIncludingDeleted(), edges));
+  };
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+  useEffect(
+    () =>
+      api?.onPointerUp(() => {
+        const { newElement, editingTextElement } = api.getAppState();
+        if (!newElement && !editingTextElement) settleRef.current("drop");
       }),
-    );
+    [api],
+  );
+  const settleMoved = (state: { cursorButton?: string; editingTextElement?: unknown; newElement?: unknown; selectedElementsAreBeingDragged?: boolean }) => {
+    if (state.editingTextElement || state.newElement) return;
+    if (state.cursorButton !== "down") queueMicrotask(() => settleRef.current("rest"));
+    else if (state.selectedElementsAreBeingDragged) queueMicrotask(() => apiRef.current?.getAppState().cursorButton === "down" && settleRef.current("drag"));
   };
 
   // Sequência (#415): o participante que andou leva a linha de vida e as mensagens. O que vai junto é consequência da
@@ -1132,7 +1162,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
             const now = asElements(els);
             queueMicrotask(() => settleLifelines((apiRef.current?.getSceneElementsIncludingDeleted() as never) ?? now));
           }
-          settleLabels(asElements(els), state as never);
+          settleMoved(state as never);
           settleBindings(asElements(els), state as never);
           settlePaint(asElements(els), state as never);
           latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);

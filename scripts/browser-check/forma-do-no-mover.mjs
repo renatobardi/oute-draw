@@ -5,7 +5,7 @@
 import { api, base, launch, log, open, shot } from "./lib.mjs";
 
 // O que o script confere e falha (#417), além de registrar: a ponta de cada seta a no máximo `LIMITE_PX` do contorno da forma, o nome
-// da forma no centro dela, o rótulo da seta ("sim") preso à seta e a no máximo `LIMITE_ROTULO_PX` do meio do traço dela, o rótulo "sim" do código a 24 px do traço (±`LIMITE_ROTULO_PX`, #483), o grupo
+// da forma no centro dela, o rótulo da seta ("sim") preso à seta e a no máximo `LIMITE_ROTULO_PX` do meio do traço dela, a pílula do rótulo "sim" do código ao lado do traço (vão de 6 ± `LIMITE_ROTULO_PX`, sem passar por cima, #483, #565), o grupo
 // movido por um deslocamento só. O vão de 1 px é o `gap` da seta presa a uma forma.
 const LIMITE_PX = Number(process.env.DRAW_LIMITE_PX ?? 2); // `DRAW_LIMITE_PX=0.1` mostra o script falhando
 const LIMITE_ROTULO_PX = 8;
@@ -23,7 +23,7 @@ const andar = async (dx, dy) => {
   for (let i = 0; i < Math.abs(dx) / 5; i++) await page.keyboard.press(dx < 0 ? "Shift+ArrowLeft" : "Shift+ArrowRight");
   for (let i = 0; i < Math.abs(dy) / 5; i++) await page.keyboard.press(dy < 0 ? "Shift+ArrowUp" : "Shift+ArrowDown");
 };
-const NASCE_PX = 24; // onde o rótulo do código nasce, em relação ao traço da seta (a regra de nascimento do layout)
+const NASCE_PX = 6; // o vão entre a pílula do rótulo do código e o traço da seta, como nasce (a regra do layout; 4 num trecho deitado)
 let falhas = 0;
 const confere = (ok, texto, extra = "") => {
   if (!ok) falhas++;
@@ -77,18 +77,20 @@ const resumo = (elements) => {
   return { setas, nomes: ["inicio", "ok", "seguir"].map(dentro) };
 };
 
-/** Distância de um ponto ao traço da seta (a poligonal dos pontos dela). */
-const distanciaAoTraco = (a, [px, py]) => {
+/** O vão entre uma caixa e o traço da seta (a poligonal dos pontos dela), no ponto do traço mais perto do meio da caixa. */
+const vaoAoTraco = (a, caixa) => {
+  const [px, py] = [caixa.x + caixa.width / 2, caixa.y + caixa.height / 2];
   const pts = a.points.map(([x, y]) => [a.x + x, a.y + y]);
-  let menor = Infinity;
+  let [menor, vao] = [Infinity, Infinity];
   for (let i = 0; i + 1 < pts.length; i++) {
     const [ax, ay] = pts[i];
     const [dx, dy] = [pts[i + 1][0] - ax, pts[i + 1][1] - ay];
     const len = dx * dx + dy * dy;
     const t = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len)) : 0;
-    menor = Math.min(menor, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+    const [fx, fy] = [Math.abs(px - (ax + t * dx)), Math.abs(py - (ay + t * dy))];
+    if (Math.hypot(fx, fy) < menor) [menor, vao] = [Math.hypot(fx, fy), Math.max(fx - caixa.width / 2, fy - caixa.height / 2)];
   }
-  return menor;
+  return vao;
 };
 
 /** Depois de cada gesto: pontas no contorno, nome no centro da forma e o rótulo da seta no lugar. */
@@ -115,12 +117,12 @@ const conferir = (elements, gesto, comRotulo = !TECLADO) => {
     const lugar = preso.map((r) => { const a = by.get(r.containerId); const [mx, my] = meio(a); return { r, a, px: Math.hypot(r.x + r.width / 2 - mx, r.y + r.height / 2 - my) }; });
     confere(lugar.length === 1 && lugar.every(({ r, a, px }) => r.text === "ida" && px <= LIMITE_ROTULO_PX && (a.boundElements ?? []).some((x) => x.id === r.id)), `${gesto}: o rótulo "ida" que o usuário pôs na seta continua preso a ela e a no máximo ${LIMITE_ROTULO_PX} px do meio do traço`, lugar.map((l) => `${l.r.text}: a ${l.px.toFixed(1)} px do meio, em ${l.a.id}`).join("; ") || "nenhum rótulo preso a seta");
   }
-  // O rótulo do código ("sim", #483): uma pílula e o texto dela, sem `containerId`. Nasce a 24 px do traço; tem de andar com a seta,
+  // O rótulo do código ("sim", #483): uma pílula e o texto dela, sem `containerId`. Nasce ao lado do traço; tem de andar com a seta,
   // e a pílula e o texto ficam juntos (mesmo centro) e do mesmo lado do traço.
   const [pilula, rotulo, seta] = ["pill", "label"].map((k) => by.get(`dsl-e-1-${k}`)).concat(by.get("dsl-e-1"));
-  const aoTraco = pilula && rotulo && seta ? distanciaAoTraco(seta, [rotulo.x + rotulo.width / 2, rotulo.y + rotulo.height / 2]) : Infinity;
+  const aoTraco = pilula && rotulo && seta ? vaoAoTraco(seta, pilula) : Infinity;
   const juntos = pilula && rotulo ? Math.hypot(pilula.x + pilula.width / 2 - rotulo.x - rotulo.width / 2, pilula.y + pilula.height / 2 - rotulo.y - rotulo.height / 2) : Infinity;
-  confere(Math.abs(aoTraco - NASCE_PX) <= LIMITE_ROTULO_PX && juntos <= 1, `${gesto}: o rótulo "${rotulo?.text}" do código (pílula e texto) a ${NASCE_PX} px do traço da seta dele, com no máximo ${LIMITE_ROTULO_PX} px de diferença, e a pílula e o texto com o mesmo centro`, `a ${aoTraco.toFixed(1)} px do traço, pílula e texto a ${juntos.toFixed(1)} px um do outro`);
+  confere(aoTraco >= 0 && Math.abs(aoTraco - NASCE_PX) <= LIMITE_ROTULO_PX && juntos <= 1, `${gesto}: o rótulo "${rotulo?.text}" do código (pílula e texto) a ${NASCE_PX} px do traço da seta dele, com no máximo ${LIMITE_ROTULO_PX} px de diferença, e a pílula e o texto com o mesmo centro`, `a ${aoTraco.toFixed(1)} px do traço, pílula e texto a ${juntos.toFixed(1)} px um do outro`);
 };
 
 const b = await launch(process.env.DRAW_FIREFOX ? { executablePath: process.env.DRAW_FIREFOX } : undefined);

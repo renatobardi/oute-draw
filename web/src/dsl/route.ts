@@ -51,10 +51,17 @@ export const overlapping = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x 
 export const segments = (points: Point[]): Segment[] => points.slice(1).map((p, i) => [points[i], p]);
 
 const CELL = 128;
+/** Acima disto, o que é enorme (ou está longe demais) não se espalha pelos ladrilhos: seriam milhões por peça. */
+const MANY_CELLS = 1024;
 
 /** Índice por ladrilhos: acha o que está perto de um retângulo sem olhar o diagrama inteiro. */
 export const spatial = <T>() => {
   const cells = new Map<number, T[]>();
+  const all: T[] = [];
+  /** Os enormes, conferidos um a um em toda pergunta. */
+  const huge: T[] = [];
+  const span = (from: number, to: number) => Math.floor(to / CELL) - Math.floor(from / CELL) + 1;
+  const wide = (x1: number, y1: number, x2: number, y2: number) => span(x1, x2) * span(y1, y2) > MANY_CELLS || ![x1, y1, x2, y2].every(Number.isFinite);
   const each = (x1: number, y1: number, x2: number, y2: number, visit: (key: number) => boolean) => {
     for (let i = Math.floor(x1 / CELL); i <= Math.floor(x2 / CELL); i++) {
       for (let j = Math.floor(y1 / CELL); j <= Math.floor(y2 / CELL); j++) if (visit(i * 100_003 + j)) return true;
@@ -63,6 +70,11 @@ export const spatial = <T>() => {
   };
   return {
     add(item: T, x1: number, y1: number, x2: number, y2: number) {
+      all.push(item);
+      if (wide(x1, y1, x2, y2)) {
+        huge.push(item);
+        return;
+      }
       each(x1, y1, x2, y2, (key) => {
         const list = cells.get(key);
         if (list) list.push(item);
@@ -70,9 +82,10 @@ export const spatial = <T>() => {
         return false;
       });
     },
-    /** Algum item dos ladrilhos do retângulo passa no teste. */
+    /** Algum item dos ladrilhos do retângulo, ou um dos enormes, passa no teste. */
     some(x1: number, y1: number, x2: number, y2: number, test: (item: T) => boolean) {
-      return each(x1, y1, x2, y2, (key) => cells.get(key)?.some(test) ?? false);
+      if (wide(x1, y1, x2, y2)) return all.some(test);
+      return huge.some(test) || each(x1, y1, x2, y2, (key) => cells.get(key)?.some(test) ?? false);
     },
   };
 };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { nextUpdate } from "./relay.ts";
+import { createSentLog, nextUpdate } from "./relay.ts";
 
 /** Os tetos do servidor: `maxSize["update"]` em internal/hub/hub.go e `wsBytesPerSecond` e `wsBytesBurst` em internal/server/limits.go. */
 const SERVER_MAX_UPDATE = 4 << 20;
@@ -46,4 +46,22 @@ test("o que não cabe numa mensagem vai na seguinte; o que não cabe em nenhuma 
   }
   assert.deepEqual(left, ["e0"]);
   assert.deepEqual(sent, Array.from({ length: 10 }, (_, i) => `e${i + 1}`));
+});
+
+test("a cópia desta tela que venceu outra da mesma versão ainda sai; a que veio de fora, não", () => {
+  const log = createSentLog();
+  const mine = { id: "a", version: 3, versionNonce: 1 };
+  assert.ok(log.pending(mine));
+  log.mark(mine);
+  assert.ok(!log.pending({ ...mine }));
+  // Chega a mesma versão com outro desempate: se a daqui venceu, os outros ainda não a têm.
+  log.mark({ ...mine, versionNonce: 9 });
+  assert.ok(log.pending(mine));
+  assert.ok(!log.pending({ ...mine, versionNonce: 9 }));
+  // Ao abrir, o desempate pode ter sido completado aqui: abrir não manda o desenho a ninguém.
+  log.load({ id: "b", version: 2 });
+  assert.ok(!log.pending({ id: "b", version: 2, versionNonce: 5 }));
+  assert.ok(log.pending({ id: "b", version: 3, versionNonce: 5 }));
+  log.forget("b");
+  assert.ok(log.pending({ id: "b", version: 2 }));
 });

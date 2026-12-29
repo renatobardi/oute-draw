@@ -84,7 +84,7 @@ const layoutGrid = (t: DiagramTable): NonNullable<Layout["grid"]> => {
 // ---------------------------------------------------------------- entidades
 
 /** Distância entre duas pontas do mesmo lado: o pé de galinha tem 17 px e o nome da relação, 20. */
-const PITCH = 24;
+export const PITCH = 24;
 /** A primeira ponta, a partir do alto da entidade. */
 const FIRST = HEADER / 2;
 /** Trecho reto entre a entidade e a primeira curva: o pé de galinha só sai inteiro com 40 px, fora o canto arredondado. */
