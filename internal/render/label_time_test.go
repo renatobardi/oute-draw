@@ -50,11 +50,13 @@ func TestLabelsOnArrowsWithinTheTimeLimit(t *testing.T) {
 }
 
 // The same for the page of a link (#390): the line of every arrow opens around its label there
-// too, and the picture does not take longer than a request has. The ceiling is the request's
-// 20 s, as above; the times measured are in the pull request.
+// too, and the picture does not take longer than a request has, nor grow out of proportion to
+// the drawing (#533). The ceiling is the request's 20 s, as above; the times measured are in the
+// pull request. The "few" drawing is there for the size: for the other two, 20 times the drawing
+// is more than a public picture may be (maxPublicBytes), which would refuse it first.
 func TestPublicLabelsOnArrowsWithinTheTimeLimit(t *testing.T) {
 	const ceiling = 20 * time.Second
-	for name, raw := range map[string][]json.RawMessage{"many": labelled(16_000, 12), "long": labelled(1, 190_000)} {
+	for name, raw := range map[string][]json.RawMessage{"many": labelled(16_000, 12), "long": labelled(1, 190_000), "few": labelled(500, 12)} {
 		size := 0
 		for _, r := range raw {
 			size += len(r)
@@ -68,6 +70,9 @@ func TestPublicLabelsOnArrowsWithinTheTimeLimit(t *testing.T) {
 		}
 		if took > ceiling {
 			t.Errorf("%s took %s, over %s", name, took, ceiling)
+		}
+		if len(out) > 20*size {
+			t.Errorf("%s: %d bytes of picture for %d of drawing", name, len(out), size)
 		}
 	}
 }
