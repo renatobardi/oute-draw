@@ -291,3 +291,12 @@ test("os doze modelos de grade estão na etapa certa, com código em modo grade 
     assert.deepEqual(problems(m), [], id);
   }
 });
+
+test("o Retro mantém uma cor por coluna, como o desenho fixo de antes (#444)", () => {
+  const d = parseCode(MODELS.find((m) => m.id === "retro")!.code!).diagram;
+  for (const [column, role] of ["dados", "mensageria", "destaque"].entries()) {
+    const roles = d.nodes.filter((n) => n.cell!.column === column).map((n) => n.role);
+    assert.ok(roles.length >= 1, `coluna ${column} sem cartão`);
+    assert.deepEqual([...new Set(roles)], [role], `coluna ${column}`);
+  }
+});
