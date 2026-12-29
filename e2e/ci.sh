@@ -63,7 +63,7 @@ parte() {
   cd "$raiz"
   trap limpa EXIT
   local app=$((18000 + n * 10)) proxy=$((18001 + n * 10)) smtp=$((18002 + n * 10)) pg=$((18003 + n * 10))
-  local segredo chave versao="2026-01-01" banco
+  local segredo chave prova versao="2026-01-01" banco
 
   if [[ -z "${E2E_SEM_INSTALAR:-}" ]]; then
     (cd e2e/prod && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
@@ -84,10 +84,12 @@ parte() {
     banco="postgres://app_draw_e2e:e2e@127.0.0.1:$pg/postgres"
   fi
 
-  segredo="$(aleatorio 32)"; chave="$(aleatorio 32)"
+  segredo="$(aleatorio 32)"; chave="$(aleatorio 32)"; prova="$(aleatorio 32)"
   local amb=(
     DRAW_LISTEN="127.0.0.1:$app" DRAW_DATABASE_URL="$banco" DRAW_DB_SCHEMA=draw DRAW_SECRET="$segredo" DRAW_SECRET_KEY="$chave"
     DRAW_AUTH_MODE=proxy DRAW_SIGNUP=open DRAW_PUBLIC_URL="http://127.0.0.1:$proxy"
+    # Como na produção: o app só acredita no e-mail que chega com a prova do proxy de login.
+    DRAW_PROXY_SECRET="$prova"
     # A IA existe, com uma chave de mentira; o app não alcança ninguém de fora, então nenhuma chamada sai.
     OPENROUTER_API_KEY=e2e-sem-chamada-real HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9
     # O e-mail vai para o servidor de e-mail do teste, que só guarda.
@@ -110,7 +112,10 @@ parte() {
     containers+=("e2e-app-$n")
   fi
   espera "${E2E_ESPERA_APP:-60}" curl -fsS "http://127.0.0.1:$app/healthz" || { echo "o app não subiu" >&2; [[ -n "${E2E_BINARIO:-}" ]] || docker logs "e2e-app-$n" >"$SAIDA/app.log" 2>&1 || true; tail -30 "$SAIDA/app.log" >&2 || true; exit 1; }
-  node e2e/prod/lib/proxy.mjs "$proxy" "$app" >"$SAIDA/proxy.log" 2>&1 & pids+=($!)
+  # Sem isto o login de verdade seria provado contra um app que acredita em qualquer um.
+  [[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Email: intruso@exemplo.test' "http://127.0.0.1:$app/api/me")" == 401 ]] ||
+    { echo "o app aceitou uma identidade sem a prova do proxy (DRAW_PROXY_SECRET)" >&2; exit 1; }
+  DRAW_PROXY_SECRET="$prova" node e2e/prod/lib/proxy.mjs "$proxy" "$app" >"$SAIDA/proxy.log" 2>&1 & pids+=($!)
   espera 20 curl -fsS "http://127.0.0.1:$proxy/ping" || { echo "o proxy do teste não subiu" >&2; exit 1; }
 
   # Se o roteiro falha, o resumo.json e o relatório (com a captura da falha) saem do mesmo jeito.
