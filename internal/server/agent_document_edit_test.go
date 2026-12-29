@@ -505,3 +505,88 @@ func TestThreeTriesOfAnEditOfTheLargestDocumentFitInARequest(t *testing.T) {
 		t.Errorf("%v, over half of the %v a request has", took, requestTime)
 	}
 }
+
+// The scopes (write and read), the role of now, the workspace and the trash: refused as in the
+// others, nothing stored, and a drawing that is there answers like one that is not.
+func TestWhoEditsTheDocument(t *testing.T) {
+	e, a, _ := twoTenants(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	both := e.token(alice, "read", "write")
+	made := e.create(both, "")
+	e.want(e.writeDoc(both.Secret, made.ID, "o segredo\n", -1), 200)
+	before := e.records(made.ID)
+	refused := func(what, secret, id string, status int) {
+		t.Helper()
+		// A passage that is there and one that is not answer the same: nothing of the text goes out.
+		there := e.editDoc(secret, id, -1, "segredo", "x")
+		absent := e.editDoc(secret, id, -1, "outra coisa", "x")
+		for _, r := range []resp{there, absent} {
+			if r.status != status || strings.Contains(string(r.body), made.ID) || strings.Contains(string(r.body), "segredo") {
+				t.Errorf("%s = %d %s, want %d", what, r.status, r.body, status)
+			}
+		}
+		if string(there.body) != string(absent.body) {
+			t.Errorf("%s tells what is in the text: %s / %s", what, there.body, absent.body)
+		}
+		if e.records(made.ID) != before {
+			t.Fatalf("%s: the document changed", what)
+		}
+	}
+
+	noWrite := e.token(alice, "read", "comment")
+	noRead := e.token(alice, "write", "comment")
+	for name, tok := range map[string]tokenResp{"a token without write": noWrite, "a token without read": noRead} {
+		refused(name, tok.Secret, made.ID, 403)
+		if _, offered := e.tools(tok.Secret); offered["edit_document"] != nil {
+			t.Errorf("%s is offered edit_document", name)
+		}
+	}
+	var theirs tokenResp
+	e.want(e.do("POST", "/api/w/vizinho/tokens", bob, map[string]any{"name": "agente", "scopes": []string{"read", "write"}}), 201).json(t, &theirs)
+	refused("the neighbour", theirs.Secret, made.ID, 404)
+	refused("nobody's drawing", both.Secret, seedID(77, 3), 404)
+
+	role := func(role string) {
+		e.sql(`UPDATE memberships SET role = $2 WHERE user_id = (SELECT id FROM users WHERE email = $1)`, alice, role)
+		e.srv.forgetUsers()
+	}
+	status := func(status string) {
+		e.sql(`UPDATE workspaces SET status = $2 WHERE id = $1`, a, status)
+		e.srv.forgetUsers()
+	}
+	trash := func(when string) { e.sql(`UPDATE scenes SET deleted_at = `+when+` WHERE id = $1`, made.ID) }
+	role("viewer")
+	refused("who became a viewer", both.Secret, made.ID, 403)
+	role("owner")
+	status("suspended")
+	refused("a suspended workspace", both.Secret, made.ID, 403)
+	status("active")
+	trash("now()")
+	refused("the trash", both.Secret, made.ID, 404)
+	trash("NULL")
+
+	// The same while the edit waits to store what it converted.
+	for name, c := range map[string]struct {
+		do, undo func()
+		status   int
+	}{
+		"became a viewer meanwhile": {func() { role("viewer") }, func() { role("owner") }, 403},
+		"suspended meanwhile":       {func() { status("suspended") }, func() { status("active") }, 403},
+		"revoked meanwhile": {func() { e.sql(`UPDATE api_tokens SET revoked_at = now() WHERE id = $1`, both.Token.ID) },
+			func() { e.sql(`UPDATE api_tokens SET revoked_at = NULL WHERE id = $1`, both.Token.ID) }, 401},
+	} {
+		e.srv.documentTurns.reading <- struct{}{} // the edit waits for its turn
+		answer := make(chan resp)
+		go func() { answer <- e.editDoc(both.Secret, made.ID, -1, "segredo", "x") }()
+		time.Sleep(500 * time.Millisecond)
+		c.do()
+		<-e.srv.documentTurns.reading
+		r := <-answer
+		c.undo()
+		if r.status != c.status || e.records(made.ID) != before {
+			t.Errorf("%s = %d %s, want %d; changed: %v", name, r.status, r.body, c.status, e.records(made.ID) != before)
+		}
+	}
+	// And with none of that, the same edit goes in.
+	e.want(e.editDoc(both.Secret, made.ID, -1, "segredo", "texto"), 200)
+}
