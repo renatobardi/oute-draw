@@ -1066,7 +1066,7 @@ const lanePairs = (els: El[]) => {
   for (let i = 0; i < frames.length; i++) for (let j = i + 1; j < frames.length; j++) if (overlap(frames[i], frames[j])) pairs.add(`${frames[i].id}|${frames[j].id}`);
   return pairs;
 };
-/** Dono de cada passo no repouso: o último quadro de mesmo gid, antes dele na ordem do desenho, que o contém. */
+/** Dono de cada passo no repouso: entre os quadros de mesmo gid que o contêm, o último antes dele na ordem do desenho; se nenhum vem antes, o primeiro que o contém. */
 const donosPorLugar = (els: El[]) => {
   const out = new Map<string, string | null>();
   els.forEach((e, i) => {
@@ -1076,7 +1076,7 @@ const donosPorLugar = (els: El[]) => {
     let own: El | undefined;
     const known = els.filter((f) => dsl(f).k === "group" && dsl(f).gid === gid && f !== e && !(k === "group" && (dsl(f).lane === "x" || dsl(f).lane === "y")));
     const holding = known.filter((f) => e.x + e.width / 2 >= f.x && e.x + e.width / 2 <= f.x + f.width && e.y + e.height / 2 >= f.y && e.y + e.height / 2 <= f.y + f.height);
-    own = known.length === 1 ? holding[0] : [...holding].reverse().find((f) => els.indexOf(f) < i);
+    own = [...holding].reverse().find((f) => els.indexOf(f) < i) ?? holding[0];
     out.set(e.id, own?.id ?? null);
   });
   return out;
@@ -1236,9 +1236,9 @@ const roda = async (summary: Map<string, number> | null) => {
   const falhas: string[] = [];
   for (const arr of await arranjos()) {
     if (process.env.FUZZ_ARR && !arr.name.startsWith(process.env.FUZZ_ARR)) continue;
-    const code = readable(arr.els);
     for (let seed = 1; seed <= (Number(process.env.FUZZ_N) || 25); seed++) {
       const rnd = sorteio(seed * 7919 + arr.name.length);
+      let code = readable(arr.els);
       let follow = followDiagram();
       follow.behind(arr.els, true);
       let now = arr.els;
@@ -1250,6 +1250,16 @@ const roda = async (summary: Map<string, number> | null) => {
           follow = followDiagram();
           assert.equal(follow.behind(now, true).patches.size, 0, `${label}: reabrir não muda nada`);
           mem = memoria(now);
+        }
+        // Mudar a ordem do desenho (enviar para trás, trazer para frente) não move nada nem muda de quem é cada peça.
+        if (rnd() < 0.2) {
+          const mexe = now.filter((e) => ["node", "note", "mark", "group"].includes(dsl(e).k));
+          const alvo = mexe[Math.floor(rnd() * mexe.length)];
+          const reordered = rnd() < 0.5 ? toBack(now, alvo.id) : toFront(now, alvo.id);
+          assert.equal(follow.behind(reordered, true).patches.size, 0, `${label}: mudar a ordem não escreve`);
+          mem = avanca(mem, now, reordered);
+          now = reordered;
+          code = readable(now); // a ordem do desenho é a ordem em que o código se lê
         }
         const g = sortear(rnd, now);
         const prev = now;
@@ -1433,6 +1443,51 @@ for (const direction of ["direita", "baixo"]) for (const [name, order] of [["env
     assert.ok(Math.abs(frame[0]) + Math.abs(frame[1]) > 0);
     for (const id of ["dsl-n-um", "dsl-n-um-label", "dsl-n-quatro"]) assert.deepEqual(delta(first, now, id).map(Math.round), frame.map(Math.round), id);
     assert.deepEqual(delta(first, now, "dsl-n-dois").map(Math.round), [0, 0]);
+  });
+}
+
+/** O desenho com uma cópia inteira ao lado (mesmos códigos, sufixo ~b), fora da raia ou do grupo de origem. */
+const comCopiaAoLado = (one: El[], axis: "x" | "y" | null) => {
+  const ext = (a: "x" | "y") => Math.max(...one.map((e) => e[a] + (a === "x" ? e.width : e.height))) - Math.min(...one.map((e) => e[a]));
+  const along: "x" | "y" = axis === "y" ? "x" : axis === "x" ? "y" : "x";
+  const by = ext(along) + 30;
+  return [...one, ...pasted(one, "~b", along === "x" ? by : 0, undefined, along === "y" ? by : 0)];
+};
+
+for (const direction of ["direita", "baixo"]) for (const [name, order] of [["enviar o passo para trás", (els: El[]) => toBack(els, "dsl-n-um")], ["trazer a faixa para frente", (els: El[]) => toFront(els, "dsl-g-g1")], ["enviar o passo da cópia para trás", (els: El[]) => toBack(els, "dsl-n-um~b")], ["trazer a faixa da cópia para frente", (els: El[]) => toFront(els, "dsl-g-g1~b")]] as const) {
+  test(`raia ${direction} com uma cópia ao lado, ${name}: a faixa leva o passo dela, a cópia não se mexe, na soltura e no repouso (#589)`, async () => {
+    const base = await scene(RAIA(direction));
+    const first = order(comCopiaAoLado(base, stackAxis(base)));
+    const axis = stackAxis(first);
+    const side = name.includes("cópia") ? "~b" : "";
+    const other = side ? "" : "~b";
+    // A cópia está depois no eixo do processo: a faixa original anda para trás, a da cópia para a frente, longe da vizinha.
+    const away = side ? 10 : -10;
+    const follow = followDiagram();
+    follow.behind(first, true);
+    let now = first;
+    for (let i = 0; i < 3; i++) now = settle(follow, drag(now, (e) => lane("g1")(e) && e.id.endsWith("~b") === !!side, axis === "y" ? away : 0, axis === "y" ? 0 : away), false);
+    now = settle(follow, settle(follow, now, false, true), true);
+    const frame = delta(first, now, `dsl-g-g1${side}`);
+    assert.ok(Math.abs(frame[0]) + Math.abs(frame[1]) > 0);
+    for (const id of ["dsl-n-um", "dsl-n-um-label", "dsl-n-quatro"]) assert.deepEqual(delta(first, now, id + side).map(Math.round), frame.map(Math.round), id + side);
+    for (const id of ["dsl-n-um", "dsl-n-um-label", "dsl-n-quatro", "dsl-g-g1"]) assert.deepEqual(delta(first, now, id + other).map(Math.round), [0, 0], id + other);
+    assert.equal(follow.behind(now, true).patches.size, 0);
+  });
+}
+
+for (const [name, order] of [["enviar o nó para trás", (els: El[]) => toBack(els, "dsl-n-api")], ["trazer o quadro para frente", (els: El[]) => toFront(els, "dsl-g-g1")], ["enviar o nó da cópia para trás", (els: El[]) => toBack(els, "dsl-n-api~b")], ["trazer o quadro da cópia para frente", (els: El[]) => toFront(els, "dsl-g-g1~b")]] as const) {
+  test(`grupo comum com uma cópia ao lado, ${name}: o quadro leva o nó dele e a cópia não se mexe (#589)`, async () => {
+    const first = order(comCopiaAoLado(await scene(GROUPS), null));
+    const side = name.includes("cópia") ? "~b" : "";
+    const other = side ? "" : "~b";
+    const follow = followDiagram();
+    follow.behind(first, true);
+    let now = first;
+    for (let i = 0; i < 3; i++) now = settle(follow, drag(now, (e) => dsl(e).gid === "g1" && ["group", "gpill", "gname"].includes(dsl(e).k) && e.id.endsWith("~b") === !!side, 10, 10), false);
+    now = settle(follow, settle(follow, now, false, true), true);
+    for (const id of ["dsl-n-api", "dsl-n-banco", "dsl-g-g2"]) assert.deepEqual(delta(first, now, id + side).map(Math.round), [30, 30], id + side);
+    for (const id of ["dsl-n-api", "dsl-n-banco", "dsl-g-g2", "dsl-g-g1"]) assert.deepEqual(delta(first, now, id + other).map(Math.round), [0, 0], id + other);
   });
 }
 

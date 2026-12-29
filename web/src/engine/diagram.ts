@@ -225,7 +225,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   const isRemote = (el: Item) => remote.get(el.id) === stamp(el);
 
-  /** De quem é cada passo e nota: o último quadro de mesmo gid, antes dele na ordem do desenho, que o contém nos lugares dados. */
+  /** De quem é cada passo e nota: entre os quadros de mesmo gid que o contêm nos lugares dados, o último antes dele na ordem do desenho; sem nenhum antes, o primeiro que o contém. */
   const ownersOf = (all: readonly Item[], at: (id: string) => Seen | undefined) => {
     const out = new Map<string, string | undefined>();
     const gidOfNode = new Map<string, string>();
@@ -256,9 +256,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       // O quadro de uma raia não tem quadro filho: o grupo filho é de um fluxo.
       const known = gid === undefined ? [] : (frames.get(gid) ?? []).filter((f) => f.el !== el && !(m.k === "group" && metaOf(f.el)?.lane !== undefined));
       const same = !spot ? [] : known.filter((f) => holds(areaOf(at(f.el.id) ?? seenOf(f.el)), spot));
-      // Com um quadro só daquele gid, ele vale esteja onde estiver na lista do desenho (enviar para trás, trazer para frente). Entre
-      // cópias, vale o último que vem antes da peça.
-      const owner = known.length === 1 ? same[0] : [...same].reverse().find((f) => f.at < i);
+      // Entre os quadros que o contêm, vale o último que vem antes da peça na lista; se nenhum vem antes (peça enviada para trás,
+      // quadro trazido para frente), o primeiro que a contém.
+      const owner = [...same].reverse().find((f) => f.at < i) ?? same[0];
       if (owner) out.set(el.id, owner.el.id);
     });
     return out;
