@@ -590,3 +590,69 @@ func TestWhoEditsTheDocument(t *testing.T) {
 	// And with none of that, the same edit goes in.
 	e.want(e.editDoc(both.Secret, made.ID, -1, "segredo", "texto"), 200)
 }
+
+// Every way the engine gives up on the text that is there, or on the one that results, is an
+// answer with its reason, and stores nothing.
+func TestAnEditTheEngineDoesNotMakeStoresNothing(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	made := e.create(tok, "")
+	e.storeUpdates(made.ID, richDocument(t))
+	before := e.records(made.ID)
+	real := e.srv.docs
+	defer func() { e.srv.docs = real }()
+	// The state that results from the fake write has two bytes: that is how its reading is told
+	// from the reading of what is stored.
+	script := func(stored, result string) *dsl.Engine {
+		return dsl.New(fmt.Appendf(nil, `
+			const ok = JSON.stringify({ markdown: "um\n", warnings: [] });
+			globalThis.drawDocumentForAgent = (first) => { if (new Uint8Array(first).length === 2) { %s } %s };
+			globalThis.drawApplyMarkdown = () => JSON.stringify({ update: "AAA=", state: "AAA=", damaged: false, warnings: [] });`, result, stored), 1, 2*time.Second)
+	}
+	const fine, large = `return ok;`, `return JSON.stringify({ tooLarge: true });`
+	for name, c := range map[string]struct {
+		docs   *dsl.Engine
+		status int
+		says   string
+	}{
+		"the text there is too large":       {script(large, fine), 413, "Markdown of this document is too large"},
+		"the resulting text is too large":   {script(fine, large), 413, "Markdown of this document is too large"},
+		"the reading takes too long":        {script(`for (;;) {}`, fine), 422, "too long"},
+		"the second reading takes too long": {script(fine, `for (;;) {}`), 422, "too long"},
+		"unreadable":                        {script(`return JSON.stringify({ unreadable: true });`, fine), 422, "damaged"},
+	} {
+		e.srv.docs = c.docs
+		r := e.editDoc(tok.Secret, made.ID, -1, "um", "dois")
+		if r.status != c.status || !strings.Contains(string(r.body), c.says) || !strings.Contains(string(r.body), "nothing was") {
+			t.Errorf("%s = %d %s, want %d with %q", name, r.status, r.body, c.status, c.says)
+		}
+		if e.records(made.ID) != before {
+			t.Errorf("%s: the document changed", name)
+		}
+	}
+}
+
+// By the tool, a text too long for a tool answer is refused before it is stored: the same edit
+// goes by the route.
+func TestAnEditWhoseTextDoesNotFitAToolAnswer(t *testing.T) {
+	e := setup(t)
+	tok := e.token(editor, "read", "write")
+	s, _ := e.tools(tok.Secret)
+	made := e.create(tok, "")
+	e.want(e.writeDoc(tok.Secret, made.ID, "| titulo |\n|---|\n"+strings.Repeat("| a |\n", 300), -1), 200)
+	before := e.records(made.ID)
+	// Every row of a column is written as wide as the widest.
+	wide := strings.Repeat("x", 2_000)
+	text, failed := e.call(s, "edit_document", map[string]any{"id": made.ID, "edits": []codeEdit{{"titulo", wide}}}, nil)
+	if !failed || !strings.Contains(text, "too large for a tool answer") || !strings.Contains(text, "/document/edits") || !strings.Contains(text, "nothing was") {
+		t.Errorf("by the tool: %v %.300s", failed, text)
+	}
+	if e.records(made.ID) != before {
+		t.Error("a refused edit changed the document")
+	}
+	var got editedDoc
+	e.want(e.editDoc(tok.Secret, made.ID, -1, "titulo", wide), 200).json(t, &got)
+	if len(got.Markdown) <= maxToolSVG {
+		t.Errorf("%d bytes: not over the answer of a tool", len(got.Markdown))
+	}
+}
