@@ -9,9 +9,14 @@ import { Badge, Button, Card, Icon, Input, Label, Select, Skeleton } from "../..
 import { ConfirmDialog } from "../../ui/dialogs";
 import { ROLE_LABEL, inviteLink } from "../../workspace";
 import { swap } from "./autoRefresh";
+import { ListTools, NoMatch, SearchField, ToolSelect } from "./ListTools";
+import { pickMembers, type MemberSort } from "./search";
 import { useAutoRefresh } from "./useAutoRefresh";
 
 const RANK: Record<MemberRole, number> = { viewer: 1, editor: 2, admin: 3, owner: 4 };
+
+const ROLE_OPTIONS = [["", "Todos"], ...(["owner", "admin", "editor", "viewer"] as const).map((r) => [r, ROLE_LABEL[r]] as const)] as const;
+const SORT_OPTIONS = [["name", "Nome de A a Z"], ["joined", "Entrada mais recente"]] as const;
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Não foi possível concluir. Tente de novo.");
 
@@ -52,6 +57,9 @@ export const Members = ({ me, users, onChanged, onLeft }: { me: Me; users: Membe
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<NewInvite | null>(null);
   const [copied, setCopied] = useState(false);
+  const [query, setQuery] = useState("");
+  const [only, setOnly] = useState<MemberRole | "">("");
+  const [sort, setSort] = useState<MemberSort>("name");
 
   const fail = useCallback((e: unknown) => setError(message(e)), []);
   const loadInvites = useCallback(() => {
@@ -103,6 +111,7 @@ export const Members = ({ me, users, onChanged, onLeft }: { me: Me; users: Membe
   const canChange = (u: Member) => manages && u.id !== me.user.id && (u.role !== "owner" || owner);
 
   if (!users) return <Skeleton className="h-40" />;
+  const shown = pickMembers(users, { query, role: only, sort });
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2.5 rounded-xl bg-muted px-3.5 py-2.5 text-muted-foreground">
@@ -166,6 +175,17 @@ export const Members = ({ me, users, onChanged, onLeft }: { me: Me; users: Membe
         </Card>
       )}
 
+      <div className="flex items-center gap-2">
+        <SearchField className="min-w-0 grow md:max-w-80" label="Buscar por nome ou e-mail" value={query} onChange={setQuery} />
+        <ListTools active={(only ? 1 : 0) + (sort === "name" ? 0 : 1)}>
+          <ToolSelect label="Papel" value={only} options={ROLE_OPTIONS} onChange={(v) => setOnly(v as MemberRole | "")} />
+          <ToolSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={(v) => setSort(v as MemberSort)} />
+        </ListTools>
+      </div>
+
+      {shown.length === 0 ? (
+        <NoMatch query={query} onClearQuery={() => setQuery("")} onClearFilters={() => setOnly("")} />
+      ) : (
       <Card className="overflow-x-auto">
         <table className="w-full min-w-[760px] table-fixed border-collapse text-left">
           <thead className="text-xs text-muted-foreground">
@@ -178,7 +198,7 @@ export const Members = ({ me, users, onChanged, onLeft }: { me: Me; users: Membe
             </tr>
           </thead>
           <tbody>
-            {users.map((u) => (
+            {shown.map((u) => (
               <tr key={u.id} className="border-t border-border">
                 <td className="px-4 py-2.5">
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -226,6 +246,7 @@ export const Members = ({ me, users, onChanged, onLeft }: { me: Me; users: Membe
           </tbody>
         </table>
       </Card>
+      )}
 
       {manages && (
         <section aria-label="Convites à espera" className="flex flex-col gap-2">

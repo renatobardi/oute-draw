@@ -151,8 +151,10 @@ test("membros: nome, cargo, time e e-mail hostis saem como texto; convite com e-
   const me = meWith(WORKSPACES, "time-teste", person("eu", "Eu", "admin"));
   const view = await mount(lib.createElement(lib.Members, { me, users, onChanged: () => {}, onLeft: () => {} }));
 
-  const rows = [...view.host.querySelectorAll("table")[0].querySelectorAll("tbody tr")];
-  assert.equal(rows.length, 4);
+  const all = [...view.host.querySelectorAll("table")[0].querySelectorAll("tbody tr")];
+  assert.equal(all.length, 4);
+  // A tela ordena por nome (#497): cada linha é achada pelo e-mail, na ordem de `users`.
+  const rows = users.map((u) => all.find((tr) => tr.textContent.includes(u.email)));
   const nameOf = (row) => row.querySelector("td span span");
   assert.equal(nameOf(rows[1]).textContent, HTML);
   assert.equal(nameOf(rows[2]).textContent, LONG);
@@ -194,7 +196,8 @@ test("membros: quem só lê não vê convite, troca de papel nem remoção, e a 
   const view = await mount(lib.createElement(lib.Members, { me, users, onChanged: () => {}, onLeft: () => {} }));
   assert.equal(view.host.querySelector("select"), null);
   assert.equal(view.host.querySelector("form"), null);
-  assert.deepEqual([...view.host.querySelectorAll("button")].map((b) => b.textContent), ["Sair do workspace"]);
+  // Buscar, ordenar e filtrar é de todos; o resto, não.
+  assert.deepEqual([...view.host.querySelectorAll("button")].map((b) => b.textContent), ["Ordenar e filtrar", "Sair do workspace"]);
   assert.deepEqual(asked, []);
   assertInert(view.host);
   await view.unmount();

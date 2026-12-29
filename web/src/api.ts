@@ -68,7 +68,7 @@ export interface Me {
 }
 
 /** Uma pessoa do workspace, com o papel de verdade. */
-export type Member = Omit<User, "role"> & { role: MemberRole };
+export type Member = Omit<User, "role"> & { role: MemberRole; /** Quando entrou neste workspace. */ joinedAt?: string };
 
 /** Convite à espera. O token não vem aqui: só o link, e só na resposta de quem cria. */
 export interface Invite {
