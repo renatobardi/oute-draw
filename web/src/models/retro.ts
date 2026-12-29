@@ -12,12 +12,12 @@ const model: Model = {
   code: `grade
 titulo: Retro da sprint
 colunas: "Foi bem", "Pode melhorar", "Ações"
-b1 "Deploy sem susto" [coluna: "Foi bem"]
-b2 "Revisão rápida" [coluna: "Foi bem"]
-m1 "Testes lentos" [coluna: "Pode melhorar"]
-m2 "Issues sem critério" [coluna: "Pode melhorar"]
-a1 "Paralelizar os testes" [coluna: "Ações", icone: checklist]
-a2 "Modelo de issue" [coluna: "Ações", icone: documento]
+b1 "Deploy sem susto" [coluna: "Foi bem", papel: dados]
+b2 "Revisão rápida" [coluna: "Foi bem", papel: dados]
+m1 "Testes lentos" [coluna: "Pode melhorar", papel: mensageria]
+m2 "Issues sem critério" [coluna: "Pode melhorar", papel: mensageria]
+a1 "Paralelizar os testes" [coluna: "Ações", icone: checklist, papel: destaque]
+a2 "Modelo de issue" [coluna: "Ações", icone: documento, papel: destaque]
 `,
 };
 
