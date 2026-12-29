@@ -44,6 +44,7 @@ Um roteiro que usa o Draw pela interface, como uma pessoa, do login até a exclu
 | `16-perfil` | Perfil, avatar, tema, avisos de menção, sino, a janela de excluir a conta (sem confirmar) |
 | `17-dados` | Exportar o workspace (`.zip`) e os dados da conta (JSON) |
 | `18-integracoes` | Página Integrações: o passo a passo de cada agente, criar o token, o teste de conexão (sem chamada e com uma chamada pelo MCP) e revogar. Autorizar um aplicativo por OAuth: endereço de volta não registrado, recusar, permitir só a leitura, prova errada, renovar, auditoria e revogar |
+| `20-login` | Só no CI: o login pelo oauth2-proxy com o Google de mentira. Entrar e voltar ao endereço pedido, recarregar, segunda aba, desenho ao vivo, sair, as quatro recusas e a conta nova com o login aberto. Contra a produção é pulada |
 | `99-limpeza` | Conferir que nada ficou, excluir o workspace pela tela, voltar atrás ("Manter") e excluir de novo |
 
 Cada janela é fechada pelo botão e por Esc. O clique fora é conferido nos dois sentidos: fecha nas janelas que o app
@@ -70,7 +71,9 @@ roteiro para na suíte 02 e não escreve nada.
 - **IA paga:** texto para diagrama, imagem para diagrama, edição e revisão gastam crédito real.
 - **Chamada de voz e de tela.**
 - **Admin da plataforma** e **excluir a conta**: barrados pela guarda.
-- **"Sair":** encerraria a sessão que o roteiro usa; só o endereço do link é conferido.
+- **"Sair", na produção:** encerraria a sessão que o roteiro usa; só o endereço do link é conferido. No CI a suíte
+  `20-login` clica em "Sair" numa sessão dela.
+- **O Google de verdade:** a tela dele e a conta usada contra a produção. No CI o provedor é falso.
 - **Convite com e-mail ligado:** criar o convite manda um e-mail de verdade. O endereço convidado é o de
   `E2E_INVITE_EMAIL`; sem ele, o da própria conta com `+e2e`. O convite é cancelado em seguida.
 
@@ -135,25 +138,39 @@ resultado de cada passo.
 | Passo do `ci.sh` | O que faz |
 |---|---|
 | `plano` | Diz se o roteiro roda. PR que só muda `docs/` ou `.md` na raiz **não roda**: o check fica verde e o resumo escreve o motivo. Qualquer outro PR, inclusive o que só mexe em `e2e/` ou no workflow, roda em 3 partes, também em rascunho. Sem as pontas do PR para comparar, roda. |
-| `parte n 3` | Cada parte tem Postgres novo (papel comum, dono do schema), o app da imagem do PR, o proxy de login do roteiro e um servidor de e-mail de teste. Roda a parte `n` das suítes. |
+| `parte n 3` | Cada parte tem Postgres novo (papel comum, dono do schema), o app da imagem do PR, o proxy do roteiro, o oauth2-proxy com um Google de mentira e um servidor de e-mail de teste. Roda a parte `n` das suítes. |
 | `resumo` | Reprova se faltou resultado de uma parte, se nenhuma jornada rodou, se alguma falhou, se uma jornada do roteiro não rodou em parte nenhuma, se alguma pulou fora da lista, ou se uma parte passou de 10 minutos de teste. O tempo de cada parte está no resumo. |
 
 - **Sem segredo e sem produção.** Nada vem de `secrets.*`. O banco, o app, o proxy e o e-mail são locais e somem no fim do
   job. A IA existe com uma chave de mentira, e o app não tem como sair (`HTTPS_PROXY` aponta para uma porta fechada):
   o roteiro não gasta crédito, e nenhuma chamada de IA é feita. O e-mail vai para um servidor que só guarda; o convite
   da jornada de duas contas confere que a mensagem chegou lá, e o `ci.sh` apaga a pasta no fim (ela não entra no artefato).
-- **O app sobe em `DRAW_AUTH_MODE=proxy`**, como na produção. Quem faz o papel do oauth2-proxy é `e2e/prod/lib/proxy.mjs`:
+- **O app sobe em `DRAW_AUTH_MODE=proxy`**, como na produção, com um `DRAW_PROXY_SECRET` aleatório: ele só acredita no
+  e-mail que chega com a prova do proxy, e o `ci.sh` confere isso antes do roteiro. Na maioria das suítes quem faz o papel
+  do oauth2-proxy é `e2e/prod/lib/proxy.mjs`, que manda a mesma prova:
   quem leva o cookie `e2e_identidade` entra com aquele e-mail (o proxy o põe em `X-Forwarded-Email` e descarta o que o
   cliente mandar nesses cabeçalhos). Sem o cookie, só passa a lista de rotas livres que ele **lê do `deploy/compose.yaml`**
   (`OAUTH2_PROXY_SKIP_AUTH_ROUTES`), e a resposta é a do oauth2-proxy: 302 ao login para uma página, 401 para a API. Por
   isso as jornadas sem login e a de duas contas rodam. Termos e privacidade ficam ligados, e cada conta do roteiro os
   aceita ao entrar, como uma pessoa. A guarda só libera aceitar termos e convite com essa identidade posta, num app local;
   contra a produção continuam barrados.
+- **O login de verdade** ([#611](https://github.com/renatobardi/oute-draw/issues/611)). A suíte `20-login` e a jornada
+  "Entrar com Google" passam pelo oauth2-proxy, e não pelo proxy do roteiro:
+    - A imagem e a configuração saem do `deploy/compose.yaml`, montadas pelo próprio `docker compose`. Mudou o
+      `compose.yaml`, o CI prova o que vai para a produção.
+    - `e2e/compose.login.yaml` troca só o que é do ambiente: o endereço, o app de destino e os três endereços do
+      provedor. A lista de e-mails e as credenciais são do CI, aleatórias a cada execução.
+    - O provedor é `e2e/prod/lib/google.mjs`: uma página em que o teste escolhe quem entra, sem senha, e a troca do
+      código pelo token. Só escuta em `127.0.0.1`. A jornada não precisa de rede externa.
+    - Sobem dois proxies: um com o login fechado (só a lista) e um com o login aberto (`DRAW_LOGIN_DOMAINS=*`).
+    - O provedor falso não chega à produção: `e2e/` fica fora do contexto do build da imagem, e o `npm test` do roteiro
+      falha se `deploy/` definir um dos três endereços (`e2e/prod/lib/deploy-guard.mjs`).
+    - Os logs `login-fechado.log`, `login-aberto.log` e `google.log` vão no artefato da parte.
 - **As partes.** `e2e/prod/lib/partes.mjs` reparte as suítes pelo peso (segundos medidos); as suítes 02 e 99 entram em
   todas as partes, e cada parte tem app e banco próprios. Suíte nova entra sozinha: sem peso, conta como 30 s, e o teste
   `partes.test.mjs` pede que se meça.
-- **Puladas.** `e2e/prod/ci-puladas.json` lista as jornadas que podem pular no CI, cada uma com o motivo. Hoje só uma:
-  "Entrar com Google", que depende do login real. Pular fora da lista reprova.
+- **Puladas.** `e2e/prod/ci-puladas.json` lista as jornadas que podem pular no CI, cada uma com o motivo. Hoje está
+  vazia. Pular fora da lista reprova.
 - **Resultado.** Cada parte publica o artefato `e2e-parte-<n>` por 7 dias: o relatório HTML (com a captura da tela no
   momento de cada falha), o `resumo.json` e o log do app. O resumo de todas as partes está na página da execução. **O
   repositório é público:** o relatório só tem dados de teste, e o nome e o e-mail da conta são cobertos como na produção.
@@ -167,7 +184,9 @@ Para reproduzir uma parte fora do CI, sem Docker, com um binário do app e um Po
 make web                                   # o app embute web/dist; sem ele sobe sem tela
 (cd e2e/prod && npm ci && npx playwright install chromium)
 go build -o /tmp/draw ./cmd/oute-draw
-E2E_BINARIO=/tmp/draw E2E_BANCO_URL=postgres://…@127.0.0.1:5432/postgres E2E_SEM_INSTALAR=1 \
+# O oauth2-proxy na versão que o deploy/compose.yaml fixa (aqui, v7.15.4). O `docker compose` é preciso; o daemon, não.
+GOBIN=/tmp/bin go install github.com/oauth2-proxy/oauth2-proxy/v7@v7.15.4
+E2E_PROXY_BINARIO=/tmp/bin/oauth2-proxy E2E_BINARIO=/tmp/draw E2E_BANCO_URL=postgres://…@127.0.0.1:5432/postgres E2E_SEM_INSTALAR=1 \
   SAIDA=/tmp/e2e-saida bash e2e/ci.sh parte 1 3      # o schema `draw` tem de existir e ser do papel
 ```
 
@@ -178,12 +197,13 @@ Com o app em modo `dev` e `DRAW_SIGNUP=open` (README, "Desenvolvimento"):
 ```sh
 cd e2e/prod
 npm ci && npx playwright install chromium
-npm test                                   # a guarda, o veredito, o zip, o proxy, as partes e o resumo do CI
+npm test                                   # a guarda, o veredito, o zip, os proxies, as partes e o resumo do CI
+                                           # os testes do login e do deploy/ pedem o `docker compose`
 E2E_BASE_URL=http://127.0.0.1:8099 node run.mjs
 ```
 
-A suíte `01-sem-login` e a jornada de duas contas são puladas no modo `dev`, em que todo pedido já chega com sessão e
-não há outra conta (o CI as roda atrás do proxy do roteiro). Variáveis: `E2E_SUITES`,
+As suítes `01-sem-login` e `20-login` e a jornada de duas contas são puladas no modo `dev`, em que todo pedido já chega
+com sessão e não há outra conta nem proxy de login (o CI as roda atrás dos proxies dele). Variáveis: `E2E_SUITES`,
 `E2E_BROWSER`, `E2E_OUT` (pasta do relatório), `E2E_TIMEOUT_MS`.
 
 ## Jornada nova
