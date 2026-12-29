@@ -1,0 +1,160 @@
+name: E2E
+
+# Roteiro de ponta a ponta contra a imagem do próprio PR, sem segredo e sem produção (#604).
+# Este arquivo é fino de propósito: o App dos agentes não pode mudá-lo. O que roda, e em quantas partes, quem decide é
+# `e2e/ci.sh`. Enquanto o script não existe, o check fica verde e o resumo diz que nada rodou. O contrato dele:
+#   plano                 escreve em $GITHUB_OUTPUT `partes=[1,2,3]` (`[]`: nada a rodar) e `motivo=<uma linha>`.
+#                         Recebe BASE_SHA, HEAD_SHA e RASCUNHO (true ou false).
+#   parte <n> <total>     sobe o que precisa e roda a parte. Recebe IMAGEM, já carregada no Docker, e SAIDA, a pasta do
+#                         relatório. Sai diferente de zero se algo falhou.
+#   resumo <pasta>        recebe as saídas de todas as partes, uma pasta `e2e-parte-<n>` cada. Sai diferente de zero se
+#                         faltou resultado, se nenhuma jornada rodou ou se pulou o que não podia.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  IMAGEM: oute-draw:e2e
+
+jobs:
+  plano:
+    name: e2e, o que rodar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      partes: ${{ steps.plano.outputs.partes }}
+      motivo: ${{ steps.plano.outputs.motivo }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # o plano compara o PR com a base
+          filter: blob:none
+          persist-credentials: false
+      - name: Plano
+        id: plano
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RASCUNHO: ${{ github.event.pull_request.draft }}
+        run: |
+          if [ -f e2e/ci.sh ]; then
+            bash e2e/ci.sh plano
+          else
+            echo 'partes=[]' >> "$GITHUB_OUTPUT"
+            echo 'motivo=e2e/ci.sh ainda não existe (#604)' >> "$GITHUB_OUTPUT"
+          fi
+
+  imagem:
+    name: e2e, imagem do PR
+    needs: plano
+    if: needs.plano.outputs.partes != '[]'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Só lê o cache: quem o grava é o ci.yml.
+      - name: Build do Dockerfile (sem push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          tags: ${{ env.IMAGEM }}
+          outputs: type=docker,dest=${{ runner.temp }}/imagem.tar
+          cache-from: type=gha
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-imagem
+          path: ${{ runner.temp }}/imagem.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  parte:
+    name: e2e, parte ${{ matrix.parte }}
+    needs: [plano, imagem]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ${{ fromJSON(needs.plano.outputs.partes) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22 # a versão em que o roteiro foi conferido
+          cache: npm
+          cache-dependency-path: e2e/prod/package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-imagem
+          path: ${{ runner.temp }}
+      - name: Carrega a imagem
+        run: docker load -i "$RUNNER_TEMP/imagem.tar"
+      - name: Roteiro
+        env:
+          PARTE: ${{ matrix.parte }}
+          TOTAL: ${{ strategy.job-total }}
+          SAIDA: ${{ runner.temp }}/e2e-saida
+        run: |
+          mkdir -p "$SAIDA"
+          bash e2e/ci.sh parte "$PARTE" "$TOTAL"
+      - name: Relatório da parte
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-parte-${{ matrix.parte }}
+          path: ${{ runner.temp }}/e2e-saida/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # O nome é o que a regra da main e o oute-juiz vão exigir: não mude um sem os outros. Um job pulado conta como verde
+  # para o GitHub, então este roda sempre e confere o resultado de cada um.
+  completo:
+    name: e2e completo
+    needs: [plano, imagem, parte]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Todos passaram
+        env:
+          PLANO: ${{ needs.plano.result }}
+          PARTES: ${{ needs.plano.outputs.partes }}
+          MOTIVO: ${{ needs.plano.outputs.motivo }}
+          IMAGEM_OK: ${{ needs.imagem.result }}
+          PARTE_OK: ${{ needs.parte.result }}
+        run: |
+          printf '## E2E\n\nPartes: `%s`. Motivo: %s\n\n' "$PARTES" "$MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+          echo "plano=$PLANO partes=$PARTES imagem=$IMAGEM_OK parte=$PARTE_OK motivo=$MOTIVO"
+          test "$PLANO" = success
+          test -n "$PARTES"
+          test -n "$MOTIVO"
+          if [ "$PARTES" = '[]' ]; then
+            echo "Nada rodou." >> "$GITHUB_STEP_SUMMARY"
+            test "$IMAGEM_OK $PARTE_OK" = "skipped skipped"
+          else
+            test "$IMAGEM_OK $PARTE_OK" = "success success"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: always() && needs.plano.outputs.partes != '[]' && needs.parte.result != 'skipped'
+        with:
+          pattern: e2e-parte-*
+          path: ${{ runner.temp }}/e2e-partes
+      - name: Resumo das partes
+        if: always() && needs.plano.outputs.partes != '[]' && needs.parte.result != 'skipped'
+        run: bash e2e/ci.sh resumo "$RUNNER_TEMP/e2e-partes"
