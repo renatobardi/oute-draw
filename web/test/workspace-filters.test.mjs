@@ -362,3 +362,126 @@ test("auditoria: filtro sem resultado diz 'Nada encontrado' e limpa; a resposta 
   assert.deepEqual(view.rows(), ["Desenho 1"]);
   await view.unmount();
 });
+
+// ---------------------------------------------------------------- desenhos
+
+const EU = "11111111-1111-4111-8111-111111111111";
+const BIA = "22222222-2222-4222-8222-222222222222";
+const ARQ = "33333333-3333-4333-8333-333333333333";
+const scene = (id, title) => ({ id, title, collectionId: null, styleId: null, ownerName: "Bia", version: 1, hasThumbnail: false, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z", deletedAt: null });
+const FROM = "http://draw.test/w/time-teste";
+
+/** A tela de desenhos num endereço; `answer` diz que desenhos o servidor devolve para cada pedido. */
+const drawings = async (address, answer = () => [scene("44444444-4444-4444-8444-444444444444", "Fluxo")]) => {
+  win.happyDOM.setURL(FROM + address);
+  const asked = [];
+  const me = meWith("owner", person(EU, "Eu", "admin"));
+  globalThis.fetch = async (path) => {
+    const url = new URL(String(path), FROM);
+    if (url.pathname === "/api/w/time-teste/scenes") {
+      const q = Object.fromEntries(url.searchParams);
+      asked.push(q);
+      return json(answer(q));
+    }
+    if (url.pathname === "/api/w/time-teste/users") return json([person(EU, "Eu", "owner"), person(BIA, "Bia", "editor")]);
+    if (url.pathname === "/api/w/time-teste/collections") return json([{ id: ARQ, name: "Arquitetura", sceneCount: 1 }]);
+    return json([]);
+  };
+  const view = await mount(lib.createElement(lib.Screen, { me }));
+  const settle = () => lib.act(async () => new Promise((r) => setTimeout(r, 20)));
+  await settle();
+  return {
+    ...view,
+    asked,
+    settle,
+    /** Se o servidor já recebeu um pedido com exatamente estes parâmetros. */
+    wanted: (q) => asked.some((a) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(q).sort())),
+    subtitle: () => view.host.querySelector("h1 + p").textContent,
+    choose: async (label, value) => {
+      await fill(await tool(view.host, label), value);
+      await settle();
+    },
+  };
+};
+
+test("desenhos: a ordem e o filtro do endereço vão ao servidor, e a linha do título diz a ordem", async () => {
+  const view = await drawings(`?sort=name&owner=${BIA}&collection=none`);
+  assert.ok(view.wanted({ sort: "name", owner: BIA, collection: "none" }), JSON.stringify(view.asked));
+  assert.equal(view.subtitle(), "1 desenho · ordenados por nome de A a Z");
+  assert.equal((await tool(view.host, "Ordenar por")).value, "name");
+  assert.equal((await tool(view.host, "Criado por")).value, BIA);
+  assert.equal((await tool(view.host, "Coleção")).value, "none");
+  assert.match(toolsButton(view.host).getAttribute("aria-label"), /3 em uso/);
+  // Os contadores da barra lateral continuam sendo da lista inteira.
+  assert.ok(view.wanted({}) && view.wanted({ trash: "1" }));
+  await view.unmount();
+});
+
+test("desenhos: escolher no painel muda o endereço, e voltar desfaz", async () => {
+  const view = await drawings("");
+  assert.equal(view.subtitle(), "1 desenho · ordenados por edição recente");
+  assert.deepEqual(options(await tool(view.host, "Ordenar por")), ["Edição recente", "Nome de A a Z", "Nome de Z a A", "Criação mais recente", "Criação mais antiga"]);
+  assert.deepEqual(options(await tool(view.host, "Criado por")), ["Qualquer pessoa", "Bia", "Eu"]);
+  assert.deepEqual(options(await tool(view.host, "Coleção")), ["Todas", "Sem coleção", "Arquitetura"]);
+  await view.choose("Ordenar por", "created-asc");
+  assert.equal(win.location.search, "?sort=created-asc");
+  assert.ok(view.wanted({ sort: "created-asc" }));
+  assert.equal(view.subtitle(), "1 desenho · ordenados por criação mais antiga");
+  await view.choose("Criado por", BIA);
+  await view.choose("Coleção", ARQ);
+  assert.equal(win.location.search, `?sort=created-asc&owner=${BIA}&collection=${ARQ}`);
+  assert.ok(view.wanted({ sort: "created-asc", owner: BIA, collection: ARQ }));
+  await lib.act(async () => {
+    win.happyDOM.setURL(`${FROM}?sort=created-asc`);
+    win.dispatchEvent(new win.PopStateEvent("popstate"));
+  });
+  await view.settle();
+  assert.equal((await tool(view.host, "Criado por")).value, "");
+  await view.unmount();
+});
+
+test("desenhos: o filtro por coleção é só de Todos; a ordem vale também na coleção e na lixeira", async () => {
+  for (const [address, extra] of [["/sem-colecao", { collection: "none" }], [`/colecao/${ARQ}`, { collection: ARQ }], ["/lixeira", { trash: "1" }]]) {
+    const view = await drawings(address);
+    assert.equal(await tool(view.host, "Coleção"), undefined, address);
+    await view.choose("Ordenar por", "name-desc");
+    assert.equal(win.location.pathname + win.location.search, `/w/time-teste${address}?sort=name-desc`);
+    assert.ok(view.wanted({ ...extra, sort: "name-desc" }), JSON.stringify(view.asked));
+    await view.unmount();
+  }
+});
+
+test("desenhos: filtro sem resultado diz 'Nada encontrado'; limpar os filtros mantém a ordem; busca tem o próprio limpar", async () => {
+  const view = await drawings(`?sort=name&owner=${BIA}`, (q) => (q.owner || q.q ? [] : [scene("44444444-4444-4444-8444-444444444444", "Fluxo")]));
+  assert.ok(view.host.textContent.includes("Nada encontrado"));
+  assert.ok(!view.host.textContent.includes("Nenhum desenho aqui ainda"));
+  await click(buttonNamed(view.host, "Limpar filtros"));
+  await view.settle();
+  assert.equal(win.location.search, "?sort=name");
+  assert.ok(view.host.textContent.includes("Fluxo"));
+  await fill(field(view.host, "Buscar desenhos"), "zzz");
+  await lib.act(async () => new Promise((r) => setTimeout(r, 300)));
+  assert.ok(view.wanted({ sort: "name", q: "zzz" }));
+  assert.ok(view.host.textContent.includes("Nada encontrado"));
+  await click(buttonNamed(view.host, "Limpar busca"));
+  await view.settle();
+  assert.ok(view.host.textContent.includes("Fluxo"));
+  await view.unmount();
+});
+
+test("desenhos: quem já saiu do workspace continua legível no filtro do endereço", async () => {
+  const gone = "55555555-5555-4555-8555-555555555555";
+  const view = await drawings(`?owner=${gone}`);
+  const who = await tool(view.host, "Criado por");
+  assert.equal(who.value, gone);
+  assert.ok(options(who).includes("Pessoa fora do workspace"));
+  await view.unmount();
+});
+
+test("desenhos: abrir um desenho guarda a tela com a ordem e o filtro, para voltar a ela", async () => {
+  const view = await drawings(`?sort=created&owner=${BIA}`);
+  await click(view.host.querySelector('a[aria-label="Abrir Fluxo"]'));
+  assert.equal(win.location.pathname, "/w/time-teste/scene/44444444-4444-4444-8444-444444444444");
+  assert.deepEqual(win.history.state.from, { kind: "all", choice: { sort: "created", owner: BIA } });
+  await view.unmount();
+});
