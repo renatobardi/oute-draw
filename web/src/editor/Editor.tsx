@@ -1453,8 +1453,8 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
                 <div
                   className={cn(
                     "pointer-events-none absolute left-1/2 z-20 -translate-x-1/2",
-                    // Na página do link o aviso sobe acima do zoom e, só a quem vê, acima do de somente leitura (#533).
-                    call.inCall ? "bottom-32" : isMember ? "bottom-3" : canEdit ? "bottom-16" : "bottom-16 max-sm:bottom-32",
+                    // Na página do link, abaixo de 1280 px o aviso sobe acima do zoom e, a quem só vê, do de somente leitura (#533).
+                    call.inCall ? "bottom-32" : isMember ? "bottom-3" : canEdit ? "bottom-16 xl:bottom-3" : "bottom-16 max-sm:bottom-32 xl:bottom-3",
                     // A folha do painel cobre até 55% da altura a 390 px: o aviso sobe acima dela.
                     panel && !bare && "max-[760px]:bottom-[calc(55%+0.75rem)]",
                   )}
