@@ -9,6 +9,7 @@ import { budgetOf, framesOf, overBudget, type Frame } from "../dsl/frames.ts";
 import type { DiagramKind } from "../dsl/model.ts";
 import { applyOps, parseOps, type Preview } from "../dsl/ops.ts";
 import { toSceneElement } from "../engine/draw.ts";
+import { keepInScene, type KeepOptions } from "./keep.ts";
 
 type Obj = Record<string, unknown>;
 type El = Obj & SceneElement & { x: number; y: number; width: number; height: number; version: number };
@@ -70,7 +71,8 @@ const complete = (el: Obj): Obj => ({
 
 export const codeOf = (elements: readonly unknown[]): string => codeFromScene(elements as SceneElement[]) ?? "";
 
-export const applyCode = async (source: string, stored: readonly unknown[]): Promise<Applied> => {
+export const applyCode = async (source: string, stored: readonly unknown[], keep: KeepOptions = {}): Promise<Applied> => {
+  const started = Date.now();
   const code = source.replace(/\r\n?/g, "\n");
   const { diagram, errors, warnings, converted } = parseCode(code);
   if (errors.length) return { ok: false, errors, warnings };
@@ -79,8 +81,10 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
 
   const current = stored as El[];
   const old = new Map(current.map((el) => [el.id, el]));
-  const gone = new Set(decompile(current)?.owned ?? []);
-  const incoming = compiled.elements.map((el) => complete(toSceneElement(el)) as El);
+  const found = decompile(current);
+  const gone = new Set(found?.owned ?? []);
+  const hand = keepInScene(current, found, diagram, compiled.elements, started, keep);
+  const incoming = hand.elements.map((el) => complete(toSceneElement(el)) as El);
   const ids = new Set(incoming.map((el) => el.id));
   const live = current.filter((el) => !el.isDeleted);
   const before = live.filter((el) => gone.has(el.id));
@@ -107,13 +111,13 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
     const previous = old.get(el.id);
     // Setas feitas à mão que continuam presas a um nó seguem na lista dele.
     const bound = Array.isArray(previous?.boundElements) ? (previous.boundElements as { id: string }[]) : [];
-    const hand = bound.filter((b) => !gone.has(b.id) && !ids.has(b.id));
+    const drawnByHand = bound.filter((b) => !gone.has(b.id) && !ids.has(b.id));
     return {
       ...el,
       x: el.x + dx,
       y: el.y + dy,
       index: order[i],
-      boundElements: hand.length ? [...((el.boundElements as unknown[] | null) ?? []), ...hand] : el.boundElements,
+      boundElements: drawnByHand.length ? [...((el.boundElements as unknown[] | null) ?? []), ...drawnByHand] : el.boundElements,
       // O que entra tem que ganhar da cópia que já existe.
       version: num(previous?.version) + 1,
       versionNonce: nonce(),
@@ -123,7 +127,7 @@ export const applyCode = async (source: string, stored: readonly unknown[]): Pro
   const removed = before
     .filter((el) => !ids.has(el.id))
     .map((el) => ({ ...el, isDeleted: true, version: num(el.version) + 1, versionNonce: nonce(), updated }));
-  return { ok: true, code: kept, warnings: [...warnings, ...(compiled.warnings ?? [])], elements: [...removed, ...placed], files: compiled.files };
+  return { ok: true, code: kept, warnings: [...warnings, ...(compiled.warnings ?? []), ...hand.warnings], elements: [...removed, ...placed], files: compiled.files };
 };
 
 export type Checked = { ok: false; errors: Problem[] } | { ok: true; frames: Frame[]; overBudget: string[]; kind?: DiagramKind };

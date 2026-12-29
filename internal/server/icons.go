@@ -189,13 +189,24 @@ func (s *Server) teamIcons(ctx context.Context) ([]dsl.TeamIcon, map[string]stri
 }
 
 // applyCode runs the diagram language with the team's icons known to it, and puts the
-// pictures of the ones the diagram uses into its files.
-func (s *Server) applyCode(ctx context.Context, code string, elements []json.RawMessage) (dsl.Result, error) {
+// pictures of the ones the diagram uses into its files. styleID is the team's style the drawing
+// picked, nil for the default; it only matters when there are elements.
+func (s *Server) applyCode(ctx context.Context, code string, elements []json.RawMessage, styleID *string) (dsl.Result, error) {
 	team, ids, err := s.teamIcons(ctx)
 	if err != nil {
 		return dsl.Result{}, err
 	}
-	res, err := s.dsl.ApplyWith(ctx, code, elements, team)
+	var style json.RawMessage
+	if len(elements) > 0 {
+		t, err := s.store.SceneStyle(ctx, styleID)
+		if err != nil {
+			return dsl.Result{}, err
+		}
+		if style, err = json.Marshal(t); err != nil {
+			return dsl.Result{}, err
+		}
+	}
+	res, err := s.dsl.ApplyWith(ctx, code, elements, team, style)
 	if err != nil {
 		return dsl.Result{}, err
 	}

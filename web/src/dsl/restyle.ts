@@ -621,7 +621,7 @@ const restyleWith = (
 
   // O que o diagrama liga de volta: as mesmas ligações que o layout desviou.
   const drawn = arrows.flatMap((a) => (a.meta?.k === "edge" ? [{ id: a.el.id, meta: a.meta }] : [])).sort((a, b) => num(a.meta.i) - num(b.meta.i));
-  const isBack = returnEdges({ edges: drawn.map((a) => a.meta) } as unknown as Diagram);
+  const isBack = !reroute ? [] : returnEdges({ edges: drawn.map((a) => a.meta) } as unknown as Diagram);
   // Na raia nenhuma ligação passa sobre um passo (#439), nem na tabela sobre uma entidade (#440): todas são conferidas como as de volta, com qualquer conector.
   const table = [...tiles.values()].some((el) => (dslOf(el) as { table?: unknown }).table === 1);
   const strict = live.some((el) => {
