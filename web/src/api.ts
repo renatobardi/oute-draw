@@ -2,7 +2,7 @@ import { knownMessage, serverMessage } from "./apiMessages.ts";
 import { ifNoneMatch, readAnswer } from "./conditional.ts";
 import { NEEDS_ACCEPTANCE, askAcceptance, readLegal, type Legal } from "./legal.ts";
 import { liveProtocols } from "./live.ts";
-import { apiPath, currentWorkspace, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
+import { apiPath, currentWorkspace, listId, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
 import type { Preview } from "./dsl/ops.ts";
 import type { ChatAnswer, ChatRequest } from "./editor/chat.ts";
 import type { AuditPage } from "./pages/workspace/auditText.ts";
@@ -583,6 +583,8 @@ export const api = {
   deleteCollection: (id: string) => request<void>("DELETE", w(`/api/collections/${id}`)),
 
   scenes: (f: { collection?: string; q?: string; trash?: boolean; owner?: string; sort?: string }, have?: SceneMeta[]) => {
+    // O endereço de uma coleção aceita um id que o servidor recusa na lista; desenho nenhum está nele.
+    if (f.collection && f.collection !== "none" && !listId(f.collection)) return Promise.resolve(have ?? []);
     const p = new URLSearchParams();
     if (f.sort) p.set("sort", f.sort);
     if (f.owner) p.set("owner", f.owner);

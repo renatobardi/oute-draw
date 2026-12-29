@@ -47,8 +47,6 @@ export const setWorkspace = (slug: string | null) => {
 };
 export const currentWorkspace = (): string | null => current;
 
-// ---------------------------------------------------------------- endereços do app
-
 // ---------------------------------------------------------------- a ordem e o filtro de uma lista de desenhos
 
 /** As ordens da lista de desenhos, na ordem em que a tela as oferece. A primeira é a de quem não escolhe. */
@@ -66,7 +64,7 @@ export interface ListChoice {
 
 // Os ids que o servidor aceita num filtro (`store.SceneFilter.Listed`).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const uuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+export const listId = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 
 const LISTS = new Set(["all", "none", "collection", "trash"]);
 
@@ -76,10 +74,12 @@ export const readChoice = (raw: unknown, kind: Page["kind"]): ListChoice | undef
   const { sort, owner, collection } = raw as Record<string, unknown>;
   const out: ListChoice = {};
   if (sort !== SCENE_SORTS[0] && SCENE_SORTS.includes(sort as SceneSort)) out.sort = sort as SceneSort;
-  if (uuid(owner)) out.owner = owner;
-  if (kind === "all" && (collection === "none" || uuid(collection))) out.collection = collection;
+  if (listId(owner)) out.owner = owner;
+  if (kind === "all" && (collection === "none" || listId(collection))) out.collection = collection;
   return Object.keys(out).length ? out : undefined;
 };
+
+// ---------------------------------------------------------------- endereços do app
 
 export type Page =
   | { kind: "all"; choice?: ListChoice }
