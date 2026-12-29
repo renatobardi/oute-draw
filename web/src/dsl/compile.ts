@@ -8,11 +8,12 @@ import { ensureTeamStyle, withTeamDefaults } from "./team.ts";
 import type { SceneElement } from "./decompile.ts";
 import { CAPTION_HEIGHT, CAPTION_TEXT, EDGE_TEXT, LABEL_GAP, LINE, NODE_TEXT, PILL_TEXT, TILE, groupPill, layoutDiagram, pillWidth, textWidth, type Box, type Layout } from "./layout.ts";
 import { layoutSequence } from "./sequence.ts";
+import { CARD_ICON, CARD_PAD, layoutGrid } from "./grid.ts";
 import { layoutSwimlane } from "./swimlane.ts";
 import { HEAD_OF, HEADER, KEY_TEXT, PAD, ROW, TABLE_ID, fieldText, gapOf, keyText, keyWidth, layoutTable } from "./table.ts";
 import { BLOCK_H, BLOCK_WARNING, blockOf, captionSpot, floorCorners, type Point } from "./iso.ts";
 import { NOTE_TEXT, TITLE_TEXT, annotate } from "./annotate.ts";
-import type { Cardinality, Diagram, DiagramField, DiagramGroup, DiagramEdge, DiagramKind, DiagramNode, DiagramStyle, Lang, Problem, Role, Shape } from "./model.ts";
+import type { Cardinality, Diagram, DiagramBoard, DiagramField, DiagramGroup, DiagramEdge, DiagramKind, DiagramNode, DiagramStyle, Lang, Problem, Role, Shape } from "./model.ts";
 import { lineGeometry, restyle, type EdgeRoute } from "./restyle.ts";
 
 /** O que o diagrama inteiro guarda; vai num elemento só. */
@@ -21,13 +22,18 @@ export interface DslDocument {
   style: DiagramStyle;
   /** O código como a pessoa escreveu (comentários e ordem inclusos). */
   source: string;
-  /** O modo do diagrama: na sequência (#382) o desenho se lê como participantes e mensagens; na raia (#439), cada grupo é uma faixa; na tabela (#440), cada nó é uma entidade, ou não há nó e o quadro traz as células. */
+  /** O modo do diagrama: na sequência (#382) o desenho se lê como participantes e mensagens; na raia (#439), cada grupo é uma faixa; na tabela (#440), cada nó é uma entidade, ou não há nó e o quadro traz as células; na grade (#441), cada nó é um cartão. */
   kind?: DiagramKind;
 }
 
 export type DslMeta =
   // `iso` (#447): o nó é um bloco; `shape` guarda a `forma` do código, que na vista isométrica não muda o desenho.
-  | { k: "node"; id: string; group: string | null; order: number; declared?: Role; eff: Role; icon?: string; iso?: 1; shape?: Shape; table?: 1; grid?: [number, number]; doc?: DslDocument }
+  | { k: "node"; id: string; group: string | null; order: number; declared?: Role; eff: Role; icon?: string; iso?: 1; shape?: Shape; table?: 1; grid?: [number, number]; at?: [number, number, number]; doc?: DslDocument }
+  // Grade (#441). `at` no nó: é um cartão, na coluna e na linha dadas (a partir de 0), com tantas colunas de largura. O quadro
+  // guarda os nomes como foram escritos; cada nome é um texto, e cada traço, uma linha.
+  | ({ k: "board"; doc?: DslDocument } & DiagramBoard)
+  | { k: "bname"; of: "column" | "row" | "axis"; i: number }
+  | { k: "brule"; of: "column" | "row"; i: number }
   // Lateral esquerda, lateral direita ou corpo do cilindro de um bloco (#447).
   | { k: "nside"; id: string; part: "left" | "right" | "body" }
   | { k: "nlabel" | "ncaption" | "icon"; id: string }
@@ -107,7 +113,7 @@ const paint = (elements: ModelElement[], style: DiagramStyle): Compiled => {
 export const compileLayout = (d: Diagram, layout: Layout, source: string): Compiled => {
   const elements: ModelElement[] = [];
   let doc: DslDocument | undefined = { lang: d.lang, style: d.style, source, ...(d.kind ? { kind: d.kind } : {}) };
-  // Só o primeiro nó ou grupo leva o documento.
+  // Só o quadro da grade, ou o primeiro nó ou grupo, leva o documento.
   const takeDoc = () => {
     const out = doc;
     doc = undefined;
@@ -244,9 +250,9 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
     const t = text(value, 0, cy, size, color, font);
     push(id, "text", { ...t.box, x }, meta, { ...t.extra, text: { ...t.extra.text, align: "left" }, groups });
   };
-  const rule = (id: string, owner: string, groups: string[], stroke: string, points: Point[]) => {
+  const rule = (id: string, owner: string | DslMeta, groups: string[], stroke: string, points: Point[]) => {
     const { points: local, ...geometry } = lineGeometry(points);
-    push(id, "line", geometry, { k: "nrule", id: owner }, {
+    push(id, "line", geometry, typeof owner === "string" ? { k: "nrule", id: owner } : owner, {
       groups,
       style: { stroke, fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100, roundness: null },
       path: { points: local },
@@ -290,7 +296,47 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
       }),
     );
   }
+  // Grade (#441): o quadro sem fundo (um clique numa célula vazia não o pega), os traços e os nomes, e os cartões por cima.
+  if (d.board && layout.board) {
+    const { box, xs, ys, names } = layout.board;
+    const line = `${ROLE_COLORS.externo.stroke}73`;
+    const groups = ["dsl-bg"];
+    push("dsl-b", "rectangle", box, { k: "board", ...d.board, doc: takeDoc() }, { ...shape(line, "transparent", 11), groups });
+    xs.slice(1, -1).forEach((x, i) => rule(`dsl-b-c-${i}`, { k: "brule", of: "column", i }, groups, line, [[x, box.y], [x, box.y + box.height]]));
+    ys.slice(1, -1).forEach((y, i) => rule(`dsl-b-l-${i}`, { k: "brule", of: "row", i }, groups, line, [[box.x, y], [box.x + box.width, y]]));
+    for (const { of, i, value, cx, cy } of names) {
+      const t = text(value, cx, cy, NODE_TEXT, INK);
+      // O eixo vertical é girado e se lê de baixo para cima.
+      push(`dsl-b-${of}-${i}`, "text", t.box, { k: "bname", of, i }, { ...t.extra, groups, ...(of === "axis" && i === 1 ? { angle: 1.5 * Math.PI } : {}) });
+    }
+  }
+  // O cartão ocupa a largura das colunas dele. O ícone fica dentro, à esquerda, e o nome e a legenda, no meio.
+  const cardElement = (n: DiagramNode) => {
+    const box = layout.nodes[n.id];
+    const eff = effectiveRole(d, n.role, null);
+    const { stroke, soft } = ROLE_COLORS[eff];
+    const groups = [`dsl-ng-${n.id}`];
+    const shaped = n.icon ? undefined : n.shape;
+    const { column, row, span } = n.cell!;
+    const meta: DslMeta = { k: "node", id: n.id, group: null, order: n.order, declared: n.role, eff, icon: n.icon, at: [column, row, span] };
+    const look = shaped ? { style: { ...shape(`${stroke}40`, soft, 0).style, roundness: null } } : shape(`${stroke}40`, soft, 11);
+    push(`dsl-n-${n.id}`, shaped ? FORMS[shaped] : "rectangle", box, meta, { ...look, role: eff, groups, bound: [] });
+    const cy = box.y + box.height / 2;
+    if (n.icon) {
+      const side = CARD_ICON(n.icon);
+      push(`dsl-n-${n.id}-icon`, "image", { x: box.x + CARD_PAD, y: cy - side / 2, width: side, height: side }, { k: "icon", id: n.id }, {
+        groups,
+        style: { stroke: "transparent", fill: "transparent", fillStyle: "solid", strokeWidth: 1, strokeStyle: "solid", roughness: 0, opacity: 100 },
+        image: { status: "saved", scale: [1, 1] },
+      });
+    }
+    const cx = box.x + box.width / 2;
+    const labelY = cy - (n.caption ? CAPTION_HEIGHT / 2 : 0);
+    addText(`dsl-n-${n.id}-label`, { k: "nlabel", id: n.id }, groups, text(n.label, cx, labelY, NODE_TEXT, INK));
+    if (n.caption) addText(`dsl-n-${n.id}-caption`, { k: "ncaption", id: n.id }, groups, text(n.caption, cx, labelY + (NODE_TEXT * LINE) / 2 + CAPTION_HEIGHT / 2, CAPTION_TEXT, CAPTION));
+  };
   if (d.kind === "table") d.nodes.forEach(entityElement);
+  else if (d.board) d.nodes.forEach(cardElement);
   else if (layout.iso) {
     // Mais perto da tela por último: `x + y` do centro da pegada, no plano.
     const behind = (n: DiagramNode) => layout.iso!.feet[n.id].x + layout.iso!.feet[n.id].y + layout.iso!.feet[n.id].side;
@@ -387,7 +433,7 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string): Compi
 };
 
 /** As posições do diagrama, com o layout do modo dele. */
-export const layoutFor = async (d: Diagram): Promise<Layout> => (d.kind === "sequence" ? layoutSequence(d) : d.kind === "swimlane" ? layoutSwimlane(d) : d.kind === "table" ? layoutTable(d) : layoutDiagram(d));
+export const layoutFor = async (d: Diagram): Promise<Layout> => (d.kind === "sequence" ? layoutSequence(d) : d.kind === "swimlane" ? layoutSwimlane(d) : d.kind === "table" ? layoutTable(d) : d.kind === "grid" ? layoutGrid(d) : layoutDiagram(d));
 
 export const compileDiagram = async (d: Diagram, source: string): Promise<Compiled> => {
   // O desenho novo e o que a IA gera nascem no estilo do time; o que o código escreve vale mais.

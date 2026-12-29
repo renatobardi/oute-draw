@@ -378,7 +378,7 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
       })
       .catch((e: unknown) => {
         const kind = engine ? styleFromScene(engine.elements())?.kind : undefined;
-        notice(reviewFailureText(e instanceof ApiError ? e.status : 0, kind === "swimlane", kind === "table"));
+        notice(reviewFailureText(e instanceof ApiError ? e.status : 0, kind === "swimlane", kind === "table", kind === "grid"));
       })
       .finally(() => setReviewing(false));
   }, [sceneId, notice, loadComments, engine]);
@@ -482,6 +482,9 @@ export const Editor = ({ door, me, present, embed, onRefused, onOffline }: Props
         }
         case "comments":
           loadComments();
+          return;
+        case "document":
+          void docRef.current?.storedChanged();
           return;
         case "reload":
         case "meta":

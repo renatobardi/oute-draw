@@ -28,8 +28,22 @@ export interface Layout {
   pills?: Record<string, Box>;
   /** Só na tabela simples (#440): o quadro e as bordas das colunas e das linhas. */
   grid?: { box: Box; xs: number[]; ys: number[] };
+  /**
+   * Só na grade (#441): o quadro, as bordas das colunas e das linhas (com a dos nomes, se houver), o que o quadro ocupa com os
+   * eixos, e onde vai o meio de cada nome.
+   */
+  board?: { box: Box; outer: Box; xs: number[]; ys: number[]; names: BoardName[] };
   /** Só na vista isométrica (#447): o plano de onde saiu a projeção. `nodes` e `groups` são as silhuetas na tela. */
   iso?: IsoLayout;
+}
+
+/** Um nome da grade: da coluna ou da linha `i`, ou do eixo horizontal (0) ou vertical (1). */
+export interface BoardName {
+  of: "column" | "row" | "axis";
+  i: number;
+  value: string;
+  cx: number;
+  cy: number;
 }
 
 /** Linha de vida: o x da coluna, e de onde a onde ela desce. */

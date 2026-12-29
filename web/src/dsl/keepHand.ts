@@ -11,7 +11,7 @@ import { decompile, metaOf, readDoc, type SceneElement } from "./decompile.ts";
 import { drawParsed, type DrawTarget } from "./drawParsed.ts";
 import { codeFromScene, parseCode } from "./index.ts";
 import { pairGroups } from "./merge.ts";
-import type { Diagram, Problem } from "./model.ts";
+import type { Diagram, DiagramStyle, Problem } from "./model.ts";
 import { TABLE_ID } from "./table.ts";
 
 type El = SceneElement & Record<string, unknown>;
@@ -40,6 +40,11 @@ const partOf = (el: El): string | null => {
       return `n ${m.id} cell:${m.r}:${m.c}`;
     case "nrule":
       return `n ${m.id} nrule:${el.id.startsWith("dsl-r-") && m.id === TABLE_ID ? el.id : ""}`;
+    // Grade (#441): o quadro, e cada nome e cada traço pela ordem.
+    case "board":
+      return "b board board";
+    case "bname": case "brule":
+      return `b board ${m.k}:${m.of}:${m.i}`;
     case "group": case "gpill": case "gname":
       return `g ${m.gid} ${m.k}`;
     case "edge": case "msg":
@@ -116,6 +121,14 @@ const wasPart = (now: Diagram, next: Diagram) => {
       const r = Number(a) && nth(next.table.rows.map((x) => x[0]), Number(a) - 1, now.table.rows.map((x) => x[0])) + 1;
       const c = nth(next.table.columns, Number(b), now.table.columns);
       return (Number(a) && !r) || c < 0 ? null : `n ${id} cell:${r}:${c}`;
+    }
+    // Na grade, o nome segue a coluna ou a linha dele quando entra outra antes.
+    if (piece === "bname" && a !== "axis") {
+      const names = (d: Diagram) => (a === "column" ? d.board?.columns : d.board?.rows);
+      const [old, list] = [names(now), names(next)];
+      if (!Array.isArray(old) || !Array.isArray(list)) return null;
+      const at = old.indexOf(list[Number(b)]);
+      return at < 0 ? null : `b board bname:${a}:${at}`;
     }
     if (kind === "g") return groups.has(id) ? `g ${groups.get(id)} ${what}` : null;
     if (kind === "e") return edges.has(Number(id)) ? `e ${edges.get(Number(id))} ${what}` : null;
@@ -209,6 +222,13 @@ export const keepHand = (elements: readonly SceneElement[], now: Diagram, base: 
 const TRIES = 3;
 
 /**
+ * O código novo com a paleta escolhida no painel (#583), que mora no desenho e não no código. O Alto contraste não usa a `cor`
+ * do código: se o código novo diz outra, vale o código, e a paleta sai.
+ */
+const withPalette = (next: Diagram, now: Diagram | undefined, palette: DiagramStyle["palette"]): Diagram =>
+  !palette || (palette === "contraste" && next.style.color && next.style.color !== now?.style.color) ? next : { ...next, style: { ...next.style, palette } };
+
+/**
  * `drawParsed` de "Aplicar" (#578): o que a mão tinha posto no diagrama de agora fica no novo. A conta pede o que o código de
  * agora desenharia, então são dois layouts; um só quando o código não mudou ou não há diagrama. Se ele não se desenha, o
  * novo entra como sai do código.
@@ -226,15 +246,16 @@ export const drawKeepingHand = async (
     const read = now === null ? null : parseCode(now);
     const here = read && !read.errors.length ? read.diagram : null;
     // A paleta escolhida no painel mora no desenho, não no código: sem ela, a cor dela pareceria posta à mão.
-    const palette = readDoc(engine.elements())?.doc.style.palette;
+    const palette = now === null ? undefined : readDoc(engine.elements())?.doc.style.palette;
+    const wanted = withPalette(diagram, read?.diagram, palette);
     if (here && palette) here.style.palette = palette;
     let base: readonly ModelElement[] | undefined;
-    if (here && (now !== kept || palette)) {
+    if (here && now !== kept) {
       try {
         await prepare(here.nodes.map((n) => n.icon));
         base = (await compileDiagram(here, now!)).elements;
       } catch {
-        return drawParsed(engine, diagram, kept, prepare, proceed, warn);
+        return drawParsed(engine, wanted, kept, prepare, proceed, warn);
       }
     }
     // Na última vez entra de todo jeito, como "Aplicar" sempre fez.
@@ -243,10 +264,10 @@ export const drawKeepingHand = async (
       elements: () => engine.elements(),
       applyDiagram: (fresh, files, remove) => {
         const drawn = fresh as readonly ModelElement[];
-        engine.applyDiagram(here ? keepHand(engine.elements(), here, base ?? drawn, diagram, drawn) : drawn, files, remove);
+        engine.applyDiagram(here ? keepHand(engine.elements(), here, base ?? drawn, wanted, drawn) : drawn, files, remove);
       },
     };
-    if (await drawParsed(target, diagram, kept, prepare, () => proceed() && still(), warn)) return true;
+    if (await drawParsed(target, wanted, kept, prepare, () => proceed() && still(), warn)) return true;
     if (!proceed()) return false;
   }
 };

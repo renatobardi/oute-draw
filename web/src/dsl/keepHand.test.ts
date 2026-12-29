@@ -6,6 +6,7 @@ import { toSceneElement } from "../engine/draw.ts";
 import { drawParsed, type DrawTarget } from "./drawParsed.ts";
 import { OUTE_STYLE, applyTeamStyle, codeFromScene, parseCode, restyleScene, withStyle, type SceneElement, type StyleChange } from "./index.ts";
 import { compileDiagram } from "./compile.ts";
+import { readDoc } from "./decompile.ts";
 import { drawKeepingHand, keepHand } from "./keepHand.ts";
 import { STYLE_PRESETS } from "./presets.ts";
 
@@ -36,10 +37,16 @@ const CODE = 'titulo "Loja"\ngrupo "API" papel: servico {\n  api "API"\n}\nbanco
 const SEQUENCE = 'sequencia\ncliente "Cliente"\napi "API"\ncliente > api : pede\napi --> cliente : responde\n';
 const MORE = 'fila "Fila"\napi > fila\n';
 
+/** O código desenhado com a paleta que o desenho escolheu, como se a mão não tivesse posto nada. */
+const drawChosen: typeof drawParsed = (engine, diagram, kept, ...rest) => {
+  const palette = readDoc(engine.elements())?.doc.style.palette;
+  return drawParsed(engine, palette ? { ...diagram, style: { ...diagram.style, palette } } : diagram, kept, ...rest);
+};
+
 /** O que "Aplicar" entrega, com e sem a preservação, partindo do mesmo desenho. */
 const bothSend = async (before: string, after: string, restyle: StyleChange[] = []) => {
   const [plain, kept] = [fakeEngine(), fakeEngine()];
-  for (const [engine, how] of [[plain, drawParsed], [kept, drawKeepingHand]] as const) {
+  for (const [engine, how] of [[plain, drawChosen], [kept, drawKeepingHand]] as const) {
     await draw(drawParsed, engine, before);
     for (const change of restyle) engine.patch(restyleScene(engine.elements(), change).patches);
     await draw(how, engine, after);
@@ -87,6 +94,48 @@ const codeAfter = async (restyle: StyleChange[]) => {
   for (const change of restyle) engine.patch(restyleScene(engine.elements(), change).patches);
   return codeFromScene(engine.elements())!;
 };
+
+for (const palette of ["oute", "contraste"] as const)
+  test(`#583: a paleta "${palette}" escolhida no painel fica depois do Aplicar, com o mesmo código ou um nó a mais`, async () => {
+    applyTeamStyle(OTHER);
+    try {
+      const preset = STYLE_PRESETS.find((p) => p.palette === "contraste")!;
+      const change: StyleChange = { style: palette === "oute" ? { palette } : { ...preset.style, palette } };
+      for (const more of ["", MORE]) {
+        const engine = fakeEngine();
+        await draw(drawParsed, engine, CODE);
+        engine.patch(restyleScene(engine.elements(), change).patches);
+        const { strokeColor, backgroundColor } = engine.get("dsl-n-banco");
+        const code = codeFromScene(engine.elements())!;
+        engine.patch(new Map([["dsl-n-api", { strokeColor: "#ff0000" }]]));
+        await draw(drawKeepingHand, engine, code + more);
+        assert.equal(readDoc(engine.elements())?.doc.style.palette, palette);
+        assert.equal(engine.get("dsl-n-banco").strokeColor, strokeColor);
+        assert.equal(engine.get("dsl-n-banco").backgroundColor, backgroundColor);
+        assert.equal(engine.get("dsl-n-api").strokeColor, "#ff0000", "a cor à mão fica");
+      }
+    } finally {
+      applyTeamStyle(OUTE_STYLE);
+    }
+  });
+
+test("#583: o código diz outra cor ou outro estilo: vale o código, e só o Alto contraste, que não usa a cor, sai", async () => {
+  for (const [change, after, palette] of [
+    [{ style: { palette: "oute" } }, { color: "strong" }, "oute"],
+    [{ style: { palette: "contraste", color: "pastel" } }, { color: "strong" }, undefined],
+    [{ style: { palette: "contraste", color: "pastel" } }, { finish: "sketch" }, "contraste"],
+  ] as const) {
+    const [engine, fresh] = [fakeEngine(), fakeEngine()];
+    await draw(drawParsed, engine, CODE);
+    engine.patch(restyleScene(engine.elements(), change).patches);
+    const code = withStyle(codeFromScene(engine.elements())!, after);
+    await draw(drawKeepingHand, engine, code);
+    assert.equal(readDoc(engine.elements())?.doc.style.palette, palette, JSON.stringify(after));
+    const { diagram } = parseCode(code);
+    assert.ok(await drawParsed(fresh, { ...diagram, style: { ...diagram.style, ...(palette ? { palette } : {}) } }, code));
+    assert.equal(engine.sent.at(-1), fresh.sent.at(-1));
+  }
+});
 
 const HAND = { link: "https://exemplo.test/", locked: true, opacity: 40, strokeColor: "#ff0000", backgroundColor: "#00ff00", strokeWidth: 4 };
 const pick = (el: El) => Object.fromEntries(Object.keys(HAND).map((k) => [k, el[k]]));

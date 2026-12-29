@@ -495,6 +495,9 @@ const restyleWith = (
   };
   /** Bloco da vista isométrica (#447): o texto fica no losango do topo e o externo é tracejado. */
   const isoOf = (tile: SceneElement) => !!(dslOf(tile) as { iso?: unknown }).iso;
+  /** Cartão da grade (#441): como no bloco, o ícone e o texto ficam dentro. */
+  const cardOf = (tile: SceneElement) => !!(dslOf(tile) as { at?: unknown }).at;
+  const insideOf = (tile: SceneElement) => isoOf(tile) || cardOf(tile);
   const dashedIfExternal = (tile: SceneElement, look: { strokeStyle: string }) => (isoOf(tile) && !high && roleOfTile(tile) === "externo" ? { strokeStyle: "dashed" } : { strokeStyle: look.strokeStyle });
   const iconOf = (tile: SceneElement) => {
     const icon = (dslOf(tile) as { icon?: unknown }).icon;
@@ -509,25 +512,29 @@ const restyleWith = (
     return m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" || m?.k === "nfield" || m?.k === "nkey" || m?.k === "nrule" || m?.k === "cell" ? nodeOf.get(m.id) : undefined;
   };
 
+  /** O texto no tipo e no tamanho do estilo, com o meio no mesmo lugar. */
+  const sized = (el: SceneElement): Patch => {
+    const size = nodeTextSize(style);
+    const lines = String(el.text ?? "").split("\n");
+    const width = Math.max(...lines.map((l) => textWidth(l, size, style.font === "mono")));
+    const height = round(size * LINE * lines.length);
+    const at = box(el);
+    // Sem arredondar: é a mesma conta do compilador, e um resto aqui deslocaria o próximo "Aplicar".
+    return { fontFamily: FONTS[style.font], fontSize: size, width, height, x: at.x + at.width / 2 - width / 2, y: at.y + at.height / 2 - height / 2 };
+  };
+
   const label = (el: SceneElement, tile: SceneElement) => {
     const icon = iconOf(tile);
     const patch: Patch = {};
-    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), iconStyle(icon), !icon || isoOf(tile)).text;
+    if (does.has("color")) patch.strokeColor = nodeColors(roleOfTile(tile), iconStyle(icon), !icon || insideOf(tile)).text;
     if (does.has("font") || does.has("text")) {
-      const size = nodeTextSize(style);
-      const lines = String(el.text ?? "").split("\n");
-      const width = Math.max(...lines.map((l) => textWidth(l, size, style.font === "mono")));
-      const height = round(size * LINE * lines.length);
       const at = box(el);
-      patch.fontFamily = FONTS[style.font];
-      patch.fontSize = size;
-      patch.width = width;
-      patch.height = height;
-      // Sem arredondar: é a mesma conta do compilador, e um resto aqui deslocaria o próximo "Aplicar".
+      Object.assign(patch, sized(el));
+      const { width, height } = patch as { width: number; height: number };
       // O campo e a primeira célula de uma linha da tabela (#440) crescem para a direita.
       patch.x = (el as { textAlign?: unknown }).textAlign === "left" && (dslOf(el)?.k === "nfield" || dslOf(el)?.k === "cell") ? at.x : at.x + at.width / 2 - width / 2;
       // Embaixo do ícone o nome cresce para baixo; dentro da caixa continua no meio.
-      patch.y = icon && !isoOf(tile) && typeof el.containerId !== "string" ? at.y : at.y + at.height / 2 - height / 2;
+      patch.y = icon && !insideOf(tile) && typeof el.containerId !== "string" ? at.y : at.y + at.height / 2 - height / 2;
     }
     set(el, patch);
   };
@@ -569,9 +576,9 @@ const restyleWith = (
 
     if (m?.k === "node") {
       const icon = iconOf(el);
-      const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(el), iconStyle(icon), !icon || isoOf(el));
+      const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(el), iconStyle(icon), !icon || insideOf(el));
       // O quadrado da peça não se pinta: a peça é o desenho (#451).
-      const own = icon && isPiece(icon) ? { strokeColor: "transparent", backgroundColor: "transparent", strokeWidth: 1, fillStyle: "solid", strokeStyle: "solid" } : { strokeColor, backgroundColor, strokeWidth, fillStyle, ...dashedIfExternal(el, { strokeStyle }) };
+      const own = icon && isPiece(icon) && !cardOf(el) ? { strokeColor: "transparent", backgroundColor: "transparent", strokeWidth: 1, fillStyle: "solid", strokeStyle: "solid" } : { strokeColor, backgroundColor, strokeWidth, fillStyle, ...dashedIfExternal(el, { strokeStyle }) };
       set(el, { ...sketch, ...(does.has("color") ? own : {}) });
     } else if (m?.k === "nside") {
       // Lateral do bloco: o tom do papel do nó, mais escuro; assim vale também na paleta do time (#447).
@@ -606,6 +613,12 @@ const restyleWith = (
         patch.strokeColor = line ? (strong ? `${PAPER}80` : nodeColors(role, style, true).strokeColor) : strong ? PAPER : ROLE_COLORS[role].ink;
       }
       set(el, patch);
+    } else if (m?.k === "board" || m?.k === "brule") {
+      // Grade (#441): o quadro e os traços, na cor da borda de um grupo externo, sempre cheios e sem fundo.
+      const { strokeColor, strokeWidth } = groupColors("externo", style);
+      set(el, { ...sketch, ...(does.has("color") ? { strokeColor, strokeWidth, strokeStyle: "solid" } : {}) });
+    } else if (m?.k === "bname") {
+      if (does.has("font") || does.has("text")) set(el, sized(el));
     } else if (m?.k === "ncaption") {
       continue;
     } else if (!m && el.type === "image") {
@@ -639,7 +652,7 @@ const restyleWith = (
     const patch: Patch = {};
     const iso = isoOf(tile);
     // No bloco a legenda está numa lateral, que é cheia no modo forte e mais escura que o papel nos outros.
-    const filled = !high && (iso || !iconOf(tile)) && style.color === "strong";
+    const filled = !high && (insideOf(tile) || !iconOf(tile)) && style.color === "strong";
     if (does.has("color")) patch.strokeColor = filled ? PAPER : high || iso ? INK : CAPTION;
     if (name && !iso && (does.has("font") || does.has("text"))) {
       const above = box({ ...name, ...patches.get(name.id) });

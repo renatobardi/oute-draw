@@ -88,6 +88,7 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `list_collections` | `read` | `GET /api/v1/collections` | Lista as coleções |
 | `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão, código e `ids`: os nós, grupos e ligações que `edit_scene` pode citar |
 | `get_document` | `read` | `GET /api/v1/scenes/{id}/document` | O [documento](documento.md#leitura-por-agente) do desenho em Markdown, com `version` e `warnings` |
+| `update_document` | `write` | `PUT /api/v1/scenes/{id}/document` | Troca o texto inteiro do documento por um Markdown; pede a `version` da leitura |
 | `export_image` | `read` | `GET /api/v1/scenes/{id}/export?format=` | A imagem do desenho. Com `format: "png"`, a imagem em si, para o agente que vê imagens conferir o que fez (`width` de 64 a 2400, 1200 por padrão, até 2 MiB). Sem `format`, o texto de um SVG, até 512 KiB |
 | `export_scene` | `read` | `GET /api/v1/scenes/{id}/export?format=` | O arquivo do desenho, em `.draw` (o padrão) ou `.excalidraw`, até 512 KiB |
 | `list_comments` | `read` | `GET /api/v1/scenes/{id}/comments` | Comentários, cada um com a origem |
@@ -113,7 +114,7 @@ O agente só vê as ferramentas que o token permite.
 - **A única rota sem ferramenta** é `GET /api/v1/openapi.json`: é a descrição da própria REST, e no MCP cada ferramenta
   já traz a sua. Um teste confere que toda rota tem ferramenta e toda ferramenta tem rota.
 - **Cada ferramenta diz o que faz ao workspace**, nas anotações do protocolo, e o cliente usa isso para decidir quando
-  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `apply_diff`, `edit_scene`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
+  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `update_document`, `apply_diff`, `edit_scene`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
   se repetir a chamada não muda mais nada (`apply_diff`, `edit_scene`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment`,
   `trash_scene`, `restore_scene`, `delete_scene` e `review_scene` não são assim); e se fala com algo de fora do Draw (só `review_scene`, que chama o provedor de IA).
 - **A linguagem** vai na descrição de `create_scene`, que todo cliente lê, e também é o recurso MCP
@@ -150,6 +151,7 @@ Em vez de reescrever o código ou achar trechos nele, o agente cita o que muda p
 - **Raia.** Um desenho em [raia](dsl.md#raia) recusa **todas** as operações (422, com o que usar no lugar): mude o código inteiro ou
   um trecho dele. A revisão também o recusa (422).
 - **Tabela.** Um desenho em [tabela](dsl.md#tabela) recusa as operações do mesmo jeito.
+- **Grade.** Um desenho em [grade](dsl.md#grade), também.
 - **Tudo ou nada.** Uma operação inválida (desconhecida, campo que ela não tem, tipo errado, id que não existe ou
   que já existe, grupo dentro de si mesmo ou fundo demais, mais de 50 operações) recusa **todas**: 422 com a lista
   (até 10 linhas, a primeira é `Operação N (op): o motivo`), e nada é gravado. Corpo de 0 ou mais de 50 operações:
@@ -179,8 +181,33 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
   estragado, ou que passa do tempo (20 s) ou da memória da conversão. 503 com `Retry-After`: a leitura esperou a vez
   por mais de 30 s, ou o conversor ficou ocupado por 5 s.
 - **A vez.** O servidor converte um documento de agente por vez, com um lugar na fila por workspace, e deixa a
-  exportação de um workspace passar na frente ([limites](limites.md#documento-lido-por-agente)). Uma leitura pode
+  exportação de um workspace passar na frente ([limites](limites.md#documento-lido-e-gravado-por-agente)). Uma leitura pode
   demorar mais por isso.
+
+### Gravar o documento (`update_document`)
+
+`PUT /api/v1/scenes/{id}/document`, com `{"markdown": "...", "version": 123}`. Troca o texto inteiro. Resposta (200): `id`,
+`url`, `version` (a nova) e `warnings` (o que foi convertido em outra coisa e o que pode ter se perdido).
+
+- **Leia antes.** O documento não tem histórico: o que sai do texto não volta. O agente lê, muda o Markdown que veio e
+  manda tudo de volta com a `version` da leitura. O que cada Markdown vira está em
+  [Markdown no documento](documento.md#markdown-no-documento).
+- **`version`** só pode faltar quando a leitura responde 0, isto é, quando ninguém gravou nada ainda. Um documento que teve
+  texto e foi apagado tem `version`, e ela é pedida. Sem ela, 400; diferente da atual, 409. Nos dois casos nada muda.
+- **Sem corrida.** A conversão leva segundos e não segura o documento. A gravação só vale se ele ainda for o lido: se
+  alguém escreveu (ou o editor juntou os registros) nesse meio tempo, 409. Antes de gravar, o token, o papel da pessoa e o
+  estado do workspace são conferidos de novo.
+- **Texto igual** ao que está lá não grava nada, não avisa ninguém e responde com a mesma `version`.
+- **Token sem `read`** pode gravar, mas não fica sabendo o que havia: `warnings` só fala do Markdown enviado, e texto igual
+  é gravado como qualquer outro, com `version` nova.
+- **Quem está com o documento aberto** vê a mudança sem recarregar, e o que digita ao mesmo tempo num trecho que o agente
+  não mudou é preservado.
+- **Erros.** 404: o desenho não existe neste workspace ou está na lixeira. 413: Markdown acima de 100.000 bytes, documento
+  guardado acima de 1 MiB, ou resultado grande demais para ser lido de volta. 422, com o motivo: Markdown que não se
+  converte, registros estragados, ou conversão que passa do tempo (20 s) ou da memória. 503 com `Retry-After`: sem vez no
+  conversor. Toda recusa deixa o documento como estava.
+- **A vez** é a mesma da leitura, com a exportação de um workspace na frente ([limites](limites.md#documento-lido-e-gravado-por-agente)).
+- A `version` e o código do desenho não mudam; a data de alteração, sim.
 
 ## O que o agente lê não é ordem
 

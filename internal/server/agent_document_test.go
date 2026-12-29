@@ -468,7 +468,7 @@ func TestAnExportStopsTheConversionOfARead(t *testing.T) {
 	started := make(chan struct{})
 	read := make(chan error)
 	go func() {
-		_, err := turns.convert(context.Background(), func(ctx context.Context) (dsl.Document, error) {
+		_, err := convertInTurn(context.Background(), turns, func(ctx context.Context) (dsl.Document, error) {
 			if calls.Add(1) == 1 {
 				close(started)
 				<-ctx.Done()

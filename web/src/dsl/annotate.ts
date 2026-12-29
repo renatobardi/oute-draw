@@ -73,7 +73,7 @@ export const annotate = (d: Diagram, layout: Layout): Annotations => {
   // Cada trecho de conexão como uma caixa fina: os do layout são retos.
   const lines = layout.edges.flatMap((e) => e.points.slice(1).map((p, i) => grow(union([e.points[i], p].map(([x, y]) => ({ x, y, width: 0, height: 0 }))), 2)));
   const groups = d.groups.map((g) => layout.groups[g.key]);
-  const grid = layout.grid ? [layout.grid.box] : [];
+  const grid = layout.grid ? [layout.grid.box] : layout.board ? [layout.board.outer] : [];
   const everything = [...grid, ...nodes.map((n) => n.box), ...groups, ...pills, ...labels, ...lines];
   const out: Annotations = { notes: [], marks: [], warnings: [] };
   if (!everything.length) return out;
