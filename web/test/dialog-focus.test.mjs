@@ -80,11 +80,32 @@ test("o Tab alcança summary e audio/video com controls, e não o vídeo sem con
   assert.deepEqual(ids, ["s", "vc", "ac", "a"]);
 });
 
+// Que arquivos de `src` a varredura de rádio lê, e o que neles conta como um rádio.
+const scanned = (path) => /\.tsx$/.test(path) && !/\.test\./.test(path);
+const code = (text) => text.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "");
+const usesRadio = (text) => /type=\{?["']radio["']/.test(code(text));
+
+test("a varredura de rádio pega qualquer forma de criar um, e não o papel ARIA (#533)", () => {
+  for (const form of [
+    `<input type="radio" />`,
+    `<input type={"radio"} />`,
+    `createElement("input", { type: "radio", name: "cor" })`,
+    `h('input', { 'type': 'radio' })`,
+    `const el = document.createElement("input");\nel.type = "radio";`,
+    `el.setAttribute("type", "radio");`,
+    `const kind = many ? "checkbox" : "radio";`,
+    `box.innerHTML = "<input type=radio name=cor>";`,
+    'const type = `radio`;',
+  ])
+    assert.equal(usesRadio(form), true, form);
+  for (const form of [`<Chip role="radio" aria-checked={on} />`, `<div role="radiogroup" />`, `({ role: "radio" })`, `el.setAttribute("role", "radio")`, `root.querySelectorAll('[role="radio"]')`, `// um input "radio"`])
+    assert.equal(usesRadio(form), false, form);
+  assert.deepEqual(["ui/keys.ts", "ui/components.tsx", "ui/keys.test.ts", "styles.css"].filter(scanned), ["ui/keys.ts", "ui/components.tsx"]);
+});
+
 test("nenhuma janela usa rádio: quem puser um trata o grupo no FOCUSABLE antes (#488)", () => {
-  const code = (path) => readFileSync(new URL(path, src), "utf8").replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "");
-  const files = readdirSync(src, { recursive: true }).filter((path) => /\.tsx$/.test(path) && !/\.test\./.test(path));
-  const radios = files.filter((path) => /type=\{?["']radio["']/.test(code(path)));
-  assert.deepEqual(radios, []);
+  const files = readdirSync(src, { recursive: true }).filter(scanned);
+  assert.deepEqual(files.filter((path) => usesRadio(readFileSync(new URL(path, src), "utf8"))), []);
 });
 
 test("Gerar diagrama: Tab e Shift+Tab giram dentro da janela e nenhuma tecla chega ao documento (#534)", async (t) => {
