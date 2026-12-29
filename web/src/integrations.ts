@@ -128,7 +128,7 @@ export const CLIENTS: Client[] = [
         TOKEN,
         EXPORT,
         {
-          text: "Na raiz do projeto, no arquivo .devin/mcp_config.json, ponha o Draw. Ele guarda o nome da variável, não o token. Para todos os seus projetos, o arquivo é ~/.config/devin/mcp_config.json.",
+          text: "Na raiz do projeto, no arquivo .devin/mcp_config.json, ponha o Draw. Ele guarda o nome da variável, não o token. Para todos os seus projetos, o arquivo é ~/.config/devin/mcp_config.json. O lugar do arquivo vem da documentação do Devin; só o conteúdo foi conferido.",
           code: json({ mcpServers: { draw: { url: `${o}/mcp`, headers: { Authorization: "Bearer ${env:DRAW_TOKEN}" } } } }),
         },
       ],

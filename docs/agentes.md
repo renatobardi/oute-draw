@@ -37,7 +37,7 @@ que foi feito e visto. "Não conferido" quer dizer que ninguém tentou, não que
 
 A linha do Devin (CLI) é de outra conferência: feita pelo dono da instalação em **28/12/2026**, contra a produção.
 
-Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida na mesma data. O registro de cliente do
+Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida em 26/12/2026 (a do Devin, em 28/12/2026). O registro de cliente do
 Draw aceita os endereços de retorno que Claude, Antigravity e Cursor documentam (conferido registrando cada um).
 
 ## Claude Code
@@ -163,6 +163,14 @@ do Devin, lida em 28/12/2026: para só você, `.devin/mcp_config.local.json`, qu
 v3000.3; antes disso os servidores ficavam no `config.json`. Sem `"transport"`, um endereço é tratado como HTTP.
 
 Ver o que ele leu: `devin mcp list`. [Documentação](https://docs.devin.ai/cli/extensibility/mcp/configuration).
+
+## Devin Desktop
+
+Sem entrada: o lugar e o formato da configuração de MCP do Devin Desktop **não foram lidos** na documentação oficial
+([#569](https://github.com/renatobardi/oute-draw/issues/569)). Em 29/12/2026 a página `docs.devin.ai/desktop/cascade/mcp`
+foi recusada pela rede da sessão (proxy 403), e o que a busca mostrou do resumo dela (que a configuração fica em arquivos
+locais, por escopo, e cita o caminho antigo do Windsurf) não basta para dizer o caminho. Os arquivos da CLI acima não
+valem como resposta. Quando alguém ler a página, a entrada segue o molde do Devin (CLI), com "Não conferido".
 
 ## Agente sem MCP
 
