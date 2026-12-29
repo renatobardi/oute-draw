@@ -20,6 +20,12 @@ export const MAX_DOCUMENT = 1 << 20;
  */
 const MAX_READING = 200_000;
 
+/**
+ * O maior documento que um texto pode fazer sozinho, sem o escopo `read`: a folga até `MAX_DOCUMENT` é das marcas do
+ * que sai, que assim não decidem a recusa.
+ */
+const MAX_ALONE = MAX_DOCUMENT - (MAX_DOCUMENT >> 3);
+
 export interface Applied {
   /** A mudança que leva os registros ao texto novo; vazia quando o texto já é o que está lá. */
   update: Uint8Array;
@@ -37,10 +43,15 @@ const LOST = "Um trecho alterado tinha algo que o Markdown não representa (por 
 const REWRITTEN = "Um trecho com o mesmo texto de antes foi escrito de novo ou trocado de lugar: o que alguém digitava nele ao mesmo tempo pode ter se perdido.";
 const DAMAGED = "Há registro do documento que não pôde ser lido: o estado junto não tem o que estava nele.";
 
-/** A mudança que leva o documento ao Markdown inteiro de um agente. Não há conversão pela metade: dá certo ou recusa. */
-export const applyMarkdown = (updates: Uint8Array[], markdown: string): ApplyAnswer => {
+/**
+ * A mudança que leva o documento ao Markdown inteiro de um agente. Não há conversão pela metade: dá certo ou recusa.
+ *
+ * `blind` é quem não pode ler o documento: tudo o que havia sai e o texto entra inteiro, sem comparar um com o outro.
+ * Assim a recusa por tamanho sai do Markdown, e não diz se um trecho dele já estava lá.
+ */
+export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = false): ApplyAnswer => {
   try {
-    return apply(updates, markdown);
+    return apply(updates, markdown, blind);
   } catch (error) {
     if (error instanceof MarkdownRefused) return { problem: error.message };
     if (error instanceof MarkdownTooLarge) return { tooLarge: true };
@@ -48,7 +59,7 @@ export const applyMarkdown = (updates: Uint8Array[], markdown: string): ApplyAns
   }
 };
 
-const apply = (updates: Uint8Array[], markdown: string): ApplyAnswer => {
+const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAnswer => {
   const parse = markdownParser();
   const schema = getSchema([...baseExtensions, Figure]);
   /** Os blocos como o editor os tem, conferidos contra o schema dele. */
@@ -71,6 +82,15 @@ const apply = (updates: Uint8Array[], markdown: string): ApplyAnswer => {
   };
   const fresh = convert();
   const ownWarnings = [...warnings];
+
+  /** O texto num documento novo, sozinho: antes de abrir o gravado, que não decide se ele é grande demais. */
+  let alone: Uint8Array | null = null;
+  if (blind) {
+    const own = new Y.Doc();
+    own.transact(() => mergeChildren(own, own.getXmlFragment(DOC_FIELD), fresh, new Rewrites(), { readingOf: () => null, changed: () => {} }));
+    alone = Y.encodeStateAsUpdate(own);
+    if (alone.length > MAX_ALONE) return { tooLarge: true };
+  }
 
   const { doc, damaged, unreadable } = open(updates);
   if (unreadable) return { unreadable: true };
@@ -108,22 +128,28 @@ const apply = (updates: Uint8Array[], markdown: string): ApplyAnswer => {
   const rewrites = new Rewrites();
   const changes: Uint8Array[] = [];
   doc.on("update", (u: Uint8Array) => changes.push(u));
-  doc.transact(() =>
-    mergeChildren(doc, doc.getXmlFragment(DOC_FIELD), fresh, rewrites, {
-      readingOf,
-      changed: (node) => {
-        if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
-      },
-    }),
-  );
-  if (rewrites.any()) warnings.add(REWRITTEN);
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  if (alone) {
+    doc.transact(() => fragment.delete(0, fragment.length));
+    Y.applyUpdate(doc, alone);
+  } else {
+    doc.transact(() =>
+      mergeChildren(doc, fragment, fresh, rewrites, {
+        readingOf,
+        changed: (node) => {
+          if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
+        },
+      }),
+    );
+    if (rewrites.any()) warnings.add(REWRITTEN);
+  }
   const state = Y.encodeStateAsUpdate(doc);
   if (state.length > MAX_DOCUMENT) return { tooLarge: true };
   return { update: changes.length > 1 ? Y.mergeUpdates(changes) : (changes[0] ?? new Uint8Array()), state, damaged: damaged > 0, ownWarnings, warnings: [...warnings] };
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */
-export const applyMarkdownText = (updates: Uint8Array[], markdown: string): string => {
-  const answer = applyMarkdown(updates, markdown);
+export const applyMarkdownText = (updates: Uint8Array[], markdown: string, blind = false): string => {
+  const answer = applyMarkdown(updates, markdown, blind);
   return JSON.stringify("state" in answer ? { ...answer, update: toBase64(answer.update), state: toBase64(answer.state) } : answer);
 };

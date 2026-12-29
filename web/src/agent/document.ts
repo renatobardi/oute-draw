@@ -37,12 +37,16 @@ export const documentForAgent = (updates: Uint8Array[]): { unreadable: boolean; 
 
 const bytes = (updates: ArrayBuffer[]) => updates.map((u) => new Uint8Array(u));
 
+const apply = async (blind: boolean, markdown: string, updates: ArrayBuffer[]) => {
+  const { applyMarkdownText } = await import("./applyMarkdown.ts");
+  return applyMarkdownText(bytes(updates), markdown, blind);
+};
+
 Object.assign(globalThis, {
   drawDocument: (...updates: ArrayBuffer[]) => documentMarkdown(bytes(updates)),
   drawDocumentForAgent: (...updates: ArrayBuffer[]) => JSON.stringify(documentForAgent(bytes(updates))),
   // Carregado só na hora: o script roda de novo a cada chamada, e a leitura não paga pelo que não usa.
-  drawApplyMarkdown: async (markdown: string, ...updates: ArrayBuffer[]) => {
-    const { applyMarkdownText } = await import("./applyMarkdown.ts");
-    return applyMarkdownText(bytes(updates), markdown);
-  },
+  drawApplyMarkdown: (markdown: string, ...updates: ArrayBuffer[]) => apply(false, markdown, updates),
+  // O mesmo para quem não tem o escopo read.
+  drawReplaceMarkdown: (markdown: string, ...updates: ArrayBuffer[]) => apply(true, markdown, updates),
 });

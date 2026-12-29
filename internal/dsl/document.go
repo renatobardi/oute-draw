@@ -98,13 +98,23 @@ type Applied struct {
 // nothing: ErrMarkdownOverLimit, ErrDocumentTooLarge, ErrResultTooLarge, ErrDocumentUnreadable,
 // a *MarkdownError, or the errors of any call.
 func (e *Engine) ApplyMarkdown(ctx context.Context, updates [][]byte, markdown string) (Applied, error) {
+	return e.applyMarkdown(ctx, "drawApplyMarkdown", updates, markdown)
+}
+
+// ReplaceMarkdown is ApplyMarkdown for who may not read the document: all that was there goes
+// out and the text comes in whole, so no refusal for the size depends on what was there.
+func (e *Engine) ReplaceMarkdown(ctx context.Context, updates [][]byte, markdown string) (Applied, error) {
+	return e.applyMarkdown(ctx, "drawReplaceMarkdown", updates, markdown)
+}
+
+func (e *Engine) applyMarkdown(ctx context.Context, fn string, updates [][]byte, markdown string) (Applied, error) {
 	if len(markdown) > MaxMarkdown {
 		return Applied{}, ErrMarkdownOverLimit
 	}
 	if !utf8.ValidString(markdown) {
 		return Applied{}, &MarkdownError{"O Markdown não é UTF-8 válido."}
 	}
-	out, err := e.document(ctx, "drawApplyMarkdown", updates, markdown)
+	out, err := e.document(ctx, fn, updates, markdown)
 	if err != nil {
 		return Applied{}, err
 	}

@@ -199,7 +199,10 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
   estado do workspace são conferidos de novo.
 - **Texto igual** ao que está lá não grava nada, não avisa ninguém e responde com a mesma `version`.
 - **Token sem `read`** pode gravar, mas não fica sabendo o que havia: `warnings` só fala do Markdown enviado, e texto igual
-  é gravado como qualquer outro, com `version` nova.
+  é gravado como qualquer outro, com `version` nova. Para ele, tudo o que havia sai e o texto entra inteiro, sem comparação
+  entre os dois: o que alguém digita ao mesmo tempo num trecho igual não é preservado. A recusa por tamanho do resultado sai
+  só do Markdown enviado, antes de o documento ser aberto: o texto que sozinho faz um documento de mais de 896 KiB recebe 413,
+  mesmo abaixo de 1 MiB.
 - **Quem está com o documento aberto** vê a mudança sem recarregar, e o que digita ao mesmo tempo num trecho que o agente
   não mudou é preservado.
 - **Erros.** 404: o desenho não existe neste workspace ou está na lixeira. 413: Markdown acima de 100.000 bytes, documento

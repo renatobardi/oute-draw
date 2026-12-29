@@ -270,8 +270,12 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 		if stored.Last != *version {
 			return dsl.Applied{}, changed
 		}
+		convert := s.docs.ApplyMarkdown
+		if !c.can(scopeRead) {
+			convert = s.docs.ReplaceMarkdown
+		}
 		return convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (dsl.Applied, error) {
-			return s.docs.ApplyMarkdown(ctx, stored.Updates, markdown)
+			return convert(ctx, stored.Updates, markdown)
 		})
 	}()
 	var known *agentError
