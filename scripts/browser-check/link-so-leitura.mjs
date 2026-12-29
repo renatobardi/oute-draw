@@ -1,9 +1,12 @@
 // #533: a página do link (`/s/{token}`). Em cada largura, com o link "pode ver" e o "pode editar", "Apresentar" num desenho
 // sem slides mostra um aviso, e o aviso não pode cobrir o de somente leitura nem o zoom. O aviso é aberto e fechado só pelo
-// teclado, e as teclas que mexeriam num desenho não mudam o que está salvo.
+// teclado; no "pode ver", as teclas que mexeriam num desenho não mudam o que está salvo.
+// DRAW_PR=<n> guarda capturas a 1280 e 390 px, com os nomes das do PR 524 (`06-link-pode-ver-…`) e a do aviso no "pode
+// editar". Nenhuma sai com texto selecionado (a seleção azul na tela). Para refazer as do PR 524: `DRAW_PR=524`.
 // Uso: DRAW_URL=… BROWSER=chromium node scripts/browser-check/link-so-leitura.mjs
-import { api, base, engine, launch, log, open } from "./lib.mjs";
+import { api, base, engine, launch, log, open, shot, widths } from "./lib.mjs";
 
+const pr = process.env.DRAW_PR;
 let falhas = 0;
 const confere = (ok, texto, visto = "") => {
   if (!ok) falhas++;
@@ -50,6 +53,15 @@ async function peloTeclado(page, nome) {
   return false;
 }
 
+/** A captura `<nome>-<largura>.png`, só se não houver texto selecionado. */
+async function capturar(page, nome, width) {
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(500);
+  const selecionado = await page.evaluate(() => String(window.getSelection()));
+  confere(selecionado === "", `sem texto selecionado na captura ${nome}`, selecionado);
+  if (selecionado === "") log(await shot(page, pr, `${nome}-${width}`));
+}
+
 const b = await launch();
 const ana = await open(b, { width: 1280, theme: "claro" });
 await ana.page.goto(base);
@@ -65,11 +77,15 @@ for (const mode of ["view", "edit"]) {
     const { ctx, page } = await open(b, { width, theme: "claro" });
     await abrir(page, token);
     const antes = await salvo();
+    const fotografa = pr && widths.includes(width);
+    if (fotografa && mode === "view" && width === 1280) await capturar(page, "06-link-pode-ver-seta-rotulada-depois", width);
     confere(await peloTeclado(page, "Apresentar em tela cheia"), "Tab chega a Apresentar, e Enter o aciona");
     const aviso = page.getByRole("status").filter({ hasText: AVISO });
     await aviso.waitFor({ timeout: 10_000 });
     const a = await aviso.boundingBox();
     confere(a.x >= 0 && a.x + a.width <= width, "o aviso cabe na largura", mostra(a));
+    // Onde nada colide (a partir de 1280 px), o aviso fica no rodapé, como antes.
+    if (width >= 1280) confere(page.viewportSize().height - (a.y + a.height) <= 16, "o aviso fica no rodapé", mostra(a));
     const zoom = await page.getByRole("button", { name: "Aproximar" }).locator("xpath=ancestor::*[@data-fit-cover='bottom'][1]/*[1]").boundingBox();
     confere(!cruza(a, zoom), "o aviso não cobre o zoom", `aviso ${mostra(a)}; zoom ${mostra(zoom)}`);
     const leitura = page.getByText("Este link permite só visualizar.");
@@ -77,11 +93,17 @@ for (const mode of ["view", "edit"]) {
       const l = await leitura.boundingBox();
       confere(!cruza(a, l), "o aviso não cobre o de somente leitura", `aviso ${mostra(a)}; somente leitura ${mostra(l)}`);
     } else confere((await leitura.count()) === 0, "quem pode editar não vê o aviso de somente leitura");
+    if (fotografa) await capturar(page, `06-link-pode-${mode === "view" ? "ver" : "editar"}-apresentar`, width);
     confere(await peloTeclado(page, "Fechar aviso"), "Tab chega a Fechar aviso, e Enter o aciona");
     await aviso.waitFor({ state: "detached", timeout: 5000 }).then(() => confere(true, "o aviso fecha"), () => confere(false, "o aviso fecha"));
-    for (const tecla of ["Delete", "Backspace", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Escape"]) await page.keyboard.press(tecla);
-    await page.waitForTimeout(1500);
-    confere((await salvo()) === antes, "Delete, Backspace, setas e Esc não mudam o desenho salvo");
+    // Só no "pode ver": quem pode editar apaga o que selecionar, como deve. Clique no meio do canvas e as teclas.
+    if (mode === "view") {
+      await page.mouse.click(width / 2, page.viewportSize().height / 2);
+      for (const tecla of ["Delete", "Backspace", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Escape"]) await page.keyboard.press(tecla);
+      await page.waitForTimeout(1500);
+      confere((await salvo()) === antes, "Delete, Backspace, setas, Tab e Esc não mudam o desenho salvo");
+      if (fotografa) await capturar(page, "06-link-pode-ver-teclado", width);
+    }
     await ctx.close();
   }
 }
