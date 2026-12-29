@@ -1775,6 +1775,20 @@ for (const [copias, passos] of [[6, 40], [5, 100], [8, 300], [30, 40]]) test(`${
   assert.deepEqual(levados, [], "as cópias não andam");
 });
 
+/** Muitas cópias no mesmo lugar (0 px): todos os lugares peça-quadro caem na mesma casela da tabela e a consulta tem de continuar barata. */
+for (const copias of [300, 1000]) test(`teto com ${copias} cópias de um grupo de 1 passo no mesmo lugar: abrir, arrastar um quadro e soltar, abaixo do teto (#589)`, async () => {
+  const base = await scene(`grupo "S" {\n  p0 "P"\n}\n`);
+  const todos = [...base, ...Array.from({ length: copias - 1 }, (_, i) => pasted(base, `~c${i}`, 0, undefined, 0)).flat()];
+  const follow = followDiagram();
+  const start = performance.now();
+  follow.behind(todos, true);
+  const out = arrasta(follow, todos, (e) => gframe("g1")(e) && !/~/.test(e.id), 10, 10);
+  const ms = performance.now() - start;
+  console.log(`# diagram teto: ${todos.length} elementos em ${copias} cópias no mesmo lugar, ${ms.toFixed(0)} ms`);
+  assert.ok(ms < 5000, `${ms} ms`);
+  assert.ok(Math.abs(delta(todos, out, "dsl-g-g1")[0] - 30) < 1);
+});
+
 /** O desenho com uma cópia inteira ao lado (mesmos códigos, sufixo ~b), fora da raia ou do grupo de origem. */
 const comCopiaAoLado = (one: El[], axis: "x" | "y" | null) => {
   const ext = (a: "x" | "y") => Math.max(...one.map((e) => e[a] + (a === "x" ? e.width : e.height))) - Math.min(...one.map((e) => e[a]));

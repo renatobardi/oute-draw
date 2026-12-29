@@ -55,8 +55,6 @@ type Route = { x: number; y: number; points: readonly Point[]; labels: Map<strin
 const LEVELS = 16;
 /** Quantos lugares peça-quadro a tabela de uma conta de dono guarda: acima disto, muitas cópias uma por cima da outra voltam à ordem do desenho. */
 const TABLE_BUDGET = 4_000_000;
-/** Quanto o lugar da peça dentro do quadro pode diferir do das irmãs e ainda valer como o mesmo: uma tecla de seta (1 px) e o ruído. */
-const SAME_PLACE = 1.5;
 /** Abaixo disto é arredondamento. */
 const NEAR = 0.5;
 /** Uma dobra a mais do que isto do lugar do código foi posta à mão. */
@@ -254,7 +252,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // As irmãs de uma peça (mesmo código, nas outras cópias) e a tabela dos lugares peça-quadro, montadas uma vez por conta e só quando há
     // mais de um quadro candidato.
     let sisters: Map<string, Item[]> | undefined;
-    const tables = new Map<string, Map<string, number[][]> | null>();
+    const tables = new Map<string, Map<string, number> | null>();
     let cells = TABLE_BUDGET;
     const codeOf = (el: Item) => {
       const m = metaOf(el);
@@ -263,9 +261,11 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       return (m?.k === "note" || m?.k === "mark") && order(m.i) !== undefined ? `${m.k} ${order(m.i)}` : undefined;
     };
     const pos = (id: string, fallback: Item) => at(id) ?? seenOf(fallback);
-    const SPAN = 2 * SAME_PLACE;
-    const bucket = (v: number) => Math.floor(v / SPAN);
-    /** Todos os lugares peça-quadro de um código e um gid (cada irmã contra cada quadro), por casela de 3 px; `null` se passar do orçamento. */
+    const cellKey = (x: number, y: number) => `${x},${y}`;
+    /**
+     * Para um código e um gid, quantos pares irmã-quadro têm cada lugar (arredondado a 1 px), já somados com as 8 caselas vizinhas: uma
+     * consulta por peça e por quadro candidato, mesmo com milhares de cópias no mesmo lugar. `null` se passar do orçamento.
+     */
     const tableOf = (key: string, g: string) => {
       const id = `${key}|${g}`;
       const known = tables.get(id);
@@ -276,28 +276,29 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         return null;
       }
       cells -= kin.length * where.length;
-      const table = new Map<string, number[][]>();
+      const wherePos = where.map((h) => pos(h.el.id, h.el));
+      const counts = new Map<string, { x: number; y: number; n: number }>();
       for (const q of kin) {
         const qp = pos(q.id, q);
-        for (const h of where) {
-          const hp = pos(h.el.id, h.el);
-          const rel = [qp.x - hp.x, qp.y - hp.y];
-          if (!rel.every(Number.isFinite)) continue;
-          add(table, `${bucket(rel[0])},${bucket(rel[1])}`, rel);
+        for (const hp of wherePos) {
+          const [x, y] = [Math.round(qp.x - hp.x), Math.round(qp.y - hp.y)];
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          const k = cellKey(x, y);
+          const c = counts.get(k);
+          if (c) c.n++;
+          else counts.set(k, { x, y, n: 1 });
         }
       }
+      const table = new Map<string, number>();
+      for (const { x, y, n } of counts.values())
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) table.set(cellKey(x + a, y + b), (table.get(cellKey(x + a, y + b)) ?? 0) + n);
       tables.set(id, table);
       return table;
     };
-    const near = (table: Map<string, number[][]>, dx: number, dy: number) => {
-      let n = 0;
-      for (let a = -1; a <= 1; a++)
-        for (let b = -1; b <= 1; b++) for (const r of table.get(`${bucket(dx) + a},${bucket(dy) + b}`) ?? []) if (Math.abs(r[0] - dx) <= SAME_PLACE && Math.abs(r[1] - dy) <= SAME_PLACE) n++;
-      return n;
-    };
     /**
      * Mais de um quadro do mesmo código contém a peça (cópias uma por cima da outra): o certo é aquele em que o lugar da peça dentro dele
-     * se repete em mais pares irmã-quadro. Sem repetição, ou com empate, ficam os empatados (valem a ordem do desenho).
+     * se repete em mais pares irmã-quadro. O par da própria peça vale 1 em todos os candidatos, então repetir é contar mais de 1. Sem
+     * repetição, ou com empate, ficam os empatados (valem a ordem do desenho).
      */
     const byDistance = (el: Item, spot: Seen, g: string, same: { el: Item; at: number }[]) => {
       const key = codeOf(el);
@@ -311,25 +312,12 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       }
       const table = tableOf(key, g);
       if (!table) return same;
-      const [kin, where] = [(sisters.get(key) ?? []).filter((q) => q !== el), frames.get(g) ?? []];
-      const close = (a: number, b: number, c: number, d: number) => Math.abs(a - c) <= SAME_PLACE && Math.abs(b - d) <= SAME_PLACE;
       const counts = same.map((f) => {
         const fp = pos(f.el.id, f.el);
-        const [dx, dy] = [spot.x - fp.x, spot.y - fp.y];
-        // Todos os pares que repetem o lugar, menos os da própria peça e os do próprio quadro (e o par dela com ele, que vale nos dois).
-        let n = near(table, dx, dy);
-        for (const h of where) {
-          const hp = pos(h.el.id, h.el);
-          if (close(spot.x - hp.x, spot.y - hp.y, dx, dy)) n--;
-        }
-        for (const q of kin) {
-          const qp = pos(q.id, q);
-          if (close(qp.x - fp.x, qp.y - fp.y, dx, dy)) n--;
-        }
-        return n;
+        return table.get(cellKey(Math.round(spot.x - fp.x), Math.round(spot.y - fp.y))) ?? 0;
       });
       const best = Math.max(...counts);
-      return best > 0 ? same.filter((_, k) => counts[k] === best) : same;
+      return best > 1 ? same.filter((_, k) => counts[k] === best) : same;
     };
     const holder = (el: Item, i: number, spot: Seen, from: string | undefined, own: boolean, child: boolean, climb = true) => {
       const seen = new Set<string>();
