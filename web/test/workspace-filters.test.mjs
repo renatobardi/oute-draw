@@ -531,3 +531,32 @@ test("desenhos: endereço de coleção com um id que o servidor recusa abre vazi
     await view.unmount();
   }
 });
+
+test("busca só com espaços não é busca: o vazio oferece limpar os filtros, nos desenhos e nos membros", async () => {
+  const view = await drawings(`?owner=${BIA}`, (q) => (q.owner ? [] : [scene("44444444-4444-4444-8444-444444444444", "Fluxo")]));
+  await fill(field(view.host, "Buscar desenhos"), "   ");
+  await lib.act(async () => new Promise((r) => setTimeout(r, 300)));
+  assert.ok(view.host.textContent.includes("Nenhum desenho passa por esses filtros."), view.host.textContent.slice(-200));
+  assert.ok(!view.host.textContent.includes("“"));
+  assert.equal(buttonNamed(view.host, "Limpar busca"), undefined);
+  await click(buttonNamed(view.host, "Limpar filtros"));
+  await view.settle();
+  assert.equal(win.location.search, "");
+  await view.unmount();
+
+  // Sem filtro nenhum, espaços deixam o vazio de sempre.
+  const bare = await drawings("", () => []);
+  await fill(field(bare.host, "Buscar desenhos"), "  ");
+  await lib.act(async () => new Promise((r) => setTimeout(r, 300)));
+  assert.ok(bare.host.textContent.includes("Nenhum desenho aqui ainda"));
+  await bare.unmount();
+
+  const team = await members();
+  await fill(team.search(), "  ");
+  await fill(await tool(team.host, "Papel"), "admin");
+  assert.ok(team.host.textContent.includes("Nada encontrado"));
+  assert.equal(buttonNamed(team.host, "Limpar busca"), undefined);
+  await click(buttonNamed(team.host, "Limpar filtros"));
+  assert.equal(team.names().length, people.length);
+  await team.unmount();
+});
