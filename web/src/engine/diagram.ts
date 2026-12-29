@@ -361,7 +361,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
    * As faixas da raia são coladas, então uma faixa solta sobre a vizinha ficaria por cima dela. Na soltura, e só pelo que está no desenho
    * agora (sem lembrar de que cópia é cada faixa), a faixa que andou no eixo em que as faixas se empilham e cobre uma faixa que não andou
    * o mesmo volta ao lugar de fora desse eixo; o eixo do processo fica onde a pessoa deixou. Uma raia inteira movida (tudo selecionado,
-   * a cópia colada) anda junto: as faixas dela não se comparam entre si e ficam onde foram soltas. Só entram os quadros de raia, cada um
+   * a cópia colada) anda junto: as faixas dela não se comparam entre si e ficam onde foram soltas, e se uma cobre outra faixa as que andaram o mesmo voltam juntas. Só entram os quadros de raia, cada um
    * com o eixo que o próprio quadro diz. Devolve a faixa como a biblioteca a deixou, por id.
    */
   const settleLanes = (frames: Item[]): Map<string, Item> => {
@@ -369,6 +369,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     const lanes = frames.filter((f) => stackOf(f) !== undefined && slots.has(f.id));
     const gone = new Map(lanes.map((f) => [f.id, f[stackOf(f)!] - slots.get(f.id)![stackOf(f)!]]));
     const moved = lanes.filter((f) => Math.abs(gone.get(f.id)!) >= NEAR && !isRemote(f) && !f.angle && sized(slots.get(f.id)!, f));
+    const back = new Set<string>();
     for (const f of moved) {
       const axis = stackOf(f)!;
       const [along, size, extent] = axis === "y" ? (["x", "width", "height"] as const) : (["y", "height", "width"] as const);
@@ -379,6 +380,12 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         return shared > NEAR && over > NEAR;
       });
       if (!covers) continue;
+      // O que andou junto volta junto: devolver só a que cobre deixaria a seguinte por cima da que ficou.
+      for (const g of moved) if (stackOf(g) === axis && Math.abs(gone.get(g.id)! - gone.get(f.id)!) < NEAR) back.add(g.id);
+    }
+    for (const f of moved) {
+      if (!back.has(f.id)) continue;
+      const axis = stackOf(f)!;
       frames[frames.indexOf(f)] = { ...f, [axis]: slots.get(f.id)![axis] };
       snapped.set(f.id, f);
     }

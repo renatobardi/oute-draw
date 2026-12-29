@@ -520,6 +520,10 @@ test("desenho misto: o quadro de um grupo do fluxo colado com uma raia fica onde
   const frame = flow.find((e) => dsl(e).k === "group" && dsl(e).gid === "g1")!;
   const out = settle(follow, drag(all, (e) => e.id === frame.id, 0, 90), false, true);
   assert.deepEqual([get(out, frame.id).x - frame.x, get(out, frame.id).y - frame.y].map(Math.round), [0, 90]);
+  // A faixa da raia colada junto continua voltando: solta sobre a vizinha, ela volta à linha dela.
+  const [a, b] = [lanes.find((e) => e.id === "dsl-g-g1~r")!, lanes.find((e) => e.id === "dsl-g-g2~r")!];
+  const lane1 = settle(follow, drag(out, (e) => e.id === a.id, 0, b.y - a.y - 10), false, true);
+  assert.equal(Math.round(get(lane1, a.id).y - a.y), 0);
 });
 
 test("teto com 300 faixas de um passo: abrir, soltar uma faixa e soltar todas, abaixo do teto (#589)", async () => {
@@ -533,6 +537,77 @@ test("teto com 300 faixas de um passo: abrir, soltar uma faixa e soltar todas, a
   now = settle(follow, drag(now, (e) => e.type !== "arrow", 10, 10), false, true);
   const ms = performance.now() - start;
   assert.ok(ms < 5000, `${ms.toFixed(0)} ms`);
+});
+
+for (const direction of ["direita", "baixo"]) test(`raia ${direction}: quatro faixas, três selecionadas e soltas sobre a quarta: nenhuma fica por cima de outra, nem nas mãos soltas seguintes (#589)`, async () => {
+  const code = `raia\nestilo direcao: ${direction}\n${["A", "B", "C", "D"].map((l, k) => `grupo "${l}" {\n  p${k} "P${k}"\n}`).join("\n")}\n`;
+  const first = await scene(code);
+  const axis = stackAxis(first);
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const [c, d] = [laneBox(first, "g3"), laneBox(first, "g4")];
+  const toward = (d[axis] - c[axis]) / 2;
+  const by = axis === "y" ? [0, toward] : [toward, 0];
+  let now = settle(follow, drag(first, (e) => ["g1", "g2", "g3"].includes(dsl(e).gid) && ["group", "gpill", "gname"].includes(dsl(e).k), by[0], by[1]), false, true);
+  for (let i = 0; i < 5; i++) {
+    apart(now);
+    now = settle(follow, now, true);
+  }
+  apart(now);
+  assert.equal(Math.round(laneBox(now, "g4")[axis] - d[axis]), 0);
+});
+
+test("raia: uma raia inteira solta até a última faixa cobrir a primeira de outra cópia volta inteira, sem partir (#589)", async () => {
+  const one = await scene(LANES3);
+  const axis = stackAxis(one);
+  const [top, bottom] = [Math.min(...one.filter((e) => dsl(e).k === "group").map((e) => e.y)), Math.max(...one.filter((e) => dsl(e).k === "group").map((e) => e.y + e.height))];
+  const second = pasted(one, "~b", 0).map((e) => ({ ...e, y: e.y + (bottom - top) + 20 }));
+  const all = [...one, ...second];
+  const follow = followDiagram();
+  follow.behind(all, true);
+  const size = laneBox(one, "g3")[axis === "y" ? "height" : "width"];
+  const move = bottom - top + 20 - 2 * size;
+  const by = axis === "y" ? [0, move] : [move, 0];
+  let now = settle(follow, drag(all, (e) => !e.id.endsWith("~b") && ["group", "gpill", "gname"].includes(dsl(e).k), by[0], by[1]), false, true);
+  for (let i = 0; i < 4; i++) {
+    apart(now, (e) => !e.id.endsWith("~b"));
+    apart(now, (e) => e.id.endsWith("~b"));
+    now = settle(follow, now, true);
+  }
+  for (const g of ["g1", "g2", "g3"]) assert.equal(Math.round(get(now, `dsl-g-${g}`)[axis] - get(one, `dsl-g-${g}`)[axis]), 0, g);
+});
+
+test("raia: de 2 a 6 faixas, todas as seleções, vários deslocamentos e as duas direções: depois de soltar, e das mãos soltas seguintes, nenhuma faixa cobre outra (#589)", async () => {
+  let runs = 0;
+  for (const direction of ["direita", "baixo"]) {
+    for (let n = 2; n <= 6; n++) {
+      const code = `raia\nestilo direcao: ${direction}\n${Array.from({ length: n }, (_, k) => `grupo "L${k}" {\n  p${k} "P${k}"\n}`).join("\n")}\n`;
+      const first = await scene(code);
+      const axis = stackAxis(first);
+      const lane0 = laneBox(first, "g1");
+      const pitch = laneBox(first, "g2")[axis] - lane0[axis];
+      const size = lane0[axis === "y" ? "height" : "width"];
+      for (let mask = 1; mask < 1 << n; mask++) {
+        const chosen = Array.from({ length: n }, (_, k) => `g${k + 1}`).filter((_, k) => mask & (1 << k));
+        for (const along of [0, 37, -500]) {
+          for (const across of [-2 * pitch, -pitch - 5, -size / 2, -5, 5, size / 3, pitch - 3, pitch + size / 2, 3 * pitch, 5.5 * pitch]) {
+            const by = axis === "y" ? [along, across] : [across, along];
+            const follow = followDiagram();
+            follow.behind(first, true);
+            let now = settle(follow, drag(first, (e) => chosen.includes(dsl(e).gid) && ["group", "gpill", "gname"].includes(dsl(e).k), by[0], by[1]), false, true);
+            for (let i = 0; i < 3; i++) {
+              const label = `${direction} n=${n} seleção=${chosen} desloc=${by.map(Math.round)} mão solta ${i}`;
+              const boxes = now.filter((e) => dsl(e).k === "group");
+              for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++) assert.ok(!overlap(boxes[a], boxes[b]) || chosen.length === n, `${label}: ${boxes[a].id} cobre ${boxes[b].id}`);
+              now = settle(follow, now, true);
+            }
+            runs++;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(runs > 5000, `${runs} combinações`);
 });
 
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
