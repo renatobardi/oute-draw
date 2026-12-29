@@ -194,7 +194,7 @@ const StyleStep = ({ model, busy, onBack, onCreate, onClose }: { model: Model; b
           Cancelar
         </Button>
         <Button type="button" autoFocus disabled={busy} onClick={() => onCreate(blocked === null ? styledCode(model, preset) : undefined)}>
-          Criar desenhoX
+          Criar desenho
         </Button>
       </div>
     </div>
