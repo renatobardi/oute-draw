@@ -72,3 +72,12 @@ test("o que cada resposta quer dizer, e o nome de cada chamada", () => {
   assert.equal(callText(call({ method: "GET", route: "/api/v1/me" })), "GET /api/v1/me");
   assert.equal(callText(call({ route: "(none)" })), "endereço que não existe na API");
 });
+
+test("Devin Desktop é app de janela: o passo da variável não manda usar o terminal do cliente", () => {
+  const steps = CLIENTS.find((c) => c.id === "devin-desktop")!.steps.token!("https://x.test");
+  const env = steps.find((s) => s.code?.startsWith("export DRAW_TOKEN"))!;
+  assert.doesNotMatch(env.text, /terminal em que o cliente roda/);
+  assert.match(env.text, /app/);
+  assert.match(env.text, /documentação não diz/);
+  assert.match(guide.split("## Devin Desktop")[1].split("\n## ")[0].replace(/\s+/g, " "), /documentação não diz de onde ele lê a variável/);
+});

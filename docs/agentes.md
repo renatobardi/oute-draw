@@ -38,7 +38,7 @@ que foi feito e visto. "Não conferido" quer dizer que ninguém tentou, não que
 
 A linha do Devin (CLI) é de outra conferência: feita pelo dono da instalação em **28/12/2026**, contra a produção.
 
-Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida em 26/12/2026 (a do Devin, em 28/12/2026; a do Devin Desktop, em 29/12/2026). O registro de cliente do
+Para os não conferidos, os passos abaixo vêm da documentação de cada um, lida em 26/12/2026 (a do Devin (CLI), em 28/12/2026; a do Devin Desktop, em 29/12/2026). O registro de cliente do
 Draw aceita os endereços de retorno que Claude, Antigravity e Cursor documentam (conferido registrando cada um).
 
 ## Claude Code
@@ -173,6 +173,10 @@ na raiz do projeto (vai para o Git), `.devin/mcp_config.local.json` (o Git ignor
 seus projetos. Ela diz também que o agente aceita os transportes stdio, HTTP e SSE, e OAuth para servidor remoto. Ela diz que o Devin Local
 divide o agente com a CLI e que toda customização usa o formato e a descoberta da CLI, então vale o JSON com `${env:…}` conferido
 no Devin (CLI).
+
+O Devin Desktop é um app de janela, e a documentação não diz de onde ele lê a variável `DRAW_TOKEN`. Guarde o token numa variável de
+ambiente que o app veja ao abrir (por exemplo, abra o app a partir do terminal em que você fez o `export`) e confira, em Customize,
+MCPs, que o Draw conectou.
 
 O conteúdo é o mesmo da entrada do Cursor, com a variável:
 
