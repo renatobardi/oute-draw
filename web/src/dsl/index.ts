@@ -103,7 +103,9 @@ export const styleFromScene = (elements: readonly SceneElement[]): (ResolvedStyl
   if (!elements.some((el) => !el.isDeleted && ["node", "group", "board"].includes(metaOf(el)?.k ?? ""))) return handStyle(elements);
   const doc = readDoc(elements)?.doc;
   const style = doc?.style;
-  return { ...resolveStyle(style), ...(doc?.kind === "sequence" || doc?.kind === "swimlane" || doc?.kind === "table" || doc?.kind === "grid" ? { kind: doc.kind } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
+  // Apagado o quadro da grade, o que sobra são cartões soltos: um diagrama comum, como o código os lê.
+  const board = doc?.kind === "grid" && !elements.some((el) => !el.isDeleted && metaOf(el)?.k === "board");
+  return { ...resolveStyle(style), ...(!board && (doc?.kind === "sequence" || doc?.kind === "swimlane" || doc?.kind === "table" || doc?.kind === "grid") ? { kind: doc.kind } : {}), ...(style?.view === "isometric" ? { view: "isometric" as const } : {}), ...(style?.palette === "oute" || style?.palette === "contraste" ? { palette: style.palette } : {}) };
 };
 
 /**

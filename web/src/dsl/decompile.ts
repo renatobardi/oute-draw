@@ -43,6 +43,21 @@ export interface Decompiled {
   edgeOf: ReadonlyMap<string, number>;
 }
 
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A caixa de um elemento, se os números são de verdade (o arquivo pode ser de fora). */
+const boxOf = (el: SceneElement): Box | null => {
+  const [x, y, width, height] = [el.x, el.y, el.width, el.height];
+  return [x, y, width, height].every((n) => typeof n === "number" && Number.isFinite(n)) ? ({ x, y, width, height } as Box) : null;
+};
+
+const KINDS = ["sequence", "swimlane", "table", "grid"];
+
 export const ROLE_IDS: Role[] = ["externo", "servico", "seguranca", "dados", "mensageria", "destaque", "pessoa", "ia"];
 
 /** Os metadados vêm do arquivo, que pode ser de fora: só passa o que tem a forma esperada. */
@@ -119,16 +134,25 @@ const roleNow = (el: SceneElement, meta: { declared?: Role; eff: Role }) => {
   return ROLE_IDS.includes(meta.declared as Role) ? meta.declared : undefined;
 };
 
-/** O documento do diagrama e o elemento que o guarda. */
+/**
+ * O elemento tem o id que o desenho do código dá (`dsl-…`). Quem cola um diagrama no desenho recebe cópias com ids novos: o
+ * original é o que guarda esse id.
+ */
+const native = (el: SceneElement) => typeof el.id === "string" && el.id.startsWith("dsl-");
+
+/**
+ * O documento do diagrama e o elemento que o guarda. Com mais de um (um diagrama colado em outro), vale o do elemento vivo;
+ * depois o que tem o id do código, que é o que já estava no desenho e não uma cópia colada; entre iguais, o mais novo.
+ */
 export const readDoc = (elements: readonly SceneElement[]): { doc: DslDocument; el: SceneElement } | null => {
-  let best: { doc: DslDocument; el: SceneElement; live: boolean; updated: number } | null = null;
+  let best: { doc: DslDocument; el: SceneElement; live: boolean; native: boolean; updated: number } | null = null;
   for (const el of elements) {
     const meta = metaOf(el);
     const doc = meta && (meta.k === "node" || meta.k === "group" || meta.k === "board") ? meta.doc : undefined;
     if (!doc || typeof doc.source !== "string" || typeof doc.style !== "object" || doc.style === null) continue;
-    const found = { doc, el, live: !el.isDeleted, updated: Number(el.updated) || 0 };
-    // Vale o do elemento vivo; entre iguais, o mais novo.
-    if (!best || (found.live && !best.live) || (found.live === best.live && found.updated > best.updated)) best = found;
+    const found = { doc, el, live: !el.isDeleted, native: native(el), updated: Number(el.updated) || 0 };
+    const wins = !best || found.live !== best.live ? found.live : found.native !== best.native ? found.native : found.updated > best.updated;
+    if (wins) best = found;
   }
   return best;
 };
@@ -264,7 +288,80 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   const table = !grid && !board && (doc ? doc.kind === "table" : true) && live.some(entity);
   /** O que é do código de outro desenho: não entra no código nem é trocado por "Aplicar". */
   const strays = new Set<string>();
-  if (foreignBoard) for (const el of live) if (["board", "bname", "brule"].includes(metaOf(el)?.k ?? "")) strays.add(el.id);
+  const kindsOf = (el: SceneElement) => metaOf(el)?.k ?? "";
+  if (foreignBoard) for (const el of live) if (["board", "bname", "brule"].includes(kindsOf(el))) strays.add(el.id);
+  // Duas grades no desenho (uma colada na outra): só o quadro que guarda o documento é lido. O outro, os nomes e os traços dele
+  // ficam fora, e o cartão que está sobre ele (e não sobre este) também.
+  const otherBoards: Box[] = [];
+  if (board && boardEl) {
+    const mine = new Set([boardEl.id, ...together(boardEl).map((el) => el.id)]);
+    for (const el of live) {
+      if (!["board", "bname", "brule"].includes(kindsOf(el)) || mine.has(el.id)) continue;
+      strays.add(el.id);
+      const box = boxOf(el);
+      // Um desenho de fora pode trazer milhares: só os primeiros contam para dizer de quem é um cartão.
+      if (kindsOf(el) === "board" && box && otherBoards.length < 16) otherBoards.push(box);
+    }
+  }
+  const mineBox = boardEl ? boxOf(boardEl) : null;
+  /** O cartão que está sobre outro quadro e não sobre o desse documento: é da grade colada. */
+  const onOtherBoard = (el: SceneElement) => {
+    if (!otherBoards.length) return false;
+    const at = boxOf(el);
+    const within = (box: Box | null) => !!at && !!box && at.x >= box.x && at.y >= box.y && at.x + at.width <= box.x + box.width && at.y + at.height <= box.y + box.height;
+    if (!otherBoards.some(within)) return false;
+    // Sobre os dois (as grades se cobrem): o cartão com o id do código é desta, e o de id novo é da colada.
+    return within(mineBox) ? !!boardEl && native(boardEl) && !native(el) : true;
+  };
+
+  // Sequência (#382): vale o que o documento diz. Se ele não diz o modo (ou diz um que não existe), a mensagem decide, mas só se
+  // nada mais diz de que diagrama é o desenho (grupo, título, nota ou destaque).
+  const messages = live.filter((el) => el.type === "arrow" && kindsOf(el) === "msg");
+  const lifeAt = new Map<string, number[]>();
+  for (const el of live) {
+    if (kindsOf(el) !== "life") continue;
+    const id = (metaOf(el) as { id: string }).id;
+    lifeAt.set(id, [...(lifeAt.get(id) ?? []), Number(el.x)]);
+  }
+  const flowTie = live.some((el) => (el.type === "arrow" && kindsOf(el) === "edge") || kindsOf(el) === "group");
+  const bare = messages.length > 0 && !board && !live.some((el) => kindsOf(el) === "group") && !live.some(isAnnotation);
+  // Um documento forjado que diz "sequência" num desenho de fluxo, sem mensagem nem linha de vida, não o torna sequência.
+  const sequence = (() => {
+    if (!doc) return bare;
+    if (doc.kind === "sequence") return !flowTie || messages.length > 0 || lifeAt.size > 0;
+    // Sem `kind` é um fluxo: a mensagem colada nele fica de fora. Um `kind` que não existe não diz nada.
+    return doc.kind !== undefined && !KINDS.includes(doc.kind as string) && bare;
+  })();
+  /**
+   * O que um modo traz e o outro não lê: a mensagem e a linha de vida só valem na sequência; a conexão, o grupo e as anotações,
+   * fora dela. Um nó não diz de que modo é, mas a linha de vida de um participante está embaixo dele: com os dois modos no
+   * desenho, o nó sobre uma linha de vida é da sequência e o outro é do fluxo.
+   */
+  const foreignMode = (el: SceneElement) => {
+    const k = kindsOf(el);
+    // A célula só vale na tabela simples, e o campo de entidade na de entidades: no resto, vieram de fora.
+    if (doc && k === "cell" && (doc.kind !== "table" || table)) return true;
+    if (doc && ["nfield", "nkey"].includes(k) && (doc.kind !== "table" || grid)) return true;
+    if (doc && k === "nrule" && doc.kind !== "table") return true;
+    if (sequence) return ["group", "gpill", "gname", "title", "note", "ntext", "nline", "mark", "mpill", "mlabel"].includes(k) || (k === "edge" && el.type === "arrow");
+    return k === "msg" || k === "life";
+  };
+  const partakes = (el: SceneElement) => {
+    const m = metaOf(el) as NodeMeta;
+    const cx = (Number(el.x) || 0) + (Number(el.width) || 0) / 2;
+    const under = (lifeAt.get(m.id) ?? []).some((x) => Math.abs(x - cx) <= 2);
+    return sequence ? under || !flowTie : !under;
+  };
+  const swept = new Set<string>();
+  for (const el of live) {
+    if (!foreignMode(el)) continue;
+    strays.add(el.id);
+    // Um grupo grande entra uma vez só, por maior que seja.
+    const g = inner(el);
+    if (g !== undefined && swept.has(g)) continue;
+    if (g !== undefined) swept.add(g);
+    for (const p of together(el)) strays.add(p.id);
+  }
 
   const groups: Diagram["groups"] = [];
   const nameTexts = new Map<string, SceneElement>();
@@ -276,7 +373,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   for (const el of live) {
     const m = metaOf(el);
     if (m?.k !== "group" || keys.has(m.gid)) continue;
-    if (table || grid || board) {
+    if (table || grid || board || sequence) {
       for (const p of [el, ...together(el)]) strays.add(p.id);
       continue;
     }
@@ -322,7 +419,7 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
   const inLane = (el: SceneElement) => {
     const m = metaOf(el) as NodeMeta;
     if (el === frame && grid) return false;
-    if (grid || m.grid || entity(el) !== table || (board ? !cellNow(el, board) : foreignBoard && m.at)) {
+    if (grid || m.grid || entity(el) !== table || (board ? !cellNow(el, board) || onOtherBoard(el) : foreignBoard && m.at) || (!table && !board && !partakes(el))) {
       for (const p of [el, ...together(el)]) strays.add(p.id);
       return false;
     }
@@ -446,15 +543,15 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     live.flatMap((el) => (metaOf(el)?.k === k ? [{ el, m: metaOf(el) as unknown as Record<string, unknown> & { i: number } }] : [])).sort((a, b) => a.m.i - b.m.i);
   const cut = (s: string, max: number) => s.slice(0, max).trim();
   const listed = (v: unknown, has: (s: string) => boolean) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && has(s)) : []);
-  const titleEl = live.find((el) => metaOf(el)?.k === "title");
+  const titleEl = sequence ? undefined : live.find((el) => metaOf(el)?.k === "title");
   const title = titleEl ? cut(content(titleEl), DSL_LIMITS.title) : "";
-  const notes: DiagramNote[] = byIndex("note").flatMap(({ el, m }) => {
+  const notes: DiagramNote[] = (sequence ? [] : byIndex("note")).flatMap(({ el, m }) => {
     const textEl = texts("ntext", el, m.i);
     const text = textEl ? cut(content(textEl), DSL_LIMITS.note) : "";
     if (!text || (m.node !== undefined && !used.has(String(m.node))) || (m.gid !== undefined && !keys.has(String(m.gid)))) return [];
     return [{ text, ...(m.node !== undefined ? { node: String(m.node) } : m.gid !== undefined ? { group: String(m.gid) } : {}) }];
   });
-  const highlights: DiagramHighlight[] = byIndex("mark").flatMap(({ el, m }) => {
+  const highlights: DiagramHighlight[] = (sequence ? [] : byIndex("mark")).flatMap(({ el, m }) => {
     const around = { nodes: listed(m.nodes, (s) => used.has(s)), groups: listed(m.gids, (s) => keys.has(s)) };
     const labelEl = texts("mlabel", el, m.i);
     const label = labelEl ? cut(content(labelEl), DSL_LIMITS.label) : "";
@@ -469,10 +566,6 @@ export const decompile = (elements: readonly SceneElement[]): Decompiled | null 
     owned.add(el.id);
   }
 
-  // Sequência não tem grupo, título, nota nem destaque: um metadado de mensagem plantado num desenho que tem algum deles
-  // não o transforma em sequência (o código sairia com `sequencia` e `grupo`, que o leitor recusa).
-  const plainOnly = !board && !groups.length && !title && !notes.length && !highlights.length;
-  const sequence = plainOnly && (doc?.kind === "sequence" || arrows.some((a) => a.meta?.k === "msg"));
   return {
     diagram: { lang: doc?.lang === "en" ? "en" : "pt", ...(sequence ? { kind: "sequence" as const } : swimlane ? { kind: "swimlane" as const } : table || grid ? { kind: "table" as const, ...(grid ? { table: grid } : {}) } : board ? { kind: "grid" as const, board } : {}), style: doc?.style ?? {},
       ...(title ? { title } : {}),

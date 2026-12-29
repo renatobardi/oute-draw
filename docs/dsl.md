@@ -572,7 +572,12 @@ está em [Outros formatos](formatos.md).
   estiver aberto; recarregar a página o descarta.
 - O que foi feito à mão (formas, textos, setas soltas) não entra no código, e "Aplicar" não o toca. A
   chave `cor` repinta o que, feito à mão, tem papel.
-- Há um diagrama por código em cada desenho.
+- Há um diagrama por código em cada desenho. O que se cola de um diagrama de outro modo (uma mensagem de sequência numa tabela, uma
+  grade em outra, uma conexão numa sequência) fica no desenho e **fora do código**, e "Aplicar" não o apaga nem o mistura com o que já
+  estava: o código lê o diagrama que já estava no desenho (o que tem os ids do código), e o colado fica como veio. Sem diagrama
+  anterior, o colado passa a ser o do código. Um fluxo e uma raia são o mesmo desenho: as faixas coladas num fluxo entram nele como
+  grupos, e o passo de fluxo colado numa raia, sem faixa, fica de fora. Os nós de um fluxo e os de uma sequência não se distinguem
+  sozinhos: com os dois no desenho, vale a linha de vida embaixo do nó. Duas grades que se cobrem leem o cartão de id novo como da colada.
 - Trocar o papel no painel de propriedades repinta só o escolhido: num nó, o quadrado e o ícone; numa
   conexão, a linha. A cor da conexão não vai para o código: "Aplicar" a desfaz.
 
