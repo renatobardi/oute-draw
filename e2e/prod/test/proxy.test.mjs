@@ -83,3 +83,33 @@ test("sem login, a página vai ao login e a chamada de API leva 401; o Google n�
   assert.equal((await get("/oauth2/start")).status, 501);
   assert.equal((await get("/ping")).status, 200);
 });
+
+/** O que o app da produção aceita como prova: a senha do Basic, em qualquer das credenciais separadas por vírgula. */
+const basicOf = (authorization = "") => authorization.split(",").map((c) => /^Basic (.+)$/.exec(c.trim())?.[1]).filter(Boolean).map((v) => Buffer.from(v, "base64").toString("utf8"));
+
+test("com o segredo, quem entrou leva a prova do proxy como o oauth2-proxy a manda; rota livre e sem login, não", async () => {
+  const secret = "s".repeat(32);
+  const seen = [];
+  const echo = http.createServer((req, res) => (seen.push(req.headers), res.end("ok")));
+  await new Promise((ok) => echo.listen(0, "127.0.0.1", ok));
+  const withSecret = await start({ port: 0, upstream: echo.address().port, routes, secret });
+  const call = (path, headers) =>
+    new Promise((ok, fail) => http.get({ host: "127.0.0.1", port: withSecret.address().port, path, headers }, (r) => r.resume().on("end", ok)).on("error", fail));
+  try {
+    const cookie = `${IDENTITY_COOKIE}=${encodeURIComponent("ana-e2e@exemplo.test")}`;
+    await call("/api/me", { cookie });
+    assert.deepEqual(basicOf(seen.at(-1).authorization), [`ana-e2e@exemplo.test:${secret}`]);
+    // O que o cliente mandou em Authorization fica, e a prova vem depois, separada por vírgula.
+    await call("/api/me", { cookie, authorization: "Bearer t" });
+    assert.match(seen.at(-1).authorization, /^Bearer t, Basic /);
+    await call("/s/abc", { cookie, authorization: "Bearer t" });
+    assert.equal(seen.at(-1).authorization, "Bearer t", "rota livre não leva a prova");
+    await call("/");
+    assert.equal(seen.at(-1).authorization, undefined, "sem login não há prova");
+  } finally {
+    echo.close();
+    withSecret.close();
+    echo.closeAllConnections();
+    withSecret.closeAllConnections();
+  }
+});
