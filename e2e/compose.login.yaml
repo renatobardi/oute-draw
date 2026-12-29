@@ -11,6 +11,9 @@ services:
     environment:
       OAUTH2_PROXY_HTTP_ADDRESS: 127.0.0.1:${E2E_LOGIN_PORT:?}
       OAUTH2_PROXY_UPSTREAMS: http://127.0.0.1:${E2E_APP_PORT:?}
-      OAUTH2_PROXY_LOGIN_URL: http://127.0.0.1:${E2E_GOOGLE_PORT:?}/auth
+      # O único que o navegador abre: por `localhost`, que para ele é outro site que o `127.0.0.1` do proxy, como o Google
+      # é outro site que o Draw. No mesmo site, um cookie `SameSite=Strict` passaria aqui e quebraria o login de verdade.
+      # Os outros dois são o proxy falando com o provedor. O provedor continua escutando só em 127.0.0.1.
+      OAUTH2_PROXY_LOGIN_URL: http://localhost:${E2E_GOOGLE_PORT:?}/auth
       OAUTH2_PROXY_REDEEM_URL: http://127.0.0.1:${E2E_GOOGLE_PORT:?}/token
       OAUTH2_PROXY_VALIDATE_URL: http://127.0.0.1:${E2E_GOOGLE_PORT:?}/tokeninfo

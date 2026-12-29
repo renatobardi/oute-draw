@@ -179,7 +179,7 @@ parte() {
     cd e2e/prod
     E2E_BASE_URL="http://127.0.0.1:$proxy" E2E_IDENTITY_EMAIL="ana-e2e@exemplo.test" E2E_LEGAL_VERSION="$versao" \
       E2E_EMAIL_FILE="$tmp/emails.jsonl" E2E_OUT="$SAIDA" E2E_PARTE="$n/$total" E2E_SUITES= \
-      E2E_LOGIN_URL="http://127.0.0.1:$fechado" E2E_LOGIN_OPEN_URL="http://127.0.0.1:$aberto" E2E_GOOGLE_URL="http://127.0.0.1:$google" \
+      E2E_LOGIN_URL="http://127.0.0.1:$fechado" E2E_LOGIN_OPEN_URL="http://127.0.0.1:$aberto" E2E_GOOGLE_URL="http://localhost:$google" \
       node run.mjs
   ) || codigo=$?
   # O que o app e o proxy disseram, para quem investigar uma falha (sem segredo: o log do app só tem ids).
