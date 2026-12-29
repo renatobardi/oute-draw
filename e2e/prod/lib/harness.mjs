@@ -49,6 +49,18 @@ export const parseCookies = (raw, name, base) => {
   return pairs.map(([n, v]) => ({ name: n.trim(), value: v.trim(), domain: u.hostname, path: "/", secure: u.protocol === "https:", httpOnly: true, sameSite: "Lax" }));
 };
 
+/**
+ * Onde "Entrar com Google" é clicado e para onde tem de levar. Contra a produção, sempre o Google. No CI, o oauth2-proxy
+ * de verdade e o Google de mentira (#611): sem eles a jornada falha, em vez de pular calada. No app local em modo dev
+ * não há proxy de login: null.
+ */
+export const loginTarget = (cfg) => {
+  if (!cfg.local) return { base: cfg.base, provider: (u) => u.origin === "https://accounts.google.com" };
+  if (!cfg.identity) return null;
+  assert.ok(cfg.loginUrl && cfg.googleUrl, "o proxy de login do CI não está no ar: quem o sobe é o e2e/ci.sh");
+  return { base: cfg.loginUrl, provider: (u) => u.origin === cfg.googleUrl };
+};
+
 export class Skip extends Error {}
 
 export class Run {
