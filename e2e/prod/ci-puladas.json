@@ -1,0 +1,7 @@
+[
+  {
+    "suite": "01-sem-login",
+    "name": "“Entrar” e “Entrar com Google” levam ao login do Google, com volta para o Draw",
+    "motivo": "O login do Google é do oauth2-proxy da produção. O CI sobe o app atrás do proxy do roteiro (lib/proxy.mjs), sem Google, sem segredo e sem rede; a jornada continua no roteiro contra a produção."
+  }
+]

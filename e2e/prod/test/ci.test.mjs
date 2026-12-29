@@ -1,0 +1,88 @@
+// O e2e/ci.sh: o plano (quando o roteiro roda) e a lista de puladas (só jornadas que existem).
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const ci = join(here, "../../ci.sh");
+const dirs = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+/** Um repositório com a base e o head do PR: `files` são os arquivos que o PR muda. */
+const pr = (files) => {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-plano-"));
+  dirs.push(dir);
+  const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@exemplo.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@exemplo.test" } }).trim();
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(dir, "README.md"), "base\n");
+  git("add", ".");
+  git("commit", "-qm", "base");
+  const base = git("rev-parse", "HEAD");
+  for (const f of files) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    writeFileSync(join(dir, f), "muda\n");
+  }
+  git("add", ".");
+  git("commit", "-qm", "pr");
+  return { dir, base, head: git("rev-parse", "HEAD") };
+};
+
+const plano = ({ dir, base, head }, env = {}) => {
+  const out = join(dir, "saida-gh");
+  writeFileSync(out, "");
+  // O ci.sh trabalha na raiz do repositório dele; o plano lê o git de onde roda, então ele roda na pasta do PR de mentira.
+  const r = spawnSync("bash", [ci, "plano"], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, BASE_SHA: base, HEAD_SHA: head, GITHUB_OUTPUT: out, ...env } });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = Object.fromEntries(readFileSync(out, "utf8").trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  return lines;
+};
+
+test("PR só de documentação: nada roda, e o motivo diz por quê", () => {
+  for (const files of [["docs/teste-e2e-producao.md"], ["docs/design/capturas/pr-9/a.png", "AGENTS.md"], ["CHANGELOG.md"]]) {
+    const p = plano(pr(files));
+    assert.equal(p.partes, "[]", files.join());
+    assert.match(p.motivo, /só de documentação/);
+  }
+});
+
+test("PR que muda o produto (ou o próprio E2E, ou o workflow) roda nas três partes", () => {
+  for (const files of [["web/src/a.ts"], ["internal/server/x.go"], ["e2e/prod/suites/x.mjs"], [".github/workflows/e2e.yml"], ["docs/a.md", "Dockerfile"], ["deploy/compose.yaml"]]) {
+    const p = plano(pr(files));
+    assert.equal(p.partes, "[1,2,3]", files.join());
+    assert.match(p.motivo, /roda em 3 partes/);
+  }
+});
+
+test("na dúvida (sem as pontas, ou sem lista) roda", () => {
+  const p = pr(["docs/a.md"]);
+  assert.equal(plano({ ...p, base: "", head: "" }).partes, "[1,2,3]");
+  assert.equal(plano({ ...p, base: "0000000000000000000000000000000000000000" }).partes, "[1,2,3]");
+  assert.equal(plano({ ...p, head: p.base }).partes, "[1,2,3]", "diff vazio");
+});
+
+test("o rascunho roda igual, e E2E_PARTES muda quantas partes", () => {
+  assert.equal(plano(pr(["web/a.ts"]), { RASCUNHO: "true" }).partes, "[1,2,3]");
+  assert.equal(plano(pr(["web/a.ts"]), { E2E_PARTES: "2" }).partes, "[1,2]");
+  const r = spawnSync("bash", [ci, "plano"], { encoding: "utf8", env: { PATH: process.env.PATH, E2E_PARTES: "0", GITHUB_OUTPUT: "/dev/null" } });
+  assert.equal(r.status, 2);
+});
+
+test("a lista de puladas só tem jornada que existe, com motivo", () => {
+  const listed = JSON.parse(execFileSync("node", ["run.mjs", "--listar"], { cwd: join(here, ".."), encoding: "utf8" })).jornadas;
+  const skippable = JSON.parse(readFileSync(join(here, "../ci-puladas.json"), "utf8"));
+  assert.ok(listed.length >= 77, `o roteiro lista só ${listed.length} jornadas`);
+  for (const s of skippable) {
+    assert.ok(listed.some((j) => j.suite === s.suite && j.name === s.name), `a pulada "${s.suite} · ${s.name}" não existe no roteiro`);
+    assert.ok(s.motivo?.length > 20, `a pulada "${s.name}" não diz o motivo`);
+  }
+});
+
+test("ci.sh sem argumento diz o uso e sai com 2", () => {
+  const r = spawnSync("bash", [ci], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /uso: ci\.sh/);
+});
