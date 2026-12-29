@@ -1,6 +1,6 @@
 // A lista de desenhos: criar, abrir, renomear, duplicar, buscar e trocar de visualização.
 import { assert } from "../lib/harness.mjs";
-import { boxes, card, cardMenu, closes, content, loadedCount, purge, scene, sidebarCount, track } from "../lib/app.mjs";
+import { boxes, card, createFromModel, cardMenu, closes, content, loadedCount, purge, scene, sidebarCount, track } from "../lib/app.mjs";
 
 const newDrawing = (page) => page.getByRole("main").getByRole("button", { name: "Novo desenho" }).first();
 
@@ -53,7 +53,7 @@ export default {
         await t.step(`modelo ${model}`, async () => {
           await page.goto(run.app());
           await newDrawing(page).click();
-          await page.getByRole("dialog", { name: "Novo desenho" }).getByRole("button", { name: new RegExp(`^${model}(?![\\p{L}]| de )`, "u") }).click();
+          await createFromModel(page, model);
           await page.waitForURL(/\/scene\/[0-9a-f-]{36}$/);
           const id = page.url().split("/").pop();
           const entry = run.created("desenho", `modelo ${model}`, () => purge(run, id));
