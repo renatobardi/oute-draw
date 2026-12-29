@@ -120,13 +120,13 @@ parte() {
 }
 
 resumo() {
-  local pasta lista
+  local pasta
   pasta="$(cd "${1:?resumo <pasta>}" && pwd)"
   cd "$raiz"
-  lista="$(mktemp)"
-  trap "rm -f '$lista'" EXIT
-  (cd e2e/prod && node run.mjs --listar) >"$lista"
-  node e2e/prod/lib/resumo.mjs "$pasta" "$lista" e2e/prod/ci-puladas.json
+  LISTA="$(mktemp)"
+  trap 'rm -f "${LISTA:?}"' EXIT
+  (cd e2e/prod && node run.mjs --listar) >"$LISTA"
+  node e2e/prod/lib/resumo.mjs "$pasta" "$LISTA" e2e/prod/ci-puladas.json
 }
 
 case "${1:-}" in
