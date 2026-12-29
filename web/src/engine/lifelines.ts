@@ -62,14 +62,10 @@ export interface Lifelines {
 export const followLifelines = (): Lifelines => {
   let settled: Map<string, Seen> | null = null;
   const remote = new Map<string, number>();
-  // Por onde cada linha de vida andou por último. Duas pessoas que soltam juntas escrevem a mesma mensagem, uma em cada
-  // ponta, e só uma das versões vence: a ponta que a vencida levou volta ao lugar antigo e nenhuma página a levaria de
-  // novo, porque ninguém "andou" para ela. A ponta que ainda está onde a linha estava vai para onde a linha está.
-  const trail = new Map<string, { from: number; to: number; top: number }>();
-  // Por participante: a primeira versão de cada mensagem que chega de fora depois de a linha DELE andar. Só ela é a do
-  // conflito que gerou o rastro. Uma edição feita depois (uma ponta posta à mão) chega como outra versão e não é
-  // refeita. Outro participante que ande não rearma as mensagens deste: o mapa só se renova quando o rastro dele é novo.
-  const armed = new Map<string, Map<string, number>>();
+  // O que ESTA página escreveu ao seguir uma linha, por mensagem e por ponta: o x de antes e o de depois. Duas pessoas que
+  // soltam juntas escrevem a mesma mensagem, uma em cada ponta, e só uma das versões vence: a ponta que a vencida levou
+  // volta ao x de antes. A primeira versão de fora apaga o registro; repor a ponta cria outro.
+  const wrote = new Map<string, ({ pid: string; from: number; to: number } | undefined)[]>();
   return {
     accept(elements) {
       for (const el of elements as readonly Item[]) remote.set(el.id, el.version);
@@ -102,8 +98,7 @@ export const followLifelines = (): Lifelines => {
       // Sem linha de vida não é sequência, e não há o que guardar.
       if (!lives.length) {
         settled = next;
-        trail.clear();
-        armed.clear();
+        wrote.clear();
         return moves;
       }
       for (const el of [...tiles, ...lives, ...messages]) next.set(el.id, seenOf(el));
@@ -111,8 +106,7 @@ export const followLifelines = (): Lifelines => {
       settled = next;
       // Abrir um desenho não muda nada nele.
       if (!before) {
-        trail.clear();
-        armed.clear();
+        wrote.clear();
         return moves;
       }
       // Participantes e linhas de vida ficam em gavetas pelo código e pela largura, para não comparar tudo com tudo:
@@ -126,20 +120,9 @@ export const followLifelines = (): Lifelines => {
         if (list) list.push(item);
         else map.set(k, [item]);
       };
-      for (const [id] of trail) if (!next.has(id)) trail.delete(id);
-      // A linha que já está em outro lugar (um colaborador a levou, ou o desfazer) deixa o rastro dela.
-      // Só a que anda com o participante: a linha levada sozinha, à mão, fica longe dele e as mensagens não vão atrás.
-      const tilesNow = new Map<string, Item[]>();
-      for (const tile of tiles) add(tilesNow, key(tile.customData!.dsl!.id, tile.x + tile.width / 2), tile);
-      for (const life of lives) {
-        const was = before.get(life.id);
-        if (!was || Math.abs(life.x - was.x) <= NEAR) continue;
-        const own = near(tilesNow, life.customData!.dsl!.id, life.x, (t) => Math.abs(t.x + t.width / 2 - life.x) <= NEAR)[0];
-        if (own && Number.isFinite(life.x - was.x)) {
-          trail.set(life.id, { from: was.x, to: life.x, top: own.y });
-          armed.set(life.customData!.dsl!.id as string, new Map());
-        }
-      }
+      for (const [id] of wrote) if (!next.has(id)) wrote.delete(id);
+      const livesNow = new Map<string, Item[]>();
+      for (const life of lives) add(livesNow, key(life.customData!.dsl!.id, life.x), life);
 
       const tilesAt = new Map<string, { tile: Item; was: Seen }[]>();
       for (const tile of tiles) {
@@ -167,18 +150,10 @@ export const followLifelines = (): Lifelines => {
         const whole = life.height + was.cut - dy;
         const height = Math.max(SHORTEST, whole);
         const { cut: _old, ...dsl } = life.customData!.dsl!;
-        if (dx && Number.isFinite(life.x + dx)) {
-          trail.set(life.id, { from: life.x, to: life.x + dx, top: Math.min(tile.y, t0.y) });
-          armed.set(life.customData!.dsl!.id as string, new Map());
-        }
         moves.set(life.id, { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]], customData: { ...life.customData, dsl: whole < height ? { ...dsl, cut: whole - height } : dsl } });
       }
 
-      const trailAt = new Map<string, { from: number; to: number; top: number; bottom: number }[]>();
-      for (const life of lives) {
-        const t = trail.get(life.id);
-        if (t && t.from !== t.to) add(trailAt, key(life.customData!.dsl!.id, t.from, REACH), { ...t, bottom: life.y + life.height + cutOf(life) });
-      }
+      const pending = new Map<string, ({ pid: string; from: number; to: number } | undefined)[]>();
       for (const message of messages) {
         const was = before.get(message.id);
         if (!was || !was.ends.length) continue;
@@ -195,27 +170,29 @@ export const followLifelines = (): Lifelines => {
           const found = near(livesAt, id, x, (l) => Math.abs(l.was.x - x) <= REACH && y <= bottom(l) + NEAR, REACH);
           return found.sort((p, q) => Math.abs(p.was.x - x) - Math.abs(q.was.x - x) || bottom(p) - bottom(q))[0]?.dx ?? 0;
         };
-        // A ponta que ninguém levou e ainda está onde a linha estava: vai para onde a linha está. Só na primeira versão
-        // da mensagem que chegou de fora depois de a linha do participante andar (a que perdeu o conflito): uma edição
-        // feita depois, aqui ou de fora, e a ponta que anda com a seleção ficam onde estão.
+        // A ponta que esta página levou e a versão de fora trouxe de volta ao x de antes: volta ao x de depois, se a linha
+        // ainda está lá e se a versão mudou mais alguma coisa da mensagem. Se só essa ponta mudou, a pessoa a pôs à mão.
+        const rec = wrote.get(message.id);
         const arrived = remote.get(message.id) === message.version;
-        if (arrived) {
-          for (const pid of from === to ? [from] : [from, to]) {
-            const mine = armed.get(pid as string);
-            if (mine && !mine.has(message.id)) mine.set(message.id, message.version);
-          }
-        }
-        const stale = (id: unknown, end: 0 | 1) => {
-          if (!arrived || armed.get(id as string)?.get(message.id) !== message.version) return 0;
+        if (arrived && rec) wrote.delete(message.id);
+        const repose = (end: 0 | 1) => {
+          const r = arrived ? rec?.[end] : undefined;
+          if (!r) return 0;
           const [x, y] = now[end];
-          const found = near(trailAt, id, x, (t) => y >= t.top - NEAR && y <= t.bottom + NEAR && Math.abs(x - t.from) <= REACH && Math.abs(x - t.from) < Math.abs(x - t.to), REACH);
-          const t = found.sort((p, q) => Math.abs(x - p.from) - Math.abs(x - q.from))[0];
-          // A que perdeu estava na linha nova (a acertada aqui) e voltou à antiga: não a que a pessoa levou de outro lugar.
-          return t && Math.abs(was.ends[end][0] - t.to) <= NEAR ? t.to - t.from : 0;
+          // Voltou nesta versão: estava no x de depois (o que esta página escreveu) e chegou no de antes.
+          if (Math.abs(was.ends[end][0] - r.to) > NEAR || Math.abs(x - r.from) > 0.01 || !near(livesNow, r.pid, r.to, (l) => Math.abs(l.x - r.to) <= NEAR)[0]) return 0;
+          if (from !== to) {
+            const [ox, oy] = now[1 - end];
+            const [wx, wy] = was.ends[1 - end];
+            if (Math.abs(ox - wx) <= NEAR && Math.abs(oy - wy) <= NEAR && Math.abs(y - was.ends[end][1]) <= NEAR) return 0;
+          }
+          return r.to - x;
         };
-        const a = shift(from, 0) || stale(from, 0);
+        const shiftA = shift(from, 0);
+        const shiftB = from === to ? 0 : shift(to, 1);
+        const a = shiftA || repose(0);
         // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
-        const b = from === to ? a : shift(to, 1) || stale(to, 1);
+        const b = from === to ? a : shiftB || repose(1);
         if (!a && !b) continue;
         // Um salto de um extremo ao outro não cabe num número: o desenho fica como está.
         if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(message.x + a)) continue;
@@ -224,6 +201,10 @@ export const followLifelines = (): Lifelines => {
         let [left, right] = [0, 0];
         for (const [px] of local) [left, right] = [Math.min(left, px), Math.max(right, px)];
         moves.set(message.id, { x: message.x + a, width: right - left, points: local });
+        pending.set(message.id, [
+          a ? { pid: from as string, from: now[0][0], to: now[0][0] + a } : undefined,
+          b ? { pid: to as string, from: now[1][0], to: now[1][0] + b } : undefined,
+        ]);
         // O nome vai junto aqui, fora do histórico como a seta: deixado para o acerto dos rótulos, o desfazer de outra
         // ação o devolveria ao lugar antigo. Soma-se ao que ele tiver (a outra ponta pode ter vindo de um colaborador).
         // Metade de cada: a soma de dois saltos finitos enormes não cabe num número.
@@ -236,6 +217,7 @@ export const followLifelines = (): Lifelines => {
         const numbers = [patch.x, patch.y, patch.width, patch.height, ...(patch.points ?? []).flat()];
         if (numbers.some((v) => v !== undefined && !Number.isFinite(v))) moves.delete(id);
       }
+      for (const [id, recs] of pending) if (moves.has(id)) wrote.set(id, recs);
       // O que sai daqui é o novo ponto de partida.
       const patched = new Map((raw as readonly Item[]).map((el) => [el.id, el]));
       for (const [id, patch] of moves) next.set(id, seenOf({ ...patched.get(id)!, ...patch } as Item));

@@ -317,7 +317,7 @@ test("rastro das linhas de vida com desenho hostil: milhares de linhas e mensage
     customData: { dsl: { k, id: "a", from: "a", to: "a" } },
     ...extra,
   });
-  const at = (x: number) => [
+  const at = (x: number): El[] => [
     ...Array.from({ length: n }, (_, i) => piece(i, "node", x - 40)),
     ...Array.from({ length: n }, (_, i) => piece(i, "life", x)),
     ...Array.from({ length: n }, (_, i) => piece(i, "msg", x)),
@@ -325,21 +325,26 @@ test("rastro das linhas de vida com desenho hostil: milhares de linhas e mensage
   // Também o salto de um extremo finito ao oposto: a diferença não cabe num número.
   for (const [from, far] of [[0, 10], [0, 1e15], [0, 1.7e308], [-1.7e308, 1.7e308]]) {
     const follow = followLifelines();
-    follow.behind(at(from));
-    const start = performance.now();
-    // A linha e o quadrado andam juntos (como chegam de um colaborador); a mensagem, que perdeu o conflito, fica para trás.
-    // Com o nome de uma autochamada (as duas pontas andam o mesmo): a soma dos dois saltos não cabe num número.
     const label = (id: string, k: string): El => ({ id, type: "text", x: from, y: 120, width: 10, height: 10, version: 1, customData: { dsl: { k, edge: "msg0" } } });
-    const stale = [...at(from).slice(2 * n), label("nome", "elabel"), label("pilula", "epill")];
-    follow.accept(stale);
-    const els = [...at(far).slice(0, 2 * n), ...stale];
-    for (let round = 0; round < 3; round++) {
-      for (const patch of follow.behind(els).values()) {
-        assert.ok(Number.isFinite(patch.x), `${from} a ${far}: x ${patch.x}`);
-        for (const point of patch.points ?? []) assert.ok(point.every(Number.isFinite), `${from} a ${far}: pontos ${JSON.stringify(point)}`);
-        assert.ok(patch.width === undefined || Number.isFinite(patch.width), `${from} a ${far}: largura ${patch.width}`);
+    // Com o nome e a pílula de uma autochamada (as duas pontas andam o mesmo): a soma dos dois saltos não cabe num número.
+    const messages = [...at(from).slice(2 * n), label("nome", "elabel"), label("pilula", "epill")];
+    follow.behind([...at(from).slice(0, 2 * n), ...messages]);
+    const start = performance.now();
+    const finiteAll = (patches: Map<string, LifelinePatch>, what: string) => {
+      for (const patch of patches.values()) {
+        assert.ok(Number.isFinite(patch.x), `${what} ${from} a ${far}: x ${patch.x}`);
+        for (const point of patch.points ?? []) assert.ok(point.every(Number.isFinite), `${what} ${from} a ${far}: pontos ${JSON.stringify(point)}`);
+        assert.ok(patch.width === undefined || Number.isFinite(patch.width), `${what} ${from} a ${far}: largura ${patch.width}`);
       }
-    }
+    };
+    // Esta página leva a linha e o quadrado (e escreve as pontas)...
+    const moved = [...at(far).slice(0, 2 * n), ...messages];
+    const wrote = follow.behind(moved);
+    finiteAll(wrote, "ao seguir");
+    // ... e uma versão de fora traz as pontas de volta ao lugar antigo: a que esta página escreveu volta ao de depois.
+    const back = [...at(far).slice(0, 2 * n), ...at(from).slice(2 * n).map((e) => ({ ...e, version: 7 })), label("nome", "elabel"), label("pilula", "epill")];
+    follow.accept(back);
+    for (let round = 0; round < 3; round++) finiteAll(follow.behind(back), "ao repor");
     assert.ok(performance.now() - start < 3000, `${far}: ${Math.round(performance.now() - start)} ms`);
   }
 });
@@ -458,3 +463,45 @@ test("duas páginas: outra linha que anda depois não rearma as mensagens da pri
   const patch = b.behind(onB);
   assert.equal(patch.size, 0, `B não escreve: ${JSON.stringify([...patch])}`);
 });
+
+/** Um gerador de números com semente fixa, para o teste repetir igual. */
+const seeded = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+
+for (const seed of Array.from({ length: 16 }, (_, i) => i + 1)) {
+  test(`duas páginas, semente ${seed}: arrastos e pontas postas à mão, uma edição por vez, e quem recebe nunca escreve`, async () => {
+    const first = await scene();
+    const random = seeded(seed);
+    const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+    const pages = [{ follow: followLifelines(), els: first }, { follow: followLifelines(), els: first }];
+    for (const page of pages) page.follow.behind(first);
+    const people = ["pessoa", "api", "banco"];
+    const messages = [["pessoa", "api"], ["api", "banco"], ["banco", "api"], ["api", "pessoa"]] as const;
+    // Os x por onde cada linha já passou: a ponta posta à mão volta, às vezes, exatamente a um deles.
+    const been = new Map(people.map((id) => [id, [lifeOf(first, id).x]]));
+    const log: string[] = [];
+    for (let step_ = 0; step_ < 20; step_++) {
+      const [me, other] = random() < 0.5 ? [pages[0], pages[1]] : [pages[1], pages[0]];
+      let after: El[];
+      if (random() < 0.5) {
+        const [id, dx, dy] = [pick(people), Math.round(random() * 120 - 60), random() < 0.3 ? 90 : 0];
+        log.push(`${me === pages[0] ? "A" : "B"} arrasta ${id} ${dx},${dy}`);
+        after = step(me.follow, me.els, id, dx, dy);
+      } else {
+        const [from, to] = pick(messages);
+        const end = random() < 0.5 ? 0 : 1;
+        const owner = end ? to : from;
+        const target = random() < 0.5 ? pick(been.get(owner)!) + pick([0, 2, -2]) : lifeOf(me.els, owner).x + Math.round(random() * 16 - 8);
+        log.push(`${me === pages[0] ? "A" : "B"} põe à mão ${from}>${to} ponta ${end} em ${target}`);
+        after = nudge(me.els, from, to, end, target - lifeOf(me.els, owner).x);
+        after = apply(after, me.follow.behind(after));
+      }
+      for (const id of people) been.get(id)!.push(lifeOf(after, id).x);
+      assert.equal(me.follow.behind(after).size, 0, `quem escreveu para de escrever: ${log.join("; ")}`);
+      const received = send(other.follow, other.els, after, me.els);
+      const patch = other.follow.behind(received);
+      assert.equal(patch.size, 0, `quem recebe não escreve: ${log.join("; ")} => ${JSON.stringify([...patch.keys()])}`);
+      me.els = after;
+      other.els = received;
+    }
+  });
+}
