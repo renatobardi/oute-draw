@@ -274,11 +274,15 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       for (const gid of within) for (const child of children.get(gid) ?? []) within.add(child);
       // Nó de dentro que andou outro tanto: o desenho foi refeito (desfazer de "Aplicar"), e não arrastado.
       const same = `${Math.round(dx)},${Math.round(dy)}`;
-      if (!session.base && [...within].some((gid) => [...(strays.get(gid) ?? [])].some((d) => d !== same))) continue;
+      if (!session.base && !snapped.has(frame.id) && [...within].some((gid) => [...(strays.get(gid) ?? [])].some((d) => d !== same))) continue;
       const unit = new Set<string>([frame.id]);
       const shift = (el: Item) => {
         note(el);
-        if ((dx || dy) && still(el)) moves.set(el.id, { x: el.x + dx, y: el.y + dy });
+        const old = before.get(el.id);
+        // Faixa devolvida: o que a biblioteca levou junto (um passo selecionado com ela) volta para onde a faixa ficou.
+        if (snapped.has(frame.id) && old && !still(el)) {
+          if (!placed({ ...old, x: old.x + dx, y: old.y + dy }, el)) moves.set(el.id, { x: old.x + dx, y: old.y + dy });
+        } else if ((dx || dy) && still(el)) moves.set(el.id, { x: el.x + dx, y: el.y + dy });
       };
       const note = (el: Item) => {
         const [spot, corner] = [from.get(el.id), from.get(frame.id)];

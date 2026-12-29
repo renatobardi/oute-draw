@@ -704,6 +704,22 @@ test("raia: o que já se cobria antes do arrasto não conta como sobreposição 
   assert.deepEqual([get(out, "dsl-g-g3").x - get(all, "dsl-g-g3").x, get(out, "dsl-g-g3").y - get(all, "dsl-g-g3").y].map(Math.round), axis === "y" ? [5, 0] : [0, 5]);
 });
 
+for (const direction of ["direita", "baixo"]) test(`raia ${direction}: teclado com a faixa e um passo dela selecionados juntos: a cada tecla nenhuma faixa cobre outra e o passo fica dentro da faixa (#589)`, async () => {
+  const one = await scene(LANES3.replace("raia\n", `raia\nestilo direcao: ${direction}\n`));
+  const axis = stackAxis(one);
+  const follow = followDiagram();
+  follow.behind(one, true);
+  const who = (e: El) => (dsl(e).k === "group" || dsl(e).k === "gpill" || dsl(e).k === "gname") && dsl(e).gid === "g1" || e.id === "dsl-n-um" || e.id === "dsl-n-um-label";
+  let now = one;
+  for (let key = 0; key < 40; key++) {
+    now = settle(follow, drag(now, who, axis === "y" ? 0 : 10, axis === "y" ? 10 : 0), true);
+    const frames = now.filter((e) => dsl(e).k === "group");
+    for (let a = 0; a < frames.length; a++) for (let b = a + 1; b < frames.length; b++) assert.ok(!overlap(frames[a], frames[b]), `tecla ${key}: ${frames[a].id} cobre ${frames[b].id}`);
+    const [f, n] = [get(now, "dsl-g-g1"), get(now, "dsl-n-um")];
+    assert.ok(n.x >= f.x - 0.5 && n.y >= f.y - 0.5 && n.x + n.width <= f.x + f.width + 0.5 && n.y + n.height <= f.y + f.height + 0.5, `tecla ${key}: o passo saiu da faixa`);
+  }
+});
+
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();
