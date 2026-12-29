@@ -532,10 +532,10 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
           ) : scenes === null ? (
             <SceneSkeleton />
           ) : scenes.length === 0 ? (
-            query || choice?.owner || choice?.collection ? (
+            query.trim() || choice?.owner || choice?.collection ? (
               <NoMatch
                 query={query}
-                text={query ? `Nenhum título ou texto de desenho tem “${query}”.` : "Nenhum desenho passa por esses filtros."}
+                text={query.trim() ? `Nenhum título ou texto de desenho tem “${query}”.` : "Nenhum desenho passa por esses filtros."}
                 onClearQuery={() => setQuery("")}
                 onClearFilters={() => choose({ owner: undefined, collection: undefined })}
               />

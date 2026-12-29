@@ -27,7 +27,7 @@ export const NoMatch = ({ query, text, onClearQuery, onClearFilters }: { query: 
     icon={Search}
     title="Nada encontrado"
     text={text}
-    action={query ? { label: "Limpar busca", onClick: onClearQuery } : { label: "Limpar filtros", onClick: onClearFilters }}
+    action={query.trim() ? { label: "Limpar busca", onClick: onClearQuery } : { label: "Limpar filtros", onClick: onClearFilters }}
   />
 );
 
