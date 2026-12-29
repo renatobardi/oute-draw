@@ -644,7 +644,7 @@ func TestAnEditWhoseTextDoesNotFitAToolAnswer(t *testing.T) {
 	// Every row of a column is written as wide as the widest.
 	wide := strings.Repeat("x", 2_000)
 	text, failed := e.call(s, "edit_document", map[string]any{"id": made.ID, "edits": []codeEdit{{"titulo", wide}}}, nil)
-	if !failed || !strings.Contains(text, "too large for a tool answer") || !strings.Contains(text, "/document/edits") || !strings.Contains(text, "nothing was") {
+	if !failed || !strings.Contains(text, "too large for the answer") || !strings.Contains(text, "/document/edits") || !strings.Contains(text, "nothing was") {
 		t.Errorf("by the tool: %v %.300s", failed, text)
 	}
 	if e.records(made.ID) != before {

@@ -346,7 +346,7 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 	if c.can(scopeRead) {
 		tool(s, m, c, scopeWrite, "edit_document", editDocumentGuide,
 			func(ctx context.Context, in editDocumentIn) (documentEdited, string, error) {
-				out, err := s.agentEditDocument(ctx, c, in.ID, in.Edits, in.Version)
+				out, err := s.agentEditDocument(ctx, c, in.ID, in.Edits, in.Version, maxToolSVG)
 				return out, in.ID, err
 			})
 	}

@@ -185,7 +185,7 @@ func (s *Server) v1EditDocument(w http.ResponseWriter, r *http.Request, c *agent
 	if !readJSON(w, r, &body) {
 		return nil
 	}
-	out, err := s.agentEditDocument(r.Context(), c, r.PathValue("id"), body.Edits, body.Version)
+	out, err := s.agentEditDocument(r.Context(), c, r.PathValue("id"), body.Edits, body.Version, maxAgentMarkdown)
 	if err == nil {
 		writeJSON(w, http.StatusOK, out)
 	}

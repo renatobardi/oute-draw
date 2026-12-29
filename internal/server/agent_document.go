@@ -311,6 +311,8 @@ func (s *Server) changeDocument(ctx context.Context, c *agentCall, out *document
 		return refuse(http.StatusRequestEntityTooLarge, "the document this Markdown makes is too large to be read back: make it smaller; nothing was written")
 	case errors.Is(err, dsl.ErrDocumentTooLarge):
 		return documentTooLarge()
+	case errors.Is(err, dsl.ErrMarkdownTooLarge): // only a change that reads the document first
+		return refuse(http.StatusRequestEntityTooLarge, "the Markdown of this document is too large to be read (over %d bytes); nothing was written", maxAgentMarkdown)
 	case errors.Is(err, dsl.ErrDocumentUnreadable):
 		return refuse(http.StatusUnprocessableEntity, "the stored records of this document are damaged: it cannot be changed here; nothing was written")
 	case errors.Is(err, dsl.ErrTooHeavy): // before ErrTimeout, which it also is

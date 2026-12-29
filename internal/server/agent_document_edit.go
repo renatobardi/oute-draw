@@ -20,8 +20,9 @@ type documentEdited struct {
 // agentEditDocument changes passages of a drawing's document and leaves the rest as it is. All
 // of the edits hold, or nothing changes. version, when given, must be the document's current
 // one; without it, an edit somebody wrote in the middle of is redone on what they wrote, each
-// try standing in the line again.
-func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string, edits []codeEdit, version *int64) (documentEdited, error) {
+// try standing in the line again. answer is the longest Markdown the caller takes back, in
+// bytes: a text over it is not stored.
+func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string, edits []codeEdit, version *int64, answer int) (documentEdited, error) {
 	if err := checkEdits(edits); err != nil {
 		return documentEdited{}, err
 	}
@@ -52,6 +53,9 @@ func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string,
 		}
 		// What is read back, which is what the next edit quotes.
 		after, err := s.docs.AgentDocument(ctx, [][]byte{applied.State})
+		if err == nil && len(after.Markdown) > answer {
+			err = refuse(http.StatusRequestEntityTooLarge, "the text that results is too large for the answer (over %d bytes); nothing was written. A tool answers less than the route POST /api/v1/scenes/%s/document/edits", answer, id)
+		}
 		out.Markdown = after.Markdown
 		return applied, err
 	}
