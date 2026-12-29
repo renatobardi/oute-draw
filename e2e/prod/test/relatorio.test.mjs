@@ -62,3 +62,12 @@ test("o zip é lido pelo conteúdo, e não pelo tamanho", () => {
   assert.throws(() => unzip(bytes.subarray(0, -30)), /não é um zip inteiro/);
   assert.throws(() => unzip(Buffer.from(`PK${"x".repeat(1000)}`)), /não é um zip inteiro/);
 });
+
+test("a jornada que falhou abre no relatório com a captura “no momento da falha”", () => {
+  const run = new Run({ base: "https://draw.example.com", host: "draw.example.com", suites: [], browser: "chromium" });
+  run.results = [{ suite: "03-desenhos", suiteTitle: "Desenhos", name: "Criar de cada modelo", status: "falhou", ms: 1, steps: [], error: "locator.click: Timeout", shots: [{ label: "no momento da falha", width: 1280, data: "QUJD" }] }];
+  const html = render(run, new Date());
+  assert.match(html, /<details class="test falhou" open>/);
+  assert.match(html, /<img [^>]*alt="no momento da falha"[^>]*src="data:image\/jpeg;base64,QUJD"/);
+  assert.match(html, /<figcaption>no momento da falha · 1280 px<\/figcaption>/);
+});

@@ -109,6 +109,19 @@ test("o Postgres só conta como pronto depois do segundo \"ready to accept conne
   assert.equal(ready(line + line), 0);
 });
 
+test("o app que não sobe deixa o app.log na pasta do artefato", () => {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-semapp-"));
+  dirs.push(dir);
+  // Um docker de mentira: o container "sobe" e nunca responde; o log dele diz por quê.
+  writeFileSync(join(dir, "docker"), "#!/bin/bash\ncase \"$1\" in\n  logs) echo 'fatal: banco recusou' ;;\n  *) exit 0 ;;\nesac\n", { mode: 0o755 });
+  const saida = join(dir, "saida");
+  const env = { PATH: `${dir}:${process.env.PATH}`, IMAGEM: "oute-draw:teste", E2E_BANCO_URL: "postgres://x@127.0.0.1:1/x", E2E_SEM_INSTALAR: "1", E2E_ESPERA_APP: "1", E2E_SEM_TESTES: "1", SAIDA: saida };
+  const r = spawnSync("bash", [ci, "parte", "1", "1"], { encoding: "utf8", timeout: 120000, env });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /o app não subiu/);
+  assert.match(readFileSync(join(saida, "app.log"), "utf8"), /banco recusou/);
+});
+
 test("ci.sh sem argumento diz o uso e sai com 2", () => {
   const r = spawnSync("bash", [ci], { encoding: "utf8" });
   assert.equal(r.status, 2);

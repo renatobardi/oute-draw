@@ -69,7 +69,7 @@ parte() {
     (cd e2e/prod && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
   fi
   # A guarda do roteiro e as peças do CI, que não precisam do app.
-  (cd e2e/prod && npm test)
+  [[ -n "${E2E_SEM_TESTES:-}" ]] || (cd e2e/prod && npm test)
 
   if [[ -n "${E2E_BANCO_URL:-}" ]]; then
     banco="$E2E_BANCO_URL"
@@ -109,7 +109,7 @@ parte() {
     docker run -d "${args[@]}" "$IMAGEM" >/dev/null
     containers+=("e2e-app-$n")
   fi
-  espera 60 curl -fsS "http://127.0.0.1:$app/healthz" || { echo "o app não subiu" >&2; { [[ -f "$SAIDA/app.log" ]] && cat "$SAIDA/app.log"; docker logs "e2e-app-$n" 2>&1; } | tail -30 >&2 || true; exit 1; }
+  espera "${E2E_ESPERA_APP:-60}" curl -fsS "http://127.0.0.1:$app/healthz" || { echo "o app não subiu" >&2; [[ -n "${E2E_BINARIO:-}" ]] || docker logs "e2e-app-$n" >"$SAIDA/app.log" 2>&1 || true; tail -30 "$SAIDA/app.log" >&2 || true; exit 1; }
   node e2e/prod/lib/proxy.mjs "$proxy" "$app" >"$SAIDA/proxy.log" 2>&1 & pids+=($!)
   espera 20 curl -fsS "http://127.0.0.1:$proxy/ping" || { echo "o proxy do teste não subiu" >&2; exit 1; }
 
