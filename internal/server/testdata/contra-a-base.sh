@@ -10,6 +10,8 @@ base=${OUTE_BASE:?the tree of main}
 head=$(pwd)
 out=$(mktemp -d)
 trap 'rm -rf "${out:?}"' EXIT
+# It may run from a service whose PATH does not have the tools of the machine.
+pg=$(command -v oute-postgres || echo /opt/oute-kit/bin/oute-postgres)
 
 for tree in "$head" "$base"; do
   (cd "$tree/web" && { npm ci --ignore-scripts && npm run prebuild && npx vite build -c vite.agent.config.ts && npx vite build -c vite.document.config.ts; } >"$out/web.log" 2>&1) ||
@@ -19,7 +21,7 @@ done
 cp "$head"/internal/server/{agent_against_base_test.go,agent_document_test.go} "$base"/internal/server/
 
 run() { # tree, name of the output, test
-  (cd "$1" && OUTE_SAIDA="$out/$2" oute-postgres --schema draw_test --em DRAW_TEST_DATABASE_URL -- \
+  (cd "$1" && OUTE_SAIDA="$out/$2" "$pg" --schema draw_test --em DRAW_TEST_DATABASE_URL -- \
     go test -tags againstbase -count=1 -timeout 15m -run "^$3\$" -v ./internal/server >"$out/$2.log" 2>&1) ||
     { grep -v '^ *20[0-9][0-9]/' "$out/$2.log" | tail -30; return 1; }
 }
