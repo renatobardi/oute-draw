@@ -129,7 +129,7 @@ export const followLifelines = (): Lifelines => {
         const was = before.get(life.id);
         if (!was || Math.abs(life.x - was.x) <= NEAR) continue;
         const own = near(tilesNow, life.customData!.dsl!.id, life.x, (t) => Math.abs(t.x + t.width / 2 - life.x) <= NEAR)[0];
-        if (own) trail.set(life.id, { from: was.x, to: life.x, top: own.y });
+        if (own && Number.isFinite(life.x - was.x)) trail.set(life.id, { from: was.x, to: life.x, top: own.y });
       }
 
       const tilesAt = new Map<string, { tile: Item; was: Seen }[]>();
@@ -158,7 +158,7 @@ export const followLifelines = (): Lifelines => {
         const whole = life.height + was.cut - dy;
         const height = Math.max(SHORTEST, whole);
         const { cut: _old, ...dsl } = life.customData!.dsl!;
-        if (dx) trail.set(life.id, { from: life.x, to: life.x + dx, top: Math.min(tile.y, t0.y) });
+        if (dx && Number.isFinite(life.x + dx)) trail.set(life.id, { from: life.x, to: life.x + dx, top: Math.min(tile.y, t0.y) });
         moves.set(life.id, { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]], customData: { ...life.customData, dsl: whole < height ? { ...dsl, cut: whole - height } : dsl } });
       }
 
@@ -183,8 +183,12 @@ export const followLifelines = (): Lifelines => {
           const found = near(livesAt, id, x, (l) => Math.abs(l.was.x - x) <= REACH && y <= bottom(l) + NEAR, REACH);
           return found.sort((p, q) => Math.abs(p.was.x - x) - Math.abs(q.was.x - x) || bottom(p) - bottom(q))[0]?.dx ?? 0;
         };
-        // A ponta que ninguém levou e ainda está onde a linha estava: vai para onde a linha está.
+        // A ponta que ninguém levou e ainda está onde a linha estava: vai para onde a linha está. Só na mensagem que
+        // chegou de fora, nesta versão (a que perdeu o conflito): a ponta que a pessoa põe à mão, ou que anda com a
+        // seleção, fica onde ela deixou.
+        const arrived = remote.get(message.id) === message.version;
         const stale = (id: unknown, end: 0 | 1) => {
+          if (!arrived) return 0;
           const [x, y] = now[end];
           const found = near(trailAt, id, x, (t) => y >= t.top - NEAR && y <= t.bottom + NEAR && Math.abs(x - t.from) <= REACH && Math.abs(x - t.from) < Math.abs(x - t.to), REACH);
           const t = found.sort((p, q) => Math.abs(x - p.from) - Math.abs(x - q.from))[0];
@@ -194,6 +198,8 @@ export const followLifelines = (): Lifelines => {
         // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
         const b = from === to ? a : shift(to, 1) || stale(to, 1);
         if (!a && !b) continue;
+        // Um salto de um extremo ao outro não cabe num número: o desenho fica como está.
+        if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(message.x + a)) continue;
         const points = message.points!;
         const local = points.map(([px, py], i): [number, number] => [px + ((b - a) * i) / (points.length - 1), py]);
         let [left, right] = [0, 0];

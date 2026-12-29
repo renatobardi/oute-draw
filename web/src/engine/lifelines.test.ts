@@ -27,7 +27,7 @@ api --> pessoa : resposta
 
 const scene = async (): Promise<El[]> => {
   const { elements } = await compileDiagram(parseCode(CODE).diagram, CODE);
-  return elements.map((e) => ({ version: 1, ...(toSceneElement(e) as El) }));
+  return elements.map((e, i) => ({ version: 1, versionNonce: 1e7 + i, ...(toSceneElement(e) as El) }));
 };
 const dsl = (e: El) => e.customData?.dsl ?? {};
 const apply = (elements: El[], moves: Map<string, LifelinePatch>) => elements.map((e) => ({ ...e, ...moves.get(e.id), version: e.version + (moves.has(e.id) ? 1 : 0) }));
@@ -191,53 +191,59 @@ test("duas pessoas arrastando participantes ao mesmo tempo: as mensagens entre e
   assert.deepEqual(offsets(out), offsets(first));
 });
 
-/** Duas páginas que soltam no mesmo instante: onde as duas mudaram a peça, ganha a de `winner`; o resto chega como está. */
-const meet = (mine: El[], theirs: El[], base: El[], winner: "mine" | "theirs") => {
-  const was = new Map(base.map((e) => [e.id, e]));
-  const changed = (e: El) => e.version !== was.get(e.id)?.version;
+/**
+ * Duas páginas que se encontram: a regra de conflito da biblioteca (`shouldDiscardRemoteElement`). Fica a versão maior;
+ * empatada, a de menor `versionNonce`. As duas páginas escolhem a mesma, qualquer que seja a ordem de chegada.
+ */
+const meet = (mine: El[], theirs: El[]) => {
   const other = new Map(theirs.map((e) => [e.id, e]));
   return mine.map((e) => {
     const t = other.get(e.id)!;
-    return changed(t) && (!changed(e) || winner === "theirs") ? t : e;
+    return e.version > t.version || (e.version === t.version && e.versionNonce <= t.versionNonce) ? e : t;
   });
 };
+/** O que a página mudou ganha um `versionNonce` novo, como a biblioteca faz; `bias` diz quem ganha um empate. */
+const stamp = (els: El[], was: El[], bias: number) => els.map((e, i) => (e.version !== was[i].version ? { ...e, versionNonce: bias + i } : e));
 const touchedBy = (els: El[], base: El[]) => els.filter((e, i) => e.version !== base[i].version);
 /** Quanto cada ponta está fora da linha de vida do participante dela. */
 const miss = (els: El[]) => {
   const life = (id: string) => lifeOf(els, id).x;
   return ends(els).map((m) => [Math.abs(m.a - life(m.from)), Math.abs(m.b - life(m.to))]);
 };
-const geometry = (els: El[]) => els.map((e) => [e.id, e.x, e.y, e.width, e.height, JSON.stringify(e.points)]);
 
 for (const [pair, down] of [[["api", "banco"], 0], [["pessoa", "api"], 0], [["pessoa", "banco"], 0], [["api", "banco"], 90], [["banco", "api"], 90]] as const) {
   for (const winner of ["mine", "theirs"] as const) {
     for (const order of ["a-primeiro", "b-primeiro"] as const) {
-      test(`dois arrastos soltos no mesmo instante (${pair.join(" e ")}${down ? `, ${pair[0]} desce ${down}` : ""}, ganha ${winner}, ${order}): toda ponta termina na linha, nas duas páginas, e param de escrever`, async () => {
+      test(`dois arrastos soltos no mesmo instante (${pair.join(" e ")}${pair.join() === "pessoa,banco" ? ", controle: sem mensagem entre eles" : ""}${down ? `, ${pair[0]} desce ${down}` : ""}, ganha ${winner}, ${order}): toda ponta termina na linha, nas duas páginas, e param de escrever`, async () => {
         const first = await scene();
         const [a, b] = [followLifelines(), followLifelines()];
         a.behind(first);
         b.behind(first);
-        const fromA = step(a, first, pair[0], 50, down);
-        const fromB = step(b, first, pair[1], -35, 0);
+        // Quem ganha um empate de versão: o de menor `versionNonce`.
+        const [biasA, biasB] = winner === "mine" ? [0, 1e6] : [1e6, 0];
+        const fromA = stamp(step(a, first, pair[0], 50, down), first, biasA);
+        const fromB = stamp(step(b, first, pair[1], -35, 0), first, biasB);
         const [sentA, sentB] = [touchedBy(fromA, first), touchedBy(fromB, first)];
         // A ordem de chegada: quem recebe primeiro o do outro, antes ou depois de acertar o seu.
-        let onA = meet(fromA, fromB, first, winner);
-        let onB = meet(fromB, fromA, first, winner === "mine" ? "theirs" : "mine");
+        let onA = meet(fromA, fromB);
+        let onB = meet(fromB, fromA);
         a.accept(sentB);
         b.accept(sentA);
         const rounds = order === "a-primeiro" ? [a, b] : [b, a];
         const pages = new Map([[a, onA], [b, onB]]);
         for (const follow of rounds) {
           const els = pages.get(follow)!;
-          pages.set(follow, apply(els, follow.behind(els)));
+          pages.set(follow, stamp(apply(els, follow.behind(els)), els, follow === a ? biasA : biasB));
         }
         [onA, onB] = [pages.get(a)!, pages.get(b)!];
         // O que cada página escreveu no acerto chega à outra, que pode acertar de novo; até parar.
         for (let round = 0; round < 6; round++) {
-          const [nextA, nextB] = [meet(onA, onB, first, "theirs"), meet(onB, onA, first, "theirs")];
-          a.accept(touchedBy(onB, first));
-          b.accept(touchedBy(onA, first));
-          [onA, onB] = [apply(nextA, a.behind(nextA)), apply(nextB, b.behind(nextB))];
+          const [nextA, nextB] = [meet(onA, onB), meet(onB, onA)];
+          // A página recebe o que a outra tem de diferente do que ela tem.
+          const differs = (x: El[], y: El[]) => x.filter((e, i) => e.version !== y[i].version || e.versionNonce !== y[i].versionNonce);
+          a.accept(differs(onB, onA));
+          b.accept(differs(onA, onB));
+          [onA, onB] = [stamp(apply(nextA, a.behind(nextA)), nextA, biasA), stamp(apply(nextB, b.behind(nextB)), nextB, biasB)];
         }
         for (const [name, els] of [["A", onA], ["B", onB]] as const) {
           for (const row of miss(els)) assert.ok(row[0] <= 2 && row[1] <= 2, `${name}: ${JSON.stringify(miss(els))}`);
@@ -316,13 +322,66 @@ test("rastro das linhas de vida com desenho hostil: milhares de linhas e mensage
     ...Array.from({ length: n }, (_, i) => piece(i, "life", x)),
     ...Array.from({ length: n }, (_, i) => piece(i, "msg", x)),
   ];
-  for (const far of [10, 1e15, 1.7e308]) {
+  // Também o salto de um extremo finito ao oposto: a diferença não cabe num número.
+  for (const [from, far] of [[0, 10], [0, 1e15], [0, 1.7e308], [-1.7e308, 1.7e308]]) {
     const follow = followLifelines();
-    follow.behind(at(0));
+    follow.behind(at(from));
     const start = performance.now();
-    // A linha e o quadrado andam juntos (como chegam de um colaborador); a mensagem fica para trás.
-    const els = [...at(far).slice(0, 2 * n), ...at(0).slice(2 * n)];
-    for (let round = 0; round < 3; round++) for (const patch of follow.behind(els).values()) assert.ok(Number.isFinite(patch.x));
+    // A linha e o quadrado andam juntos (como chegam de um colaborador); a mensagem, que perdeu o conflito, fica para trás.
+    const stale = at(from).slice(2 * n);
+    follow.accept(stale);
+    const els = [...at(far).slice(0, 2 * n), ...stale];
+    for (let round = 0; round < 3; round++) {
+      for (const patch of follow.behind(els).values()) {
+        assert.ok(Number.isFinite(patch.x), `${from} a ${far}: x ${patch.x}`);
+        for (const point of patch.points ?? []) assert.ok(point.every(Number.isFinite), `${from} a ${far}: pontos ${JSON.stringify(point)}`);
+        assert.ok(patch.width === undefined || Number.isFinite(patch.width), `${from} a ${far}: largura ${patch.width}`);
+      }
+    }
     assert.ok(performance.now() - start < 3000, `${far}: ${Math.round(performance.now() - start)} ms`);
+  }
+});
+
+/** Põe a ponta `end` da mensagem de `from` a `to` à distância `by` da linha de vida dela, como quem a arrasta à mão. */
+const nudge = (els: El[], from: string, to: string, end: 0 | 1, by: number) => {
+  const msg = els.find((e) => dsl(e).k === "msg" && dsl(e).from === from && dsl(e).to === to)!;
+  const abs = msg.points.map(([px]: number[]) => msg.x + px);
+  abs[end ? abs.length - 1 : 0] = lifeOf(els, end ? to : from).x + by;
+  const points = abs.map((v: number, i: number) => [v - abs[0], msg.points[i][1]]);
+  const xs = points.map(([px]: number[]) => px);
+  return els.map((e) => (e.id === msg.id ? { ...e, x: abs[0], width: Math.max(...xs) - Math.min(...xs), points, version: e.version + 1 } : e));
+};
+
+test("a ponta que a pessoa põe à mão perto do lugar antigo da linha fica onde ela a deixou", async () => {
+  const first = await scene();
+  const oldX = lifeOf(first, "api").x;
+  // Um colaborador leva a API 60 px, com a linha e as pontas das mensagens.
+  const peer = followLifelines();
+  peer.behind(first);
+  const fromPeer = step(peer, first, "api", 60, 0);
+  const sent = fromPeer.filter((e, i) => e.version !== first[i].version);
+  const follow = followLifelines();
+  follow.behind(first);
+  follow.accept(sent);
+  const page = fromPeer;
+  assert.equal(follow.behind(page).size, 0, "o que o colaborador levou não se refaz");
+  // Depois, a pessoa põe à mão a ponta de `pedido` perto de onde a linha estava, e a de `consulta` também.
+  for (const by of [-7, 2]) {
+    // `nudge` mede da linha de agora; o alvo é `by` px do lugar antigo.
+    const moved = nudge(page, "pessoa", "api", 1, oldX + by - lifeOf(page, "api").x);
+    const msg = moved.find((e) => dsl(e).k === "msg" && dsl(e).from === "pessoa" && dsl(e).to === "api")!;
+    const patch = follow.behind(moved);
+    assert.equal(patch.has(msg.id), false, `ponta a ${by} px do lugar antigo da linha: ${JSON.stringify(patch.get(msg.id))}`);
+  }
+});
+
+test("a seleção inteira movida alguns pixels leva cada ponta o mesmo tanto, também a que está um pouco fora da linha", async () => {
+  const first = await scene();
+  const off = nudge(first, "pessoa", "api", 1, 3);
+  for (const by of [5, -5, 9]) {
+    const follow = followLifelines();
+    follow.behind(off);
+    const all = drag(off, () => true, by, 0);
+    assert.equal(follow.behind(all).size, 0, `movida ${by} px`);
   }
 });
