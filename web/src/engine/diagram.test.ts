@@ -1074,10 +1074,9 @@ const donosPorLugar = (els: El[]) => {
     if (k !== "node" && k !== "mark" && !(k === "group" && typeof dsl(e).parent === "string")) return;
     const gid = k === "node" ? dsl(e).group : k === "group" ? dsl(e).parent : dsl(els.find((n) => n.id === `dsl-n-${dsl(e).nodes?.[0]}${suffixOf(e.id)}`) ?? els.find((n) => dsl(n).k === "node" && dsl(n).id === dsl(e).nodes?.[0]) ?? e).group;
     let own: El | undefined;
-    for (let j = 0; j < i; j++) {
-      const f = els[j];
-      if (dsl(f).k === "group" && dsl(f).gid === gid && e.x + e.width / 2 >= f.x && e.x + e.width / 2 <= f.x + f.width && e.y + e.height / 2 >= f.y && e.y + e.height / 2 <= f.y + f.height) own = f;
-    }
+    const known = els.filter((f) => dsl(f).k === "group" && dsl(f).gid === gid && f !== e && !(k === "group" && (dsl(f).lane === "x" || dsl(f).lane === "y")));
+    const holding = known.filter((f) => e.x + e.width / 2 >= f.x && e.x + e.width / 2 <= f.x + f.width && e.y + e.height / 2 >= f.y && e.y + e.height / 2 <= f.y + f.height);
+    own = known.length === 1 ? holding[0] : [...holding].reverse().find((f) => els.indexOf(f) < i);
     out.set(e.id, own?.id ?? null);
   });
   return out;
@@ -1417,3 +1416,35 @@ for (const direction of ["direita", "baixo"]) test(`raia ${direction}: a faixa q
   assert.deepEqual(lugares(undone, out1), []);
   assert.equal(follow.behind(undone, true).patches.size, 0);
 });
+
+const toBack = (els: El[], id: string) => [get(els, id), ...els.filter((e) => e.id !== id)];
+const toFront = (els: El[], id: string) => [...els.filter((e) => e.id !== id), get(els, id)];
+
+for (const direction of ["direita", "baixo"]) for (const [name, order] of [["enviar o passo para trás", (els: El[]) => toBack(els, "dsl-n-um")], ["trazer a faixa para frente", (els: El[]) => toFront(els, "dsl-g-g1")]] as const) {
+  test(`raia ${direction}, ${name}: a faixa continua levando o passo, na soltura e no repouso (#589)`, async () => {
+    const first = order(await scene(RAIA(direction)));
+    const axis = stackAxis(first);
+    const follow = followDiagram();
+    follow.behind(first, true);
+    let now = first;
+    for (let i = 0; i < 3; i++) now = settle(follow, drag(now, lane("g1"), axis === "y" ? 10 : 0, axis === "y" ? 0 : 10), false);
+    now = settle(follow, settle(follow, now, false, true), true);
+    const frame = delta(first, now, "dsl-g-g1");
+    assert.ok(Math.abs(frame[0]) + Math.abs(frame[1]) > 0);
+    for (const id of ["dsl-n-um", "dsl-n-um-label", "dsl-n-quatro"]) assert.deepEqual(delta(first, now, id).map(Math.round), frame.map(Math.round), id);
+    assert.deepEqual(delta(first, now, "dsl-n-dois").map(Math.round), [0, 0]);
+  });
+}
+
+for (const [name, order] of [["enviar o nó para trás", (els: El[]) => toBack(els, "dsl-n-api")], ["trazer o quadro para frente", (els: El[]) => toFront(els, "dsl-g-g1")]] as const) {
+  test(`grupo comum, ${name}: o quadro continua levando o nó, na soltura e no repouso (#589)`, async () => {
+    const first = order(await scene(GROUPS));
+    const follow = followDiagram();
+    follow.behind(first, true);
+    let now = first;
+    for (let i = 0; i < 3; i++) now = settle(follow, drag(now, (e) => dsl(e).gid === "g1" && ["group", "gpill", "gname"].includes(dsl(e).k), 10, 10), false);
+    now = settle(follow, settle(follow, now, false, true), true);
+    for (const id of ["dsl-n-api", "dsl-n-banco", "dsl-g-g2"]) assert.deepEqual(delta(first, now, id).map(Math.round), [30, 30], id);
+    assert.deepEqual(delta(first, now, "dsl-n-cliente").map(Math.round), [0, 0]);
+  });
+}

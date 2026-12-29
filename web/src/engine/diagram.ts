@@ -229,36 +229,38 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   const ownersOf = (all: readonly Item[], at: (id: string) => Seen | undefined) => {
     const out = new Map<string, string | undefined>();
     const gidOfNode = new Map<string, string>();
-    // Os quadros já vistos, por gid, na ordem do desenho: as cópias repetem o gid, e a busca fica só entre elas.
-    const drawn = new Map<string, Item[]>();
-    for (const el of all) {
-      if (el.isDeleted || !finite(el)) continue;
+    // Os quadros por gid, na ordem do desenho: as cópias repetem o gid, e a busca fica só entre elas.
+    const frames = new Map<string, { el: Item; at: number }[]>();
+    all.forEach((el, i) => {
+      if (el.isDeleted || !finite(el)) return;
       const m = metaOf(el);
-      if (m?.k === "node" || m?.k === "note" || m?.k === "mark" || (m?.k === "group" && text(m.parent) !== undefined)) {
-        const gid =
-          m.k === "node"
-            ? text(m.group)
-            : m.k === "group"
-              ? text(m.parent)
+      if (m?.k === "group" && text(m.gid) !== undefined) add(frames, text(m.gid)!, { el, at: i });
+      else if (m?.k === "node" && text(m.id) !== undefined && text(m.group) !== undefined) gidOfNode.set(text(m.id)!, text(m.group)!);
+    });
+    all.forEach((el, i) => {
+      if (el.isDeleted || !finite(el)) return;
+      const m = metaOf(el);
+      if (!(m?.k === "node" || m?.k === "note" || m?.k === "mark" || (m?.k === "group" && text(m.parent) !== undefined))) return;
+      const gid =
+        m.k === "node"
+          ? text(m.group)
+          : m.k === "group"
+            ? text(m.parent)
             : (() => {
                 const ref = Array.isArray(m.nodes) ? m.nodes[0] : m.node;
                 const g = Array.isArray(m.gids) ? m.gids[0] : m.gid;
                 return text(ref) !== undefined ? gidOfNode.get(text(ref)!) : text(g);
               })();
-        if (m.k === "node" && text(m.id) !== undefined && gid !== undefined) gidOfNode.set(text(m.id)!, gid);
-        const spot = at(el.id);
-        out.set(el.id, undefined);
-        const same = gid === undefined ? [] : drawn.get(gid) ?? [];
-        for (let i = same.length - 1; !!spot && i >= 0; i--) {
-          const fs = at(same[i].id);
-          if (fs && holds(areaOf(fs), spot)) {
-            out.set(el.id, same[i].id);
-            break;
-          }
-        }
-      }
-      if (m?.k === "group" && text(m.gid) !== undefined) add(drawn, text(m.gid)!, el);
-    }
+      out.set(el.id, undefined);
+      const spot = at(el.id);
+      // O quadro de uma raia não tem quadro filho: o grupo filho é de um fluxo.
+      const known = gid === undefined ? [] : (frames.get(gid) ?? []).filter((f) => f.el !== el && !(m.k === "group" && metaOf(f.el)?.lane !== undefined));
+      const same = !spot ? [] : known.filter((f) => holds(areaOf(at(f.el.id) ?? seenOf(f.el)), spot));
+      // Com um quadro só daquele gid, ele vale esteja onde estiver na lista do desenho (enviar para trás, trazer para frente). Entre
+      // cópias, vale o último que vem antes da peça.
+      const owner = known.length === 1 ? same[0] : [...same].reverse().find((f) => f.at < i);
+      if (owner) out.set(el.id, owner.el.id);
+    });
     return out;
   };
   /** O dono de cada peça decidido no último repouso; `null`: sem dono. */
