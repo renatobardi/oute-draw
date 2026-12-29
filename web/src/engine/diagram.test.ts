@@ -636,6 +636,74 @@ for (const direction of ["direita", "baixo"]) for (const caso of ["a faixa só a
   });
 }
 
+test("duas raias, lado a lado e empilhadas, nas duas direções, todas as seleções e deslocamentos nos dois eixos: depois de soltar, nenhuma sobreposição nova, e os passos e nomes seguem a faixa (#589)", async () => {
+  let runs = 0;
+  const nodeOf: Record<string, string> = { g1: "um", g2: "dois", g3: "tres" };
+  for (const direction of ["direita", "baixo"]) {
+    const one = await scene(LANES3.replace("raia\n", `raia\nestilo direcao: ${direction}\n`));
+    const axis = stackAxis(one);
+    const along = axis === "y" ? "x" : "y";
+    const sizeOf = (a: "x" | "y") => (a === "x" ? "width" : "height") as "width" | "height";
+    const boxes = one.filter((e) => dsl(e).k === "group");
+    const extent = (a: "x" | "y") => Math.max(...boxes.map((e) => e[a] + e[sizeOf(a)])) - Math.min(...boxes.map((e) => e[a]));
+    const pitch = laneBox(one, "g2")[axis] - laneBox(one, "g1")[axis];
+    for (const layout of ["lado a lado", "empilhadas"]) {
+      const [sx, sy] = (layout === "lado a lado" ? along : axis) === "x" ? [extent("x") + 20, 0] : [0, extent("y") + 20];
+      const all = [...one, ...pasted(one, "~b", sx, undefined, sy)];
+      const lanes = ["g1", "g2", "g3", "g1~b", "g2~b", "g3~b"];
+      const frameOf = (l: string) => `dsl-g-${l.replace("~b", "")}${l.endsWith("~b") ? "~b" : ""}`;
+      const initial = all.filter((e) => dsl(e).k === "group");
+      const covered = (a: El, b: El) => overlap(a, b);
+      for (let mask = 1; mask < 1 << lanes.length; mask++) {
+        const chosen = lanes.filter((_, k) => mask & (1 << k));
+        const pick = (e: El) => ["group", "gpill", "gname"].includes(dsl(e).k) && chosen.includes(`${dsl(e).gid}${e.id.endsWith("~b") ? "~b" : ""}`);
+        for (const a of [-1.2 * extent(along), 0, 37, 0.6 * extent(along), extent(along) + 20]) {
+          for (const c of [-2 * pitch, -pitch - 5, -5, 5, pitch / 2, pitch + 20, 2.5 * pitch, extent(axis) + 20]) {
+            const by = axis === "y" ? [a, c] : [c, a];
+            const follow = followDiagram();
+            follow.behind(all, true);
+            let now = settle(follow, drag(all, pick, by[0], by[1]), false, true);
+            for (let i = 0; i < 2; i++) {
+              const label = `${direction} ${layout} seleção=${chosen} desloc=${by.map(Math.round)} mão solta ${i}`;
+              const frames = now.filter((e) => dsl(e).k === "group");
+              for (let x = 0; x < frames.length; x++) for (let y = x + 1; y < frames.length; y++) {
+                const [p0, q0] = [initial.find((e) => e.id === frames[x].id)!, initial.find((e) => e.id === frames[y].id)!];
+                assert.ok(!covered(frames[x], frames[y]) || covered(p0, q0), `${label}: ${frames[x].id} cobre ${frames[y].id}`);
+              }
+              // Passos e nomes seguem a faixa deles.
+              for (const l of lanes) {
+                const [f, f0] = [get(now, frameOf(l)), get(all, frameOf(l))];
+                const delta = [Math.round(f.x - f0.x), Math.round(f.y - f0.y)];
+                const node = `dsl-n-${nodeOf[l.replace("~b", "")]}${l.endsWith("~b") ? "~b" : ""}`;
+                const sfx = l.endsWith("~b") ? "~b" : "";
+                const base = `dsl-g-${l.replace("~b", "")}`;
+                for (const id of [node, `${node.replace("~b", "")}-label${sfx}`, `${base}-pill${sfx}`, `${base}-name${sfx}`]) assert.deepEqual([Math.round(get(now, id).x - get(all, id).x), Math.round(get(now, id).y - get(all, id).y)], delta, `${label}: ${id}`);
+              }
+              now = settle(follow, now, true);
+            }
+            runs++;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(runs > 5000, `${runs} combinações`);
+});
+
+test("raia: o que já se cobria antes do arrasto não conta como sobreposição nova, e a faixa fica onde foi solta (#589)", async () => {
+  const one = await scene(LANES3);
+  const axis = stackAxis(one);
+  const boxes = one.filter((e) => dsl(e).k === "group");
+  const down = Math.max(...boxes.map((e) => e[axis] + e[axis === "y" ? "height" : "width"])) - Math.min(...boxes.map((e) => e[axis])) - 30;
+  const second = pasted(one, "~b", 0, undefined, axis === "y" ? down : 0).map((e) => (axis === "y" ? e : { ...e, x: e.x + down }));
+  const all = [...one, ...second];
+  assert.ok(overlap(laneBox(one, "g3"), second.find((e) => e.id === "dsl-g-g1~b")!), "a última faixa da primeira já cobre a primeira da segunda");
+  const follow = followDiagram();
+  follow.behind(all, true);
+  const out = settle(follow, drag(all, (e) => !e.id.endsWith("~b") && dsl(e).gid === "g3" && ["group", "gpill", "gname"].includes(dsl(e).k), axis === "y" ? 5 : 0, axis === "y" ? 0 : 5), false, true);
+  assert.deepEqual([get(out, "dsl-g-g3").x - get(all, "dsl-g-g3").x, get(out, "dsl-g-g3").y - get(all, "dsl-g-g3").y].map(Math.round), axis === "y" ? [5, 0] : [0, 5]);
+});
+
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();

@@ -360,7 +360,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   /**
    * As faixas da raia são coladas, então uma faixa solta sobre a vizinha ficaria por cima dela. Na soltura, e só pelo que está no desenho
    * agora (sem lembrar de que cópia é cada faixa), as faixas que andaram o mesmo formam um grupo, e o grupo decide de uma vez: se uma
-   * delas cobre uma faixa fora do grupo, todas voltam, primeiro só no eixo em que as faixas se empilham (o do processo fica onde a pessoa
+   * delas passa a cobrir uma faixa fora do grupo que não cobria antes do arrasto, todas voltam, primeiro só no eixo em que as faixas se empilham (o do processo fica onde a pessoa
    * deixou) e, se no lugar onde pousam ainda cobrem alguma, ao lugar de antes nos dois eixos. Uma raia inteira movida (tudo selecionado,
    * a cópia colada) é um grupo: as faixas dela não se comparam entre si e ficam onde foram soltas, a menos que cubram a faixa de outra raia.
    * Só entram os quadros de raia, cada um com o eixo que o próprio quadro diz. Devolve a faixa como a biblioteca a deixou, por id.
@@ -389,11 +389,13 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const slot = slots.get(f.id)!;
       return level[i] === 2 ? { ...f, x: slot.x, y: slot.y } : { ...f, [stackOf(f)!]: slot[stackOf(f)!] };
     };
+    /** A faixa onde estava antes do arrasto: o que já se cobria então não é sobreposição nova. */
+    const before = (f: Item): Item => ({ ...f, x: slots.get(f.id)!.x, y: slots.get(f.id)!.y });
     const covers = (a: Item, b: Item) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > NEAR && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > NEAR;
     for (let again = true; again; ) {
       again = false;
       groups.forEach((group, i) => {
-        if (level[i] === 2 || !group.some((f) => lanes.some((h) => groupOf.get(h.id) !== i && covers(at(f), at(h))))) return;
+        if (level[i] === 2 || !group.some((f) => lanes.some((h) => groupOf.get(h.id) !== i && covers(at(f), at(h)) && !covers(before(f), before(h))))) return;
         level[i] = group.every((f) => Math.abs(by(f)[stackOf(f) === "x" ? 0 : 1]) < NEAR) || level[i] === 1 ? 2 : 1;
         again = true;
       });
