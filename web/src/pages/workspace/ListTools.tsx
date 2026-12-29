@@ -95,10 +95,12 @@ export const ListTools = ({ active = 0, label = LABEL, children }: { active?: nu
     el.style.left = `${Math.max(8, Math.min(at.right - el.offsetWidth, window.innerWidth - el.offsetWidth - 8))}px`;
   };
   useLayoutEffect(() => {
-    if (!open) return;
-    place();
-    panel.current?.querySelector<HTMLElement>("select, input")?.focus({ preventScroll: true });
+    if (open) panel.current?.querySelector<HTMLElement>("select, input")?.focus({ preventScroll: true });
   }, [open]);
+  // Depois de cada escolha a página pode mudar de altura e levar o botão junto.
+  useLayoutEffect(() => {
+    if (open) place();
+  });
 
   useEffect(() => {
     if (!open) return;

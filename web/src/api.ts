@@ -582,8 +582,10 @@ export const api = {
   renameCollection: (id: string, name: string) => request<void>("PATCH", w(`/api/collections/${id}`), { name }),
   deleteCollection: (id: string) => request<void>("DELETE", w(`/api/collections/${id}`)),
 
-  scenes: (f: { collection?: string; q?: string; trash?: boolean }, have?: SceneMeta[]) => {
+  scenes: (f: { collection?: string; q?: string; trash?: boolean; owner?: string; sort?: string }, have?: SceneMeta[]) => {
     const p = new URLSearchParams();
+    if (f.sort) p.set("sort", f.sort);
+    if (f.owner) p.set("owner", f.owner);
     if (f.collection) p.set("collection", f.collection);
     if (f.q) p.set("q", f.q);
     if (f.trash) p.set("trash", "1");
