@@ -23,7 +23,7 @@ func (e *env) seedDrawings(n, titleRunes int) {
 	e.sql(`ANALYZE scenes`)
 }
 
-// listTime is the middle of five requests for the list in one order.
+// listTime is the middle of `runs` requests for the list in one order.
 func (e *env) listTime(order string, runs int) (time.Duration, int) {
 	e.t.Helper()
 	var took []time.Duration
