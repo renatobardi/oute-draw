@@ -55,6 +55,26 @@ func TestSceneListInEveryOrder(t *testing.T) {
 	}
 }
 
+// Each pair is in the order it must come out: without case and without accents, and with
+// nothing else taken out of the title. The accent may come composed or apart (NFD).
+func TestSceneListByNameIgnoresOnlyCaseAndAccents(t *testing.T) {
+	e := setup(t)
+	want := []string{
+		"03 plano", "3 planos",
+		"álbum", "az",
+		"cafe\u0301 da manhã", "Cafez",
+		"Çedilha", "cz",
+		"u", "ua", "Último", "umbu",
+		"Zürich 1", "zurich 2",
+	}
+	for _, i := range []int{9, 1, 13, 3, 5, 7, 11, 0, 2, 4, 6, 8, 10, 12} {
+		e.newScene(want[i])
+	}
+	if got := e.titles("/api/scenes?sort=name", admin); !slices.Equal(got, want) {
+		t.Errorf("A to Z: %q, want %q", got, want)
+	}
+}
+
 // The order is applied by the database before the ceiling of 500, not to what is left of it.
 func TestSceneListOrdersBeforeTheCeiling(t *testing.T) {
 	e := setup(t)
