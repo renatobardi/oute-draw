@@ -277,6 +277,56 @@ test("o cursor de quem sai desaparece", async (t) => {
   assert.equal(b.sync.awareness.getStates().has(a.sync.doc.clientID), false);
 });
 
+test("aviso de que o documento mudou no servidor: busca, e o que se digita e ainda não foi gravado fica", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const store = fakeStore();
+  const r = room();
+  const [a, reader] = [r.join("a", store), r.join("leitor", store, { canEdit: false })];
+  a.sync.start();
+  reader.sync.start();
+  await settle();
+  a.type(0, "pessoa");
+  // O agente grava a partir do que está no servidor, sem o que a pessoa ainda não gravou.
+  const agent = new Y.Doc();
+  agent.getText("t").insert(0, "agente ");
+  await store.append(Y.encodeStateAsUpdate(agent));
+  await Promise.all([a.sync.storedChanged(), reader.sync.storedChanged()]);
+  for (const who of [a, reader]) {
+    assert.ok(who.text().includes("agente ") && who.text().includes("pessoa"), who.text());
+  }
+  assert.equal(store.log.length, 1, "quem só recebeu não grava de volta");
+  t.mock.timers.tick(1200);
+  await settle();
+  assert.ok(store.text().includes("agente ") && store.text().includes("pessoa"), store.text());
+});
+
+test("avisos em sequência: um pedido por vez, e o último sempre é buscado", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const store = fakeStore();
+  const reader = room().join("leitor", store, { canEdit: false });
+  reader.sync.start();
+  await settle();
+  const load = store.load;
+  let loads = 0;
+  let release;
+  store.load = async () => {
+    loads++;
+    const log = await load(); // o que havia quando o pedido saiu
+    if (loads === 1) await new Promise((resolve) => (release = resolve));
+    return log;
+  };
+  const first = reader.sync.storedChanged();
+  await settle();
+  const agent = new Y.Doc();
+  agent.getText("t").insert(0, "depois");
+  await store.append(Y.encodeStateAsUpdate(agent));
+  for (let i = 0; i < 20; i++) void reader.sync.storedChanged();
+  release();
+  await first;
+  assert.equal(loads, 2);
+  assert.equal(reader.text(), "depois");
+});
+
 // ---------------------------------------------------------------- figuras
 
 const el = (id, over = {}) => ({ id, type: "rectangle", x: 0, y: 0, width: 10, height: 10, version: 1, versionNonce: 1, isDeleted: false, frameId: null, ...over });

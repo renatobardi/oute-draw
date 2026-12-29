@@ -24,9 +24,12 @@ export const SWIMLANE_BUDGET = { nodes: 12, edges: 16 };
 export const TABLE_BUDGET = { nodes: 8, edges: 12 };
 export const SIMPLE_TABLE_BUDGET = { nodes: 12, edges: 0 };
 
+/** O orçamento da grade (#441): os cartões, num quadro só. Cada um tem a célula dele e não há ligações, então cabem mais. */
+export const GRID_BUDGET = { nodes: 16, edges: 0 };
+
 /** O orçamento que vale para o diagrama. */
 export const budgetOf = (d: Pick<Diagram, "kind" | "table">) =>
-  d.kind === "table" ? (d.table ? SIMPLE_TABLE_BUDGET : TABLE_BUDGET) : d.kind === "sequence" ? SEQUENCE_BUDGET : d.kind === "swimlane" ? SWIMLANE_BUDGET : FRAME_BUDGET;
+  d.kind === "table" ? (d.table ? SIMPLE_TABLE_BUDGET : TABLE_BUDGET) : d.kind === "sequence" ? SEQUENCE_BUDGET : d.kind === "swimlane" ? SWIMLANE_BUDGET : d.kind === "grid" ? GRID_BUDGET : FRAME_BUDGET;
 
 /** Nome do quadro da sequência. */
 export const SEQUENCE_FRAME = "(sequência)";
@@ -37,6 +40,9 @@ export const SWIMLANE_FRAME = "(raia)";
 /** Nome do quadro da tabela com entidades e do da tabela simples. */
 export const TABLE_FRAME = "(tabela)";
 export const SIMPLE_TABLE_FRAME = "(tabela simples)";
+
+/** Nome do quadro da grade. */
+export const GRID_FRAME = "(grade)";
 
 /** Nome do quadro dos nós que não estão em nenhum grupo. */
 export const ROOT_FRAME = "(fora de grupo)";
@@ -53,7 +59,7 @@ export interface Frame {
  */
 export const framesOf = (d: Diagram): Frame[] => {
   if (d.table) return [{ name: SIMPLE_TABLE_FRAME, nodes: d.table.rows.length, edges: 0 }];
-  if (d.kind) return d.nodes.length || d.edges.length ? [{ name: { sequence: SEQUENCE_FRAME, swimlane: SWIMLANE_FRAME, table: TABLE_FRAME }[d.kind], nodes: d.nodes.length, edges: d.edges.length }] : [];
+  if (d.kind) return d.nodes.length || d.edges.length ? [{ name: { sequence: SEQUENCE_FRAME, swimlane: SWIMLANE_FRAME, table: TABLE_FRAME, grid: GRID_FRAME }[d.kind], nodes: d.nodes.length, edges: d.edges.length }] : [];
   const groups = new Map(d.groups.map((g) => [g.key, g]));
   const top = (key: string | null): string => {
     let at = key;
@@ -91,8 +97,9 @@ export const overBudget = (frames: readonly Frame[], budget: { nodes: number; ed
     const over: string[] = [];
     const sequence = f.name === SEQUENCE_FRAME;
     const swimlane = f.name === SWIMLANE_FRAME;
+    const grid = f.name === GRID_FRAME;
     const [table, simple] = [f.name === TABLE_FRAME, f.name === SIMPLE_TABLE_FRAME];
-    if (f.nodes > budget.nodes) over.push(`${f.nodes} ${sequence ? "participantes" : swimlane ? "passos" : table ? "entidades" : simple ? "linhas" : "nós"} (máximo ${budget.nodes})`);
+    if (f.nodes > budget.nodes) over.push(`${f.nodes} ${sequence ? "participantes" : swimlane ? "passos" : table ? "entidades" : simple ? "linhas" : grid ? "cartões" : "nós"} (máximo ${budget.nodes})`);
     if (f.edges > budget.edges) over.push(`${f.edges} ${sequence ? "mensagens" : "ligações"} (máximo ${budget.edges})`);
-    return over.length ? [`${sequence ? "A sequência" : swimlane ? "A raia" : table || simple ? "A tabela" : `O quadro "${f.name}"`} tem ${over.join(" e ")}.`] : [];
+    return over.length ? [`${sequence ? "A sequência" : swimlane ? "A raia" : table || simple ? "A tabela" : grid ? "A grade" : `O quadro "${f.name}"`} tem ${over.join(" e ")}.`] : [];
   });

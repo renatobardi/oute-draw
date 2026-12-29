@@ -48,7 +48,7 @@ export const gapOf = (c: Cardinality | undefined) => (c === "0..1" ? 4 : 1);
 // ---------------------------------------------------------------- tamanhos
 
 /** A largura de um texto em qualquer tipo e tamanho do estilo. */
-const reserved = (text: string) => Math.max(textWidth(text, NODE_TEXT_MAX), textWidth(text, NODE_TEXT_MAX, true), textWidth(text, HAND_TEXT_MAX));
+export const reserved = (text: string) => Math.max(textWidth(text, NODE_TEXT_MAX), textWidth(text, NODE_TEXT_MAX, true), textWidth(text, HAND_TEXT_MAX));
 
 /** O campo como o desenho o mostra: a chave vai numa marca à parte. */
 export const fieldText = (f: Pick<DiagramField, "name" | "type">) => (f.type ? `${f.name}: ${f.type}` : f.name);

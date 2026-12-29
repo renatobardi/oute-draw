@@ -603,3 +603,21 @@ test("resultado que não se leria de volta é recusado", () => {
   const wide = `| ${"x".repeat(50_000)} |\n|---|\n${"| a |\n".repeat(200)}`;
   assert.deepEqual(applyMarkdown([], wide), { tooLarge: true });
 });
+
+test("o estado que pode ficar no lugar dos registros: com o que espera um registro que falta, e nunca com um estragado", () => {
+  // Alguém escreveu duas mudanças em sequência, e só a segunda está gravada: ela espera a primeira.
+  const doc = opened(stored(p(t("antes"))));
+  const log: Uint8Array[] = [Y.encodeStateAsUpdate(doc)];
+  const parts: Uint8Array[] = [];
+  doc.on("update", (u: Uint8Array) => parts.push(u));
+  const text = (doc.getXmlFragment(DOC_FIELD).get(0) as Y.XmlElement).get(0) as Y.XmlText;
+  text.insert(5, " um");
+  text.insert(8, " dois");
+  log.push(parts[1]);
+  const out = applied(log, `${readBack(...log)}\n\nnovo`);
+  assert.equal(out.damaged, false);
+  assert.equal(readBack(out.state), "antes\n\nnovo\n");
+  assert.equal(readBack(out.state, parts[0]), "antes um dois\n\nnovo\n", "a primeira chega depois, e a que esperava aparece");
+
+  assert.equal(applied([...log, new Uint8Array([9, 9, 9, 9])], "x").damaged, true);
+});

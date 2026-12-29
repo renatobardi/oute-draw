@@ -135,7 +135,7 @@ export const DiagramStylePanel = ({
                 })}
               </div>
               {style.kind ? (
-                <p className="text-xs text-muted-foreground">{{ sequence: "A sequência", swimlane: "A raia", table: "A tabela" }[style.kind]} não tem vista isométrica.</p>
+                <p className="text-xs text-muted-foreground">{{ sequence: "A sequência", swimlane: "A raia", table: "A tabela", grid: "A grade" }[style.kind]} não tem vista isométrica.</p>
               ) : (
                 style.view === "isometric" && <p className="text-xs text-muted-foreground">Na vista isométrica as linhas seguem o layout: o Conector não as refaz.</p>
               )}
