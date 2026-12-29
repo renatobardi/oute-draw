@@ -24,6 +24,10 @@ export const config = () => {
     identity: env("E2E_IDENTITY_EMAIL").toLowerCase(),
     // A versão dos termos do app de teste: cada conta que o roteiro cria os aceita ao entrar, como a pessoa faria.
     legalVersion: env("E2E_LEGAL_VERSION"),
+    // O login de verdade no CI (#611): o oauth2-proxy com a lista fechada e com o login aberto, e o Google de mentira.
+    loginUrl: env("E2E_LOGIN_URL"),
+    loginOpenUrl: env("E2E_LOGIN_OPEN_URL"),
+    googleUrl: env("E2E_GOOGLE_URL"),
     expectEmail: env("E2E_EXPECT_EMAIL").toLowerCase(),
     suites: env("E2E_SUITES").split(",").map((s) => s.trim()).filter(Boolean),
     browser: env("E2E_BROWSER", "chromium"),
