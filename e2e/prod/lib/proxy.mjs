@@ -2,6 +2,7 @@
 // DRAW_AUTH_MODE=proxy, sem Google e sem segredo. Quem tem o cookie `e2e_identidade` entra com aquele e-mail: o proxy o
 // põe em X-Forwarded-Email. Sem o cookie, vale a lista de rotas livres do compose.yaml (a mesma regex da produção); o
 // resto é recusado como o oauth2-proxy recusa (302 ao login para uma página, 401 para uma chamada de API).
+// Com DRAW_PROXY_SECRET, quem entrou leva também a prova de que o pedido veio do proxy, como na produção (#611).
 // Só escuta em loopback. Uso: node proxy.mjs <porta> <porta do app> [compose.yaml]
 import { readFileSync } from "node:fs";
 import http from "node:http";
@@ -42,8 +43,11 @@ export const identityOf = (cookieHeader = "") => {
   return "";
 };
 
-/** Os cabeçalhos que seguem ao app: sem os de identidade do cliente, sem o cookie do proxy, com a identidade certa. */
-export const upstreamHeaders = (headers, email) => {
+/**
+ * Os cabeçalhos que seguem ao app: sem os de identidade do cliente, sem o cookie do proxy, com a identidade certa. Com
+ * o segredo, a credencial Basic que o oauth2-proxy acrescenta depois do que o cliente mandou em Authorization.
+ */
+export const upstreamHeaders = (headers, email, secret = "") => {
   const out = {};
   for (const [k, v] of Object.entries(headers)) {
     // O Host segue como veio, como no nginx da produção: o app confere o Origin contra ele.
@@ -54,11 +58,12 @@ export const upstreamHeaders = (headers, email) => {
   if (email) {
     out["x-forwarded-email"] = email;
     out["x-forwarded-preferred-username"] = email.split("@")[0];
+    if (secret) out.authorization = [out.authorization, `Basic ${Buffer.from(`${email}:${secret}`).toString("base64")}`].filter(Boolean).join(", ");
   }
   return out;
 };
 
-export const start = ({ port, upstream, routes }) => {
+export const start = ({ port, upstream, routes, secret = "" }) => {
   /** Quem pode seguir: com identidade, tudo; sem ela, só as rotas livres. */
   const decide = (req) => {
     const email = identityOf(req.headers.cookie);
@@ -73,7 +78,7 @@ export const start = ({ port, upstream, routes }) => {
       if ((req.headers.accept ?? "").includes("text/html")) return void res.writeHead(302, { Location: `/oauth2/start?rd=${encodeURIComponent(req.url)}` }).end();
       return void res.writeHead(401, { "Content-Type": "application/json" }).end('{"error":"unauthorized"}');
     }
-    const up = http.request({ host: "127.0.0.1", port: upstream, method: req.method, path: req.url, headers: upstreamHeaders(req.headers, free ? "" : email) }, (r) => {
+    const up = http.request({ host: "127.0.0.1", port: upstream, method: req.method, path: req.url, headers: upstreamHeaders(req.headers, free ? "" : email, secret) }, (r) => {
       res.writeHead(r.statusCode, r.headers);
       r.pipe(res);
     });
@@ -86,7 +91,7 @@ export const start = ({ port, upstream, routes }) => {
     const { email, free } = decide(req);
     if (!email && !free) return void socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
     const up = net.connect(upstream, "127.0.0.1", () => {
-      const h = upstreamHeaders(req.headers, free ? "" : email);
+      const h = upstreamHeaders(req.headers, free ? "" : email, secret);
       up.write(`${req.method} ${req.url} HTTP/1.1\r\nConnection: Upgrade\r\n${Object.entries(h).map(([k, v]) => `${k}: ${v}\r\n`).join("")}\r\n`);
       if (head?.length) up.write(head);
       socket.pipe(up).pipe(socket);
@@ -99,6 +104,6 @@ export const start = ({ port, upstream, routes }) => {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [port, upstream, compose = fileURLToPath(new URL("../../../deploy/compose.yaml", import.meta.url))] = process.argv.slice(2);
-  await start({ port: Number(port), upstream: Number(upstream), routes: skipRoutes(readFileSync(compose, "utf8")) });
+  await start({ port: Number(port), upstream: Number(upstream), routes: skipRoutes(readFileSync(compose, "utf8")), secret: process.env.DRAW_PROXY_SECRET });
   console.log(`proxy do E2E em 127.0.0.1:${port}, app em 127.0.0.1:${upstream}`);
 }
