@@ -52,6 +52,8 @@ type Seen = Box & { points?: readonly Point[] };
 type Route = { x: number; y: number; points: readonly Point[]; labels: Map<string, Point> };
 
 /** Abaixo disto é arredondamento. */
+/** Quantos quadros de fora se sobem na busca de dono: a linguagem aceita 8 níveis, e o desenho feito à mão não vale mais que o dobro. */
+const LEVELS = 16;
 const NEAR = 0.5;
 /** Uma dobra a mais do que isto do lugar do código foi posta à mão. */
 const BENT = 2;
@@ -225,18 +227,37 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   const isRemote = (el: Item) => remote.get(el.id) === stamp(el);
 
-  /** De quem é cada passo e nota: entre os quadros de mesmo gid que o contêm nos lugares dados, o último antes dele na ordem do desenho; sem nenhum antes, o primeiro que o contém. */
-  const ownersOf = (all: readonly Item[], at: (id: string) => Seen | undefined) => {
+  /**
+   * De quem é cada passo, nota e quadro filho, só pelos lugares dados: entre os quadros de mesmo gid que o contêm, o último antes dele na
+   * ordem do desenho; sem nenhum antes, o primeiro que o contém. Sem dono no próprio gid, vale o quadro de um gid antepassado dele no código
+   * que o contém (o passo tirado do grupo de dentro e deixado no de fora); a faixa de raia não é antepassado de ninguém.
+   */
+  const ownersOf = (all: readonly Item[], at: (id: string) => Seen | undefined, also?: Map<string, string>) => {
     const out = new Map<string, string | undefined>();
     const gidOfNode = new Map<string, string>();
     // Os quadros por gid, na ordem do desenho: as cópias repetem o gid, e a busca fica só entre elas.
     const frames = new Map<string, { el: Item; at: number }[]>();
+    const parentOf = new Map<string, string>();
     all.forEach((el, i) => {
       if (el.isDeleted || !finite(el)) return;
       const m = metaOf(el);
-      if (m?.k === "group" && text(m.gid) !== undefined) add(frames, text(m.gid)!, { el, at: i });
-      else if (m?.k === "node" && text(m.id) !== undefined && text(m.group) !== undefined) gidOfNode.set(text(m.id)!, text(m.group)!);
+      if (m?.k === "group" && text(m.gid) !== undefined) {
+        add(frames, text(m.gid)!, { el, at: i });
+        if (text(m.parent) !== undefined && !parentOf.has(text(m.gid)!)) parentOf.set(text(m.gid)!, text(m.parent)!);
+      } else if (m?.k === "node" && text(m.id) !== undefined && text(m.group) !== undefined) gidOfNode.set(text(m.id)!, text(m.group)!);
     });
+    const info = new Map<string, { el: Item; i: number; spot: Seen; gid: string | undefined }>();
+    const holder = (el: Item, i: number, spot: Seen, from: string | undefined, own: boolean, child: boolean, climb = true) => {
+      const seen = new Set<string>();
+      for (let g = from, depth = 0; g !== undefined && !seen.has(g) && depth < (climb ? LEVELS : 1); g = parentOf.get(g), depth++) {
+        seen.add(g);
+        const lane = (f: { el: Item }) => metaOf(f.el)?.lane !== undefined;
+        const same = (frames.get(g) ?? []).filter((f) => f.el !== el && !((child || !own || depth > 0) && lane(f)) && holds(areaOf(at(f.el.id) ?? seenOf(f.el)), spot));
+        const owner = [...same].reverse().find((f) => f.at < i) ?? same[0];
+        if (owner) return owner.el.id;
+      }
+      return undefined;
+    };
     all.forEach((el, i) => {
       if (el.isDeleted || !finite(el)) return;
       const m = metaOf(el);
@@ -253,18 +274,34 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
               })();
       out.set(el.id, undefined);
       const spot = at(el.id);
-      // O quadro de uma raia não tem quadro filho: o grupo filho é de um fluxo.
-      const known = gid === undefined ? [] : (frames.get(gid) ?? []).filter((f) => f.el !== el && !(m.k === "group" && metaOf(f.el)?.lane !== undefined));
-      const same = !spot ? [] : known.filter((f) => holds(areaOf(at(f.el.id) ?? seenOf(f.el)), spot));
-      // Entre os quadros que o contêm, vale o último que vem antes da peça na lista; se nenhum vem antes (peça enviada para trás,
-      // quadro trazido para frente), o primeiro que a contém.
-      const owner = [...same].reverse().find((f) => f.at < i) ?? same[0];
-      if (owner) out.set(el.id, owner.el.id);
+      if (!spot) return;
+      info.set(el.id, { el, i, spot, gid });
+      // Do próprio gid para os antepassados: o primeiro que tem um quadro contendo a peça. O de uma raia só vale no gid da peça.
+      const owner = holder(el, i, spot, gid, true, m.k === "group");
+      if (owner) out.set(el.id, owner);
     });
+    // Um quadro da cadeia de donos da peça está fora do quadro do pai dele no código: a peça que também está dentro de um quadro antepassado
+    // desse pai vai com esse quadro também.
+    for (const [id, first] of [...out]) {
+      const piece = info.get(id);
+      if (!piece || first === undefined) continue;
+      const seen = new Set<string>();
+      for (let o: string | undefined = first; o !== undefined && !seen.has(o) && seen.size < LEVELS; o = out.get(o)) {
+        seen.add(o);
+        const link = info.get(o);
+        const pg = link && metaOf(link.el)?.k === "group" ? parentOf.get(text(metaOf(link.el)!.gid)!) : undefined;
+        if (!link || pg === undefined || holder(link.el, link.i, link.spot, pg, false, true, false)) continue;
+        const up = holder(piece.el, piece.i, piece.spot, pg, false, metaOf(piece.el)?.k === "group");
+        if (up) also?.set(id, up);
+        break;
+      }
+    }
     return out;
   };
-  /** O dono de cada peça decidido no último repouso; `null`: sem dono. */
-  const ownerMemo = new Map<string, string | null>();
+  /** A viagem de um quadro que passou a cobrir uma peça parada: se ele faz a volta exata e a peça está no mesmo lugar, ela fica (desfazer). */
+  type Trip = { to: Box; from: Box; piece: string; spot: Box };
+  const trips = new Map<string, Trip[]>();
+  const sameBox = (a: Box, b: Box) => Math.abs(a.x - b.x) < NEAR && Math.abs(a.y - b.y) < NEAR && Math.abs(a.width - b.width) < NEAR && Math.abs(a.height - b.height) < NEAR;
 
   const carry = (all: readonly Item[], before: Map<string, Seen>, frames: Item[], labelsOf: (el: Item) => Item[], snapped: ReadonlyMap<string, Item>) => {
     const moves = new Map<string, DiagramPatch>();
@@ -318,9 +355,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     const claimed = new Set<string>();
     // Onde cada peça estava no último repouso. Sem retrato dela (peça nova), vale a cena de antes.
     const hold = (id: string, from: Map<string, Seen>) => (rested ?? from).get(id) ?? from.get(id);
-    // Dono de cada passo e nota: o decidido no último repouso; do que não se conhecia, o quadro que o contém agora.
-    const geometry = ownersOf(all, (id) => hold(id, before));
-    const owners = { get: (id: string): string | undefined => (ownerMemo.has(id) ? ownerMemo.get(id) ?? undefined : geometry.get(id)) };
+    // Dono de cada passo e nota: só pelos lugares do último repouso, nada de dono antigo.
+    const also = new Map<string, string>();
+    const owners = ownersOf(all, (id) => hold(id, before), also);
     const size = (el: Item) => before.get(el.id)!.width * before.get(el.id)!.height;
     // De fora para dentro: o quadro de fora leva o de dentro, que não leva de novo o que já foi.
     for (const frame of moved.sort((a, b) => size(b) - size(a))) {
@@ -334,22 +371,51 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const area = areaOf(place(frame.id) ?? from.get(frame.id) ?? was);
       // É deste quadro o que ele continha no último repouso, direto ou por um quadro de dentro que também é dele.
       const verdicts = new Map<string, boolean>();
-      const mine = (id: string) => {
-        const path = new Set<string>();
-        let verdict = false;
-        for (let o = owners.get(id); o !== undefined; o = owners.get(o)) {
-          const known = o === frame.id ? true : verdicts.get(o);
-          if (known !== undefined) {
-            verdict = known;
-            break;
-          }
-          // Ciclo de quadros: nenhum é dono de si mesmo.
-          if (path.has(o)) break;
-          path.add(o);
+      // O que um desfazer deixa: a peça que este quadro passou a cobrir andando, e que ele agora descobre na volta exata.
+      const left = new Set<string>();
+      if (!session.base) {
+        const [rest, now] = [hold(frame.id, before), seenOf(frame)];
+        for (const t of trips.get(frame.id) ?? []) {
+          // A peça está agora onde estava quando o quadro a cobriu: se este mesmo arrasto já a levou, ela é do quadro como as outras.
+          const piece = rest && sameBox(t.to, rest) && sameBox(t.from, now) ? all.find((e) => e.id === t.piece) : undefined;
+          if (piece && sameBox(t.spot, seenOf(piece)) && hold(t.piece, before) && sameBox(t.spot, hold(t.piece, before)!)) left.add(t.piece);
         }
-        for (const o of path) verdicts.set(o, verdict);
-        return verdict;
+      }
+      // Chega a este quadro subindo pelos donos (o de dentro vai com o de fora e leva o que tem dentro): o dono do passo e, onde um quadro
+      // está fora do pai dele, o quadro antepassado que também o leva.
+      const reach = (start: string | undefined): boolean => {
+        if (start === undefined) return false;
+        const path = new Set<string>();
+        const stack = [start];
+        while (stack.length) {
+          const o = stack[stack.length - 1];
+          if (verdicts.has(o)) {
+            stack.pop();
+            path.delete(o);
+            continue;
+          }
+          if (o === frame.id || left.has(o)) {
+            verdicts.set(o, o === frame.id);
+            continue;
+          }
+          path.add(o);
+          let found = false;
+          let pending = false;
+          for (const up of [owners.get(o), also.get(o)]) {
+            if (up === undefined) continue;
+            const v = verdicts.get(up);
+            if (v === true) found = true;
+            else if (v === undefined && !path.has(up)) {
+              stack.push(up);
+              pending = true;
+            }
+            if (found || pending) break;
+          }
+          if (found || !pending) verdicts.set(o, found);
+        }
+        return verdicts.get(start)!;
       };
+      const mine = (id: string) => !left.has(id) && (reach(owners.get(id)) || reach(also.get(id)));
       const within = new Set<string>([text(metaOf(frame)!.gid)!]);
       // A faixa da raia não tem grupo filho: os gids filhos podem ser de um fluxo ao lado.
       if (stackOf(frame) === undefined) for (const gid of within) for (const child of children.get(gid) ?? []) within.add(child);
@@ -673,14 +739,30 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // O que sai daqui é o novo ponto de partida.
     for (const [id, p] of moves) if (next.has(id)) next.set(id, { ...next.get(id)!, ...p });
     if (rest) {
-      // A peça só ganha dono quando é ela que anda (arrastada para dentro). Um quadro que passa por cima dela, sem levá-la, não a ganha:
-      // se depois ele volta ao lugar de antes (desfazer), a peça fica onde está.
-      const inside = ownersOf(all, (id) => rested?.get(id) ?? next.get(id));
-      for (const [id, owner] of ownersOf(all, (id) => next.get(id))) {
-        const [old, now] = [rested?.get(id), next.get(id)];
-        // Dentro do mesmo quadro antes e depois, a peça não ganhou dono: andou lá dentro, e um desfazer a põe de volta onde já estava.
-        const kept = ownerMemo.has(id) && !!old && !!now && owner !== undefined && (placed(old, now) || inside.get(id) === owner);
-        if (!kept) ownerMemo.set(id, owner ?? null);
+      // O dono de cada peça se recalcula a cada repouso, só pelo lugar de agora. Só a viagem que cobriu uma peça parada fica guardada (desfazer).
+      // Só um quadro que andou neste repouso pode ter passado a cobrir uma peça parada.
+      let anyMoved = false;
+      if (rested) for (const f of frames) if (rested.has(f.id) && next.has(f.id) && !placed(rested.get(f.id)!, next.get(f.id)!)) anyMoved = true;
+      if (rested && (anyMoved || trips.size)) {
+        const [alsoWas, alsoNow] = [new Map<string, string>(), new Map<string, string>()];
+        const [was, now] = [ownersOf(all, (id) => rested!.get(id) ?? next.get(id), alsoWas), ownersOf(all, (id) => next.get(id), alsoNow)];
+        for (const [fid, list] of trips) {
+          const f = next.get(fid);
+          const keep = list.filter((t) => f && sameBox(f, t.to) && next.get(t.piece) && sameBox(next.get(t.piece)!, t.spot));
+          if (keep.length) trips.set(fid, keep);
+          else trips.delete(fid);
+        }
+        for (const [id, first] of now) {
+          // Quem leva a peça agora (o dono e, se houver, o quadro antepassado) e não a levava no repouso anterior.
+          for (const owner of [first, alsoNow.get(id)]) {
+            if (!owner || owner === was.get(id) || owner === alsoWas.get(id)) continue;
+            const [fa, fb, pa, pb] = [rested.get(owner), next.get(owner), rested.get(id), next.get(id)];
+            if (!fa || !fb || !pa || !pb || placed(fa, fb) || !placed(pa, pb)) continue;
+            add(trips, owner, { from: fa, to: fb, piece: id, spot: pb });
+            if (trips.get(owner)!.length > 64) trips.get(owner)!.shift();
+            if (trips.size > 500) trips.delete(trips.keys().next().value!);
+          }
+        }
       }
       // Faixas que já se cobriam em repouso, com os lugares: voltar a elas (desfazer) não é sobreposição nova. Vale também depois de reset().
       const lanesNow = frames.filter((f) => stackOf(f) !== undefined && next.has(f.id)).map((f) => ({ id: f.id, ...next.get(f.id)! }));
@@ -744,7 +826,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     reset() {
       settled = null;
       rested = null;
-      for (const known of [routes, bent, ours, watched, emptied, leads, news, slots, ownerMemo]) known.clear();
+      for (const known of [routes, bent, ours, watched, emptied, leads, news, slots, trips]) known.clear();
     },
     behind,
     redraw(raw) {
