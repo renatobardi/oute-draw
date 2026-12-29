@@ -318,6 +318,23 @@ test("raia com uma faixa só: não há vizinha, e a faixa solta fica onde foi so
   for (const id of ["dsl-g-g1", "dsl-n-um", "dsl-n-dois"]) assert.deepEqual([get(out, id).x - get(first, id).x, get(out, id).y - get(first, id).y], [30, 40], id);
 });
 
+test("teto da raia: 3 faixas de 100 passos e 297 setas, arrastar a faixa e soltar, e todas juntas, abaixo do teto (#589)", async () => {
+  const lanes = ["A", "B", "C"].map((l, k) => `grupo "${l}" {\n${Array.from({ length: 100 }, (_, i) => `  p${k}_${i} "P ${k} ${i}"`).join("\n")}\n}`);
+  const arrows = Array.from({ length: 297 }, (_, i) => `p${Math.floor(i / 99)}_${i % 99} > p${Math.floor((i + 1) / 99) % 3}_${(i + 1) % 99}`);
+  const first = await scene(`raia\n${lanes.join("\n")}\n${arrows.join("\n")}\n`);
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const start = performance.now();
+  let now = first;
+  for (let i = 1; i <= 3; i++) now = settle(follow, drag(now, lane("g1"), 10, 10), false);
+  now = settle(follow, now, false, true);
+  now = settle(follow, drag(now, (e) => e.type !== "arrow", 10, 10), false, true);
+  const ms = performance.now() - start;
+  // O servidor corta o pedido em 20 s; o gesto de um quadro tem de caber com folga na máquina do CI.
+  assert.ok(ms < 5000, `${ms.toFixed(0)} ms`);
+  assert.ok(!overlap(laneBox(now, "g1"), laneBox(now, "g2")));
+});
+
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();
