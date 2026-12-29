@@ -10,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -768,4 +769,71 @@ func writesOfAnother(t *testing.T, e *env, texts ...string) time.Duration {
 	start := time.Now()
 	took("the export", func() resp { return e.do("GET", exportPath, bob, nil) })
 	return time.Since(start)
+}
+
+// byManyHands is a document of empty paragraphs, each by a copy of its own, in Yjs encoding v1:
+// deleted, every one leaves a mark of its own, and what results of a write over it grows.
+func byManyHands(count int) []byte {
+	out := yuint(nil, count)
+	for i := range count {
+		out = yuint(yuint(yuint(out, 1), 1000+i), 0) // one struct of this client, from clock 0
+		if i == 0 {
+			out = ystring(yuint(append(out, 7), 1), "document")
+		} else {
+			out = yuint(yuint(append(out, 7|0x80), 1000+i-1), 0)
+		}
+		out = ystring(yuint(out, 3), "paragraph")
+	}
+	return append(out, 0)
+}
+
+// linked is a short Markdown that makes a document as large as wanted: each "[a]" repeats the
+// address. 101 of them are a little under dsl.MaxDocument.
+func linked(links int) string {
+	return "[a]: https://example.com/" + strings.Repeat("x", 10_000) + "\n\n" + strings.Repeat("[a] b ", links)
+}
+
+// A token that does not read gets the same answer for a Markdown whatever the document had,
+// near the size limit too (inherited from the audit of #518).
+func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	reads, writes := e.token(editor, "read", "write"), e.token(editor, "write")
+	// Over the same text, over a document that grows the result, and over an empty one.
+	answer := func(over, markdown string) string {
+		made := e.create(reads, "")
+		var version int64
+		switch over {
+		case "the same text":
+			var out documentWritten
+			e.want(e.writeDoc(reads.Secret, made.ID, markdown, -1), 200).json(t, &out)
+			version = out.Version
+		case "many copies":
+			e.storeUpdates(made.ID, byManyHands(4_000))
+			e.sqlRow(`SELECT max(id) FROM scene_doc_updates WHERE scene_id = $1`, []any{made.ID}, &version)
+		}
+		before := e.records(made.ID)
+		r := e.writeDoc(writes.Secret, made.ID, markdown, version)
+		if r.status != 200 && e.records(made.ID) != before {
+			t.Errorf("%s: a refused write changed the document", over)
+		}
+		var out struct {
+			Error    string
+			Warnings []string
+		}
+		r.json(t, &out)
+		warnings := slices.DeleteFunc(out.Warnings, func(w string) bool { return w == writeOnlyWarning }) // there is one only over a document
+		return fmt.Sprint(r.status, " ", out.Error, " ", warnings)
+	}
+	for links, want := range map[int]string{101: "413", 80: "200"} {
+		first := answer("nothing", linked(links))
+		for _, over := range []string{"many copies", "the same text"} {
+			if got := answer(over, linked(links)); got != first {
+				t.Errorf("%d links: over %s = %.120s, over nothing = %.120s", links, over, got, first)
+			}
+		}
+		if !strings.HasPrefix(first, want) {
+			t.Errorf("%d links over nothing = %.200s, want %s", links, first, want)
+		}
+	}
 }

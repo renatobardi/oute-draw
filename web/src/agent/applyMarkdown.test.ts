@@ -621,3 +621,60 @@ test("o estado que pode ficar no lugar dos registros: com o que espera um regist
 
   assert.equal(applied([...log, new Uint8Array([9, 9, 9, 9])], "x").damaged, true);
 });
+
+/** Um documento de muitas cópias: apagado, cada bloco deixa uma marca própria, e o resultado junto cresce. */
+const byManyHands = (count: number) => {
+  const doc = new Y.Doc();
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  for (let i = 0; i < count; i++) {
+    doc.clientID = 1000 + i;
+    fragment.insert(i, [new Y.XmlElement("paragraph")]);
+  }
+  return Y.encodeStateAsUpdate(doc);
+};
+/** Um parágrafo digitado por duas pessoas, letra a letra: ele ocupa gravado muito mais do que ocupa escrito. */
+const typedByTwo = (letters: number) => {
+  const doc = new Y.Doc();
+  const paragraph = new Y.XmlElement("paragraph");
+  const text = new Y.XmlText();
+  paragraph.insert(0, [text]);
+  doc.getXmlFragment(DOC_FIELD).insert(0, [paragraph]);
+  for (let i = 0; i < letters; i++) {
+    doc.clientID = 1 + (i % 2);
+    text.insert(i, "a");
+  }
+  return Y.encodeStateAsUpdate(doc);
+};
+/** Cada `[a]` repete o endereço: um texto curto que dá um documento do tamanho que se quiser. */
+const linked = (links: number) => `[a]: https://example.com/${"x".repeat(10_000)}\n\n${"[a] b ".repeat(links)}`;
+
+test("sem o escopo read, a recusa por tamanho não depende do texto que já havia", () => {
+  const blind = (old: Uint8Array[], markdown: string) => {
+    const answer = applyMarkdown(old, markdown, true);
+    return "state" in answer ? { ownWarnings: answer.ownWarnings } : answer;
+  };
+  const olds = (markdown: string) => ({
+    vazio: [] as Uint8Array[],
+    "com o mesmo texto": [applied([], markdown).state],
+    "escrito por muitas cópias": [byManyHands(4_000)],
+  });
+  /** A resposta é a mesma sobre os três documentos, e é devolvida. */
+  const same = (markdown: string, docs: Record<string, Uint8Array[]> = olds(markdown)) => {
+    const [first, ...rest] = Object.entries(docs).map(([name, old]) => [name, blind(old, markdown)] as const);
+    for (const [name, answer] of rest) assert.deepEqual(answer, first[1], `${markdown.length} caracteres: ${name} e ${first[0]}`);
+    return first[1];
+  };
+  // 101 cabe sozinho por pouco, e passa do teto junto do que há em alguns documentos; 95 está dentro da folga.
+  for (const links of [101, 95]) assert.deepEqual(same(linked(links)), { tooLarge: true }, `${links}`);
+  for (const links of [80, 1]) assert.deepEqual(same(linked(links)), { ownWarnings: [] }, `${links}`);
+  // Manter um parágrafo igual traz junto o que ele ocupa gravado: isso também não pode mudar a resposta.
+  const typed = `${"a".repeat(50_000)}\n\n${linked(60)}`;
+  assert.deepEqual(same(typed, { vazio: [], "com o mesmo parágrafo, digitado a dois": [typedByTwo(50_000)] }), { ownWarnings: [] });
+  // E o que fica é o texto mandado, e só ele.
+  for (const old of [[typedByTwo(100)], [byManyHands(10)], [stored(p(t("antes")))]]) {
+    const answer = applyMarkdown(old, "depois\n", true);
+    assert.ok("state" in answer);
+    assert.equal(readBack(answer.state), "depois\n");
+    assert.equal(readBack(...old, answer.update), "depois\n", "o registro que se soma leva ao mesmo texto");
+  }
+});
