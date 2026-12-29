@@ -53,8 +53,6 @@ type Route = { x: number; y: number; points: readonly Point[]; labels: Map<strin
 
 /** Abaixo disto é arredondamento. */
 const NEAR = 0.5;
-/** O vão máximo entre duas faixas coladas da mesma raia, em px de cena. */
-const LANE_GAP = 40;
 /** Uma dobra a mais do que isto do lugar do código foi posta à mão. */
 const BENT = 2;
 /** Posições de um par de nós de que se guarda o traçado, para o desfazer e o refazer. */
@@ -360,12 +358,11 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   };
 
   /**
-   * As faixas da raia são coladas, então uma faixa solta em outro lugar ficaria por cima da vizinha. Troca, por faixa, a cópia dela pela
-   * do lugar de fora do eixo em que as faixas se empilham; o eixo do processo fica onde a pessoa deixou. Volta a faixa que andou nesse
-   * eixo e tem vizinha (outra faixa de outro nome, colada a ela quando a mão estava solta), a menos que ande junto com outra: uma raia
-   * inteira movida (tudo selecionado, a cópia colada) fica onde foi solta, e só volta se, andando assim, cobrir uma faixa que não andou
-   * o mesmo. Não há memória de qual faixa é de qual cópia do diagrama: a conta se refaz a cada soltura, com o desenho como está. Só
-   * entram os quadros de raia, cada um com o eixo do próprio diagrama. Devolve a faixa como a biblioteca a deixou, por id.
+   * As faixas da raia são coladas, então uma faixa solta sobre a vizinha ficaria por cima dela. Na soltura, e só pelo que está no desenho
+   * agora (sem lembrar de que cópia é cada faixa), a faixa que andou no eixo em que as faixas se empilham e cobre uma faixa que não andou
+   * o mesmo volta ao lugar de fora desse eixo; o eixo do processo fica onde a pessoa deixou. Uma raia inteira movida (tudo selecionado,
+   * a cópia colada) anda junto: as faixas dela não se comparam entre si e ficam onde foram soltas. Só entram os quadros de raia, cada um
+   * com o eixo que o próprio quadro diz. Devolve a faixa como a biblioteca a deixou, por id.
    */
   const settleLanes = (frames: Item[]): Map<string, Item> => {
     const snapped = new Map<string, Item>();
@@ -375,22 +372,14 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     for (const f of moved) {
       const axis = stackOf(f)!;
       const [along, size, extent] = axis === "y" ? (["x", "width", "height"] as const) : (["y", "height", "width"] as const);
-      const others = lanes.filter((g) => g !== f && stackOf(g) === axis);
-      const here = slots.get(f.id)!;
-      const neighbour = others.some((g) => {
-        const was = slots.get(g.id)!;
-        return text(metaOf(g)!.gid) !== text(metaOf(f)!.gid) && Math.max(was[axis] - (here[axis] + here[extent]), here[axis] - (was[axis] + was[extent])) <= LANE_GAP;
-      });
-      if (!neighbour) continue;
-      const together = others.some((g) => Math.abs(gone.get(g.id)! - gone.get(f.id)!) < NEAR);
-      const covers = others.some((g) => {
-        if (Math.abs(gone.get(g.id)! - gone.get(f.id)!) < NEAR) return false;
+      const covers = lanes.some((g) => {
+        if (g === f || stackOf(g) !== axis || Math.abs(gone.get(g.id)! - gone.get(f.id)!) < NEAR) return false;
         const shared = Math.min(f[along] + f[size], g[along] + g[size]) - Math.max(f[along], g[along]);
         const over = Math.min(f[axis] + f[extent], g[axis] + g[extent]) - Math.max(f[axis], g[axis]);
         return shared > NEAR && over > NEAR;
       });
-      if (together && !covers) continue;
-      frames[frames.indexOf(f)] = { ...f, [axis]: here[axis] };
+      if (!covers) continue;
+      frames[frames.indexOf(f)] = { ...f, [axis]: slots.get(f.id)![axis] };
       snapped.set(f.id, f);
     }
     return snapped;

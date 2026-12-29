@@ -363,7 +363,7 @@ test("raia: soltar sem um passo de arrasto antes leva a etiqueta e o nome da fai
   apart(out);
 });
 
-test("raia: a faixa empurrada pelo teclado para o lado das outras volta e não leva os passos, e para o lado do processo leva (#589)", async () => {
+test("raia: a faixa empurrada pelo teclado para o lado das outras não cobre a vizinha, e leva os passos nos dois sentidos (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();
   follow.behind(first, true);
@@ -372,10 +372,16 @@ test("raia: a faixa empurrada pelo teclado para o lado das outras volta e não l
   let now = first;
   for (let i = 0; i < 10; i++) now = settle(follow, drag(now, lane("g1"), axis === "y" ? 0 : 10, axis === "y" ? 10 : 0), true);
   apart(now);
-  assert.deepEqual(places(now), places(first));
+  // A faixa só volta quando passaria por cima da vizinha: o que cabe no vão entre elas fica, e os passos não saem do lugar.
+  assert.ok(Math.abs(get(now, "dsl-g-g1")[axis] - get(first, "dsl-g-g1")[axis]) <= get(first, "dsl-g-g2")[axis] - get(first, "dsl-g-g1")[axis] - get(first, "dsl-g-g1")[axis === "y" ? "height" : "width"] + 0.5);
+  const by = [get(now, "dsl-g-g1").x - get(first, "dsl-g-g1").x, get(now, "dsl-g-g1").y - get(first, "dsl-g-g1").y].map(Math.round);
+  for (const id of ["dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(now, id).x - get(first, id).x, get(now, id).y - get(first, id).y].map(Math.round), by, id);
+  assert.deepEqual([get(now, "dsl-n-dois").x, get(now, "dsl-n-dois").y], [get(first, "dsl-n-dois").x, get(first, "dsl-n-dois").y]);
   // Ao longo do processo: a faixa fica onde foi posta e os passos vão com ela.
   now = first;
-  for (let i = 0; i < 3; i++) now = settle(follow, drag(now, lane("g1"), axis === "y" ? 10 : 0, axis === "y" ? 0 : 10), true);
+  const again = followDiagram();
+  again.behind(first, true);
+  for (let i = 0; i < 3; i++) now = settle(again, drag(now, lane("g1"), axis === "y" ? 10 : 0, axis === "y" ? 0 : 10), true);
   for (const id of ["dsl-g-g1", "dsl-g-g1-pill", "dsl-n-um", "dsl-n-tres"]) assert.deepEqual([get(now, id).x - get(first, id).x, get(now, id).y - get(first, id).y].map(Math.round), axis === "y" ? [30, 0] : [0, 30], id);
 });
 
