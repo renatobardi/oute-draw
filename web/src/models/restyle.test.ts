@@ -1,5 +1,6 @@
 // Os seis modelos de antes no sistema de estilo (#415): trocar a cor pinta e não move nada, o texto fica preso e a
-// seta presa. Os de código passam pelo mesmo compilador do "Aplicar"; os outros, pelos elementos.
+// seta presa. Os de código passam pelo mesmo compilador do "Aplicar". O Roadmap e o Retro de antes do #444 eram
+// elementos montados à mão: os desenhos salvos com eles seguem no sistema de estilo, e ficam aqui como estavam.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
@@ -9,10 +10,21 @@ import { loadBrands } from "../dsl/packs.ts";
 import { parseCode, restyleScene, styleFromScene } from "../dsl/index.ts";
 import { toSceneElement } from "../engine/draw.ts";
 import { safeElements } from "../engine/safe.ts";
+import { box, group, line, node, text, type Role } from "./build.ts";
 import { MODELS } from "./index.ts";
 
 const SIX = ["architecture", "flow", "sequence", "data-model", "roadmap", "retro"];
-const HAND = ["roadmap", "retro"];
+const column = (role: Role, title: string, x: number) => group([...node(role, title, x, 0, 200, 56), box(role, x, 56, 200, 264)]);
+const SAVED: Record<string, () => object[]> = {
+  "roadmap salvo": () => [
+    ...node("servico", "Descoberta", 0, 0, 180, 40),
+    ...node("destaque", "Construção", 150, 70, 240, 40),
+    ...node("dados", "Entrega", 360, 140, 220, 40),
+    ...group([line(0, 220, 580, 220), text("Fase 1", 90, 240), text("Fase 2", 270, 240), text("Fase 3", 470, 240)]),
+  ],
+  "retro salvo": () => [...column("dados", "Bom", 0), ...column("mensageria", "A melhorar", 224), ...column("destaque", "Ações", 448)],
+};
+const HAND = Object.keys(SAVED);
 
 before(async () => {
   await loadBrands();
@@ -20,15 +32,15 @@ before(async () => {
 
 const model = (id: string) => MODELS.find((m) => m.id === id)!;
 const elementsOf = async (id: string): Promise<SceneElement[]> => {
+  if (Object.hasOwn(SAVED, id)) return safeElements(SAVED[id]()) as SceneElement[];
   const m = model(id);
-  if (m.elements) return safeElements(m.elements()) as SceneElement[];
   const { elements } = await compileDiagram(parseCode(m.code!).diagram, m.code!);
   return elements.map((e) => toSceneElement(e)) as unknown as SceneElement[];
 };
 
 const GEOMETRY = ["x", "y", "width", "height", "points", "angle"];
 
-for (const id of SIX) {
+for (const id of [...SIX, ...HAND]) {
   test(`${id}: trocar a cor do estilo muda a pintura e não move elemento`, async () => {
     const elements = await elementsOf(id);
     for (const color of ["strong", "outline"] as const) {
@@ -63,8 +75,8 @@ test("desenhados à mão: toda forma tem papel, a fonte é a Inter e as ligaçõ
 
 test("desenhados à mão: o nome de cada caixa fica preso nela, e o modelo entra duas vezes sem id repetido", async () => {
   const bound = async (id: string) => (await elementsOf(id)).flatMap((e) => (typeof e.containerId === "string" ? [String(e.text)] : []));
-  assert.deepEqual(await bound("roadmap"), ["Descoberta", "Construção", "Entrega"]);
-  assert.deepEqual(await bound("retro"), ["Bom", "A melhorar", "Ações"]);
+  assert.deepEqual(await bound("roadmap salvo"), ["Descoberta", "Construção", "Entrega"]);
+  assert.deepEqual(await bound("retro salvo"), ["Bom", "A melhorar", "Ações"]);
   for (const id of HAND) {
     const both = [...(await elementsOf(id)), ...(await elementsOf(id))];
     assert.equal(new Set(both.map((e) => e.id)).size, both.length, id);
@@ -102,7 +114,7 @@ test("elemento hostil (de convidado) não derruba o painel nem ganha cor inventa
 });
 
 test("pintura misturada não marca cor nenhuma, e Pastel repinta", async () => {
-  const elements = await elementsOf("retro");
+  const elements = await elementsOf("retro salvo");
   const paint = (els: SceneElement[], color: "pastel" | "strong") => {
     const { patches } = restyleScene(els, { style: { color } });
     return els.map((e) => ({ ...e, ...patches.get(e.id) })) as SceneElement[];

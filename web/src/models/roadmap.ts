@@ -1,20 +1,25 @@
-import { group, line, node, text } from "./build.ts";
 import type { Model } from "./types.ts";
 
+// Modelo de grade (#444). O id, o nome e a frase são os de antes, porque o cartão do canvas vazio e a galeria já os mostram.
+// Desenho salvo com o modelo antigo são elementos e não muda.
 const model: Model = {
   id: "roadmap",
   order: 50,
   name: "Roadmap",
   hint: "Fases, marcos e gates",
   stage: "planejar",
-  keywords: ["roadmap", "fases", "marcos", "gates", "cronograma"],
-  elements: () => [
-    ...node("servico", "Descoberta", 0, 0, 180, 40),
-    ...node("destaque", "Construção", 150, 70, 240, 40),
-    ...node("dados", "Entrega", 360, 140, 220, 40),
-    // A linha do tempo e os nomes das fases andam juntos.
-    ...group([line(0, 220, 580, 220), text("Fase 1", 90, 240), text("Fase 2", 270, 240), text("Fase 3", 470, 240)]),
-  ],
+  keywords: ["roadmap", "fases", "marcos", "gates", "cronograma", "grade"],
+  code: `grade
+titulo: Roadmap
+colunas: "Descoberta", "Construção", "Entrega"
+linhas: "Produto", "Plataforma", "Gates"
+f1 "Entrevistas" [coluna: "Descoberta", linha: "Produto"]
+f2 "Editor e galeria" [coluna: "Construção", linha: "Produto", largura: 2]
+f3 "Banco e backup" [coluna: "Descoberta", linha: "Plataforma", largura: 2, papel: dados]
+f4 "Monitoramento" [coluna: "Entrega", linha: "Plataforma"]
+g1 "Gate de escopo" [coluna: "Descoberta", linha: "Gates", icone: aprovacao]
+g2 "Gate de lançamento" [coluna: "Entrega", linha: "Gates", icone: aprovacao]
+`,
 };
 
 export default model;
