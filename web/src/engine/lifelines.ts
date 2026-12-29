@@ -122,6 +122,9 @@ export const followLifelines = (): Lifelines => {
       const key = (id: unknown, x: number, size = NEAR) => `${Math.floor(x / size)}|${String(id)}`;
       const near = <T>(map: Map<string, T[]>, id: unknown, x: number, ok: (item: T) => boolean, size = NEAR): T[] =>
         [0, -size, size].flatMap((step) => map.get(key(id, x + step, size))?.slice(0, PER_SPOT).filter(ok) ?? []);
+      // Gaveta com mais peças do que a procura lê: a certa pode ter ficado de fora.
+      const crowded = <T>(map: Map<string, T[]>, id: unknown, x: number, size = NEAR) =>
+        [0, -size, size].some((step) => (map.get(key(id, x + step, size))?.length ?? 0) > PER_SPOT);
       const add = <T>(map: Map<string, T[]>, k: string, item: T) => {
         const list = map.get(k);
         if (list) list.push(item);
@@ -193,6 +196,9 @@ export const followLifelines = (): Lifelines => {
           const hadX = was.ends[end][0];
           // Como no `shift`: só a linha cuja altura alcança a ponta, a mais perto em x e, no empate (cópia empilhada), a de cima.
           const hadY = was.ends[end][1];
+          // Com mais linhas do que a procura lê (muitas cópias no mesmo lugar), a certa pode ter ficado de fora: a ponta fica
+          // como chegou, como na main.
+          if (crowded(livesBefore, end ? to : from, hadX, REACH)) return null;
           const reach = near(livesBefore, end ? to : from, hadX, (l) => Math.abs(l.was.x - hadX) <= REACH && hadY <= bottomOf(l.was) + NEAR, REACH);
           // Alguma dessas linhas saiu do lugar nesta leva e a ponta que chegou já está no x novo dela: a ponta veio com a linha
           // dela (cópia no mesmo x e na mesma altura, que a escolha acima não separa).
