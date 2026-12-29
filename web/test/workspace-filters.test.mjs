@@ -372,6 +372,26 @@ test("auditoria: filtro sem resultado diz 'Nada encontrado' e limpa; a resposta 
   await view.unmount();
 });
 
+test("auditoria: num navegador sem `URLSearchParams.size` o filtro e 'Carregar mais' continuam indo no pedido", async () => {
+  // Safari e iOS 16.4 e Chrome 111, que a build atende, não têm `size`.
+  const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, "size");
+  delete URLSearchParams.prototype.size;
+  try {
+    assert.equal(new URLSearchParams("a=1").size, undefined);
+    const view = await auditScreen((q) => (q.get("before") ? { events: [line("3")], next: "" } : { events: [line("1")], next: "1_a" }));
+    await click(buttonNamed(view.host, "Carregar mais"));
+    assert.deepEqual(view.last(), { before: "1_a" });
+    await fill(await tool(view.host, "Ação"), "link.created");
+    assert.deepEqual(view.last(), { action: "link.created" });
+    assert.match(toolsButton(view.host).getAttribute("aria-label"), /1 em uso/);
+    await click(buttonNamed(view.host, "Carregar mais"));
+    assert.deepEqual(view.last(), { action: "link.created", before: "1_a" });
+    await view.unmount();
+  } finally {
+    Object.defineProperty(URLSearchParams.prototype, "size", size);
+  }
+});
+
 // ---------------------------------------------------------------- desenhos
 
 const EU = "11111111-1111-4111-8111-111111111111";
