@@ -615,8 +615,12 @@ export const api = {
   deleteEmbed: (id: string, eid: string) => request<void>("DELETE", w(`/api/scenes/${id}/embeds/${eid}`)),
 
   tokens: (all: boolean, have?: ApiToken[]) => get<ApiToken[]>(w(`/api/tokens${all ? "?all=1" : ""}`), have),
-  /** Uma página da auditoria; `before` é o `next` da página anterior. */
-  audit: (before: string, have?: AuditPage) => get<AuditPage>(w(`/api/audit${before ? `?before=${encodeURIComponent(before)}` : ""}`), have),
+  /** Uma página da auditoria; `before` é o `next` da página anterior, e `filter` o que `auditQuery` monta. */
+  audit: (before: string, have?: AuditPage, filter = "") => {
+    const p = new URLSearchParams(filter);
+    if (before) p.set("before", before);
+    return get<AuditPage>(w(`/api/audit${p.size ? `?${p}` : ""}`), have);
+  },
   tokenCalls: (all: boolean, have?: ApiCall[]) => get<ApiCall[]>(w(`/api/tokens/calls${all ? "?all=1" : ""}`), have),
   createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", w("/api/tokens"), t),
   revokeToken: (id: string) => request<void>("DELETE", w(`/api/tokens/${id}`)),

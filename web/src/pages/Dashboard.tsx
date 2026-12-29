@@ -495,7 +495,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
             />
           ) : view.kind === "audit" ? (
             administers(me.workspace) ? (
-              <Audit />
+              <Audit users={users} />
             ) : (
               <Empty icon={Lock} title="Só quem administra o workspace vê a auditoria" action={{ label: "Ver todos os desenhos", onClick: () => go({ kind: "all" }) }} />
             )

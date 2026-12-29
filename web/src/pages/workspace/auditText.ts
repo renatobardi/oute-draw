@@ -9,6 +9,8 @@ export interface AuditEvent {
   /** O nome de hoje; "Pessoa removida" quando a conta foi excluída, "Plataforma" quando foi quem administra a plataforma. */
   actor: string;
   actorEmail: string;
+  /** "" para a plataforma e para uma conta excluída. */
+  actorId?: string;
   targetKind: string;
   targetId: string;
   /** O nome do alvo, enquanto ele existe. */
@@ -58,6 +60,41 @@ const ACTIONS: Record<string, string> = {
   "platform.suspended": "Suspendeu o workspace",
   "platform.reactivated": "Reativou o workspace",
   "platform.deletion_marked": "Marcou o workspace para exclusão",
+};
+
+/** O que se escolhe para filtrar o registro. As datas são "AAAA-MM-DD", como o campo de data as dá. */
+export interface AuditFilter {
+  action: string;
+  actor: string;
+  from: string;
+  to: string;
+}
+export const NO_AUDIT_FILTER: AuditFilter = { action: "", actor: "", from: "", to: "" };
+
+/** As ações que o filtro oferece: as que têm texto aqui. A de ligar ou desligar a IA é uma só. */
+export const ACTION_OPTIONS: readonly (readonly [string, string])[] = [["", "Todas"], ...Object.entries(ACTIONS).sort(([, a], [, b]) => a.localeCompare(b, "pt-BR"))];
+
+/** O começo do dia de uma data no fuso de quem olha, `after` dias depois; "" quando não é uma data que o servidor aceita. */
+const instant = (date: string, after = 0): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) return "";
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const real = new Date(year, month - 1, day);
+  // O ano digitado pela metade (0002, 0202) e o dia que não existe (30 de fevereiro) ficam de fora.
+  if (year < 2000 || real.getFullYear() !== year || real.getMonth() !== month - 1 || real.getDate() !== day) return "";
+  return new Date(year, month - 1, day + after).toISOString();
+};
+
+/** O filtro como vai no pedido; "" quando não filtra. "Até" leva o dia inteiro. */
+export const auditQuery = (f: AuditFilter): string => {
+  const out = new URLSearchParams();
+  if (f.action) out.set("action", f.action);
+  if (f.actor) out.set("actor", f.actor);
+  const from = instant(f.from);
+  if (from) out.set("from", from);
+  const to = instant(f.to, 1);
+  if (to) out.set("to", to);
+  return out.toString();
 };
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
