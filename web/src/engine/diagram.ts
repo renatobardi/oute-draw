@@ -170,10 +170,10 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   const lead = (frame: Item): Lead => {
     const until = now() + WATCH_MS;
-    const known = leads.get(frame.id);
-    if (known && now() <= known.until) return Object.assign(known, { until, left: WATCH_TIMES, moved: now() });
     const heard = news.get(frame.id);
     const base = heard && now() - heard.at <= WATCH_MS ? heard.scene : undefined;
+    const known = leads.get(frame.id);
+    if (known && now() <= known.until) return Object.assign(known, { until, left: WATCH_TIMES, moved: now(), base });
     const fresh: Lead = { offsets: new Map(), until, left: WATCH_TIMES, moved: now(), base, contested: !!base, dirty: !!base };
     leads.set(frame.id, fresh);
     return fresh;
