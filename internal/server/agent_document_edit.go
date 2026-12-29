@@ -23,7 +23,7 @@ type documentEdited struct {
 // try standing in the line again. answer is the longest Markdown the caller takes back, in
 // bytes: a text over it is not stored.
 func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string, edits []codeEdit, version *int64, answer int) (documentEdited, error) {
-	if err := checkEdits(edits); err != nil {
+	if err := checkEditCount(edits); err != nil {
 		return documentEdited{}, err
 	}
 	sc, err := s.liveScene(ctx, id)

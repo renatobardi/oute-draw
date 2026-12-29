@@ -230,7 +230,7 @@ func TestAnEditThatDoesNotHoldChangesNothing(t *testing.T) {
 		"over the size together":     {[]string{"um", strings.Repeat("a", dsl.MaxMarkdown)}, 413, "too large"},
 	} {
 		r := e.editDoc(tok.Secret, made.ID, -1, c.pairs...)
-		if r.status != c.status || !strings.Contains(string(r.body), c.says) || !strings.Contains(string(r.body), "nothing") {
+		if r.status != c.status || !strings.Contains(string(r.body), c.says) {
 			t.Errorf("%s = %d %.300s, want %d %q", name, r.status, r.body, c.status, c.says)
 		}
 		edits := []codeEdit{}

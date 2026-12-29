@@ -503,23 +503,22 @@ type codeEdit struct {
 	New string `json:"new" jsonschema:"o que entra no lugar; vazio remove"`
 }
 
-// checkEdits refuses what no text could take, before any is read.
-func checkEdits(edits []codeEdit) error {
+// checkEditCount refuses a list of edits no text could take, before any is read.
+func checkEditCount(edits []codeEdit) error {
 	if len(edits) == 0 || len(edits) > maxEdits {
-		return refuse(http.StatusBadRequest, "send from 1 to %d edits; nothing was changed", maxEdits)
-	}
-	for i, e := range edits {
-		if e.Old == "" {
-			return refuse(http.StatusBadRequest, "edit %d: old is empty; nothing was changed", i+1)
-		}
+		return refuse(http.StatusBadRequest, "send from 1 to %d edits", maxEdits)
 	}
 	return nil
 }
 
 // replaceOnce makes the edits on text, in order: each old occurs exactly once in it as it is
-// then. what names the text in a refusal. A text over limit bytes is refused.
+// then, and the first that fails names the refusal. what names the text in it. A text over limit
+// bytes is refused.
 func replaceOnce(text, what string, edits []codeEdit, limit int) (string, error) {
 	for i, e := range edits {
+		if e.Old == "" {
+			return "", refuse(http.StatusBadRequest, "edit %d: old is empty", i+1)
+		}
 		switch n := strings.Count(text, e.Old); n {
 		case 1:
 			text = strings.Replace(text, e.Old, e.New, 1)
@@ -529,7 +528,7 @@ func replaceOnce(text, what string, edits []codeEdit, limit int) (string, error)
 			return "", refuse(http.StatusUnprocessableEntity, "edit %d: old occurs %d times, include more around it; nothing was changed", i+1, n)
 		}
 		if len(text) > limit {
-			return "", refuse(http.StatusRequestEntityTooLarge, "the %s became too large (over %d bytes); nothing was changed", what, limit)
+			return "", refuse(http.StatusRequestEntityTooLarge, "the %s became too large", what)
 		}
 	}
 	return text, nil
@@ -537,7 +536,7 @@ func replaceOnce(text, what string, edits []codeEdit, limit int) (string, error)
 
 func editCode(edits []codeEdit) codeChange {
 	return func(current func() (string, error)) (string, error) {
-		if err := checkEdits(edits); err != nil {
+		if err := checkEditCount(edits); err != nil {
 			return "", err
 		}
 		code, err := current()
