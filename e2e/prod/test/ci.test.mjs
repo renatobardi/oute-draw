@@ -122,6 +122,22 @@ test("o app que não sobe deixa o app.log na pasta do artefato", () => {
   assert.match(readFileSync(join(saida, "app.log"), "utf8"), /banco recusou/);
 });
 
+test("o app do CI sobe com um segredo do proxy novo, e um app que aceita identidade sem a prova derruba a parte", () => {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-semprova-"));
+  dirs.push(dir);
+  // Um app de mentira: saudável, e acredita em qualquer X-Forwarded-Email. Guarda o segredo que recebeu.
+  writeFileSync(join(dir, "app"), `#!/usr/bin/env node
+const [host, port] = process.env.DRAW_LISTEN.split(":");
+require("node:fs").writeFileSync(${JSON.stringify(join(dir, "segredo"))}, process.env.DRAW_PROXY_SECRET ?? "");
+require("node:http").createServer((req, res) => res.end("ok")).listen(Number(port), host);
+`, { mode: 0o755 });
+  const env = { PATH: process.env.PATH, HOME: dir, E2E_BINARIO: join(dir, "app"), E2E_PROXY_BINARIO: "/bin/false", E2E_BANCO_URL: "postgres://x@127.0.0.1:1/x", E2E_SEM_INSTALAR: "1", E2E_ESPERA_APP: "10", E2E_SEM_TESTES: "1", SAIDA: join(dir, "saida") };
+  const r = spawnSync("bash", [ci, "parte", "1", "1"], { encoding: "utf8", timeout: 120000, env });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /o app aceitou uma identidade sem a prova do proxy/);
+  assert.match(readFileSync(join(dir, "segredo"), "utf8"), /^[0-9a-f]{64}$/);
+});
+
 test("ci.sh sem argumento diz o uso e sai com 2", () => {
   const r = spawnSync("bash", [ci], { encoding: "utf8" });
   assert.equal(r.status, 2);
