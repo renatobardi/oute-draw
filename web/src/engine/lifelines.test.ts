@@ -432,3 +432,29 @@ test("duas páginas: a seleção inteira movida alguns pixels, com a ponta um po
     assert.equal(b.behind(onB).size, 0, `movida ${by} px`);
   }
 });
+
+test("duas páginas: outra linha que anda depois não rearma as mensagens da primeira; a ponta posta à mão por A não é movida em B", async () => {
+  const first = await scene();
+  const oldX = lifeOf(first, "api").x;
+  const [a, b] = [followLifelines(), followLifelines()];
+  a.behind(first);
+  b.behind(first);
+  // 1. A leva a API; B recebe.
+  const dragged = step(a, first, "api", 60, 0);
+  let onB = send(b, first, dragged, first);
+  assert.equal(b.behind(onB).size, 0);
+  // 2. B leva a Pessoa, e A recebe e acerta.
+  const afterPerson = step(b, onB, "pessoa", -40, 0);
+  let onA = send(a, dragged, afterPerson, onB);
+  onA = apply(onA, a.behind(onA));
+  // 3. B leva o Banco (outra linha que anda), e A recebe e acerta.
+  const afterBank = step(b, afterPerson, "banco", 30, 0);
+  onA = send(a, onA, afterBank, afterPerson);
+  onA = apply(onA, a.behind(onA));
+  // 4. A põe à mão a ponta de `pedido` a 2 px de onde a API estava: B não a move.
+  const placed = nudge(onA, "pessoa", "api", 1, oldX + 2 - lifeOf(onA, "api").x);
+  assert.equal(a.behind(placed).size, 0, "A deixa a ponta onde a pôs");
+  onB = send(b, afterBank, placed, onA);
+  const patch = b.behind(onB);
+  assert.equal(patch.size, 0, `B não escreve: ${JSON.stringify([...patch])}`);
+});

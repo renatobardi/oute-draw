@@ -66,9 +66,10 @@ export const followLifelines = (): Lifelines => {
   // ponta, e só uma das versões vence: a ponta que a vencida levou volta ao lugar antigo e nenhuma página a levaria de
   // novo, porque ninguém "andou" para ela. A ponta que ainda está onde a linha estava vai para onde a linha está.
   const trail = new Map<string, { from: number; to: number; top: number }>();
-  // A primeira versão de cada mensagem que chega de fora depois de uma linha andar: só ela é a do conflito. Uma edição
-  // que a mesma pessoa faça depois (uma ponta posta à mão) chega como outra versão e não é refeita.
-  const first = new Map<string, number>();
+  // Por participante: a primeira versão de cada mensagem que chega de fora depois de a linha DELE andar. Só ela é a do
+  // conflito que gerou o rastro. Uma edição feita depois (uma ponta posta à mão) chega como outra versão e não é
+  // refeita. Outro participante que ande não rearma as mensagens deste: o mapa só se renova quando o rastro dele é novo.
+  const armed = new Map<string, Map<string, number>>();
   return {
     accept(elements) {
       for (const el of elements as readonly Item[]) remote.set(el.id, el.version);
@@ -102,6 +103,7 @@ export const followLifelines = (): Lifelines => {
       if (!lives.length) {
         settled = next;
         trail.clear();
+        armed.clear();
         return moves;
       }
       for (const el of [...tiles, ...lives, ...messages]) next.set(el.id, seenOf(el));
@@ -110,6 +112,7 @@ export const followLifelines = (): Lifelines => {
       // Abrir um desenho não muda nada nele.
       if (!before) {
         trail.clear();
+        armed.clear();
         return moves;
       }
       // Participantes e linhas de vida ficam em gavetas pelo código e pela largura, para não comparar tudo com tudo:
@@ -134,7 +137,7 @@ export const followLifelines = (): Lifelines => {
         const own = near(tilesNow, life.customData!.dsl!.id, life.x, (t) => Math.abs(t.x + t.width / 2 - life.x) <= NEAR)[0];
         if (own && Number.isFinite(life.x - was.x)) {
           trail.set(life.id, { from: was.x, to: life.x, top: own.y });
-          first.clear();
+          armed.set(life.customData!.dsl!.id as string, new Map());
         }
       }
 
@@ -166,7 +169,7 @@ export const followLifelines = (): Lifelines => {
         const { cut: _old, ...dsl } = life.customData!.dsl!;
         if (dx && Number.isFinite(life.x + dx)) {
           trail.set(life.id, { from: life.x, to: life.x + dx, top: Math.min(tile.y, t0.y) });
-          first.clear();
+          armed.set(life.customData!.dsl!.id as string, new Map());
         }
         moves.set(life.id, { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]], customData: { ...life.customData, dsl: whole < height ? { ...dsl, cut: whole - height } : dsl } });
       }
@@ -192,14 +195,18 @@ export const followLifelines = (): Lifelines => {
           const found = near(livesAt, id, x, (l) => Math.abs(l.was.x - x) <= REACH && y <= bottom(l) + NEAR, REACH);
           return found.sort((p, q) => Math.abs(p.was.x - x) - Math.abs(q.was.x - x) || bottom(p) - bottom(q))[0]?.dx ?? 0;
         };
-        // A ponta que ninguém levou e ainda está onde a linha estava: vai para onde a linha está. Só na mensagem que
-        // chegou de fora, nesta versão (a que perdeu o conflito): a ponta que a pessoa põe à mão, ou que anda com a
-        // seleção, fica onde ela deixou.
+        // A ponta que ninguém levou e ainda está onde a linha estava: vai para onde a linha está. Só na primeira versão
+        // da mensagem que chegou de fora depois de a linha do participante andar (a que perdeu o conflito): uma edição
+        // feita depois, aqui ou de fora, e a ponta que anda com a seleção ficam onde estão.
         const arrived = remote.get(message.id) === message.version;
-        if (arrived && !first.has(message.id)) first.set(message.id, message.version);
-        const conflict = arrived && first.get(message.id) === message.version;
+        if (arrived) {
+          for (const pid of from === to ? [from] : [from, to]) {
+            const mine = armed.get(pid as string);
+            if (mine && !mine.has(message.id)) mine.set(message.id, message.version);
+          }
+        }
         const stale = (id: unknown, end: 0 | 1) => {
-          if (!conflict) return 0;
+          if (!arrived || armed.get(id as string)?.get(message.id) !== message.version) return 0;
           const [x, y] = now[end];
           const found = near(trailAt, id, x, (t) => y >= t.top - NEAR && y <= t.bottom + NEAR && Math.abs(x - t.from) <= REACH && Math.abs(x - t.from) < Math.abs(x - t.to), REACH);
           const t = found.sort((p, q) => Math.abs(x - p.from) - Math.abs(x - q.from))[0];
