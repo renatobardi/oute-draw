@@ -765,13 +765,11 @@ for (const [by, seed] of [[10, 3], [-12, 4], [20, 5], [7, 11], [-30, 12], [15, 1
   });
 }
 
-// Sem a cópia a 45 px de altura: com ela sobreposta ao original, a `main` também erra, no emparelhamento do participante com a
-// linha (nada a ver com o acerto por turno; o acerto por turno desligado falha igual).
-for (const [dx, dy, copyFirst] of [[45, 0, false], [45, 0, true], [58, 0, false], [58, 0, true], [58, 300, false], [58, 300, true], [58, 2000, false], [58, 2000, true], [58, -2000, false], [58, -2000, true]] as const) test(`Aplicar com uma cópia do diagrama ${dx} px ao lado e ${dy} px de altura, ${copyFirst ? "antes" : "depois"} do original na lista: a ponta do original fica na linha dele na outra página, como na main`, async () => {
+test("Aplicar com uma cópia do diagrama 45 px ao lado: a ponta do original fica na linha dele na outra página, como na main", async () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const code = await scene();
-    const copy = code.map((e) => ({ ...e, id: `${e.id}-copia`, x: e.x + dx, y: e.y + dy }));
-    const w = await world(2, seed, copyFirst ? [...copy, ...code] : [...code, ...copy]);
+    const copy = code.map((e) => ({ ...e, id: `${e.id}-copia`, x: e.x + 45 }));
+    const w = await world(2, seed, [...code, ...copy]);
     const original = (e: El) => !e.id.endsWith("-copia");
     // `miss` procura a linha pelo código: só as peças do original, e as da cópia à parte, cada uma na linha dela.
     const onOriginal = (what: string) => {

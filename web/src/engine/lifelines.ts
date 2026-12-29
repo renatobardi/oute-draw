@@ -118,7 +118,6 @@ export const followLifelines = (): Lifelines => {
       // Participantes e linhas de vida ficam em gavetas pelo código e pela largura, para não comparar tudo com tudo:
       // cópias do diagrama repetem o id (a posição diz qual é qual), e quem escreve no desenho repete quanto quiser.
       const centre = (s: Seen) => s.x + s.width / 2;
-      const bottomOf = (s: Seen) => s.y + s.height + s.cut;
       const key = (id: unknown, x: number, size = NEAR) => `${Math.floor(x / size)}|${String(id)}`;
       const near = <T>(map: Map<string, T[]>, id: unknown, x: number, ok: (item: T) => boolean, size = NEAR): T[] =>
         [0, -size, size].flatMap((step) => map.get(key(id, x + step, size))?.slice(0, PER_SPOT).filter(ok) ?? []);
@@ -176,8 +175,9 @@ export const followLifelines = (): Lifelines => {
         const shift = (id: unknown, end: 0 | 1) => {
           const [x, y] = was.ends[end];
           if (Math.abs(now[end][0] - x) > NEAR) return 0;
-          const found = near(livesAt, id, x, (l) => Math.abs(l.was.x - x) <= REACH && y <= bottomOf(l.was) + NEAR, REACH);
-          return found.sort((p, q) => Math.abs(p.was.x - x) - Math.abs(q.was.x - x) || bottomOf(p.was) - bottomOf(q.was))[0]?.dx ?? 0;
+          const bottom = (l: { was: Seen }) => l.was.y + l.was.height + l.was.cut;
+          const found = near(livesAt, id, x, (l) => Math.abs(l.was.x - x) <= REACH && y <= bottom(l) + NEAR, REACH);
+          return found.sort((p, q) => Math.abs(p.was.x - x) - Math.abs(q.was.x - x) || bottom(p) - bottom(q))[0]?.dx ?? 0;
         };
         // Uma versão de fora com turno MENOR que o desta página numa ponta: quem a escreveu não viu a nossa escrita. A ponta
         // volta ao x que tinha aqui, e o turno ao maior. Só se a linha dessa ponta ainda está ao alcance desse x e não foi
@@ -191,13 +191,8 @@ export const followLifelines = (): Lifelines => {
         const lag = [0, 1].map((end): number | null => {
           if (!arrived || turns[end] >= had[end]) return null;
           const hadX = was.ends[end][0];
-          // Como no `shift`: só a linha cuja altura alcança a ponta, a mais perto em x e, no empate (cópia empilhada), a de cima.
-          const hadY = was.ends[end][1];
-          const reach = near(livesBefore, end ? to : from, hadX, (l) => Math.abs(l.was.x - hadX) <= REACH && hadY <= bottomOf(l.was) + NEAR, REACH);
-          // Alguma dessas linhas saiu do lugar nesta leva e a ponta que chegou já está no x novo dela: a ponta veio com a linha
-          // dela (cópia no mesmo x e na mesma altura, que a escolha acima não separa).
-          if (reach.some((l) => Math.abs(l.was.x - l.life.x) > NEAR && Math.abs(now[end][0] - l.life.x) <= NEAR)) return null;
-          const found = reach.sort((p, q) => Math.abs(p.was.x - hadX) - Math.abs(q.was.x - hadX) || bottomOf(p.was) - bottomOf(q.was))[0];
+          const found = near(livesBefore, end ? to : from, hadX, (l) => Math.abs(l.was.x - hadX) <= REACH, REACH)
+            .sort((p, q) => Math.abs(p.was.x - hadX) - Math.abs(q.was.x - hadX))[0];
           if (!found || Math.abs(found.was.x - found.life.x) > NEAR) return null;
           const { life } = found;
           if (Math.abs(now[end][0] - life.x) > NEAR) return hadX - now[end][0];

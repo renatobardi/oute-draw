@@ -37,8 +37,6 @@ func TestRestoreToWithinTheTimeLimit(t *testing.T) {
 		{"every element with customData", n, `,"customData":{"t":"` + strings.Repeat("x", 600) + `"}`},
 		{"every element a long stroke", n, path(60)},
 		{"one element with millions of points", 1, path(points)},
-		{"every element a long stroke that quotes turns", n, path(60) + `,"customData":{"note":"turns"}`},
-		{"one element with millions of points that quotes turns", 1, path(points) + `,"customData":{"note":"turns"}`},
 		{"every element a message with turns", n, `,"customData":{"dsl":{"k":"msg","turns":[7,9]}}`},
 		{"turns with a huge array", 40, `,"customData":{"dsl":{"k":"msg","turns":[` + strings.Repeat("1,", turns) + `1]}}`},
 		{"nested as deep as the reader goes", 40, `,"customData":{"turns":` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `}`},

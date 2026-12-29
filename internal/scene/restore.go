@@ -43,10 +43,7 @@ func RestoreTo(current, snapshot []json.RawMessage) []json.RawMessage {
 	for _, raw := range current {
 		if m, ok := parse(raw); ok {
 			curVersion[m.ID] = clampVersion(m.Version)
-			// Only an element whose text holds `"turns"` is read again: a long stroke or an image without the word pays a
-			// scan, not a second decode. The filter is on the text, not on the field: an element that quotes the word
-			// anywhere pays the whole second decode, and one that writes the key escaped (`\u0074urns`) is not seen. Only a
-			// client outside the app writes it so, and it can write any turn it likes.
+			// Only an element that names `turns` is read again: a long stroke or an image pays a scan, not a second decode.
 			var el map[string]any
 			if bytes.Contains(raw, []byte(`"turns"`)) && json.Unmarshal(raw, &el) == nil {
 				if turns, ok := turnsOf(el); ok {
