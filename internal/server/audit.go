@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -198,9 +199,47 @@ func (s *Server) auditedScene(pattern string, h func(http.ResponseWriter, *http.
 // auditPage is how many lines one answer carries.
 const auditPage = 50
 
-// handleAudit is one page of the trail, newest first; ?before= is the "next" of the page before.
+// auditActions is the closed list of what the trail can be narrowed by: what the routes
+// write, and what the platform does.
+var auditActions = func() map[string]bool {
+	list := map[string]bool{string(store.PlatformSuspend): true, string(store.PlatformReactivate): true, string(store.PlatformDelete): true}
+	for _, r := range auditRules {
+		list[r.action] = true
+		if r.purge != "" {
+			list[r.purge] = true
+		}
+	}
+	return list
+}()
+
+// auditFilter reads ?action=, ?actor= (an id), ?from= and ?to= (RFC 3339, years 2000 to
+// 9999); ok is false when one of them is not on the list.
+func auditFilter(q url.Values) (f store.AuditFilter, ok bool) {
+	f.Action, f.Actor = q.Get("action"), q.Get("actor")
+	if f.Action != "" && !auditActions[f.Action] || !f.Listed() {
+		return f, false
+	}
+	for name, into := range map[string]*time.Time{"from": &f.From, "to": &f.To} {
+		if v := q.Get(name); v != "" {
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil || t.Year() < 2000 {
+				return f, false
+			}
+			*into = t
+		}
+	}
+	return f, true
+}
+
+// handleAudit is one page of the trail, newest first; ?before= is the "next" of the page
+// before, and the filters narrow it (auditFilter).
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, u store.User) {
-	list, next, err := s.store.ListAudit(r.Context(), r.URL.Query().Get("before"), auditPage)
+	f, ok := auditFilter(r.URL.Query())
+	if !ok {
+		writeError(w, http.StatusBadRequest, "action, actor, from or to is not on the list")
+		return
+	}
+	list, next, err := s.store.ListAudit(r.Context(), r.URL.Query().Get("before"), auditPage, f)
 	if errors.Is(err, store.ErrBadCursor) {
 		writeError(w, http.StatusBadRequest, "before is not a page of this list")
 		return
