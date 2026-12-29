@@ -310,6 +310,14 @@ test("raia: com tudo selecionado e solto, o desenho todo fica onde foi solto, se
   straightAngles(out, "dsl-e-0");
 });
 
+test("raia com uma faixa só: não há vizinha, e a faixa solta fica onde foi solta, com o que leva (#589)", async () => {
+  const first = await scene(`raia\ngrupo "A" {\n  um "Um"\n  dois "Dois"\n}\num > dois\n`);
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const out = settle(follow, drag(first, lane("g1"), 30, 40), false, true);
+  for (const id of ["dsl-g-g1", "dsl-n-um", "dsl-n-dois"]) assert.deepEqual([get(out, id).x - get(first, id).x, get(out, id).y - get(first, id).y], [30, 40], id);
+});
+
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();
