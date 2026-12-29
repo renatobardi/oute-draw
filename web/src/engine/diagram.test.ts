@@ -478,6 +478,57 @@ test("raia: duas cópias inteiras coladas, com a faixa A da segunda enviada para
   apart(out, (e) => e.id.endsWith("~a"));
 });
 
+test("raia: o desenho aberto de novo (follower novo), com a faixa B levada para longe ao longo do processo: soltar a A sobre a C a devolve (#589)", async () => {
+  const one = await scene(LANES3);
+  const axis = stackAxis(one);
+  const far = drag(one, (e) => /^dsl-(g-g2|n-dois)/.test(e.id), axis === "y" ? 2000 : 0, axis === "y" ? 0 : 2000);
+  const follow = followDiagram();
+  follow.behind(far, true);
+  const [a, c] = [laneBox(far, "g1"), laneBox(far, "g3")];
+  const to = c[axis] - a[axis] - 10;
+  const out = settle(follow, drag(far, lane("g1"), axis === "y" ? 30 : to, axis === "y" ? to : 30), false, true);
+  assert.equal(Math.round(laneBox(out, "g1")[axis] - a[axis]), 0);
+  assert.ok(!overlap(laneBox(out, "g1"), laneBox(out, "g3")));
+  for (const id of ["dsl-n-um", "dsl-g-g1-pill"]) assert.deepEqual([get(out, id).x - get(far, id).x, get(out, id).y - get(far, id).y].map(Math.round), axis === "y" ? [30, 0] : [0, 30], id);
+});
+
+test("raia: o desenho aberto de novo com duas cópias inteiras a 20 px uma da outra: mover a segunda inteira 300 px a deixa onde foi solta (#589)", async () => {
+  const one = await scene(LANES3);
+  const axis = stackAxis(one);
+  const [top, bottom] = [Math.min(...one.filter((e) => dsl(e).k === "group").map((e) => e.y)), Math.max(...one.filter((e) => dsl(e).k === "group").map((e) => e.y + e.height))];
+  const second = pasted(one, "~b", 0).map((e) => ({ ...e, x: e.x, y: e.y + (bottom - top) + 20 }));
+  const all = [...one, ...second];
+  const follow = followDiagram();
+  follow.behind(all, true);
+  const out = settle(follow, drag(all, (e) => e.id.endsWith("~b") && ["group", "gpill", "gname"].includes(dsl(e).k), axis === "y" ? 0 : 300, axis === "y" ? 300 : 0), false, true);
+  for (const e of second) assert.deepEqual([get(out, e.id).x - e.x, get(out, e.id).y - e.y].map(Math.round), axis === "y" ? [0, 300] : [300, 0], e.id);
+  for (const e of one) assert.deepEqual([get(out, e.id).x, get(out, e.id).y], [e.x, e.y], e.id);
+});
+
+test("desenho misto: o quadro de um grupo do fluxo colado com uma raia fica onde foi solto, e a faixa da raia volta (#589)", async () => {
+  const flow = await scene(GROUPS);
+  const lanes = (await scene(LANES3)).map((e) => ({ ...e, id: e.id + "~r", x: e.x + 3000, updated: 9e15, groupIds: e.groupIds?.map((g: string) => g + "~r") }));
+  const all = [...flow, ...lanes];
+  const follow = followDiagram();
+  follow.behind(all, true);
+  const frame = flow.find((e) => dsl(e).k === "group" && dsl(e).gid === "g1")!;
+  const out = settle(follow, drag(all, (e) => e.id === frame.id, 0, 90), false, true);
+  assert.deepEqual([get(out, frame.id).x - frame.x, get(out, frame.id).y - frame.y].map(Math.round), [0, 90]);
+});
+
+test("teto com 300 faixas de um passo: abrir, soltar uma faixa e soltar todas, abaixo do teto (#589)", async () => {
+  const code = `raia\n${Array.from({ length: 300 }, (_, i) => `grupo "F${i}" {\n  p${i} "P ${i}"\n}`).join("\n")}\n`;
+  const first = await scene(code);
+  assert.equal(first.filter((e) => dsl(e).k === "group").length, 300);
+  const start = performance.now();
+  const follow = followDiagram();
+  follow.behind(first, true);
+  let now = settle(follow, drag(first, lane("g150"), 10, 10), false, true);
+  now = settle(follow, drag(now, (e) => e.type !== "arrow", 10, 10), false, true);
+  const ms = performance.now() - start;
+  assert.ok(ms < 5000, `${ms.toFixed(0)} ms`);
+});
+
 test("raia: arrastar um passo continua movendo só o passo (#589)", async () => {
   const first = await scene(LANES);
   const follow = followDiagram();
