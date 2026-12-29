@@ -128,7 +128,10 @@ const wasPart = (now: Diagram, next: Diagram) => {
       const [old, list] = [names(now), names(next)];
       if (!Array.isArray(old) || !Array.isArray(list)) return null;
       const at = old.indexOf(list[Number(b)]);
-      return at < 0 ? null : `b board bname:${a}:${at}`;
+      if (at >= 0) return `b board bname:${a}:${at}`;
+      // Um nome trocado: se só os nomes novos e só os antigos ficaram sem par, eles se casam pela ordem, e a cor fica.
+      const [fresh, gone] = [list.flatMap((n, i) => (old.includes(n) ? [] : [i])), old.flatMap((n, i) => (list.includes(n) ? [] : [i]))];
+      return fresh.length === gone.length ? `b board bname:${a}:${gone[fresh.indexOf(Number(b))]}` : null;
     }
     if (kind === "g") return groups.has(id) ? `g ${groups.get(id)} ${what}` : null;
     if (kind === "e") return edges.has(Number(id)) ? `e ${edges.get(Number(id))} ${what}` : null;
