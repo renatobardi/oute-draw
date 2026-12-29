@@ -34,6 +34,7 @@ que foi feito e visto. "Não conferido" quer dizer que ninguém tentou, não que
 | Manus | — | Não conferido | Não conferido | Não conferido |
 | Cursor (chamado Grok Build desde 30/11/2026) | — | Não conferido | Não conferido | Não conferido |
 | Devin (CLI) | 3000.18.1 | Não conferido | Sim (o JSON da entrada do Cursor, com variável) | As cinco, com sucesso: criar, ler, mudar, exportar e comentar |
+| Devin Desktop | — | Não conferido | Não conferido | Não conferido |
 
 A linha do Devin (CLI) é de outra conferência: feita pelo dono da instalação em **28/12/2026**, contra a produção.
 
@@ -166,11 +167,27 @@ Ver o que ele leu: `devin mcp list`. [Documentação](https://docs.devin.ai/cli/
 
 ## Devin Desktop
 
-Sem entrada: o lugar e o formato da configuração de MCP do Devin Desktop **não foram lidos** na documentação oficial
-([#569](https://github.com/renatobardi/oute-draw/issues/569)). Em 29/12/2026 a página `docs.devin.ai/desktop/cascade/mcp`
-foi recusada pela rede da sessão (proxy 403), e o que a busca mostrou do resumo dela (que a configuração fica em arquivos
-locais, por escopo, e cita o caminho antigo do Windsurf) não basta para dizer o caminho. Os arquivos da CLI acima não
-valem como resposta. Quando alguém ler a página, a entrada segue o molde do Devin (CLI), com "Não conferido".
+Não conferido: ninguém conectou o Draw por ele ainda. O Devin Desktop roda o agente Devin Local, que usa o mesmo formato e os mesmos
+arquivos do Devin (CLI). A documentação, lida em 29/12/2026, diz que o MCP se configura em arquivos locais: `.devin/mcp_config.json`
+na raiz do projeto (vai para o Git), `.devin/mcp_config.local.json` (o Git ignora) e `~/.config/devin/mcp_config.json` para todos os
+seus projetos. Ela diz também que o agente aceita os transportes stdio, HTTP e SSE, e OAuth para servidor remoto. Ela não diz se o
+arquivo aceita `${env:…}`; vale o que foi conferido no Devin (CLI), e o Desktop pode diferir.
+
+O conteúdo é o mesmo da entrada do Cursor, com a variável:
+
+```json
+{
+  "mcpServers": {
+    "draw": {
+      "url": "https://draw.oute.pro/mcp",
+      "headers": { "Authorization": "Bearer ${env:DRAW_TOKEN}" }
+    }
+  }
+}
+```
+
+Ver o que ele leu: na janela Agents, Customize, aba MCPs, "This computer"; ali se liga, desliga e atualiza cada servidor. O agente pede
+aprovação antes de chamar cada ferramenta. [Documentação](https://docs.devin.ai/desktop/devin-local/customizations).
 
 ## Agente sem MCP
 

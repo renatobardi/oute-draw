@@ -24,7 +24,7 @@ test("cada cliente tem ao menos uma forma, e cada passo é o do guia", () => {
 
 test("o que a tela chama de conferido é o que a matriz do guia diz", () => {
   const row = (name: string) => guide.split("\n").find((l) => l.startsWith(`| ${name}`))!.split("|").map((x) => x.trim());
-  for (const [id, name] of [["claude-code", "Claude Code |"], ["codex", "Codex (CLI)"], ["pi", "Pi |"], ["claude", "Claude (app e web)"], ["antigravity", "Antigravity"], ["manus", "Manus"], ["cursor", "Cursor"], ["devin-cli", "Devin (CLI)"]]) {
+  for (const [id, name] of [["claude-code", "Claude Code |"], ["codex", "Codex (CLI)"], ["pi", "Pi |"], ["claude", "Claude (app e web)"], ["antigravity", "Antigravity"], ["manus", "Manus"], ["cursor", "Cursor"], ["devin-cli", "Devin (CLI)"], ["devin-desktop", "Devin Desktop"]]) {
     const [, , , oauth, token] = row(name);
     const checked = CLIENTS.find((c) => c.id === id)!.checked;
     assert.equal(checked.includes("oauth"), oauth.startsWith("Sim"), `${id} oauth`);
