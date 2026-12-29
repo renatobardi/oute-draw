@@ -66,6 +66,9 @@ export const followLifelines = (): Lifelines => {
   // ponta, e só uma das versões vence: a ponta que a vencida levou volta ao lugar antigo e nenhuma página a levaria de
   // novo, porque ninguém "andou" para ela. A ponta que ainda está onde a linha estava vai para onde a linha está.
   const trail = new Map<string, { from: number; to: number; top: number }>();
+  // A primeira versão de cada mensagem que chega de fora depois de uma linha andar: só ela é a do conflito. Uma edição
+  // que a mesma pessoa faça depois (uma ponta posta à mão) chega como outra versão e não é refeita.
+  const first = new Map<string, number>();
   return {
     accept(elements) {
       for (const el of elements as readonly Item[]) remote.set(el.id, el.version);
@@ -129,7 +132,10 @@ export const followLifelines = (): Lifelines => {
         const was = before.get(life.id);
         if (!was || Math.abs(life.x - was.x) <= NEAR) continue;
         const own = near(tilesNow, life.customData!.dsl!.id, life.x, (t) => Math.abs(t.x + t.width / 2 - life.x) <= NEAR)[0];
-        if (own && Number.isFinite(life.x - was.x)) trail.set(life.id, { from: was.x, to: life.x, top: own.y });
+        if (own && Number.isFinite(life.x - was.x)) {
+          trail.set(life.id, { from: was.x, to: life.x, top: own.y });
+          first.clear();
+        }
       }
 
       const tilesAt = new Map<string, { tile: Item; was: Seen }[]>();
@@ -158,7 +164,10 @@ export const followLifelines = (): Lifelines => {
         const whole = life.height + was.cut - dy;
         const height = Math.max(SHORTEST, whole);
         const { cut: _old, ...dsl } = life.customData!.dsl!;
-        if (dx && Number.isFinite(life.x + dx)) trail.set(life.id, { from: life.x, to: life.x + dx, top: Math.min(tile.y, t0.y) });
+        if (dx && Number.isFinite(life.x + dx)) {
+          trail.set(life.id, { from: life.x, to: life.x + dx, top: Math.min(tile.y, t0.y) });
+          first.clear();
+        }
         moves.set(life.id, { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]], customData: { ...life.customData, dsl: whole < height ? { ...dsl, cut: whole - height } : dsl } });
       }
 
@@ -187,12 +196,15 @@ export const followLifelines = (): Lifelines => {
         // chegou de fora, nesta versão (a que perdeu o conflito): a ponta que a pessoa põe à mão, ou que anda com a
         // seleção, fica onde ela deixou.
         const arrived = remote.get(message.id) === message.version;
+        if (arrived && !first.has(message.id)) first.set(message.id, message.version);
+        const conflict = arrived && first.get(message.id) === message.version;
         const stale = (id: unknown, end: 0 | 1) => {
-          if (!arrived) return 0;
+          if (!conflict) return 0;
           const [x, y] = now[end];
           const found = near(trailAt, id, x, (t) => y >= t.top - NEAR && y <= t.bottom + NEAR && Math.abs(x - t.from) <= REACH && Math.abs(x - t.from) < Math.abs(x - t.to), REACH);
           const t = found.sort((p, q) => Math.abs(x - p.from) - Math.abs(x - q.from))[0];
-          return t ? t.to - t.from : 0;
+          // A que perdeu estava na linha nova (a acertada aqui) e voltou à antiga: não a que a pessoa levou de outro lugar.
+          return t && Math.abs(was.ends[end][0] - t.to) <= NEAR ? t.to - t.from : 0;
         };
         const a = shift(from, 0) || stale(from, 0);
         // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
@@ -207,9 +219,16 @@ export const followLifelines = (): Lifelines => {
         moves.set(message.id, { x: message.x + a, width: right - left, points: local });
         // O nome vai junto aqui, fora do histórico como a seta: deixado para o acerto dos rótulos, o desfazer de outra
         // ação o devolveria ao lugar antigo. Soma-se ao que ele tiver (a outra ponta pode ter vindo de um colaborador).
-        for (const label of labels.get(message.id) ?? []) if (a + b) moves.set(label.id, { x: label.x + (a + b) / 2 });
+        // Metade de cada: a soma de dois saltos finitos enormes não cabe num número.
+        const half = a / 2 + b / 2;
+        for (const label of labels.get(message.id) ?? []) if (half && Number.isFinite(label.x + half)) moves.set(label.id, { x: label.x + half });
       }
 
+      // Nenhum patch sai com número que não é finito (ponta, nome, pílula ou linha): fica o que está no desenho.
+      for (const [id, patch] of moves) {
+        const numbers = [patch.x, patch.y, patch.width, patch.height, ...(patch.points ?? []).flat()];
+        if (numbers.some((v) => v !== undefined && !Number.isFinite(v))) moves.delete(id);
+      }
       // O que sai daqui é o novo ponto de partida.
       const patched = new Map((raw as readonly Item[]).map((el) => [el.id, el]));
       for (const [id, patch] of moves) next.set(id, seenOf({ ...patched.get(id)!, ...patch } as Item));

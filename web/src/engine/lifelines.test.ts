@@ -328,7 +328,9 @@ test("rastro das linhas de vida com desenho hostil: milhares de linhas e mensage
     follow.behind(at(from));
     const start = performance.now();
     // A linha e o quadrado andam juntos (como chegam de um colaborador); a mensagem, que perdeu o conflito, fica para trás.
-    const stale = at(from).slice(2 * n);
+    // Com o nome de uma autochamada (as duas pontas andam o mesmo): a soma dos dois saltos não cabe num número.
+    const label = (id: string, k: string): El => ({ id, type: "text", x: from, y: 120, width: 10, height: 10, version: 1, customData: { dsl: { k, edge: "msg0" } } });
+    const stale = [...at(from).slice(2 * n), label("nome", "elabel"), label("pilula", "epill")];
     follow.accept(stale);
     const els = [...at(far).slice(0, 2 * n), ...stale];
     for (let round = 0; round < 3; round++) {
@@ -383,5 +385,50 @@ test("a seleção inteira movida alguns pixels leva cada ponta o mesmo tanto, ta
     follow.behind(off);
     const all = drag(off, () => true, by, 0);
     assert.equal(follow.behind(all).size, 0, `movida ${by} px`);
+  }
+});
+
+/** Duas páginas: o que uma escreve chega à outra, que o recebe como de fora e pode acertar de novo. */
+const send = (to: ReturnType<typeof followLifelines>, page: El[], from: El[], was: El[]) => {
+  const changed = from.filter((e, i) => e.version !== was[i].version);
+  to.accept(changed);
+  const byId = new Map(changed.map((e) => [e.id, e]));
+  return page.map((e) => byId.get(e.id) ?? e);
+};
+
+test("duas páginas: a ponta que a pessoa põe à mão depois do arrasto fica onde ela a deixou também na página do colaborador", async () => {
+  const first = await scene();
+  const oldX = lifeOf(first, "api").x;
+  const [a, b] = [followLifelines(), followLifelines()];
+  a.behind(first);
+  b.behind(first);
+  const dragged = step(a, first, "api", 60, 0);
+  let onB = send(b, first, dragged, first);
+  assert.equal(b.behind(onB).size, 0, "o que A levou não se refaz em B");
+  for (const by of [2, -7]) {
+    const placed = nudge(dragged, "pessoa", "api", 1, oldX + by - lifeOf(dragged, "api").x);
+    assert.equal(a.behind(placed).size, 0, "A deixa a ponta onde a pôs");
+    onB = send(b, onB, placed, dragged);
+    assert.equal(b.behind(onB).size, 0, `B não escreve: ponta a ${by} px do lugar antigo`);
+  }
+  // Edição de B depois da troca (daqui, não de fora): também fica onde B a pôs.
+  const mine = nudge(onB, "pessoa", "api", 1, oldX + 2 - lifeOf(onB, "api").x);
+  assert.equal(b.behind(mine).size, 0, "a ponta que B põe à mão fica");
+  // E a de A, mais uma vez, depois de B ter editado: chega como outra versão e não é refeita.
+  const again = nudge(dragged, "pessoa", "api", 1, oldX - 5 - lifeOf(dragged, "api").x);
+  assert.equal(b.behind(send(b, mine, again, dragged)).size, 0, "nova edição de A");
+});
+
+test("duas páginas: a seleção inteira movida alguns pixels, com a ponta um pouco fora da linha, não faz a outra página escrever", async () => {
+  const first = await scene();
+  const off = nudge(first, "pessoa", "api", 1, 3);
+  for (const by of [5, -5, 9]) {
+    const [a, b] = [followLifelines(), followLifelines()];
+    a.behind(off);
+    b.behind(off);
+    const all = drag(off, () => true, by, 0);
+    assert.equal(a.behind(all).size, 0);
+    const onB = send(b, off, all, off);
+    assert.equal(b.behind(onB).size, 0, `movida ${by} px`);
   }
 });
