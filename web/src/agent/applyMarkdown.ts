@@ -21,10 +21,12 @@ export const MAX_DOCUMENT = 1 << 20;
 const MAX_READING = 200_000;
 
 /**
- * O maior documento que um texto pode fazer sozinho, sem o escopo `read`: a folga até `MAX_DOCUMENT` é das marcas do
- * que sai, que assim não decidem a recusa.
+ * Sem o escopo `read`, o tamanho se recusa por duas contas que não se misturam, e a soma das duas cabe no documento: a
+ * do texto, sozinho num documento, e a do gravado, com tudo apagado (as marcas do que já esteve lá).
  */
-const MAX_ALONE = MAX_DOCUMENT - (MAX_DOCUMENT >> 3);
+const MAX_ALONE = (MAX_DOCUMENT >> 2) * 3;
+/** O resto, com folga para os cabeçalhos da mudança. */
+const MAX_MARKS = MAX_DOCUMENT - MAX_ALONE - 1024;
 
 export interface Applied {
   /** A mudança que leva os registros ao texto novo; vazia quando o texto já é o que está lá. */
@@ -37,7 +39,8 @@ export interface Applied {
   /** Os avisos que falam só do Markdown recebido, para quem não pode saber o que havia no documento. */
   ownWarnings: string[];
 }
-export type ApplyAnswer = Applied | { problem: string } | { unreadable: true } | { tooLarge: true };
+/** `tooLarge` fala do Markdown; `storedTooLarge`, só do gravado, e é o mesmo para qualquer texto. */
+export type ApplyAnswer = Applied | { problem: string } | { unreadable: true } | { tooLarge: true } | { storedTooLarge: true };
 
 const LOST = "Um trecho alterado tinha algo que o Markdown não representa (por exemplo, célula que junta colunas): isso saiu dele.";
 const REWRITTEN = "Um trecho com o mesmo texto de antes foi escrito de novo ou trocado de lugar: o que alguém digitava nele ao mesmo tempo pode ter se perdido.";
@@ -49,6 +52,13 @@ const LAST_CLIENT = 0xffffffff;
 const empty = (doc: Y.Doc) => {
   const fragment = doc.getXmlFragment(DOC_FIELD);
   doc.transact(() => fragment.delete(0, fragment.length));
+};
+
+/** Quanto ocupa o gravado com tudo apagado. */
+const emptied = (updates: Uint8Array[]) => {
+  const { doc } = open(updates);
+  empty(doc);
+  return Y.encodeStateAsUpdate(doc).length;
 };
 
 /**
@@ -104,6 +114,10 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   const { doc, damaged, unreadable } = open(updates);
   if (unreadable) return { unreadable: true };
   if (damaged) warnings.add(DAMAGED);
+  // A conta do gravado. Apagar tudo não deixa mais do que o dobro do que está gravado: abaixo disso nem se mede. Com um
+  // registro estragado não há estado que substitua os registros, e o dobro é o teto do que a mudança lhes soma.
+  const size = updates.reduce((sum, u) => sum + u.length, 0);
+  if (blind && 2 * size > MAX_MARKS && (damaged || emptied(updates) > MAX_MARKS)) return { storedTooLarge: true };
 
   /** O documento gravado como quem mandou o Markdown o leu, para saber o que ele mudou. */
   const readingOf = (old: JSONContent[]): Reading[] | null => {
@@ -159,8 +173,8 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   if (state.length <= MAX_DOCUMENT) return answer(changes, state);
   if (!blind) return { tooLarge: true };
 
-  // A junção não coube, e isso depende do que havia: para quem não pode saber, tudo sai e o texto entra inteiro. O
-  // número de cópia tem de ser um que o documento não conhece.
+  // A junção não coube, e isso depende do que havia: para quem não pode saber, tudo sai e o texto entra inteiro, o que
+  // cabe sempre depois das duas contas. O número de cópia tem de ser um que o documento não conhece.
   const again = open(updates).doc;
   let client = LAST_CLIENT;
   while (again.store.clients.has(client)) client--;
@@ -168,8 +182,7 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   again.on("update", (u: Uint8Array) => made.push(u));
   empty(again);
   Y.applyUpdate(again, alone(client));
-  const replaced = Y.encodeStateAsUpdate(again);
-  return replaced.length <= MAX_DOCUMENT ? answer(made, replaced) : { tooLarge: true };
+  return answer(made, Y.encodeStateAsUpdate(again));
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */

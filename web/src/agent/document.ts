@@ -48,5 +48,5 @@ Object.assign(globalThis, {
   // Carregado só na hora: o script roda de novo a cada chamada, e a leitura não paga pelo que não usa.
   drawApplyMarkdown: (markdown: string, ...updates: ArrayBuffer[]) => apply(false, markdown, updates),
   // O mesmo para quem não tem o escopo read.
-  drawReplaceMarkdown: (markdown: string, ...updates: ArrayBuffer[]) => apply(true, markdown, updates),
+  drawApplyMarkdownUnread: (markdown: string, ...updates: ArrayBuffer[]) => apply(true, markdown, updates),
 });

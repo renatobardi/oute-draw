@@ -260,7 +260,7 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	}
 	convert := s.docs.ApplyMarkdown
 	if !c.can(scopeRead) {
-		convert = s.docs.ReplaceMarkdown
+		convert = s.docs.ApplyMarkdownUnread
 	}
 	err = s.changeDocument(ctx, c, &out, last, func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
 		return convert(ctx, updates, markdown)
@@ -309,6 +309,8 @@ func (s *Server) changeDocument(ctx context.Context, c *agentCall, out *document
 		return refuse(http.StatusRequestEntityTooLarge, "this Markdown is too large (over %d bytes); nothing was written", dsl.MaxMarkdown)
 	case errors.Is(err, dsl.ErrResultTooLarge): // before ErrDocumentTooLarge, which it also is
 		return refuse(http.StatusRequestEntityTooLarge, "the document this Markdown makes is too large to be read back: make it smaller; nothing was written")
+	case errors.Is(err, dsl.ErrHistoryTooLarge): // before ErrDocumentTooLarge, which it also is
+		return refuse(http.StatusRequestEntityTooLarge, "the stored document is too large to be changed without the read scope; nothing was written")
 	case errors.Is(err, dsl.ErrDocumentTooLarge):
 		return documentTooLarge()
 	case errors.Is(err, dsl.ErrMarkdownTooLarge): // only a change that reads the document first

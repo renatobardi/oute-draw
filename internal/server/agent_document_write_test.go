@@ -794,9 +794,9 @@ func linked(links int) string {
 }
 
 // A token that does not read gets, for each Markdown, either the answer it would get over an
-// empty document, or the one the stored document gives to every Markdown: the two reasons of a
-// 413 do not mix, however much was written there and by how many (inherited from the audit of
-// #518).
+// empty document, or the one the stored document gives to every Markdown that is not too large by
+// itself: the two reasons of a 413 do not mix, however much was written there and by how many
+// (inherited from the audit of #518).
 func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T) {
 	e := setup(t)
 	e.srv.agentLimit = newLimiter(6000, 1000)
@@ -841,6 +841,10 @@ func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T)
 			copies int
 			want   string
 		}{{"the same text", 0, empty}, {"4000 copies", 4_000, empty}, {"12000 copies", 12_000, empty}, {"20000 copies", 20_000, storedTooLarge}} {
+			// A Markdown too large by itself is refused before the stored document is opened.
+			if !strings.HasPrefix(empty, "200") {
+				c.want = empty
+			}
 			if got := answer(c.over, c.copies, markdown); got != c.want && got != "" {
 				t.Errorf("%d links over %s = %.200s, want %.200s", links, c.over, got, c.want)
 			}

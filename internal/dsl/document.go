@@ -71,6 +71,10 @@ var ErrMarkdownOverLimit = errors.New("markdown too large to convert")
 // an ErrDocumentTooLarge too.
 var ErrResultTooLarge = fmt.Errorf("the result: %w", ErrDocumentTooLarge)
 
+// ErrHistoryTooLarge: what the stored document keeps of all that was ever in it is too much for
+// ApplyMarkdownUnread, whatever the Markdown. It is an ErrDocumentTooLarge too.
+var ErrHistoryTooLarge = fmt.Errorf("the history: %w", ErrDocumentTooLarge)
+
 // MarkdownError is Markdown that is not converted: nested too deep, too many parts, a figure
 // out of the format. Problem says why, in the words for whoever wrote it.
 type MarkdownError struct{ Problem string }
@@ -101,10 +105,13 @@ func (e *Engine) ApplyMarkdown(ctx context.Context, updates [][]byte, markdown s
 	return e.applyMarkdown(ctx, "drawApplyMarkdown", updates, markdown)
 }
 
-// ReplaceMarkdown is ApplyMarkdown for who may not read the document: all that was there goes
-// out and the text comes in whole, so no refusal for the size depends on what was there.
-func (e *Engine) ReplaceMarkdown(ctx context.Context, updates [][]byte, markdown string) (Applied, error) {
-	return e.applyMarkdown(ctx, "drawReplaceMarkdown", updates, markdown)
+// ApplyMarkdownUnread is ApplyMarkdown for who may not read the document. A refusal for the
+// size says nothing of the text there: it comes either from the Markdown alone
+// (ErrResultTooLarge) or from the stored document alone, for any Markdown
+// (ErrHistoryTooLarge). When what is kept and what comes in do not fit together, everything
+// goes out and the Markdown comes in whole.
+func (e *Engine) ApplyMarkdownUnread(ctx context.Context, updates [][]byte, markdown string) (Applied, error) {
+	return e.applyMarkdown(ctx, "drawApplyMarkdownUnread", updates, markdown)
 }
 
 func (e *Engine) applyMarkdown(ctx context.Context, fn string, updates [][]byte, markdown string) (Applied, error) {
@@ -123,6 +130,8 @@ func (e *Engine) applyMarkdown(ctx context.Context, fn string, updates [][]byte,
 		Problem    string `json:"problem"`
 		Unreadable bool   `json:"unreadable"`
 		TooLarge   bool   `json:"tooLarge"`
+		// StoredTooLarge: only ApplyMarkdownUnread says it, of the stored document alone.
+		StoredTooLarge bool `json:"storedTooLarge"`
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		return Applied{}, fmt.Errorf("document answer: %w", err)
@@ -132,6 +141,8 @@ func (e *Engine) applyMarkdown(ctx context.Context, fn string, updates [][]byte,
 		return Applied{}, &MarkdownError{res.Problem}
 	case res.Unreadable:
 		return Applied{}, ErrDocumentUnreadable
+	case res.StoredTooLarge:
+		return Applied{}, ErrHistoryTooLarge
 	case res.TooLarge:
 		return Applied{}, ErrResultTooLarge
 	}

@@ -73,10 +73,10 @@ func TestMarkdownWithinTheTimeLimit(t *testing.T) {
 	}
 }
 
-// ReplaceMarkdown, which a token that may not read takes (#519), builds the text alone before it
-// opens the document: the heaviest of the cases above, over the document each made, within the
-// same limit.
-func TestReplaceMarkdownWithinTheTimeLimit(t *testing.T) {
+// ApplyMarkdownUnread, which a token that may not read takes (#519), builds the text alone
+// before it opens the document, and may replace everything after merging: the heaviest of the
+// cases above, over the document each made, within the same limit.
+func TestApplyMarkdownUnreadWithinTheTimeLimit(t *testing.T) {
 	e := documentEngine(t, ceiling{1, 3}.timeout())
 	t.Cleanup(e.Close)
 	ctx := context.Background()
@@ -93,8 +93,8 @@ func TestReplaceMarkdownWithinTheTimeLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := time.Now()
-			got, err := e.ReplaceMarkdown(ctx, [][]byte{made.State}, c.change)
-			t.Logf("replaced: %v, %d bytes of document, %v", time.Since(start).Round(time.Millisecond), len(got.State), err)
+			got, err := e.ApplyMarkdownUnread(ctx, [][]byte{made.State}, c.change)
+			t.Logf("unread: %v, %d bytes of document, %v", time.Since(start).Round(time.Millisecond), len(got.State), err)
 			if err != nil {
 				t.Fatal(err)
 			}
