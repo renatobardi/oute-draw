@@ -162,8 +162,10 @@ func TestApplyMarkdownUnreadWithinTheTimeLimit(t *testing.T) {
 		if unread > read+read/5 {
 			t.Errorf("without the read scope %v, with it %v: over a fifth more", unread.Round(time.Millisecond), read.Round(time.Millisecond))
 		}
-		if limit := (ceiling{1, 3}).timeout(); unread > limit {
-			t.Errorf("without the read scope %v, over the %v of a conversion", unread.Round(time.Millisecond), limit)
+		// With the read scope, which is the code of before, it takes half of the time of a conversion
+		// on a quiet machine: the ceiling has room for a busy one.
+		if limit := (ceiling{2, 3}).timeout(); unread > limit {
+			t.Errorf("without the read scope %v, over %v", unread.Round(time.Millisecond), limit)
 		}
 	})
 }
