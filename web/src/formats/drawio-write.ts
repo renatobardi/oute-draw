@@ -101,8 +101,11 @@ const looseText = (style: Style, el: SceneElement) => {
   textStyle(style, el);
 };
 
-/** As linhas presas no alto levam a entrelinha do editor (a do draw.io é 1,2), para as de baixo não subirem. */
-const withLineHeight = (html: string, el: SceneElement) => (/^<div style="line-height:[0-9.]+">[\s\S]*<\/div>$/.test(html) ? html : `<div style="line-height:${lineHeightOf(el)}">${html}</div>`);
+/**
+ * As linhas presas no alto levam a entrelinha do editor (a do draw.io é 1,2), para as de baixo não subirem. O valor de um
+ * arquivo que já a trazia fica com a de agora, num `<div>` só.
+ */
+const withLineHeight = (html: string, el: SceneElement) => `<div style="line-height:${lineHeightOf(el)}">${html.replace(/^<div style="line-height:[0-9.]+">([\s\S]*)<\/div>$/, "$1")}</div>`;
 
 export interface DrawioSource {
   elements: readonly SceneElement[];
