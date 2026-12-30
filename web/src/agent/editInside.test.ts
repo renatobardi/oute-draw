@@ -1,0 +1,344 @@
+// A regra da troca de trechos (issue #519) dentro do bloco do trecho e ao lado de itens vazios: só o que as trocas
+// citam muda. No parágrafo do trecho, o que está entre duas trocas e o espaço das pontas ficam como estão gravados; o que
+// uma pessoa digita ou apaga ali ao mesmo tempo fica onde ela mexeu. Num item ou numa linha de tabela sem texto, o que a
+// pessoa digita fica nele, com qualquer par de trocas ao lado.
+//
+// O que varia, na primeira parte: a forma do texto gravado que o Markdown não devolve igual (espaço no fim, no começo,
+// dois espaços no meio, espaço dentro de um negrito, espaço antes de uma quebra de linha, link), onde o bloco está
+// (parágrafo, título, item de lista, célula, citação, código), as trocas (uma ou duas no mesmo bloco: muda, tira ou põe
+// palavras) e o que a pessoa faz (digita depois de cada palavra que a troca não citou, apaga cada uma, digita no começo e
+// no fim do bloco), com o registro dela chegando depois da gravação.
+//
+// Na segunda: a lista ou tabela (lista, lista numerada, sublista, tabela), as trocas em dois itens com texto (põe um
+// item depois, tira o item, muda o item; uma ou as duas) e o item vazio, ou com texto, em que a pessoa digita.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { getSchema, type JSONContent } from "@tiptap/core";
+import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
+import * as Y from "yjs";
+
+import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
+import { editDocument } from "./editDocument.ts";
+import { keyOf } from "./mergeDocument.ts";
+
+const schema = getSchema([...baseExtensions, Figure]);
+
+const stored = (...nodes: JSONContent[]) => {
+  const doc = new Y.Doc();
+  doc.clientID = 4_000_000;
+  prosemirrorJSONToYXmlFragment(schema, { type: "doc", content: nodes }, doc.getXmlFragment(DOC_FIELD));
+  return Y.encodeStateAsUpdate(doc);
+};
+const opened = (client: number, ...updates: Uint8Array[]) => {
+  const doc = new Y.Doc();
+  doc.clientID = client;
+  for (const update of updates) Y.applyUpdate(doc, update);
+  return doc;
+};
+const contentOf = (doc: Y.Doc) => yXmlFragmentToProsemirrorJSON(doc.getXmlFragment(DOC_FIELD)).content as JSONContent[];
+const textsOf = (y: Y.XmlFragment): Y.XmlText[] => y.toArray().flatMap((c) => (c instanceof Y.XmlText ? [c] : textsOf(c as Y.XmlElement)));
+const plain = (text: Y.XmlText) => (text.toDelta() as { insert: unknown }[]).map((d) => (typeof d.insert === "string" ? d.insert : "")).join("");
+/** Onde a palavra está: o texto e a posição nele. */
+const find = (doc: Y.Doc, word: string) => {
+  for (const text of textsOf(doc.getXmlFragment(DOC_FIELD))) {
+    const at = plain(text).indexOf(word);
+    if (at >= 0) return { text, at };
+  }
+  throw new Error(`o documento não tem "${word}"`);
+};
+/** A palavra vira outra no lugar dela, com a formatação que tinha. */
+const reword = (doc: Y.Doc, word: string, fresh: string) => {
+  const { text, at } = find(doc, word);
+  text.insert(at + 1, fresh);
+  text.delete(at, 1);
+  text.delete(at + fresh.length, word.length - 1);
+};
+
+const t = (text: string, ...marks: JSONContent[]): JSONContent => ({ type: "text", text, ...(marks.length ? { marks } : {}) });
+const br: JSONContent = { type: "hardBreak" };
+const p = (...nodes: JSONContent[]): JSONContent => ({ type: "paragraph", content: nodes });
+const item = (...nodes: JSONContent[]): JSONContent => ({ type: "listItem", content: nodes });
+const bullets = (...items: JSONContent[]): JSONContent => ({ type: "bulletList", content: items });
+const numbers = (...items: JSONContent[]): JSONContent => ({ type: "orderedList", attrs: { start: 1 }, content: items });
+const cell = (type: "tableHeader" | "tableCell", ...nodes: JSONContent[]): JSONContent => ({ type, attrs: { colspan: 1, rowspan: 1 }, content: nodes });
+const row = (...cells: JSONContent[]): JSONContent => ({ type: "tableRow", content: cells });
+const table = (...rows: JSONContent[]): JSONContent => ({ type: "table", content: rows });
+const heads = row(cell("tableHeader", p(t("a"))), cell("tableHeader", p(t("b"))));
+
+/** As trocas, feitas uma depois da outra no Markdown lido: cada `old` está lá uma vez só. */
+const swaps =
+  (...pairs: [old: string, fresh: string][]) =>
+  (markdown: string) => {
+    for (const [old, fresh] of pairs) {
+      assert.equal(markdown.split(old).length, 2, `a leitura tem "${old}" uma vez: ${JSON.stringify(markdown)}`);
+      markdown = markdown.replace(old, fresh);
+    }
+    return { text: markdown };
+  };
+
+/** Quantas combinações há e quantas foram recusadas: nenhuma destas pode ser. */
+const counts = { combinations: 0, refused: 0 };
+
+interface Person {
+  name: string;
+  /** O que a pessoa faz, no documento de antes. `false` quando não há o que fazer aqui. */
+  does: (doc: Y.Doc) => boolean;
+}
+
+/**
+ * Uma troca num documento, e cada coisa que uma pessoa pode fazer ao mesmo tempo: o que fica gravado é o documento de
+ * antes com as trocas feitas direto nele (`direct`) e com o que a pessoa fez.
+ */
+const check = (name: string, doc: JSONContent[], replace: (markdown: string) => { text: string }, direct: (doc: Y.Doc) => void, people: Person[]) => {
+  const base = stored(...doc);
+  let made: { update: Uint8Array; state: Uint8Array } | { refused: string } | undefined;
+  const answer = () => {
+    if (!made) {
+      const got = editDocument([base], replace);
+      made = "state" in got ? { update: got.update as Uint8Array, state: got.state as Uint8Array } : { refused: JSON.stringify(got) };
+      if ("refused" in made) counts.refused++;
+    }
+    assert.ok(!("refused" in made), `não foi feita: ${"refused" in made ? made.refused : ""}`);
+    return made;
+  };
+  const wanted = () => {
+    const doc = opened(4_000_001, base);
+    doc.transact(() => direct(doc));
+    return doc;
+  };
+  counts.combinations++;
+  test(`${name}, sem mais ninguém`, () => {
+    const { update, state } = answer();
+    assert.equal(keyOf(contentOf(opened(4_000_002, base, update))), keyOf(contentOf(wanted())), "a troca mudou o que não citou");
+    assert.equal(keyOf(contentOf(opened(4_000_002, state))), keyOf(contentOf(wanted())), "o estado não é o gravado com a troca");
+  });
+  for (const person of people) {
+    const acting = opened(4_000_003, base);
+    const before = Y.encodeStateVector(acting);
+    if (!person.does(acting)) continue;
+    const typed = Y.encodeStateAsUpdate(acting, before);
+    counts.combinations++;
+    test(`${name}, e a pessoa ${person.name}`, () => {
+      const { update } = answer();
+      const want = wanted();
+      Y.applyUpdate(want, typed);
+      assert.equal(keyOf(contentOf(opened(4_000_002, base, update, typed))), keyOf(contentOf(want)), "o que a pessoa fez não ficou onde ela fez");
+    });
+  }
+};
+
+// ---- Dentro do bloco do trecho.
+
+const WORDS = ["alfa", "bravo", "charlie", "delta", "echo", "fim"];
+const bold = { type: "bold" };
+const link = { type: "link", attrs: { href: "https://example.com/a" } };
+
+const SHAPES: { name: string; content: JSONContent[] }[] = [
+  { name: "sem espaço na ponta", content: [t("alfa bravo charlie delta echo fim")] },
+  { name: "espaço no fim", content: [t("alfa bravo charlie delta echo fim ")] },
+  { name: "espaço no começo", content: [t(" alfa bravo charlie delta echo fim")] },
+  { name: "espaço nas duas pontas e dois no meio", content: [t(" alfa bravo charlie  delta echo fim ")] },
+  { name: "negrito com o espaço dentro", content: [t("alfa "), t("bravo ", bold), t("charlie delta echo fim")] },
+  { name: "espaço antes de uma quebra de linha", content: [t("alfa bravo charlie "), br, t("delta echo fim")] },
+  { name: "link", content: [t("alfa "), t("bravo charlie", link), t(" delta echo fim")] },
+];
+
+const PLACES: { name: string; around: (content: JSONContent[]) => JSONContent[]; only?: number }[] = [
+  { name: "parágrafo", around: (c) => [p(t("vizinho de cima")), p(...c), p(t("vizinho de baixo"))] },
+  { name: "título", around: (c) => [{ type: "heading", attrs: { level: 2 }, content: c.filter((n) => n.type === "text") }, p(t("vizinho de baixo"))] },
+  { name: "item de lista", around: (c) => [bullets(item(p(t("vizinho de cima"))), item(p(...c)), item(p(t("vizinho de baixo"))))] },
+  { name: "célula", around: (c) => [table(heads, row(cell("tableCell", p(...c)), cell("tableCell", p(t("vizinho")))))] },
+  { name: "citação", around: (c) => [{ type: "blockquote", content: [p(...c), p(t("vizinho de baixo"))] }] },
+  // O código não tem formatação nem quebra: só as formas de espaço.
+  { name: "código", around: (c) => [{ type: "codeBlock", attrs: { language: null }, content: [t(c.map((n) => n.text ?? "").join(""))] }], only: 4 },
+];
+
+/** Uma troca numa palavra: o que se faz no Markdown, o mesmo feito direto no documento, e a palavra que ela cita. */
+interface Swap {
+  word: number;
+  pair: [string, string];
+  direct: (doc: Y.Doc) => void;
+}
+const change = (word: number): Swap => ({ word, pair: [WORDS[word], `NOVO${word}`], direct: (doc) => reword(doc, WORDS[word], `NOVO${word}`) });
+const remove = (word: number): Swap => ({
+  word,
+  pair: [`${WORDS[word]} `, ""],
+  direct: (doc) => {
+    const { text, at } = find(doc, WORDS[word]);
+    text.delete(at, WORDS[word].length + 1);
+  },
+});
+const put = (word: number): Swap => ({
+  word,
+  pair: [WORDS[word], `${WORDS[word]} e mais`],
+  direct: (doc) => {
+    const { text, at } = find(doc, WORDS[word]);
+    text.insert(at + WORDS[word].length, " e mais");
+  },
+});
+const EDITS: { name: string; swaps: Swap[] }[] = [
+  { name: "muda a primeira", swaps: [change(0)] },
+  { name: "muda a do meio", swaps: [change(3)] },
+  { name: "muda a última", swaps: [change(5)] },
+  { name: "tira uma", swaps: [remove(4)] },
+  { name: "põe palavras", swaps: [put(3)] },
+  { name: "muda a primeira e a última", swaps: [change(0), change(5)] },
+  { name: "muda a primeira e a do meio", swaps: [change(0), change(3)] },
+  { name: "muda a do meio e a última", swaps: [change(3), change(5)] },
+  { name: "tira uma e muda a primeira", swaps: [remove(4), change(0)] },
+  { name: "põe palavras e tira uma", swaps: [put(2), remove(4)] },
+];
+
+/** O bloco do trecho: o que tem a primeira palavra. */
+const blockOf = (doc: Y.Doc) => find(doc, WORDS[0]).text.parent as Y.XmlElement;
+const peopleFor = (cited: Set<number>): Person[] => [
+  ...WORDS.flatMap((word, k): Person[] =>
+    cited.has(k)
+      ? []
+      : [
+          {
+            name: `digita depois de "${word}"`,
+            does: (doc) => {
+              const { text, at } = find(doc, word);
+              text.insert(at + word.length, "X");
+              return true;
+            },
+          },
+          {
+            name: `apaga "${word}"`,
+            does: (doc) => {
+              const { text, at } = find(doc, word);
+              text.delete(at, word.length);
+              return true;
+            },
+          },
+        ],
+  ),
+  {
+    name: "digita no começo do bloco",
+    does: (doc) => {
+      const [first] = textsOf(blockOf(doc) as unknown as Y.XmlFragment);
+      first.insert(0, "S");
+      return true;
+    },
+  },
+  {
+    name: "digita no fim do bloco",
+    does: (doc) => {
+      const last = textsOf(blockOf(doc) as unknown as Y.XmlFragment).at(-1) as Y.XmlText;
+      last.insert(last.length, "Z");
+      return true;
+    },
+  },
+];
+
+for (const place of PLACES)
+  for (const shape of SHAPES.slice(0, place.only))
+    for (const edit of EDITS)
+      check(
+        `${place.name}, ${shape.name}: ${edit.name}`,
+        place.around(shape.content),
+        swaps(...edit.swaps.map((s) => s.pair)),
+        (doc) => edit.swaps.forEach((s) => s.direct(doc)),
+        peopleFor(new Set(edit.swaps.map((s) => s.word))),
+      );
+
+// ---- Ao lado de itens e linhas sem texto.
+
+/** O item ou a linha de tabela em que o texto está. */
+const unitOf = (text: Y.XmlText): Y.XmlElement => {
+  for (let up = text.parent; up instanceof Y.XmlElement; up = up.parent) if (up.nodeName === "listItem" || up.nodeName === "tableRow") return up;
+  throw new Error("o texto não está num item nem numa linha");
+};
+const placeOf = (unit: Y.XmlElement) => (unit.parent as Y.XmlElement).toArray().indexOf(unit);
+/** A linha do Markdown que tem a palavra, trocada pelas que `make` devolve. */
+const lineWith = (markdown: string, word: string, make: (line: string) => string[]) => {
+  const all = markdown.split("\n");
+  const at = all.findIndex((line) => line.includes(word));
+  assert.ok(at >= 0, `a leitura tem "${word}": ${JSON.stringify(markdown)}`);
+  all.splice(at, 1, ...make(all[at]));
+  return all.join("\n");
+};
+
+interface LineEdit {
+  name: string;
+  onText: (markdown: string) => string;
+  direct: (doc: Y.Doc) => void;
+}
+const lineEdits = (word: string): LineEdit[] => [
+  {
+    name: `põe um item depois de "${word}"`,
+    onText: (markdown) => lineWith(markdown, word, (line) => [line, line.replace(word, `depois de ${word}`)]),
+    direct: (doc) => {
+      const unit = unitOf(find(doc, word).text);
+      const copy = unit.clone() as Y.XmlElement;
+      (unit.parent as Y.XmlElement).insert(placeOf(unit) + 1, [copy]);
+      const [text] = textsOf(copy as unknown as Y.XmlFragment);
+      text.insert(0, "depois de ");
+    },
+  },
+  {
+    name: `tira "${word}"`,
+    onText: (markdown) => lineWith(markdown, word, () => []),
+    direct: (doc) => {
+      const unit = unitOf(find(doc, word).text);
+      (unit.parent as Y.XmlElement).delete(placeOf(unit), 1);
+    },
+  },
+  { name: `muda "${word}"`, onText: (markdown) => markdown.replace(word, `mudado ${word.toUpperCase()}`), direct: (doc) => reword(doc, word, `mudado ${word.toUpperCase()}`) },
+];
+
+const [first, second] = [lineEdits("alvoA"), lineEdits("alvoB")];
+const LINE_EDITS: LineEdit[][] = [...first.map((e) => [e]), ...second.map((e) => [e]), ...first.flatMap((a) => second.map((b) => [a, b]))];
+
+/** Os itens: dois com texto que as trocas citam, dois vazios entre eles e um que ninguém cita. */
+const TEXTS = ["zero", "alvoA", "", "", "alvoB"];
+const listItems = () => TEXTS.map((text) => item(text ? p(t(text)) : p()));
+const HOLDERS = ([
+  { name: "lista", doc: [bullets(...listItems())] },
+  { name: "lista numerada", doc: [numbers(...listItems())] },
+  { name: "sublista", doc: [bullets(item(p(t("fora")), bullets(...listItems())), item(p(t("outro"))))] },
+  { name: "tabela", doc: [table(heads, ...TEXTS.map((text) => row(cell("tableCell", text ? p(t(text)) : p()), cell("tableCell", text ? p(t(`ao lado de ${text}`)) : p()))))] },
+] as { name: string; doc: JSONContent[] }[]).map((holder) => ({
+  ...holder,
+  /** O parágrafo de cada item vazio, ou o da primeira célula de cada linha vazia, na ordem. */
+  empties: (doc: Y.Doc) => {
+    const units = (unitOf(find(doc, "zero").text).parent as Y.XmlElement).toArray() as Y.XmlElement[];
+    const paragraph = (el: Y.XmlElement): Y.XmlElement => (el.nodeName === "paragraph" ? el : paragraph(el.get(0) as Y.XmlElement));
+    return units.filter((unit) => !textsOf(unit as unknown as Y.XmlFragment).some((text) => text.length)).map(paragraph);
+  },
+}));
+
+for (const holder of HOLDERS)
+  for (const edits of LINE_EDITS)
+    check(
+      `${holder.name}: ${edits.map((e) => e.name).join(" e ")}`,
+      holder.doc,
+      (markdown) => ({ text: edits.reduce((text, e) => e.onText(text), markdown) }),
+      (doc) => edits.forEach((e) => e.direct(doc)),
+      [
+        ...[0, 1].map(
+          (k): Person => ({
+            name: `digita no ${k ? "segundo" : "primeiro"} vazio`,
+            does: (doc) => {
+              holder.empties(doc)[k].insert(0, [new Y.XmlText("pessoa")]);
+              return true;
+            },
+          }),
+        ),
+        {
+          name: 'digita depois de "zero"',
+          does: (doc) => {
+            const { text } = find(doc, "zero");
+            text.insert(4, " pessoa");
+            return true;
+          },
+        },
+      ],
+    );
+
+test("nenhuma destas trocas é recusada", (context) => {
+  context.diagnostic(`${counts.combinations} combinações, ${counts.refused} trocas recusadas`);
+  assert.equal(counts.refused, 0);
+});
