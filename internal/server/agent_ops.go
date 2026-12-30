@@ -511,6 +511,44 @@ func checkEditCount(edits []codeEdit) error {
 	return nil
 }
 
+// occurrences counts the places of text where old starts, those that overlap too: "ana" is
+// twice in "banana". The count of one, which is the edit that holds, is two searches; counting
+// the others is Knuth–Morris–Pratt, linear however repetitive the text is.
+func occurrences(text, old string) int {
+	first := strings.Index(text, old)
+	switch {
+	case first < 0:
+		return 0
+	case !strings.Contains(text[first+1:], old):
+		return 1
+	}
+	// back[i] is how much of old is still matched after its first i+1 bytes stop matching.
+	back := make([]int32, len(old))
+	for i, k := 1, int32(0); i < len(old); i++ {
+		for k > 0 && old[i] != old[k] {
+			k = back[k-1]
+		}
+		if old[i] == old[k] {
+			k++
+		}
+		back[i] = k
+	}
+	n, k := 0, int32(0)
+	for i := first; i < len(text); i++ {
+		for k > 0 && text[i] != old[k] {
+			k = back[k-1]
+		}
+		if text[i] == old[k] {
+			k++
+		}
+		if int(k) == len(old) {
+			n++
+			k = back[k-1]
+		}
+	}
+	return n
+}
+
 // replaceOnce makes the edits on text, in order: each old occurs exactly once in it as it is
 // then, and the first that fails names the refusal. what names the text in it. A text over limit
 // bytes is refused.
@@ -519,7 +557,7 @@ func replaceOnce(text, what string, edits []codeEdit, limit int) (string, error)
 		if e.Old == "" {
 			return "", refuse(http.StatusBadRequest, "edit %d: old is empty", i+1)
 		}
-		switch n := strings.Count(text, e.Old); n {
+		switch n := occurrences(text, e.Old); n {
 		case 1:
 			text = strings.Replace(text, e.Old, e.New, 1)
 		case 0:
