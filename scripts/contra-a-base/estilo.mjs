@@ -37,8 +37,9 @@ const load = async (dir) => {
     if (r.status !== 0) throw new Error(`npm ${args.join(" ")} falhou em ${web}`);
   };
   if (!existsSync(join(web, "node_modules"))) run("ci", "--no-audit", "--no-fund");
-  run("run", "--silent", "icons");
-  run("run", "--silent", "models");
+  // Só gera o que falta: o teste deste roteiro roda ao lado de outros, que leem os mesmos arquivos.
+  if (!["brands.gen.json", "cloud.gen.json"].every((f) => existsSync(join(web, "src/dsl", f)))) run("run", "--silent", "icons");
+  if (!existsSync(join(web, "src/models/index.gen.ts"))) run("run", "--silent", "models");
   const from = (file) => import(pathToFileURL(join(web, "src", file)).href);
   const [dsl, draw] = await Promise.all([from("dsl/index.ts"), from("engine/draw.ts")]);
   const [compile, team] = await Promise.all([from("dsl/compile.ts"), from("dsl/team.ts")]);
