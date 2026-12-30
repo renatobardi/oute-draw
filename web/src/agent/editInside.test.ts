@@ -357,6 +357,170 @@ for (const holder of HOLDERS)
       ],
     );
 
+// ---- O que entra ao lado de um espaço que a leitura do Markdown não devolve.
+//
+// O que varia: o que o gravado tem antes da palavra trocada (começo do bloco, depois de uma quebra de linha, no meio,
+// com nenhum, um ou dois espaços) e depois dela (nada, espaço no fim, mais palavras, quebra de linha, dois espaços); a
+// formatação; onde o bloco está; o que entra (colado antes, palavra antes, colado depois, palavra depois, dos dois
+// lados, a palavra trocada, palavras que repetem letras da velha); o que o `old` cita (a palavra, a linha); e o que a
+// pessoa faz na beira do trecho. O gravado esperado é o de antes com a mesma mudança feita direto na palavra.
+
+const attrsAt = (text: Y.XmlText, at: number) => {
+  let from = 0;
+  for (const op of text.toDelta() as { insert: string; attributes?: Record<string, unknown> }[]) {
+    if (at < from + op.insert.length) return op.attributes ?? {};
+    from += op.insert.length;
+  }
+  return {};
+};
+
+/** Antes da palavra, no bloco. */
+const BEFORE: { name: string; nodes: JSONContent[] }[] = [
+  { name: "no começo", nodes: [] },
+  { name: "com um espaço no começo", nodes: [t(" ")] },
+  { name: "com dois espaços no começo", nodes: [t("  ")] },
+  { name: "depois de outra palavra", nodes: [t("um ")] },
+  { name: "depois de dois espaços no meio", nodes: [t("um  ")] },
+  { name: "depois de uma quebra", nodes: [t("um"), br] },
+  { name: "depois de uma quebra e um espaço", nodes: [t("um"), br, t(" ")] },
+  { name: "depois de uma quebra e dois espaços", nodes: [t("um "), br, t("  ")] },
+];
+/** Depois dela. */
+const AFTER: { name: string; nodes: JSONContent[] }[] = [
+  { name: "no fim", nodes: [] },
+  { name: "com um espaço no fim", nodes: [t(" ")] },
+  { name: "antes de outra palavra", nodes: [t(" fim")] },
+  { name: "antes de dois espaços e outra palavra", nodes: [t("  fim ")] },
+  { name: "antes de um espaço e uma quebra", nodes: [t(" "), br, t("fim")] },
+];
+/** Os textos encostados viram um só, como o editor os guarda. */
+const joined = (nodes: JSONContent[]) =>
+  nodes.reduce<JSONContent[]>((out, node) => {
+    const last = out.at(-1);
+    if (node.type === "text" && last?.type === "text" && keyOf({ ...last, text: "" }) === keyOf({ ...node, text: "" })) out[out.length - 1] = { ...last, text: `${last.text}${node.text}` };
+    else out.push(node);
+    return out;
+  }, []);
+
+/** O que entra: a palavra nova e a mesma coisa feita no gravado, na palavra que está em `at`. */
+interface Entry {
+  name: string;
+  word: string;
+  fresh: string;
+  /** Onde entra e o quê; a troca da palavra inteira sai e entra. */
+  puts: [at: number, text: string][];
+  cut?: number;
+}
+const before = (word: string, text: string): Entry => ({ name: `"${word}" vira "${text}${word}"`, word, fresh: `${text}${word}`, puts: [[0, text]] });
+const after = (word: string, text: string): Entry => ({ name: `"${word}" vira "${word}${text}"`, word, fresh: `${word}${text}`, puts: [[word.length, text]] });
+const ENTRIES: Entry[] = [
+  before("feito", "des"),
+  before("feito", "não "),
+  before("porta", "com"),
+  before("ano", "pl"),
+  before("ler", "re"),
+  before("1", "2"),
+  after("feito", "s"),
+  after("feito", " já"),
+  { name: '"feito" vira "desfeitos"', word: "feito", fresh: "desfeitos", puts: [[0, "des"], [5, "s"]] },
+  { name: '"feito" vira "NOVO"', word: "feito", fresh: "NOVO", puts: [[1, "NOVO"]], cut: 5 },
+];
+const enter = (entry: Entry) => (doc: Y.Doc) => {
+  const { text, at } = find(doc, entry.word);
+  const attributes = attrsAt(text, at);
+  for (const [offset, insert] of [...entry.puts].reverse()) text.insert(at + offset, insert, attributes);
+  if (entry.cut) {
+    text.delete(at, 1);
+    text.delete(at + entry.fresh.length, entry.cut - 1);
+  }
+};
+
+const WHERE: { name: string; around: (content: JSONContent[]) => JSONContent[] }[] = [
+  { name: "parágrafo", around: (c) => [p(...c)] },
+  { name: "segundo parágrafo", around: (c) => [p(t("cima")), p(...c)] },
+  { name: "título", around: (c) => [{ type: "heading", attrs: { level: 2 }, content: c }, p(t("baixo"))] },
+  { name: "item", around: (c) => [bullets(item(p(t("cima"))), item(p(...c)))] },
+  { name: "citação", around: (c) => [{ type: "blockquote", content: [p(...c)] }] },
+  { name: "célula", around: (c) => [table(heads, row(cell("tableCell", p(...c)), cell("tableCell", p(t("vizinho")))))] },
+];
+
+/** A linha da leitura que tem a palavra é citada inteira. */
+const wholeLine =
+  (entry: Entry): Replace =>
+  (markdown) => {
+    const old = markdown.split("\n").find((line) => line.includes(entry.word)) as string;
+    const fresh = old.replace(entry.word, entry.fresh);
+    assert.equal(markdown.split(old).length, 2, `a leitura tem ${JSON.stringify(old)} uma vez: ${JSON.stringify(markdown)}`);
+    return { text: markdown.replace(old, () => fresh), edits: [{ old, new: fresh }] };
+  };
+
+/** O que a pessoa faz. Onde ela digitaria no mesmo ponto em que o agente põe algo, a ordem das duas é do Yjs. */
+const edgePeople = (entry: Entry, nodes: JSONContent[], head: JSONContent[], tail: JSONContent[]): Person[] => {
+  const puts = (at: number) => entry.puts.some(([offset]) => offset === at && !entry.cut);
+  const texts = (doc: Y.Doc) => textsOf(find(doc, entry.word).text.parent as unknown as Y.XmlFragment);
+  const people: Person[] = [];
+  if (head.length || !puts(0))
+    people.push({
+      name: "digita no começo do bloco",
+      does: (doc) => (texts(doc)[0].insert(0, "S"), true),
+    });
+  if (tail.length || !puts(entry.word.length))
+    people.push({
+      name: "digita no fim do bloco",
+      does: (doc) => {
+        const last = texts(doc).at(-1) as Y.XmlText;
+        last.insert(last.length, "Z");
+        return true;
+      },
+    });
+  if (!puts(0) && head.length)
+    people.push({
+      name: "digita logo antes da palavra",
+      does: (doc) => {
+        const { text, at } = find(doc, entry.word);
+        text.insert(at, "A", attrsAt(text, at));
+        return true;
+      },
+    });
+  for (const word of ["um", "fim"])
+    if (nodes.some((node) => node.text?.includes(word))) {
+      people.push({
+        name: `apaga "${word}"`,
+        does: (doc) => {
+          const { text, at } = find(doc, word);
+          text.delete(at, word.length);
+          return true;
+        },
+      });
+    }
+  return people;
+};
+
+const edge = (name: string, doc: JSONContent[], entry: Entry, people: Person[]) => {
+  check(`${name}, ${entry.name}, citando a palavra`, doc, swaps([entry.word, entry.fresh]), enter(entry), people);
+  check(`${name}, ${entry.name}, citando a linha`, doc, wholeLine(entry), enter(entry), []);
+};
+// Cada forma do espaço com cada entrada, num parágrafo; e cada lugar do bloco com cada forma, com as duas primeiras.
+for (const head of BEFORE)
+  for (const tail of AFTER)
+    for (const entry of ENTRIES) {
+      const nodes = joined([...head.nodes, t(entry.word), ...tail.nodes]);
+      edge(`parágrafo, ${head.name}, ${tail.name}`, [p(...nodes)], entry, edgePeople(entry, nodes, head.nodes, tail.nodes));
+    }
+for (const where of WHERE.slice(1))
+  for (const head of BEFORE)
+    for (const tail of where.name === "título" || where.name === "célula" ? AFTER.slice(0, 4) : AFTER)
+      for (const entry of ENTRIES.slice(0, 2)) {
+        // O título e a célula não têm quebra.
+        if ((where.name === "título" || where.name === "célula") && head.nodes.includes(br)) continue;
+        const nodes = joined([...head.nodes, t(entry.word), ...tail.nodes]);
+        edge(`${where.name}, ${head.name}, ${tail.name}`, where.around(nodes), entry, edgePeople(entry, nodes, head.nodes, tail.nodes));
+      }
+// Dentro de um negrito e de um link, o espaço escondido leva a formatação.
+for (const mark of [bold, link])
+  for (const head of BEFORE.slice(1, 3))
+    for (const entry of ENTRIES) edge(`${mark.type}, ${head.name}`, [p(t(`${head.nodes[0].text}${entry.word}`, mark), t(" fim"))], entry, []);
+
 test("nenhuma destas trocas é recusada", (context) => {
   context.diagnostic(`${counts.combinations} combinações, ${counts.refused} trocas recusadas`);
   assert.equal(counts.refused, 0);
