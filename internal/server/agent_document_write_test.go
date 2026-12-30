@@ -900,4 +900,15 @@ func TestWhatAPersonTypesMeanwhileStaysWithAndWithoutRead(t *testing.T) {
 			}
 		}
 	}
+	// The same of a passage changed by edit_document, in the paragraph beside or in the one typed in.
+	for old, want := range map[string]string{"um": "UM\n\ndois e a pessoa\n", "do": "um\n\nDOis e a pessoa\n"} {
+		made := e.create(full, "")
+		update, at := paragraphs("um", "dois")
+		e.storeUpdates(made.ID, update)
+		e.want(e.editDoc(full.Secret, made.ID, -1, old, strings.ToUpper(old)), 200)
+		e.storeUpdates(made.ID, typed(2, at[1], " e a pessoa"))
+		if got := e.readDoc(full.Secret, made.ID).Markdown; got != want {
+			t.Errorf("edit of %q: read %q, want %q", old, got, want)
+		}
+	}
 }
