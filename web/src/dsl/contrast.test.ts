@@ -577,3 +577,56 @@ test("Aplicar o código não esquece o que é da mão: pelo painel e pelo agente
       }
   assert.equal(lost.length, 0, `${lost.length}:\n${lost.slice(0, 12).join("\n")}`);
 });
+
+// ---------------------------------------------------------------- a cópia leva o que é da mão
+
+/** O Ctrl+D do canvas: outro id, o mesmo resto (com `customData`), um pouco ao lado. */
+const duplicated = (elements: El[]) => [
+  ...elements,
+  ...elements.filter(textured).map((e) => ({ ...structuredClone(e), id: `copia-${e.id}`, x: e.x + 10, y: e.y + 10 }) as El),
+];
+const withCopies = (change: StyleChange): StyleChange =>
+  change.role ? { role: { ...change.role, ids: [...change.role.ids, ...change.role.ids.map((id) => `copia-${id}`)] } } : change;
+
+test("a peça duplicada leva o traço e a trama da mão: em todo diagrama e peça, duplicada em qualquer ponto da sequência", async () => {
+  const on: StyleChange = { style: { palette: "contraste" } };
+  const off: StyleChange = { style: { palette: undefined } };
+  const preset = (name: string): StyleChange => {
+    const p = STYLE_PRESETS.find((p) => p.name === name)!;
+    return { style: { ...p.style, palette: p.palette } };
+  };
+  const lost: string[] = [];
+  let checks = 0;
+  for (const name of Object.keys(DIAGRAMS)) {
+    const saved = [...(await diagram(name)), ...handShapes()];
+    const role = (i: number) => roleChanges(saved)[i];
+    const sequences: StyleChange[][] = [
+      [on, preset("Padrão")],
+      [on, off],
+      [on, role(4), { style: { color: "strong" } }, off],
+      [{ style: { color: "outline" } }, on, preset("Apresentação")],
+    ];
+    for (const stroke of STROKES)
+      for (const fill of FILLS) {
+        const edited = saved.map((e) => (textured(e) ? { ...e, strokeStyle: stroke, fillStyle: fill } : e)) as El[];
+        for (const sequence of sequences)
+          for (let at = 0; at < sequence.length; at++) {
+            let now = edited;
+            sequence.forEach((change, step) => {
+              if (step === at) now = duplicated(now);
+              now = apply(now, step >= at ? withCopies(change) : change);
+              if (step < at) return;
+              const byId = new Map(now.map((e) => [e.id, e]));
+              for (const e of saved.filter(textured))
+                for (const key of ["strokeStyle", "fillStyle"] as const) {
+                  checks++;
+                  const [copy, original] = [byId.get(`copia-${e.id}`)![key] ?? "solid", byId.get(e.id)![key] ?? "solid"];
+                  if (copy !== original) lost.push(`${name}, ${e.id} ${key} ${stroke}/${fill}: cópia ${copy}, original ${original}, passo ${step + 1}, duplicada antes do ${at + 1}`);
+                }
+            });
+          }
+      }
+  }
+  assert.ok(checks > 30_000, `${checks}`);
+  assert.equal(lost.length, 0, `${lost.length} de ${checks}:\n${lost.slice(0, 12).join("\n")}`);
+});
