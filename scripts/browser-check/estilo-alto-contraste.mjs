@@ -268,7 +268,8 @@ async function aMao(width, fase) {
   expect(todos("dashed", "cross-hatch")(forte), "Cor Forte mantém o traço tracejado e a trama cruzada");
   expect(labels(forte).every((e) => e.strokeColor === "#1c1917"), `sobre a trama, os nomes vão na tinta escura (${[...new Set(labels(forte).map((e) => e.strokeColor))]})`);
 
-  // Trocados à mão durante o Alto contraste: ao sair, volta ao comum só o que é igual ao que ele deu.
+  // Trocados à mão durante o Alto contraste: ao sair, volta ao comum só o que é igual ao que ele deu. A trama cruzada,
+  // posta antes de ligá-lo, fica em todos, até no papel que tem a mesma no Alto contraste.
   await painel(page, width);
   await page.getByRole("radio", { name: "Alto contraste" }).click();
   await esperar(page, id, comTrama);
@@ -278,9 +279,9 @@ async function aMao(width, fase) {
   await painel(page, width);
   await page.getByRole("radio", { name: "Padrão", exact: true }).click();
   const fora = await esperar(page, id, (els) => nos(els).every((e) => e.strokeWidth !== 2));
-  const quer = Object.fromEntries(Object.entries(ESPERADO).map(([r, [stroke]]) => [r, [stroke === "dotted" ? "solid" : "dotted", "solid"]]));
+  const quer = Object.fromEntries(Object.entries(ESPERADO).map(([r, [stroke]]) => [r, [stroke === "dotted" ? "solid" : "dotted", "cross-hatch"]]));
   const ordem = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
-  expect(ordem(trama(fora)) === ordem(quer), `sair do Alto contraste: o pontilhado à mão fica onde ele não o deu (${JSON.stringify(trama(fora))})`);
+  expect(ordem(trama(fora)) === ordem(quer), `sair do Alto contraste: o pontilhado fica onde ele não o deu, e a trama cruzada de antes fica em todos (${JSON.stringify(trama(fora))})`);
   await ctx.close();
 }
 
