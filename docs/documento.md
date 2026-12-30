@@ -60,11 +60,13 @@ registros do documento e o Markdown inteiro de um agente, e devolve a mudança q
 registro só e os avisos do que foi convertido. Quem o usa é a ferramenta `update_document` do MCP e
 `PUT /api/v1/scenes/{id}/document` ([API](api.md#gravar-o-documento-update_document)). Para mudar só trechos,
 `edit_document` e `POST …/document/edits` ([API](api.md#trocar-trechos-do-documento-edit_document)) trocam os trechos no
-Markdown da leitura e passam o texto que resulta pelo mesmo caminho.
+Markdown da leitura e passam o texto que resulta pelo mesmo caminho, numa conversão só (`Engine.EditDocument`): o
+documento é aberto uma vez, lido, mudado e lido de novo.
 
 Um token sem o escopo `read` passa por `Engine.ApplyMarkdownUnread`: a junção é a mesma, e a recusa por tamanho sai só
-do Markdown ou só do gravado. Quando o que fica e o que entra não cabem juntos, tudo o que havia sai e o texto entra
-inteiro: a junção sai da memória e o gravado é aberto de novo ([API](api.md#gravar-o-documento-update_document)).
+do Markdown ou só do gravado. O gravado é aberto uma vez só: a conta dele é feita no documento aberto
+(`web/src/agent/emptied.ts`). Quando o que fica e o que entra não cabem juntos, tudo o que havia sai e o texto entra
+inteiro, no mesmo documento ([API](api.md#gravar-o-documento-update_document)).
 
 O que mudou se acha comparando o Markdown novo com a leitura do documento gravado. O bloco que voltou como a leitura o
 escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mesmo tempo é preservado; dentro de uma lista

@@ -200,17 +200,24 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
   estado do workspace são conferidos de novo.
 - **Texto igual** ao que está lá não grava nada, não avisa ninguém e responde com a mesma `version`.
 - **Token sem `read`** pode gravar, mas não fica sabendo o que havia: `warnings` só fala do Markdown enviado, e texto igual
-  é gravado como qualquer outro, com `version` nova. A junção é a mesma dos outros tokens. Só quando o que fica e o que
-  entra passam juntos de 1 MiB, tudo o que havia sai e o texto entra inteiro: aí o que alguém digita ao mesmo tempo se
-  perde. O tamanho se recusa (413) por duas contas que não se misturam:
-  - **Só do Markdown enviado:** o texto que sozinho faz um documento de mais de 768 KiB, mesmo abaixo de 1 MiB. A resposta
-    é a mesma sobre qualquer documento.
-  - **Só do documento gravado:** ele não deixa lugar para o maior texto da primeira conta. São três casos. Com tudo
-    apagado, ele ainda passa de 255 KiB (marcas do que já esteve lá). Ou tem um registro estragado: os registros ficam, e
-    eles mais a mudança que apaga tudo passam de 255 KiB. Ou tem mais de 100.000 pedaços (cada trecho escrito de uma vez
-    é um): quando o texto não cabe junto, o gravado é aberto duas vezes, e com tantos pedaços isso não cabe no tempo de
-    uma conversão. A resposta, `the stored document is too large to be changed without the read scope; nothing was
-    written`, é a mesma para qualquer Markdown que passe na primeira conta.
+  é gravado como qualquer outro, com `version` nova. A junção é a mesma dos outros tokens, e o documento gravado é aberto
+  uma vez só, como para eles. Só quando o que fica e o que entra passam juntos de 1 MiB, tudo o que havia sai e o texto
+  entra inteiro, no mesmo documento: aí o que alguém digita ao mesmo tempo se perde. O tamanho se recusa (413) por duas
+  contas que não se misturam:
+  - **Só do Markdown enviado:** o texto que sozinho faz um documento de mais de 768 KiB, mesmo abaixo de 1 MiB. Entram na
+    conta 32 bytes por bloco do texto e por item de lista: é o que um bloco posto pela junção ainda ocupa depois de sair.
+    A resposta é a mesma sobre qualquer documento.
+  - **Só do documento gravado:** são três casos. Com tudo apagado, ele ainda passa de 255 KiB: fica uma marca de cada
+    bloco que já esteve lá, e fica inteiro o que está fora dos blocos. Ou tem um registro estragado: os registros
+    ficam, e eles mais a mudança que apaga tudo passam de 255 KiB. Nesses dois ele não deixa lugar para o maior texto
+    da primeira conta. Ou tem mais de 100.000 pedaços (cada trecho escrito de uma vez é um): juntar o texto mais pesado
+    a ele não cabe com folga no tempo e na memória de uma conversão. As contas são feitas no documento aberto, sem
+    apagar nada, e a do que fica nunca dá menos do que ele ocuparia apagado. A resposta,
+    `the stored document is too large to be changed without the read scope; nothing was written`, é a mesma para
+    qualquer Markdown que passe na primeira conta.
+  - **Tempo e memória** não entram nas duas contas de tamanho. A conversão de um token sem `read` faz o que a dos
+    outros faz, e antes monta o texto sozinho para medi-lo. O que passa de 20 s ou da memória responde 422, como para
+    os outros tokens.
 - **Quem está com o documento aberto** vê a mudança sem recarregar, e o que digita ao mesmo tempo num trecho que o agente
   não mudou é preservado (a exceção é a do token sem `read`, acima).
 - **Erros.** 404: o desenho não existe neste workspace ou está na lixeira. 413: Markdown acima de 100.000 bytes, documento
@@ -218,6 +225,7 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
   converte, registros estragados, ou conversão que passa do tempo (20 s) ou da memória. 503 com `Retry-After`: sem vez no
   conversor. Toda recusa deixa o documento como estava.
 - **A vez** é a mesma da leitura, com a exportação de um workspace na frente ([limites](limites.md#documento-lido-e-gravado-por-agente)).
+  A chamada inteira tem 100 s, como a da leitura e a de `edit_document`.
 - A `version` e o código do desenho não mudam; a data de alteração, sim.
 
 ### Trocar trechos do documento (`edit_document`)
@@ -235,9 +243,12 @@ documento como a leitura o devolve agora.
 - **`version`** é opcional, porque o trecho citado já mostra que o agente leu o texto. Sem ela, se alguém gravou no meio, o
   servidor refaz a troca sobre o texto atual, até 3 vezes, cada uma esperando a vez de novo. Com ela, diferente da atual,
   409.
-- **Tempo.** Cada tentativa faz três conversões (ler, gravar e ler o resultado). Cada uma tem os 20 s de uma conversão;
-  passado isso, 422 e nada é gravado. Entre elas o conversor vai a quem espera, e a troca volta para a fila: ninguém
-  espera por mais de uma conversão. A fila de uma tentativa soma até 30 s; passado isso, 503 e nada é gravado.
+- **Tempo.** Cada tentativa é uma conversão só, com o documento aberto uma vez: ler, trocar, gravar e ler o resultado.
+  Ela tem os 20 s de uma conversão; passado isso, 422 e nada é gravado. Na fila, a troca é uma vez, como uma leitura ou
+  um `update_document`: espera até 30 s, com a pausa para a exportação dentro desses 30 s; passado isso, 503 e nada é
+  gravado. A chamada inteira tem 100 s, somando fila, pausas, conversões e tentativas: menos que os 120 s que o proxy
+  espera pelo app. Sem tempo para mais uma conversão, a chamada para e nada é gravado: 409 se alguém gravou e não dá
+  para tentar de novo, 503 se a fila ou o conversor tomaram o tempo.
 - **O que `new` pode ter** é o que `update_document` aceita, com os mesmos limites: o texto que resulta passa pela mesma
   [conversão](documento.md#markdown-no-documento). `warnings` fala do texto inteiro que resulta.
 - **Escopos.** `write` **e** `read`: a resposta e as recusas dizem o que o texto tem. Segue o papel que a pessoa tem agora.
