@@ -286,6 +286,16 @@ func paragraphs(texts ...string) (update []byte, at [][2]int) {
 	return d.update(), at
 }
 
+// browser is the number of the copy of somebody typing: a browser draws it among billions. The
+// server's interpreter draws its own among 256 (#619), and letters of a copy with the number of
+// a write of the agent are taken for the agent's: with a small number here, a test fails once
+// in 256 writes.
+const browser = 1 << 20
+
+// sharedRunnerEnv, when set, gives the time limit test of edit_document the turn of CI. It is
+// set by the test that runs it without -race, which is how CI runs it.
+const sharedRunnerEnv = "DRAW_TEST_SHARED_RUNNER"
+
 // typed is what another client adds at the end of a paragraph of paragraphs.
 func typed(client int, at [2]int, s string) []byte {
 	d := &ydoc{client: client}
@@ -385,7 +395,7 @@ func TestAnEditKeepsWhatWasWrittenMeanwhile(t *testing.T) {
 	// Another paragraph, without a version: by both doors.
 	for _, door := range []string{"route", "tool"} {
 		id, at, _ := start()
-		done := e.meanwhile(id, 1, func(int) []byte { return typed(2, at[1], " e da pessoa") })
+		done := e.meanwhile(id, 1, func(int) []byte { return typed(browser, at[1], " e da pessoa") })
 		var got editedDoc
 		if door == "route" {
 			e.want(e.editDoc(tok.Secret, id, -1, "um", "um do agente"), 200).json(t, &got)
@@ -400,7 +410,7 @@ func TestAnEditKeepsWhatWasWrittenMeanwhile(t *testing.T) {
 
 	// With the version read, a write in the middle is a 409, and the person's stays.
 	id, at, version := start()
-	done := e.meanwhile(id, 1, func(int) []byte { return typed(2, at[1], " e da pessoa") })
+	done := e.meanwhile(id, 1, func(int) []byte { return typed(browser, at[1], " e da pessoa") })
 	r := e.editDoc(tok.Secret, id, version, "um", "um do agente")
 	if n := done(); n != 1 || r.status != 409 || read(id) != "um\n\ndois e da pessoa\n" {
 		t.Errorf("a write in the middle with a version = %d %s, %d writes, read %q", r.status, r.body, n, read(id))
@@ -432,7 +442,7 @@ func TestAnEditKeepsWhatWasWrittenMeanwhile(t *testing.T) {
 
 	// Somebody writes at every try: after saveAttempts it gives up, and their writes stay.
 	id, at, _ = start()
-	done = e.meanwhile(id, saveAttempts, func(i int) []byte { return typed(2+i, at[1], fmt.Sprint(" ", i)) })
+	done = e.meanwhile(id, saveAttempts, func(i int) []byte { return typed(browser+i, at[1], fmt.Sprint(" ", i)) })
 	r = e.editDoc(tok.Secret, id, -1, "um", "um do agente")
 	if n := done(); n != saveAttempts || r.status != 409 || strings.Contains(read(id), "agente") {
 		t.Errorf("writes at every try = %d %s, %d writes, read %q", r.status, r.body, n, read(id))
@@ -451,7 +461,7 @@ func TestEachNewTryOfAnEditGoesBackToTheLine(t *testing.T) {
 	done := e.meanwhile(made.ID, 1, func(int) []byte {
 		e.srv.documentTurns.reading <- struct{}{} // the first try left its turn before the write
 		close(held)
-		return typed(2, at[1], " e da pessoa")
+		return typed(browser, at[1], " e da pessoa")
 	})
 	answer := make(chan resp)
 	go func() { answer <- e.editDoc(tok.Secret, made.ID, -1, "um", "um do agente") }()

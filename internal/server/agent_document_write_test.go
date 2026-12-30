@@ -894,7 +894,7 @@ func TestWhatAPersonTypesMeanwhileStaysWithAndWithoutRead(t *testing.T) {
 			version := e.readDoc(full.Secret, made.ID).Version
 			e.want(e.writeDoc(tok.Secret, made.ID, markdown, version), 200)
 			// It arrives after the write, and was made before it.
-			e.storeUpdates(made.ID, typed(2, at[1], " e a pessoa"))
+			e.storeUpdates(made.ID, typed(browser, at[1], " e a pessoa"))
 			if got := e.readDoc(full.Secret, made.ID).Markdown; got != want {
 				t.Errorf("%s, %q: read %q, want %q", name, markdown, got, want)
 			}
@@ -906,7 +906,7 @@ func TestWhatAPersonTypesMeanwhileStaysWithAndWithoutRead(t *testing.T) {
 		update, at := paragraphs("um", "dois")
 		e.storeUpdates(made.ID, update)
 		e.want(e.editDoc(full.Secret, made.ID, -1, old, strings.ToUpper(old)), 200)
-		e.storeUpdates(made.ID, typed(2, at[1], " e a pessoa"))
+		e.storeUpdates(made.ID, typed(browser, at[1], " e a pessoa"))
 		if got := e.readDoc(full.Secret, made.ID).Markdown; got != want {
 			t.Errorf("edit of %q: read %q, want %q", old, got, want)
 		}

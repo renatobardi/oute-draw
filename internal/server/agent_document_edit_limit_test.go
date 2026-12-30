@@ -4,6 +4,7 @@ package server
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,13 @@ import (
 // the parts, and somebody writes at every try but the last.
 func TestThreeTriesOfAnEditOfTheLargestDocumentFitInARequest(t *testing.T) {
 	e := setup(t)
+	// The three conversions of a try share the time of one (documentTimeout). On the runner of
+	// CI, where a conversion takes near three times as long, a try of this text does not fit
+	// it: there the turn has three times as long, as the ceilings of the language have
+	// (internal/dsl, ceiling). What is measured is the whole call, against the time of a request.
+	if os.Getenv(sharedRunnerEnv) != "" {
+		e.srv.documentTurns.wait = 3*documentTimeout + e.srv.documentTurns.yield
+	}
 	tok := e.token(editor, "read", "write")
 	made := e.create(tok, "")
 	var text strings.Builder
@@ -28,7 +36,7 @@ func TestThreeTriesOfAnEditOfTheLargestDocumentFitInARequest(t *testing.T) {
 	e.want(e.writeDoc(tok.Secret, made.ID, text.String()+"fim", -1), 200)
 
 	done := e.meanwhile(made.ID, saveAttempts-1, func(i int) []byte {
-		d := &ydoc{client: 2 + i}
+		d := &ydoc{client: browser + i}
 		d.text(d.element(yref{yroot, -1}, "paragraph"), fmt.Sprint("pessoa ", i))
 		return d.update()
 	})
