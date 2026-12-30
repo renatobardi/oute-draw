@@ -40,7 +40,7 @@ const check = (markdown: string) => {
 // Markdown escrito à mão, com o que um agente pode escrever.
 const HAND = [
   "a *b* **c** ~~d~~ `e` f", "[x](http://a.com \"t\") depois", "[x](<a b>) y", "[x][r] y\n\n[r]: http://a", "[r] y\n\n[r]: http://a", "<http://a.com> e http://b.com fim",
-  "![alt](http://i) x", "![f](draw:abc) x", "a &amp; b &lt;c&gt; &#65; &nbsp;fim", "\\* não \\_ é \\[x\\] \\\\ fim", "a  \nb\\\nc\nd", "<br> <em>x</em> <strong>y</strong> <del>z</del>",
+  "![alt](http://i) x", "![f](draw:abc) x", "a &amp; b &lt;c&gt; &#65; &nbsp;fim", "\\* não \\_ é \\[x\\] \\\\ fim", "a \\\\&lt;b \\\\\\* c \\&amp; d", "a  \nb\\\nc\nd", "<br> <em>x</em> <strong>y</strong> <del>z</del>",
   "`` a ` b `` c", "`a\nb` c", "título\n===\n\noutro\ndois\n---", "# t #\n## t ## \n### # #", "> a\nb\n> c\n>\n> - d\n>   e", "- a\n\n  b\n\n  ```\n  cod\n\n    mais\n  ```\n- [ ] c", "    cod\n    igo\n\nfim",
   "| a | b |\n|---|---|\n| c \\| d | `e\\|f` |\n| | g<br>h |\n", "a | b\n--|--\n1 | 2", "> | a |\n> |---|\n> | b |\n", "- | a |\n  |---|\n  | b |\n", "\ta tab\n\n-\tx\ty", "1) um\n2) dois\n\n***\n\n___", "&nbsp;\n---", "a\r\nb\r\n\r\nc", "**a *b* c** _d_ __e__", "x<em>y</em>z", "a ![f](draw:x)\nb", "# ![f](draw:x) t", "[![f](draw:y)](http://z) w",
   "😀 *é* ção `ü`", "- \n- x\n-", ">\n\n> \n", "```\n```\n", "```js\n x\n```", "| a |\n|---|\n", "a\\\n\\\nb", "*a\nb*", "[a\nb](c\n\"d\") e",
