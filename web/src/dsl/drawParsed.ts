@@ -4,7 +4,7 @@
 
 import { toSceneElement } from "../engine/draw.ts";
 import { compileDiagram } from "./compile.ts";
-import { decompile, readDoc, type SceneElement } from "./decompile.ts";
+import { decompile, type SceneElement } from "./decompile.ts";
 import type { Diagram, Problem } from "./model.ts";
 
 /** A parte do motor de canvas que o "Aplicar" usa. */
@@ -14,25 +14,18 @@ export interface DrawTarget {
 }
 
 /**
- * O desenho novo leva as notas do que é da mão (`doc.byHand`, #425): a do elemento que segue no desenho com o valor anotado.
- * O que o código redesenhou com outro valor perde a dele. `drawn` está no formato do compilador.
+ * O que o código redesenha leva a nota do que é da mão (`customData.byHand`, #425) do elemento de mesmo id, enquanto o valor
+ * continua o anotado; a forma feita à mão fica como está e não precisa disto. `drawn` está no formato do compilador.
  */
-export const keepNotes = <T>(before: readonly SceneElement[], drawn: readonly T[]): readonly T[] => {
-  const byHand = readDoc(before)?.doc.byHand;
-  // O desenho pode vir de fora: só um objeto é lido como as notas.
-  if (!byHand || typeof byHand !== "object") return drawn;
-  const scene = drawn.map((el) => toSceneElement(el as Record<string, unknown>) as unknown as SceneElement);
-  const holder = readDoc(scene);
-  if (!holder) return drawn;
-  const now = new Map([...before.filter((el) => !el.isDeleted), ...scene].map((el) => [el.id, el as unknown as Record<string, unknown>]));
-  const kept = Object.entries(byHand).filter(([id, note]) => {
-    const el = now.get(id);
-    return !!el && !!note && typeof note === "object" && Object.entries(note).every(([key, value]) => (el[key] ?? "solid") === value);
+export const keepNotes = <T>(before: readonly SceneElement[], drawn: readonly T[]): T[] => {
+  const notes = new Map(before.filter((el) => !el.isDeleted).map((el) => [el.id, el.customData?.byHand]));
+  return drawn.map((el) => {
+    const now = toSceneElement(el as Record<string, unknown>) as unknown as Record<string, unknown>;
+    const note = notes.get(now.id as string);
+    // O desenho pode vir de fora: só um objeto é lido como a nota.
+    if (!note || typeof note !== "object" || !Object.entries(note).every(([key, value]) => (now[key] ?? "solid") === value)) return el;
+    return { ...el, custom: { ...(el as { custom?: object }).custom, byHand: note } };
   });
-  if (!kept.length) return drawn;
-  const at = scene.indexOf(holder.el);
-  const custom = { ...holder.el.customData, dsl: { ...(holder.el.customData!.dsl as object), doc: { ...holder.doc, byHand: Object.fromEntries(kept) } } };
-  return drawn.map((el, i) => (i === at ? { ...el, custom } : el));
 };
 
 /**

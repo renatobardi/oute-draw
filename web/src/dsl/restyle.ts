@@ -49,8 +49,6 @@ export interface Restyled {
   patches: Map<string, Patch>;
   /** Ícones nas cores novas. */
   files: ModelFile[];
-  /** Por id repintado, a nota do que é da mão (`doc.byHand`), ou nada quando ele não precisa mais dela. */
-  notes: Map<string, HandTexture | undefined>;
 }
 
 const isRole = (v: unknown): v is Role => ROLE_IDS.includes(v as Role);
@@ -472,7 +470,6 @@ const restyleWith = (
   const live = all.filter((el) => !el.isDeleted);
   const doc = before && readDoc(before)?.doc;
   const painted = doc?.style;
-  const notes: Restyled["notes"] = new Map();
   const wasContrast = painted?.palette === "contraste";
   const old = new Map((before ?? []).map((el) => [el.id, el]));
   const byId = new Map(live.map((el) => [el.id, el]));
@@ -534,16 +531,21 @@ const restyleWith = (
     const contrast = part !== "line" && (!!marked || (wasContrast && !!was));
     const gave = texture(part, was ?? role, contrast, painted?.color === "outline");
     const patch: Patch = {};
-    // O que é da mão e por acaso é igual ao que o app daria fica anotado no documento: sem a nota, a próxima repintura o
-    // tomaria por seu (a trama cruzada posta antes do Alto contraste num papel que também a tem sumiria na saída).
-    const noted = doc?.byHand?.[el.id];
+    // O que é da mão e por acaso é igual ao que o app daria fica anotado no próprio elemento (`customData.byHand`), que a
+    // cópia leva junto: sem a nota, a próxima repintura o tomaria por seu (a trama cruzada posta antes do Alto contraste num
+    // papel que também a tem sumiria na saída). O desenho pode vir de fora: a nota só é lida por chave.
+    const noted = el.customData?.byHand as HandTexture | undefined;
     const note: HandTexture = {};
     for (const key of ["strokeStyle", "fillStyle"] as const) {
       const value = el[key] ?? "solid";
       if (value === gave[key] && noted?.[key] !== value) patch[key] = now[key];
       else if (value === now[key]) note[key] = value;
     }
-    notes.set(el.id, Object.keys(note).length ? note : undefined);
+    const kept = Object.keys(note).length ? note : undefined;
+    if (JSON.stringify(kept) !== JSON.stringify(noted)) {
+      const { byHand: _, ...rest } = el.customData ?? {};
+      patch.customData = kept ? { ...rest, byHand: kept } : rest;
+    }
     // Na forma feita à mão a espessura também é da mão: só a do Alto contraste entra e sai.
     if (part === "shape" && (high || (contrast && el.strokeWidth === CONTRAST_WIDTH))) patch.strokeWidth = high ? CONTRAST_WIDTH : 1;
     return patch;
@@ -864,8 +866,8 @@ const restyleWith = (
     for (const [key, value] of Object.entries(patch)) if (JSON.stringify(el[key]) === JSON.stringify(value)) delete patch[key];
     if (!Object.keys(patch).length) patches.delete(id);
   }
-  if (only) for (const map of [patches, notes]) for (const id of map.keys()) if (!only.has(id)) map.delete(id);
+  if (only) for (const id of patches.keys()) if (!only.has(id)) patches.delete(id);
   const used = new Set([...patches.values()].map((p) => p.fileId));
-  return { patches, files: [...files.values()].filter((f) => !only || used.has(f.id)), notes };
+  return { patches, files: [...files.values()].filter((f) => !only || used.has(f.id)) };
 };
 

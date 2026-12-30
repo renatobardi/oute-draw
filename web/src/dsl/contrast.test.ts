@@ -506,7 +506,7 @@ test("nota do que é da mão escrita por fora do app (hostil) não quebra o repi
   const high = apply([...(await scene(SOURCE)), ...handShapes()], { style: { palette: "contraste" } });
   const off: StyleChange = { style: { palette: undefined } };
   const want = look(apply(high, off));
-  const each = (value: unknown) => Object.fromEntries(high.map((e) => [e.id, value]));
+  const each = (value: unknown) => ({ strokeStyle: value, fillStyle: value });
   const hostile = [
     null,
     "x".repeat(100_000),
@@ -515,15 +515,12 @@ test("nota do que é da mão escrita por fora do app (hostil) não quebra o repi
     JSON.parse('{"__proto__": {"fillStyle": "solid"}, "constructor": {"strokeStyle": "solid"}}'),
     each("texto"),
     each(null),
-    each({ fillStyle: { a: [] }, strokeStyle: 9 }),
-    Object.fromEntries(Array.from({ length: 50_000 }, (_, i) => [`x${i}`, { fillStyle: "hachure" }])),
+    { fillStyle: { a: [] }, strokeStyle: 9 },
+    Object.fromEntries(Array.from({ length: 50_000 }, (_, i) => [`x${i}`, "hachure"])),
   ];
   const next = (await compileDiagram(parseCode(SOURCE).diagram, SOURCE)).elements;
   for (const byHand of hostile) {
-    const edited = high.map((e) => {
-      const meta = e.customData?.dsl as { doc?: object } | undefined;
-      return meta?.doc ? { ...e, customData: { ...e.customData, dsl: { ...meta, doc: { ...meta.doc, byHand } } } } : e;
-    }) as El[];
+    const edited = high.map((e) => ({ ...e, customData: { ...e.customData, byHand } })) as El[];
     const started = performance.now();
     assert.deepEqual(look(apply(edited, off)), want);
     // O "Aplicar" também lê as notas.
