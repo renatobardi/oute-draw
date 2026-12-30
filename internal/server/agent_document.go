@@ -107,14 +107,14 @@ func convertInTurn[T any](ctx context.Context, t *documentTurns, f func(context.
 	return f(ctx)
 }
 
-// documentTurn is the place of a workspace in the line and, while it has it, the engine.
+// documentTurn is the turn of one call to convert, and how long it may still wait for it.
 type documentTurn struct {
 	t     *documentTurns
 	space chan struct{}
 	// left is how long it may still stand in line, of the wait it came with.
 	left time.Duration
-	// engine: it has the engine now.
-	engine bool
+	// held: it has the turn now, the place of its workspace and the engine.
+	held bool
 }
 
 // read waits for the turn of a workspace to make one conversion of a document. ok is false when the wait ran out;
@@ -127,67 +127,71 @@ func (t *documentTurns) read(ctx context.Context, workspaceID string) (done func
 	return turn.done, true, nil
 }
 
-// take is read for a change that may make more than one conversion: it gives the engine between them (again).
+// take is read for a change that may make more than one conversion: it gives the turn between them (again).
 func (t *documentTurns) take(ctx context.Context, workspaceID string) (turn *documentTurn, ok bool, err error) {
 	v, _ := t.spaces.LoadOrStore(workspaceID, make(chan struct{}, 1))
 	u := &documentTurn{t: t, space: v.(chan struct{}), left: t.wait}
-	start := time.Now()
-	wait := time.NewTimer(u.left)
-	defer wait.Stop()
-	select {
-	case u.space <- struct{}{}:
-	case <-wait.C:
-		return nil, false, nil
-	case <-ctx.Done():
-		return nil, false, ctx.Err()
-	}
-	u.left -= time.Since(start)
 	if ok, err := u.line(ctx); !ok {
-		u.done()
 		return nil, false, err
 	}
 	return u, true, nil
 }
 
-// line stands in the line for the engine, first come first served, for what is left of the wait.
+// line stands in the two lines, of its workspace and then of the engine, first come first served, for what is left
+// of the wait.
 func (u *documentTurn) line(ctx context.Context) (ok bool, err error) {
 	start := time.Now()
 	defer func() { u.left -= time.Since(start) }()
 	wait := time.NewTimer(max(u.left, 0))
 	defer wait.Stop()
+	select {
+	case u.space <- struct{}{}: // nobody ahead: no wait to run out
+	default:
+		select {
+		case u.space <- struct{}{}:
+		case <-wait.C:
+			return false, nil
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
 	if err := u.t.yieldToExports(ctx); err != nil {
+		<-u.space
 		return false, err
 	}
 	select {
 	case u.t.reading <- struct{}{}: // nobody ahead: no wait to run out
-		u.engine = true
+		u.held = true
 		return true, nil
 	default:
 	}
 	select {
 	case u.t.reading <- struct{}{}:
-		u.engine = true
+		u.held = true
 		return true, nil
 	case <-wait.C:
+		<-u.space
 		return false, nil
 	case <-ctx.Done():
+		<-u.space
 		return false, ctx.Err()
 	}
 }
 
-// again gives the engine to who is in line for it, and stands in that line again: between two conversions of one
-// change, so that nobody waits for more than one. The wait is the one the turn came with, not a new one. ok is false
-// when it ran out: the turn no longer has the engine.
+// again ends the turn and stands in line for another: between two conversions of one change, so that nobody waits
+// for more than one, in the other workspaces or in its own. The wait is the one the call came with, not a new one.
+// ok is false when it ran out: the call no longer has the turn.
 func (u *documentTurn) again(ctx context.Context) (ok bool, err error) {
-	u.engine = false
-	<-u.t.reading
+	u.done()
 	return u.line(ctx)
 }
 
 func (u *documentTurn) done() {
-	if u.engine {
-		<-u.t.reading // the engine first, to the workspace already in line
+	if !u.held {
+		return
 	}
+	u.held = false
+	<-u.t.reading // the engine first, to the workspace already in line
 	<-u.space
 }
 
@@ -274,8 +278,8 @@ type documentWritten struct {
 // conversion it makes goes through convert.
 type documentChange func(updates [][]byte, convert conversion) (dsl.Applied, error)
 
-// conversion runs one conversion of a change, with the engine for it alone. The first has the
-// turn the change came with. Before each of the others the engine goes to who waits for it, and
+// conversion runs one conversion of a change, with the turn for it alone. The first has the
+// turn the change came with. Before each of the others the turn goes to who waits for it, and
 // the change stands in line again: however many it makes, nobody waits for more than one.
 type conversion func(f func(context.Context) error) error
 
