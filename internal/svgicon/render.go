@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"math"
@@ -146,10 +147,34 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 	return 0
 }
 
+// Read is what the renderer (oksvg) makes of a cleaned file, with two things it gets wrong
+// put right. currentColor has no meaning outside a page, and it refuses the whole file on it:
+// black is the initial value of `color`. And it paints with the colour of rgba() and not with
+// its alpha (rasterx.ApplyOpacity replaces it, and reads the colour already multiplied by it),
+// so the alpha is moved to the opacity of the fill or of the stroke, which it does follow.
+func Read(clean []byte) (*oksvg.SvgIcon, error) {
+	icon, err := oksvg.ReadReplacingCurrentColor(bytes.NewReader(clean), "#000000", oksvg.IgnoreErrorMode)
+	if err != nil {
+		return nil, err
+	}
+	for i := range icon.SVGPaths {
+		p := &icon.SVGPaths[i]
+		if c, ok := p.GetFillColor().(color.NRGBA); ok && c.A < 0xFF {
+			p.FillOpacity *= float64(c.A) / 0xFF
+			c.A = 0xFF
+			p.SetFillColor(c)
+		}
+		if c, ok := p.GetLineColor().(color.NRGBA); ok && c.A < 0xFF {
+			p.LineOpacity *= float64(c.A) / 0xFF
+			c.A = 0xFF
+			p.SetLineColor(c)
+		}
+	}
+	return icon, nil
+}
+
 func paint(data []byte) (image.Image, error) {
-	// currentColor has no meaning outside a page and oksvg refuses the whole file on it;
-	// black is the initial value of `color`.
-	icon, err := oksvg.ReadReplacingCurrentColor(bytes.NewReader(data), "#000000", oksvg.IgnoreErrorMode)
+	icon, err := Read(data)
 	if err != nil {
 		return nil, err
 	}

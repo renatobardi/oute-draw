@@ -230,16 +230,19 @@ func flatGradients(root *node) bool {
 // urlRef is a reference to an id of the file; the id has the form `local` lets through.
 var urlRef = regexp.MustCompile(`url\(\s*["']?#([A-Za-z0-9_.-]+)["']?\s*\)`)
 
-// averageStop is the colour of a gradient averaged over its length, as #rrggbb. A gradient
-// without stops of its own takes the ones of the gradient its href names.
+// averageStop is the colour of a gradient averaged over its length, as #rrggbb, or as
+// rgba() when the gradient lets something show through. Each stop weighs in the colour by
+// what it covers: one of stop-opacity 0 tints nothing, and black at 30% that fades out is a
+// light shadow, not black (azure-a: #398). A gradient without stops of its own takes the
+// ones of the gradient its href names.
 func averageStop(grads map[string]*node, id string, depth int) (string, bool) {
 	g := grads[id]
 	if g == nil || depth > 8 {
 		return "", false
 	}
 	type stop struct {
-		at      float64
-		r, g, b float64
+		at         float64
+		r, g, b, a float64 // the colour already multiplied by the alpha
 	}
 	var stops []stop
 	for _, c := range g.children {
@@ -267,21 +270,24 @@ func averageStop(grads map[string]*node, id string, depth int) (string, bool) {
 		}
 		n := color.NRGBAModel.Convert(rgba).(color.NRGBA)
 		at := 0.0
-		if v := strings.TrimSpace(prop("offset")); v != "" {
-			pct := strings.HasSuffix(v, "%")
-			f, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64)
-			if err != nil || math.IsNaN(f) {
+		if v := prop("offset"); v != "" {
+			f, ok := fraction(v)
+			if !ok {
 				return "", false
 			}
-			if pct {
-				f /= 100
-			}
 			at = f
+		}
+		alpha := float64(n.A) / 0xFF
+		if v := prop("stop-opacity"); v != "" {
+			// One that cannot be read counts as not said, which is opaque.
+			if f, ok := fraction(v); ok {
+				alpha *= math.Min(math.Max(f, 0), 1)
+			}
 		}
 		if len(stops) > 0 {
 			at = math.Max(at, stops[len(stops)-1].at)
 		}
-		stops = append(stops, stop{math.Min(math.Max(at, 0), 1), float64(n.R), float64(n.G), float64(n.B)})
+		stops = append(stops, stop{math.Min(math.Max(at, 0), 1), float64(n.R) * alpha, float64(n.G) * alpha, float64(n.B) * alpha, alpha})
 	}
 	if len(stops) == 0 {
 		if href := get(g, "href"); local(href) {
@@ -291,18 +297,46 @@ func averageStop(grads map[string]*node, id string, depth int) (string, bool) {
 	}
 	// The part before the first stop and after the last has their colour; between two,
 	// the mean of the two.
-	var sum [3]float64
+	var sum [4]float64
 	add := func(w float64, a, b stop) {
 		sum[0] += w * (a.r + b.r) / 2
 		sum[1] += w * (a.g + b.g) / 2
 		sum[2] += w * (a.b + b.b) / 2
+		sum[3] += w * (a.a + b.a) / 2
 	}
 	add(stops[0].at, stops[0], stops[0])
 	for i := 1; i < len(stops); i++ {
 		add(stops[i].at-stops[i-1].at, stops[i-1], stops[i])
 	}
 	add(1-stops[len(stops)-1].at, stops[len(stops)-1], stops[len(stops)-1])
-	return fmt.Sprintf("#%02x%02x%02x", int(math.Round(sum[0])), int(math.Round(sum[1])), int(math.Round(sum[2]))), true
+	// An opaque gradient is left out of the division: the weights add up to 1 only nearly,
+	// and the hair would round a half the other way.
+	alpha := sum[3]
+	opaque := alpha > 1-1e-9
+	if !opaque && alpha > 0 {
+		for i := range 3 {
+			sum[i] /= alpha
+		}
+	}
+	red, green, blue := int(math.Round(sum[0])), int(math.Round(sum[1])), int(math.Round(sum[2]))
+	if opaque {
+		return fmt.Sprintf("#%02x%02x%02x", red, green, blue), true
+	}
+	return fmt.Sprintf("rgba(%d,%d,%d,%.3f)", red, green, blue, alpha), true
+}
+
+// fraction reads a number or a percentage, as offset and stop-opacity are written.
+func fraction(v string) (float64, bool) {
+	v = strings.TrimSpace(v)
+	digits, pct := strings.CutSuffix(v, "%")
+	f, err := strconv.ParseFloat(digits, 64)
+	if err != nil || math.IsNaN(f) {
+		return 0, false
+	}
+	if pct {
+		f /= 100
+	}
+	return f, true
 }
 
 func attr(name, value string) xml.Attr { return xml.Attr{Name: xml.Name{Local: name}, Value: value} }
