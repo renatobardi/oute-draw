@@ -11,6 +11,7 @@ import { toSceneElement } from "../engine/draw.ts";
 import { CONNECTOR, CONTRAST_COLORS, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
+import { keepNotes } from "./drawParsed.ts";
 import { drawKeepingHand } from "./keepHand.ts";
 import { OUTE_STYLE, inTeamStyle } from "./team.ts";
 import { CONTRAST_PALETTE, ROLES, STYLE_PRESETS, codeFromScene, parseCode, restyleScene, styleFromScene, type StyleChange } from "./index.ts";
@@ -517,6 +518,7 @@ test("nota do que é da mão escrita por fora do app (hostil) não quebra o repi
     each({ fillStyle: { a: [] }, strokeStyle: 9 }),
     Object.fromEntries(Array.from({ length: 50_000 }, (_, i) => [`x${i}`, { fillStyle: "hachure" }])),
   ];
+  const next = (await compileDiagram(parseCode(SOURCE).diagram, SOURCE)).elements;
   for (const byHand of hostile) {
     const edited = high.map((e) => {
       const meta = e.customData?.dsl as { doc?: object } | undefined;
@@ -524,6 +526,8 @@ test("nota do que é da mão escrita por fora do app (hostil) não quebra o repi
     }) as El[];
     const started = performance.now();
     assert.deepEqual(look(apply(edited, off)), want);
+    // O "Aplicar" também lê as notas.
+    assert.equal(keepNotes(edited, next).length, next.length);
     assert.ok(performance.now() - started < 5_000);
   }
 });
