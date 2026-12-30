@@ -310,12 +310,19 @@ func erased(at [2]int) []byte {
 // meanwhile holds the drawing's row, so a write of an agent waits at its very end, after it
 // converted, and then puts what write gives in the document before it, n times. done waits for
 // the n writes and says how many were made.
+//
+// The row is not handed over in the order of who asks, only in the order of who already waits:
+// a hold taken right after the commit can get ahead of the write that was waiting, which then
+// waits through two of these. So the next hold is asked for by another connection, and is seen
+// waiting, before this one lets go.
 func (e *env) meanwhile(sceneID string, n int, write func(i int) []byte) (done func() int) {
 	e.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	conn := testConn(e.t)
-	seeEveryWorkspace(e.t, conn)
-	hold := func() pgx.Tx {
+	conns := [2]*pgx.Conn{testConn(e.t), testConn(e.t)}
+	for _, conn := range conns {
+		seeEveryWorkspace(e.t, conn)
+	}
+	hold := func(conn *pgx.Conn) pgx.Tx {
 		tx, err := conn.Begin(ctx)
 		if err == nil {
 			_, err = tx.Exec(ctx, `SELECT 1 FROM scenes WHERE id = $1 FOR NO KEY UPDATE`, sceneID)
@@ -330,14 +337,14 @@ func (e *env) meanwhile(sceneID string, n int, write func(i int) []byte) (done f
 	var made atomic.Int32
 	over := make(chan struct{})
 	stop := make(chan struct{})
-	// waiting is true once a write waits for this very hold; false when there will be none.
-	waiting := func() bool {
+	// until is true once the query says so; false when the test is over first.
+	until := func(query string, pid uint32) bool {
 		for {
-			var held bool
-			if err := watch.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`, int32(conn.PgConn().PID())).Scan(&held); err != nil {
+			var is bool
+			if err := watch.QueryRow(ctx, query, int32(pid)).Scan(&is); err != nil {
 				return false
 			}
-			if held {
+			if is {
 				return true
 			}
 			select {
@@ -347,21 +354,42 @@ func (e *env) meanwhile(sceneID string, n int, write func(i int) []byte) (done f
 			}
 		}
 	}
-	tx := hold()
+	const (
+		// A write waits for the hold of this connection.
+		blocks = `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`
+		// This connection waits for the row.
+		waits = `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock')`
+	)
+	at := 0
+	tx := hold(conns[at])
 	go func() {
 		defer close(over)
 		for i := 0; i < n && tx != nil; i++ {
-			if !waiting() {
+			if !until(blocks, conns[at].PgConn().PID()) {
 				_ = tx.Rollback(ctx)
 				return
 			}
 			e.storeUpdates(sceneID, write(i))
 			made.Add(1)
+			var next chan pgx.Tx
+			if i+1 < n {
+				// Behind the write that is waiting, and so ahead of the next one.
+				other := conns[1-at]
+				next = make(chan pgx.Tx, 1)
+				go func() { next <- hold(other) }()
+				if !until(waits, other.PgConn().PID()) {
+					_ = tx.Rollback(ctx)
+					if held := <-next; held != nil {
+						_ = held.Rollback(ctx)
+					}
+					return
+				}
+			}
 			if err := tx.Commit(ctx); err != nil {
 				e.t.Error(err)
 			}
-			if i+1 < n {
-				tx = hold() // behind the write that was waiting, ahead of the next
+			if tx = nil; next != nil {
+				tx, at = <-next, 1-at
 			}
 		}
 	}()
@@ -436,16 +464,14 @@ func TestAnEditKeepsWhatWasWrittenMeanwhile(t *testing.T) {
 		t.Errorf("the passage gone meanwhile = %d %s, %d writes, read %q", r.status, r.body, n, read(id))
 	}
 
-	// Somebody writes at every try: after saveAttempts it gives up, and their writes stay. The
-	// writes go on for as long as a try waits: the row is not handed over in the order of who
-	// waits, so one try may wait through two writes, and a counted number of them would run out
-	// before the tries do.
+	// Somebody writes at every try, for as long as there is one: after saveAttempts it gives up,
+	// with one write for each try, and their writes stay.
 	id, at, _ = start()
 	done = e.meanwhile(id, 1000, func(i int) []byte { return typed(browser+i, at[1], fmt.Sprint(" ", i)) })
 	r = e.editDoc(tok.Secret, id, -1, "um", "um do agente")
 	n := done()
 	text := read(id)
-	if n < saveAttempts || r.status != 409 || strings.Contains(text, "agente") {
+	if n != saveAttempts || r.status != 409 || strings.Contains(text, "agente") {
 		t.Errorf("writes at every try = %d %s, %d writes, read %q", r.status, r.body, n, text)
 	}
 	for i := range n {
