@@ -191,3 +191,30 @@ test("digitar o nome de um dos dez e apertar Enter escolhe o próprio", () => {
   // O nome da issue continua a achar o modelo.
   assert.equal(filterModels(MODELS, "arquitetura por eventos")[0].id, "arquitetura-eventos");
 });
+
+/** Os dois trechos correm na mesma linha e se encostam: na tela viram uma linha só. Cruzar em ângulo reto não conta. */
+const merged = ([a, b]: [Point, Point], [c, d]: [Point, Point]) =>
+  [0, 1].some((axis) => {
+    const [flat, along] = [axis, 1 - axis];
+    if (Math.abs(a[flat] - b[flat]) > 1 || Math.abs(c[flat] - d[flat]) > 1 || Math.abs(a[flat] - c[flat]) > 1) return false;
+    return Math.min(Math.max(a[along], b[along]), Math.max(c[along], d[along])) >= Math.max(Math.min(a[along], b[along]), Math.min(c[along], d[along])) - 1;
+  });
+
+test("nos dez, nas três cores, duas setas sem ponta em comum não se juntam numa linha só", async () => {
+  const found: string[] = [];
+  for (const id of IDS) {
+    for (const color of ["pastel", "strong", "outline"] as const) {
+      const d = diagramOf(modelOf(id).code);
+      d.style.color = color;
+      const l = await layoutOf(d);
+      d.edges.forEach((e, i) => {
+        d.edges.slice(i + 1).forEach((o, j) => {
+          if ([o.from, o.to].some((n) => n === e.from || n === e.to)) return;
+          const hit = segments(l.edges[i].points).some((s) => segments(l.edges[i + 1 + j].points).some((t) => merged(s, t)));
+          if (hit) found.push(`${id} (${color}): ${e.from} > ${e.to} e ${o.from} > ${o.to}`);
+        });
+      });
+    }
+  }
+  assert.deepEqual(found, []);
+});
