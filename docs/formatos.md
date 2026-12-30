@@ -57,34 +57,193 @@ DTD e entidades próprias são recusadas.
 No menu do desenho (workspace, **Exportar…**) ou no menu do editor.
 
 - **draw.io:** XML sem compactar, uma página. O que veio de um `.drawio` e não foi mexido sai como entrou (estilo,
-  texto formatado, camadas, grupos e traçado das setas). Do que foi mudado aqui, saem com o valor novo: a posição, o
-  tamanho e o giro; o texto e os nomes; nas formas, a cor do traço e do fundo, a espessura, o tracejado e a opacidade;
-  nas setas, a cor, a espessura, o tracejado, a opacidade, as pontas e o traçado.
+  texto formatado, camadas, grupos e traçado das setas). O que chega ao arquivo do que foi mudado aqui está em
+  [O que chega ao `.drawio`](#o-que-chega-ao-drawio).
   Um texto solto novo de uma linha, como o rótulo de uma seta feita pelo código, sai no meio da caixa dele. Um de várias
   linhas ou de largura fixa sai preso no alto, com a primeira linha onde o editor a mostra. Só o de largura fixa o draw.io
   quebra sozinho.
-  Um texto solto que veio de um arquivo e mudou de texto ou de tamanho aqui sai como um novo: na caixa que o editor
-  mostra, com o tamanho da letra, a cor e o alinhamento do editor. Só movido ou girado, ele sai na caixa do arquivo.
-  Reaberto aqui, o texto solto que a exportação escreveu volta no mesmo lugar, com as mesmas linhas, as em branco
-  também, e o de largura fixa continua com largura fixa. O editor mede a largura de novo: se ela muda, fica o lado do
-  alinhamento (o meio, no centralizado).
-  Perdas que ficam ([#554](https://github.com/renatobardi/oute-draw/issues/554)):
-  - o draw.io usa a fonte dele: o texto pode passar dos lados da caixa, e o de largura fixa pode quebrar em outro ponto;
-  - o texto solto de arquivo mudado aqui perde a caixa e as margens (`spacing`) que tinha no arquivo; se o texto mudou,
-    perde também a formatação (negrito, cor de um trecho);
-  - no texto solto de arquivo, mudar só a cor, o alinhamento ou a opacidade não chega ao arquivo, que sai com o valor
-    antigo; a opacidade de um texto solto não sai em caso nenhum, nem a de um criado aqui;
-  - o nome de uma forma e o rótulo de uma seta que vieram de um arquivo saem com a fonte, o tamanho, a cor, o
-    alinhamento e a opacidade do arquivo, mesmo com o texto trocado;
-  - num elemento que veio de um arquivo, não saem o link, o grupo, a trava, a hachura, a rugosidade nem os cantos
-    arredondados mudados aqui;
-  - reaberto aqui, a letra menor que 4 ou maior que 200 volta como 4 ou 200, noutra caixa;
-  - reaberto aqui, a fonte vira a sem serifa do editor ou a de código, e espaços seguidos viram um só;
-  - reaberto aqui, o texto de largura fixa é quebrado de novo, com a fonte do editor;
-  - um `.drawio` exportado antes da #554 e reaberto aqui sai de novo com o texto no alto, enquanto ele não mudar aqui: o
-    estilo do arquivo é mantido.
+  Um texto solto que veio de um arquivo e mudou de texto ou de tamanho aqui sai na caixa que o editor mostra. Só movido
+  ou girado, ele sai na caixa do arquivo.
+  Reaberto aqui, o texto solto que a exportação escreveu volta no mesmo lugar, e o de largura fixa continua com largura
+  fixa. O editor mede a largura de novo: se ela muda, fica o lado do alinhamento (o meio, no centralizado). No texto solto
+  e no nome de forma, a letra menor que 4 ou maior que 200 volta como 4 ou 200.
 - **Visio (`.vsdx`):** uma página com formas, textos, imagens PNG, JPEG e GIF e setas presas às formas. Imagem de outro
   tipo (SVG, WebP) não vai.
+
+### O que chega ao `.drawio`
+
+As perdas que ficam ([#554](https://github.com/renatobardi/oute-draw/issues/554)) estão nestas quatro tabelas. Elas são
+medidas: o teste [`drawio-perdas.test.mjs`](../web/test/drawio-perdas.test.mjs) abre cada peça, muda uma coisa, sozinha e
+com cada outra, exporta e lê o XML. Uma casa que diga outra coisa reprova o teste, que mostra a tabela certa.
+
+- **sim:** o arquivo sai com a mudança.
+- **não:** o arquivo sai sem ela. Numa peça que veio de um arquivo, fica o que ele já tinha.
+- **—:** não se aplica: o editor não oferece a mudança para a peça, ou ela já está assim.
+- **só junto de:** sozinha a mudança não chega; chega quando também se faz uma das citadas.
+- **sim, menos junto de:** a mudança deixa de chegar quando também se faz a citada.
+
+As duas linhas de colar são frases, e a casa responde a elas. Um **não** na do nome quer dizer que a peça original também
+muda de nome no arquivo ([#643](https://github.com/renatobardi/oute-draw/issues/643)). Na tabela do desenho reaberto,
+**sim** quer dizer que volta igual, e **não**, que volta diferente.
+
+**Peças:**
+
+- **Forma:** retângulo, elipse, losango, o texto com fundo ou borda e a forma que o editor não tem (BPMN, por
+  exemplo).
+- **Contorno:** hexágono, cilindro, nuvem, triângulo, paralelogramo, trapézio, passo, nota e documento.
+- **Ator** e **Raia:** o `umlActor` e o `swimlane` do draw.io.
+- **Contorno desenhado:** a linha fechada feita aqui.
+
+| Peça que veio de um arquivo | Forma | Forma com o nome de fora | Contorno | Ator | Raia | Imagem | Texto solto | Texto solto com um trecho formatado | Seta |
+|---|---|---|---|---|---|---|---|---|---|
+| nenhuma (a peça sai como entrou) | sim | sim | sim | sim | sim | sim | sim | sim | sim |
+| mover | sim | sim | sim | sim | sim | sim | sim | sim | sim |
+| redimensionar | sim | sim | sim | sim | sim | sim | sim | sim | sim |
+| alargar o texto | — | — | — | — | — | — | sim | sim | — |
+| girar | sim | sim | sim | sim | sim | sim | sim | sim | não |
+| trocar o texto ou o nome | sim | sim | sim | sim | sim | sim | sim | sim | sim |
+| apagar o nome | sim | sim | sim | sim | sim | sim | — | — | sim |
+| cor da letra | não | não | não | não | não | não | só junto de: alargar o texto / redimensionar / tamanho da letra / trocar o texto ou o nome | só junto de: trocar o texto ou o nome | não |
+| tamanho da letra | não | não | não | não | não | não | sim | só junto de: trocar o texto ou o nome | não |
+| trocar para a letra de código | não | não | não | não | não | não | só junto de: alargar o texto / redimensionar / tamanho da letra / trocar o texto ou o nome | só junto de: trocar o texto ou o nome | não |
+| trocar para a letra sem serifa | não | não | não | não | não | não | não | — | não |
+| trocar para a letra desenhada à mão | não | não | não | não | não | não | não | não | não |
+| alinhamento do texto | não | não | não | não | não | não | só junto de: alargar o texto / redimensionar / tamanho da letra / trocar o texto ou o nome | só junto de: alargar o texto / redimensionar / tamanho da letra / trocar o texto ou o nome | não |
+| cor do traço | sim | sim | sim | sim | sim | — | — | — | sim |
+| cor do fundo | sim | sim | sim | sim | não | — | — | — | — |
+| tirar o fundo | sim | sim | sim, menos junto de: cor do traço | sim, menos junto de: cor do traço | não | — | — | — | — |
+| espessura do traço | sim | sim | sim | sim | sim | — | — | — | sim |
+| tracejar ou pontilhar | sim | sim | sim | sim | sim | — | — | — | sim |
+| voltar ao traço contínuo | sim | sim | sim, menos junto de: cor do traço | sim, menos junto de: cor do traço | sim | — | — | — | sim |
+| opacidade | sim | sim | sim | sim | sim | não | não | não | sim |
+| pontas da seta | — | — | — | — | — | — | — | — | sim |
+| mexer no traçado | — | — | — | — | — | — | — | — | sim |
+| prender a ponta da seta a uma forma | — | — | — | — | — | — | — | — | sim |
+| soltar o nome da forma | não | — | não | — | — | — | — | — | — |
+| pôr o texto solto dentro de uma forma | — | — | — | — | — | — | sim | sim | — |
+| pôr um link | não | não | não | não | não | não | não | não | não |
+| tirar o link | não | não | não | não | não | não | não | — | — |
+| desfazer o grupo do arquivo | não | não | não | não | não | não | — | — | — |
+| agrupar com outra peça | não | não | não | não | não | não | não | não | não |
+| travar | não | não | não | não | não | não | não | não | não |
+| preenchimento hachurado | não | não | não | não | não | — | — | — | — |
+| traço de rascunho | não | não | não | não | não | — | — | — | não |
+| cantos do retângulo (redondos ou retos) | não | não | não | não | não | — | — | — | — |
+| cantos do losango | não | — | — | — | — | — | — | — | — |
+| cantos da imagem | — | — | — | — | — | não | — | — | — |
+| deixar a seta curva | — | — | — | — | — | — | — | — | não |
+| alinhar o nome no alto da forma | não | — | não | — | — | — | — | — | — |
+| dar um nome a quem não tinha | sim | sim | sim | sim | sim | — | — | — | sim |
+| espelhar a imagem | — | — | — | — | — | não | — | — | — |
+| recortar a imagem | — | — | — | — | — | não | — | — | — |
+| trazer outra peça para trás dela | sim | sim | sim | sim | sim | sim | sim | sim | sim |
+| pôr dentro de um quadro | não | não | não | não | não | não | não | não | não |
+| apagar a peça | sim | sim | sim | sim | sim | sim | sim | sim | sim |
+| mudar só a cor de um traço dela | — | — | sim | sim | não | — | — | — | — |
+| apagar só um traço dela | — | — | não | não | não | — | — | — | — |
+| mover só uma parte dela (o nome ou um traço) | — | não | não | não | não | não | — | — | — |
+| colar uma cópia e mudar o nome dela: a original fica como estava | sim | não | sim | não | não | não | sim | sim | sim |
+| colar uma cópia: ela leva o que só o arquivo tinha (estilo e dados) | não | não | não | não | não | não | não | não | não |
+
+| Peça criada aqui | Forma | Texto solto | Seta, linha e traço | Imagem | Quadro | Contorno desenhado |
+|---|---|---|---|---|---|---|
+| mover | sim | sim | sim | sim | sim | sim |
+| redimensionar | sim | sim | sim | sim | sim | sim |
+| alargar o texto | — | sim | — | — | — | — |
+| girar | sim | sim | não | não | sim | sim |
+| trocar o texto ou o nome | sim | sim | sim | — | — | — |
+| apagar o nome | sim | — | sim | — | — | — |
+| cor da letra | sim | sim | sim | — | — | — |
+| tamanho da letra | sim | sim | sim | — | — | — |
+| trocar para a letra de código | sim | sim | sim | — | — | — |
+| trocar para a letra sem serifa | — | — | — | — | — | — |
+| trocar para a letra desenhada à mão | não | não | não | — | — | — |
+| alinhamento do texto | sim | sim | sim | — | — | — |
+| cor do traço | sim | — | sim | — | — | sim |
+| cor do fundo | sim | — | não | — | — | sim |
+| tirar o fundo | — | — | — | — | — | — |
+| espessura do traço | sim | — | sim | — | — | sim |
+| tracejar ou pontilhar | sim | — | sim | — | — | sim |
+| voltar ao traço contínuo | — | — | — | — | — | — |
+| opacidade | sim | não | sim | não | sim | sim |
+| pontas da seta | — | — | sim | — | — | — |
+| mexer no traçado | — | — | sim | — | — | — |
+| prender a ponta da seta a uma forma | — | — | sim | — | — | — |
+| soltar o nome da forma | sim | — | — | — | — | — |
+| pôr o texto solto dentro de uma forma | — | sim | — | — | — | — |
+| pôr um link | sim | sim | não | sim | sim | não |
+| tirar o link | — | — | — | — | — | — |
+| desfazer o grupo do arquivo | — | — | — | — | — | — |
+| agrupar com outra peça | sim | sim | sim | sim | sim | sim |
+| travar | não | não | não | não | não | não |
+| preenchimento hachurado | não | — | não | — | — | não |
+| traço de rascunho | não | — | não | — | — | não |
+| cantos do retângulo (redondos ou retos) | sim | — | — | — | — | — |
+| cantos do losango | não | — | — | — | — | — |
+| cantos da imagem | — | — | — | não | — | — |
+| deixar a seta curva | — | — | não | — | — | — |
+| alinhar o nome no alto da forma | não | — | — | — | — | — |
+| dar um nome a quem não tinha | sim | — | sim | — | — | — |
+| espelhar a imagem | — | — | — | não | — | — |
+| recortar a imagem | — | — | — | não | — | — |
+| trazer outra peça para trás dela | sim | sim | sim | sim | sim | sim |
+| pôr dentro de um quadro | não | não | não | não | não | não |
+| apagar a peça | sim | sim | sim | sim | sim | sim |
+| mudar só a cor de um traço dela | — | — | — | — | — | — |
+| apagar só um traço dela | — | — | — | — | — | — |
+| mover só uma parte dela (o nome ou um traço) | — | — | — | — | — | — |
+| colar uma cópia e mudar o nome dela: a original fica como estava | sim | sim | sim | — | — | — |
+
+O que se criou aqui, exportado e aberto de novo:
+
+| Reaberto aqui, volta igual | Forma | Texto solto | Nome de seta |
+|---|---|---|---|
+| as linhas do texto, com as em branco no meio | não | sim | não |
+| a linha em branco no começo ou no fim do texto | não | sim | não |
+| os espaços seguidos | não | não | não |
+| o espaço no começo de uma linha | não | não | não |
+| o espaço no fim de uma linha | não | não | não |
+| a letra sem serifa | sim | sim | sim |
+| a letra de código | sim | sim | sim |
+| a letra desenhada à mão | não | não | não |
+| o tamanho da letra, de 4 a 200 | sim | sim | sim |
+| o tamanho da letra menor que 4 | não | não | sim |
+| o tamanho da letra maior que 200 | não | não | sim |
+| a cor da letra | sim | sim | sim |
+| o alinhamento do texto | sim | sim | não |
+| a largura fixa do texto solto | — | sim | — |
+| a cor do traço | sim | — | sim |
+| a cor do fundo | sim | — | — |
+| a espessura do traço | sim | — | sim |
+| o traço tracejado | sim | — | sim |
+| o traço pontilhado | sim | — | sim |
+| a opacidade | sim | não | sim |
+| o giro | sim | sim | não |
+| as pontas da seta | — | — | sim |
+| os cantos redondos | sim | — | — |
+| o link | sim | sim | não |
+| a trava | não | não | não |
+| o preenchimento hachurado | não | — | — |
+| o traço de rascunho | não | — | não |
+
+Do que só o arquivo de fora tinha, some:
+
+| O que o arquivo tinha | Pode sumir quando aqui se faz |
+|---|---|
+| estilo da célula que o editor não tem (negrito, itálico, degradê, sombra) | nada disso |
+| formatação de um trecho do texto | trocar o texto ou o nome; apagar o nome |
+| margens do texto (`spacing`) | redimensionar; alargar o texto; trocar o texto ou o nome; tamanho da letra |
+| dados e link da célula | nada disso |
+| camada, grupo ou raia onde ela está | nada disso |
+| pontos de ligação da seta | mover; redimensionar; mexer no traçado |
+| os outros rótulos da seta | trocar o texto ou o nome; apagar o nome |
+
+Fora das tabelas:
+
+- o draw.io usa a fonte dele: o texto pode passar dos lados da caixa, e o de largura fixa pode quebrar em outro ponto;
+- reaberto aqui, o texto de largura fixa é quebrado de novo, com a fonte do editor;
+- um `.drawio` exportado antes da #554 e reaberto aqui sai de novo com o texto no alto, enquanto ele não mudar aqui: o
+  estilo do arquivo é mantido.
 
 ### Imagem (PNG, SVG e PDF)
 

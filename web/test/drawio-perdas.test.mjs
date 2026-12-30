@@ -35,6 +35,7 @@ const vertices = (styles, boxed = BOXED) =>
     const html = `${base}html=1;`;
     return [
       page(vertex("p", "Pedido", html, BOX)),
+      page(vertex("p", "Pedido", base, BOX)),
       page(vertex("p", "Pedido", `${html}${boxed}${RICH}`, BOX)),
       page(vertex("p", "", html, BOX)),
       page(vertex("p", TRECHO, html, BOX)),
@@ -50,7 +51,8 @@ const WAY = '<Array as="points"><mxPoint x="200" y="100"/><mxPoint x="200" y="22
 const EXTRA_LABEL = vertex("r2", "outro", "edgeLabel;html=1;", [0.5, 0, 0, 0], "p");
 
 const FILE_PIECES = {
-  Forma: vertices(["rounded=0;whiteSpace=wrap;", "ellipse;whiteSpace=wrap;", "rhombus;whiteSpace=wrap;", "rounded=1;whiteSpace=wrap;", "shape=mxgraph.bpmn.task;"]),
+  // O texto com fundo ou borda o editor abre como forma.
+  Forma: vertices(["rounded=0;whiteSpace=wrap;", "ellipse;whiteSpace=wrap;", "rhombus;whiteSpace=wrap;", "rounded=1;whiteSpace=wrap;", "shape=mxgraph.bpmn.task;", "text;fillColor=#dae8fc;", "text;strokeColor=#666666;"]),
   "Forma com o nome de fora": vertices(["rounded=0;verticalLabelPosition=bottom;verticalAlign=top;", "ellipse;labelPosition=left;align=right;"]),
   Contorno: vertices(["shape=hexagon;", "shape=cylinder3;", "shape=cloud;", "triangle;", "shape=parallelogram;", "shape=trapezoid;", "shape=step;", "shape=note;", "shape=document;"]),
   Ator: vertices(["shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;"]),
@@ -200,7 +202,7 @@ const CHANGES = [
     },
   },
   {
-    row: "puxar o lado do texto (largura fixa)",
+    row: "alargar o texto",
     key: "tamanho",
     apply: mainChange((e) => isText(e) && !e.containerId, (e) => ({ width: e.width * 1.5, autoResize: false })),
     shows: ({ cell, main }) => close(cell.width, main.width) && styleOf(cell).get("whiteSpace") === "wrap",
@@ -228,6 +230,12 @@ const CHANGES = [
     key: "texto",
     apply: textChange((e) => ({ text: "Novo", originalText: "Novo", height: e.fontSize * e.lineHeight })),
     shows: ({ cell }) => textOfCell(cell) === "Novo",
+  },
+  {
+    row: "trocar o texto ou o nome", // também por duas linhas, com `<` e `&`
+    key: "texto",
+    apply: textChange((e) => ({ text: "a<b\n& c", originalText: "a<b\n& c", height: 2 * e.fontSize * e.lineHeight })),
+    shows: ({ cell }) => textOfCell(cell) === "a<b\n& c",
   },
   {
     row: "apagar o nome",
@@ -264,6 +272,12 @@ const CHANGES = [
     shows: ({ cell }) => !/courier|mono|consolas/i.test(styleOf(cell).get("fontFamily") ?? ""),
   },
   {
+    row: "trocar para a letra desenhada à mão",
+    key: "fonte",
+    apply: textChange(() => ({ fontFamily: 5 })),
+    shows: ({ cell }) => /excalifont|comic|hand|virgil/i.test(styleOf(cell).get("fontFamily") ?? ""),
+  },
+  {
     row: "alinhamento do texto",
     key: "alinhamento",
     apply: textChange((e) => ({ textAlign: e.textAlign === "right" ? "left" : "right" })),
@@ -280,6 +294,12 @@ const CHANGES = [
     key: "fundo",
     apply: offered("fill", () => ({ backgroundColor: "#ffec99" })),
     shows: ({ cell }) => styleOf(cell).get("fillColor") === "#ffec99",
+  },
+  {
+    row: "tirar o fundo",
+    key: "fundo",
+    apply: offered("fill", () => ({ backgroundColor: "transparent" }), (e) => e.backgroundColor !== "transparent"),
+    shows: ({ cell }) => [undefined, "none"].includes(styleOf(cell).get("fillColor")),
   },
   {
     row: "espessura do traço",
@@ -318,10 +338,55 @@ const CHANGES = [
     shows: ({ cell, cells, main }) => arrives(cells, cell, main),
   },
   {
+    row: "prender a ponta da seta a uma forma",
+    key: "traçado",
+    alone: true,
+    apply: (scene) => {
+      if (scene.main.type !== "arrow" || scene.main.endBinding) return null;
+      const [x, y] = unturned(scene.main).at(-1);
+      return [
+        ...scene.elements.map((e) => (e.id === scene.main.id ? { ...e, endBinding: { elementId: "q", focus: 0, gap: 1 } } : e)),
+        neighbour({ x, y: y - 3 }),
+      ];
+    },
+    shows: ({ cell, cells }) => !!cell.target && byId(cells).get(cell.target)?.width === 7,
+  },
+  {
+    row: "soltar o nome da forma",
+    key: "texto",
+    alone: true,
+    apply: (scene) => all(scene, (e) => isText(e) && !!e.containerId && scene.main.type !== "arrow", () => ({ containerId: null, x: 700, y: 700 })),
+    shows: ({ cell, cells }) => textOfCell(cell) === "" && cells.some((c) => c.id !== cell.id && textOfCell(c) === "Pedido"),
+  },
+  {
+    row: "pôr o texto solto dentro de uma forma",
+    key: "texto",
+    alone: true,
+    apply: (scene) =>
+      isText(scene.main)
+        ? [el("rectangle", { id: "q", x: scene.main.x - 20, y: scene.main.y - 20, width: 7, height: 7 }), ...scene.elements.map((e) => (e.id === scene.main.id ? { ...e, containerId: "q" } : e))]
+        : null,
+    shows: ({ cells }) => cells.some((c) => c.width === 7 && textOfCell(c) !== ""),
+  },
+  {
     row: "pôr um link",
     key: "link",
     apply: (scene) => scene.elements.map((e) => (e.id === scene.main.id ? { ...e, link: "https://example.com/x" } : e)),
     shows: ({ cell }) => cell.attrs.link === "https://example.com/x",
+  },
+  {
+    row: "tirar o link",
+    key: "link",
+    apply: mainChange((e) => !!e.link, () => ({ link: null })),
+    shows: ({ cell }) => !cell.attrs.link,
+  },
+  {
+    row: "desfazer o grupo do arquivo",
+    key: "grupo",
+    alone: true,
+    apply: (scene) => (scene.source?.includes('style="group"') ? all(scene, () => true, () => ({ groupIds: [] })) : null),
+    // A peça sai do grupo do arquivo: a célula dela não fica dentro de um `group`.
+    shows: ({ cell, cells }) => byId(cells).get(cell.parent)?.style !== "group",
   },
   {
     row: "agrupar com outra peça",
@@ -407,6 +472,26 @@ const CHANGES = [
     alone: true,
     apply: (scene) => scene.elements.filter((e) => !scene.ids.has(e.id)),
     shows: ({ cells, was }) => !cells.some((c) => c.id === was.id),
+  },
+  {
+    row: "mudar só a cor de um traço dela",
+    key: "parte",
+    alone: true,
+    apply: (scene) => {
+      const part = scene.piece.find((e) => e.id !== scene.main.id && !isText(e));
+      return part ? scene.elements.map((e) => (e === part ? { ...e, strokeColor: "#e03131" } : e)) : null;
+    },
+    shows: ({ xml }) => xml.includes("#e03131"),
+  },
+  {
+    row: "apagar só um traço dela",
+    key: "parte",
+    alone: true,
+    apply: (scene) => {
+      const part = scene.piece.find((e) => e.id !== scene.main.id && !isText(e));
+      return part ? scene.elements.filter((e) => e !== part) : null;
+    },
+    shows: ({ xml, wasXml }) => xml !== wasXml,
   },
   {
     row: "mover só uma parte dela (o nome ou um traço)",
@@ -544,7 +629,7 @@ const PASTE = "colar uma cópia: ela leva o que só o arquivo tinha (estilo e da
 const PASTE_RENAMED = "colar uma cópia e mudar o nome dela: a original fica como estava";
 const UNTOUCHED = "nenhuma (a peça sai como entrou)";
 
-const measure = async (why = () => {}) => {
+const measure = async () => {
   const seen = { file: new Map(), made: new Map() };
   const lost = new Map(KEPT.map((k) => [k.row, new Set()]));
   let total = 0;
@@ -556,11 +641,7 @@ const measure = async (why = () => {}) => {
     by.get(partner).add(value);
     total++;
   };
-  let variant = 0;
-  const names = [];
   const run = async (origin_, column, scene) => {
-    variant++;
-    why(["variant", variant, origin_, column, scene.source ?? ""]);
     const wasXml = write(scene, scene.elements);
     const wasCells = await cellsOf(wasXml);
     const was = cellOfPiece(scene, wasCells);
@@ -574,19 +655,14 @@ const measure = async (why = () => {}) => {
       const cells = await cellsOf(xml);
       const cell = cellOfPiece(scene, cells);
       const main = elements.find((e) => e.id === scene.main.id) ?? scene.main;
-      // O que chega sozinho tem de chegar também acompanhado.
-      for (const c of changes) {
-        const text = elements.find((e) => isText(e) && scene.ids.has(e.id));
-        const ok = !!c.shows({ cell, cells, was, wasCells, main, text, before: scene.main, xml, wasXml });
-        if (!ok) why(["no", origin_, column, c.row, variant, changes.find((o) => o !== c)?.row ?? ""]);
-        note(origin_, c.row, column, ok, changes.find((o) => o !== c)?.row);
-      }
+      const text = elements.find((e) => isText(e) && scene.ids.has(e.id));
+      // O que chega sozinho tem de chegar também acompanhado: a casa anota com quem.
+      for (const c of changes) note(origin_, c.row, column, !!c.shows({ cell, cells, was, wasCells, main, text, before: scene.main, xml, wasXml }), changes.find((o) => o !== c)?.row);
       if (!source) return;
       const input = cellOfPiece(scene, source);
       const gone = KEPT.filter((k) => cell && k.has(input, source) && k.has(cell, cells) !== k.has(input, source));
       const single = (row) => alone.get(row) ?? [];
       for (const k of gone) {
-        why(["lost", k.row, changes.map((c) => c.row).join(" + "), column, variant]);
         if (changes.length === 1) lost.get(k.row).add(changes[0].row);
         else if (!changes.some((c) => single(c.row).includes(k.row))) for (const c of changes) lost.get(k.row).add(c.row);
       }
@@ -647,7 +723,8 @@ const measure = async (why = () => {}) => {
     for (const elements of variants) await run("made", column, made(elements));
   }
 
-  const rows = [...CHANGES.map((c) => c.row), PASTE_RENAMED];
+  const names = [...new Set(CHANGES.map((c) => c.row))];
+  const rows = [...names, PASTE_RENAMED];
   const tableOf = (origin_, first, columns, list) =>
     table(first, columns, list.map((row) => [row, columns.map((column) => word(seen[origin_].get(`${row}\u0000${column}`)))]));
   const back = [];
@@ -662,54 +739,36 @@ const measure = async (why = () => {}) => {
       "O que o arquivo tinha": table(
         "O que o arquivo tinha",
         ["Pode sumir quando aqui se faz"],
-        KEPT.map((k) => [k.row, [[...CHANGES.map((c) => c.row)].filter((row) => lost.get(k.row).has(row)).join("; ") || "nada disso"]]),
+        KEPT.map((k) => [k.row, [names.filter((row) => lost.get(k.row).has(row)).join("; ") || "nada disso"]]),
       ),
     },
   };
 };
 
-// O que o guia promete e o que ele diz que não sai, frase por frase, em casas das tabelas medidas.
-const FILE = "Peça que veio de um arquivo";
-const BACK_ = "Reaberto aqui, volta igual";
-const SHAPES = ["Forma", "Forma com o nome de fora", "Contorno", "Ator", "Raia", "Imagem"];
-const SAID = [
-  // "a posição, o tamanho e o giro; o texto e os nomes"
-  [FILE, "sim", null, ["mover", "redimensionar", "girar", "trocar o texto ou o nome", "mover só uma parte dela (o nome ou um traço)"]],
-  // "nas formas, a cor do traço e do fundo, a espessura, o tracejado e a opacidade"
-  [FILE, "sim", SHAPES, ["cor do traço", "cor do fundo", "espessura do traço", "tracejar ou pontilhar", "opacidade"]],
-  // "nas setas, a cor, a espessura, o tracejado, a opacidade, as pontas e o traçado"
-  [FILE, "sim", ["Seta"], ["cor do traço", "espessura do traço", "tracejar ou pontilhar", "opacidade", "pontas da seta", "mexer no traçado"]],
-  // "o nome de uma forma e o rótulo de uma seta [...] saem com a fonte, o tamanho, a cor, o alinhamento e a opacidade do arquivo"
-  [FILE, "não", [...SHAPES, "Seta"], ["cor da letra", "tamanho da letra", "trocar para a letra de código", "trocar para a letra sem serifa", "alinhamento do texto"]],
-  [FILE, "não", ["Seta"], ["opacidade"]],
-  // "não saem o link, o grupo, a trava, a hachura, a rugosidade nem os cantos arredondados"
-  [FILE, "não", null, ["pôr um link", "agrupar com outra peça", "travar", "preenchimento hachurado", "traço de rascunho", "cantos do retângulo (redondos ou retos)", "cantos do losango", "cantos da imagem"]],
-  // "um texto solto que veio de um arquivo e mudou de texto ou de tamanho aqui sai como um novo" (a letra inclusive)
-  [FILE, "sim", ["Texto solto"], ["trocar para a letra sem serifa"]],
-  // "perdas: [...] se o texto mudou, perde também a formatação (negrito, cor de um trecho)": o negrito da célula
-  ["O que o arquivo tinha", "trocar o texto ou o nome; apagar o nome", null, ["estilo da célula que o editor não tem (negrito, itálico, degradê, sombra)"]],
-  // "reaberto aqui, a letra menor que 4 ou maior que 200 volta como 4 ou 200"
-  [BACK_, "não", null, ["o tamanho da letra menor que 4", "o tamanho da letra maior que 200"]],
-  // "a fonte vira a sem serifa do editor ou a de código, e espaços seguidos viram um só"
-  [BACK_, "não", null, ["a letra desenhada à mão", "os espaços seguidos"]],
-];
+/** A tabela do guia que começa com o título dado: as linhas seguidas que começam com `|`. */
+const written = (title) => {
+  const lines = GUIDE.split("\n");
+  const start = lines.findIndex((l) => l.trim().startsWith(`| ${title} |`));
+  if (start < 0) return "";
+  let end = start;
+  while (lines[end]?.trim().startsWith("|")) end++;
+  return lines.slice(start, end).map((l) => l.trim()).join("\n");
+};
 
-export { measure };
-test("draw.io: o que o guia promete e diz perder confere com o arquivo exportado", async () => {
-  assert.ok(GUIDE.includes("Do que foi mudado aqui, saem com o valor novo"));
-  const { tables } = await measure();
-  const wrong = [];
+test("draw.io: as tabelas do guia dizem o que o arquivo exportado faz, em toda peça e toda mudança", async () => {
+  const { total, tables } = await measure();
+  let wrong = 0;
   let cells = 0;
-  for (const [title, value, columns, rows] of SAID) {
-    const [head, , ...lines] = tables[title].split("\n").map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
-    for (const row of rows) {
-      const line = lines.find((l) => l[0] === row);
-      for (const [i, column] of head.entries()) {
-        if (!i || line[i] === "—" || (columns && !columns.includes(column))) continue;
-        cells++;
-        if (line[i] !== value) wrong.push(`${column} | ${row}: o guia diz "${value}", o arquivo dá "${line[i]}"`);
-      }
+  for (const [title, want] of Object.entries(tables)) {
+    const got = written(title).split("\n");
+    for (const row of want.split("\n").slice(2)) {
+      const expected = row.split("|").slice(2, -1);
+      const said = got.find((l) => l.startsWith(row.slice(0, row.indexOf("|", 1) + 1)))?.split("|").slice(2, -1) ?? [];
+      cells += expected.length;
+      wrong += expected.filter((v, i) => v !== said[i]).length;
     }
   }
-  assert.equal(wrong.length, 0, `o guia erra ${wrong.length} de ${cells} casas:\n${wrong.join("\n")}`);
+  const all_ = Object.values(tables).join("\n\n");
+  assert.doesNotMatch(all_, /às vezes/, "duas peças da mesma coluna se comportam de modo diferente: separe a coluna ou a linha");
+  assert.equal(Object.keys(tables).map(written).join("\n\n"), all_, `o guia erra ou não diz ${wrong} de ${cells} casas (${total} conferências no XML). As tabelas certas:\n\n${all_}\n`);
 });

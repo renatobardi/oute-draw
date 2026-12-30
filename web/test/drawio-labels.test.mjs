@@ -556,49 +556,29 @@ test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio"
   }
 });
 
-test("draw.io: o que o guia diz que sai e que não sai de um arquivo mudado aqui", async () => {
-  const vertex = (id, value, style, x) => `<mxCell id="${id}" value="${value}" style="${style}" vertex="1" parent="1"><mxGeometry x="${x}" y="40" width="120" height="40" as="geometry"/></mxCell>`;
-  const xml = `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${vertex("forma", "Caixa", "rounded=0;whiteSpace=wrap;html=1;", 0)}${vertex("outra", "", "ellipse;html=1;", 300)}${vertex("solto", "Solto", "text;html=1;fillColor=none;strokeColor=none;fontSize=16;", 600)}<mxCell id="seta" value="liga" style="endArrow=classic;html=1;" edge="1" parent="1" source="forma" target="outra"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
-  const [page] = await readDrawio(new TextEncoder().encode(xml));
-  const opened = resnapshot(importPage(page).elements);
-  const main = (id) => opened.find((e) => metaOf(e)?.id === id && metaOf(e).part === "main");
-  const [shape, loose, arrow] = [main("forma"), main("solto"), main("seta")];
-  const [name, label] = [shape, arrow].map((holder) => opened.find((e) => e.type === "text" && e.containerId === holder.id));
-  const out = (el, change) => writeDrawio({ elements: opened.map((e) => (e === el ? { ...e, ...change } : e)), title: "t" });
-  const same = out(shape, {});
-  const goes = (el, change, from = same) => out(el, change) !== from;
-
-  const [red, dashed, faded] = [{ strokeColor: "#e03131" }, { strokeStyle: "dashed" }, { opacity: 40 }];
-  // Saem: posição, tamanho e giro; o texto e os nomes; o traço, o fundo e as pontas.
-  for (const el of [shape, loose]) for (const change of [{ x: el.x + 30 }, { width: el.width + 30 }, { angle: 0.5 }]) assert.ok(goes(el, change), JSON.stringify(change));
-  for (const el of [loose, name, label]) assert.ok(goes(el, { text: "novo", originalText: "novo" }));
-  for (const change of [red, { backgroundColor: "#b2f2bb" }, { strokeWidth: 4 }, dashed, faded]) assert.ok(goes(shape, change), JSON.stringify(change));
-  for (const change of [red, { strokeWidth: 4 }, dashed, faded, { startArrowhead: "bar" }, { endArrowhead: null }]) assert.ok(goes(arrow, change), JSON.stringify(change));
-  // Não saem de um elemento de arquivo.
-  const HIDDEN = [{ link: "https://example.com/x" }, { groupIds: ["g"] }, { locked: true }, { fillStyle: "hachure" }, { roughness: 2 }, { roundness: { type: 3 } }];
-  for (const el of [shape, loose, arrow]) for (const change of HIDDEN) assert.ok(!goes(el, change), JSON.stringify(change));
-  // Texto solto: só a cor, o alinhamento ou a opacidade mudados saem com o valor antigo; com o texto trocado, a cor e o
-  // alinhamento saem, e a opacidade não.
-  const retyped = { text: "novo", originalText: "novo" };
-  for (const change of [red, { textAlign: "left" }, faded]) assert.ok(!goes(loose, change), JSON.stringify(change));
-  for (const change of [red, { textAlign: "left" }]) assert.ok(goes(loose, { ...retyped, ...change }, out(loose, retyped)), JSON.stringify(change));
-  assert.ok(!goes(loose, { ...retyped, ...faded }, out(loose, retyped)));
-  // Nome de forma e rótulo de seta: o estilo do arquivo fica, mesmo com o texto trocado.
-  for (const el of [name, label]) {
-    for (const change of [red, faded, { textAlign: "left" }, { fontSize: 28 }, { fontFamily: 3 }]) {
-      assert.ok(!goes(el, change), JSON.stringify(change));
-      assert.ok(!goes(el, { ...retyped, ...change }, out(el, retyped)), JSON.stringify(change));
-    }
-  }
-  // Texto solto criado aqui: a opacidade não vai.
-  const made = (opacity) => writeDrawio({ elements: [free("a", { opacity })], title: "t" });
-  assert.equal(made(40), made(100));
-  // Letra fora de 4 a 200 volta na do limite.
-  for (const [before, after] of [[300, 200], [2, 4]]) assert.equal((await openedText(writeDrawio({ elements: [free("a", { fontSize: before })], title: "t" }))).fontSize, after);
-  // Um `.drawio` de antes da #554, sem mudança aqui: o estilo do arquivo é mantido, com o texto no alto.
+// As tabelas do guia se conferem em `drawio-perdas.test.mjs`; aqui ficam as frases dele fora das tabelas.
+test("draw.io: o que o guia diz em frase sobre o texto de arquivo, a letra fora do limite e o `.drawio` de antes", async () => {
+  // Texto solto de arquivo: só movido ou girado, sai na caixa do arquivo; com o texto trocado, na do editor.
   const OLD = "text;html=1;strokeColor=none;fillColor=none;whiteSpace=wrap;verticalAlign=top;fontSize=12;";
-  const [oldPage] = await readDrawio(new TextEncoder().encode(fileWith("a", OLD)));
-  assert.ok(writeDrawio({ elements: resnapshot(importPage(oldPage).elements), title: "t" }).includes(`style="${OLD}"`));
+  const [page] = await readDrawio(new TextEncoder().encode(fileWith("a", OLD)));
+  const opened = resnapshot(importPage(page).elements);
+  const out = (change) => writeDrawio({ elements: opened.map((e) => (e.type === "text" ? { ...e, ...change(e) } : e)), title: "t" });
+  const box = (xml) => xml.match(/width="([^"]+)" height="([^"]+)" as="geometry"/).slice(1).join(" x ");
+  const file = box(fileWith("a", OLD));
+  for (const change of [(e) => ({ x: e.x + 30, y: e.y + 30 }), () => ({ angle: 0.5 })]) assert.equal(box(out(change)), file);
+  assert.notEqual(box(out((e) => ({ text: "outro texto", originalText: "outro texto", width: e.width + 40 }))), file);
+  // Um `.drawio` de antes da #554, sem mudança aqui: o estilo do arquivo é mantido, com o texto no alto.
+  assert.ok(out(() => ({})).includes(`style="${OLD}"`));
+  // Letra fora de 4 a 200 volta na do limite, no texto solto e no nome de forma.
+  const reopened = async (elements) => {
+    const [again] = await readDrawio(new TextEncoder().encode(writeDrawio({ elements, title: "t" })));
+    return importPage(again).elements.find((e) => e.type === "text").fontSize;
+  };
+  for (const [before, after] of [[300, 200], [2, 4]]) {
+    const shape = { ...free("", { id: "s" }), type: "rectangle", text: undefined, originalText: undefined, width: 400, height: 400 };
+    assert.equal(await reopened([free("a", { fontSize: before })]), after);
+    assert.equal(await reopened([shape, free("a", { fontSize: before, containerId: "s", verticalAlign: "middle" })]), after);
+  }
 });
 
 test("draw.io: o máximo de textos de uma página passa pelo motor dentro do teto", async () => {
