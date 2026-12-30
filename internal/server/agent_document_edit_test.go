@@ -683,10 +683,11 @@ func TestAnOldThatOverlapsItselfOccursMoreThanOnce(t *testing.T) {
 	}
 }
 
-// An edit makes three conversions and holds the engine for one at a time: after each, the engine
-// goes to who waits for it, and the edit stands in line again. So the reading of the neighbour is
-// answered between two of them, not turned away, and each conversion has the time of one: the
-// edit is made, though the three together take longer than the neighbour may wait.
+// An edit makes three conversions and has the turn for one at a time: after each, the turn goes
+// to who waits for it, and the edit stands in line again. So a reading is answered between two
+// of them, not turned away, be it of the neighbour or of the workspace of the edit. And each
+// conversion has the time of one: the edit is made, though the three together take longer than
+// anybody may wait.
 func TestAnEditGivesTheEngineBetweenItsConversions(t *testing.T) {
 	e, _, _ := twoTenants(t)
 	mine := e.token(alice, "read", "write")
@@ -697,6 +698,8 @@ func TestAnEditGivesTheEngineBetweenItsConversions(t *testing.T) {
 	other := seedID(2, 3)
 	e.sql(`DELETE FROM scene_doc_updates WHERE scene_id = $1`, other)
 	e.storeUpdates(other, []byte("quick"))
+	own := e.create(mine, "")
+	e.storeUpdates(own.ID, []byte("quick"))
 
 	// The conversions of the drawing whose stored record has eight bytes take a second each,
 	// and so does the reading of the state they result in, which has two.
@@ -707,7 +710,7 @@ func TestAnEditGivesTheEngineBetweenItsConversions(t *testing.T) {
 		const slow = (u) => { const n = new Uint8Array(u).length; if (n === 8 || n === 2) wait(1000); };
 		globalThis.drawDocumentForAgent = (first) => { slow(first); return JSON.stringify({ markdown: "um\n", warnings: [] }); };
 		globalThis.drawApplyMarkdown = () => { wait(1000); return JSON.stringify({ update: "AAA=", state: "AAA=", damaged: false, warnings: [] }); };`), 2, 10*time.Second)
-	// The neighbour waits 2.5 s at most, and the three conversions of the edit take 3 s.
+	// A reading waits 2.5 s at most, and the three conversions of the edit take 3 s.
 	e.srv.documentTurns.wait, e.srv.documentTurns.yield = 2500*time.Millisecond, 900*time.Millisecond
 
 	edit := make(chan resp)
@@ -716,12 +719,17 @@ func TestAnEditGivesTheEngineBetweenItsConversions(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	before := e.records(made.ID)
+	same := make(chan resp)
+	go func() { same <- e.agent("GET", "/api/v1/scenes/"+own.ID+"/document", mine.Secret, nil) }()
 	if r := e.agent("GET", "/api/v1/scenes/"+other+"/document", theirs.Secret, nil); r.status != 200 {
 		t.Errorf("the reading of the neighbour = %d %s", r.status, r.body)
 	}
+	if r := <-same; r.status != 200 {
+		t.Errorf("the reading of another drawing of the workspace = %d %s", r.status, r.body)
+	}
 	select {
 	case r := <-edit:
-		t.Fatalf("the edit ended before the reading of the neighbour: %d %s", r.status, r.body)
+		t.Fatalf("the edit ended before the two readings: %d %s", r.status, r.body)
 	default:
 	}
 	if r := <-edit; r.status != 200 || e.records(made.ID) == before {
