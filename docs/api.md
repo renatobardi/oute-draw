@@ -202,7 +202,8 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
 - **Token sem `read`** pode gravar, mas não fica sabendo o que havia: `warnings` só fala do Markdown enviado, e texto igual
   é gravado como qualquer outro, com `version` nova. A junção é a mesma dos outros tokens. Só quando o que fica e o que
   entra passam juntos de 1 MiB, tudo o que havia sai e o texto entra inteiro: aí o que alguém digita ao mesmo tempo se
-  perde. O tamanho se recusa (413) por duas contas que não se misturam:
+  perde. Com um documento gravado de centenas de KB, essa troca de tudo pode passar da memória ou do tempo: 422, e nada é
+  gravado. O tamanho se recusa (413) por duas contas que não se misturam:
   - **Só do Markdown enviado:** o texto que sozinho faz um documento de mais de 768 KiB, mesmo abaixo de 1 MiB. A resposta
     é a mesma sobre qualquer documento.
   - **Só do documento gravado:** com tudo apagado ele ainda passa de 255 KiB (marcas do que já esteve lá). A resposta,
