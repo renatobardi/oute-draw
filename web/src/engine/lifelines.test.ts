@@ -1374,8 +1374,9 @@ test("a ponta que a pessoa tira da linha à mão e põe de volta, sem a linha an
 // O que varia: outros diagramas no desenho (de 0 a 20; cópias iguais ou diagramas diferentes com os mesmos
 // participantes; em coluna para baixo e para cima, ao lado, quase alinhados e sorteados; nas duas ordens da lista; o
 // arrastado é o primeiro, o do meio ou o último), o par arrastado, as distâncias, a seleção que leva também uma peça de
-// outro diagrama, um ou vários passos, entrega no meio, eco do que já chegou, o botão ainda apertado quando o do outro
-// chega, a página que recarrega antes de receber, duas ou três páginas, quem ganha o empate, o que vem depois (edição
+// outro diagrama, a seleção que leva a linha de vida do participante (ou a linha e a autochamada dele), um ou vários
+// passos, entrega no meio, eco do que já chegou, o botão ainda apertado quando o do outro chega, o meio do arrasto à
+// vista da outra página, a página que recarrega antes de receber, duas ou três páginas, quem ganha o empate, o que vem depois (edição
 // à mão, teclado, Aplicar, restaurar, reabrir, desfazer, repetir e colar) e o que vem antes: o código editado de 12
 // jeitos e aplicado, o Aplicar desfeito e refeito, a ponta um pouco fora da linha, a página reaberta, a versão
 // restaurada e sessões sorteadas de edições comuns.
@@ -2293,3 +2294,45 @@ for (const by of [1, 2, -1, -2]) {
     for (const page of w.pages) assert.equal(Math.max(...miss(page.els).flat()), 0, JSON.stringify(miss(page.els)));
   });
 }
+
+test("em coluna, o participante que desceu e a cópia colada agora: a mensagem acima do começo da linha dele é da linha que começa mais perto, e vai com ela quando os participantes e as linhas da cópia andam juntos", async () => {
+  // A API desce 87 px: a linha dela passa a começar abaixo da primeira mensagem. O diagrama é colado 600 px acima, no
+  // mesmo x: a linha da API de baixo também alcança, de mais longe, a altura das mensagens de cima. A cópia é levada
+  // logo depois de colada, e a página ainda não viu as pontas dela paradas na linha.
+  const lone = await world(1, 1);
+  publish(lone, 0, drag(lone.pages[0].els, partsOf("api"), 0, 87));
+  const below = lone.pages[0].els;
+  assert.ok(lifeOf(below, "api").y > messageOf(below, "pessoa", "api").y, "a primeira mensagem ficou acima do começo da linha");
+  const waiting = tagged(below, "cima", 0, -600, { isDeleted: true });
+  const all = PEOPLE.map((id) => ["cima", id, "linha"] as const);
+  for (const first of [[...below, ...waiting], [...waiting, ...below]]) {
+    const w = await world(2, 3, first);
+    assert.equal(publish(w, 0, w.pages[0].els.map((e) => (tagOf(e) === "cima" ? { ...e, isDeleted: false, version: e.version + 1 } : e))), 0, "colar não escreve");
+    const written = publish(w, 0, drag(w.pages[0].els, taking(w.pages[0].els, all), 60, 0));
+    assert.ok(written > 0, "quem arrasta leva as pontas");
+    assert.equal(drain(w), 0, "quem recebe não escreve");
+    same2(w, "a cópia levada");
+    for (const page of w.pages) assert.equal(worst(page.els), 0, `a cópia levada: ${JSON.stringify(miss(page.els.filter((e) => tagOf(e) === "cima")))}`);
+  }
+});
+
+test("em coluna quase alinhada, Aplicar traz a linha de volta para a ponta: a página não guarda, dessa leitura, a linha do outro diagrama, e o participante arrastado depois leva a ponta", async () => {
+  // Com o participante novo no meio, a API fica 160 px à direita e a primeira mensagem acaba onde a API estava. Ao
+  // aplicar o código de antes, a linha da API volta para lá. Nessa leitura a linha mais perto da ponta, no lugar de
+  // antes, é a do diagrama de baixo, 3 px ao lado.
+  const code = await scene();
+  const next = await compiled(EDITED.find(([name]) => name === "participante novo no meio, e a primeira mensagem passa por ele")![1]);
+  const room = next.filter((e) => !code.some((c) => c.id === e.id)).map((e) => ({ ...e, isDeleted: true }));
+  for (const who of [0, 1]) {
+    const w = await world(2, 7, [...code, ...room, ...tagged(code, "baixo", 3, 1100)]);
+    publish(w, 0, applyEdited(next)(w.pages[0].els));
+    drain(w);
+    publish(w, 0, applyEdited(code)(w.pages[0].els));
+    assert.equal(drain(w), 0, "quem recebe o Aplicar não escreve");
+    for (const page of w.pages) assert.equal(worst(page.els), 0, "depois do Aplicar");
+    publish(w, who, drag(w.pages[who].els, pieces([["", "api"]]), -5, 46));
+    drain(w);
+    same2(w, `a API levada pela página ${who}`);
+    for (const page of w.pages) assert.equal(worst(page.els), 0, `a API levada pela página ${who}: ${JSON.stringify(miss(page.els.filter((e) => tagOf(e) === "" && !e.isDeleted)))}`);
+  }
+});
