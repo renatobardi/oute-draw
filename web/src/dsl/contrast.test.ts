@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { darkColor } from "../engine/dark.ts";
 import { applyCode } from "../agent/apply.ts";
 import { toSceneElement } from "../engine/draw.ts";
+import { safeElements } from "../engine/safe.ts";
 import { CONNECTOR, CONTRAST_COLORS, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
@@ -627,6 +628,63 @@ test("a peça duplicada leva o traço e a trama da mão: em todo diagrama e peç
   }
   assert.ok(checks > 30_000, `${checks}`);
   assert.equal(lost.length, 0, `${lost.length} de ${checks}:\n${lost.slice(0, 12).join("\n")}`);
+});
+
+// ---------------------------------------------------------------- a nota atravessa os filtros
+
+/** Salvar e reabrir, ou copiar e colar: o que passa pelo filtro do navegador (o do servidor tem a mesma lista). */
+const filtered = (elements: El[]) => safeElements(structuredClone(elements)) as El[];
+
+test("o que é da mão não se perde ao salvar e reabrir nem ao colar: em todo diagrama e peça, em qualquer ponto da sequência", async () => {
+  const on: StyleChange = { style: { palette: "contraste" } };
+  const off: StyleChange = { style: { palette: undefined } };
+  const lost: string[] = [];
+  let checks = 0;
+  for (const name of Object.keys(DIAGRAMS)) {
+    const saved = [...(await diagram(name)), ...handShapes()];
+    const role = (i: number) => roleChanges(saved)[i];
+    const sequences: StyleChange[][] = [[on, off], [on, role(4), { style: { color: "strong" } }, off]];
+    for (const stroke of STROKES)
+      for (const fill of FILLS) {
+        const edited = saved.map((e) => (textured(e) ? { ...e, strokeStyle: stroke, fillStyle: fill } : e)) as El[];
+        for (const sequence of sequences)
+          for (let at = 0; at < sequence.length; at++) {
+            // `free` nunca passa por filtro; `through` é salvo e reaberto a cada passo, e colado antes do passo `at`.
+            let free = edited;
+            let through = edited;
+            sequence.forEach((change, step) => {
+              if (step === at) {
+                free = duplicated(free);
+                through = [...through, ...filtered(duplicated(through).slice(through.length))];
+              }
+              const asked = step >= at ? withCopies(change) : change;
+              free = apply(free, asked);
+              through = filtered(apply(through, asked));
+              if (step < at) return;
+              const want = new Map(free.map((e) => [e.id, e]));
+              for (const e of through.filter((e) => textured(want.get(e.id)!)))
+                for (const key of ["strokeStyle", "fillStyle"] as const) {
+                  checks++;
+                  const [got, expected] = [e[key] ?? "solid", want.get(e.id)![key] ?? "solid"];
+                  if (got !== expected) lost.push(`${name}, ${e.id} ${key} ${stroke}/${fill}: ${got} em vez de ${expected}, passo ${step + 1}, colada antes do ${at + 1}`);
+                }
+            });
+          }
+      }
+  }
+  assert.ok(checks > 15_000, `${checks}`);
+  assert.equal(lost.length, 0, `${lost.length} de ${checks}:\n${lost.slice(0, 12).join("\n")}`);
+});
+
+test("o filtro do navegador só deixa passar em byHand traço e trama da lista", () => {
+  // Sem o `structuredClone` de `filtered`: a entrada funda o estoura antes de chegar ao filtro.
+  const of = (byHand: unknown) => (safeElements([{ id: "a", type: "rectangle", customData: { role: "dados", byHand } }]) as unknown as El[])[0].customData;
+  assert.deepEqual(of({ strokeStyle: "dashed", fillStyle: "cross-hatch" }), { role: "dados", byHand: { strokeStyle: "dashed", fillStyle: "cross-hatch" } });
+  for (const fill of ["hachure", "cross-hatch", "solid", "zigzag"]) assert.deepEqual(of({ fillStyle: fill }), { role: "dados", byHand: { fillStyle: fill } });
+  assert.deepEqual(of({ strokeStyle: "dotted", fillStyle: "<script>", html: "x", toString: 1 }), { role: "dados", byHand: { strokeStyle: "dotted" } });
+  const deep = JSON.parse(`${'{"fillStyle":'.repeat(5_000)}1${"}".repeat(5_000)}`);
+  for (const bad of ["solid", 7, true, null, [], ["dashed"], {}, { fillStyle: ["solid"] }, { strokeStyle: { toString: "dashed" } }, { fillStyle: "x".repeat(1_000_000) }, deep, JSON.parse('{"__proto__":{"fillStyle":"solid"}}')])
+    assert.deepEqual(of(bad), { role: "dados" }, JSON.stringify(bad)?.slice(0, 80));
 });
 
 // ---------------------------------------------------------------- o Preenchimento trocado à mão

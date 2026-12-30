@@ -152,6 +152,51 @@ func TestSafeLimitsCustomData(t *testing.T) {
 	}
 }
 
+// byHand says which stroke and fill the user set by hand (#425): it is saved with the
+// element, and nothing but a stroke and a fill of the closed lists goes in it.
+func TestSafeKeepsOnlyKnownTexturesByHand(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"strokeStyle":"dashed","fillStyle":"cross-hatch"}`:                    `{"fillStyle":"cross-hatch","strokeStyle":"dashed"}`,
+		`{"strokeStyle":"dotted","fillStyle":"zigzag"}`:                         `{"fillStyle":"zigzag","strokeStyle":"dotted"}`,
+		`{"strokeStyle":"solid","fillStyle":"hachure"}`:                         `{"fillStyle":"hachure","strokeStyle":"solid"}`,
+		`{"fillStyle":"solid"}`:                                                 `{"fillStyle":"solid"}`,
+		`{"strokeStyle":"dashed","fillStyle":"<script>","html":"x","a":[1]}`:    `{"strokeStyle":"dashed"}`,
+		`{"strokeStyle":{"x":"dashed"},"fillStyle":["solid"]}`:                  ``,
+		`{"strokeStyle":"` + strings.Repeat("d", 1<<20) + `"}`:                  ``,
+		strings.Repeat(`{"fillStyle":`, 5000) + `1` + strings.Repeat(`}`, 5000): ``,
+		`{}`:        ``,
+		`"solid"`:   ``,
+		`7`:         ``,
+		`null`:      ``,
+		`["solid"]`: ``,
+	} {
+		for _, el := range []string{
+			`{"id":"a","type":"rectangle","customData":{"role":"dados","byHand":` + in + `}}`,
+			`{"id":"a","kind":"rectangle","role":"dados","custom":{"byHand":` + in + `}}`,
+		} {
+			for name, out := range map[string][]json.RawMessage{"Safe": Canonical(first(Safe(els(t, el)))), "Served": Served(els(t, el))} {
+				if len(out) != 1 {
+					t.Fatalf("%s dropped %.120s", name, el)
+				}
+				c := custom(t, out[0])
+				got := ""
+				if c["byHand"] != nil {
+					// Keys in order: what is compared is what the note says.
+					var note any
+					if err := json.Unmarshal(c["byHand"], &note); err != nil {
+						t.Fatal(err)
+					}
+					sorted, _ := json.Marshal(note)
+					got = string(sorted)
+				}
+				if got != want || string(c["role"]) != `"dados"` {
+					t.Errorf("%s(%.120s) byHand = %.120q, want %q", name, el, got, want)
+				}
+			}
+		}
+	}
+}
+
 func first(list []json.RawMessage, _ int, _ bool) []json.RawMessage { return list }
 
 var hostileLinks = []string{
