@@ -364,6 +364,10 @@ test("draw.io: texto solto de largura fixa reaberto aqui volta com a largura fix
       assert.equal(loose.autoResize, true, `${JSON.stringify(text)} fonte ${fontSize}`);
     }
   }
+  // O que o guia diz que se perde: a caixa alarga até a maior palavra caber, e a quebra é refeita.
+  const narrow = await openedText(writeDrawio({ elements: [free("uma palavracompridademais aqui", { autoResize: false, width: 40 })], title: "t" }));
+  assert.equal(narrow.autoResize, false);
+  assert.ok(narrow.width > 40 && narrow.text.split("\n").length === 3, `${narrow.width} px, ${JSON.stringify(narrow.text)}`);
 });
 
 const fileWith = (value, style) => `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="t" value="${value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/\n/g, "&#10;")}" style="${style}" vertex="1" parent="1"><mxGeometry x="100" y="200" width="200" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
@@ -373,6 +377,9 @@ test("draw.io: só o valor que a exportação daqui escreve volta com linha em b
   const text = async (value, style = PINNED) => (await openedText(fileWith(value, style)))?.originalText;
   assert.equal(await text('<div style="line-height:1.25"><br>a<br><br>b<br></div>'), "\na\n\nb\n");
   assert.equal(await text('<div style="line-height:1.25">&lt;img src=x onerror=alert(1)&gt;<br></div>'), "<img src=x onerror=alert(1)>\n");
+  // O que o guia diz que se perde: espaços seguidos viram um, e a entrelinha volta a ser a do editor.
+  assert.equal(await text('<div style="line-height:1.35">a   b<br>  </div>'), "a b\n");
+  assert.equal((await openedText(fileWith('<div style="line-height:1.35">a<br>b</div>', PINNED))).lineHeight, 1.25);
   // Qualquer marca além do `<br>`, outro atributo no `<div>` ou célula sem `html=1`: as linhas em branco saem, como na base.
   assert.equal(await text('<div style="line-height:1.25">a<br><br><img src=x onerror=alert(1)>b<br></div>'), "a\nb");
   assert.equal(await text('<div style="line-height:1.25">a<br><br></div><script>alert(1)</script>'), "a\nalert(1)");

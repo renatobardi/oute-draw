@@ -61,12 +61,18 @@ No menu do desenho (workspace, **Exportar…**) ou no menu do editor.
   Um texto solto novo de uma linha, como o rótulo de uma seta feita pelo código, sai no meio da caixa dele. Um de várias
   linhas ou de largura fixa sai preso no alto, com a primeira linha onde o editor a mostra. Só o de largura fixa o draw.io
   quebra sozinho.
+  Um texto solto que veio de um arquivo e mudou de texto ou de tamanho aqui sai como um novo: na caixa que o editor
+  mostra, com o tamanho da letra, a cor e o alinhamento do editor. Só movido ou girado, ele sai na caixa do arquivo.
+  Reaberto aqui, o texto preso no alto volta com as mesmas linhas, as em branco também, e o de largura fixa continua com
+  largura fixa.
   Perdas que ficam ([#554](https://github.com/renatobardi/oute-draw/issues/554)):
   - o draw.io usa a fonte dele: o texto pode passar dos lados da caixa, e o de largura fixa pode quebrar em outro ponto;
-  - um texto que veio de um arquivo e foi mudado aqui fica com a entrelinha do draw.io, um pouco menor;
-  - reaberto aqui, o texto perde as linhas em branco, e o de largura fixa deixa de ter largura fixa;
-  - um `.drawio` exportado antes da #554 e reaberto aqui sai de novo com o texto no alto, porque o estilo do arquivo é
-    mantido.
+  - o texto de arquivo mudado aqui perde a caixa e as margens (`spacing`) que tinha no arquivo; se o texto mudou, perde
+    também a formatação (negrito, cor de um trecho);
+  - reaberto aqui, o texto volta com a entrelinha do editor (1,25), e espaços seguidos viram um só;
+  - reaberto aqui, o texto de largura fixa é quebrado de novo, e a caixa alarga se uma palavra não couber nela;
+  - um `.drawio` exportado antes da #554 e reaberto aqui sai de novo com o texto no alto, enquanto ele não mudar aqui: o
+    estilo do arquivo é mantido.
 - **Visio (`.vsdx`):** uma página com formas, textos, imagens PNG, JPEG e GIF e setas presas às formas. Imagem de outro
   tipo (SVG, WebP) não vai.
 
