@@ -29,9 +29,16 @@ var handValues = map[string]map[string]bool{
 	"fillStyle":   {"solid": true, "hachure": true, "cross-hatch": true, "zigzag": true},
 }
 
+// maxByHandBytes is well above the longest note the app writes; a longer one is
+// dropped without being read.
+const maxByHandBytes = 256
+
 // safeByHand keeps of byHand only the values of handValues. out is nil when nothing is
 // left.
 func safeByHand(raw json.RawMessage) (out json.RawMessage, changed bool) {
+	if len(raw) > maxByHandBytes {
+		return nil, true
+	}
 	note := asObject(raw)
 	n := len(note)
 	for k, v := range note {
