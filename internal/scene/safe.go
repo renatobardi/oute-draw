@@ -19,8 +19,35 @@ var ElementTypes = map[string]bool{
 }
 
 // customKeys are the keys of an element's customData the app reads: the role of a
-// node, the diagram code it came from, its icon and what a draw.io import keeps.
-var customKeys = map[string]bool{"role": true, "dsl": true, "icon": true, "drawio": true}
+// node, the diagram code it came from, its icon, what a draw.io import keeps and the
+// stroke and fill set by hand.
+var customKeys = map[string]bool{"role": true, "dsl": true, "icon": true, "drawio": true, "byHand": true}
+
+// handValues are what byHand may say: the stroke and fill styles of the canvas.
+var handValues = map[string]map[string]bool{
+	"strokeStyle": {"solid": true, "dashed": true, "dotted": true},
+	"fillStyle":   {"solid": true, "hachure": true, "cross-hatch": true, "zigzag": true},
+}
+
+// safeByHand keeps of byHand only the values of handValues. out is nil when nothing is
+// left.
+func safeByHand(raw json.RawMessage) (out json.RawMessage, changed bool) {
+	note := asObject(raw)
+	n := len(note)
+	for k, v := range note {
+		var s string
+		if json.Unmarshal(v, &s) != nil || !handValues[k][s] {
+			delete(note, k)
+		}
+	}
+	switch {
+	case len(note) == 0:
+		return nil, true
+	case len(note) < n:
+		return encode(note), true
+	}
+	return raw, false
+}
 
 // MaxLinkBytes bounds the link of an element.
 const MaxLinkBytes = 2048
@@ -41,8 +68,9 @@ func ValidLink(link string) bool {
 //
 // A type outside the list drops the element. An element without a type is kept: no
 // canvas draws it, and the stored tombstones of old drawings may lack one. customData
-// loses the keys the app does not use, and a link that is not an absolute http, https
-// or mailto address becomes null; neither is a reason to lose the element.
+// loses the keys the app does not use (and byHand what is not a stroke or a fill), and
+// a link that is not an absolute http, https or mailto address becomes null; neither is
+// a reason to lose the element.
 func safeEngine(o object) (keep, changed bool) {
 	if raw, ok := o["type"]; ok {
 		var t string
@@ -62,7 +90,18 @@ func safeEngine(o object) (keep, changed bool) {
 					delete(custom, k)
 				}
 			}
-			if len(custom) != n {
+			edited := len(custom) != n
+			if note, has := custom["byHand"]; has {
+				out, cut := safeByHand(note)
+				switch {
+				case out == nil:
+					delete(custom, "byHand")
+				case cut:
+					custom["byHand"] = out
+				}
+				edited = edited || cut
+			}
+			if edited {
 				o["customData"] = encode(custom)
 				changed = true
 			}

@@ -19,8 +19,14 @@ export const ELEMENT_TYPES: ReadonlySet<string> = new Set([
   "frame",
 ]);
 
-/** As chaves de `customData` que o app lê: papel do nó, código do diagrama, ícone e o que a importação do draw.io guarda. */
-const CUSTOM_KEYS: ReadonlySet<string> = new Set(["role", "dsl", "icon", "drawio"]);
+/** As chaves de `customData` que o app lê: papel do nó, código do diagrama, ícone, o que a importação do draw.io guarda e o traço e a trama postos à mão. */
+const CUSTOM_KEYS: ReadonlySet<string> = new Set(["role", "dsl", "icon", "drawio", "byHand"]);
+
+/** O que `byHand` pode dizer: os estilos de traço e de trama do canvas. */
+const HAND_VALUES: ReadonlyMap<string, ReadonlySet<unknown>> = new Map([
+  ["strokeStyle", new Set<unknown>(["solid", "dashed", "dotted"])],
+  ["fillStyle", new Set<unknown>(["solid", "hachure", "cross-hatch", "zigzag"])],
+]);
 
 export const MAX_LINK = 2048;
 
@@ -34,12 +40,20 @@ export const validLink = (link: unknown): link is string => typeof link === "str
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** `byHand` só com os valores de `HAND_VALUES`: o mesmo objeto quando nada sai, `null` quando nada fica. */
+const safeByHand = (raw: unknown): unknown => {
+  if (!isObject(raw)) return null;
+  const all = Object.entries(raw);
+  const kept = all.filter(([k, v]) => HAND_VALUES.get(k)?.has(v));
+  return !kept.length ? null : kept.length === all.length ? raw : Object.fromEntries(kept);
+};
+
 /** Diz se o canvas pode receber um elemento deste tipo. */
 export const allowedType = (type: unknown): boolean => typeof type === "string" && ELEMENT_TYPES.has(type);
 
 /**
  * O elemento como o canvas pode receber, ou `null` quando o tipo está fora da lista. `customData` perde
- * as chaves que o app não usa, e o link que não é um endereço aceito vira `null`. O elemento que não
+ * as chaves que o app não usa (e `byHand`, o que não é traço nem trama), e o link que não é um endereço aceito vira `null`. O elemento que não
  * precisa de mudança volta o mesmo objeto.
  */
 export const safeElement = <T>(raw: T): T | null => {
@@ -48,8 +62,14 @@ export const safeElement = <T>(raw: T): T | null => {
   const edit = () => (out === raw ? (out = { ...raw }) : out);
   if (raw.customData !== undefined && raw.customData !== null) {
     if (!isObject(raw.customData)) delete edit().customData;
-    else if (Object.keys(raw.customData).some((k) => !CUSTOM_KEYS.has(k))) {
-      edit().customData = Object.fromEntries(Object.entries(raw.customData).filter(([k]) => CUSTOM_KEYS.has(k)));
+    else {
+      const data = raw.customData;
+      const note = Object.hasOwn(data, "byHand") ? safeByHand(data.byHand) : undefined;
+      if (note === null || note !== data.byHand || Object.keys(data).some((k) => !CUSTOM_KEYS.has(k))) {
+        edit().customData = Object.fromEntries(
+          Object.entries(data).flatMap(([k, v]) => (!CUSTOM_KEYS.has(k) || (k === "byHand" && note === null) ? [] : [[k, k === "byHand" ? note : v]])),
+        );
+      }
     }
   }
   if (raw.link !== undefined && raw.link !== null && !validLink(raw.link)) edit().link = null;
