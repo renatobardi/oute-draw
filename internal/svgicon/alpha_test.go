@@ -21,8 +21,9 @@ func TestSeeThroughColoursStaySeeThrough(t *testing.T) {
 		want color.NRGBA
 	}{
 		"as duas paradas pela metade": {half + `<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{128, 0, 128, 128}},
-		"a parada invisível não tinge": {grad(`<stop stop-color="#f00"/><stop offset="1" stop-color="#00f" stop-opacity="0"/>`) +
-			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
+		// As the browser paints it: the colour goes to blue while the opacity goes to nothing.
+		"a parada invisível tinge o trecho até ela": {grad(`<stop stop-color="#f00"/><stop offset="1" stop-color="#00f" stop-opacity="0"/>`) +
+			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{170, 0, 85, 128}},
 		"sombra sobre uma cor": {grad(`<stop stop-opacity="0.3"/><stop offset="1" stop-opacity="0"/>`) +
 			`<rect ` + full + ` fill="#00f"/><rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{0, 0, 217, 255}},
 		"toda invisível": {grad(`<stop stop-color="#f00" stop-opacity="0"/>`) +
