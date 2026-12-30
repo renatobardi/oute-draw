@@ -633,9 +633,12 @@ const restyleWith = (
     if (m?.k === "node") {
       const icon = iconOf(el);
       const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(el), iconStyle(icon), !icon || insideOf(el));
-      // O quadrado da peça não se pinta: a peça é o desenho (#451).
-      const own = icon && isPiece(icon) && !cardOf(el) ? { strokeColor: "transparent", backgroundColor: "transparent", strokeWidth: 1 } : { strokeColor, backgroundColor, strokeWidth };
-      set(el, { ...sketch, ...(does.has("color") ? { ...weave(el, partOf(el), roleOfTile(el)), ...own } : {}) });
+      // O quadrado da peça não se pinta: a peça é o desenho (#451). Invisível, fica contínuo e sólido, sem trama de paleta.
+      const own =
+        icon && isPiece(icon) && !cardOf(el)
+          ? { strokeColor: "transparent", backgroundColor: "transparent", strokeWidth: 1, strokeStyle: "solid", fillStyle: "solid" }
+          : { ...(does.has("color") ? weave(el, partOf(el), roleOfTile(el)) : {}), strokeColor, backgroundColor, strokeWidth };
+      set(el, { ...sketch, ...(does.has("color") ? own : {}) });
     } else if (m?.k === "nside") {
       // Lateral do bloco: o tom do papel do nó, mais escuro; assim vale também na paleta do time (#447).
       const tile = nodeOf.get(m.id);

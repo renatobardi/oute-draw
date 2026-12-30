@@ -1,4 +1,4 @@
-// O roteiro "contra a base" do estilo (#425, scripts/contra-a-base/estilo.mjs) mede o que diz medir: lê os seis
+// O roteiro "contra a base" do estilo (#425, scripts/contra-a-base/estilo.mjs) mede o que diz medir: lê os sete
 // diagramas e falha quando um deles não é lido.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,11 +14,11 @@ after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true }))
 const compara = (base) =>
   spawnSync(process.execPath, [join(root, "scripts/contra-a-base/estilo.mjs"), "compara"], { encoding: "utf8", env: { ...process.env, OUTE_BASE: base, OUTE_OPERACOES: "120", OUTE_SEMENTE: "7" } });
 
-test("a comparação lê as peças próprias de cada um dos seis diagramas", () => {
+test("a comparação lê as peças próprias de cada um dos sete diagramas", () => {
   const run = compara(root);
   assert.equal(run.status, 0, run.stderr);
   const read = Object.fromEntries([...run.stdout.matchAll(/^diagrama (\S+): (.+)$/gm)].map(([, name, parts]) => [name, parts.split(", ").map((p) => p.split(" ")[0])]));
-  const own = { arquitetura: ["node", "group"], isometrico: ["nside"], sequencia: ["life", "msg"], raia: ["group", "edge"], tabela: ["nfield", "nkey", "nrule"], grade: ["board", "brule", "bname"] };
+  const own = { arquitetura: ["node", "group"], isometrico: ["nside"], pecas: ["node", "icon"], sequencia: ["life", "msg"], raia: ["group", "edge"], tabela: ["nfield", "nkey", "nrule"], grade: ["board", "brule", "bname"] };
   assert.deepEqual(Object.keys(read), Object.keys(own), run.stdout);
   for (const [name, parts] of Object.entries(own)) for (const part of parts) assert.ok(read[name].includes(part), `${name} sem ${part}: ${read[name]}`);
   assert.match(run.stdout, /estilo do time [1-9]/);

@@ -2,10 +2,10 @@
 // árvore lado a lado, sem servidor nem navegador. Instala as dependências do web nas duas, se faltarem. Na raiz:
 //   OUTE_BASE=<checkout da base> OUTE_SEMENTE=<n> node scripts/contra-a-base/estilo.mjs compara|carga
 //
-// compara: sorteia operações do uso real sobre seis diagramas (arquitetura, isométrico, sequência, raia, tabela e grade),
+// compara: sorteia operações do uso real sobre sete diagramas (arquitetura, isométrico, peças, sequência, raia, tabela e grade),
 // com formas feitas à mão que têm papel, aplica as mesmas na base e no PR e compara TODOS os campos de todos os
 // elementos depois de cada uma. Um código que a linguagem não lê faz o roteiro falhar, e o começo da saída diz as peças que
-// cada diagrama trouxe. As operações: trocar Cor, Acabamento, Tipo, Conector ou Texto; um estilo pronto; um estilo do time; ligar e
+// cada diagrama trouxe. As peças (#451) têm diagrama próprio. As operações: trocar Cor, Acabamento, Tipo, Conector ou Texto; um estilo pronto; um estilo do time; ligar e
 // tirar a paleta (a do Padrão do Draw, a do Alto contraste ou nenhuma); trocar o papel de uma ou várias peças; mover,
 // redimensionar e apagar peças; desfazer; reabrir o desenho; Aplicar o código de novo (os elementos do código saem do
 // layout, a paleta sai e o feito à mão fica); repetir a operação anterior.
@@ -15,6 +15,7 @@
 // Com eles fica fora o texto escuro sobre trama posta à mão (a base o deixa claro).
 // E as laterais do bloco isométrico na troca de papel: a base as deixa com a cor do papel de antes (defeito achado na #425).
 // Por isso a troca de papel que alcança um bloco escolhe, nas duas árvores, o quadrado e as laterais dele.
+// E o ícone claro sobre trama posta à mão: o PR o passa para a tinta escura (sem trama da mão aqui, não acontece).
 //
 // carga: 5.000 nós no mesmo lugar, um repintar de Cor, ligar o Alto contraste e sair dele.
 import { spawnSync } from "node:child_process";
@@ -60,6 +61,7 @@ const fixture = readFileSync(join(root, "web/test/fixtures/arquitetura.dsl"), "u
 const DIAGRAMS = {
   arquitetura: fixture,
   isometrico: `estilo vista: isométrica\n${fixture}`,
+  pecas: `a "Um" [icone: peca-servidor, papel: servico]\nb "Dois" [icone: peca-servidor, papel: mensageria]\nc "Três" [papel: dados]\na > b\nb > c`,
   sequencia: `sequencia\nservico "API" [papel: servico]\ndb "Banco" [papel: dados]\nservico > db : grava\ndb --> servico : ok`,
   raia: `raia\ngrupo "Pessoa" papel: pessoa {\n  a "Pede" [papel: pessoa]\n}\ngrupo "Time" {\n  b "Faz" [papel: servico]\n  c "Entrega" [papel: destaque]\n}\na > b\nb > c`,
   tabela: `tabela\ncliente "Cliente" [papel: dados] { id: uuid chave; nome: texto }\npedido "Pedido" [papel: servico] {\n  id: uuid chave\n  cliente: uuid ref\n}\ncliente 1 > * pedido : faz`,
