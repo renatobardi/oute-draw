@@ -2516,6 +2516,31 @@ test("a mensagem posta à mão abaixo do fim da linha de vida continua fora dela
   assert.equal(endOf(out, "pessoa", "api", 1), line.x + 40, "e a que estava na linha vai");
 });
 
+test("desenho hostil: participante, linha e mensagem com código que não é texto são ignorados, como na main: o participante anda e nada se escreve", async () => {
+  const first = await scene();
+  for (const bad of [7, true]) {
+    const swap = (v: unknown) => (v === "api" ? bad : v);
+    const els = first.map((e: any) => (e.customData?.dsl ? { ...e, customData: { ...e.customData, dsl: { ...e.customData.dsl, id: swap(e.customData.dsl.id), from: swap(e.customData.dsl.from), to: swap(e.customData.dsl.to) } } } : e));
+    const follow = followLifelines();
+    assert.equal(follow.behind(els).size, 0);
+    const moved = els.map((e: any) => (e.id === "dsl-n-api" ? { ...e, x: e.x + 40, version: e.version + 1 } : e));
+    assert.deepEqual([...follow.behind(moved).keys()], [], `${bad}: nem a linha nem as pontas vão`);
+  }
+});
+
+test("desenho hostil: o nome e a pílula com `edge` que não é texto são ignorados, como na main, mesmo com a mensagem de id igual: a ponta vai e eles ficam", async () => {
+  const first = await scene();
+  const els = first.map((e: any) => (e.id === "dsl-e-0" ? { ...e, id: 7 } : e.customData?.dsl?.edge === "dsl-e-0" ? { ...e, customData: { ...e.customData, dsl: { ...e.customData.dsl, edge: 7 } } } : e));
+  const tags = els.filter((e: any) => e.customData?.dsl?.edge === 7).map((e: any) => e.id);
+  assert.ok(tags.length > 0, "a mensagem tem nome ou pílula");
+  const follow = followLifelines();
+  assert.equal(follow.behind(els).size, 0);
+  const moved = els.map((e: any) => (e.id === "dsl-n-pessoa" ? { ...e, x: e.x + 40, version: e.version + 1 } : e));
+  const out = follow.behind(moved);
+  assert.ok(out.has(7 as never), "a mensagem vai com a linha");
+  for (const id of tags) assert.ok(!out.has(id), `${id} fica`);
+});
+
 test("desenho hostil: um participante de mesmo código com x que não é número, antes do de verdade na lista, não impede o de verdade de levar a linha e as pontas", async () => {
   const first = await scene();
   for (const bad of [NaN, Infinity]) {
