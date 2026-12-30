@@ -8,12 +8,15 @@ import { compileDiagram } from "../src/dsl/compile.ts";
 import { parseCode } from "../src/dsl/index.ts";
 import { textWidth } from "../src/dsl/layout.ts";
 import { toSceneElement } from "../src/engine/draw.ts";
+import { createOpeners } from "../src/engine/open.ts";
 import { importPage } from "../src/formats/drawio-import.ts";
 import { readDrawio } from "../src/formats/drawio-read.ts";
 import { htmlLabel, metaOf, parseStyle } from "../src/formats/drawio-scene.ts";
 import { writeDrawio } from "../src/formats/drawio-write.ts";
 import { writeVsdx } from "../src/formats/vsdx.ts";
 import { parseXml } from "../src/formats/xml.ts";
+
+import { fakeEngine, pointOf } from "./motor.mjs";
 
 const SOURCES = {
   sequencia: `sequencia
@@ -345,6 +348,71 @@ test("draw.io: a cópia de um texto de arquivo sai onde a cópia está, e não o
       assert.deepEqual([kept.x, kept.y, kept.width, kept.height], [100, 200, 60, 120], `${align} ${valign}`);
     }
   }
+});
+
+/** O texto solto de um arquivo, antes e depois de o motor o medir: o caminho do editor e do workspace. */
+const settled = async (xml, factor, extra) => {
+  const [page] = await readDrawio(new TextEncoder().encode(xml));
+  const { elements } = importPage(page);
+  const out = await createOpeners(fakeEngine(factor, extra)).settleImported(elements);
+  const text = (list) => list.find((e) => e.type === "text" && metaOf(e)?.part === "main");
+  return { before: text(elements), after: text(out) };
+};
+const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01;
+const SIDE = { left: 0, center: 0.5, right: 1 };
+const HEIGHT = { top: 0, middle: 0.5, bottom: 1 };
+
+test("draw.io: num arquivo de fora, o motor medir outra largura não tira o texto solto do lugar", async () => {
+  const wrong = [];
+  let total = 0;
+  for (const align of ["left", "center", "right"]) {
+    for (const valign of ["top", "middle", "bottom"]) {
+      for (const rotation of [0, 45, 90]) {
+        for (const height of [19, 20, 60]) {
+          for (const wraps of [false, true]) {
+            for (const [factor, extra] of [[0.6, 0], [1, 0], [1.6, 0], [1, 1]]) {
+              const xml = foreignFile({ lines: 1, fontSize: 16, valign, align, wraps, height, rotation, html: true, spacing: "", grouped: false });
+              const { before, after } = await settled(xml, factor, extra);
+              total++;
+              const about = `${align} ${valign}, ${rotation} graus, altura ${height}${wraps ? ", largura fixa" : ""}, motor ${factor} e ${extra} linha(s) a mais`;
+              // O ponto que o arquivo fixa (o lado do alinhamento e o alto, o meio ou o pé) não anda. Quando o motor quebra
+              // em mais linhas, o texto cresce para baixo, como na base: o draw.io pode quebrar de outro jeito.
+              const grown = wraps && extra > 0;
+              const [fx, fy] = [SIDE[align], grown ? 0 : HEIGHT[valign]];
+              if (!near(pointOf(after, fx, fy), pointOf(before, fx, fy))) wrong.push(`${about}: andou de ${pointOf(before, fx, fy)} para ${pointOf(after, fx, fy)}`);
+              // Centralizado e no meio: o meio do texto é o meio da caixa do arquivo (a de 60 px de largura em 100, 200).
+              else if (!grown && align === "center" && valign === "middle" && !near(pointOf(after, 0.5, 0.5), [130, 200 + height / 2])) wrong.push(`${about}: o meio do texto ficou em ${pointOf(after, 0.5, 0.5)}`);
+              // No alto e no pé, a entrada é a de antes: a regra da caixa de uma linha é só do texto no meio.
+              else if (!wraps && valign !== "middle" && (before.lineHeight !== 1.25 || Math.abs(before.y - (valign === "top" ? 204 : 200 + height - 20 - 4)) > 0.01)) wrong.push(`${about}: entrou em y ${before.y}, com entrelinha ${before.lineHeight}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} de ${total} fora do lugar`);
+});
+
+test("draw.io: reaberto aqui com outra largura medida (fonte trocada, texto feito pelo código), o texto não sai do lugar", async () => {
+  const wrong = [];
+  let total = 0;
+  for (const text of ["POST /pedido", "um\ndois", "um\n\ndois\n"]) {
+    for (const textAlign of ["left", "center", "right"]) {
+      for (const angle of [0, 45, 90]) {
+        // 5 é a letra à mão: volta como a sem serifa, com outra largura.
+        for (const fontFamily of [6, 5]) {
+          for (const factor of [0.75, 1.3]) {
+            const el = free(text, { textAlign, angle: (angle * Math.PI) / 180, fontFamily });
+            const { after } = await settled(writeDrawio({ elements: [el], title: "t" }), factor, 0);
+            total++;
+            const [fx, fy] = [SIDE[textAlign], text.includes("\n") ? 0 : 0.5];
+            if (!near(pointOf(after, fx, fy), pointOf(el, fx, fy))) wrong.push(`${JSON.stringify(text)} ${textAlign}, ${angle} graus, fonte ${fontFamily}, motor ${factor}: estava em ${pointOf(el, fx, fy)} e voltou em ${pointOf(after, fx, fy)}`);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} de ${total} fora do lugar`);
 });
 
 test("draw.io: texto solto reaberto aqui volta na mesma caixa e com a mesma entrelinha", async () => {
