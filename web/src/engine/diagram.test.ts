@@ -3313,7 +3313,7 @@ const diferentes = (a: El[], b: El[]) => {
   return vivas(a) === vivas(b) ? out : [...out, { id: "a mais" } as El];
 };
 
-test("duas pessoas com atraso de rede e empate de versão: depois do gesto de uma (um passo movido, Ctrl+A e Alt e arrastar, ou Alt só com o quadro), a outra arrasta o quadro 1 s ou 11 s depois, devagar ou depressa, e desfaz; as duas telas terminam como se a primeira só tivesse assistido sem receber nada; raia nas duas direções e grupo de um e de dois níveis (#589)", async () => {
+test("duas pessoas com atraso de rede e empate de versão: depois do gesto de uma (um passo movido, Ctrl+A e Alt e arrastar, ou Alt só com o quadro), a outra arrasta o quadro 1 s ou 11 s depois, devagar ou depressa, desfaz e refaz; as duas telas terminam como se a primeira só tivesse assistido sem receber nada; raia nas duas direções e grupo de um e de dois níveis (#589)", async () => {
   const cenas = [
     { nome: "raia para a direita", els: await scene(`${RAIA("direita")}um > quatro : dentro\n`), passo: "um" },
     { nome: "raia para baixo", els: await scene(`${RAIA("baixo")}um > quatro : dentro\n`), passo: "um" },
@@ -3371,12 +3371,19 @@ test("duas pessoas com atraso de rede e empate de versão: depois do gesto de um
               rede.segue(1, true);
               rede.envia(1);
               rede.esvazia();
-              return { movido, desfeito: [t1.cena, t2.cena] };
+              const desfeito = [t1.cena, t2.cena];
+              // E o Ctrl+Shift+Z dela: o que o Ctrl+Z mudou volta ao que o arrasto deixou.
+              const arrastado = porId(movido[1]);
+              rede.escreve(1, t2.cena.map((e) => (arrastado.has(e.id) && !mesmoLugar(e, arrastado.get(e.id)!) ? { ...arrastado.get(e.id)!, version: e.version + 1 } : e)));
+              rede.segue(1, true);
+              rede.envia(1);
+              rede.esvazia();
+              return { movido, desfeito, refeito: [t1.cena, t2.cena] };
             };
             const [sozinha, juntas] = [rodar(false), rodar(true)];
             combinacoes++;
             let ruim = false;
-            for (const [etapa, esperada, telas] of [["depois do arrasto", sozinha.movido[1], juntas.movido], ["depois do Ctrl+Z", sozinha.desfeito[1], juntas.desfeito]] as const)
+            for (const [etapa, esperada, telas] of [["depois do arrasto", sozinha.movido[1], juntas.movido], ["depois do Ctrl+Z", sozinha.desfeito[1], juntas.desfeito], ["depois do Ctrl+Shift+Z", sozinha.refeito[1], juntas.refeito]] as const)
               telas.forEach((tela, i) => {
                 const fora = diferentes(esperada, tela);
                 if (!fora.length) return;
