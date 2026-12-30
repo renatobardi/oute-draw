@@ -565,7 +565,27 @@ está em [Outros formatos](formatos.md).
 - Mover um nó traça de novo as ligações dele, com o conector do estilo: dobras em ângulo reto, pontas na borda e o rótulo ao lado. A
   linha não desvia dos outros nós, como no painel "Estilo do diagrama"; "Aplicar" desvia. Fica como está a ligação com dobra posta à mão.
 - Arrastar o quadro de um grupo leva o que o código pôs nele e está dentro dele: nós, grupos, notas, destaques e as setas entre eles. O nó
-  que foi arrastado para fora do quadro e o que foi desenhado à mão ficam. Numa raia, a faixa anda sozinha.
+  que foi arrastado para fora do quadro e o que foi desenhado à mão ficam.
+  - Um quadro que anda leva as peças do código dele, ou de um grupo de dentro, que estavam dentro dele no último repouso.
+  - O quadro de dentro que vai junto leva o que está dentro dele, mesmo o que passa da borda do quadro de fora.
+  - A etiqueta e o nome do quadro vão com a caixa dele.
+  - Numa raia, a faixa leva os passos, os nomes e as setas dela, e não tem grupo filho.
+  - Com uma cópia do mesmo código por cima, a peça pode ficar com a cópia. Ela fica se também está dentro da cópia e o lugar dela ali
+    se repete em mais cópias do que no quadro que anda. O lugar é relativo ao canto, arredondado a 1 px, com 1 px de folga. No empate
+    vale o último quadro antes dela na ordem do desenho; sem nenhum antes, ela vai.
+  - Com mais de 100 cópias só se comparam os quadros que tocam o que anda. Acima de 1 milhão de comparações por repouso, o quadro
+    leva tudo o que contém.
+  - Um quadro girado leva o que está dentro dele girado. Girar não leva nada.
+  - Ao soltar, uma faixa que passa a cobrir outra volta à linha ou à coluna dela. Se ainda cobre, volta ao lugar de antes.
+  - Com Alt e arrastar, a cópia nova fica no lugar, com tudo o que não foi selecionado. O original leva só o que foi selecionado com
+    ele. Vale também com o Alt apertado no meio do arrasto: o que já tinha ido volta para a cópia. A faixa original que cobre outra
+    ao soltar vai para depois da última.
+  - Ctrl+Z desfaz o gesto inteiro, e as setas voltam ao traçado de antes. Se o quadro faz a volta exata da última viagem, as peças
+    que ele cobriu paradas ficam onde estão. Guarda-se até 50 mil registros no total.
+  - A regra da faixa só vale para quadros de raia: o grupo de um fluxo desenhado junto fica onde foi solto.
+  - Um desenho salvo antes da marca de raia (`lane`) usa o documento da cena para saber que há raia. Se ele já misturava um fluxo e
+    uma raia colada, "Aplicar" grava a marca.
+  - Trocar a ordem das faixas arrastando não vale: a ordem é a do código.
 - Enquanto o desenho diz o mesmo que o texto escrito, o texto fica como está. Quando o desenho
   muda, o código é reescrito na forma canônica e **os comentários se perdem**.
 - Texto escrito e não aplicado continua no campo ao fechar e reabrir o painel, enquanto o desenho
