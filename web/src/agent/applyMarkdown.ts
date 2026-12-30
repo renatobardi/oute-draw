@@ -49,25 +49,6 @@ const DAMAGED = "Há registro do documento que não pôde ser lido: o estado jun
 /** O maior número que uma cópia do documento pode ter. */
 const LAST_CLIENT = 0xffffffff;
 
-/** Mais níveis de `try` do que montar ou abrir um documento chega a ter, um dentro do outro. */
-const TRY_LEVELS = 1000;
-
-/**
- * Solta o que o interpretador do servidor ainda guarda de um trabalho terminado. Ele não limpa a pilha dos blocos `try`
- * ao sair deles: cada nível fica com o escopo do último bloco que passou por ali, e toda transação do Yjs é um bloco
- * `try`. Um documento montado e largado continua assim na memória, até outro bloco chegar ao mesmo nível. Blocos vazios,
- * um dentro do outro, tomam esses lugares. Devolve quantos foram.
- */
-const letGo = (levels = TRY_LEVELS): number => {
-  let below = 0;
-  try {
-    if (levels > 0) below = letGo(levels - 1);
-  } finally {
-    below++;
-  }
-  return below;
-};
-
 /** O gravado com tudo apagado: o documento, a mudança que apagou e quanto ele ainda ocupa. */
 const emptied = (updates: Uint8Array[]) => {
   const { doc } = open(updates);
@@ -76,13 +57,6 @@ const emptied = (updates: Uint8Array[]) => {
   const fragment = doc.getXmlFragment(DOC_FIELD);
   doc.transact(() => fragment.delete(0, fragment.length));
   return { doc, made, size: Y.encodeStateAsUpdate(doc).length };
-};
-
-/** Só quanto ele ocupa: a cópia aberta para medir não fica na memória ao lado da que vai ser mudada. */
-const emptiedSize = (updates: Uint8Array[]) => {
-  const { size } = emptied(updates);
-  letGo();
-  return size;
 };
 
 /** Cada bloco do gravado, e cada cópia que escreveu nele, deixa apagado bem menos do que isto. */
@@ -147,10 +121,7 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
     const own = new Y.Doc();
     own.clientID = client;
     own.transact(() => mergeChildren(own, own.getXmlFragment(DOC_FIELD), fresh, new Rewrites(), { readingOf: () => null, changed: () => {} }));
-    const update = Y.encodeStateAsUpdate(own);
-    // Só os bytes ficam: com o documento montado ainda na memória, abrir e juntar o gravado leva um terço a mais.
-    letGo();
-    return update;
+    return Y.encodeStateAsUpdate(own);
   };
   // Antes de abrir o gravado, que assim não decide se o texto é grande demais. O maior número é o que mais ocupa.
   const whole = blind ? alone(LAST_CLIENT) : null;
@@ -162,7 +133,7 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   // A conta do gravado. Apagar tudo não deixa mais do que o dobro do que está gravado: abaixo disso nem se mede. Com um
   // registro estragado não há estado que substitua os registros, e o dobro é o teto do que a mudança lhes soma.
   const size = updates.reduce((sum, u) => sum + u.length, 0);
-  if (blind && 2 * size > MAX_MARKS && (damaged || (mayKeepTooMuch(doc) && emptiedSize(updates) > MAX_MARKS))) return { storedTooLarge: true };
+  if (blind && 2 * size > MAX_MARKS && (damaged || (mayKeepTooMuch(doc) && emptied(updates).size > MAX_MARKS))) return { storedTooLarge: true };
 
   /** O documento gravado como quem mandou o Markdown o leu, para saber o que ele mudou. */
   const readingOf = (old: JSONContent[]): Reading[] | null => {
