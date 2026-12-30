@@ -170,8 +170,16 @@ func shape(r *rand.Rand) string {
 	case 0:
 		return fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="%d" fill="%s"%s/>`, n(12), n(12), 1+n(12), 1+n(12), paint, extra)
 	case 1:
-		radius := 1 + n(6)
-		return fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="%d" rx="%d" ry="%d" fill="%s"%s/>`, n(12), n(12), 1+n(12), 1+n(12), radius, 1+n(6), paint, extra)
+		radius := func() string { // inteiro, de muitas casas ou em porcentagem: a base lê os três
+			switch n(4) {
+			case 0:
+				return fmt.Sprintf("%d.%07d", n(6), n(10000000))
+			case 1:
+				return fmt.Sprintf("%d.%06d%%", 1+n(40), n(1000000))
+			}
+			return strconv.Itoa(1 + n(6))
+		}
+		return fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="%d" rx="%s" ry="%s" fill="%s"%s/>`, n(12), n(12), 1+n(12), 1+n(12), radius(), radius(), paint, extra)
 	case 2:
 		return fmt.Sprintf(`<circle cx="%d" cy="%d" r="%d" fill="%s"%s/>`, n(24), n(24), 1+n(8), paint, extra)
 	case 3:
