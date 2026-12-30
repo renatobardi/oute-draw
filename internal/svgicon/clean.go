@@ -247,18 +247,18 @@ func flatGradients(root *node, rules classes) bool {
 var urlRef = regexp.MustCompile(`url\(\s*["']?#([A-Za-z0-9_.-]+)["']?\s*\)`)
 
 // averageStop is the colour of a gradient averaged over its length, as #rrggbb, or as
-// rgba() when the gradient lets something show through. Each stop weighs in the colour by
-// what it covers: one of stop-opacity 0 tints nothing, and black at 30% that fades out is a
-// light shadow, not black (azure-a: #398). A gradient without stops of its own takes the
-// ones of the gradient its href names.
+// rgba() when the gradient lets something show through. The colour of each point weighs by
+// what it covers: black at 30% that fades out is a light shadow, not black (azure-a: #398).
+// A gradient without stops of its own takes the ones of the gradient its href names.
 func averageStop(grads map[string]*node, rules classes, id string, depth int) (string, bool) {
 	g := grads[id]
 	if g == nil || depth > 8 {
 		return "", false
 	}
 	type stop struct {
-		at         float64
-		r, g, b, a float64 // the colour already multiplied by the alpha
+		at     float64
+		colour [3]float64
+		p      [4]float64 // the colour already multiplied by the alpha, and the alpha
 	}
 	var stops []stop
 	for _, c := range g.children {
@@ -272,7 +272,8 @@ func averageStop(grads map[string]*node, rules classes, id string, depth int) (s
 		if len(stops) > 0 {
 			at = math.Max(at, stops[len(stops)-1].at)
 		}
-		stops = append(stops, stop{at, float64(n.R) * alpha, float64(n.G) * alpha, float64(n.B) * alpha, alpha})
+		colour := [3]float64{float64(n.R), float64(n.G), float64(n.B)}
+		stops = append(stops, stop{at, colour, [4]float64{colour[0] * alpha, colour[1] * alpha, colour[2] * alpha, alpha}})
 	}
 	if len(stops) == 0 {
 		if href := get(g, "href"); local(href) {
@@ -280,14 +281,18 @@ func averageStop(grads map[string]*node, rules classes, id string, depth int) (s
 		}
 		return "", false
 	}
-	// The part before the first stop and after the last has their colour; between two,
-	// the mean of the two.
+	// The part before the first stop and after the last has their colour. Between two, SVG
+	// takes the colour and the alpha each in a straight line, and what is painted is their
+	// product: its mean is the mean of the two ends less a term for both changing at once,
+	// which is 0 when the two stops have one colour or one alpha.
 	var sum [4]float64
 	add := func(w float64, a, b stop) {
-		sum[0] += w * (a.r + b.r) / 2
-		sum[1] += w * (a.g + b.g) / 2
-		sum[2] += w * (a.b + b.b) / 2
-		sum[3] += w * (a.a + b.a) / 2
+		for i := range sum {
+			sum[i] += w * (a.p[i] + b.p[i]) / 2
+		}
+		for i := range a.colour {
+			sum[i] -= w * (a.colour[i] - b.colour[i]) * (a.p[3] - b.p[3]) / 6
+		}
 	}
 	add(stops[0].at, stops[0], stops[0])
 	for i := 1; i < len(stops); i++ {
