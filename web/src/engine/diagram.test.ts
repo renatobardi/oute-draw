@@ -1614,9 +1614,9 @@ const selecaoDoAlt = (alea: () => number, now: El[]): { nome: string; quem: Set<
  * Um Alt e arrastar sorteado, com o Ctrl+Z, o Ctrl+Shift+Z e de novo o Ctrl+Z dele. Devolve o que não se cumpriu e as cópias, que
  * ficam apagadas: a cena acaba desfeita. `apagadas` são as cópias dos Alt anteriores, que seguem na cena.
  */
-const regraDoAltSorteado = (follow: DiagramFollower, now: El[], apagadas: El[], quem: Set<string>, por: [number, number], quando: Quando): { erros: string[]; copias: El[] } => {
+const regraDoAltSorteado = (follow: DiagramFollower, now: El[], apagadas: El[], quem: Set<string>, por: [number, number], quando: Quando, extra?: Extra): { erros: string[]; copias: El[] } => {
   const erros = new Set<string>();
-  const f = gestoDaBiblioteca(follow, [...now, ...apagadas], quem, por, quando);
+  const f = gestoDaBiblioteca(follow, [...now, ...apagadas], quem, por, quando, extra);
   const [a, d] = [porId(now), porId(f.depois)];
   const andou = (id: string): [number, number] => [d.get(id)!.x - a.get(id)!.x, d.get(id)!.y - a.get(id)!.y];
   // `FUZZ_ALT_MOSTRA=1` mostra onde estava e para onde foi cada caixa, e as cópias.
@@ -1739,9 +1739,12 @@ const roda = async (summary: Map<string, number> | null) => {
           const { nome, quem } = selecaoDoAlt(alea, now);
           const quando: Quando = alea() < 0.5 ? "alt" : "alt no meio";
           const por: [number, number] = [(alea() < 0.5 ? -1 : 1) * (20 + Math.round(alea() * 580)), (alea() < 0.5 ? -1 : 1) * (20 + Math.round(alea() * 580))];
-          const caso = `${label}: ${quando} [${por}] com ${nome}`;
+          // O trajeto (com ou sem um movimento parado) e, com o Alt no meio, o movimento em que ele desce saem do deslocamento sorteado.
+          const trajeto = TRAJETOS[Math.abs(por[1]) % TRAJETOS.length];
+          const altEm = quando === "alt" ? 1 : 2 + (Math.abs(por[0]) % 3);
+          const caso = `${label}: ${quando} [${por}] com ${nome}, ${trajeto.nome}, Alt no movimento ${altEm}`;
           altFeitos.set(nome, (altFeitos.get(nome) ?? 0) + 1);
-          const { erros, copias } = regraDoAltSorteado(follow, now, apagadas, quem, por, quando);
+          const { erros, copias } = regraDoAltSorteado(follow, now, apagadas, quem, por, quando, { fracoes: trajeto.fracoes, alt: altEm });
           apagadas.push(...copias);
           if (erros.length) {
             falhas.push(`${caso}: ${erros[0]}`);
@@ -2390,8 +2393,16 @@ type Quando = "mouse" | "teclado" | "alt" | "alt no meio";
 type Feito = { inicio: El[]; gravado: El[]; depois: El[]; copias: Map<string, string>; tocadas: Set<string> };
 const MOVIMENTOS = 4;
 
+/**
+ * O que mais varia num gesto: o colaborador que move uma peça num dos movimentos; o trajeto (a fração do deslocamento em cada movimento:
+ * repetir a fração é um movimento em que nada sai do lugar, como com o Shift, que trava o eixo, ou com a grade); em que movimento o Alt
+ * desce; e quem quer ver a cena depois de cada chamada do seguidor (a outra tela).
+ */
+type Extra = { colega?: { ids: Set<string>; em: number; por: [number, number] }; fracoes?: readonly number[]; alt?: number; aCada?: (cena: El[]) => void };
+
 /** Um gesto inteiro sobre `inicio`, com o seguidor chamado como `excalidraw.tsx` o chama (a cada movimento, ao soltar e com a mão solta). */
-const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<string>, [dx, dy]: [number, number], quando: Quando, colega?: { ids: Set<string>; em: number; por: [number, number] }): Feito => {
+const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<string>, [dx, dy]: [number, number], quando: Quando, { colega, fracoes = Array.from({ length: MOVIMENTOS }, (_, k) => (k + 1) / MOVIMENTOS), alt, aCada }: Extra = {}): Feito => {
+  const altEm = quando === "alt" ? alt ?? 1 : quando === "alt no meio" ? alt ?? 3 : 0;
   const clique = porId(inicio);
   const copias = new Map<string, string>();
   // As formas a que a biblioteca recalcula as setas no desfazer e no refazer: as que andaram e, com Alt, as das setas que trocaram de forma.
@@ -2404,15 +2415,20 @@ const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<stri
   if (quando === "teclado") {
     now = recalcula(now.map((e) => (quem.has(e.id) ? { ...e, x: e.x + dx, y: e.y + dy, version: e.version + 1 } : e)), quem);
     // A tecla já é um passo do histórico: o que o seguidor faz depois não entra nele.
-    return { inicio, gravado: now, depois: settle(follow, now, true), copias, tocadas };
+    const depois = settle(follow, now, true);
+    aCada?.(depois);
+    return { inicio, gravado: now, depois, copias, tocadas };
   }
-  for (let k = 1; k <= MOVIMENTOS; k++) {
-    const [tx, ty] = [(dx * k) / MOVIMENTOS, (dy * k) / MOVIMENTOS];
-    now = now.map((e) => (quem.has(e.id) ? { ...e, x: clique.get(e.id)!.x + tx, y: clique.get(e.id)!.y + ty, version: e.version + 1 } : e));
-    // A seta que está na seleção anda inteira; a que não está tem as pontas recalculadas.
-    const soltas = new Set(now.filter((e) => e.type === "arrow" && !quem.has(e.id)).map((e) => e.id));
-    now = recalcula(now, quem).map((e, i) => (e.type === "arrow" && !soltas.has(e.id) ? now[i] : e));
-    if ((quando === "alt" && k === 1) || (quando === "alt no meio" && k === 3)) {
+  for (let k = 1; k <= fracoes.length; k++) {
+    const [tx, ty] = [dx * fracoes[k - 1], dy * fracoes[k - 1]];
+    // No movimento em que nada sai do lugar a biblioteca não toca em nenhuma peça.
+    if (fracoes[k - 1] !== (k > 1 ? fracoes[k - 2] : 0)) {
+      now = now.map((e) => (quem.has(e.id) ? { ...e, x: clique.get(e.id)!.x + tx, y: clique.get(e.id)!.y + ty, version: e.version + 1 } : e));
+      // A seta que está na seleção anda inteira; a que não está tem as pontas recalculadas.
+      const soltas = new Set(now.filter((e) => e.type === "arrow" && !quem.has(e.id)).map((e) => e.id));
+      now = recalcula(now, quem).map((e, i) => (e.type === "arrow" && !soltas.has(e.id) ? now[i] : e));
+    }
+    if (k === altEm) {
       const [ficam, vao]: El[][] = [[], []];
       for (const e of now) {
         if (!quem.has(e.id)) {
@@ -2438,9 +2454,13 @@ const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<stri
       follow.accept(now.filter((e) => colega.ids.has(e.id)));
     }
     now = settle(follow, now, false);
+    aCada?.(now);
   }
   now = settle(follow, now, false, true);
-  return { inicio, gravado: now, depois: settle(follow, now, true), copias, tocadas };
+  aCada?.(now);
+  const depois = settle(follow, now, true);
+  aCada?.(depois);
+  return { inicio, gravado: now, depois, copias, tocadas };
 };
 
 const igualNoHistorico = (a: El | undefined, b: El | undefined) =>
@@ -2450,11 +2470,15 @@ const historico = (follow: DiagramFollower, f: Feito, agora: El[], ida: boolean)
   const [a, g, n] = [porId(f.inicio), porId(f.gravado), porId(agora)];
   const alvo = ida ? g : a;
   const novas = new Set(f.copias.values());
+  // O gesto que não mudou nada (a faixa devolvida ao lugar exato) não deixa passo no histórico: não há o que desfazer nem recalcular.
+  if (!novas.size && f.inicio.every((e) => igualNoHistorico(e, g.get(e.id)))) return settle(follow, agora, true);
   const ordem = ida ? f.gravado.map((e) => e.id) : f.inicio.flatMap((e) => (f.copias.has(e.id) ? [e.id, f.copias.get(e.id)!] : [e.id]));
   const cena = ordem.map((id) => {
     const tem = n.get(id)!;
     if (novas.has(id)) return { ...(ida ? g.get(id)! : tem), isDeleted: !ida, version: tem.version + 1 };
-    return igualNoHistorico(a.get(id), g.get(id)) ? tem : { ...alvo.get(id)!, version: tem.version + 1 };
+    if (!igualNoHistorico(a.get(id), g.get(id))) return { ...alvo.get(id)!, version: tem.version + 1 };
+    // A forma que só ganhou ou perdeu uma seta no gesto também está no passo do histórico: muda de versão sem sair do lugar.
+    return f.tocadas.has(id) && tem.type !== "arrow" ? { ...tem, version: tem.version + 1 } : tem;
   });
   const postas = new Set(ordem);
   // O que não é deste passo do histórico (a cópia apagada de outro gesto) fica na cena como está.
@@ -2468,11 +2492,11 @@ const vivos = (els: El[]) => els.filter((e) => !e.isDeleted);
 const rotulosDaSeta = (els: El[], seta: El) => els.filter((e) => (dsl(e).k === "epill" || dsl(e).k === "elabel") && dsl(e).edge === (seta.customData?.dsl?.id ?? baseOf(seta.id).replace(/~alt$/, "")) && suffixOf(e.id) === suffixOf(seta.id));
 
 /** O que a regra pede de um gesto, do Ctrl+Z e do Ctrl+Shift+Z dele. Devolve o que não se cumpriu, uma frase por falha. */
-const regraDoGesto = (inicio: El[], quem: Set<string>, por: [number, number], quando: Quando): string[] => {
+const regraDoGesto = (inicio: El[], quem: Set<string>, por: [number, number], quando: Quando, extra?: Extra): string[] => {
   const falhas = new Set<string>();
   const follow = followDiagram();
   follow.behind(inicio, true);
-  const f = gestoDaBiblioteca(follow, inicio, quem, por, quando);
+  const f = gestoDaBiblioteca(follow, inicio, quem, por, quando, extra);
   // `REGRA_CASO="<cena>;<seleção>;<gesto>;<n>"` roda um caso só e mostra o que mudou em cada cena.
   const mostra = (nome: string, de: El[], para: El[]) => {
     if (!process.env.REGRA_CASO) return;
@@ -2664,6 +2688,53 @@ for (const [nome, quando] of [["Alt desde o início", "alt"], ["Alt no meio do a
       for (const e of all) if (!quem.has(e.id) && e.type !== "arrow" && dsl(e).k !== "epill" && dsl(e).k !== "elabel") assert.ok(mesmoLugar(e, porId(f.depois).get(e.id)!), `o que não estava selecionado andou: ${e.id}`);
     });
 
+/**
+ * Os piores casos do que decide de quem é a peça quando há outro quadro do mesmo código: muitas cópias, todas movidas pela outra pessoa
+ * (cada quadro fica com a cena de antes guardada) e arrastadas em seguida nesta tela; e o Alt que desce num movimento parado.
+ */
+for (const [rotulo, codigo, copias] of [["de um grupo de 15 passos", GRUPO_15, 700], ["da raia", LANES, 1300]] as const)
+  test(`teto com ${copias} cópias ${rotulo} empilhadas a 3.000 px, todas movidas pela outra pessoa e arrastadas aqui em seguida, abaixo do teto (#589)`, async () => {
+    const base = await scene(codigo);
+    const todos = [...base, ...Array.from({ length: copias - 1 }, (_, j) => pasted(base, `~c${j}`, 0, undefined, 3000 * (j + 1))).flat()];
+    let agora = 1_000;
+    const follow = followDiagram(() => agora);
+    const start = performance.now();
+    follow.behind(todos, true);
+    // A outra pessoa leva todos os quadros com o que está dentro deles.
+    const deLa = todos.map((e) => ({ ...e, x: e.x + 7, y: e.y + 7, version: e.version + 1 }));
+    follow.accept(deLa);
+    let now = settle(follow, deLa, true);
+    agora += 1_000;
+    now = arrasta(follow, now, gframe("g1"), 10, 10);
+    const gasto = performance.now() - start;
+    console.log(`# diagram teto: ${todos.length} elementos, ${copias} cópias ${rotulo}, movidas de lá e arrastadas aqui, ${gasto.toFixed(0)} ms`);
+    // O servidor corta o pedido em 20 s; a medida fica muito abaixo, com folga para a máquina do CI.
+    assert.ok(todos.length > 20_000 && gasto < 15_000, `${todos.length} elementos, ${gasto.toFixed(0)} ms`);
+    for (const id of ["dsl-g-g1", `dsl-g-g1~c${copias - 2}`]) assert.ok(Number.isFinite(get(now, id).x), id);
+  });
+
+test("teto com o Alt num movimento parado, a raia inteira, num desenho de 12 mil elementos: o gesto, o Ctrl+Z e o Ctrl+Shift+Z abaixo do teto (#589)", async () => {
+  const { one, all } = await dezRaias();
+  const quem = new Set(one.map((e) => e.id));
+  for (const trajeto of TRAJETOS.filter((x) => x.nome !== "seguido")) {
+    const altEm = trajeto.nome.includes("primeiro") ? 1 : trajeto.nome.includes("último") ? 4 : trajeto.nome.includes("clique") ? 2 : 3;
+    const follow = followDiagram();
+    follow.behind(all, true);
+    const start = performance.now();
+    const f = gestoDaBiblioteca(follow, all, quem, [40, 300], altEm === 1 ? "alt" : "alt no meio", { fracoes: trajeto.fracoes, alt: altEm });
+    const desfeito = historico(follow, f, f.depois, false);
+    const refeito = historico(follow, f, desfeito, true);
+    const ms = performance.now() - start;
+    console.log(`# diagram teto: Alt no movimento ${altEm}, ${trajeto.nome}, a raia inteira, ${all.length} elementos, ${ms.toFixed(0)} ms`);
+    assert.ok(ms < 5000, `${ms.toFixed(0)} ms`);
+    const [a, d, r] = [porId(all), porId(desfeito), porId(refeito)];
+    for (const e of all) assert.ok(mesmoLugar(e, d.get(e.id)!), `Ctrl+Z não volta: ${e.id}`);
+    for (const e of f.depois) assert.ok(mesmoLugar(e, r.get(e.id)!), `Ctrl+Shift+Z não refaz: ${e.id}`);
+    for (const [de, para] of f.copias) if (a.get(de)!.type !== "arrow") assert.ok(Math.abs(a.get(de)!.x - r.get(para)!.x) <= TOL && Math.abs(a.get(de)!.y - r.get(para)!.y) <= TOL, `a cópia saiu do lugar: ${para}`);
+    for (const e of all) if (!quem.has(e.id) && e.type !== "arrow" && dsl(e).k !== "epill" && dsl(e).k !== "elabel") assert.ok(mesmoLugar(e, porId(f.depois).get(e.id)!), `o que não estava selecionado andou: ${e.id}`);
+  }
+});
+
 /** A cena é a esperada: cada peça viva no lugar e presa às mesmas formas, e o que não está nela, apagado. */
 const mesmaCena = (esperada: El[], cena: El[]): string | undefined => {
   const c = porId(cena);
@@ -2776,7 +2847,7 @@ test("colaborador no meio de um Alt e arrastar: o passo que ele moveu fica onde 
             const falhas = new Set<string>();
             const follow = followDiagram(() => 1000);
             follow.behind(cena.els, true);
-            const f = gestoDaBiblioteca(follow, cena.els, quem, cena.por, quando, { ids: dele, em, por: [0, 17] });
+            const f = gestoDaBiblioteca(follow, cena.els, quem, cena.por, quando, { colega: { ids: dele, em, por: [0, 17] } });
             const d = porId(f.depois);
             for (const e of cena.els) {
               if (quem.has(e.id) || e.type === "arrow" || dsl(e).k === "epill" || dsl(e).k === "elabel") continue;
@@ -2795,5 +2866,334 @@ test("colaborador no meio de um Alt e arrastar: o passo que ele moveu fica onde 
   }
   const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave} (por exemplo: ${exemplo.get(chave)})`);
   console.log(`# colaborador no Alt: ${combinacoes} combinações, ${ruins} falham`);
+  assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// A regra inteira, no que a 14ª auditoria achou fora dela (#589). O que varia a mais:
+// - o trajeto do gesto: um movimento em que nada sai do lugar (o Shift trava o eixo, a grade segura a peça), no primeiro, no meio e
+//   no último movimento, e a volta ao lugar do clique no meio do arrasto; o Alt desce em qualquer um dos quatro movimentos;
+// - o conector: com `reto` toda seta tem dois pontos (sem dobra), como entre nós alinhados;
+// - quem mexe depois do Alt: a outra pessoa, na tela dela, no original ou na cópia, logo depois ou mais de 10 s depois, com ou sem
+//   um arrasto anterior do mesmo quadro (de quem fez o Alt ou dela), e com o Alt chegando à outra tela a cada movimento ou só no fim;
+// - o que a mão leva sem os nós: uma, duas ou todas as setas do código, com e sem os rótulos e uma nota, no mouse e no teclado.
+
+const comConector = (code: string, conector: string) => (code.startsWith("raia\n") ? code.replace("raia\n", `raia\nestilo conector: ${conector}\n`) : `estilo conector: ${conector}\n${code}`);
+const TRAJETOS: { nome: string; fracoes: number[] }[] = [
+  { nome: "seguido", fracoes: [1 / 4, 2 / 4, 3 / 4, 1] },
+  { nome: "parado no primeiro movimento", fracoes: [0, 1 / 3, 2 / 3, 1] },
+  { nome: "parado no terceiro", fracoes: [1 / 3, 2 / 3, 2 / 3, 1] },
+  { nome: "parado no segundo e no terceiro", fracoes: [1 / 2, 1 / 2, 1 / 2, 1] },
+  { nome: "de volta ao lugar do clique no segundo", fracoes: [1 / 2, 0, 1 / 2, 1] },
+  { nome: "parado no último", fracoes: [1 / 3, 2 / 3, 1, 1] },
+];
+
+test("regra inteira com o gesto parado num movimento (Shift, grade) e com o conector reto: raia nas duas direções e grupo de dois níveis, toda seleção, seis trajetos, sem Alt e com o Alt descendo em cada um dos quatro movimentos; a cópia e o que não foi selecionado ficam, o selecionado vai, Ctrl+Z e Ctrl+Shift+Z voltam à cena exata (#589)", async () => {
+  const cenas: { nome: string; els: El[]; por: [number, number][]; reto: boolean }[] = [];
+  for (const conector of ["cotovelo", "reto"]) {
+    for (const direction of ["direita", "baixo"]) {
+      const els = await scene(comConector(RAIA(direction), conector));
+      const [g1, g2] = [laneBox(els, "g1"), laneBox(els, "g2")];
+      const eixo = stackAxis(els);
+      const passo = eixo === "y" ? g2.y - g1.y : g2.x - g1.x;
+      // O último deslocamento é só no eixo das faixas: o Shift trava o outro.
+      cenas.push({ nome: `raia para ${direction}, conector ${conector}`, els, por: [0.4, 1, 2.5].map((f, i): [number, number] => (eixo === "y" ? [i === 2 ? 0 : 30, passo * f] : [passo * f, i === 2 ? 0 : 30])), reto: conector === "reto" });
+    }
+    cenas.push({ nome: `grupo de dois níveis, conector ${conector}`, els: await scene(comConector(GROUPS, conector)), por: [[40, 260], [-30, 90], [300, 0]], reto: conector === "reto" });
+  }
+  const contagem = new Map<string, number>();
+  const exemplo = new Map<string, string>();
+  let [combinacoes, ruins, conhecidas, vez] = [0, 0, 0, 0];
+  // Fora dos três pontos da 14ª auditoria, e igual no código de antes (`0abc8f0`): sem Alt, a faixa devolvida ao lugar (o deslocamento é só
+  // no eixo das faixas) com um passo dela selecionado junto; depois do Ctrl+Z uma seta do passo fica a 1 px. Está na issue #637; aqui
+  // só se conta, e só essa falha: qualquer outra coisa nesse gesto reprova.
+  const devolvidaComPasso = (cena: { nome: string; els: El[] }, quem: Set<string>, n: number) =>
+    cena.nome.startsWith("raia") && n === 2 && cena.els.some((e) => quem.has(e.id) && isLane(e)) && cena.els.some((e) => quem.has(e.id) && dsl(e).k === "node");
+  const soASeta = (falhas: string[]) => falhas.length > 0 && falhas.every((f) => /^(Ctrl\+Z não volta|Ctrl\+Shift\+Z não refaz|o segundo Ctrl\+Z não volta) \(seta\)$/.test(f));
+  for (const cena of cenas)
+    for (const { nome, quem } of selecoesDaRegra(cena.els)) {
+      // Com o conector reto, as seleções inteiras; o trajeto seguido do cotovelo já está no teste da regra inteira.
+      if (cena.reto && nome.includes("só a caixa")) continue;
+      for (const trajeto of TRAJETOS) {
+        if (!cena.reto && trajeto.nome === "seguido") continue;
+        for (const alt of [0, 1, 2, 3, 4]) {
+          // Os três deslocamentos se revezam, para a conta não triplicar.
+          const n = vez++ % cena.por.length;
+          const caso = `${cena.nome};${nome};${trajeto.nome};${alt};${n}`;
+          if (process.env.REGRA_CASO && process.env.REGRA_CASO !== caso) continue;
+          combinacoes++;
+          const falhas = regraDoGesto(cena.els, quem, cena.por[n], alt ? "alt" : "mouse", { fracoes: trajeto.fracoes, alt: alt || undefined });
+          if (!alt && devolvidaComPasso(cena, quem, n) && soASeta(falhas)) {
+            conhecidas++;
+            continue;
+          }
+          if (falhas.length) ruins++;
+          for (const falha of falhas) {
+            const chave = `${trajeto.nome}, ${alt ? `Alt no movimento ${alt}` : "sem Alt"}: ${falha}`;
+            contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
+            if (!exemplo.has(chave)) exemplo.set(chave, caso);
+          }
+        }
+      }
+      if (cena.reto && !process.env.REGRA_CASO) {
+        combinacoes++;
+        const n = vez++ % cena.por.length;
+        const falhas = regraDoGesto(cena.els, quem, cena.por[n], "teclado");
+        if (devolvidaComPasso(cena, quem, n) && soASeta(falhas)) {
+          conhecidas++;
+          continue;
+        }
+        if (falhas.length) ruins++;
+        for (const falha of falhas) contagem.set(`teclado: ${falha}`, (contagem.get(`teclado: ${falha}`) ?? 0) + 1);
+      }
+    }
+  const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave}${exemplo.has(chave) ? ` (por exemplo: ${exemplo.get(chave)})` : ""}`);
+  console.log(`# regra com movimento parado e conector reto: ${combinacoes} combinações, ${ruins} falham; ${conhecidas} com a seta a 1 px depois do Ctrl+Z da faixa devolvida com um passo (issue #637)`);
+  assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
+});
+
+test("setas do código levadas pela mão sem os nós: uma, duas ou todas, com e sem os rótulos delas e uma nota ou um destaque, no mouse, no teclado e com Alt (desde o início e no meio do arrasto), com os três conectores, em fluxo, raia deitada, raia em pé e grupo de dois níveis; cada peça fica onde a mão a deixou, a cópia do Alt fica no lugar, o resto não se mexe, o Ctrl+Z volta e o Ctrl+Shift+Z refaz (#589)", async () => {
+  const contagem = new Map<string, number>();
+  const exemplo = new Map<string, string>();
+  let [combinacoes, ruins] = [0, 0];
+  const solida = (e: El) => dsl(e).k !== "epill" && dsl(e).k !== "elabel";
+  for (const conector of ["cotovelo", "reto", "arco"])
+    for (const [nomeDaCena, code] of [["fluxo", `a "A"\nb "B"\nc "C"\na > b : vai\nb > c\na > c\nnota b: aqui\n`], ["raia deitada", RAIA("direita")], ["raia em pé", RAIA("baixo")], ["grupo", GROUPS]] as const) {
+      const els = await scene(comConector(code, conector));
+      const setas = els.filter((e) => dsl(e).k === "edge" && e.type === "arrow");
+      const rotulos = (ids: Set<string>) => els.filter((e) => !solida(e) && ids.has(dsl(e).edge)).map((e) => e.id);
+      const anotacao = els.filter((e) => ["note", "ntext", "nline", "mark", "mpill", "mlabel"].includes(dsl(e).k)).map((e) => e.id);
+      assert.ok(setas.length >= 3 && anotacao.length > 0, `${nomeDaCena}: ${setas.length} setas, ${anotacao.length} peças de anotação`);
+      for (let mask = 1; mask < 1 << setas.length; mask++) {
+        const escolhidas = new Set(setas.filter((_, i) => mask & (1 << i)).map((e) => e.id));
+        for (const junto of ["só as setas", "com os rótulos", "com a anotação", "com os rótulos e a anotação"])
+          for (const como of ["mouse", "teclado", "alt", "alt no meio"] as const)
+            for (const por of [[30, 0], [-12, 17]] as [number, number][]) {
+              const quem = new Set([...escolhidas, ...(junto.includes("rótulos") ? rotulos(escolhidas) : []), ...(junto.includes("anotação") ? anotacao : [])]);
+              combinacoes++;
+              const falhas = new Set<string>();
+              const follow = followDiagram();
+              follow.behind(els, true);
+              let [depois, desfeito, refeito, copias]: [El[], El[], El[] | undefined, Map<string, string>] = [els, els, undefined, new Map()];
+              if (como === "teclado") {
+                // Seis toques na seta do teclado, cada um com a mão solta depois. O Ctrl+Z de cada toque devolve a seta, que não é forma: a
+                // biblioteca não recalcula ponta nenhuma.
+                for (let k = 1; k <= 6; k++) depois = settle(follow, depois.map((e) => (quem.has(e.id) ? { ...e, x: e.x + por[0] / 6, y: e.y + por[1] / 6, version: e.version + 1 } : e)), true);
+                depois = settle(follow, depois, true);
+                desfeito = settle(follow, depois.map((e) => (quem.has(e.id) ? { ...get(els, e.id), version: e.version + 1 } : e)), true);
+                refeito = settle(follow, desfeito.map((e) => (quem.has(e.id) ? { ...get(depois, e.id), version: e.version + 1 } : e)), true);
+              } else {
+                const f = gestoDaBiblioteca(follow, els, quem, por, como);
+                [depois, copias] = [f.depois, f.copias];
+                if (follow.behind(depois, true).patches.size) falhas.add("o seguidor continua escrevendo depois do gesto");
+                desfeito = historico(follow, f, depois, false);
+                refeito = historico(follow, f, desfeito, true);
+              }
+              const [d, z] = [porId(depois), porId(desfeito)];
+              for (const e of els) {
+                if (quem.has(e.id)) {
+                  if (!mesmoLugar(e, d.get(e.id)!, por)) falhas.add(`${e.type === "arrow" ? `a seta de ${e.points.length} pontos` : "a peça"} não ficou onde a mão a deixou`);
+                } else if (solida(e) && !mesmoLugar(e, d.get(e.id)!)) falhas.add(`o que não estava selecionado andou (${e.type === "arrow" ? "seta" : dsl(e).k})`);
+                if (solida(e) && !mesmoLugar(e, z.get(e.id)!)) falhas.add("o Ctrl+Z não volta");
+              }
+              for (const [de, para] of copias) {
+                if (!d.get(para) || d.get(para)!.isDeleted || !mesmoLugar(get(els, de), d.get(para)!)) falhas.add("a cópia do Alt saiu do lugar");
+                if (!z.get(para)?.isDeleted) falhas.add("o Ctrl+Z deixa a cópia");
+              }
+              if (refeito) {
+                const r = porId(refeito);
+                for (const e of depois) if (solida(e) && (!!r.get(e.id)?.isDeleted !== !!e.isDeleted || !mesmoLugar(e, r.get(e.id)!))) falhas.add("o Ctrl+Shift+Z não refaz");
+              }
+              if (falhas.size) ruins++;
+              for (const falha of falhas) {
+                const chave = `${como}, ${escolhidas.size === 1 ? "uma seta" : `${escolhidas.size} setas`}, ${junto}: ${falha}`;
+                contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
+                if (!exemplo.has(chave)) exemplo.set(chave, `${nomeDaCena}, conector ${conector}, ${[...escolhidas].join("+")}, por ${por}`);
+              }
+            }
+      }
+    }
+  const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave} (por exemplo: ${exemplo.get(chave)})`);
+  console.log(`# setas sem os nós: ${combinacoes} combinações, ${ruins} falham`);
+  assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
+});
+
+test("a ponta de uma seta do código puxada à mão e o Ctrl+Z dela: a ponta fica onde a pessoa a pôs, o Ctrl+Z a devolve e o Ctrl+Shift+Z a repõe, com duas puxadas seguidas, na primeira e na última ponta; cada seta de fluxo, raia e grupo, com os conectores cotovelo e reto (#589)", async () => {
+  const contagem = new Map<string, number>();
+  let [combinacoes, ruins] = [0, 0];
+  for (const conector of ["cotovelo", "reto"])
+    for (const [nomeDaCena, code] of [["fluxo", `a "A"\nb "B"\nc "C"\na > b : vai\nb > c\na > c\nnota b: aqui\n`], ["raia", RAIA("direita")], ["grupo", GROUPS]] as const) {
+      const els = await scene(comConector(code, conector));
+      for (const seta of els.filter((e) => dsl(e).k === "edge" && e.type === "arrow"))
+        for (const ponta of ["primeira", "última"]) {
+          combinacoes++;
+          const falhas = new Set<string>();
+          const follow = followDiagram();
+          follow.behind(els, true);
+          // A mão leva uma ponta; as dobras e a outra ponta ficam.
+          const puxa = (cena: El[], dx: number, dy: number) => {
+            const e = get(cena, seta.id);
+            const abs = e.points.map(([x, y]: number[]) => [e.x + x, e.y + y]);
+            const i = ponta === "primeira" ? 0 : abs.length - 1;
+            abs[i] = [abs[i][0] + dx, abs[i][1] + dy];
+            return cena.map((o) => (o.id === e.id ? { ...e, x: abs[0][0], y: abs[0][1], points: abs.map(([x, y]: number[]) => [x - abs[0][0], y - abs[0][1]]), version: e.version + 1 } : o));
+          };
+          // Cada cena como a pessoa (ou o histórico) a deixou: o seguidor não mexe na seta, nem na soltura nem com a mão solta.
+          const fica = (cena: El[], chamadas: [boolean, boolean][], nome: string) => {
+            let now = cena;
+            for (const [rest, drop] of chamadas) {
+              const { patches } = follow.behind(now, rest, drop);
+              if (patches.has(seta.id)) falhas.add(`${nome}: o seguidor mudou a seta`);
+              now = apply(now, patches);
+            }
+            if (!mesmoLugar(get(cena, seta.id), get(now, seta.id))) falhas.add(`${nome}: a seta não ficou onde foi posta`);
+            return cena;
+          };
+          const mao: [boolean, boolean][] = [[false, true], [true, false], [true, false]];
+          const solta: [boolean, boolean][] = [[true, false], [true, false]];
+          const s1 = fica(puxa(els, 5, 4), mao, "a puxada");
+          const s2 = fica(puxa(s1, -9, 7), mao, "a segunda puxada");
+          // O Ctrl+Z devolve a seta exata de antes (ela não é forma: a biblioteca não recalcula ponta nenhuma).
+          const volta = (cena: El[], para: El[]) => cena.map((e) => (e.id === seta.id ? { ...get(para, e.id), version: e.version + 1 } : e));
+          const z1 = fica(volta(s2, s1), solta, "o Ctrl+Z da segunda puxada");
+          const z0 = fica(volta(z1, els), solta, "o Ctrl+Z da primeira puxada");
+          const y1 = fica(volta(z0, s1), solta, "o Ctrl+Shift+Z da primeira puxada");
+          fica(volta(y1, s2), solta, "o Ctrl+Shift+Z da segunda puxada");
+          if (falhas.size) ruins++;
+          for (const falha of falhas) contagem.set(`${falha} (${seta.points.length} pontos)`, (contagem.get(`${falha} (${seta.points.length} pontos)`) ?? 0) + 1);
+        }
+    }
+  const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave}`);
+  console.log(`# ponta puxada à mão: ${combinacoes} combinações, ${ruins} falham`);
+  assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
+});
+
+/** Uma tela: o seguidor dela e a cena que ela tem. */
+type Tela = { follow: DiagramFollower; cena: El[] };
+/** O que mudou numa tela chega à outra: ela aceita, junta (vale a versão maior, na ordem de quem mandou) e acerta com a mão solta. Devolve quantas peças chegaram. */
+const manda = (de: Tela, para: Tela): number => {
+  const tem = porId(para.cena);
+  const chegou: El[] = [];
+  const junta = de.cena.map((e) => {
+    const o = tem.get(e.id);
+    if (o && o.version >= e.version) return o;
+    chegou.push(e);
+    return e;
+  });
+  if (!chegou.length) return 0;
+  para.follow.accept(chegou);
+  para.cena = settle(para.follow, junta, true);
+  return chegou.length;
+};
+/** As duas telas trocam o que mudou até nenhuma ter mais o que mandar; devolve falso se não param. */
+const sincroniza = (a: Tela, b: Tela) => {
+  for (let i = 0; i < 12; i++) if (manda(a, b) + manda(b, a) === 0) return true;
+  return false;
+};
+
+test("duas pessoas depois de um Alt e arrastar: a outra pessoa move o original ou a cópia, no mouse e no teclado, com o Ctrl+Z e o Ctrl+Shift+Z dela, logo depois ou mais de 10 s depois, com ou sem um arrasto anterior do mesmo quadro (de quem fez o Alt ou dela), com o Alt chegando a cada movimento ou só no fim; nas duas telas o que ficou com a cópia não segue o original, o original não segue a cópia, e as telas param de escrever e ficam iguais; raia nas duas direções e grupo de dois níveis (#589)", async () => {
+  const cenas: { nome: string; els: El[]; por: [number, number]; lado: [number, number]; outras: string[] }[] = [];
+  for (const direction of ["direita", "baixo"]) {
+    const els = await scene(RAIA(direction));
+    const [g1, g2] = [laneBox(els, "g1"), laneBox(els, "g2")];
+    const y = stackAxis(els) === "y";
+    cenas.push({ nome: `raia para ${direction}`, els, por: y ? [30, (g2.y - g1.y) * 2.5] : [(g2.x - g1.x) * 2.5, 30], lado: y ? [45, 0] : [0, 45], outras: ["N:um", "N:quatro", "N:dois", "N:tres"] });
+  }
+  cenas.push({ nome: "grupo de dois níveis", els: await scene(GROUPS), por: [40, 260], lado: [45, 0], outras: ["L:g2", "N:api", "N:banco", "N:fila", "N:cliente"] });
+  const contagem = new Map<string, number>();
+  const exemplo = new Map<string, string>();
+  let [combinacoes, ruins, foraDoUso, vez] = [0, 0, 0, 0];
+  const solida = (e: El) => e.type !== "arrow" && dsl(e).k !== "epill" && dsl(e).k !== "elabel";
+  for (const cena of cenas) {
+    const unidade = (u: string) => cena.els.filter((e) => unitOf(e) === u).map((e) => e.id);
+    const quadro = unidade("L:g1");
+    const selecoes: { nome: string; quem: Set<string> }[] = [{ nome: "tudo", quem: new Set(cena.els.map((e) => e.id)) }];
+    for (let mask = 0; mask < 1 << cena.outras.length; mask++) {
+      const junto = cena.outras.filter((_, i) => mask & (1 << i));
+      selecoes.push({ nome: ["L:g1", ...junto].join("+"), quem: new Set([...quadro, ...junto.flatMap(unidade)]) });
+    }
+    for (const { nome, quem } of selecoes)
+      for (const quando of ["alt", "alt no meio"] as const)
+        for (const anterior of ["sem arrasto anterior", "quem fez o Alt arrastou o quadro antes", "a outra pessoa arrastou o quadro antes"])
+          for (const espera of [1000, 11_000])
+            for (const mexe of ["o original", "a cópia"])
+              for (const como of ["mouse", "teclado"] as const) {
+                // O Alt chega à outra tela a cada movimento ou só no fim, uma vez cada.
+                const aCada = vez++ % 2 === 0;
+                const caso = `${cena.nome};${nome};${quando};${anterior};${espera};${mexe};${como}`;
+                if (process.env.DUAS_CASO && process.env.DUAS_CASO !== caso) continue;
+                let clock = 0;
+                const [t1, t2]: Tela[] = [{ follow: followDiagram(() => clock), cena: cena.els }, { follow: followDiagram(() => clock), cena: cena.els }];
+                t1.follow.behind(cena.els, true);
+                t2.follow.behind(cena.els, true);
+                const falhas = new Set<string>();
+                // Um gesto numa tela; a outra o recebe a cada chamada do seguidor ou só no fim.
+                const gesto = (de: Tela, para: Tela, quem_: Set<string>, por: [number, number], q: Quando, emPartes: boolean) => {
+                  const f = gestoDaBiblioteca(de.follow, de.cena, quem_, por, q, {
+                    aCada: (now) => {
+                      clock += 30;
+                      if (!emPartes) return;
+                      de.cena = now;
+                      manda(de, para);
+                    },
+                  });
+                  de.cena = f.depois;
+                  if (!sincroniza(de, para)) falhas.add("as telas não param de escrever");
+                  return f;
+                };
+                if (anterior !== "sem arrasto anterior") {
+                  const [de, para] = anterior.startsWith("quem fez") ? [t1, t2] : [t2, t1];
+                  gesto(de, para, new Set(quadro), cena.lado, "mouse", true);
+                  clock += 2000;
+                }
+                const antes = t1.cena;
+                const um = gesto(t1, t2, quem, cena.por, quando, aCada);
+                const c1 = porId(t1.cena);
+                // Uso normal: sem cópia por cima da original.
+                if ([...um.copias].some(([de, para]) => dsl(c1.get(de)!).k === "group" && overlap(c1.get(de)!, c1.get(para)!))) {
+                  foraDoUso++;
+                  continue;
+                }
+                combinacoes++;
+                const depoisDoAlt = t1.cena;
+                clock += espera;
+                const mao = new Set(mexe === "o original" ? quadro : quadro.map((id) => um.copias.get(id)!));
+                // Depois do gesto da outra pessoa, do Ctrl+Z dela e do Ctrl+Shift+Z dela: o que ficou de um lado não segue o outro, e as telas ficam iguais.
+                const confere = (etapa: string, igualA?: El[]) => {
+                  if (!sincroniza(t1, t2)) falhas.add(`${etapa}: as telas não param de escrever`);
+                  for (const [tela, nomeDaTela] of [[t1, "na tela de quem fez o Alt"], [t2, "na tela da outra pessoa"]] as const) {
+                    const d = porId(tela.cena);
+                    if (mexe === "o original") {
+                      for (const e of antes) if (solida(e) && !quem.has(e.id) && !mesmoLugar(e, d.get(e.id)!)) falhas.add(`${etapa}: ${nomeDaTela}, o que ficou com a cópia seguiu o original (${dsl(e).k})`);
+                      for (const [de, para] of um.copias) if (solida(c1.get(de)!) && !mesmoLugar(c1.get(para)!, d.get(para)!)) falhas.add(`${etapa}: ${nomeDaTela}, a cópia saiu do lugar`);
+                    } else {
+                      for (const e of depoisDoAlt) if (solida(e) && quem.has(e.id) && !mesmoLugar(e, d.get(e.id)!)) falhas.add(`${etapa}: ${nomeDaTela}, o original seguiu a cópia (${dsl(e).k})`);
+                    }
+                    for (const e of igualA ?? []) if (solida(e) && !e.isDeleted && !mesmoLugar(e, d.get(e.id)!)) falhas.add(`${etapa}: ${nomeDaTela}, não é a cena esperada (${dsl(e).k})`);
+                  }
+                  const [a, b] = [porId(t1.cena), porId(t2.cena)];
+                  for (const e of t1.cena) if (solida(e) && !e.isDeleted && !mesmoLugar(e, b.get(e.id) ?? e)) falhas.add(`${etapa}: as duas telas ficaram diferentes`);
+                  if (a.size !== b.size) falhas.add(`${etapa}: as duas telas ficaram diferentes`);
+                };
+                const dois = gesto(t2, t1, mao, [-60, 30], como, aCada);
+                clock += 200;
+                confere("depois do gesto");
+                const movido = t2.cena;
+                t2.cena = historico(t2.follow, dois, t2.cena, false);
+                clock += 200;
+                confere("depois do Ctrl+Z", depoisDoAlt);
+                t2.cena = historico(t2.follow, dois, t2.cena, true);
+                clock += 200;
+                confere("depois do Ctrl+Shift+Z", movido);
+                if (falhas.size) ruins++;
+                for (const falha of falhas) {
+                  const chave = `${anterior}, ${espera / 1000} s depois, mexe n${mexe}: ${falha}`;
+                  contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
+                  if (!exemplo.has(chave)) exemplo.set(chave, caso);
+                }
+              }
+  }
+  const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave} (por exemplo: ${exemplo.get(chave)})`);
+  console.log(`# duas pessoas depois do Alt: ${combinacoes} combinações, ${ruins} falham; ${foraDoUso} fora do uso normal (cópia por cima da original)`);
   assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
 });
