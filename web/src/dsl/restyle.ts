@@ -575,13 +575,17 @@ const restyleWith = (
     set(el, patch);
   };
 
+  /** O elemento depois desta troca tem hachura ou cruzado, e o papel aparece entre as linhas. */
+  const hatched = (el: SceneElement | undefined) => !!el && ((patches.get(el.id)?.fillStyle ?? el.fillStyle) ?? "solid") !== "solid";
+
   /** Arquivo nulo: o ícone não está disponível aqui, e a imagem que já existe fica. */
-  const recolor = (el: SceneElement, icon: string, role: Role) => {
+  const recolor = (el: SceneElement, icon: string, role: Role, over?: SceneElement) => {
     // A figura do time não depende da cor. E o nome pode ter outra figura hoje (o ícone foi excluído e um novo
     // entrou com o mesmo nome): o desenho antigo fica com a que ele tinha.
     if (icon.startsWith("team:") && typeof el.fileId === "string") return;
     // A peça tem três tons e contorno: o papel e o modo de cor do estilo escolhem todos (#451).
-    const file = isPiece(icon) ? pieceFile(icon, role, high ? "outline" : style.color) : iconFile(icon, nodeColors(role, style, false).icon);
+    const color = nodeColors(role, style, false).icon;
+    const file = isPiece(icon) ? pieceFile(icon, role, high ? "outline" : style.color) : iconFile(icon, color === PAPER && hatched(over) ? INK : color);
     if (!file) return;
     files.set(file.id, file);
     set(el, { fileId: file.id });
@@ -636,9 +640,7 @@ const restyleWith = (
     } else if (m?.k === "epill" || m?.k === "life") {
       set(el, sketch);
     } else if (m?.k === "icon") {
-      const tile = nodeOf.get(m.id);
-      const icon = tile && iconOf(tile);
-      if (tile && icon && does.has("color")) recolor(el, icon, roleOfTile(tile));
+      continue;
     } else if (m?.k === "nrule" || m?.k === "nkey") {
       // Tabela (#440): os traços têm a cor da borda e a marca de chave, a do papel; no quadro cheio, os dois ficam claros.
       const tile = tileOfPart(el);
@@ -695,6 +697,20 @@ const restyleWith = (
       patch.y = above.y + above.height;
     }
     set(el, patch);
+  }
+
+  for (const el of live) {
+    const m = dslOf(el);
+    if (m?.k !== "icon" || !does.has("color")) continue;
+    const tile = nodeOf.get(m.id);
+    const icon = tile && iconOf(tile);
+    if (tile && icon) recolor(el, icon, roleOfTile(tile), tile);
+  }
+
+  // Texto, traço de tabela e chave claros só sobre fundo cheio: sobre hachura ou cruzado, vão na tinta escura.
+  for (const el of live) {
+    const color = String(patches.get(el.id)?.strokeColor ?? el.strokeColor);
+    if (color.startsWith(PAPER) && hatched(tileOfPart(el) ?? byId.get(String(el.containerId)))) set(el, { strokeColor: INK });
   }
 
   // Conectores do código. Seta feita à mão fica com o traçado de quem a desenhou. Com o conector
