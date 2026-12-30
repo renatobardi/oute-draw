@@ -15,6 +15,7 @@ export interface Edit {
 }
 
 type Node = JSONContent | PMNode;
+const childrenOf = (node: Node): readonly Node[] => ("childCount" in node ? (node as PMNode).children : ((node as JSONContent).content ?? []));
 
 /**
  * As trocas, feitas uma depois da outra: para cada posição da leitura, onde ela está no texto que resulta, ou -1 no que
@@ -296,23 +297,24 @@ export class Trace {
     this.empty.add(node);
   }
 
+  /** Se há algo dentro, parando no primeiro. */
   private has(node: Node): boolean {
-    let found = false;
-    this.each(node, () => (found = true));
-    return found;
+    const places = this.places.get(node);
+    return places ? places.length > 0 : childrenOf(node).some((child) => this.has(child));
   }
 
-  /** O que o bloco tem, na ordem: a posição de cada coisa, se é só espaço e se é o lugar de um bloco sem nada. */
-  each(node: Node, take: (position: number, space: boolean, empty: boolean) => void) {
+  /**
+   * O que o bloco tem, na ordem: a posição de cada coisa, se é o lugar de um bloco sem nada e, num texto, qual letra é.
+   */
+  each(node: Node, take: (position: number, empty: boolean, text: string | undefined, i: number) => void) {
     const places = this.places.get(node);
     if (places) {
       const text = (node as { text?: string }).text;
       const empty = this.empty.has(node);
-      places.forEach((position, i) => take(position, text !== undefined && SPACE.test(text[i] ?? ""), empty));
+      places.forEach((position, i) => take(position, empty, text, i));
       return;
     }
-    const children = "childCount" in node ? (node as PMNode).children : ((node as JSONContent).content ?? []);
-    for (const child of children) this.each(child, take);
+    for (const child of childrenOf(node)) this.each(child, take);
   }
 
   /** As posições de uma folha (texto, quebra, figura), ou `undefined`. */
@@ -330,7 +332,7 @@ export class Trace {
         this.places.set(copy, places);
         if (this.empty.has(node)) this.empty.add(copy);
       }
-      if (node.content) this.adopt(node.content, "childCount" in copy ? (copy as PMNode).children : ((copy as JSONContent).content ?? []));
+      if (node.content) this.adopt(node.content, childrenOf(copy));
     });
   }
 }
@@ -363,8 +365,8 @@ export class Quoted {
   private outside(read: JSONContent) {
     const must: number[] = [];
     const empty: number[] = [];
-    this.trace.each(read, (position, space, mark) => {
-      if (space || this.cited(position)) return;
+    this.trace.each(read, (position, mark, text, i) => {
+      if (this.cited(position) || (text !== undefined && SPACE.test(text[i] ?? ""))) return;
       (mark ? empty : must).push(position < 0 ? -1 : this.moved[position]);
     });
     return { must, empty };
@@ -390,14 +392,18 @@ export class Quoted {
    * em que isso está. Onde isso se reparte por vários, ou dois lidos caem no mesmo, não há par certo.
    */
   forced(reads: readonly (JSONContent | undefined)[], fresh: readonly PMNode[]): [number, number][] {
+    const kept = reads.map((read) => {
+      if (!read) return [];
+      const { must, empty } = this.outside(read);
+      return must.length ? must : empty;
+    });
+    // Onde tudo foi citado não há o que procurar no texto novo.
+    if (!kept.some((positions) => positions.length)) return [];
     const owner = new Map<number, number>();
     fresh.forEach((node, j) => this.trace.each(node, (position) => owner.set(position, j)));
     const found: [number, number][] = [];
     const times = new Map<number, number>();
-    reads.forEach((read, i) => {
-      if (!read) return;
-      const { must, empty } = this.outside(read);
-      const positions = must.length ? must : empty;
+    kept.forEach((positions, i) => {
       const j = owner.get(positions[0]);
       if (j === undefined || !positions.every((position) => owner.get(position) === j)) return;
       found.push([i, j]);
