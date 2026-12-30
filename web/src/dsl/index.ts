@@ -22,6 +22,7 @@ export { STYLE_PRESETS, type StylePreset } from "./presets.ts";
 export type { PaletteName } from "./model.ts";
 export { CONTRAST_PALETTE, OUTE_STYLE, ROLES, applyPalette, applyTeamStyle, aspectsOf, setTeamStyleSource, teamStyle, type PaletteColor, type TeamStyle } from "./team.ts";
 export { printDsl } from "./print.ts";
+export { inkOnFill, watchFill } from "./ink.ts";
 export { loadBrands, loadClouds, registerTeamIcons, setTeamPng, teamIcon, type TeamIcon } from "./packs.ts";
 
 // Primeira linha de outros tipos de diagrama Mermaid, que não entram por aqui (o `sequenceDiagram` entra, em `sequence-import.ts`, e o `erDiagram`, em `mermaid-er.ts`).

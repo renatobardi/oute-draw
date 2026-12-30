@@ -37,6 +37,7 @@ import { brandSvg, shortcutAction, withPngMetadata } from "./brand";
 import { darkColor, darkHooks } from "./dark";
 import { migrateLegacyCaptions } from "../dsl/legacyCaption";
 import { isAnnotation } from "../dsl/decompile";
+import { inkOnFill, watchFill } from "../dsl/ink.ts";
 import { toDrawDocument, toSceneElement } from "./draw";
 import { createOpeners } from "./open";
 import { allowedType, hasForeign, safeElements, safeLibrary } from "./safe";
@@ -1044,6 +1045,29 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
     });
   };
 
+  // A trama trocada à mão (painel, "colar estilo", desfazer) leva junto a tinta de dentro (#425): sem isso o nome claro do
+  // quadro Forte sumia na hachura. É consequência da trama, como a linha de vida: não entra no histórico.
+  const fills = useRef<ReturnType<typeof watchFill> | null>(null);
+  const settleInk = (elements: readonly EngineElement[]) => {
+    const changed = (fills.current ??= watchFill())(elements as never);
+    if (latest.current.readOnly || !changed.size) return;
+    queueMicrotask(() => {
+      const lib = apiRef.current;
+      if (!lib) return;
+      const now = lib.getSceneElementsIncludingDeleted();
+      const { patches, files } = inkOnFill(now as never, changed);
+      if (!patches.size) return;
+      lib.addFiles(files as unknown as BinaryFileData[]);
+      lib.updateScene({
+        elements: now.map((el) => {
+          const patch = patches.get(el.id);
+          return patch ? newElementWith(el, patch as never) : el;
+        }),
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+    });
+  };
+
   // Abre o menu do app. `buttons` diz se o botão (ou o dedo) ainda está apertado.
   const openMenu = (at: { x: number; y: number }, buttons: number) => {
     latest.current.onContextMenu(at);
@@ -1165,6 +1189,7 @@ export const EngineCanvas = memo(function EngineCanvas(props: EngineCanvasProps)
           settleMoved(state as never);
           settleBindings(asElements(els), state as never);
           settlePaint(asElements(els), state as never);
+          settleInk(asElements(els));
           latest.current.onChange(asElements(els), state as unknown as EngineAppState, files as unknown as EngineFiles);
         }}
         onPointerUpdate={(payload) =>

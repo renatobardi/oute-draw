@@ -639,23 +639,18 @@ const { watchFill, inkOnFill } = dsl as unknown as Follow;
 /** O canvas: o painel "Estilo do diagrama" repinta; o Preenchimento de "Propriedades" só muda a trama, e a tinta segue atrás. */
 const canvas = (start: El[]) => {
   let now = start;
-  const art = new Map<string, string>();
-  const keep = (files: readonly { id: string; dataURL: string }[]) => files.forEach((f) => art.set(f.id, decodeURIComponent(f.dataURL)));
   const watch = watchFill?.();
   const follow = () => {
     const changed = watch?.(now);
     if (!changed) return;
-    const { patches, files } = inkOnFill!(now, changed);
-    keep(files);
+    const { patches } = inkOnFill!(now, changed);
     now = now.map((e) => ({ ...e, ...patches.get(e.id) })) as El[];
   };
   follow();
   return {
-    art,
     get: () => now,
     paint(change: StyleChange) {
-      const { patches, files } = restyleScene(now, change);
-      keep(files);
+      const { patches } = restyleScene(now, change);
       now = now.map((e) => ({ ...e, ...patches.get(e.id) })) as El[];
       follow();
     },
@@ -688,6 +683,7 @@ test("trocar o Preenchimento à mão acerta a tinta de dentro: nas duas ordens, 
   const strong: Step = { paint: { style: { color: "strong" } } };
   const outline: Step = { paint: { style: { color: "outline" } } };
   const to = (fill: string, only?: "copias"): Step => ({ fill, only });
+  const contrastOn: Step = { paint: { style: { palette: "contraste" } } };
   const sequences: Step[][] = [
     [strong, to("cross-hatch"), to("solid")],
     [to("hachure"), strong, to("solid")],
@@ -696,6 +692,9 @@ test("trocar o Preenchimento à mão acerta a tinta de dentro: nas duas ordens, 
     [strong, to("hachure"), outline, strong, to("solid")],
     [strong, to("hachure", "copias"), to("solid", "copias")],
     [to("cross-hatch", "copias"), strong, to("solid", "copias")],
+    // Com o Alto contraste, que põe a própria trama: tirada à mão, o claro volta.
+    [strong, contrastOn, to("solid")],
+    [contrastOn, strong, to("cross-hatch"), to("solid")],
   ];
   const bad: string[] = [];
   let hatchedParts = 0;
@@ -719,14 +718,17 @@ test("trocar o Preenchimento à mão acerta a tinta de dentro: nas duas ordens, 
           const tile = holder(e);
           if (!tile) continue;
           const at = `${name}, sequência ${s + 1}, passo ${step + 1}, ${e.id}`;
-          const light = kind(e) === "icon" ? (page.art.get(String(e.fileId)) ?? "").toLowerCase().includes(LIGHT) : String(e.strokeColor).toLowerCase().startsWith(`#${LIGHT}`);
+          const light = kind(e) === "icon" ? String(e.fileId).toLowerCase().includes(LIGHT) : String(e.strokeColor).toLowerCase().startsWith(`#${LIGHT}`);
           if ((tile.fillStyle ?? "solid") !== "solid") {
             hatchedParts++;
             if (light) bad.push(`${at}: claro sobre trama`);
           } else {
             restored++;
             const want = wanted.get(e.id)!;
-            if (e.strokeColor !== want.strokeColor || e.fileId !== want.fileId) bad.push(`${at}: ${e.strokeColor} no fundo cheio, o certo é ${want.strokeColor}`);
+            // Com o Alto contraste o gabarito segue com a trama da paleta, e não serve: vale o claro sobre o quadro cheio e escuro.
+            if (sequence.includes(contrastOn)) {
+              if (!light && tile.strokeColor === tile.backgroundColor && kind(e) !== "nrule") bad.push(`${at}: escuro no fundo cheio`);
+            } else if (e.strokeColor !== want.strokeColor || e.fileId !== want.fileId) bad.push(`${at}: ${e.strokeColor} no fundo cheio, o certo é ${want.strokeColor}`);
           }
         }
       }

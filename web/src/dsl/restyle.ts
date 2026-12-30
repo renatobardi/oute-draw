@@ -6,6 +6,7 @@ import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_COLORS, CONTRAST_PAT
 import type { DslMeta, HandTexture, ModelFile } from "./compile.ts";
 import { ROLE_IDS, readDoc, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
+import { tileFinder } from "./ink.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Cardinality, Diagram, DiagramStyle, Role } from "./model.ts";
 import { crosses, overlapping, segments, spatial, type Segment } from "./route.ts";
@@ -557,10 +558,10 @@ const restyleWith = (
   /** O ícone do time tem cores próprias: num quadrado cheio elas sumiriam, então ele fica no suave. */
   const iconStyle = (icon: string | undefined): ResolvedStyle => (icon && isTeamIcon(icon) && style.color === "strong" ? { ...style, color: "pastel" } : style);
   // Caixa sem ícone tem o texto por dentro.
+  const behind = tileFinder(live);
   const tileOfPart = (el: SceneElement) => {
-    if (typeof el.containerId === "string") return tiles.get(el.containerId);
-    const m = dslOf(el);
-    return m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" || m?.k === "nfield" || m?.k === "nkey" || m?.k === "nrule" || m?.k === "cell" ? nodeOf.get(m.id) : undefined;
+    const tile = behind(el);
+    return tile && tiles.has(tile.id) ? tile : undefined;
   };
 
   /** O texto no tipo e no tamanho do estilo, com o meio no mesmo lugar. */
@@ -717,13 +718,24 @@ const restyleWith = (
   for (const el of live) {
     const m = dslOf(el);
     if (m?.k !== "icon" || !does.has("color")) continue;
-    const tile = nodeOf.get(m.id);
+    const tile = tileOfPart(el);
     const icon = tile && iconOf(tile);
     if (tile && icon) recolor(el, icon, roleOfTile(tile), tile);
   }
 
-  // Texto, traço de tabela e chave claros só sobre fundo cheio: sobre hachura ou cruzado, vão na tinta escura.
+  // Texto, traço de tabela, chave e ícone claros só sobre fundo cheio: sobre hachura ou cruzado, vão na tinta escura.
+  // Vale também na repintura que não mexe em cor (só a fonte, por exemplo).
   for (const el of live) {
+    if (dslOf(el)?.k === "icon") {
+      const tile = tileOfPart(el);
+      const icon = tile && iconOf(tile);
+      const ink = icon && hatched(tile) && (patches.get(el.id)?.fileId ?? el.fileId) === iconFile(icon, PAPER)?.id ? iconFile(icon, INK) : null;
+      if (ink) {
+        files.set(ink.id, ink);
+        set(el, { fileId: ink.id });
+      }
+      continue;
+    }
     const color = String(patches.get(el.id)?.strokeColor ?? el.strokeColor);
     if (color.startsWith(PAPER) && hatched(tileOfPart(el) ?? byId.get(String(el.containerId)))) set(el, { strokeColor: INK });
   }
