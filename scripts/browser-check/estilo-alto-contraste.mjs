@@ -7,9 +7,11 @@
 //   5. Larguras de 768 a 1100 px, com o painel aberto e fechado (só no tema claro).
 //   6. Com o Alto contraste ligado: Texto, o chip marcado de novo (volta ao estilo base), Estilo do time e cada botão do
 //      cabeçalho; o teclado com "Compartilhar" aberto.
-//   7. Traço e trama feitos à mão: o repintar de Cor os mantém, e sair do Alto contraste devolve só o que ele deu.
+//   7. Traço e trama feitos à mão: o repintar de Cor os mantém (e o texto sobre a trama fica escuro), e sair do Alto
+//      contraste devolve só o que ele deu.
+//   8. Vista isométrica: trocar o papel do topo repinta as laterais, e o traço posto à mão fica.
 // Dados de teste só: o repositório é público. Uso:
-//   PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [PLAYWRIGHT_EXECUTABLE=…] node estilo-alto-contraste.mjs [antes|depois|acoes|mao-antes|mao-depois]
+//   PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [PLAYWRIGHT_EXECUTABLE=…] node estilo-alto-contraste.mjs [antes|depois|acoes|mao-antes|mao-depois|iso-antes|iso-depois]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -258,12 +260,13 @@ async function aMao(width, fase) {
   // Um clique no vazio tira a borda de seleção que sobra do grupo, e que se confundiria com o traço tracejado.
   await page.mouse.click(width - 30, 200);
   await page.waitForTimeout(500);
-  await shot(page, PR, `05-editor-estilo-do-diagrama-claro-trama-a-mao-cor-forte-${fase}-${width}`);
+  await shot(page, PR, `05-editor-estilo-do-diagrama-trama-a-mao-${fase}-${width}`);
   if (fase === "antes") {
     expect(todos("solid", "solid")(forte), "antes da correção: Cor Forte apaga o traço e a trama feitos à mão");
     return ctx.close();
   }
   expect(todos("dashed", "cross-hatch")(forte), "Cor Forte mantém o traço tracejado e a trama cruzada");
+  expect(labels(forte).every((e) => e.strokeColor === "#1c1917"), `sobre a trama, os nomes vão na tinta escura (${[...new Set(labels(forte).map((e) => e.strokeColor))]})`);
 
   // Trocados à mão durante o Alto contraste: ao sair, volta ao comum só o que é igual ao que ele deu.
   await painel(page, width);
@@ -281,6 +284,80 @@ async function aMao(width, fase) {
   await ctx.close();
 }
 
+// 8. Vista isométrica: o papel trocado só no topo, e o traço posto à mão.
+async function isometrico(width, fase) {
+  log(`\n== ${eng} isométrico ${fase} ${width}`);
+  const { ctx, page } = await open(b, { width, theme: "claro" });
+  const { body } = await api(page, "POST", "/api/scenes", { title: "Isométrico", elements: [] });
+  await page.goto(`${base}/scene/${body.id}`);
+  await abrirCodigo(page);
+  await page.getByRole("textbox", { name: "Código do diagrama" }).fill(`estilo vista: isométrica\nservico "API" [papel: servico]`);
+  await page.getByRole("button", { name: "Aplicar" }).click();
+  const faces = (els) => els.filter((e) => ["node", "nside"].includes(e.customData?.dsl?.k));
+  await esperar(page, body.id, (els) => faces(els).length === 3);
+  await page.locator("aside[data-panel]").getByRole("button", { name: "Fechar painel" }).first().click();
+  await page.waitForTimeout(800);
+  await caber(page);
+  await page.waitForTimeout(500);
+  // A caixa do bloco na tela: onde há o azul do papel Serviço (o papel e a grade são cinza).
+  const png = (await page.screenshot()).toString("base64");
+  const caixa = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${src}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    const margem = c.width > 500 ? [360, 40] : [0, 0];
+    let [x0, y0, x1, y1] = [1e9, 1e9, 0, 0];
+    for (let y = 90; y < c.height - 90; y++)
+      for (let x = margem[0]; x < c.width - margem[1]; x++) {
+        const i = 4 * (y * c.width + x);
+        if (d[i + 2] - d[i] > 20) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      }
+    return { x0, y0, x1, y1 };
+  }, png);
+  // Ctrl+clique escolhe só o topo, sem o grupo do bloco.
+  await page.keyboard.down("Control");
+  await page.mouse.click((caixa.x0 + caixa.x1) / 2, caixa.y0 + (caixa.y1 - caixa.y0) * 0.15);
+  await page.keyboard.up("Control");
+  const folha = page.getByRole("complementary", { name: "Propriedades do elemento" });
+  await folha.waitFor();
+  expect((await folha.locator("p").first().textContent())?.startsWith("1 "), "só o topo do bloco escolhido");
+  await folha.getByRole("button", { name: "Segurança" }).click();
+  await page.waitForTimeout(2500);
+  const depois = faces(await cena(page, body.id));
+  const iguais = new Set(depois.map((e) => e.strokeColor)).size === 1;
+  expect(fase === "antes" ? !iguais : iguais, fase === "antes" ? "antes da correção: as laterais ficam com a cor do papel de antes" : "topo e laterais com a cor do papel novo");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(800);
+  await shot(page, PR, `05-editor-isometrico-papel-trocado-${fase}-${width}`);
+  if (fase === "antes") return ctx.close();
+
+  await page.mouse.click(width - 30, 200);
+  await page.keyboard.press("Control+a");
+  await folha.waitFor();
+  await folha.getByRole("radiogroup", { name: "Estilo do traço" }).getByRole("radio", { name: "Pontos" }).click();
+  await page.waitForTimeout(700);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(700);
+  const pontos = (els) => faces(els).length === 3 && faces(els).every((e) => e.strokeStyle === "dotted");
+  expect(pontos(await esperar(page, body.id, pontos)), "à mão: topo e laterais pontilhados");
+  await painel(page, width);
+  await radio(page, "Cor", "Forte").click();
+  await page.waitForTimeout(2000);
+  expect(pontos(await cena(page, body.id)), "Cor Forte mantém o pontilhado no bloco isométrico");
+  await ctx.close();
+}
+
+if (fase.startsWith("iso-")) {
+  for (const width of widths) await isometrico(width, fase.slice(4));
+  await b.close();
+  process.exit();
+}
 if (fase.startsWith("mao-")) {
   for (const width of widths) await aMao(width, fase.slice(4));
   await b.close();
@@ -295,6 +372,7 @@ if (fase !== "antes") {
   await api(page, "DELETE", `/api/team-styles/${(await estilos()).find((e) => e.name === "Cliente de teste").id}`);
   await ctx.close();
   for (const width of widths) await aMao(width, "depois");
+  for (const width of widths) await isometrico(width, "depois");
 }
 if (fase === "acoes") {
   await b.close();
@@ -364,7 +442,7 @@ for (const theme of themes) {
         await sim.close();
         const dir = join(shots, `pr-${PR}`);
         mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, `05-editor-estilo-do-diagrama-${tagEng}${theme}-alto-contraste-${nome}-depois-${width}.png`), Buffer.from(out.split(",")[1], "base64"));
+        writeFileSync(join(dir, `05-editor-estilo-do-diagrama-${nome}-depois-${width}.png`), Buffer.from(out.split(",")[1], "base64"));
         log(`captura: ${nome}`);
       }
     }
@@ -445,7 +523,7 @@ if (fase === "depois") {
     const caixa = await aside.boundingBox();
     const aberta = await page.evaluate(() => innerWidth);
     expect(caixa && caixa.x >= 0 && caixa.x + caixa.width <= aberta + 0.5, `${width} px: o painel aberto cabe na janela (${JSON.stringify(caixa)})`);
-    await shot(page, PR, `05-editor-estilo-do-diagrama-${tagEng}claro-alto-contraste-aberto-depois-${width}`);
+    await shot(page, PR, `05-editor-estilo-do-diagrama-alto-contraste-depois-${width}`);
     const botao = page.getByRole("button", { name: "Estilo do diagrama" }).first();
     if (await botao.isVisible()) {
       await botao.click();
