@@ -90,3 +90,14 @@ test("a posição de cada coisa na leitura de documentos ao acaso", () => {
   assert.ok(read > 500, `só ${read} documentos lidos`);
   assert.deepEqual(bad.slice(0, 5), [], `${bad.length} posições erradas`);
 });
+
+// O começo da linha de tabela é do usuário: a expressão que o confere não pode voltar atrás (CodeQL, ReDoS). Com a
+// que tinha `\s+[\s>]*`, cada marca dobrava o tempo: estas levavam segundos.
+test("a linha de tabela com muitas marcas e outra letra antes da primeira barra é lida dentro do teto", () => {
+  const trace = new Trace();
+  trace.open(`*${" \t*".repeat(28)}x|a|`);
+  const start = performance.now();
+  trace.table(0);
+  const took = performance.now() - start;
+  assert.ok(took < 1000, `levou ${Math.round(took)} ms`);
+});
