@@ -159,13 +159,16 @@ export const followLifelines = (): Lifelines => {
         }
       };
       /**
-       * A linha de um ponto: a mais perto na largura e, entre duas à mesma distância (cópias empilhadas), a que acaba
-       * antes, das que alcançam a altura dele. A mensagem pode ficar acima do topo (o participante desceu).
+       * A linha de um ponto, das que alcançam a altura dele. Antes a que cobre essa altura que a que só a alcança por
+       * começar mais abaixo: a de outro diagrama, em coluna, ou a dela mesma, se o participante desceu. Depois a mais
+       * perto na largura e, entre duas à mesma distância (cópias empilhadas), a que acaba antes.
        */
-      const lineAt = <T extends { bottom: number }>(rows: Map<string, Row<T>[]>, code: string, [x, y]: readonly [number, number]) => {
-        const pick: { line: T | null; off: number } = { line: null, off: Infinity };
+      const lineAt = <T extends { top: number; bottom: number }>(rows: Map<string, Row<T>[]>, code: string, [x, y]: readonly [number, number]) => {
+        const pick: { line: T | null; off: number; under: boolean } = { line: null, off: Infinity, under: true };
         around(rows, code, x, REACH, (line, off) => {
-          if (y <= line.bottom + NEAR && (off < pick.off || (off === pick.off && line.bottom < pick.line!.bottom))) Object.assign(pick, { line, off });
+          if (y > line.bottom + NEAR) return;
+          const under = y < line.top;
+          if (under !== pick.under ? pick.under : off < pick.off || (off === pick.off && line.bottom < pick.line!.bottom)) Object.assign(pick, { line, off, under });
         });
         return pick.line;
       };
@@ -173,7 +176,7 @@ export const followLifelines = (): Lifelines => {
       // Quem segue quem. Num desenho hostil a leitura para no teto, e o que ainda não foi visto fica como está.
       const follow = () => {
         // 1. As linhas que esta página leva agora: o participante de cada uma andou aqui.
-        type Walk = { id: string; bottom: number; dx: number };
+        type Walk = { id: string; top: number; bottom: number; dx: number };
         /** Por onde as linhas estavam: a linha do participante que andou aqui, e de quanto. */
         const walks: [string, Row<Walk>][] = [];
         /** A linha levada agora, com o livro que tinha antes: a ponta que estava em dia anda o mesmo número que ela. */
@@ -201,7 +204,7 @@ export const followLifelines = (): Lifelines => {
             const dy = tile.y + tile.height - (t0.y + t0.height);
             // O que o colaborador moveu, ele mesmo levou.
             if (remote.get(tile.id) === tile.version) continue;
-            walks.push([code, { x: was.x, item: { id: life.id, bottom: was.y + was.height + was.cut, dx } }]);
+            walks.push([code, { x: was.x, item: { id: life.id, top: was.y, bottom: was.y + was.height + was.cut, dx } }]);
             // Quem já andou junto (seleção, desfazer) fica como está.
             if ((!dx && !dy) || !same(was, life)) continue;
             const whole = life.height + was.cut - dy;
@@ -221,12 +224,12 @@ export const followLifelines = (): Lifelines => {
         const walksAt = rowsOf(walks);
 
         // 2. As linhas como ficam depois disso, pelo lugar de origem e pelo lugar de agora.
-        type Line = { id: string; x: number; bottom: number; led: Led };
+        type Line = { id: string; x: number; top: number; bottom: number; led: Led };
         const afterOf = new Map<string, Line>();
         for (const life of lives) {
           const patch = moves.get(life.id);
           const now = patch ? seenOf({ ...life, ...patch } as Item) : next.get(life.id)!;
-          afterOf.set(life.id, { id: life.id, x: now.x, bottom: now.y + now.height + now.cut, led: ledOf((patch ?? life).customData!.dsl!.led) });
+          afterOf.set(life.id, { id: life.id, x: now.x, top: now.y, bottom: now.y + now.height + now.cut, led: ledOf((patch ?? life).customData!.dsl!.led) });
         }
         const rowsBy = (x: (line: Line) => number) => rowsOf(lives.map((life): [string, Row<Line>] => [life.customData!.dsl!.id!, { x: x(afterOf.get(life.id)!), item: afterOf.get(life.id)! }]));
         const homeRows = () => rowsBy((line) => line.x - line.led[1]);
