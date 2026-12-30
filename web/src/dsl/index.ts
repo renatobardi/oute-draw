@@ -173,7 +173,7 @@ export const restyleScene = (elements: readonly SceneElement[], change: StyleCha
   // Trocar a paleta (ou sair dela) repinta as cores, mesmo sem a chave `color` no pedido.
   const aspects = ASPECTS.filter((a) => change.style?.[a] !== undefined || (a === "color" && change.style && "palette" in change.style));
   // Trocar o papel repinta só o escolhido; o resto do quadro fica como está.
-  const out = change.role ? restyle(scene, style, ["color"], scope) : restyle(scene, style, aspects);
+  const out = change.role ? restyle(scene, style, ["color"], scope, elements) : restyle(scene, style, aspects, undefined, elements);
   for (const [id, patch] of roles) out.patches.set(id, { ...patch, ...out.patches.get(id) });
 
   // Sem documento (parte de um diagrama colada de outro desenho), o primeiro nó ou grupo passa a guardar o estilo.
