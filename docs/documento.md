@@ -60,8 +60,15 @@ registros do documento e o Markdown inteiro de um agente, e devolve a mudança q
 registro só e os avisos do que foi convertido. Quem o usa é a ferramenta `update_document` do MCP e
 `PUT /api/v1/scenes/{id}/document` ([API](api.md#gravar-o-documento-update_document)). Para mudar só trechos,
 `edit_document` e `POST …/document/edits` ([API](api.md#trocar-trechos-do-documento-edit_document)) trocam os trechos no
-Markdown da leitura e passam o texto que resulta pelo mesmo caminho, numa conversão só (`Engine.EditDocument`): o
+Markdown da leitura e juntam o texto que resulta ao documento, numa conversão só (`Engine.EditDocument`): o
 documento é aberto uma vez, lido, mudado e lido de novo.
+
+A junção da troca de trechos compara o texto novo com a leitura em todos os níveis (`strict`, em
+`web/src/agent/mergeDocument.ts`): o bloco, o item, a linha e a célula que voltaram como foram lidos não são escritos de
+novo, com os atributos deles, mesmo que o Markdown não os devolva iguais. Para isso cada bloco gravado tem de ser lido
+como um bloco, e cada filho dele como um filho, do mesmo tipo e com as mesmas letras; as listas do mesmo tipo que estão
+juntas repartem os itens da lista lida. Onde a leitura junta, reparte ou muda o tipo, não se sabe o que a troca não tocou,
+e ela é recusada (`NotKept`, 422) sem gravar. A gravação do texto inteiro, abaixo, não recusa: escreve de novo e avisa.
 
 Um token sem o escopo `read` passa por `Engine.ApplyMarkdownUnread`: a junção é a mesma, e a recusa por tamanho sai só
 do Markdown ou só do gravado. O gravado é aberto uma vez só: a conta dele é feita no documento aberto
@@ -73,7 +80,10 @@ escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mes
 ou tabela que mudou, vale para os itens e as linhas iguais. Devolver a própria leitura não gera mudança nenhuma, mesmo com
 algo que ela não mostra (uma célula que junta colunas, um parágrafo vazio) ou escreve torto (abaixo). Duas listas do mesmo
 tipo, juntas ou com uma linha vazia entre elas, são lidas como uma e continuam duas; o item novo fica na lista do item
-anterior. Com outro conteúdo no meio, tirá-lo e mandar uma lista só junta as duas. O que não é preservado, sempre com um aviso em `warnings`:
+anterior. Com outro conteúdo no meio, tirá-lo e mandar uma lista só junta as duas. Dentro de uma lista, citação ou tabela
+que mudou, o item, o parágrafo ou a célula que o Markdown não devolve igual é escrito de novo como foi lido: o espaço no
+começo ou no fim do texto some, sem aviso, e o que alguém digitava ali pode se perder. É o que `edit_document` não faz. O
+que mais não é preservado na gravação do texto inteiro, com um aviso em `warnings`:
 
 - **Bloco trocado de lugar:** é apagado e escrito de novo, e o que alguém digitava nele se perde.
 - **Bloco mudado com algo que o Markdown não mostra:** perde esse algo, com aviso.

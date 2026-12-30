@@ -1199,7 +1199,7 @@
       "post": {
         "operationId": "editDocument",
         "summary": "Troca trechos do documento de um desenho",
-        "description": "Escopos: `write` e `read`. Cada `old` é um trecho do Markdown que a leitura devolve e ocorre uma única vez; `new` vazio remove. As trocas são aplicadas em ordem: se uma falhar, nenhuma vale e nada é gravado. O resto do documento fica como está. O Markdown que resulta passa pela mesma conversão e pelos mesmos limites da gravação inteira (`PUT`). Para escrever o primeiro texto, ou trocar tudo, use `PUT /api/v1/scenes/{id}/document`.",
+        "description": "Escopos: `write` e `read`. Cada `old` é um trecho do Markdown que a leitura devolve e ocorre uma única vez; `new` vazio remove. As trocas são aplicadas em ordem: se uma falhar, nenhuma vale e nada é gravado. O que nenhuma troca toca não é escrito de novo: bloco, item, linha e célula ficam como estão gravados; quando não dá para garantir isso, a resposta é 422 e nada é gravado. O Markdown que resulta passa pela mesma conversão e pelos mesmos limites da gravação inteira (`PUT`). Para escrever o primeiro texto, ou trocar tudo, use `PUT /api/v1/scenes/{id}/document`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1986,7 +1986,7 @@
         "properties": {
           "old": {
             "type": "string",
-            "description": "Trecho do código atual, que tem que ocorrer uma única vez."
+            "description": "Trecho do texto atual (o código do desenho, ou o Markdown do documento), que tem que ocorrer uma única vez."
           },
           "new": {
             "type": "string",

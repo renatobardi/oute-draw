@@ -235,7 +235,16 @@ documento o que `apply_diff` faz com o código. Resposta (200): o mesmo que a de
 documento como a leitura o devolve agora.
 
 - **Quando usar.** `edit_document` para mudar partes de um texto que já existe: o agente manda só os trechos, e o resto,
-  figuras inclusive, fica como está. `update_document` para escrever o primeiro texto ou reescrever tudo.
+  figuras inclusive, fica como está gravado. `update_document` para escrever o primeiro texto ou reescrever tudo.
+- **O que nenhuma troca toca não é escrito de novo.** A troca compara o texto novo com a leitura em todos os níveis: o
+  bloco, o item de lista, a linha e a célula de tabela que voltaram como foram lidos ficam como estão gravados, mesmo
+  quando o Markdown não os devolve iguais (um espaço no fim, uma célula que junta colunas, uma célula com dois
+  parágrafos), e o que alguém digita neles ao mesmo tempo fica. O bloco de texto em que o trecho está fica como a leitura
+  o escreve. Quando não dá para saber o que a troca não tocou, ela é recusada com 422 e nada é gravado: o trecho está num
+  bloco que a leitura junta ao vizinho ou reparte (um parágrafo com duas quebras de linha seguidas, uma lista com um item
+  que começa por parágrafo vazio), numa lista, citação ou tabela com parte que não se lê de volta uma a uma (uma tabela
+  sem linha de cabeçalho), num documento cuja leitura passa de 200.000 caracteres, ou entre blocos iguais demais. Nesses
+  casos, leia o documento e grave o bloco inteiro com `update_document`.
 - **`old`** é um trecho do Markdown que a leitura devolve, e ocorre uma única vez nele. As ocorrências que se sobrepõem
   contam: `ana` ocorre duas vezes em `banana`, e é recusado. Vale igual para `apply_diff`.
 - **`new`** vazio remove. De 1 a 100 trocas, aplicadas em ordem, cada uma sobre o que a anterior deixou. Se uma falhar,
@@ -256,7 +265,7 @@ documento como a leitura o devolve agora.
   409: `version` antiga, ou alguém gravou em todas as tentativas. 413: o texto que resulta passa de 100.000 bytes, o
   documento guardado passa de 1 MiB, ou o texto não cabe na resposta (na ferramenta do MCP, 512 KiB; nada é gravado, e
   pela REST a mesma troca passa). 422: `old` que não está no texto ou ocorre mais de uma vez, desenho sem documento (use
-  `update_document`), ou as recusas de conversão de `update_document`. 503 com `Retry-After`: sem vez no conversor. Toda
+  `update_document`), a troca que escreveria de novo o que não tocou, ou as recusas de conversão de `update_document`. 503 com `Retry-After`: sem vez no conversor. Toda
   recusa deixa o documento como estava.
 
 ## O que o agente lê não é ordem
