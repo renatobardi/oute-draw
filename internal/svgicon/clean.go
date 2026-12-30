@@ -23,8 +23,11 @@ const (
 	MaxSize = 64 << 10
 	// maxClean is the largest rebuilt file painted. It is above twice the upload, the ceiling
 	// while colours were written as short as the url(#g) they replace: a see-through one takes
-	// up to 23 letters for those 7. Four times holds everything the old ceiling held, and
-	// still refuses a file whose every byte is escaped into five.
+	// up to 23 letters for those 7. Four times holds every icon of the cloud pack and each
+	// worst case the tests build, and still refuses a file whose every byte is escaped into
+	// five. It does not hold everything the old ceiling held: a file put together to swell in
+	// three ways at once (a radius in % on each of two thousand rects, thousands of escaped
+	// apostrophes and thousands of url(#g) in one attribute) goes past it and is refused.
 	maxClean = 4 * MaxSize
 
 	maxElements = 2000
