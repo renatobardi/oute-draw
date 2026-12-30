@@ -51,7 +51,7 @@ func TestTheBookOfAMessageSurvivesSavingAndReopening(t *testing.T) {
 	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "edit"}), 201).json(t, &edit)
 	for _, who := range []struct{ name, path, email, led string }{
 		{"time", "/api/scenes/" + id, admin, "[[5,-12.5],[1,0]]"},
-		{"convidado", "/api/public/s/" + edit.Token, "", "[null,[6,1e9]]"},
+		{"convidado", "/api/public/s/" + edit.Token, "", "[null,[6,1000000000]]"},
 	} {
 		version := 2
 		if who.name == "convidado" {
