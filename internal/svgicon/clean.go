@@ -159,11 +159,11 @@ func roundCorners(n *node, rules classes, w, h float64) {
 		x, y = x/taken(get(n, "width")), y/taken(get(n, "height"))
 		n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool { return a.Name.Local == "rx" || a.Name.Local == "ry" })
 		if rx != auto || ry != auto {
-			// Twelve digits: every one a file is likely to write, so a radius the renderer already
-			// read is painted to the pixel as it was, and none of the noise of a sum, which would
-			// take twenty letters in the file. And a number the renderer reads: it keeps a radius
-			// to half the side, whatever its size.
-			digits := func(f float64) string { return strconv.FormatFloat(math.Min(f, math.MaxFloat64), 'g', 12, 64) }
+			// Every digit of the number, so it is read back as the one it is: the last bit of a
+			// radius moves a pixel, and a radius the renderer already read is worked out here by
+			// the sum it does, so the rect is painted to the pixel as it was. And a number the
+			// renderer reads: it keeps a radius to half the side, whatever its size.
+			digits := func(f float64) string { return strconv.FormatFloat(math.Min(f, math.MaxFloat64), 'g', -1, 64) }
 			n.attrs = append(n.attrs, attr("rx", digits(x)), attr("ry", digits(y)))
 		}
 	}

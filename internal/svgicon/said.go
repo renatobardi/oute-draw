@@ -209,7 +209,13 @@ func readLength(v string) (length, bool) {
 	for i > 0 && (v[i-1] == '%' || letter(rune(v[i-1]))) {
 		i--
 	}
-	n, ok := number(v[:i])
+	digits := v[:i]
+	if v[i:] == "%" {
+		// The renderer lets a space come before the sign, which CSS does not: "8 %" was painted
+		// as 8%, and still is.
+		digits = strings.TrimSpace(digits)
+	}
+	n, ok := number(digits)
 	if !ok || n < 0 {
 		return length{}, false
 	}
