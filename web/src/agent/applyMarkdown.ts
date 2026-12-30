@@ -8,7 +8,7 @@ import { MarkdownTooLarge, agentLines, losesInMarkdown, toAgentMarkdown } from "
 import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
 import { toBase64 } from "../document/sync.ts";
 import { emptiedSize } from "./emptied.ts";
-import { keyOf, LISTS, mergeChildren, Rewrites, type Reading } from "./mergeDocument.ts";
+import { keyOf, LISTS, mergeChildren, NotKept, Rewrites, type Reading } from "./mergeDocument.ts";
 import { MarkdownRefused, markdownParser } from "./parseMarkdown.ts";
 import { open, type Opened, type Read } from "./records.ts";
 
@@ -52,7 +52,8 @@ export interface Applied {
   ownWarnings: string[];
 }
 /** `tooLarge` fala do Markdown; `storedTooLarge`, só do gravado, e é o mesmo para qualquer texto. */
-export type ApplyAnswer = Applied | { problem: string } | { unreadable: true } | { tooLarge: true } | { storedTooLarge: true };
+/** `unkept` só vem da troca de trechos: ela mudaria o que não trocou, e diz o que impede (`NotKept`). */
+export type ApplyAnswer = Applied | { problem: string } | { unreadable: true } | { tooLarge: true } | { storedTooLarge: true } | { unkept: NotKept["where"] };
 
 const LOST = "Um trecho alterado tinha algo que o Markdown não representa (por exemplo, célula que junta colunas): isso saiu dele.";
 const REWRITTEN = "Um trecho com o mesmo texto de antes foi escrito de novo ou trocado de lugar: o que alguém digitava nele ao mesmo tempo pode ter se perdido.";
@@ -110,6 +111,7 @@ export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = f
   } catch (error) {
     if (error instanceof MarkdownRefused) return { problem: error.message };
     if (error instanceof MarkdownTooLarge) return { tooLarge: true };
+    if (error instanceof NotKept) return { unkept: error.where };
     throw error;
   }
 };
@@ -190,7 +192,8 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
         if (error instanceof MarkdownRefused || error instanceof MarkdownTooLarge) return null;
         throw error;
       }
-      const keys = nodesOf(seen.blocks).map((n) => keyOf(n.toJSON() as JSONContent));
+      const nodes = nodesOf(seen.blocks).map((n) => n.toJSON() as JSONContent);
+      const keys = nodes.map(keyOf);
       // Um bloco pode ser lido como vários, e vários como um: os que dividem alguma linha andam juntos.
       const out: Reading[] = [];
       let k = 0;
@@ -198,10 +201,11 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
         while (k < keys.length && seen.lines[k][1] <= first) k++;
         const before = out.at(-1);
         if (before && before.keys.length && k > 0 && before.lastLine >= first) before.old.push(i);
-        else out.push({ old: [i], keys: [], lastLine: -1 });
+        else out.push({ old: [i], keys: [], nodes: [], lastLine: -1 });
         const group = out[out.length - 1];
         for (; k < keys.length && seen.lines[k][0] <= last; k++) {
           group.keys.push(keys[k]);
+          group.nodes?.push(nodes[k]);
           group.lastLine = seen.lines[k][1] - 1;
         }
       }
@@ -224,6 +228,8 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
           changed: (node) => {
             if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
           },
+          // A troca de trechos não mexe no que não trocou.
+          strict: !!opened,
         },
         opened?.read.content,
       ),

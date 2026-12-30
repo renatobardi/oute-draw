@@ -16,7 +16,17 @@ type documentEdited struct {
 	Markdown string `json:"markdown" jsonschema:"o documento como get_document o devolve agora"`
 }
 
-// agentEditDocument changes passages of a drawing's document and leaves the rest as it is. All
+// notKept says, for each thing that keeps an edit from leaving the rest as it is stored
+// (dsl.NotKeptError), what the agent reads.
+var notKept = map[string]string{
+	"block":   "the passage is in a block that the reading joins to the one beside it or splits in more than one",
+	"inside":  "the passage is in a list, quote or table with an item, row or cell that is not read back as it is stored (a table without a header row, an item that starts with an empty paragraph, two line breaks in a row)",
+	"reading": "the document reads as more than 200,000 characters, or its reading is not converted back",
+	"many":    "there are too many equal blocks between the edits to tell which ones changed (make one edit in each call)",
+}
+
+// agentEditDocument changes passages of a drawing's document and leaves the rest as it is stored,
+// or refuses (notKept). All
 // of the edits hold, or nothing changes. version, when given, must be the document's current
 // one; without it, an edit somebody wrote in the middle of is redone on what they wrote, each
 // try standing in the line again, while the call has the time of one more. answer is the longest
@@ -39,11 +49,14 @@ func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string,
 		// way it is bounded by the reading's ceiling, and at the end by the write's.
 		edited, err := s.docs.EditDocument(ctx, updates, passages(edits), maxAgentMarkdown)
 		var refused *dsl.EditRefusal
+		var unkept *dsl.NotKeptError
 		switch {
 		case errors.Is(err, dsl.ErrNoDocument):
 			return dsl.Applied{}, noDocument
 		case errors.As(err, &refused):
 			return dsl.Applied{}, editRefusal(refused, "document")
+		case errors.As(err, &unkept):
+			return dsl.Applied{}, refuse(http.StatusUnprocessableEntity, "the edit was not made, and nothing was written: %s, and making it would write again a part of the document that no edit touches. To change this block, read the document and write it whole with update_document", notKept[unkept.Where])
 		case err != nil:
 			return dsl.Applied{}, err
 		case len(edited.Markdown) > answer:

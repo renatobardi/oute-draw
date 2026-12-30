@@ -72,6 +72,20 @@ var ErrMarkdownOverLimit = errors.New("markdown too large to convert")
 // an ErrDocumentTooLarge too.
 var ErrResultTooLarge = fmt.Errorf("the result: %w", ErrDocumentTooLarge)
 
+// NotKeptError is an edit that is not made because it would change what no edit touches. An
+// edit compares the new text with the reading at every level, and leaves as it is stored the
+// block, item, row and cell that came back as they were read. Where the reading does not give
+// one block for each stored one it cannot tell what changed, and stops. Where says what is in
+// the way (NotKept, in web/src/agent/mergeDocument.ts): "block", a block the reading joins to
+// another one or splits; "inside", a list, quote or table with an item, row or cell that is not
+// read back one for one; "reading", a reading too long to compare, or one that is not converted
+// back; "many", too many equal blocks between the edits.
+type NotKeptError struct{ Where string }
+
+func (e *NotKeptError) Error() string {
+	return "the edit would change what it does not touch: " + e.Where
+}
+
 // ErrHistoryTooLarge: the stored document, by itself, is too much for ApplyMarkdownUnread,
 // whatever the Markdown: it leaves no room for the largest Markdown accepted, or it has more
 // pieces than are joined with the heaviest Markdown in the time and the memory of a
@@ -187,6 +201,7 @@ func (e *Engine) EditDocument(ctx context.Context, updates [][]byte, edits []Edi
 		Problem      string       `json:"problem"`
 		Unreadable   bool         `json:"unreadable"`
 		TooLarge     bool         `json:"tooLarge"`
+		Unkept       string       `json:"unkept"`
 		ReadTooLarge bool         `json:"readTooLarge"`
 		Empty        bool         `json:"empty"`
 		Over         bool         `json:"over"`
@@ -210,6 +225,8 @@ func (e *Engine) EditDocument(ctx context.Context, updates [][]byte, edits []Edi
 		return Edited{}, &MarkdownError{res.Problem}
 	case res.TooLarge:
 		return Edited{}, ErrResultTooLarge
+	case res.Unkept != "":
+		return Edited{}, &NotKeptError{res.Unkept}
 	}
 	return res.Edited, nil
 }
