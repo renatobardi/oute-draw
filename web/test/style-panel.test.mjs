@@ -111,3 +111,29 @@ test("clicar num estilo pronto leva ao estilo base dele, inclusive no Alto contr
     }
   }
 });
+
+// O canvas escuta o teclado no documento e cancela o Espaço (é o "arrastar a tela"): sem segurar a tecla no painel,
+// Espaço num botão dele não faz nada. Quem chegou pelo clique continua arrastando a tela com Espaço.
+test("Espaço com o foco do teclado num botão do painel não chega ao canvas; com o foco do clique, e nas outras teclas, chega", async () => {
+  await mount();
+  await show({ ...PRESETS[HIGH], text: "l", palette: "contraste" });
+  const buttons = [...document.querySelectorAll("button")];
+  assert.ok(buttons.length > 20, "o botão da paleta e todos os chips");
+  const reached = [];
+  const listen = (event) => reached.push(event.key);
+  document.addEventListener("keydown", listen);
+  try {
+    for (const byKeyboard of [true, false]) {
+      for (const button of buttons) {
+        button.matches = (selector) => (selector === ":focus-visible" ? byKeyboard : Object.getPrototypeOf(button).matches.call(button, selector));
+        for (const key of [" ", "Enter", "Tab", "Escape", "Delete", "ArrowLeft", "a"]) {
+          reached.length = 0;
+          await lib.act(async () => button.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+          assert.deepEqual(reached, byKeyboard && key === " " ? [] : [key], `${button.textContent || button.getAttribute("aria-label")}, ${JSON.stringify(key)}, teclado: ${byKeyboard}`);
+        }
+      }
+    }
+  } finally {
+    document.removeEventListener("keydown", listen);
+  }
+});
