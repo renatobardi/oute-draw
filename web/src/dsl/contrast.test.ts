@@ -429,14 +429,13 @@ test("o repintar não deixa texto, traço de tabela, chave nem ícone claros sob
         const edited = base.map((e) => (kind(e) === "node" || kind(e) === "nside" || (e.id.startsWith("hand-") && e.type !== "text") ? { ...e, fillStyle: fill } : e)) as El[];
         // O repintar de outra chave também não deixa claro o que já estava claro sobre a trama posta à mão.
         for (const change of [...everyChange(edited), { style: { font: "mono" as const } }, { style: { text: "l" as const } }]) {
-          const { patches, files } = restyleScene(edited, change);
+          const { patches } = restyleScene(edited, change);
           const out = edited.map((e) => ({ ...e, ...patches.get(e.id) })) as El[];
           const holder = under(out);
-          const art = new Map(files.map((f) => [f.id, decodeURIComponent(f.dataURL)]));
           for (const e of out) {
             const tile = holder(e);
             if (!tile) continue;
-            const light = kind(e) === "icon" ? (art.get(String(e.fileId)) ?? "").toLowerCase().includes(LIGHT) : String(e.strokeColor).toLowerCase().startsWith(`#${LIGHT}`);
+            const light = kind(e) === "icon" ? String(e.fileId).toLowerCase().includes(LIGHT) : String(e.strokeColor).toLowerCase().startsWith(`#${LIGHT}`);
             if ((tile.fillStyle ?? "solid") === "solid") lightOnSolid += light ? 1 : 0;
             else {
               textured++;
