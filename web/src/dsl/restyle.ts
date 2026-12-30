@@ -529,7 +529,7 @@ const restyleWith = (
     // A cor e a espessura dizem que o Alto contraste pintou, e com que papel, mesmo sem a paleta no desenho (o "Aplicar" a
     // tira). Num time com essas mesmas cores elas não dizem nada.
     const dyed = ROLE_IDS.find((r) => CONTRAST_COLORS[r].stroke === el.strokeColor);
-    const marked = dyed && (wasContrast || (el.strokeWidth === CONTRAST_WIDTH && ROLE_COLORS[dyed].stroke !== el.strokeColor)) ? dyed : undefined;
+    const marked = dyed && (wasContrast || (el.strokeWidth === CONTRAST_WIDTH && teamStyle().palette[dyed].stroke !== el.strokeColor)) ? dyed : undefined;
     const was = marked ?? oldRole(holder, part);
     const contrast = part !== "line" && (!!marked || (wasContrast && !!was));
     const gave = texture(part, was ?? role, contrast, painted?.color === "outline");
