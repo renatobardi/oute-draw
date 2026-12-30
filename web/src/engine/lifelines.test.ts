@@ -1214,8 +1214,8 @@ test("a linha que chega à ponta sem linha (o participante e a linha levados jun
 });
 
 test("coluna quase alinhada (o diagrama de baixo 3 px ao lado): a ponta do diagrama de cima posta à mão a 10 ou a 27 px da linha dela não passa a ser da linha de baixo", async () => {
-  // A 10 px a ponta ainda é da linha dela, pela posição; a 27 px não é de linha nenhuma (o alcance é 24).
-  for (const [off, goes] of [[10, true], [27, false]] as const) {
+  // A 10 px a ponta ainda é da linha dela; a 27 px não é de linha nenhuma (o alcance é 24).
+  for (const off of [10, 27]) {
     for (const below of [false, true]) {
       const code = await scene();
       const other = tagged(code, "baixo", 3, 2000);
@@ -1231,21 +1231,23 @@ test("coluna quase alinhada (o diagrama de baixo 3 px ao lado): a ponta do diagr
       assert.equal(drain(w), 0);
       // A ponta de chegada de `pedido`, de cima, posta à mão à direita da linha dela. Tirado o que o livro diz que a
       // linha dela andou, fica mais perto do lugar de origem da linha de baixo (a 7 e a 24 px) que do da linha dela (a
-      // 10 e a 27). O livro não diz mais de quem ela é: fica sem linha, e vale a posição.
-      publish(w, 1, setEnd(w.pages[1].els, id, 1, x0 - 35 + off));
+      // 10 e a 27). A linha de baixo só alcança a altura da ponta por estar mais abaixo; a de cima a cobre, e vem antes.
+      // A 10 px a ponta continua com o livro da linha dela, e ninguém escreve; a 27 px fica sem linha.
+      assert.equal(publish(w, 1, setEnd(w.pages[1].els, id, 1, x0 - 35 + off)), off === 10 ? 0 : 1, "quem pôs só escreve o livro que mudou");
       assert.equal(drain(w), 0, "quem recebe não escreve");
-      for (const page of w.pages) assert.deepEqual(seen(page), [x0 - 35 + off, 0, null], `${off} px: a ponta fica onde a pessoa a pôs`);
-      // A linha dela anda 20 px: a ponta a 10 px vai junto, e continua sem linha no livro; a de 27 px fica.
+      for (const page of w.pages) assert.deepEqual(seen(page), [x0 - 35 + off, 0, off === 10 ? [1, -35] : null], `${off} px: a ponta fica onde a pessoa a pôs`);
+      // A linha dela anda 20 px: a ponta a 10 px vai junto. A de 27 px fica; a linha parou a 7 px dela, e a ponta
+      // passa a ser dessa linha.
       publish(w, 0, drag(w.pages[0].els, pieces([["", "api"]]), 20, 0));
       assert.equal(drain(w), 0);
       same2(w, "depois");
-      const then = x0 - 35 + off + (goes ? 20 : 0);
-      for (const page of w.pages) assert.deepEqual([...seen(page), lifeOf(mine(page.els), "api").x], [then, 0, null, x0 - 15], `${off} px: a linha dela anda`);
+      const then = x0 - 35 + off + (off === 10 ? 20 : 0);
+      for (const page of w.pages) assert.deepEqual([...seen(page), lifeOf(mine(page.els), "api").x], [then, 0, [2, -15], x0 - 15], `${off} px: a linha dela anda`);
       // A linha de baixo anda 15 px: a ponta de cima não é dela.
       publish(w, 1, drag(w.pages[1].els, pieces([["baixo", "api"]]), 15, 0));
       assert.equal(drain(w), 0);
       same2(w, "a linha de baixo anda");
-      for (const page of w.pages) assert.deepEqual(seen(page), [then, 0, null], `${off} px: a linha de baixo anda`);
+      for (const page of w.pages) assert.deepEqual(seen(page), [then, 0, [2, -15]], `${off} px: a linha de baixo anda`);
     }
   }
 });
@@ -1623,6 +1625,41 @@ test("a regra inteira, em coluna e ao lado: dois arrastos juntos, ou um depois d
     }
   }
   t.done("em coluna e ao lado");
+});
+
+// Coluna quase alinhada: outro diagrama com os mesmos participantes, mais abaixo ou mais acima, e poucos px ao lado.
+// Tirado o que cada linha andou, a linha de um fica a até 24 px da do outro, e a linha do de baixo alcança a altura das
+// mensagens do de cima. A ponta posta à mão perto da linha dela continua dela: os dois arrastos juntos acabam como um
+// depois do outro.
+test("a regra inteira, coluna quase alinhada: uma linha levada antes, uma ponta posta à mão perto da linha dela, e depois os dois arrastos", async () => {
+  const t = tally();
+  const code = await scene();
+  let n = 0;
+  for (const side of [1, 3, 10, 24]) {
+    for (const dy of [2000, 900, -2000]) {
+      for (const off of [-20, -10, -5, 5, 10, 20]) {
+        for (const [whose, far] of [["", 0], ["", -35], ["", 40], ["vizinho", 50]] as const) {
+          const first = [...code, ...tagged(code, "vizinho", side, dy), ...slot(code)];
+          const [pa, pb] = PAIRS[n % PAIRS.length];
+          const who = (n >> 2) % 2;
+          const g: Gesture = { a: [["", pa]], b: [["", pb]], by: [30, -20], down: 0, mode: (["juntos", "em passos", "segurando", "recarregando"] as const)[(n >> 3) % 4], pages: 2 };
+          // A ponta que fica em `pa`, de uma mensagem entre os dois arrastados.
+          const msg = code.find((e) => dsl(e).k === "msg" && dsl(e).from !== dsl(e).to && [dsl(e).from, dsl(e).to].includes(pa) && [dsl(e).from, dsl(e).to].includes(pb))!;
+          const end = dsl(msg).from === pa ? 0 : 1;
+          const before: Before = {
+            loose: true,
+            run({ alone }) {
+              if (far) alone("o arrasto de antes", 1 - who, (els) => drag(els, pieces([[whose, pa]]), far, 0));
+              alone("a ponta à mão", who, (els) => setEnd(els, msg.id, end, lifeOf(els.filter((e) => tagOf(e) === ""), pa).x + off), { quiet: true, lines: false });
+            },
+          };
+          for (let round = 0; round < ROUNDS; round++) t.run(`vizinho a (${side},${dy})${far ? `, ${pa} ${whose ? "do vizinho" : "do original"} levado ${far} px antes` : ""}, a ponta de ${msg.id} posta a ${off} px da linha de ${pa}, pela página ${who}; ${pa} e ${pb}, ${g.mode}`, code, first, g, "nada", 90000 + n + round * 7919, before);
+          n++;
+        }
+      }
+    }
+  }
+  t.done("coluna quase alinhada");
 });
 
 test("a regra inteira, sorteio: nenhuma, uma ou duas cópias em qualquer lugar, uma ou duas peças por pessoa, e Aplicar depois", async () => {
