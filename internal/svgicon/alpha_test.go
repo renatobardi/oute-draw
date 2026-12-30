@@ -29,6 +29,8 @@ func TestSeeThroughColoursStaySeeThrough(t *testing.T) {
 			`<rect ` + full + ` fill="#00f"/><rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{0, 0, 255, 255}},
 		"em porcentagem e no style": {grad(`<stop stop-color="#f00" stop-opacity="50%"/><stop offset="1" style="stop-color:#f00;stop-opacity:.5"/>`) +
 			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
+		"stop-opacity ilegível conta como não dito": {grad(`<stop stop-color="#f00" stop-opacity="meio"/>`) + `<rect ` + full + ` fill="url(#g)"/>`,
+			color.NRGBA{255, 0, 0, 255}},
 		"parada em rgba": {grad(`<stop stop-color="rgba(255,0,0,.5)"/>`) + `<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
 		"no contorno":    {half + `<path d="M0 12h24" stroke="url(#g)" stroke-width="12" fill="none"/>`, color.NRGBA{128, 0, 128, 128}},
 		"no style":       {half + `<rect ` + full + ` style="fill:url(#g)"/>`, color.NRGBA{128, 0, 128, 128}},
