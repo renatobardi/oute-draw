@@ -380,3 +380,63 @@ test("com o time nas cores do Alto contraste, o repintar não toma a forma da m�
       }
   });
 });
+
+// ---------------------------------------------------------------- texto claro só sobre fundo cheio
+
+/** As formas feitas à mão, com um texto preso em cada uma, e um nó com legenda. */
+const handLabels = () => ROLES.map((role) => ({ id: `text-${role}`, type: "text", containerId: `hand-${role}`, text: "à mão", x: 0, y: 0, width: 40, height: 20, strokeColor: "#1e1e1e" }) as unknown as El);
+const WITH_CAPTION: Record<string, string> = {
+  ...DIAGRAMS,
+  legenda: `a "Um" [papel: servico, legenda: "dentro", icone: servidor]\nb "Dois" [papel: dados, legenda: "embaixo"]\na > b`,
+  "legenda isométrica": `estilo vista: isométrica\na "Um" [papel: servico, legenda: "de lado", icone: servidor]\nb "Dois" [legenda: "sem ícone"]\na > b`,
+};
+/** Quem leva a trama embaixo de cada parte: o contêiner do texto preso, ou o quadrado do nó. */
+const under = (elements: El[]) => {
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const tiles = new Map(elements.filter((e) => kind(e) === "node").map((e) => [(e.customData!.dsl as { id: string }).id, e]));
+  const PARTS = ["nlabel", "ncaption", "nfield", "nkey", "nrule", "cell", "icon"];
+  return (e: El) => (typeof e.containerId === "string" ? byId.get(e.containerId) : PARTS.includes(kind(e) ?? "") ? tiles.get((e.customData!.dsl as { id: string }).id) : undefined);
+};
+const LIGHT = PAPER.slice(1).toLowerCase();
+
+test("o repintar não deixa texto, traço de tabela, chave nem ícone claros sobre trama", async () => {
+  const bad: string[] = [];
+  let textured = 0;
+  let lightOnSolid = 0;
+  for (const name of Object.keys(WITH_CAPTION)) {
+    assert.deepEqual(parseCode(WITH_CAPTION[name]).errors, [], name);
+    const saved = [...(await scene(WITH_CAPTION[name])), ...handShapes(), ...handLabels()];
+    for (const [state, base] of Object.entries({ pintado: saved, forte: apply(saved, { style: { color: "strong" } }) }))
+      for (const fill of ["solid", "hachure", "cross-hatch"]) {
+        const edited = base.map((e) => (kind(e) === "node" || kind(e) === "nside" || (e.id.startsWith("hand-") && e.type !== "text") ? { ...e, fillStyle: fill } : e)) as El[];
+        // O repintar de outra chave também não deixa claro o que já estava claro sobre a trama posta à mão.
+        for (const change of [...everyChange(edited), { style: { font: "mono" as const } }, { style: { text: "l" as const } }]) {
+          const { patches, files } = restyleScene(edited, change);
+          const out = edited.map((e) => ({ ...e, ...patches.get(e.id) })) as El[];
+          const holder = under(out);
+          const art = new Map(files.map((f) => [f.id, decodeURIComponent(f.dataURL)]));
+          for (const e of out) {
+            const tile = holder(e);
+            if (!tile) continue;
+            const light = kind(e) === "icon" ? (art.get(String(e.fileId)) ?? "").toLowerCase().includes(LIGHT) : String(e.strokeColor).toLowerCase().startsWith(`#${LIGHT}`);
+            if ((tile.fillStyle ?? "solid") === "solid") lightOnSolid += light ? 1 : 0;
+            else {
+              textured++;
+              if (light) bad.push(`${name}, ${state}, ${fill}, ${e.id} (${JSON.stringify(change.style ?? change.role?.role)})`);
+            }
+          }
+        }
+      }
+  }
+  assert.ok(textured > 5_000 && lightOnSolid > 100, `a varredura mede pouco: ${textured} sobre trama, ${lightOnSolid} claros sobre fundo cheio`);
+  assert.equal(bad.length, 0, `${bad.length} de ${textured}:\n${bad.slice(0, 12).join("\n")}`);
+});
+
+test("tirada a trama, o repintar de Cor devolve o texto claro no quadro Forte", async () => {
+  for (const name of Object.keys(DIAGRAMS)) {
+    const strong = apply([...(await diagram(name)), ...handShapes(), ...handLabels()], { style: { color: "strong" } });
+    const textured = apply(strong.map((e) => (kind(e) === "node" || e.id.startsWith("hand-") ? { ...e, fillStyle: "hachure" } : e)) as El[], { style: { color: "strong" } });
+    const back = apply(textured.map((e) => (e.fillStyle === "hachure" ? { ...e, fillStyle: "solid" } : e)) as El[], { style: { color: "strong" } });
+    assert.deepEqual(back.map((e) => [e.id, e.strokeColor]), strong.map((e) => [e.id, e.strokeColor]), name);
+  }
+});
