@@ -7,19 +7,15 @@ package svgicon
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"image/color"
 	"io"
 	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/srwiley/oksvg"
 )
 
 const (
@@ -117,11 +113,14 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 	if !affordable(root) {
 		return nil, nil, ErrTooHeavy
 	}
-	cascade(root, classRules(root))
-	if flatGradients(root) {
+	rules := classRules(root)
+	if flatGradients(root, rules) {
 		dropped = append(dropped, "gradient")
 	}
-	roundCorners(root, box)
+	side := strings.Fields(box)
+	w, _ := strconv.ParseFloat(side[2], 64)
+	h, _ := strconv.ParseFloat(side[3], 64)
+	roundCorners(root, rules, w, h)
 	kept := []xml.Attr{attr("xmlns", svgSpace), attr("viewBox", box)}
 	for _, a := range root.attrs {
 		switch a.Name.Local {
@@ -139,157 +138,32 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 	return out.Bytes(), dropped, nil
 }
 
-// styled are the properties this package reads that CSS can set, by element.
-var styled = map[string][]string{"stop": {"stop-color", "stop-opacity"}, "rect": {"rx", "ry"}}
-
-// declarations calls f with every "name: value" of a style, the name in lower case. One with
-// no value says nothing.
-func declarations(style string, f func(name, value string)) {
-	for _, decl := range strings.Split(style, ";") {
-		if name, value, ok := strings.Cut(decl, ":"); ok {
-			if value = strings.TrimSpace(value); value != "" {
-				f(strings.ToLower(strings.TrimSpace(name)), value)
-			}
-		}
-	}
-}
-
-// declared is a value a class rule gives, and the place of the rule in the style sheets: of
-// two classes of an element, the later rule wins.
-type declared struct {
-	value string
-	place int
-}
-
-// classRules reads the `.name { … }` rules of the file's style sheets, the CSS the renderer
-// reads too. Only the styled properties are kept: every class of a selector list times every
-// declaration would otherwise grow with the square of the file.
-func classRules(root *node) map[string]map[string]declared {
-	wanted := map[string]bool{}
-	for _, names := range styled {
-		for _, name := range names {
-			wanted[name] = true
-		}
-	}
-	rules := map[string]map[string]declared{}
-	place := 0
-	var walk func(n *node)
-	walk = func(n *node) {
-		if n.name == "style" {
-			for _, block := range strings.Split(sheet(n), "}") {
-				selectors, body, ok := strings.Cut(block, "{")
-				if !ok {
-					continue
-				}
-				said := map[string]string{}
-				declarations(body, func(name, value string) {
-					if wanted[name] {
-						said[name] = value
-					}
-				})
-				if len(said) == 0 {
-					continue
-				}
-				place++
-				for _, selector := range strings.Split(selectors, ",") {
-					class, ok := strings.CutPrefix(strings.TrimSpace(selector), ".")
-					if !ok {
-						continue
-					}
-					if rules[class] == nil {
-						rules[class] = map[string]declared{}
-					}
-					for name, value := range said {
-						rules[class][name] = declared{value, place}
-					}
-				}
-			}
-		}
-		for _, c := range n.children {
-			walk(c)
-		}
-	}
-	walk(root)
-	return rules
-}
-
-// cascade writes on each stop and rect what it says of its styled properties, in the order
-// CSS takes them: its style, a class rule, the attribute. What is blank says nothing and is
-// taken out. The offset of a stop is no CSS property: the style only fills in for it.
-func cascade(n *node, rules map[string]map[string]declared) {
-	if names := styled[n.name]; names != nil {
-		classed := map[string]declared{}
-		for _, class := range strings.Fields(get(n, "class")) {
-			for name, d := range rules[class] {
-				if d.place > classed[name].place {
-					classed[name] = d
-				}
-			}
-		}
-		inline := map[string]string{}
-		declarations(get(n, "style"), func(name, value string) { inline[name] = value })
-		said := map[string]string{}
-		for _, name := range names {
-			said[name] = cmp.Or(inline[name], classed[name].value, strings.TrimSpace(get(n, name)))
-		}
-		if n.name == "stop" {
-			names = append([]string{"offset"}, names...)
-			said["offset"] = cmp.Or(strings.TrimSpace(get(n, "offset")), inline["offset"])
-		}
-		n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool { return slices.Contains(names, a.Name.Local) })
-		for _, name := range names {
-			if said[name] != "" {
-				n.attrs = append(n.attrs, attr(name, said[name]))
-			}
-		}
-	}
-	for _, c := range n.children {
-		cascade(c, rules)
-	}
-}
-
-// roundCorners writes out the two radii of a rect as numbers. With only one of rx and ry, or
-// the other "auto", SVG rounds both by it, and the renderer (oksvg) took the other as zero
-// and painted a square corner (the Azure icons: #398). A percentage is resolved against its
-// own side of the view box. What is not a finite length from zero up is no radius, and the
-// renderer would refuse the whole file on it.
-func roundCorners(n *node, box string) {
+// roundCorners writes out the two radii of a rect as numbers, in a picture of w by h. With
+// only one of rx and ry, or the other "auto", SVG rounds both by it, and the renderer (oksvg)
+// took the other as zero and painted a square corner (the Azure icons: #398). It reads them
+// from the attributes only, and refuses the whole file on one it cannot read.
+func roundCorners(n *node, rules classes, w, h float64) {
 	if n.name == "rect" {
-		side := strings.Fields(box)
-		rx, hasX := radius(get(n, "rx"), side[2])
-		ry, hasY := radius(get(n, "ry"), side[3])
+		said := rules.look(n)
+		rx, ry := said.rx.or(auto), said.ry.or(auto)
+		x, y := rx.in(w, w, h), ry.in(h, w, h)
+		if rx == auto {
+			x = y
+		}
+		if ry == auto {
+			y = x
+		}
 		n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool { return a.Name.Local == "rx" || a.Name.Local == "ry" })
-		if hasX || hasY {
-			if !hasX {
-				rx = ry
-			}
-			if !hasY {
-				ry = rx
-			}
-			// Six digits: a computed one is not to take twenty letters in the file.
-			n.attrs = append(n.attrs, attr("rx", strconv.FormatFloat(rx, 'g', 6, 64)), attr("ry", strconv.FormatFloat(ry, 'g', 6, 64)))
+		if rx != auto || ry != auto {
+			// Six digits: a computed one is not to take twenty letters in the file. And a number
+			// the renderer reads, which keeps a radius to half the side whatever its size.
+			digits := func(f float64) string { return strconv.FormatFloat(math.Min(f, math.MaxFloat64), 'g', 6, 64) }
+			n.attrs = append(n.attrs, attr("rx", digits(x)), attr("ry", digits(y)))
 		}
 	}
 	for _, c := range n.children {
-		roundCorners(c, box)
+		roundCorners(c, rules, w, h)
 	}
-}
-
-// radius reads rx or ry, a percentage being of side; false when it does not say one ("",
-// "auto", a negative one). The units are the ones the renderer drops.
-func radius(v, side string) (float64, bool) {
-	v, pct := strings.CutSuffix(strings.TrimSpace(v), "%")
-	if !pct {
-		for _, unit := range []string{"cm", "mm", "px", "pt"} {
-			v = strings.TrimSuffix(v, unit)
-		}
-	}
-	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if pct {
-		length, sizeErr := strconv.ParseFloat(side, 64)
-		f, err = f/100*length, cmp.Or(err, sizeErr)
-	}
-	return f, err == nil && f >= 0 && !math.IsInf(f, 0)
 }
 
 // flatGradients replaces every `url(#id)` that points at a gradient by one colour, the average
@@ -299,7 +173,7 @@ func radius(v, side string) (float64, bool) {
 // is refused along with the whole file (the Azure icons: #398). A flat colour is what that
 // reduces to when it is painted right; a gradient is lost, a drawing is not. It says whether
 // there was any gradient, so CleanPartial can name it among what the painting lacks.
-func flatGradients(root *node) bool {
+func flatGradients(root *node, rules classes) bool {
 	grads := map[string]*node{}
 	var take func(n *node)
 	take = func(n *node) {
@@ -322,7 +196,7 @@ func flatGradients(root *node) bool {
 	}
 	flat := map[string]string{}
 	for id := range grads {
-		if c, ok := averageStop(grads, id, 0); ok {
+		if c, ok := averageStop(grads, rules, id, 0); ok {
 			flat[id] = c
 		}
 	}
@@ -358,7 +232,7 @@ var urlRef = regexp.MustCompile(`url\(\s*["']?#([A-Za-z0-9_.-]+)["']?\s*\)`)
 // what it covers: one of stop-opacity 0 tints nothing, and black at 30% that fades out is a
 // light shadow, not black (azure-a: #398). A gradient without stops of its own takes the
 // ones of the gradient its href names.
-func averageStop(grads map[string]*node, id string, depth int) (string, bool) {
+func averageStop(grads map[string]*node, rules classes, id string, depth int) (string, bool) {
 	g := grads[id]
 	if g == nil || depth > 8 {
 		return "", false
@@ -372,36 +246,18 @@ func averageStop(grads map[string]*node, id string, depth int) (string, bool) {
 		if c.name != "stop" {
 			continue
 		}
-		col := get(c, "stop-color") // what cascade left there
-		if col == "" {
-			col = "#000000"
-		}
-		rgba, err := oksvg.ParseSVGColor(col)
-		if err != nil || rgba == nil {
-			return "", false
-		}
-		n := color.NRGBAModel.Convert(rgba).(color.NRGBA)
-		at := 0.0
-		if v := get(c, "offset"); v != "" {
-			f, ok := fraction(v)
-			if !ok {
-				return "", false
-			}
-			at = f
-		}
-		alpha := float64(n.A) / 0xFF
-		// One that is not said, or cannot be read, is opaque.
-		if f, ok := fraction(get(c, "stop-opacity")); ok {
-			alpha *= math.Min(math.Max(f, 0), 1)
-		}
+		said := rules.look(c)
+		n := said.colour.or(black)
+		alpha := float64(n.A) / 0xFF * said.opacity.or(1)
+		at := said.offset.or(0)
 		if len(stops) > 0 {
 			at = math.Max(at, stops[len(stops)-1].at)
 		}
-		stops = append(stops, stop{math.Min(math.Max(at, 0), 1), float64(n.R) * alpha, float64(n.G) * alpha, float64(n.B) * alpha, alpha})
+		stops = append(stops, stop{at, float64(n.R) * alpha, float64(n.G) * alpha, float64(n.B) * alpha, alpha})
 	}
 	if len(stops) == 0 {
 		if href := get(g, "href"); local(href) {
-			return averageStop(grads, href[1:], depth+1)
+			return averageStop(grads, rules, href[1:], depth+1)
 		}
 		return "", false
 	}
@@ -433,20 +289,6 @@ func averageStop(grads map[string]*node, id string, depth int) (string, bool) {
 		return fmt.Sprintf("#%02x%02x%02x", red, green, blue), true
 	}
 	return fmt.Sprintf("rgba(%d,%d,%d,%.3f)", red, green, blue, alpha), true
-}
-
-// fraction reads a number or a percentage, as offset and stop-opacity are written.
-func fraction(v string) (float64, bool) {
-	v = strings.TrimSpace(v)
-	digits, pct := strings.CutSuffix(v, "%")
-	f, err := strconv.ParseFloat(digits, 64)
-	if err != nil || math.IsNaN(f) {
-		return 0, false
-	}
-	if pct {
-		f /= 100
-	}
-	return f, true
 }
 
 func attr(name, value string) xml.Attr { return xml.Attr{Name: xml.Name{Local: name}, Value: value} }
