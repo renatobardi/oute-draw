@@ -973,6 +973,10 @@ test("mesmas vezes e soma diferente não é estar em dia: levada a linha, a pont
   const out = step(follow, els, "api", 20, 0);
   const msg = out.find((e) => e.id === id)!;
   assert.deepEqual([msg.x + msg.points.at(-1)[0], ledOf(msg)[1], ledOf(lifeOf(out, "api"))], [x0 + 20, [2, 80], [2, 80]]);
+  // As outras pontas da API não tinham livro: foram com a linha pela posição, e ficam com o livro dela.
+  const others = out.filter((e) => dsl(e).k === "msg" && e.id !== id && dsl(e).from !== dsl(e).to && [dsl(e).from, dsl(e).to].includes("api"));
+  assert.ok(others.length >= 2);
+  for (const e of others) assert.deepEqual([ledOf(e)[dsl(e).from === "api" ? 0 : 1], e.x + (dsl(e).from === "api" ? 0 : e.points.at(-1)[0])], [[2, 80], x0 + 20], e.id);
   assert.equal(follow.behind(out).size, 0);
 });
 
@@ -1209,29 +1213,40 @@ test("a linha que chega à ponta sem linha (o participante e a linha levados jun
   }
 });
 
-test("coluna quase alinhada (o diagrama de baixo 3 px ao lado): a ponta do diagrama de cima posta à mão a 10 px da linha dela continua dela, e não da linha de baixo", async () => {
-  for (const below of [false, true]) {
-    const code = await scene();
-    const other = tagged(code, "baixo", 3, 2000);
-    const w = await world(2, 7, below ? [...other, ...code] : [...code, ...other]);
-    const mine = (els: El[]) => els.filter((e) => tagOf(e) === "");
-    const id = messageId(mine(w.first), "pessoa", "api");
-    const x0 = lifeOf(mine(w.first), "api").x;
-    const endX = (page: Page) => page.els.find((e) => e.id === id)!.x + page.els.find((e) => e.id === id)!.points.at(-1)[0];
-    // A API de cima anda uma vez; a de baixo, duas (a linha de baixo fica com mais vezes que a de cima).
-    publish(w, 0, drag(w.pages[0].els, pieces([["", "api"]]), -35, 0));
-    for (const by of [20, 30]) publish(w, 0, drag(w.pages[0].els, pieces([["baixo", "api"]]), by, 0));
-    assert.equal(drain(w), 0);
-    // A ponta de chegada de `pedido`, de cima, posta à mão 10 px à direita da linha dela: fica a 7 px do lugar de
-    // origem da linha de baixo e a 10 do da linha dela. O livro não diz mais de quem ela é: fica sem linha, e vale a posição.
-    publish(w, 1, setEnd(w.pages[1].els, id, 1, x0 - 35 + 10));
-    assert.equal(drain(w), 0, "quem recebe não escreve");
-    for (const page of w.pages) assert.deepEqual([endX(page), page.follow.behind(page.els).size, ledOf(page.els.find((e) => e.id === id)!)[1]], [x0 - 25, 0, null], "a ponta fica onde a pessoa a pôs");
-    // E continua indo com a linha dela.
-    publish(w, 0, drag(w.pages[0].els, pieces([["", "api"]]), 20, 0));
-    assert.equal(drain(w), 0);
-    same2(w, "depois");
-    for (const page of w.pages) assert.deepEqual([endX(page), lifeOf(mine(page.els), "api").x], [x0 - 5, x0 - 15]);
+test("coluna quase alinhada (o diagrama de baixo 3 px ao lado): a ponta do diagrama de cima posta à mão a 10 ou a 27 px da linha dela não passa a ser da linha de baixo", async () => {
+  // A 10 px a ponta ainda é da linha dela, pela posição; a 27 px não é de linha nenhuma (o alcance é 24).
+  for (const [off, goes] of [[10, true], [27, false]] as const) {
+    for (const below of [false, true]) {
+      const code = await scene();
+      const other = tagged(code, "baixo", 3, 2000);
+      const w = await world(2, 7, below ? [...other, ...code] : [...code, ...other]);
+      const mine = (els: El[]) => els.filter((e) => tagOf(e) === "");
+      const id = messageId(mine(w.first), "pessoa", "api");
+      const x0 = lifeOf(mine(w.first), "api").x;
+      const endX = (page: Page) => page.els.find((e) => e.id === id)!.x + page.els.find((e) => e.id === id)!.points.at(-1)[0];
+      const seen = (page: Page) => [endX(page), page.follow.behind(page.els).size, ledOf(page.els.find((e) => e.id === id)!)[1]];
+      // A API de cima anda uma vez; a de baixo, duas (a linha de baixo fica com mais vezes que a de cima).
+      publish(w, 0, drag(w.pages[0].els, pieces([["", "api"]]), -35, 0));
+      for (const by of [20, 30]) publish(w, 0, drag(w.pages[0].els, pieces([["baixo", "api"]]), by, 0));
+      assert.equal(drain(w), 0);
+      // A ponta de chegada de `pedido`, de cima, posta à mão à direita da linha dela. Tirado o que o livro diz que a
+      // linha dela andou, fica mais perto do lugar de origem da linha de baixo (a 7 e a 24 px) que do da linha dela (a
+      // 10 e a 27). O livro não diz mais de quem ela é: fica sem linha, e vale a posição.
+      publish(w, 1, setEnd(w.pages[1].els, id, 1, x0 - 35 + off));
+      assert.equal(drain(w), 0, "quem recebe não escreve");
+      for (const page of w.pages) assert.deepEqual(seen(page), [x0 - 35 + off, 0, null], `${off} px: a ponta fica onde a pessoa a pôs`);
+      // A linha dela anda 20 px: a ponta a 10 px vai junto, e continua sem linha no livro; a de 27 px fica.
+      publish(w, 0, drag(w.pages[0].els, pieces([["", "api"]]), 20, 0));
+      assert.equal(drain(w), 0);
+      same2(w, "depois");
+      const then = x0 - 35 + off + (goes ? 20 : 0);
+      for (const page of w.pages) assert.deepEqual([...seen(page), lifeOf(mine(page.els), "api").x], [then, 0, null, x0 - 15], `${off} px: a linha dela anda`);
+      // A linha de baixo anda 15 px: a ponta de cima não é dela.
+      publish(w, 1, drag(w.pages[1].els, pieces([["baixo", "api"]]), 15, 0));
+      assert.equal(drain(w), 0);
+      same2(w, "a linha de baixo anda");
+      for (const page of w.pages) assert.deepEqual(seen(page), [then, 0, null], `${off} px: a linha de baixo anda`);
+    }
   }
 });
 
