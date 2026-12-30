@@ -308,8 +308,8 @@ func erased(at [2]int) []byte {
 }
 
 // meanwhile holds the drawing's row, so a write of an agent waits at its very end, after it
-// converted, and then puts what write gives in the document before it, n times. done waits for
-// the n writes and says how many were made.
+// converted, and then puts what write gives in the document before it, up to n times. done stops
+// it and says how many of the n were made.
 //
 // The row is not handed over in the order of who asks, only in the order of who already waits:
 // a hold taken right after the commit can get ahead of the write that was waiting, which then
@@ -574,7 +574,7 @@ func TestWhoEditsTheDocument(t *testing.T) {
 	refused("the trash", both.Secret, made.ID, 404)
 	trash("NULL")
 
-	// The same while the edit waits to store what it converted.
+	// The same while the edit waits for its turn.
 	for name, c := range map[string]struct {
 		do, undo func()
 		status   int
@@ -600,8 +600,8 @@ func TestWhoEditsTheDocument(t *testing.T) {
 	e.want(e.editDoc(both.Secret, made.ID, -1, "segredo", "texto"), 200)
 }
 
-// Every way the engine gives up on the text that is there, or on the one that results, is an
-// answer with its reason, and stores nothing.
+// Every way the engine gives up on the text that is there, on the one that results, or on
+// leaving the rest as it is stored, is an answer with its reason, and stores nothing.
 func TestAnEditTheEngineDoesNotMakeStoresNothing(t *testing.T) {
 	e := setup(t)
 	tok := e.token(editor, "read", "write")
@@ -619,15 +619,19 @@ func TestAnEditTheEngineDoesNotMakeStoresNothing(t *testing.T) {
 		status int
 		says   string
 	}{
-		"the text there, or the one that results, is too large to read": {says(`{ readTooLarge: true }`), 413, "Markdown of this document is too large"},
-		"the text that results is too large to write":                   {says(`{ over: true }`), 413, "this Markdown is too large"},
-		"the document that results is too large":                        {says(`{ tooLarge: true }`), 413, "too large to be read back"},
-		"the text that results is refused":                              {says(`{ problem: "não" }`), 422, "was not converted"},
-		"it takes too long":                                             {script(`for (;;) {}`), 422, "too long"},
-		"unreadable":                                                    {says(`{ unreadable: true }`), 422, "damaged"},
-		"no text":                                                       {says(`{ empty: true }`), 422, "no document yet"},
-		"an old that is not there":                                      {says(`{ refused: { edit: 2, count: 0 } }`), 422, "edit 2: old is not in the document"},
-		"an old that is there three times":                              {says(`{ refused: { edit: 1, count: 3 } }`), 422, "edit 1: old occurs 3 times"},
+		"the text there is too large to read":         {says(`{ readTooLarge: true }`), 413, "Markdown of this document is too large"},
+		"a block the reading joins or splits":         {says(`{ unkept: "block" }`), 422, "the reading joins to the one beside it or splits in more than one, and making it would write again a part of the document that no edit touches"},
+		"a part that is not read back one for one":    {says(`{ unkept: "inside" }`), 422, "is not read back as it is stored"},
+		"a reading there is no comparing with":        {says(`{ unkept: "reading" }`), 422, "reads as more than 200,000 characters, or its reading is not converted back"},
+		"too many equal blocks":                       {says(`{ unkept: "many" }`), 422, "too many equal blocks or items between the edits"},
+		"the text that results is too large to write": {says(`{ over: true }`), 413, "this Markdown is too large"},
+		"the document that results is too large":      {says(`{ tooLarge: true }`), 413, "too large to be read back"},
+		"the text that results is refused":            {says(`{ problem: "não" }`), 422, "was not converted"},
+		"it takes too long":                           {script(`for (;;) {}`), 422, "too long"},
+		"unreadable":                                  {says(`{ unreadable: true }`), 422, "damaged"},
+		"no text":                                     {says(`{ empty: true }`), 422, "no document yet"},
+		"an old that is not there":                    {says(`{ refused: { edit: 2, count: 0 } }`), 422, "edit 2: old is not in the document"},
+		"an old that is there three times":            {says(`{ refused: { edit: 1, count: 3 } }`), 422, "edit 1: old occurs 3 times"},
 	} {
 		e.srv.docs = c.docs
 		r := e.editDoc(tok.Secret, made.ID, -1, "um", "dois")

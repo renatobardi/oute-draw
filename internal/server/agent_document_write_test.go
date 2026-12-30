@@ -836,9 +836,6 @@ func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T)
 		made := e.create(reads, "")
 		var version int64
 		switch {
-		case over == "the same text" && strings.HasPrefix(markdown, "[a]: ") && len(markdown) > 10_500:
-			// What the reader may not write either: there is no such document.
-			return ""
 		case over == "the same text":
 			var out documentWritten
 			e.want(e.writeDoc(reads.Secret, made.ID, markdown, -1), 200).json(t, &out)
@@ -888,7 +885,7 @@ func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T)
 			if !strings.HasPrefix(empty, "200") {
 				c.want = empty
 			}
-			if got := answer(c.over, c.stored, markdown); got != c.want && got != "" {
+			if got := answer(c.over, c.stored, markdown); got != c.want {
 				t.Errorf("%d links over %s = %.200s, want %.200s", links, c.over, got, c.want)
 			}
 		}

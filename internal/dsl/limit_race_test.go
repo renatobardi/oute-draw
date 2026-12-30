@@ -74,7 +74,7 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 		{"Markdown", []string{"asterisks", "brackets", "nested_lists", "nested_quotes", "table_1000x10", "table_at_the_ceiling", "one_address,_many_times", "paragraphs_from_bold_to_italic"}},
 		{"ApplyMarkdownUnread", []string{"table_at_the_ceiling", "paragraphs_from_bold_to_italic", "figures", "over_a_large_stored_document", "what_does_not_fit_with_what_was_there"}},
 		{"UnreadSizeAnswers", []string{
-			"241_KB_typed_by_two", "514_KB_typed_by_two", "651_KB_typed_by_two", "672_KB_typed_by_two", "719_KB_typed_by_two", "788_KB_typed_by_two", "1_MiB_typed_by_two", "1_MiB_by_one",
+			"218_KB_typed_by_two", "503_KB_typed_by_two", "645_KB_typed_by_two", "666_KB_typed_by_two", "716_KB_typed_by_two", "787_KB_typed_by_two", "1_MiB_typed_by_two", "1_MiB_by_one",
 			"12000_copies", "20000_copies", "30000_copies",
 			"50_KB_and_a_damaged_record", "120_KB_and_a_damaged_record", "135_KB_and_a_damaged_record", "200_KB_and_a_damaged_record", "600_KB_and_a_damaged_record",
 			"a_large_text_again_over_itself",

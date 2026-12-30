@@ -8,10 +8,12 @@ import (
 	"testing"
 )
 
-// An edit of passages in one call is what the three steps make, one after the other: the
-// reading, the edits on the text (ReplaceOnce) and the write of the text that results, read
-// back. The same change, the same text and the same refusal, over documents written at once,
-// typed by two, of many paragraphs and with a record that cannot be read.
+// An edit of passages in one call gives the text and the warnings the three steps give, one
+// after the other: the reading, the edits on the text (ReplaceOnce) and the write of the text
+// that results, read back. The same text and the same refusals, over documents written at once,
+// typed by two, of many paragraphs and with a record that cannot be read. The change is not
+// the same: the edit leaves as stored what the write writes again, or refuses (NotKeptError;
+// the shapes are in web/src/agent/editKeeps.test.ts).
 func TestEditDocumentIsTheThreeStepsInOneCall(t *testing.T) {
 	e := documentEngine(t, DefaultTimeout)
 	t.Cleanup(e.Close)
@@ -79,14 +81,7 @@ func TestEditDocumentIsTheThreeStepsInOneCall(t *testing.T) {
 			got, err := e.EditDocument(ctx, stored, list, limit)
 			var refused, wantRefused *EditRefusal
 			var problem, wantProblem *MarkdownError
-			var unkept *NotKeptError
 			switch {
-			// The reading of this one is too long to tell what an edit leaves alone: where the three
-			// steps write, the edit is refused. The shapes it keeps are in web/src/agent/editKeeps.test.ts.
-			case wantErr == nil && d == "a table read as 300,000 letters":
-				if !errors.As(err, &unkept) || unkept.Where != "reading" {
-					t.Errorf("%s, %s: %v, want the refusal of what cannot be compared", d, name, err)
-				}
 			case errors.As(wantErr, &wantRefused):
 				if !errors.As(err, &refused) || *refused != *wantRefused {
 					t.Errorf("%s, %s: %v (%+v), want %+v", d, name, err, refused, *wantRefused)
@@ -117,6 +112,22 @@ func TestEditDocumentIsTheThreeStepsInOneCall(t *testing.T) {
 	// Every kind of answer was seen: the test would say nothing if all of them were refusals.
 	if _, err := e.EditDocument(ctx, docs["rich"], edits["one"], limit); err != nil {
 		t.Errorf("an edit of the rich document: %v", err)
+	}
+	// The one answer that is not that of the three steps. The table reads as 300,000 letters,
+	// over what a write takes, so the edits above are refused by the size in both. The edit that
+	// takes the table out leaves a text that fits: the three steps write it, and the edit has no
+	// reading to compare the new text with, and is refused.
+	read, err := e.AgentDocument(ctx, docs["a table read as 300,000 letters"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := []Edit{{read.Markdown[strings.Index(read.Markdown, "|"):], ""}}
+	if _, err := steps(docs["a table read as 300,000 letters"], table); err != nil {
+		t.Errorf("the three steps, taking the table out: %v", err)
+	}
+	var unkept *NotKeptError
+	if _, err := e.EditDocument(ctx, docs["a table read as 300,000 letters"], table, limit); !errors.As(err, &unkept) || unkept.Where != "reading" {
+		t.Errorf("an edit that takes out a table read as 300,000 letters: %v, want the refusal of what cannot be compared", err)
 	}
 	for name, c := range map[string]struct {
 		stored [][]byte

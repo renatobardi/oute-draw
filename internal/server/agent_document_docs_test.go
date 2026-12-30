@@ -25,7 +25,7 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	constant := func(name string) string {
-		m := regexp.MustCompile(`(?m)^const ` + name + ` = (.+);$`).FindSubmatch(source)
+		m := regexp.MustCompile(`(?m)^(?:export )?const ` + name + ` = (.+);$`).FindSubmatch(source)
 		if m == nil {
 			t.Fatalf("applyMarkdown.ts has no %s", name)
 		}
@@ -41,6 +41,11 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 	marks := dsl.MaxDocument - alone - 1024
 	mark := constant("MARK")
 	pieces, err := strconv.Atoi(strings.ReplaceAll(constant("MAX_PIECES"), "_", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The longest reading an edit compares with the new text: over it, an edit whose result fits a write is refused.
+	reading, err := strconv.Atoi(strings.ReplaceAll(constant("MAX_READING"), "_", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +114,11 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 			"com a pausa para a exportação dentro desses " + seconds(documentWait), "A chamada inteira tem " + seconds(documentCall),
 			"os " + seconds(proxy) + " que o proxy espera", "409 se alguém gravou", "503 se a fila ou o conversor",
 		}},
+		"limites.md, what an edit leaves": {row("O que nenhuma troca de `edit_document` toca"), []string{
+			"Fica como está gravado", "leitura acima de " + thousands(reading) + " caracteres", "a troca é recusada e nada é gravado", "vale o 413 da linha acima | 422 |",
+		}},
+		"documento.md, a reading too long":  {passage(document, "- **Documento cuja leitura passa de", "\n\n"), []string{thousands(reading) + " caracteres", "Na troca de trechos (`edit_document`), a chamada é recusada: com 413 enquanto o texto que resulta passa de " + thousands(dsl.MaxMarkdown) + " bytes"}},
+		"the refusal of a reading too long": {notKept["reading"], []string{fmt.Sprintf("more than %d,%03d characters", reading/1000, reading%1000)}},
 		"limites.md, a call of edit_document": {row("Uma chamada de `edit_document`"), []string{
 			"1 conversão por tentativa", "aberto uma vez", "com " + seconds(documentTimeout), "até " + seconds(documentWait) + " por tentativa", "com a pausa para a exportação dentro",
 			strconv.Itoa(saveAttempts) + " tentativas",
@@ -127,11 +137,11 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		}},
 		"documento.md, the edit": {passage(document, "Para mudar só trechos,", "\n\n"), []string{"numa conversão só", "aberto uma vez"}},
 		"documento.md, what an edit leaves": {passage(document, "A junção da troca de trechos", "\n\n"), []string{
-			"em todos os níveis", "não são escritos de novo", "(`NotKept`, 422) sem gravar", "A gravação do texto inteiro, abaixo, não recusa",
+			"em todos os níveis", "não são escritos de novo", "(`NotKept`, 422) sem gravar", "A gravação do texto inteiro, abaixo, não recusa: escreve de novo, e nem sempre avisa",
 		}},
 		"documento.md, what a write of the whole text loses": {passage(document, "O que mudou se acha comparando", "\n\n"), []string{"some, sem aviso", "É o que `edit_document` não faz"}},
 		"api.md, what an edit leaves": {passage(api, "- **O que nenhuma troca toca não é escrito de novo.**", "\n- **"), []string{
-			"em todos os níveis", "ficam como estão gravados", "recusada com 422 e nada é gravado", "uma tabela sem linha de cabeçalho", "passa de 200.000 caracteres", "grave o bloco inteiro com `update_document`",
+			"em todos os níveis", "ficam como estão gravados", "recusada com 422 e nada é gravado", "uma tabela sem linha de cabeçalho", "passa de " + thousands(reading) + " caracteres", "grave o bloco inteiro com `update_document`",
 		}},
 		// It is read by the token without the read scope too: what a person types is not always kept.
 		"the description of update_document": {updateDocumentGuide, []string{"num token sem read", fmt.Sprintf("em %d MiB", dsl.MaxDocument>>20), "o texto substitui tudo"}},

@@ -53,7 +53,7 @@ func paragraphsByTwo(paragraphs, letters int, bold bool) []byte {
 }
 
 // browserClient is a number as a browser draws for its copy, among billions: it takes four
-// bytes where it is written, and the same letters weigh a quarter more.
+// bytes where it is written, and the same letters weigh almost half as much again.
 const browserClient = 1 << 21
 
 // paragraphsByTwoFrom is paragraphsByTwo with the clients first and first+1.

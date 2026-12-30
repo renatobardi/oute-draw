@@ -634,8 +634,9 @@ func TestCodeEdits(t *testing.T) {
 	}
 }
 
-// apply_diff shares its rules with edit_document (#519) and answers what it always did: the
-// first edit that fails names the refusal, in order.
+// apply_diff shares its rules with edit_document (#519) and answers what it always did in these
+// cases: the first edit that fails names the refusal, in order. The one change is an old that
+// overlaps itself, now counted (TestAnOldThatOverlapsItselfOccursMoreThanOnce).
 func TestCodeEditRefusalsAreThoseOfAlways(t *testing.T) {
 	e := setup(t)
 	e.srv.agentLimit = newLimiter(6000, 1000)

@@ -50,7 +50,7 @@ func neighbours(turns *documentTurns, count int, conversion time.Duration) (stop
 
 // The table of the audit at 1:20, the wait of 30 s as 1.5 s: with one to five neighbours
 // reading without pause, in conversions of 2 to 19 s, every edit is made. Each of them is ahead
-// of the edit once, however many conversions the edit makes.
+// of the edit once, however many tries the edit makes.
 func TestBusyNeighboursDoNotTurnAnEditAway(t *testing.T) {
 	e := setup(t)
 	tok := e.token(editor, "read", "write")

@@ -3,8 +3,8 @@
 // mudança calada: cada combinação ou deixa o gravado igual, fora o trecho, ou é recusada; e só pode ser recusada a que
 // tem um bloco que a leitura reparte, junta a outro ou escreve com outra forma.
 //
-// O que varia: onde o trecho está (lista, lista numerada, sublista, lista colada a outra, citação, lista em citação,
-// tabela, parágrafo solto), a forma do vizinho que o Markdown não devolve igual, a troca (muda, tira ou põe palavras,
+// O que varia: onde o trecho está (lista, lista numerada, sublista, lista colada a outra, lista depois de linha vazia,
+// lista antes de um texto, citação, lista em citação, tabela, parágrafo solto), a forma do vizinho que o Markdown não devolve igual, a troca (muda, tira ou põe palavras,
 // tira a linha do trecho, repete a linha, troca e repete) e uma pessoa digitando no vizinho, com o registro dela
 // chegando depois da gravação.
 import assert from "node:assert/strict";
@@ -228,7 +228,8 @@ for (const c of cases)
       assert.equal(keyOf(contentOf(opened(base, answer.update as Uint8Array, typed))), keyOf(contentOf(wanted)), "o que a pessoa digitou no vizinho não ficou onde ela digitou");
     });
 
-test("nem tudo o que pode ser recusado é", () => {
+test("nem tudo o que pode ser recusado é", (context) => {
+  context.diagnostic(`recusadas: ${refusals.refused} das ${refusals.may} que podem ser`);
   // As formas que a leitura devolve inteiras num lugar e reparte em outro: recusar todas seria recusar por precaução.
   assert.ok(refusals.may > 0 && refusals.refused < refusals.may, `${refusals.refused} recusadas de ${refusals.may}`);
 });

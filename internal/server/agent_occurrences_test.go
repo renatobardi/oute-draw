@@ -9,8 +9,8 @@ import (
 	"github.com/renatobardi/oute-draw/internal/dsl"
 )
 
-// Every old of up to five letters in every text of up to twelve, of an alphabet small enough to
-// overlap all the time, against looking at each place one by one.
+// 20,000 olds of up to five letters drawn in texts of up to twelve, of an alphabet small enough
+// to overlap all the time, against looking at each place one by one.
 func TestOccurrencesAreAllThePlaces(t *testing.T) {
 	r := rand.New(rand.NewPCG(519, 1))
 	word := func(n int) string {
@@ -54,7 +54,7 @@ func TestOccurrencesOfTheLargestTextWithinTime(t *testing.T) {
 	}
 	took := time.Since(start)
 	t.Logf("%v", took)
-	// A conversion has 20 s: the search is to be a small part of that, with the race detector too.
+	// A conversion has 20 s: the search is to fit within that, with the race detector too.
 	if took > 15*time.Second {
 		t.Errorf("took %v", took)
 	}

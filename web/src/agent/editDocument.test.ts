@@ -1,4 +1,5 @@
-// A troca de trechos numa abertura só: o mesmo que ler, trocar, gravar e ler de novo, um passo de cada vez.
+// A troca de trechos numa abertura só: o texto e os avisos são os de ler, trocar, gravar e ler de novo, um passo de cada
+// vez. A mudança não: a troca deixa como está gravado o que a gravação escreve de novo, ou recusa (editKeeps.test.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -22,7 +23,7 @@ const swap =
 
 const TEXT = "# Título\n\num **dois** três\n\n- item a\n- item b\n\n| a | b |\n|---|---|\n| c | d |\n";
 
-test("a troca numa abertura só dá a mudança e o texto que os três passos dão", () => {
+test("a troca numa abertura só dá o texto que os três passos dão", () => {
   const stored = [written(TEXT)];
   const before = documentForAgent(stored).markdown;
   for (const [old, fresh] of [

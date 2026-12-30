@@ -36,13 +36,13 @@ import (
 func TestUnreadSizeAnswersWithinTheTimeLimit(t *testing.T) {
 	damaged := []byte("isto não é um registro")
 	e, turn := unreadSizeAnswers(t, []unreadSizeCase{
-		{"241 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(35_900)} }, false},
-		{"514 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(76_500)} }, false},
-		{"651 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(96_900)} }, false},
+		{"218 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(35_900)} }, false},
+		{"503 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(76_500)} }, false},
+		{"645 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(96_900)} }, false},
 		// Each letter is a piece: one under the most pieces a document may have here, and over it.
-		{"672 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(99_900)} }, false},
-		{"719 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(107_000)} }, true},
-		{"788 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(117_200)} }, true},
+		{"666 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(99_900)} }, false},
+		{"716 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(107_000)} }, true},
+		{"787 KB typed by two", func() [][]byte { return [][]byte{typedByTwo(117_200)} }, true},
 		{"1 MiB typed by two", func() [][]byte { return [][]byte{typedByTwo(154_000)} }, true},
 		{"1 MiB by one", func() [][]byte { return [][]byte{byOne(strings.Repeat("a", MaxDocument-100))} }, false},
 		{"12000 copies", func() [][]byte { return [][]byte{byManyCopies(12_000)} }, false},

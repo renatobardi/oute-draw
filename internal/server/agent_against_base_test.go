@@ -211,7 +211,7 @@ var largeSizes = []int{130_000, 200_000, 300_000, 600_000}
 // are over 850 KB, where the PR once passed the memory of a conversion and main did not.
 var manyHands = []struct {
 	paragraphs, letters, authors int
-	typed, damaged, long         bool // long: the text written over it has thousands of paragraphs
+	typed, damaged, long         bool // long: the text written over it has 1,800 paragraphs
 }{
 	{paragraphs: 2_800, letters: 33, authors: 2, typed: true},
 	{paragraphs: 5_000, letters: 17, authors: 2, typed: true, long: true},
@@ -286,7 +286,7 @@ func manyName(i int, read bool) string {
 	return name
 }
 
-// longText is a Markdown of thousands of paragraphs, with a list and a table in the middle.
+// longText is a Markdown of 1,800 paragraphs, with a drawn block and a list at three places.
 func (a *against) longText() string {
 	var b strings.Builder
 	for i := range 1_800 {
@@ -509,7 +509,7 @@ func TestAgainstBaseOperations(t *testing.T) {
 }
 
 // The time of the same calls with inputs far over the usual: a Markdown at the ceiling, over
-// one as large and over 2,800 paragraphs typed by two (852 KB), with and without read, and 100
+// one as large and over 2,800 paragraphs typed by two (975 KB), with and without read, and 100
 // edits of a large code.
 func TestAgainstBaseLoad(t *testing.T) {
 	e := setup(t)
