@@ -4,7 +4,7 @@ import type { Model } from "./types.ts";
 const model: Model = {
   id: "antes-depois",
   name: "Antes e depois",
-  hint: "O desenho de hoje ao lado do proposto",
+  hint: "O desenho de hoje e o proposto, juntos",
   stage: "decidir-proteger",
   keywords: ["antes", "depois", "mudança", "migração", "comparação", "proposta", "decisão"],
   code: `titulo: Antes e depois da mudança
