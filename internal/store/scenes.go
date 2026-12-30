@@ -101,9 +101,14 @@ func (s *Store) ListScenes(ctx context.Context, f SceneFilter) ([]SceneMeta, err
 	})
 }
 
+// likeEscape is a search as LIKE takes it: its own signs as plain text, and without NUL,
+// which Postgres keeps in no text and answers with an error.
 func likeEscape(s string) string {
 	out := make([]rune, 0, len(s))
 	for _, r := range s {
+		if r == 0 {
+			continue
+		}
 		if r == '%' || r == '_' || r == '\\' {
 			out = append(out, '\\')
 		}

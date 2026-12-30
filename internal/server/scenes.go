@@ -75,17 +75,11 @@ func (s *Server) handleDeleteCollection(w http.ResponseWriter, r *http.Request, 
 
 // ---------------------------------------------------------------- scenes (workspace)
 
-// searchText is what a list is searched for. Postgres keeps no NUL in text: a search with
-// one would be an error of the database, not a list.
-func searchText(q string) string {
-	return strings.TrimSpace(strings.ReplaceAll(q, "\x00", ""))
-}
-
 func (s *Server) handleListScenes(w http.ResponseWriter, r *http.Request, u store.User) {
 	q := r.URL.Query()
 	f := store.SceneFilter{
 		Collection: q.Get("collection"),
-		Query:      searchText(q.Get("q")),
+		Query:      strings.TrimSpace(q.Get("q")),
 		Trash:      q.Get("trash") == "1",
 		Owner:      q.Get("owner"),
 		Sort:       q.Get("sort"),
