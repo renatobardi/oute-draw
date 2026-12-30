@@ -115,6 +115,8 @@ const WATCH_TIMES = 5;
 const TRAIL_MS = 1500;
 /** De quantos lugares de onde um quadro saiu, movido de outra tela, se guarda a lembrança: os primeiros, onde o arrasto começou. */
 const LEFT_SPOTS = 500;
+/** Quantos desses lugares se olham num movimento, somados todos os quadros. Acima disto, o quadro segue com a conta que tinha. */
+const SPOT_BUDGET = 100_000;
 
 /** O quadro que esta tela leva: onde cada peça fica em relação a ele, para quando outra pessoa arrasta o mesmo quadro. */
 interface Lead {
@@ -402,12 +404,14 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     let began = false;
     if (fresh.length) {
       const copies = new Map(fresh.map((f) => [`${text(metaOf(f)!.gid)} ${spotOf(f)}`, f]));
+      let looks = SPOT_BUDGET;
       for (const el of frames) {
         const rest = home.get(el.id);
         if (!rest) continue;
         const gid = text(metaOf(el)!.gid);
         let copy = copies.get(`${gid} ${spotOf(rest)}`);
-        if (!copy) for (const left of news.get(el.id)?.spots ?? []) if ((copy = copies.get(`${gid} ${left}`))) break;
+        const heard = copy ? undefined : news.get(el.id);
+        if (heard && now() - heard.at <= WATCH_MS) for (const left of heard.spots) if (--looks < 0 || (copy = copies.get(`${gid} ${left}`))) break;
         if (!copy) continue;
         part(el.id);
         if (!alt && !isRemote(copy)) began = true;
