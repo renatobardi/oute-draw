@@ -133,7 +133,7 @@ func RunChild(args []string, in io.Reader, out io.Writer) int {
 		return 2
 	}
 	child.Limit(ceiling, dataSlack)
-	data, err := io.ReadAll(io.LimitReader(in, 2*MaxSize))
+	data, err := io.ReadAll(io.LimitReader(in, maxClean))
 	if err != nil {
 		return 1
 	}
