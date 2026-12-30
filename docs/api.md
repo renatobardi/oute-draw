@@ -227,8 +227,8 @@ documento como a leitura o devolve agora.
   figuras inclusive, fica como está. `update_document` para escrever o primeiro texto ou reescrever tudo.
 - **`old`** é um trecho do Markdown que a leitura devolve, e ocorre uma única vez nele. As ocorrências que se sobrepõem
   contam: `ana` ocorre duas vezes em `banana`, e é recusado. Vale igual para `apply_diff`.
-- **`new`** vazio remove. De 1 a 100
-  trocas, aplicadas em ordem, cada uma sobre o que a anterior deixou. Se uma falhar, nenhuma vale, e a resposta diz qual.
+- **`new`** vazio remove. De 1 a 100 trocas, aplicadas em ordem, cada uma sobre o que a anterior deixou. Se uma falhar,
+  nenhuma vale, e a resposta diz qual.
 - **`version`** é opcional, porque o trecho citado já mostra que o agente leu o texto. Sem ela, se alguém gravou no meio, o
   servidor refaz a troca sobre o texto atual, até 3 vezes, cada uma esperando a vez de novo. Com ela, diferente da atual,
   409.
