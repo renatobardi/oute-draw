@@ -7,6 +7,7 @@ import { unzipSync } from "fflate";
 import { compileDiagram } from "../src/dsl/compile.ts";
 import { parseCode } from "../src/dsl/index.ts";
 import { toSceneElement } from "../src/engine/draw.ts";
+import { importPage } from "../src/formats/drawio-import.ts";
 import { readDrawio } from "../src/formats/drawio-read.ts";
 import { htmlLabel, parseStyle } from "../src/formats/drawio-scene.ts";
 import { writeDrawio } from "../src/formats/drawio-write.ts";
@@ -60,27 +61,45 @@ const cellsOf = async (scene) => {
   });
 };
 
+/** Linha que o navegador não desenha quando é a última: só espaço que ele junta. */
+const blank = (line) => /^[ \t\r\f]*$/.test(line);
+
+/** O que o navegador lê no valor de uma célula `html=1`: as linhas e a entrelinha (1,2 do draw.io, ou a do `<div>`). */
+const htmlOf = (value) => {
+  const wrapper = /^<div style="line-height:([0-9.]+)">([\s\S]*)<\/div>$/.exec(value);
+  return { lineHeight: wrapper ? Number(wrapper[1]) : 1.2, lines: (wrapper ? wrapper[2] : value).split("<br>") };
+};
+
 /**
- * Onde o draw.io desenha o meio do texto de um vértice: `mxText.getSpacing` (draw.io 33.0.9), com `spacing` 2
- * e o `baseSpacingTop` 5 e `baseSpacingBottom` 1 que o `Graph.js` dele soma, e linhas de 1,2 vez a fonte.
+ * Onde o draw.io desenha o meio de cada linha de um vértice: `mxText.getSpacing` (draw.io 33.0.9), com `spacing` 2 e o
+ * `baseSpacingTop` 5 e `baseSpacingBottom` 1 que o `Graph.js` dele soma. O `<br>` do fim não faz linha no navegador.
+ * `wrapped` é o número de linhas quando é o draw.io que quebra o texto (largura fixa).
  */
-const drawnMiddle = (cell) => {
+const drawnLines = (cell, wrapped) => {
   const style = parseStyle(cell.style);
-  const num = (key, def) => Number(style.get(key) ?? def);
+  const num = (key, def) => Number.parseInt(style.get(key) ?? def, 10);
   const top = num("spacing", 2) + num("spacingTop", 0);
   const bottom = num("spacing", 2) + num("spacingBottom", 0);
-  const text = cell.value.split("<br>").length * num("fontSize", 12) * 1.2;
+  const { lineHeight, lines } = htmlOf(cell.value);
+  const count = wrapped ?? (lines.length > 1 && blank(lines.at(-1)) ? lines.length - 1 : lines.length);
+  const line = lineHeight * Number(style.get("fontSize") ?? 12);
   const align = style.get("verticalAlign") ?? "middle";
-  if (align === "top") return cell.y + top + 5 + text / 2;
-  if (align === "bottom") return cell.y + cell.height - bottom - 1 - text / 2;
-  return cell.y + cell.height / 2 + (top - bottom) / 2;
+  const start = align === "top" ? cell.y + top + 5 : align === "bottom" ? cell.y + cell.height - bottom - 1 - count * line : cell.y + cell.height / 2 + (top - bottom) / 2 - (count * line) / 2;
+  return Array.from({ length: count }, (_, k) => start + (k + 0.5) * line);
 };
+const drawnMiddle = (cell) => {
+  const centres = drawnLines(cell);
+  return (centres[0] + centres.at(-1)) / 2;
+};
+
+/** Onde o canvas mostra o meio da linha `k` de um texto. */
+const canvasLine = (el, k) => el.y + (k + 0.5) * (el.lineHeight ?? 1.25) * el.fontSize;
 
 const dslOf = (el) => el.customData?.dsl;
 const labelsOf = ({ elements }) => elements.filter((e) => dslOf(e)?.k === "elabel").map((label) => ({ label, pill: elements.find((e) => e.id === `${dslOf(label).edge}-pill`) }));
 const middle = (box) => box.y + box.height / 2;
 const cellOf = (cells, el) => {
-  const found = cells.filter((c) => c.vertex && c.value === htmlLabel(el.originalText) && Math.abs(c.x - el.x) < 0.01);
+  const found = cells.filter((c) => c.vertex && htmlOf(c.value).lines.join("<br>") === htmlLabel(el.originalText) && Math.abs(c.x - el.x) < 0.01);
   assert.equal(found.length, 1, el.originalText);
   return found[0];
 };
@@ -126,6 +145,63 @@ test("draw.io: o rótulo não é quebrado em duas linhas; só o texto de largura
       assert.equal(parseStyle(cellOf(cells, el).style).get("whiteSpace"), el.autoResize === false ? "wrap" : undefined, el.originalText);
     }
   }
+});
+
+const free = (text, extra = {}) => ({ id: "t", type: "text", x: 40, y: 80, width: 240, angle: 0, strokeColor: "#1c1917", backgroundColor: "transparent", strokeWidth: 1, strokeStyle: "solid", opacity: 100, groupIds: [], text, originalText: text, fontSize: 16, lineHeight: 1.25, fontFamily: 6, textAlign: "center", verticalAlign: "top", height: text.split("\n").length * (extra.fontSize ?? 16) * (extra.lineHeight ?? 1.25), ...extra });
+const TEN = Array.from({ length: 10 }, (_, k) => `l${k}`).join("\n");
+const SHAPES = ["x", "x\ny", "x\n\ny", "\nx", "x\n", "x\n\n", "x\n  ", "x\ny\n", TEN, `${TEN}\n`, Array.from({ length: 40 }, (_, k) => `l${k}`).join("\n")];
+
+test("draw.io: cada linha de um texto solto novo sai onde o canvas a mostra, com linha vazia, entrelinha e largura fixa", async () => {
+  const wrong = [];
+  for (const text of SHAPES) {
+    for (const fontSize of [11, 16, 36, 72]) {
+      for (const lineHeight of [1.15, 1.25, 1.35]) {
+        for (const autoResize of [true, false]) {
+          const el = free(text, { fontSize, lineHeight, autoResize });
+          const cell = cellOf(await cellsOf({ elements: [el] }), el);
+          const shown = text.split("\n");
+          // Na largura fixa o draw.io quebra com a fonte dele, em mais ou menos linhas: vale onde a primeira cai.
+          const counts = autoResize ? [undefined] : Array.from({ length: shown.length + 3 }, (_, k) => k + 1);
+          for (const wrapped of counts) {
+            const lines = drawnLines(cell, wrapped).map((centre, k) => [centre, k]).filter(([, k]) => (autoResize ? !blank(shown[k]) : k === 0));
+            const off = Math.max(...lines.map(([centre, k]) => Math.abs(centre - canvasLine(el, k))));
+            if (off > 0.5) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}, entrelinha ${lineHeight}${autoResize ? "" : `, largura fixa em ${wrapped} linha(s)`}: ${off.toFixed(1)} px`);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} casos fora do lugar`);
+});
+
+test("draw.io: entrelinha forjada no elemento não entra no HTML do texto", async () => {
+  for (const lineHeight of ['1"><img src=x onerror=alert(1)>', "2;color:red", Number.NaN, Number.POSITIVE_INFINITY, -1, 0, 1e9, null, {}]) {
+    const el = free("a\nb", { lineHeight, height: 40 });
+    const cell = cellOf(await cellsOf({ elements: [el] }), el);
+    assert.match(cell.value, /^(<div style="line-height:1\.25">)?a<br>b(<\/div>)?$/, String(lineHeight));
+  }
+});
+
+test("draw.io: texto solto reaberto aqui e mudado sai onde o canvas o mostra", async () => {
+  const wrong = [];
+  for (const fontSize of [11, 16, 36]) {
+    const first = free("antes", { fontSize });
+    const [page] = await readDrawio(new TextEncoder().encode(writeDrawio({ elements: [first], title: "t" })));
+    const [opened] = importPage(page).elements;
+    for (const text of ["x", "x\ny\nz", "x\n", "x\ny\n\n"]) {
+      // Como o editor guarda a mudança de um texto de largura igual: só a altura acompanha as linhas.
+      const el = { ...opened, text, originalText: text, height: text.split("\n").length * fontSize * 1.25 };
+      // A única célula do desenho: a reabertura mede o texto de novo, e o `x` dele muda.
+      const [cell] = (await cellsOf({ elements: [el] })).filter((c) => c.vertex);
+      const centres = drawnLines(cell);
+      const shown = text.split("\n");
+      // O valor mudado perde o `<div>`: a entrelinha é a do draw.io, 0,05 da fonte por linha.
+      const slack = 0.5 + 0.05 * (shown.length - 1) * fontSize;
+      const off = Math.max(...centres.map((centre, k) => (blank(shown[k]) ? 0 : Math.abs(centre - canvasLine(el, k)))));
+      if (off > slack) wrong.push(`${JSON.stringify(text)} fonte ${fontSize}: ${off.toFixed(1)} px`);
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio", async () => {
