@@ -114,8 +114,10 @@ export const DiagramStylePanel = ({
                   // Um só pedido com as cinco chaves. A paleta do desenho continua, salvo a do Alto contraste: ela entra
                   // com o estilo dele e sai com qualquer outro. Um Ctrl+Z desfaz tudo.
                   const palette = preset.palette ? { palette: preset.palette } : style.palette === "contraste" ? { palette: undefined } : {};
+                  // Marcado com alguma chave trocada (só o Alto contraste), o clique volta ao estilo base.
+                  const there = on && sameAspects(style, preset.style);
                   return (
-                    <OptionChip key={preset.id} role="radio" selected={on} aria-checked={on} onClick={() => !on && onChange({ ...preset.style, ...palette })}>
+                    <OptionChip key={preset.id} role="radio" selected={on} aria-checked={on} onClick={() => !there && onChange({ ...preset.style, ...palette })}>
                       {preset.name}
                     </OptionChip>
                   );
