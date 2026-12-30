@@ -113,23 +113,36 @@ test("clicar num estilo pronto leva ao estilo base dele, inclusive no Alto contr
 });
 
 // O canvas escuta o teclado no documento e cancela o Espaço (é o "arrastar a tela"): sem segurar a tecla no painel,
-// Espaço num botão dele não faz nada. Quem chegou pelo clique continua arrastando a tela com Espaço.
-test("Espaço com o foco do teclado num botão do painel não chega ao canvas; com o foco do clique, e nas outras teclas, chega", async () => {
+// Espaço num botão dele não faz nada. Quem clicou no botão continua arrastando a tela com Espaço. `:focus-visible` não
+// serve para separar os dois: o Chromium o liga na própria tecla (o `happy-dom` já o dá a todo botão em foco).
+test("Espaço num botão do painel aciona o botão, sem chegar ao canvas; no botão que foi clicado, e nas outras teclas, chega", async () => {
   await mount();
   await show({ ...PRESETS[HIGH], text: "l", palette: "contraste" });
-  const buttons = [...document.querySelectorAll("button")];
+  // Botão desligado (a Cor, no Alto contraste) não recebe o foco.
+  const buttons = [...document.querySelectorAll("button:not(:disabled)")];
   assert.ok(buttons.length > 20, "o botão da paleta e todos os chips");
   const reached = [];
   const listen = (event) => reached.push(event.key);
+  const send = (target, event) => lib.act(async () => target.dispatchEvent(event));
+  const click = (button) => send(button.firstElementChild ?? button, new MouseEvent("pointerdown", { bubbles: true }));
+  const tab = (button) => send(button, new KeyboardEvent("keyup", { key: "Tab", bubbles: true }));
+  const ways = {
+    "foco sem clique": { arrive: async () => {}, canvas: false },
+    clique: { arrive: click, canvas: true },
+    "clique e depois Tab": { arrive: async (b) => (await click(b), await tab(b)), canvas: false },
+    "clique em outro botão": { arrive: async (b) => click(buttons.find((o) => o !== b)), canvas: false },
+  };
   document.addEventListener("keydown", listen);
   try {
-    for (const byKeyboard of [true, false]) {
+    for (const [way, { arrive, canvas }] of Object.entries(ways)) {
       for (const button of buttons) {
-        button.matches = (selector) => (selector === ":focus-visible" ? byKeyboard : Object.getPrototypeOf(button).matches.call(button, selector));
+        await tab(button);
+        button.focus();
+        await arrive(button);
         for (const key of [" ", "Enter", "Tab", "Escape", "Delete", "ArrowLeft", "a"]) {
           reached.length = 0;
-          await lib.act(async () => button.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
-          assert.deepEqual(reached, byKeyboard && key === " " ? [] : [key], `${button.textContent || button.getAttribute("aria-label")}, ${JSON.stringify(key)}, teclado: ${byKeyboard}`);
+          await send(button, new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+          assert.deepEqual(reached, key === " " && !canvas ? [] : [key], `${button.textContent || button.getAttribute("aria-label")}, ${JSON.stringify(key)}, ${way}`);
         }
       }
     }
