@@ -386,6 +386,21 @@ test("draw.io: só o valor que a exportação daqui escreve volta com linha em b
   assert.equal(await text(`<div style="line-height:1.25">${"<br>".repeat(4000)}</div>`), undefined);
 });
 
+test("draw.io: num arquivo de fora, a caixa com a altura exata do texto muda só a largura do elemento; as outras entram como antes", async () => {
+  const cell = (align, height, extra = "") => `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="t" value="Pedido" style="text;html=1;strokeColor=none;fillColor=none;align=${align};verticalAlign=middle;fontSize=16;${extra}" vertex="1" parent="1"><mxGeometry x="100" y="200" width="300" height="${height}" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
+  const measured = textWidth("Pedido", 16);
+  for (const [align, left] of [["left", 100], ["center", 100 + (300 - measured) / 2], ["right", 400 - measured]]) {
+    // 16 px de fonte e 20 de altura: a caixa é a do texto. O lado do alinhamento não sai do lugar.
+    const tight = await openedText(cell(align, 20));
+    assert.deepEqual([tight.x, tight.y, tight.width, tight.height, tight.textAlign], [100, 200, 300, 20, align]);
+    // Caixa mais alta que o texto, ou texto de largura fixa: a largura medida e a posição de antes.
+    const tall = await openedText(cell(align, 30));
+    assert.deepEqual([tall.x, tall.y, tall.width, tall.height], [left, 205, measured, 20], align);
+    const fixed = await openedText(cell(align, 20, "whiteSpace=wrap;"));
+    assert.deepEqual([fixed.x, fixed.y, fixed.width, fixed.height, fixed.autoResize], [100, 200, 300, 20, false], align);
+  }
+});
+
 test("draw.io: texto de arquivo só redimensionado aqui mantém a formatação; o que não era HTML sai escapado", async () => {
   const wider = (el) => ({ ...el, width: el.width + 100 });
   const valueOf = async (xml) => (await cellsIn(xml)).find((c) => c.id === "t");
