@@ -402,6 +402,23 @@ test("draw.io: texto de arquivo só redimensionado aqui mantém a formatação; 
   }
 });
 
+test("draw.io: texto exportado com outra entrelinha, reaberto e redimensionado aqui, sai com a entrelinha que o canvas mostra", async () => {
+  const wrong = [];
+  for (const lineHeight of [1.15, 1.25, 1.35]) {
+    for (const fontSize of [11, 36]) {
+      for (const autoResize of [true, false]) {
+        // Reaberto, o texto fica com a entrelinha do editor; o valor do arquivo ainda diz a antiga.
+        const opened = await openedText(writeDrawio({ elements: [free("um\ndois\ntrês", { fontSize, lineHeight, autoResize })], title: "t" }));
+        const el = { ...opened, width: opened.width + 100 };
+        const cell = (await cellsOf({ elements: [el] })).find((c) => c.vertex);
+        const off = Math.max(...(autoResize ? drawnLines(cell) : drawnLines(cell, 3).slice(0, 1)).map((centre, k) => Math.abs(centre - canvasLine(el, k))));
+        if (off > 0.5) wrong.push(`entrelinha ${lineHeight}, fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: ${off.toFixed(1)} px, com ${cell.value}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio", async () => {
   for (const [name, source] of Object.entries(SOURCES)) {
     const scene = await stored(source);
