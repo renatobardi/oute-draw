@@ -81,7 +81,15 @@ export const NO_AUDIT_FILTER: AuditFilter = { action: "", actor: "", from: "", t
 /** As ações que o filtro oferece: as que têm texto aqui. A de ligar ou desligar a IA é uma só. */
 export const ACTION_OPTIONS: readonly (readonly [string, string])[] = [["", "Todas"], ...Object.entries(ACTIONS).sort(([, a], [, b]) => a.localeCompare(b, "pt-BR"))];
 
-/** O começo do dia de uma data no fuso de quem olha, `after` dias depois; "" quando não é uma data que o servidor aceita. */
+// O servidor aceita em `from` e `to` um instante do ano 2000 ao 9999, em UTC (`auditFilter`, em internal/server/audit.go).
+const FIRST_INSTANT = Date.UTC(2000, 0, 1);
+const LAST_INSTANT = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+
+/**
+ * O começo do dia de uma data do campo no fuso de quem olha, `after` dias depois; "" quando o campo não tem uma
+ * data dele. O instante sai sempre dentro do que o servidor aceita: a leste de UTC o dia 01/01/2000 começa em
+ * 1999, e a oeste o dia 31/12/9999 acaba no ano 10000. O registro não tem linha fora dessa faixa, então nada se perde.
+ */
 const instant = (date: string, after = 0): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!m) return "";
@@ -89,7 +97,8 @@ const instant = (date: string, after = 0): string => {
   const real = new Date(year, month - 1, day);
   // O ano digitado pela metade (0002, 0202) e o dia que não existe (30 de fevereiro) ficam de fora.
   if (year < 2000 || real.getFullYear() !== year || real.getMonth() !== month - 1 || real.getDate() !== day) return "";
-  return new Date(year, month - 1, day + after).toISOString();
+  const at = new Date(year, month - 1, day + after).getTime();
+  return new Date(Math.min(Math.max(at, FIRST_INSTANT), LAST_INSTANT)).toISOString();
 };
 
 /** O filtro como vai no pedido; "" quando não filtra. "Até" leva o dia inteiro. */
