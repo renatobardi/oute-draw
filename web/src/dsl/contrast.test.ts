@@ -755,3 +755,13 @@ test("teto: trocar o Preenchimento de 5.000 nós no mesmo lugar acerta a tinta",
   inkOnFill?.(many, new Set(many.map((e) => e.id)));
   assert.ok(performance.now() - start < 5000, `${((performance.now() - start) / 1000).toFixed(2)} s`);
 });
+
+test("o quadrado invisível de uma peça segue contínuo e sólido, sem trama da paleta nem nota", async () => {
+  const start = await scene(`a "Um" [icone: peca-servidor, papel: mensageria]\nb "Dois" [icone: peca-servidor, papel: seguranca]`);
+  let now = start;
+  for (const change of [{ style: { palette: "contraste" as const } }, { style: { color: "strong" as const } }, { style: { palette: undefined } }]) {
+    now = apply(now, change);
+    for (const e of now.filter((e) => kind(e) === "node"))
+      assert.deepEqual([e.strokeStyle, e.fillStyle, e.customData?.byHand], ["solid", "solid", undefined], `${e.id} em ${JSON.stringify(change.style)}`);
+  }
+});
