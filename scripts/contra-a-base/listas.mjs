@@ -8,6 +8,8 @@
 //   - a lista de desenhos pedida com uma coleção que não é id, que o servidor passa a recusar (400): a tela
 //     não faz mais esse pedido e mostra o vazio de antes (web/test/workspace-filters.test.mjs);
 //   - a ordem dos membros na tela, que passa a ser por nome (item 3): o servidor segue por e-mail, comparado aqui.
+// Também não se sorteia a busca com caractere nulo: a base responde 500, e o PR devolve a lista
+// (internal/server/list_requests_test.go).
 // carga: a mesma listagem com 5000 desenhos de título no limite e 100 mil linhas de auditoria.
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
