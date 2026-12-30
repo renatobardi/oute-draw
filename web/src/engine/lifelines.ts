@@ -278,10 +278,10 @@ export const followLifelines = (): Lifelines => {
             // volta para a mesma linha (com outro diagrama em coluna, pode apontar para a linha dele).
             const sits = lineAt((places ??= rowsBy((line) => line.x)), code, now[end]);
             if (sits && home(sits.led) === sits) return { by: 0, led: sits.led };
-            // Senão fica sem linha, e daí em diante vale só a posição. O livro que ela tinha só fica quando não a põe
-            // em linha nenhuma e nenhuma linha do código foi levada agora: quem tira a ponta da linha à mão não escreve.
+            // Senão fica sem linha, e daí em diante vale só a posição. O livro que ela tinha só fica quando não aponta
+            // linha nenhuma e nenhuma linha do código foi levada agora: quem tira a ponta da linha à mão não escreve.
             // Depois de uma linha ser levada, a ponta que não foi teria menos vezes que ela, como a que perdeu uma escrita.
-            return book && !sits && !ledCodes.has(code) && !home(book) ? keep : { by: 0, led: null };
+            return book && !ledCodes.has(code) && !home(book) ? keep : { by: 0, led: null };
           };
           const first = plan(0);
           // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
