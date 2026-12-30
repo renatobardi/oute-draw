@@ -241,8 +241,13 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   const ours = new Set<string>();
   /** Ligações de nós movidos nesta tela há pouco: duas pessoas ao mesmo tempo podem deixar o traçado de uma só. */
   const watched = new Map<string, { until: number; left: number }>();
-  /** O quadro que saiu de uma cópia (Alt e arrastar): o que estava dentro é do que ficou no lugar. */
-  const emptied = new Set<string>();
+  /**
+   * O gesto de agora é Alt e arrastar: a biblioteca deixou uma cópia nova no lugar de repouso de um quadro e levou o original. Vale para
+   * o gesto inteiro, até o repouso: o que não foi selecionado é da cópia que ficou, e o seguidor só acerta o que a biblioteca mesma moveu.
+   */
+  let alt = false;
+  /** O que o seguidor levou neste gesto, desde o último repouso. Com o Alt apertado no meio do arrasto, volta ao lugar do repouso. */
+  const carried = new Set<string>();
 
   /**
    * A última cena de repouso: de quem é cada peça se decide nela, não na cena do meio de um arrasto, onde o quadro já pode estar por
@@ -364,9 +369,13 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       return was && sized(was, el) && !turned(was, seenOf(el)) && (!placed(was, el) || snapped.has(el.id)) && !isRemote(el);
     });
     if (!moved.length) return { moves, rebind, pulled, homed };
-    // Alt e arrastar: a biblioteca põe a cópia nova no lugar do original e leva o original.
-    const fresh = frames.filter((el) => !before.has(el.id));
-    for (const el of fresh.length ? moved : []) if (fresh.some((f) => metaOf(f)!.gid === metaOf(el)!.gid && placed(before.get(el.id)!, f))) emptied.add(el.id);
+    // Alt e arrastar (e o refazer dele): a biblioteca põe a cópia nova no lugar que o original tinha no clique (o do último repouso) e leva
+    // o original. O desfazer dele: a cópia some do lugar aonde o original volta.
+    const twin = (a: Item, b: Item) => metaOf(a)!.gid === metaOf(b)!.gid;
+    const fresh = alt ? [] : frames.filter((el) => !before.has(el.id) && !isRemote(el));
+    const began = fresh.length > 0 && moved.some((el) => fresh.some((f) => twin(f, el) && placed((rested ?? before).get(el.id) ?? before.get(el.id)!, f)));
+    const gone = alt || began ? [] : all.filter((el) => el.isDeleted && before.has(el.id) && metaOf(el)?.k === "group" && !isRemote(el));
+    if (began || (gone.length > 0 && moved.some((el) => gone.some((g) => twin(g, el) && placed(before.get(g.id)!, el))))) alt = true;
 
     // O que está direto em cada grupo, e a parte de cada nó, grupo ou anotação pelo id do código.
     const children = new Map<string, string[]>();
@@ -433,6 +442,27 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     const claimed = new Set<string>();
     // Onde cada peça estava no último repouso. Sem retrato dela (peça nova), vale a cena de antes.
     const hold = (id: string, from: Map<string, Seen>) => (rested ?? from).get(id) ?? from.get(id);
+    // O Alt veio no meio do arrasto: o que o seguidor já tinha levado volta para onde estava no repouso, com a cópia. A seta volta inteira
+    // quando as duas formas dela estão no lugar do repouso; a outra é traçada de novo adiante.
+    if (began && rested) {
+      const home = (id: string | undefined) => {
+        const [el, spot] = [id === undefined ? undefined : byId.get(id), id === undefined ? undefined : rested!.get(id)];
+        return !!el && !!spot && (carried.has(el.id) || placed(spot, el));
+      };
+      for (const id of carried) {
+        const [el, spot] = [byId.get(id), rested.get(id)];
+        if (!el || !spot || el.isDeleted || !still(el)) continue;
+        if (el.type !== "arrow") moves.set(id, { x: spot.x, y: spot.y });
+        else if (spot.points && home(endOf(el, "startBinding")) && home(endOf(el, "endBinding"))) {
+          moves.set(id, { x: spot.x, y: spot.y, points: [...spot.points], ...extent(spot.points) });
+          // O rótulo foi posto junto do traçado de quando a seta foi puxada: volta com ela.
+          for (const label of labelsOf(el)) {
+            const at = rested.get(label.id);
+            if (at && !placed(at, label)) moves.set(label.id, { x: at.x, y: at.y });
+          }
+        }
+      }
+    }
     // As peças de um grupo (e as notas) ordenadas pelo centro, no último repouso: um quadro só olha as que estão na faixa dele.
     const ranked = new Map<string, (box: Box) => Item[]>();
     const rank = (key: string, list: Item[]) => {
@@ -491,9 +521,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // De fora para dentro: o quadro de fora leva o de dentro, que não leva de novo o que já foi.
     for (const frame of moved.sort((a, b) => size(b) - size(a))) {
       if (claimed.has(frame.id)) continue;
-      // O quadro que a biblioteca levou com Alt (a cópia nova ficou no lugar dele, com o que havia dentro) não leva nada neste gesto; a faixa dele
-      // volta ao lugar como as outras. No repouso a marca sai: no gesto seguinte ele é um quadro como os outros.
-      const empty = emptied.has(frame.id);
+      // Com Alt, a cópia nova ficou no lugar do quadro, com o que havia dentro: nenhum quadro leva nada neste gesto, e a faixa volta ao lugar
+      // como as outras. No repouso o gesto acaba: no seguinte o quadro é um quadro como os outros.
+      const empty = alt;
       const was = before.get(frame.id)!;
       const [dx, dy] = [frame.x - was.x, frame.y - was.y];
       const session = lead(frame);
@@ -528,7 +558,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const [lx, ly] = [lib.x - home.x, lib.y - home.y];
       const withIt = (el: Item) => {
         const old = place(el.id);
-        return !!old && (Math.abs(lx) > NEAR || Math.abs(ly) > NEAR) && Math.abs(el.x - old.x - lx) < NEAR && Math.abs(el.y - old.y - ly) < NEAR;
+        return !!old && !carried.has(el.id) && (Math.abs(lx) > NEAR || Math.abs(ly) > NEAR) && Math.abs(el.x - old.x - lx) < NEAR && Math.abs(el.y - old.y - ly) < NEAR;
       };
       const within = withinOf(frame);
       // Nó de dentro que andou outro tanto: o desenho foi refeito (desfazer de "Aplicar"), e não arrastado.
@@ -594,12 +624,17 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const unit = new Set<string>([frame.id]);
       const shift = (el: Item) => {
         note(el);
+        // Com Alt, só o que a biblioteca levou com o quadro o segue até onde ele pousa; o resto ficou com a cópia.
+        if (empty && !withIt(el)) return;
         const old = before.get(el.id);
         // Faixa devolvida: o que a biblioteca levou junto (um passo selecionado com ela) volta para onde a faixa ficou.
         if (snapped.has(frame.id) && old && !still(el)) {
           if (!placed({ ...old, x: old.x + dx, y: old.y + dy }, el)) moves.set(el.id, { x: old.x + dx, y: old.y + dy });
           homed.add(el.id);
-        } else if ((dx || dy) && still(el)) moves.set(el.id, { x: el.x + dx, y: el.y + dy });
+        } else if ((dx || dy) && still(el)) {
+          moves.set(el.id, { x: el.x + dx, y: el.y + dy });
+          carried.add(el.id);
+        }
       };
       const note = (el: Item) => {
         const [spot, corner] = [from.get(el.id), from.get(frame.id)];
@@ -609,16 +644,18 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         if (prev && prev !== session) prev.offsets.delete(el.id);
         offered.set(el.id, session);
       };
-      // A etiqueta e o nome do quadro a biblioteca move com ele: só entram na conta de quem arrasta junto.
+      // A etiqueta e o nome são partes do quadro e ficam no lugar deles nele: a biblioteca os move com ele; selecionada só a caixa, vão
+      // atrás dela. Com Alt ficam com a cópia, a menos que a biblioteca os tenha levado.
       const [tag, within_] = [`g ${text(metaOf(frame)!.gid)}`, inner(frame)];
       for (const p of within_ === undefined ? pieces.get(tag) ?? [] : grouped.get(`${tag}|${within_}`) ?? []) {
         const old = before.get(p.id);
         if (!old) continue;
-        // A faixa devolvida ao lugar: a etiqueta e o nome vão para onde a faixa ficou, venha a biblioteca de os ter movido ou não.
-        if (snapped.has(frame.id)) {
-          note(p);
-          if (!placed({ ...old, x: old.x + dx, y: old.y + dy }, p)) moves.set(p.id, { x: old.x + dx, y: old.y + dy });
-        } else note(p);
+        note(p);
+        if (empty && !withIt(p)) continue;
+        // A faixa devolvida ao lugar: a etiqueta e o nome vão para onde a faixa ficou.
+        if (!(snapped.has(frame.id) || still(p)) || placed({ ...old, x: old.x + dx, y: old.y + dy }, p)) continue;
+        moves.set(p.id, { x: old.x + dx, y: old.y + dy });
+        if (!snapped.has(frame.id)) carried.add(p.id);
       }
       if (snapped.has(frame.id)) moves.set(frame.id, { x: frame.x, y: frame.y });
       const take = (el: Item) => {
@@ -642,7 +679,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         for (const gid of gids) {
           for (const el of near(`m ${gid}`, members.get(gid) ?? [], hostArea, !!session.base)) {
             // A faixa não tem grupo filho: o quadro de um fluxo ao lado, com o mesmo código de pai, não é dela.
-            if (claimed.has(el.id) || (stackOf(host) !== undefined && metaOf(el)!.k === "group") || (host === frame && empty && !withIt(el)) || !takes(host, hostArea, el)) continue;
+            if (claimed.has(el.id) || (stackOf(host) !== undefined && metaOf(el)!.k === "group") || (empty && !withIt(el)) || !takes(host, hostArea, el)) continue;
             const m = metaOf(el)!;
             if (m.k === "node") nodes.add(text(m.id)!);
             else deeper.push(el);
@@ -691,6 +728,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
           else {
             // A que cruza a borda: a ponta presa vai com a forma, e o resto fica. A do código é traçada depois.
             pulled.add(el.id);
+            carried.add(el.id);
             const points = el.points!.map(([x, y]): Point => (ha ? [x - dx, y - dy] : [x, y]));
             if (ha) points[0] = [0, 0];
             else points[points.length - 1] = [points[points.length - 1][0] + dx, points[points.length - 1][1] + dy];
@@ -839,6 +877,21 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       edges.add(el.id);
     };
 
+    /** Mais de uma peça do diagrama mudou aqui nesta chamada (andou, nasceu, sumiu): não é a mão numa seta só. O rótulo da seta não conta. */
+    let many: boolean | undefined;
+    const busy = () => {
+      if (many !== undefined) return many;
+      let [kept, changed] = [0, 0];
+      for (const [id, seen] of next) {
+        const was = before!.get(id);
+        if (was) kept++;
+        const el = byId.get(id);
+        const k = el && metaOf(el)?.k;
+        if (!el || k === "epill" || k === "elabel" || isRemote(el)) continue;
+        if (!was || !drawnAlike(was, seen) || !sized(was, seen)) changed++;
+      }
+      return (many = before!.size - kept + changed > 1);
+    };
     /** As que se refazem por causa do que um colaborador mandou. */
     const mended = new Set<string>();
     const pairs: { el: Item; a: Item; key: string }[] = [];
@@ -849,12 +902,27 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const [a, b] = [at(a0), at(b0)];
       const key = [b.x - a.x, b.y - a.y, a.width, a.height, b.width, b.height].map((v) => Math.round(v * 10)).join();
       pairs.push({ el, a, key });
-      const [wasA, wasB, was] = [before?.get(a0.id), before?.get(b0.id), before?.get(el.id)];
-      if (!wasA || !wasB || !was) continue;
+      if (!before) continue;
+      const [wasA, wasB, was] = [before.get(a0.id), before.get(b0.id), before.get(el.id)];
       const seen = seenOf(el);
+      const known = routes.get(el.id)?.get(key);
+      // Só as pontas saíram do traçado que se conhece para este lugar das duas formas: quem muda só as pontas é a biblioteca.
+      const tips = !!known && !isRemote(el) && sameBends({ ...seen, x: a.x + known.x, y: a.y + known.y, points: known.points }, seen, NEAR);
+      // A seta que o refazer trouxe de volta (a da cópia do Alt) com as pontas recalculadas.
+      if (!was) {
+        if (tips) patchRoute(el, a, known!);
+        continue;
+      }
       const drew = !drawnAlike(was, seen);
-      const [movedA, movedB] = [!placed(wasA, a) || !sized(wasA, a), !placed(wasB, b) || !sized(wasB, b)];
+      // A forma nova numa ponta (a cópia do Alt, a que o refazer trouxe) conta como forma que andou: a seta saiu da outra para ela.
+      const [movedA, movedB] = [!wasA || !placed(wasA, a) || !sized(wasA, a), !wasB || !placed(wasB, b) || !sized(wasB, b)];
       if (!movedA && !movedB) {
+        // A biblioteca recalculou as pontas sem as formas andarem (desfazer e refazer de um Alt, nas setas vizinhas): voltam ao traçado
+        // conhecido. A ponta puxada à mão muda só a seta dela, e fica.
+        if (drew && tips && busy()) {
+          patchRoute(el, a, known!);
+          continue;
+        }
         // O passo que a biblioteca levou junto voltou com a faixa: a seta volta ao traçado de antes, com o rótulo (não é dobra à mão).
         if (drew && (homed.has(a0.id) || homed.has(b0.id))) {
           moves.set(el.id, { x: was.x, y: was.y, points: [...(was.points ?? [])], ...extent(was.points ?? []) });
@@ -894,7 +962,6 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       watched.set(el.id, { until: now() + WATCH_MS, left: WATCH_TIMES });
       // O traçado que se conhece para esta posição: as dobras (ou os pontos, quando o desfazer não trouxe a origem) são as dele. O
       // desfazer da biblioteca recalcula as pontas, que ficam a 1 ou 2 px; aqui voltam ao que eram.
-      const known = routes.get(el.id)?.get(key);
       const again = !!known && (sameBends({ ...seen, x: a.x + known.x, y: a.y + known.y, points: known.points }, seen, NEAR) || samePoints(known.points, seen.points!, NEAR));
       // A biblioteca só move as pontas. Se as dobras mudaram também, quem mudou trouxe o traçado (desfazer, refazer).
       if (!again && !sameBends(was, seen, NEAR)) continue;
@@ -961,8 +1028,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     for (const [id, p] of moves) if (next.has(id)) next.set(id, { ...next.get(id)!, ...p });
     if (rest) {
       // Os que andaram com Alt neste gesto deixaram as peças para a cópia nova: a volta ao lugar de antes deles não é desfazer.
-      const withAlt = new Set(emptied);
-      emptied.clear();
+      const withAlt = alt;
+      alt = false;
+      carried.clear();
       // A conta de cópias vale até o próximo repouso.
       clearMemo();
       // Só um quadro que andou neste repouso pode ter passado a cobrir uma peça parada.
@@ -992,11 +1060,11 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
           const tape = trips.get(f.id) ?? { list: [], at: 0 };
           const [back, again] = [tape.list[tape.at - 1], tape.list[tape.at]];
           // A volta exata da última viagem desfaz ela; a ida de novo de uma desfeita a refaz. Nos dois casos ninguém grava viagem nova.
-          if (back && !withAlt.has(f.id) && sameBox(back.to, fa) && sameBox(back.from, fb)) {
+          if (back && !withAlt && sameBox(back.to, fa) && sameBox(back.from, fb)) {
             tape.at--;
             continue;
           }
-          if (again && !withAlt.has(f.id) && sameBox(again.from, fa) && sameBox(again.to, fb)) {
+          if (again && !withAlt && sameBox(again.from, fa) && sameBox(again.to, fb)) {
             tape.at++;
             continue;
           }
@@ -1101,8 +1169,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     reset() {
       settled = null;
       rested = null;
-      for (const known of [routes, bent, ours, watched, emptied, leads, news, slots, trips]) known.clear();
+      for (const known of [routes, bent, ours, watched, carried, leads, news, slots, trips]) known.clear();
       tripTotal = 0;
+      alt = false;
     },
     behind,
     redraw(raw) {
