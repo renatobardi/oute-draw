@@ -243,14 +243,15 @@ documento como a leitura o devolve agora.
   o escreve. Quando não dá para saber o que a troca não tocou, ela é recusada com 422 e nada é gravado: o trecho está num
   bloco que a leitura junta ao vizinho ou reparte (um parágrafo com duas quebras de linha seguidas, uma lista com um item
   que começa por parágrafo vazio), numa lista, citação ou tabela com parte que não se lê de volta uma a uma (uma tabela
-  sem linha de cabeçalho), num documento cuja leitura passa de 200.000 caracteres, ou entre blocos iguais demais. Nesses
+  sem linha de cabeçalho), num documento cuja leitura passa de 200.000 caracteres ou não se converte de volta (quando o texto que resulta cabe nos
+  100.000 bytes; senão, 413), ou entre blocos ou itens iguais demais. Nesses
   casos, leia o documento e grave o bloco inteiro com `update_document`.
 - **`old`** é um trecho do Markdown que a leitura devolve, e ocorre uma única vez nele. As ocorrências que se sobrepõem
   contam: `ana` ocorre duas vezes em `banana`, e é recusado. Vale igual para `apply_diff`.
 - **`new`** vazio remove. De 1 a 100 trocas, aplicadas em ordem, cada uma sobre o que a anterior deixou. Se uma falhar,
   nenhuma vale, e a resposta diz qual.
 - **`version`** é opcional, porque o trecho citado já mostra que o agente leu o texto. Sem ela, se alguém gravou no meio, o
-  servidor refaz a troca sobre o texto atual, até 3 vezes, cada uma esperando a vez de novo. Com ela, diferente da atual,
+  servidor tenta de novo sobre o texto atual, até 3 tentativas ao todo, cada uma esperando a vez de novo. Com ela, diferente da atual,
   409.
 - **Tempo.** Cada tentativa é uma conversão só, com o documento aberto uma vez: ler, trocar, gravar e ler o resultado.
   Ela tem os 20 s de uma conversão; passado isso, 422 e nada é gravado. Na fila, a troca é uma vez, como uma leitura ou
@@ -263,7 +264,8 @@ documento como a leitura o devolve agora.
 - **Escopos.** `write` **e** `read`: a resposta e as recusas dizem o que o texto tem. Segue o papel que a pessoa tem agora.
 - **Erros.** 400: nenhuma troca, mais de 100 ou `old` vazio. 404: o desenho não existe neste workspace ou está na lixeira.
   409: `version` antiga, ou alguém gravou em todas as tentativas. 413: o texto que resulta passa de 100.000 bytes, o
-  documento guardado passa de 1 MiB, ou o texto não cabe na resposta (na ferramenta do MCP, 512 KiB; nada é gravado, e
+  documento guardado passa de 1 MiB, o documento que resulta não se lê de volta, o texto gravado passa de 4 MiB na
+  leitura, ou o texto não cabe na resposta (na ferramenta do MCP, 512 KiB; nada é gravado, e
   pela REST a mesma troca passa). 422: `old` que não está no texto ou ocorre mais de uma vez, desenho sem documento (use
   `update_document`), a troca que escreveria de novo o que não tocou, ou as recusas de conversão de `update_document`. 503 com `Retry-After`: sem vez no conversor. Toda
   recusa deixa o documento como estava.

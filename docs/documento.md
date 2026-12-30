@@ -67,8 +67,10 @@ A junção da troca de trechos compara o texto novo com a leitura em todos os n�
 `web/src/agent/mergeDocument.ts`): o bloco, o item, a linha e a célula que voltaram como foram lidos não são escritos de
 novo, com os atributos deles, mesmo que o Markdown não os devolva iguais. Para isso cada bloco gravado tem de ser lido
 como um bloco, e cada filho dele como um filho, do mesmo tipo e com as mesmas letras; as listas do mesmo tipo que estão
-juntas repartem os itens da lista lida. Onde a leitura junta, reparte ou muda o tipo, não se sabe o que a troca não tocou,
-e ela é recusada (`NotKept`, 422) sem gravar. A gravação do texto inteiro, abaixo, não recusa: escreve de novo e avisa.
+juntas repartem os itens da lista lida. Onde o trecho trocado encosta num bloco que a leitura junta, reparte ou muda de
+tipo, não se sabe o que a troca não tocou, e ela é recusada (`NotKept`, 422) sem gravar. Também é recusada quando não há
+leitura com que comparar (abaixo) e quando há blocos ou itens iguais demais entre as trocas para saber quais mudaram. A
+gravação do texto inteiro, abaixo, não recusa: escreve de novo, e nem sempre avisa.
 
 Um token sem o escopo `read` passa por `Engine.ApplyMarkdownUnread`: a junção é a mesma, e a recusa por tamanho sai só
 do Markdown ou só do gravado. O gravado é aberto uma vez só: a conta dele é feita no documento aberto
@@ -91,7 +93,9 @@ que mais não é preservado na gravação do texto inteiro, com um aviso em `war
   Vale também para o vizinho que a leitura junta a ele.
 - **Bloco que a leitura escreve torto e que aparece repetido, igual, no documento:** pode ser reescrito mesmo sem mudar.
 - **Documento cuja leitura passa de 200.000 caracteres:** ela não caberia de volta inteira. Os blocos mantidos se comparam
-  com o que está gravado, e não com a leitura; os que ela não representa bem são reescritos.
+  com o que está gravado, e não com a leitura; os que ela não representa bem são reescritos. Na troca de trechos
+  (`edit_document`), a chamada é recusada: com 413 enquanto o texto que resulta passa de 100.000 bytes, e com 422 quando
+  as trocas o deixam caber. A leitura que não se converte de volta também dá 422 na troca.
 
 Casos em que a leitura escreve algo que, lido de novo, dá em outra coisa:
 

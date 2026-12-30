@@ -22,7 +22,7 @@ var notKept = map[string]string{
 	"block":   "the passage is in a block that the reading joins to the one beside it or splits in more than one",
 	"inside":  "the passage is in a list, quote or table with an item, row or cell that is not read back as it is stored (a table without a header row, an item that starts with an empty paragraph, two line breaks in a row)",
 	"reading": "the document reads as more than 200,000 characters, or its reading is not converted back",
-	"many":    "there are too many equal blocks between the edits to tell which ones changed (make one edit in each call)",
+	"many":    "there are too many equal blocks or items between the edits to tell which ones changed (make one edit in each call)",
 }
 
 // agentEditDocument changes passages of a drawing's document and leaves the rest as it is stored,

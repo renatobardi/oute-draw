@@ -554,7 +554,8 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
         for (const { text } of lost) rewrites.gone({ type: "text", text });
         if (lost.length) rewrites.came(node);
       } else {
-        // Com `strict`, o atributo que a leitura e o texto novo têm igual não mudou: fica o gravado.
+        // Com `strict`, se os atributos lidos e os do texto novo são todos iguais, ficam os gravados; se algum difere,
+        // todos são escritos de novo.
         if (!strict || !read || attrsKey(read.attrs) !== attrsKey(node.attrs)) setAttributes(y, node);
         mergeChildren(doc, y, node.children, rewrites, undefined, Array.isArray(was) ? undefined : was.content, strict && changed ? { read: viewOf(place) === read ? read : undefined, changed } : undefined);
       }

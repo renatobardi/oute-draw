@@ -79,7 +79,7 @@ var ErrResultTooLarge = fmt.Errorf("the result: %w", ErrDocumentTooLarge)
 // the way (NotKept, in web/src/agent/mergeDocument.ts): "block", a block the reading joins to
 // another one or splits; "inside", a list, quote or table with an item, row or cell that is not
 // read back one for one; "reading", a reading too long to compare, or one that is not converted
-// back; "many", too many equal blocks between the edits.
+// back; "many", too many equal blocks or items between the edits.
 type NotKeptError struct{ Where string }
 
 func (e *NotKeptError) Error() string {
@@ -182,11 +182,12 @@ type Edited struct {
 var ErrNoDocument = errors.New("the document has no text")
 
 // EditDocument changes passages of the Markdown the document in updates reads as, and leaves
-// the rest as it is (ApplyMarkdown). The document is opened once, in one call: it is read, the
-// edits are made on the text (ReplaceOnce), the text that results is joined to it and what it
-// reads as then comes back. limit bounds the text on the way, in bytes; at the end it is the
-// text of a write, within MaxMarkdown. It is all or nothing: ErrNoDocument, an *EditRefusal,
-// ErrMarkdownTooLarge (the reading), or what ApplyMarkdown refuses.
+// the rest as it is stored, or refuses (a *NotKeptError). The document is opened once, in one
+// call: it is read, the edits are made on the text (ReplaceOnce), the text that results is
+// joined to it and what it reads as then comes back. limit bounds the text on the way, in
+// bytes; at the end it is the text of a write, within MaxMarkdown. It is all or nothing:
+// ErrNoDocument, an *EditRefusal, ErrMarkdownTooLarge (the reading), a *NotKeptError, or what
+// ApplyMarkdown refuses.
 func (e *Engine) EditDocument(ctx context.Context, updates [][]byte, edits []Edit, limit int) (Edited, error) {
 	list, err := json.Marshal(edits)
 	if err != nil {

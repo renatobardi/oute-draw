@@ -28,7 +28,8 @@ export const editDocument = (updates: Uint8Array[], replace: Replace): EditAnswe
     if (content.length) read = agentLines(doc, MAX_READING);
   } catch (error) {
     if (!(error instanceof MarkdownTooLarge)) throw error;
-    // Passa do que a junção compara: lê-se inteiro, e a junção não compara, como numa escrita do texto todo.
+    // Passa do que a junção compara: lê-se inteiro, para as trocas. Se o texto que resulta couber numa gravação, a junção
+    // não tem com o que comparar e recusa a troca (`NotKept`, "reading").
     try {
       read = { markdown: toAgentMarkdown(doc).markdown, lines: null };
     } catch (error) {

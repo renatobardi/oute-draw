@@ -342,7 +342,8 @@ func (s *Server) mcpServer(c *agentCall, schemas *mcp.SchemaCache) *mcp.Server {
 			out, err := s.agentWriteDocument(ctx, c, in.ID, in.Markdown, in.Version)
 			return out, in.ID, err
 		})
-	// Like a diff of the code, below, it needs both: it answers with the text, even when refused.
+	// Like a diff of the code, below, it needs both: what it answers, even when refused, tells
+	// what the text says.
 	if c.can(scopeRead) {
 		tool(s, m, c, scopeWrite, "edit_document", editDocumentGuide,
 			func(ctx context.Context, in editDocumentIn) (documentEdited, string, error) {
