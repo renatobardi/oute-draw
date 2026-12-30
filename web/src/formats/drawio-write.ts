@@ -252,7 +252,8 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
       if (el.type === "text") style.set("text", null);
       if (el.type === "rectangle") style.set("rounded", el.roundness ? "1" : "0");
       if (el.type === "frame") style.set("container", "1").set("verticalAlign", "top").set("fillColor", "none");
-      style.set("whiteSpace", "wrap");
+      // Texto solto que o canvas não quebra também não quebra no draw.io: a fonte dele pode passar da caixa estimada.
+      if (el.type !== "text" || el.autoResize === false) style.set("whiteSpace", "wrap");
       style.set("html", "1");
       if (el.type === "text") {
         // A caixa é a medida do texto. No alto, o draw.io o desce 7 px (`spacing` 2 mais `baseSpacingTop` 5); no meio, nada.
