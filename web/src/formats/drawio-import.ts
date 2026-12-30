@@ -25,6 +25,8 @@ type Style = Map<string, string | null>;
 const INTER = 6;
 const MONO = 3;
 const LINE = 1.25;
+/** As entrelinhas das fontes do canvas ficam nesta faixa. */
+const LINES: [number, number] = [1.15, 1.35];
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"]);
 
@@ -111,11 +113,19 @@ interface Label {
   valign: string;
   /** Quanto o texto no alto desce ao entrar no canvas. */
   drop: number;
+  /** A entrelinha que o valor traz no `<div>`, quando é uma que o canvas usa. */
+  lineHeight: number;
 }
 
 /** `%nome%` de um `<object placeholders="1">` vale o atributo dele, como o draw.io mostra. */
 const filled = (cell: Cell) =>
   cell.attrs.placeholders === "1" ? cell.value.replace(/%([A-Za-z_][\w-]{0,60})%/g, (whole, name: string) => (Object.hasOwn(cell.attrs, name) ? cell.attrs[name] : whole)) : cell.value;
+
+/** A entrelinha do `<div>` em volta do valor, que a exportação daqui escreve no texto preso no alto. */
+const wrappedLineHeight = (value: string) => {
+  const n = Number(/^<div style="line-height:([0-9.]+)">/.exec(value)?.[1]);
+  return n >= 1 && n <= 2 ? n : LINE;
+};
 
 const labelOf = (style: Style, value: string): Label => ({
   text: plainLabel(value, style.get("html") === "1"),
@@ -126,6 +136,7 @@ const labelOf = (style: Style, value: string): Label => ({
   valign: ["top", "bottom"].includes(style.get("verticalAlign") ?? "") ? style.get("verticalAlign")! : "middle",
   // `spacingTop=-7` anula o recuo do draw.io no alto (é o que a exportação daqui escreve): o texto começa na caixa.
   drop: style.get("spacingTop") === "-7" ? 0 : 4,
+  lineHeight: style.get("html") === "1" ? wrappedLineHeight(value) : LINE,
 });
 
 /** Um texto dentro (ou ao lado) de `box`; `container` o prende a uma forma ou seta. */
@@ -137,7 +148,7 @@ const textElement = (l: Label, box: Box, container: string | null, wraps: boolea
   // Palavra mais larga que a caixa passa da borda, como no draw.io: o canvas a partiria ao meio.
   const word = Math.max(...l.text.split(/\s+/).map((t) => textWidth(t, l.size, mono)));
   const w = wraps && box.w > 0 ? Math.max(box.w, container ? 0 : word) : measured;
-  const h = lines.length * l.size * LINE;
+  const h = lines.length * l.size * l.lineHeight;
   const x = l.align === "left" ? box.x : l.align === "right" ? box.x + box.w - w : box.x + (box.w - w) / 2;
   const y = l.valign === "top" ? box.y + l.drop : l.valign === "bottom" ? box.y + box.h - h - 4 : box.y + (box.h - h) / 2;
   return element("text", { x, y, w, h }, {
@@ -149,7 +160,7 @@ const textElement = (l: Label, box: Box, container: string | null, wraps: boolea
     textAlign: l.align,
     verticalAlign: l.valign,
     containerId: container,
-    lineHeight: LINE,
+    lineHeight: l.lineHeight,
     autoResize: !wraps,
   });
 };
@@ -418,10 +429,11 @@ export const importPage = (page: Page): Imported => {
     if (kind === "text") {
       main = push(textElement(label, box, null, wraps), meta, groups);
       // A exportação daqui escreve a caixa que o canvas mediu, e é em volta do meio dela que o texto gira. Presa no alto,
-      // a caixa volta inteira; a que tem a altura exata do texto, sem quebra, volta com a largura dela.
+      // a caixa volta inteira. Sem quebra, a que tem a altura de uma linha do texto também, e dá a entrelinha dele.
       const pinned = label.valign === "top" && label.drop === 0 && box.h > 0;
-      if (box.w > 0 && (pinned || (!wraps && Math.abs(box.h - main.height) < 0.01))) Object.assign(main, { x: box.x, width: box.w });
-      if (box.w > 0 && pinned) Object.assign(main, { y: box.y, height: box.h });
+      const oneLine = box.h / label.size;
+      const single = !wraps && !label.text.includes("\n") && oneLine > LINES[0] - 0.001 && oneLine < LINES[1] + 0.001;
+      if (box.w > 0 && (pinned || single)) Object.assign(main, { x: box.x, y: box.y, width: box.w, height: box.h, ...(single && !pinned ? { lineHeight: Math.round(oneLine * 10_000) / 10_000 } : {}) });
       main.angle = angle;
       main.link = link;
     } else if (kind === "image") {
