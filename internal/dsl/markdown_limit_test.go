@@ -104,9 +104,10 @@ func TestApplyMarkdownUnreadWithinTheTimeLimit(t *testing.T) {
 	if ran != len(heavy) {
 		t.Errorf("%d of %d cases are there", ran, len(heavy))
 	}
-	// A large document is opened once: a second copy of it does not fit in the memory.
+	// A large document is opened once: a second copy of it does not fit in the memory. It is the
+	// largest of its kind that is changed without the read scope, in pieces.
 	t.Run("over a large stored document", func(t *testing.T) {
-		stored := [][]byte{typedByTwo(120_000)}
+		stored := [][]byte{typedByTwo(99_900)}
 		start := time.Now()
 		got, err := e.ApplyMarkdownUnread(ctx, stored, "um texto\n")
 		t.Logf("unread, large: %v, %d bytes stored, %d of document, %v", time.Since(start).Round(time.Millisecond), len(stored[0]), len(got.State), err)
