@@ -38,3 +38,14 @@ test("cada modelo que o roteiro cria é achado por um só cartão do catálogo, 
     assert.deepEqual(clicked, [`${m.name} ${m.hint}`], name);
   }
 });
+
+// Os roteiros de `scripts/browser-check` usam esta expressão, que exclui só " de " (#419): a lista e a expressão são as
+// de `novo-desenho-modelos.mjs`.
+const DOS_ROTEIROS_DO_NAVEGADOR = [...DO_ROTEIRO, "Esteira de entrega", "Ambientes e promoção", "SLO e alertas", "Recuperação de desastre", "Descomissionamento", "Ciclo AI-DLC", "Do spec ao código", "Agente com RAG", "Lakehouse medalhão"];
+
+test("cada modelo que os roteiros do navegador escolhem é achado por um só cartão", () => {
+  for (const name of DOS_ROTEIROS_DO_NAVEGADOR) {
+    const found = CARDS.filter((c) => new RegExp(`^${name}(?![\\p{L}]| de )`, "u").test(c));
+    assert.equal(found.length, 1, `"${name}" acha ${found.length}: ${found.join(" | ")}`);
+  }
+});
