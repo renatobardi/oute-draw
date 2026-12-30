@@ -50,7 +50,7 @@ EOF
 carga)
   run "$base" base TestAgainstBaseLoad
   run "$head" head TestAgainstBaseLoad
-  echo "oute-carga: 2 textos de 99 KB sobre outro igual (com e sem read) e 100 trocas em 200 nós, $(cat "$out/base") s na base, $(cat "$out/head") s no PR"
+  echo "oute-carga: 2 textos de 99 KB sobre outro igual e 2 sobre 2.800 parágrafos digitados a dois (com e sem read) e 100 trocas em 200 nós, $(cat "$out/base") s na base, $(cat "$out/head") s no PR"
   ;;
 *)
   echo "compara or carga" >&2

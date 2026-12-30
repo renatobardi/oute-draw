@@ -6,7 +6,9 @@
 // What the PR changes in what main already did, and the operation that goes through it:
 //   - the write of a document, with the read scope and without it (update_document): over what an
 //     agent wrote, over what a person typed and types meanwhile, with a record that cannot be
-//     read, and over a document of hundreds of KB, with and without such a record;
+//     read, over a document of hundreds of KB written at once, with and without such a record,
+//     and over large documents of many paragraphs by several authors, typed a letter each or
+//     written a paragraph each, with a text of a few blocks and with one of thousands;
 //   - how a change waits for its turn and counts what an edit quotes (apply_diff);
 //   - the rest of a drawing's life around them: its code, the trash.
 //
@@ -15,7 +17,8 @@
 // only repeats overlapping itself, which apply_diff now refuses; and, without the read scope, a
 // Markdown that makes a document over 768 KiB by itself, one that does not fit together with
 // what is stored (main refuses, the PR puts it in place of everything), and a stored document
-// of over 100,000 pieces or that keeps over 255 KiB with everything erased.
+// that keeps over 255 KiB with everything erased or, with a record that cannot be read, in its
+// records and the change that erases.
 
 package server
 
@@ -40,7 +43,7 @@ type against struct {
 	id              string
 	texts           []string // what was written to this drawing, to write again
 	words           int
-	larges          int // how many large documents were written over
+	larges, manys   int // how many large documents were written over, of each kind
 }
 
 func (a *against) pick(s ...string) string { return s[a.r.IntN(len(s))] }
@@ -201,6 +204,99 @@ var damagedRecord = []byte("isto não é um registro")
 // what is stored (docs/limites.md).
 var largeSizes = []int{130_000, 200_000, 300_000, 600_000}
 
+// manyHands are the large documents of many paragraphs and several authors. typed: the letters
+// of a paragraph are typed one each, in turn, by two of the authors, and every letter is a piece
+// of its own; otherwise each paragraph is written at once, by the authors in turn. The first two
+// are over 850 KB, where the PR once passed the memory of a conversion and main did not.
+var manyHands = []struct {
+	paragraphs, letters, authors int
+	typed, damaged, long         bool // long: the text written over it has thousands of paragraphs
+}{
+	{paragraphs: 2_800, letters: 33, authors: 2, typed: true},
+	{paragraphs: 5_000, letters: 17, authors: 2, typed: true, long: true},
+	{paragraphs: 1_500, letters: 60, authors: 5},
+	{paragraphs: 1_500, letters: 60, authors: 5, long: true},
+	{paragraphs: 300, letters: 40, authors: 3, typed: true, damaged: true},
+	{paragraphs: 12_000, authors: 4},
+	{paragraphs: 3_000, letters: 8, authors: 7, typed: true, long: true},
+}
+
+// byHands is one of those documents, as the browsers of the authors would store it (Yjs,
+// encoding v1): the paragraph i is of the author i, after the paragraph before, and its
+// letters are of that author or, typed, of that one and the next in turn.
+func byHands(paragraphs, letters, authors int, typed bool) []byte {
+	const first = 1 << 21 // the clients of the authors
+	by, clock, items := make([][]byte, authors), make([]int, authors), make([]int, authors)
+	put := func(who int, info byte, length int, body func(b []byte) []byte) (id [2]int) {
+		by[who] = body(append(by[who], info))
+		id = [2]int{first + who, clock[who]}
+		clock[who] += length
+		items[who]++
+		return id
+	}
+	at := func(id [2]int) func(b []byte) []byte {
+		return func(b []byte) []byte { return yuint(yuint(b, id[0]), id[1]) }
+	}
+	var before [2]int
+	for p := range paragraphs {
+		who := p % authors
+		paragraph := put(who, 7|0x80, 1, func(b []byte) []byte { return ystring(yuint(at(before)(b), 3), "paragraph") })
+		if p == 0 {
+			by[who], clock[who], items[who] = nil, 0, 0
+			paragraph = put(who, 7, 1, func(b []byte) []byte { return ystring(yuint(ystring(yuint(b, 1), "document"), 3), "paragraph") })
+		}
+		before = paragraph
+		if letters == 0 {
+			continue
+		}
+		text := put(who, 7, 1, func(b []byte) []byte { return yuint(at(paragraph)(yuint(b, 0)), 6) })
+		if !typed {
+			put(who, 4, letters, func(b []byte) []byte { return ystring(at(text)(yuint(b, 0)), strings.Repeat("a", letters)) })
+			continue
+		}
+		last := put(who, 4, 1, func(b []byte) []byte { return ystring(at(text)(yuint(b, 0)), "a") })
+		for i := 1; i < letters; i++ {
+			last = put((who+i%2)%authors, 4|0x80, 1, func(b []byte) []byte { return ystring(at(last)(b), "a") })
+		}
+	}
+	out := yuint(nil, authors)
+	for who := range authors {
+		out = append(yuint(yuint(yuint(out, items[who]), first+who), 0), by[who]...)
+	}
+	return yuint(out, 0)
+}
+
+// manyName is the name of the operation of one of those documents.
+func manyName(i int, read bool) string {
+	m := manyHands[i]
+	name := fmt.Sprintf("update_document over %d paragraphs of %d letters by %d", m.paragraphs, m.letters, m.authors)
+	if m.typed {
+		name += ", typed"
+	}
+	if m.damaged {
+		name += " and a damaged record"
+	}
+	if m.long {
+		name += ", a long text"
+	}
+	if !read {
+		name += ", without read"
+	}
+	return name
+}
+
+// longText is a Markdown of thousands of paragraphs, with a list and a table in the middle.
+func (a *against) longText() string {
+	var b strings.Builder
+	for i := range 1_800 {
+		fmt.Fprintf(&b, "%s **%d**\n\n", a.word(), i)
+		if i%600 == 300 {
+			b.WriteString(a.block() + "\n\n- " + a.word() + "\n- " + a.word() + "\n\n")
+		}
+	}
+	return b.String()
+}
+
 // largeName is the name of the operation of one large document.
 func largeName(size int, damaged, read bool) string {
 	name := fmt.Sprintf("update_document over %d KB", size/1000)
@@ -214,31 +310,50 @@ func largeName(size int, damaged, read bool) string {
 }
 
 // large is update_document over a document of hundreds of KB that one person wrote at once, in a
-// drawing of its own: with or without a record that cannot be read, by one of the two tokens.
-// Each size, with and without the record, with each token, in turn: none is left to the draw.
+// drawing of its own, or over one of many paragraphs by several authors (manyHands): with or
+// without a record that cannot be read, by one of the two tokens. None is left to the draw.
 func (a *against) large(out map[string]any) {
 	e := a.e
 	e.t.Helper()
-	n := a.larges
-	a.larges++
+	// Three written at once, then one of many paragraphs, and so on: each of the first, with and
+	// without the record, with each token, in turn; and each of the others, with each token.
+	n, many := a.larges, (a.larges+a.manys)%4 == 3
+	if many {
+		n = a.manys
+		a.manys++
+	} else {
+		a.larges++
+	}
 	size, damaged, read := largeSizes[n%4], n/4%2 == 0, n/8%2 == 0
 	markdown := a.markdown(a.block() + "\n\n" + a.block() + "\n")
+	var stored []byte
+	if many {
+		m := manyHands[n%len(manyHands)]
+		damaged, read = m.damaged, n/len(manyHands)%2 == 0
+		out["name"] = manyName(n%len(manyHands), read)
+		if m.long {
+			markdown = a.longText()
+		}
+		stored = byHands(m.paragraphs, m.letters, m.authors, m.typed)
+	} else {
+		out["name"] = largeName(size, damaged, read)
+		if !read && damaged && size > 250_000 {
+			// The records stay, and beside them there is no room for the largest Markdown: without
+			// the read scope the PR refuses by the stored document alone, whatever the Markdown,
+			// where main answers by the two together (inherited from #518).
+			out["left out"] = "the stored document alone is refused"
+			return
+		}
+		d := &ydoc{client: 1<<20 + a.words}
+		d.text(d.element(yref{yroot, -1}, "paragraph"), strings.Repeat("a", size))
+		stored = d.update()
+	}
 	tok := a.full
 	if !read {
 		tok = a.writeOnly
 	}
-	out["name"] = largeName(size, damaged, read)
-	if !read && damaged && size > 250_000 {
-		// The records stay, and beside them there is no room for the largest Markdown: without
-		// the read scope the PR refuses by the stored document alone, whatever the Markdown,
-		// where main answers by the two together (inherited from #518).
-		out["left out"] = "the stored document alone is refused"
-		return
-	}
 	id := e.create(a.full, "").ID
-	d := &ydoc{client: 1<<20 + a.words}
-	d.text(d.element(yref{yroot, -1}, "paragraph"), strings.Repeat("a", size))
-	e.storeUpdates(id, d.update())
+	e.storeUpdates(id, stored)
 	if damaged {
 		e.storeUpdates(id, damagedRecord)
 	}
@@ -382,6 +497,9 @@ func TestAgainstBaseOperations(t *testing.T) {
 			}
 		}
 	}
+	for i := range manyHands {
+		must = append(must, manyName(i, false), manyName(i, true))
+	}
 	for _, name := range must {
 		if !reached[name] {
 			t.Errorf("seed %d did not reach %q", seed, name)
@@ -390,7 +508,8 @@ func TestAgainstBaseOperations(t *testing.T) {
 }
 
 // The time of the same calls with inputs far over the usual: a Markdown at the ceiling, over
-// one as large, with and without read, and 100 edits of a large code.
+// one as large and over 2,800 paragraphs typed by two (852 KB), with and without read, and 100
+// edits of a large code.
 func TestAgainstBaseLoad(t *testing.T) {
 	e := setup(t)
 	e.srv.agentLimit, e.srv.agentSpaceLimit = newLimiter(1e9, 1e9), newLimiter(1e9, 1e9)
@@ -417,6 +536,12 @@ func TestAgainstBaseLoad(t *testing.T) {
 	var w documentWritten
 	e.want(e.writeDoc(full.Secret, made.ID, text("depois"), version), 200).json(t, &w)
 	e.want(e.writeDoc(writeOnly.Secret, made.ID, text("sem ler"), w.Version), 200)
+	// The same two texts over a large document of many paragraphs, typed by two.
+	for _, tok := range []tokenResp{full, writeOnly} {
+		typed := e.create(full, "")
+		e.storeUpdates(typed.ID, byHands(2_800, 33, 2, true))
+		e.want(e.writeDoc(tok.Secret, typed.ID, text("sobre muitos"), e.readDoc(full.Secret, typed.ID).Version), 200)
+	}
 	e.want(e.agent("POST", "/api/v1/scenes/"+made.ID+"/code/edits", full.Secret, map[string]any{"edits": edits}), 200)
 	took := time.Since(start).Seconds()
 	if err := os.WriteFile(os.Getenv("OUTE_SAIDA"), fmt.Appendf(nil, "%.1f", took), 0o600); err != nil {
