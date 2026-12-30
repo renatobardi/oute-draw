@@ -232,7 +232,6 @@ export const followLifelines = (): Lifelines => {
           afterOf.set(life.id, { id: life.id, x: now.x, top: now.y, bottom: now.y + now.height + now.cut, led: ledOf((patch ?? life).customData!.dsl!.led) });
         }
         const rowsBy = (x: (line: Line) => number) => rowsOf(lives.map((life): [string, Row<Line>] => [life.customData!.dsl!.id!, { x: x(afterOf.get(life.id)!), item: afterOf.get(life.id)! }]));
-        const homeRows = () => rowsBy((line) => line.x - line.led[1]);
         let homes: Map<string, Row<Line>[]> | undefined;
         let places: Map<string, Row<Line>[]> | undefined;
 
@@ -257,7 +256,7 @@ export const followLifelines = (): Lifelines => {
             // vale o lugar.
             const fresh = placed || !book || ledCodes.has(code);
             // A linha que tem a ponta no livro: a do lugar de origem dela.
-            const home = (led: Led) => lineAt((homes ??= homeRows()), code, [now[end][0] - led[1], now[end][1]]);
+            const home = (led: Led) => lineAt((homes ??= rowsBy((line) => line.x - line.led[1])), code, [now[end][0] - led[1], now[end][1]]);
             const mine = book && !placed ? home(book) : null;
             // Com menos vezes que a linha dela, perdeu uma escrita (ou a linha foi levada agora): anda a diferença das
             // somas. A que estava em dia com a linha levada agora anda o mesmo número que ela.
@@ -270,11 +269,7 @@ export const followLifelines = (): Lifelines => {
             // que o livro põe em outra linha não vai.
             if (still) {
               const walk = lineAt(walksAt, code, was!.ends[end]);
-              if (walk?.dx && (!mine || mine.id === walk.id)) {
-                const line = afterOf.get(walk.id)!;
-                // Com o livro dela só se, com ele, o lugar de origem aponta de volta para a mesma linha.
-                return { by: walk.dx, led: lineAt((homes ??= homeRows()), code, [now[end][0] + walk.dx - line.led[1], now[end][1]]) === line ? line.led : null };
-              }
+              if (walk?.dx && (!mine || mine.id === walk.id)) return { by: walk.dx, led: afterOf.get(walk.id)!.led };
             }
             if (mine || !fresh) return keep;
             // Pelo lugar de agora: a ponta fica com o livro da linha em que está, se com ele o lugar de origem aponta de
