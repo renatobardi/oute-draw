@@ -984,8 +984,12 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
           patchRoute(el, a, known!);
           continue;
         }
-        // O passo que a biblioteca levou junto voltou com a faixa: a seta volta ao traçado de antes, com o rótulo (não é dobra à mão).
-        if (drew && (homed.has(a0.id) || homed.has(b0.id))) {
+        // No meio de um arrasto (uma das formas está fora do lugar do último repouso) a mão não puxa ponta: no movimento em que nada anda
+        // (a grade, o Shift) é a biblioteca que recalcula as pontas da seta presa à forma levada, e só essa seta muda.
+        const midway = (s: Item) => !isRemote(s) && !!rested?.has(s.id) && !placed(rested.get(s.id)!, s);
+        const again = drew && !isRemote(el) && !bent.has(el.id) && (midway(a) || midway(b)) && sameBends(was, seen, NEAR) && !samePoints(was.points ?? [], seen.points ?? []);
+        // Isso, ou o passo que a biblioteca levou junto voltou com a faixa: a seta volta ao traçado de antes, com o rótulo (não é dobra à mão).
+        if (drew && (again || homed.has(a0.id) || homed.has(b0.id))) {
           moves.set(el.id, { x: was.x, y: was.y, points: [...(was.points ?? [])], ...extent(was.points ?? []) });
           for (const label of labelsOf(el)) {
             const spot = before?.get(label.id);
