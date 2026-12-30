@@ -257,7 +257,8 @@ const CHANGES = [
     row: "tamanho da letra",
     key: "letra",
     apply: textChange((e) => ({ fontSize: 28, width: (e.width * 28) / e.fontSize, height: (e.height * 28) / e.fontSize })),
-    shows: ({ cell }) => Number(styleOf(cell).get("fontSize")) === 28 && !inline(cell, /font-size|size=/i),
+    // O tamanho que o elemento tem na hora: redimensionar um texto solto também muda o tamanho da letra.
+    shows: ({ cell, text }) => close(Number(styleOf(cell).get("fontSize")), text.fontSize) && !inline(cell, /font-size|size=/i),
   },
   {
     row: "trocar para a letra de código",
@@ -299,7 +300,8 @@ const CHANGES = [
     row: "tirar o fundo",
     key: "fundo",
     apply: offered("fill", () => ({ backgroundColor: "transparent" }), (e) => e.backgroundColor !== "transparent"),
-    shows: ({ cell }) => [undefined, "none"].includes(styleOf(cell).get("fillColor")),
+    // Sem a chave, o draw.io pinta a forma de branco: só `none` é sem fundo.
+    shows: ({ cell }) => styleOf(cell).get("fillColor") === "none",
   },
   {
     row: "espessura do traço",
@@ -675,7 +677,8 @@ const measure = async () => {
       note(origin_, UNTOUCHED, column, parts(was) === parts(input) && KEPT.every((k) => k.has(was, wasCells) === k.has(input, source)));
     }
 
-    // Primeiro cada mudança sozinha, depois cada par: a perda de um par só conta se nenhuma das duas já a causa.
+    // Primeiro cada mudança sozinha, depois cada par, nas duas ordens: a perda de um par só conta se nenhuma das duas já
+    // a causa.
     for (const change of CHANGES) {
       const one = change.apply(scene);
       if (one) await check([change], one);
@@ -683,7 +686,8 @@ const measure = async () => {
     for (const [i, change] of CHANGES.entries()) {
       const one = change.apply(scene);
       if (change.alone || !one) continue;
-      for (const other of CHANGES.slice(i + 1)) {
+      for (const [j, other] of CHANGES.entries()) {
+        if (j === i) continue;
         if (other.alone || other.key === change.key || !other.apply(scene)) continue;
         const main = one.find((e) => e.id === scene.main.id);
         const two = other.apply({ ...scene, elements: one, main, piece: one.filter((e) => scene.ids.has(e.id)) });
