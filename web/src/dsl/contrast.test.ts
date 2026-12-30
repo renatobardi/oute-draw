@@ -14,6 +14,7 @@ import type { SceneElement } from "./decompile.ts";
 import { keepNotes } from "./drawParsed.ts";
 import { drawKeepingHand } from "./keepHand.ts";
 import { OUTE_STYLE, inTeamStyle } from "./team.ts";
+import * as dsl from "./index.ts";
 import { CONTRAST_PALETTE, ROLES, STYLE_PRESETS, codeFromScene, parseCode, restyleScene, styleFromScene, type StyleChange } from "./index.ts";
 
 type El = SceneElement & Record<string, any>;
@@ -626,4 +627,130 @@ test("a peça duplicada leva o traço e a trama da mão: em todo diagrama e peç
   }
   assert.ok(checks > 30_000, `${checks}`);
   assert.equal(lost.length, 0, `${lost.length} de ${checks}:\n${lost.slice(0, 12).join("\n")}`);
+});
+
+// ---------------------------------------------------------------- o Preenchimento trocado à mão
+
+type Follow = {
+  watchFill?: () => (elements: readonly El[]) => ReadonlySet<string>;
+  inkOnFill?: (elements: readonly El[], changed: ReadonlySet<string>) => { patches: ReadonlyMap<string, object>; files: { id: string; dataURL: string }[] };
+};
+const { watchFill, inkOnFill } = dsl as unknown as Follow;
+
+/** O canvas: o painel "Estilo do diagrama" repinta; o Preenchimento de "Propriedades" só muda a trama, e a tinta segue atrás. */
+const canvas = (start: El[]) => {
+  let now = start;
+  const art = new Map<string, string>();
+  const keep = (files: readonly { id: string; dataURL: string }[]) => files.forEach((f) => art.set(f.id, decodeURIComponent(f.dataURL)));
+  const watch = watchFill?.();
+  const follow = () => {
+    const changed = watch?.(now);
+    if (!changed) return;
+    const { patches, files } = inkOnFill!(now, changed);
+    keep(files);
+    now = now.map((e) => ({ ...e, ...patches.get(e.id) })) as El[];
+  };
+  follow();
+  return {
+    art,
+    get: () => now,
+    paint(change: StyleChange) {
+      const { patches, files } = restyleScene(now, change);
+      keep(files);
+      now = now.map((e) => ({ ...e, ...patches.get(e.id) })) as El[];
+      follow();
+    },
+    fill(pick: (e: El) => boolean, fillStyle: string) {
+      now = now.map((e) => (pick(e) ? { ...e, fillStyle } : e)) as El[];
+      follow();
+    },
+  };
+};
+const filled = (e: El) => kind(e) === "node" || (e.id.startsWith("hand-") || e.id.startsWith("copia-hand-")) && e.type !== "text";
+/** Cópias longe dos originais, com id e grupos novos, como o canvas faz. */
+const copiesFar = (elements: El[]) =>
+  elements
+    .filter((e) => kind(e) !== "group" && !["gpill", "gname", "edge", "epill", "elabel", "board", "brule", "bname"].includes(kind(e) ?? ""))
+    .map((e) => ({ ...structuredClone(e), id: `copia-${e.id}`, x: e.x + 5000, groupIds: ((e.groupIds as string[] | undefined) ?? []).map((g) => `copia-${g}`), ...(e.containerId ? { containerId: `copia-${e.containerId}` } : {}) }) as El);
+/** A forma que está atrás de cada parte: o contêiner, ou o quadrado do nó que cobre o meio dela. */
+const behind = (elements: El[]) => {
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const tiles = elements.filter((e) => kind(e) === "node");
+  return (e: El) => {
+    if (typeof e.containerId === "string") return byId.get(e.containerId);
+    if (!["nlabel", "ncaption", "nfield", "nkey", "nrule", "cell", "icon"].includes(kind(e) ?? "")) return undefined;
+    const [x, y] = [e.x + e.width / 2, e.y + e.height / 2];
+    return tiles.find((t) => (t.customData!.dsl as { id: string }).id === (e.customData!.dsl as { id: string }).id && x >= t.x && x <= t.x + t.width && y >= t.y && y <= t.y + t.height);
+  };
+};
+
+test("trocar o Preenchimento à mão acerta a tinta de dentro: nas duas ordens, em todo diagrama, parte e cópia", async () => {
+  type Step = { paint: StyleChange } | { fill: string; only?: "copias" };
+  const strong: Step = { paint: { style: { color: "strong" } } };
+  const outline: Step = { paint: { style: { color: "outline" } } };
+  const to = (fill: string, only?: "copias"): Step => ({ fill, only });
+  const sequences: Step[][] = [
+    [strong, to("cross-hatch"), to("solid")],
+    [to("hachure"), strong, to("solid")],
+    [strong, to("hachure"), to("cross-hatch"), to("solid")],
+    [outline, to("cross-hatch"), strong, to("solid")],
+    [strong, to("hachure"), outline, strong, to("solid")],
+    [strong, to("hachure", "copias"), to("solid", "copias")],
+    [to("cross-hatch", "copias"), strong, to("solid", "copias")],
+  ];
+  const bad: string[] = [];
+  let hatchedParts = 0;
+  let restored = 0;
+  for (const name of Object.keys(WITH_CAPTION)) {
+    const own = [...(await scene(WITH_CAPTION[name])), ...handShapes(), ...handLabels()];
+    const start = [...own, ...copiesFar(own)];
+    for (const [s, sequence] of sequences.entries()) {
+      const page = canvas(start);
+      // O gabarito: a mesma sequência de repinturas, sem nunca tocar na trama.
+      const plain = canvas(start);
+      for (const [step, op] of sequence.entries()) {
+        if ("paint" in op) {
+          page.paint(op.paint);
+          plain.paint(op.paint);
+        } else page.fill((e) => filled(e) && (!op.only || e.id.startsWith("copia-")), op.fill);
+        const out = page.get();
+        const holder = behind(out);
+        const wanted = new Map(plain.get().map((e) => [e.id, e]));
+        for (const e of out) {
+          const tile = holder(e);
+          if (!tile) continue;
+          const at = `${name}, sequência ${s + 1}, passo ${step + 1}, ${e.id}`;
+          const light = kind(e) === "icon" ? (page.art.get(String(e.fileId)) ?? "").toLowerCase().includes(LIGHT) : String(e.strokeColor).toLowerCase().startsWith(`#${LIGHT}`);
+          if ((tile.fillStyle ?? "solid") !== "solid") {
+            hatchedParts++;
+            if (light) bad.push(`${at}: claro sobre trama`);
+          } else {
+            restored++;
+            const want = wanted.get(e.id)!;
+            if (e.strokeColor !== want.strokeColor || e.fileId !== want.fileId) bad.push(`${at}: ${e.strokeColor} no fundo cheio, o certo é ${want.strokeColor}`);
+          }
+        }
+      }
+    }
+    // O repintar e a trama concordam: depois de qualquer repintura não há tinta a acertar.
+    const forte = apply(start, { style: { color: "strong" } });
+    for (const change of everyChange(forte)) {
+      const out = apply(forte, change);
+      const { patches } = inkOnFill?.(out, new Set(out.map((e) => e.id))) ?? { patches: new Map() };
+      if (patches.size) bad.push(`${name}, ${JSON.stringify(change.style ?? change.role?.role)}: ${[...patches.keys()].slice(0, 3)} mudariam`);
+    }
+  }
+  assert.ok(hatchedParts > 2_000 && restored > 2_000, `a varredura mede pouco: ${hatchedParts} sobre trama, ${restored} sobre fundo cheio`);
+  assert.equal(bad.length, 0, `${bad.length}:\n${bad.slice(0, 12).join("\n")}`);
+});
+
+test("teto: trocar o Preenchimento de 5.000 nós no mesmo lugar acerta a tinta", async () => {
+  const base = await scene(SOURCE);
+  const parts = base.filter((e) => ["node", "nlabel"].includes(kind(e) ?? "") && (e.customData!.dsl as { id: string }).id === "app");
+  const many = Array.from({ length: 5_000 }, (_, i) =>
+    parts.map((e) => ({ ...e, id: `${e.id}-${i}`, groupIds: [`g${i}`], fillStyle: kind(e) === "node" ? "hachure" : e.fillStyle })),
+  ).flat() as El[];
+  const start = performance.now();
+  inkOnFill?.(many, new Set(many.map((e) => e.id)));
+  assert.ok(performance.now() - start < 5000, `${((performance.now() - start) / 1000).toFixed(2)} s`);
 });
