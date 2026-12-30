@@ -3,7 +3,6 @@
 package server
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -20,9 +19,7 @@ func TestTheTimeLimitOfAnEditWithoutRace(t *testing.T) {
 	}
 	const name = "TestThreeTriesOfAnEditOfTheLargestDocumentFitInARequest"
 	// -test.run succeeds when nothing matches: a renamed test must not pass unseen.
-	cmd := exec.Command(bin, "-test.v", "-test.count=1", "-test.timeout=8m", "-test.run=^"+name+"$")
-	cmd.Env = append(os.Environ(), sharedRunnerEnv+"=1")
-	out, err := cmd.CombinedOutput()
+	out, err := exec.Command(bin, "-test.v", "-test.count=1", "-test.timeout=8m", "-test.run=^"+name+"$").CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: "+name+" (") {
 		t.Fatalf("%s did not pass without -race: %v\n%s", name, err, out)
 	}
