@@ -878,7 +878,7 @@ func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T)
 			{"12000 copies", [][]byte{byManyHands(12_000)}, empty},
 			// With everything erased it still keeps too much.
 			{"20000 copies", [][]byte{byManyHands(20_000)}, storedTooLarge},
-			// More pieces than are opened twice in the time of a conversion.
+			// More pieces than are joined with the heaviest Markdown in the time and memory of a conversion.
 			{"107,000 letters typed by two", [][]byte{typedByTwo(107_000)}, storedTooLarge},
 			// A record that cannot be read: the records stay, and what counts is them.
 			{"200 KB and a damaged record", [][]byte{byOne(200_000), []byte("isto não é um registro")}, empty},

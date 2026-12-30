@@ -9,7 +9,8 @@
 //     read, over a document of hundreds of KB written at once, with and without such a record,
 //     and over large documents of many paragraphs by several authors, typed a letter each or
 //     written a paragraph each, with a text of a few blocks and with one of thousands;
-//   - how a change waits for its turn and counts what an edit quotes (apply_diff);
+//   - how the reading and the write of a document wait for their turn (get_document and
+//     update_document), and how an edit of the code counts what it quotes (apply_diff);
 //   - the rest of a drawing's life around them: its code, the trash.
 //
 // What the issue has the PR answer differently stays out, each with its reason where it is
@@ -17,8 +18,8 @@
 // only repeats overlapping itself, which apply_diff now refuses; and, without the read scope, a
 // Markdown that makes a document over 768 KiB by itself, one that does not fit together with
 // what is stored (main refuses, the PR puts it in place of everything), and a stored document
-// that keeps over 255 KiB with everything erased or, with a record that cannot be read, in its
-// records and the change that erases.
+// that keeps over 255 KiB with everything erased, or, with a record that cannot be read, in its
+// records and the change that erases, or that has over 100,000 pieces.
 
 package server
 

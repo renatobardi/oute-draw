@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -125,9 +126,16 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 			"só do Markdown ou só do gravado", "tudo o que havia sai e o texto entra inteiro, no mesmo documento", "aberto uma vez só",
 		}},
 		"documento.md, the edit": {passage(document, "Para mudar só trechos,", "\n\n"), []string{"numa conversão só", "aberto uma vez"}},
+		"documento.md, what an edit leaves": {passage(document, "A junção da troca de trechos", "\n\n"), []string{
+			"em todos os níveis", "não são escritos de novo", "(`NotKept`, 422) sem gravar", "A gravação do texto inteiro, abaixo, não recusa",
+		}},
+		"documento.md, what a write of the whole text loses": {passage(document, "O que mudou se acha comparando", "\n\n"), []string{"some, sem aviso", "É o que `edit_document` não faz"}},
+		"api.md, what an edit leaves": {passage(api, "- **O que nenhuma troca toca não é escrito de novo.**", "\n- **"), []string{
+			"em todos os níveis", "ficam como estão gravados", "recusada com 422 e nada é gravado", "uma tabela sem linha de cabeçalho", "passa de 200.000 caracteres", "grave o bloco inteiro com `update_document`",
+		}},
 		// It is read by the token without the read scope too: what a person types is not always kept.
 		"the description of update_document": {updateDocumentGuide, []string{"num token sem read", fmt.Sprintf("em %d MiB", dsl.MaxDocument>>20), "o texto substitui tudo"}},
-		"the description of edit_document":   {editDocumentGuide, []string{fmt.Sprintf("Até %d trocas", maxEdits), "(" + thousands(dsl.MaxMarkdown) + " bytes)"}},
+		"the description of edit_document":   {editDocumentGuide, []string{fmt.Sprintf("Até %d trocas", maxEdits), "(" + thousands(dsl.MaxMarkdown) + " bytes)", "não é escrito de novo", "a troca é recusada e nada muda"}},
 		"the comment of ErrHistoryTooLarge": {comment(language, "var ErrHistoryTooLarge"), []string{
 			"whatever the Markdown", "with everything erased", "a record that cannot be read", "the one time it is", "more pieces than are joined with the heaviest Markdown",
 		}},
@@ -150,6 +158,46 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 				t.Errorf("%s still says %q: %.300s", name, gone, c.text)
 			}
 		}
+	}
+
+	// What the code stopped doing is said nowhere in the files of the document, tests and
+	// comments included: the places above are the ones that say numbers, and a text that went
+	// stale has been in a file nobody listed.
+	everywhere := []string{
+		"aberto duas vezes", "opened twice", "três conversões", "3 conversões", "three conversions", "volta para a fila",
+		"Trecho do código atual", "sempre com um aviso", "O resto do documento fica como está.", "e o resto fica como está.",
+	}
+	var files []string
+	for _, pattern := range []string{
+		"../../docs/api.md", "../../docs/limites.md", "../../docs/documento.md", "llms.txt", "openapi.json", "agent_mcp.go",
+		"agent_document*.go", "agent_against_base_test.go", "agent_occurrences_test.go", "testdata/contra-a-base.sh",
+		"../dsl/document*.go", "../dsl/edits*.go", "../dsl/*unread*.go", "../dsl/markdown*.go", "../dsl/stored_shared_test.go",
+		"../../web/src/agent/applyMarkdown*.ts", "../../web/src/agent/mergeDocument*.ts", "../../web/src/agent/editDocument*.ts", "../../web/src/agent/editKeeps*.ts",
+		"../../web/src/agent/emptied*.ts", "../../web/src/agent/records.ts", "../../web/src/agent/document*.ts",
+	} {
+		found, err := filepath.Glob(pattern)
+		if err != nil || len(found) == 0 {
+			t.Fatalf("no file for %s (%v)", pattern, err)
+		}
+		files = append(files, found...)
+	}
+	for _, file := range files {
+		if filepath.Base(file) == "agent_document_docs_test.go" {
+			continue // it quotes them
+		}
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, gone := range everywhere {
+			if at := strings.Index(string(text), gone); at >= 0 {
+				t.Errorf("%s still says %q: %.200s", file, gone, text[max(at-80, 0):])
+			}
+		}
+	}
+	// The description of old in the API is that of the two routes that use it.
+	if spec, err := os.ReadFile("openapi.json"); err != nil || !strings.Contains(string(spec), "Trecho do texto atual (o código do desenho, ou o Markdown do documento)") {
+		t.Errorf("openapi.json: the description of old does not say it is of the code or of the document (%v)", err)
 	}
 
 	// The time of a call, against what the proxy waits. A call never starts a step that could end
