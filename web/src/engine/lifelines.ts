@@ -171,19 +171,33 @@ export const followLifelines = (): Lifelines => {
       const lines: [string, Spot<Line>][] = [];
       /** A linha de cada participante, pela peça dele. */
       const lineOf = new Map<string, Line>();
+      // Cada linha é do participante que estava em cima dela: entre os que estão no mesmo meio (cópia empilhada na
+      // vertical), o de baixo mais perto do topo da linha. E cada participante tem uma linha só, a que começa mais
+      // perto dele: com dois exatamente no mesmo lugar, cada linha fica com um (o que ainda não tem linha vem antes), e
+      // a linha que sobra não é de ninguém nesta leitura (o participante dela saiu de cima, no meio do arrasto de outra
+      // pessoa, e o de outro diagrama, em coluna, já tem a dele).
+      type Above = { tile: Item; was: Seen; gap: number };
+      const above = new Map<Item, Above>();
+      const owned = new Map<string, { life: Item; gap: number }>();
       for (const life of lives) {
-        const code = life.customData!.dsl!.id!;
         const was = then.get(life.id);
         if (!was) continue;
-        // Entre os que estão no mesmo meio (cópia empilhada na vertical), o de baixo mais perto do topo da linha. Com
-        // dois exatamente no mesmo lugar, cada linha fica com um: o que ainda não tem linha vem antes.
-        const above: { best?: { tile: Item; was: Seen } } = {};
-        const gap = (t: { was: Seen }) => was.y - (t.was.y + t.was.height);
-        around(tilesThen, code, was.x, NEAR, (t) => {
-          if (gap(t) >= -NEAR && (!above.best || gap(t) < gap(above.best) || (gap(t) === gap(above.best) && lineOf.has(above.best.tile.id) && !lineOf.has(t.tile.id)))) above.best = t;
+        const pick: { best?: Above } = {};
+        around(tilesThen, life.customData!.dsl!.id!, was.x, NEAR, (t) => {
+          const [gap, best] = [was.y - (t.was.y + t.was.height), pick.best];
+          if (gap >= -NEAR && (!best || gap < best.gap || (gap === best.gap && owned.has(best.tile.id) && !owned.has(t.tile.id)))) pick.best = { ...t, gap };
         });
-        if (!above.best) continue;
-        const { tile, was: t0 } = above.best;
+        const { best } = pick;
+        if (!best || owned.get(best.tile.id)?.gap! <= best.gap) continue;
+        owned.set(best.tile.id, { life, gap: best.gap });
+        above.set(life, best);
+      }
+      for (const life of lives) {
+        const best = above.get(life);
+        if (!best || owned.get(best.tile.id)!.life !== life) continue;
+        const code = life.customData!.dsl!.id!;
+        const was = then.get(life.id)!;
+        const { tile, was: t0 } = best;
         const dx = centreOf(tile) - centreOf(t0);
         const dy = tile.y + tile.height - (t0.y + t0.height);
         // O que o colaborador moveu, ele mesmo levou.
