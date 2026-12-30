@@ -504,23 +504,34 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 	// What the renderer already read as SVG has it: both radii by their attributes, in user
 	// units, px or a percentage. It paints them to the pixel as it did, and it is touchy: the
 	// last bit of a radius moves a pixel.
+	asItIs := func(name, svg string) {
+		img := accept(name, svg)
+		if img == nil {
+			return
+		}
+		corners.cases++
+		if as, err := paint([]byte(svg)); err != nil {
+			t.Fatalf("%s: the renderer alone: %v", name, err)
+		} else if !bytes.Equal(img.Pix, as.(*image.RGBA).Pix) {
+			corners.breakf("%s: not painted as the renderer paints the file as it is\n\t%s", name, svg)
+		}
+	}
 	already := []string{"0", "8", "4", "2.5", "7.123456789", "0.000001", "1e1", "1E1", "8.", "+8", ".5", " 8 ", "8px", "25%", "12.5%", "33.333333%", "8 %",
 		"100", "1e3", "1e-3"}
 	for _, size := range []string{`width="24" height="24"`, `width="20" height="10"`, `width="10" height="20"`, `x="2" y="3" width="17" height="9"`} {
 		for _, x := range already {
 			for _, y := range already {
-				svg := icon(`<rect ` + size + ` rx="` + x + `" ry="` + y + `"/>`)
-				name := fmt.Sprintf("rx %q e ry %q, que o pintor já lia, num rect de %s", x, y, size)
-				img := accept(name, svg)
-				if img == nil {
-					continue
-				}
-				corners.cases++
-				if as, err := paint([]byte(svg)); err != nil {
-					t.Fatalf("%s: the renderer alone: %v", name, err)
-				} else if !bytes.Equal(img.Pix, as.(*image.RGBA).Pix) {
-					corners.breakf("%s: not painted as the renderer paints the file as it is\n\t%s", name, svg)
-				}
+				asItIs(fmt.Sprintf("rx %q e ry %q, que o pintor já lia, num rect de %s", x, y, size), icon(`<rect `+size+` rx="`+x+`" ry="`+y+`"/>`))
+			}
+		}
+	}
+	// And a rect all in one unit, sides and radii: the renderer takes each number as it is
+	// written, and the radius is still that number, not one converted there and back.
+	for _, unit := range []string{"pt", "cm", "mm"} {
+		for _, x := range []string{"3.1", "1.7", "8.5", "3.5", "7", "0.7", "12.3", "2"} {
+			for _, y := range []string{"3.1", "1.7", "8.5", "6.9", "7", "0.7", "9.5", "2"} {
+				asItIs(fmt.Sprintf("rx %q e ry %q num rect todo em %s", x, y, unit),
+					icon(`<rect width="20`+unit+`" height="16`+unit+`" rx="`+x+unit+`" ry="`+y+unit+`"/>`))
 			}
 		}
 	}
