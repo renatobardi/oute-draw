@@ -262,7 +262,8 @@ test("`cut` negativo enorme numa linha já cortada é ignorado, como os outros v
   follow.behind(first);
   const low = step(follow, first, "api", 0, down);
   assert.equal(lifeOf(low, "api").height, 16);
-  for (const cut of [-1e9, -Number.MAX_VALUE]) {
+  // O corte é o que falta ao comprimento, nunca o que sobra: positivo, também é lixo.
+  for (const cut of [-1e9, -Number.MAX_VALUE, 50]) {
     const hostile = low.map((e) => (dsl(e).k === "life" ? { ...e, customData: { dsl: { ...dsl(e), cut } } } : e));
     const other = followLifelines();
     other.behind(hostile);
@@ -2288,7 +2289,7 @@ for (const by of [1, 2, -1, -2]) {
   });
 }
 
-test("em coluna, o participante que desceu e a cópia colada agora: a mensagem acima do começo da linha dele é da linha que começa mais perto, e vai com ela quando os participantes e as linhas da cópia andam juntos", async () => {
+test("em coluna, o participante que desceu e a cópia colada agora: a mensagem acima do começo da linha dele continua dela, e vai com ela quando os participantes e as linhas da cópia andam juntos", async () => {
   // A API desce 87 px: a linha dela passa a começar abaixo da primeira mensagem. O diagrama é colado 600 px acima, no
   // mesmo x: a linha da API de baixo também alcança, de mais longe, a altura das mensagens de cima. A cópia é levada
   // logo depois de colada, e a página ainda não viu as pontas dela paradas na linha.
