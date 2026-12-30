@@ -1,7 +1,8 @@
 // O e2e/ci.sh: o plano (quando o roteiro roda) e a lista de puladas (só jornadas que existem).
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -120,6 +121,70 @@ test("o app que não sobe deixa o app.log na pasta do artefato", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /o app não subiu/);
   assert.match(readFileSync(join(saida, "app.log"), "utf8"), /banco recusou/);
+});
+
+test("o app do CI sobe com um segredo do proxy novo, e um app que aceita identidade sem a prova derruba a parte", () => {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-semprova-"));
+  dirs.push(dir);
+  // Um app de mentira: saudável, e acredita em qualquer X-Forwarded-Email. Guarda o segredo que recebeu.
+  writeFileSync(join(dir, "app"), `#!/usr/bin/env node
+const [host, port] = process.env.DRAW_LISTEN.split(":");
+require("node:fs").writeFileSync(${JSON.stringify(join(dir, "segredo"))}, process.env.DRAW_PROXY_SECRET ?? "");
+require("node:http").createServer((req, res) => res.end("ok")).listen(Number(port), host);
+`, { mode: 0o755 });
+  const env = { PATH: process.env.PATH, HOME: dir, E2E_BINARIO: join(dir, "app"), E2E_PROXY_BINARIO: "/bin/false", E2E_BANCO_URL: "postgres://x@127.0.0.1:1/x", E2E_SEM_INSTALAR: "1", E2E_ESPERA_APP: "10", E2E_SEM_TESTES: "1", SAIDA: join(dir, "saida") };
+  const r = spawnSync("bash", [ci, "parte", "1", "1"], { encoding: "utf8", timeout: 120000, env });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /o app aceitou uma identidade sem a prova do proxy/);
+  assert.match(readFileSync(join(dir, "segredo"), "utf8"), /^[0-9a-f]{64}$/);
+});
+
+test("sem Docker, o ci.sh pede também o binário do proxy de login", () => {
+  const r = spawnSync("bash", [ci, "parte", "1", "1"], { encoding: "utf8", env: { PATH: process.env.PATH, E2E_BINARIO: "/bin/false", SAIDA: "/nao-usada" } });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /E2E_PROXY_BINARIO/);
+});
+
+/** Um app de mentira que se comporta como o de verdade diante de uma identidade sem a prova do proxy. */
+const guardingApp = (dir) =>
+  writeFileSync(join(dir, "app"), `#!/usr/bin/env node
+const [host, port] = process.env.DRAW_LISTEN.split(":");
+require("node:http").createServer((req, res) => res.writeHead(req.url === "/api/me" ? 401 : 200).end("ok")).listen(Number(port), host);
+`, { mode: 0o755 });
+
+test("o proxy de login que não sobe derruba a parte e deixa o log na pasta do artefato", () => {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-semlogin-"));
+  dirs.push(dir);
+  guardingApp(dir);
+  writeFileSync(join(dir, "proxy"), "#!/bin/bash\necho \"fatal: porta ocupada em $OAUTH2_PROXY_HTTP_ADDRESS\"\nexit 1\n", { mode: 0o755 });
+  const saida = join(dir, "saida");
+  const env = { PATH: process.env.PATH, HOME: dir, E2E_BINARIO: join(dir, "app"), E2E_PROXY_BINARIO: join(dir, "proxy"), E2E_BANCO_URL: "postgres://x@127.0.0.1:1/x", E2E_SEM_INSTALAR: "1", E2E_ESPERA_APP: "10", E2E_ESPERA_LOGIN: "1", E2E_SEM_TESTES: "1", SAIDA: saida };
+  const r = spawnSync("bash", [ci, "parte", "1", "1"], { encoding: "utf8", timeout: 120000, env });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /o proxy de login \(fechado\) não subiu/);
+  assert.match(readFileSync(join(saida, "login-fechado.log"), "utf8"), /porta ocupada em 127\.0\.0\.1:18015/);
+});
+
+test("o Google de mentira que não sobe derruba a parte antes do roteiro", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-semgoogle-"));
+  dirs.push(dir);
+  guardingApp(dir);
+  // A porta dele já tem dono, que não responde como ele. A parte 1 usa a 18014.
+  const busy = http.createServer((req, res) => res.writeHead(404).end());
+  await new Promise((ok) => busy.listen(18014, "127.0.0.1", ok));
+  try {
+    const env = { PATH: process.env.PATH, HOME: dir, E2E_BINARIO: join(dir, "app"), E2E_PROXY_BINARIO: "/bin/false", E2E_BANCO_URL: "postgres://x@127.0.0.1:1/x", E2E_SEM_INSTALAR: "1", E2E_ESPERA_APP: "10", E2E_SEM_TESTES: "1", SAIDA: join(dir, "saida") };
+    // Sem spawnSync: o dono da porta precisa responder enquanto o ci.sh espera.
+    const child = spawn("bash", [ci, "parte", "1", "1"], { env, timeout: 120000 });
+    let stderr = "";
+    child.stderr.on("data", (d) => (stderr += d));
+    const status = await new Promise((ok) => child.on("close", ok));
+    assert.equal(status, 1);
+    assert.match(stderr, /o Google de mentira não subiu/);
+  } finally {
+    busy.close();
+    busy.closeAllConnections();
+  }
 });
 
 test("ci.sh sem argumento diz o uso e sai com 2", () => {

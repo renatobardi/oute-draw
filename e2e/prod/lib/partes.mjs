@@ -21,6 +21,7 @@ export const PESOS = {
   "17-dados": 3,
   "18-integracoes": 9,
   "19-duas-contas": 20,
+  "20-login": 16,
 };
 export const PADRAO = 30;
 

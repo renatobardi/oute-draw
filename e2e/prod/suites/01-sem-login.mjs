@@ -1,5 +1,5 @@
 // O que abre sem sessão: a home, o login, os documentos e as recusas.
-import { assert } from "../lib/harness.mjs";
+import { assert, loginTarget } from "../lib/harness.mjs";
 
 const anon = async (t, run, opts) => {
   // No app local em modo dev todo pedido já chega com sessão. Atrás do proxy do E2E (lib/proxy.mjs) quem não leva o cookie é convidado.
@@ -25,15 +25,18 @@ export default {
       }
     },
     "“Entrar” e “Entrar com Google” levam ao login do Google, com volta para o Draw": async (t, run) => {
-      if (run.twoAccounts) t.skip("O login do Google é do oauth2-proxy da produção; o CI usa o proxy do E2E, sem Google e sem rede.");
+      const target = loginTarget(run.cfg);
+      if (!target) t.skip("No app local (modo dev) não há proxy de login.");
+      const { base, provider } = target;
       for (const [path, where, name] of [["/", "banner", "Entrar"], ["/", "body", "Entrar com Google"], ["/login", "body", "Entrar com Google"]]) {
         const ctx = await anon(t, run);
-        const page = await t.open(path, { ctx, absolute: true });
+        const page = await t.open(null, { ctx });
+        await page.goto(base + path, { waitUntil: "domcontentloaded" });
         await t.step(`${name} em ${path}`, async () => {
           const scope = where === "banner" ? page.getByRole("banner") : page;
           await scope.getByRole("button", { name, exact: true }).first().click();
-          await page.waitForURL(/accounts\.google\.com/);
-          assert.ok(decodeURIComponent(decodeURIComponent(page.url())).includes(`${run.cfg.base}/oauth2/callback`), "o login não volta para o Draw");
+          await page.waitForURL(provider);
+          assert.ok(decodeURIComponent(decodeURIComponent(page.url())).includes(`${base}/oauth2/callback`), "o login não volta para o Draw");
         });
       }
     },

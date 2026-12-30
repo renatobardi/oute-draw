@@ -24,6 +24,10 @@ export const config = () => {
     identity: env("E2E_IDENTITY_EMAIL").toLowerCase(),
     // A versão dos termos do app de teste: cada conta que o roteiro cria os aceita ao entrar, como a pessoa faria.
     legalVersion: env("E2E_LEGAL_VERSION"),
+    // O login de verdade no CI (#611): o oauth2-proxy com a lista fechada e com o login aberto, e o Google de mentira.
+    loginUrl: env("E2E_LOGIN_URL"),
+    loginOpenUrl: env("E2E_LOGIN_OPEN_URL"),
+    googleUrl: env("E2E_GOOGLE_URL"),
     expectEmail: env("E2E_EXPECT_EMAIL").toLowerCase(),
     suites: env("E2E_SUITES").split(",").map((s) => s.trim()).filter(Boolean),
     browser: env("E2E_BROWSER", "chromium"),
@@ -43,6 +47,18 @@ export const parseCookies = (raw, name, base) => {
   const u = new URL(base);
   const pairs = raw.includes("=") && /^[\w.-]+=/.test(raw) ? raw.split(/;\s*/).filter(Boolean).map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)]) : [[name, raw]];
   return pairs.map(([n, v]) => ({ name: n.trim(), value: v.trim(), domain: u.hostname, path: "/", secure: u.protocol === "https:", httpOnly: true, sameSite: "Lax" }));
+};
+
+/**
+ * Onde "Entrar com Google" é clicado e para onde tem de levar. Contra a produção, sempre o Google. No CI, o oauth2-proxy
+ * de verdade e o Google de mentira (#611): sem eles a jornada falha, em vez de pular calada. No app local em modo dev
+ * não há proxy de login: null.
+ */
+export const loginTarget = (cfg) => {
+  if (!cfg.local) return { base: cfg.base, provider: (u) => u.origin === "https://accounts.google.com" };
+  if (!cfg.identity) return null;
+  assert.ok(cfg.loginUrl && cfg.googleUrl, "o proxy de login do CI não está no ar: quem o sobe é o e2e/ci.sh");
+  return { base: cfg.loginUrl, provider: (u) => u.origin === cfg.googleUrl };
 };
 
 export class Skip extends Error {}
