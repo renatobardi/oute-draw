@@ -2,7 +2,7 @@
 // (`happy-dom`); só o servidor é simulado.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -291,7 +291,7 @@ const ACTED = [
   { id: "longe", name: "Longe", email: "longe@exemplo.test" },
   { id: "saiu", name: "Saiu", email: "saiu@exemplo.test" },
 ];
-const auditScreen = async (answer = () => ({ events: [line("1")], next: "", people: ACTED })) => {
+const auditScreen = async (answer = () => ({ events: [line("1")], next: "", people: ACTED }), users = people) => {
   const asked = [];
   globalThis.fetch = async (path) => {
     const url = new URL(String(path), "http://draw.test");
@@ -299,7 +299,7 @@ const auditScreen = async (answer = () => ({ events: [line("1")], next: "", peop
     asked.push(url.searchParams);
     return json(await answer(url.searchParams));
   };
-  const view = await mount(lib.createElement(lib.Audit, { users: people }));
+  const view = await mount(lib.createElement(lib.Audit, { users }));
   return { ...view, asked, last: () => Object.fromEntries(asked.at(-1)), rows: () => firstCells(view.host, (tr) => tr.querySelectorAll("td")[2].textContent) };
 };
 
@@ -564,4 +564,129 @@ test("busca só com espaços não é busca: o vazio oferece limpar os filtros, n
   await click(buttonNamed(team.host, "Limpar filtros"));
   assert.equal(team.names().length, people.length);
   await team.unmount();
+});
+
+// ---------------------------------------------------------------- a regra inteira: o servidor aceita o que as telas pedem
+
+// Endereço ou valor que a tela aceita não pode virar um pedido que o servidor sempre recusa (#497). O que varia:
+//   - a tela: Todos, Sem coleção, coleção, Lixeira e Auditoria;
+//   - de onde vem o valor: o endereço, um campo do painel, a busca digitada;
+//   - o valor: cada um da lista, fora da lista, id que não é do servidor, data nos extremos do campo e do ano,
+//     data pela metade ou que não existe;
+//   - o fuso de quem olha, de UTC-12 a UTC+14 (fusos sem horário de verão: o arquivo não muda com o calendário).
+// Cada pedido de lista que as telas fazem aqui fica em `test/support/list-requests.txt`, e
+// `internal/server/list_requests_test.go` manda cada linha ao servidor de verdade, que não pode recusar nenhuma.
+// Este lado só garante que o arquivo é o que as telas pedem hoje.
+const REQUESTS = join(root, "test/support/list-requests.txt");
+const walked = new Set();
+const keep = (list, asked) => {
+  for (const q of asked) walked.add(`${list}?${new URLSearchParams(q)}`.replace(/\?$/, ""));
+};
+const UPPER = "ABCDEF00-1111-4222-8333-444444444444";
+const NOWHERE = "55555555-5555-4555-8555-555555555555";
+const OFF_IDS = ["abc", UPPER, "a_b-1", "a".repeat(64)];
+const SORTS = ["updated", "name", "name-desc", "created", "created-asc"];
+
+test("a regra inteira, desenhos: o que o endereço, o painel e a busca pedem", async () => {
+  const choices = [
+    "",
+    ...SORTS.map((s) => `?sort=${s}`),
+    "?sort=NAME",
+    "?sort=x%27",
+    `?owner=${BIA}`,
+    "?owner=none",
+    ...OFF_IDS.map((id) => `?owner=${id}`),
+    `?collection=${ARQ}`,
+    "?collection=none",
+    ...OFF_IDS.map((id) => `?collection=${id}`),
+    `?sort=name-desc&owner=${BIA}&collection=${ARQ}`,
+    `?sort=created-asc&owner=${NOWHERE}&collection=${NOWHERE}`,
+    "?sort=&owner=&collection=",
+    `?sort=zzz&owner=${UPPER}&collection=abc`,
+  ];
+  const few = ["", "?sort=name", `?owner=${BIA}`, `?collection=${ARQ}`, `?sort=created&owner=${NOWHERE}&collection=none`, `?sort=zzz&owner=${UPPER}&collection=abc`];
+  const screens = ["", "/sem-colecao", "/lixeira", `/colecao/${ARQ}`, `/colecao/${NOWHERE}`, ...OFF_IDS.map((id) => `/colecao/${id}`)];
+  let addresses = 0;
+  for (const screen of screens)
+    for (const choice of screen ? few : choices) {
+      const view = await drawings(screen + choice, () => []);
+      keep("scenes", view.asked);
+      addresses++;
+      await view.unmount();
+    }
+  assert.equal(addresses, 24 + 8 * 6);
+
+  // O painel, opção por opção, e a busca digitada.
+  const view = await drawings("");
+  for (const [label, values] of [
+    ["Ordenar por", [...SORTS.slice(1), SORTS[0]]],
+    ["Criado por", [BIA, EU, ""]],
+    ["Coleção", ["none", ARQ, ""]],
+  ])
+    for (const value of values) await view.choose(label, value);
+  for (const text of ["fluxo", "  ", "100%_\\", "“ação” & <b>'", "ç".repeat(300)]) {
+    await fill(field(view.host, "Buscar desenhos"), text);
+    await lib.act(async () => new Promise((r) => setTimeout(r, 300)));
+  }
+  keep("scenes", view.asked);
+  await view.unmount();
+});
+
+// Fusos de deslocamento fixo: "Etc/GMT+12" é UTC-12 e "Etc/GMT-14" é UTC+14.
+const ZONES = ["Etc/GMT+12", "Etc/GMT+3", "UTC", "Etc/GMT-1", "Etc/GMT-9", "Etc/GMT-14"];
+const DAYS = ["01-01", "01-02", "02-28", "02-29", "06-30", "12-30", "12-31"];
+const DATES = [
+  ...[2000, 2026, 9999].flatMap((year) => DAYS.map((day) => `${year}-${day}`)),
+  "2001-01-01",
+  "9998-12-31",
+  // Abaixo do `min` do campo, pela metade, ou que não existe.
+  "1999-12-31",
+  "0002-12-05",
+  "0202-12-05",
+  "2026-02-30",
+  "2026-13-01",
+  "10000-01-01",
+  "275760-09-13",
+];
+const WHO = [person(EU, "Érica", "owner"), person(BIA, "Bia", "editor")];
+const LEFT = [{ id: NOWHERE, name: "Saiu", email: "saiu@exemplo.test" }];
+
+test("a regra inteira, auditoria: cada ação, cada pessoa e cada data, em cada fuso", async () => {
+  const zone = process.env.TZ;
+  try {
+    for (const tz of ZONES) {
+      process.env.TZ = tz;
+      const view = await auditScreen(() => ({ events: [line("1")], next: "", people: LEFT }), WHO);
+      const values = async (label) => [...(await tool(view.host, label)).querySelectorAll("option")].map((o) => o.value);
+      const set = async (label, value) => fill(await tool(view.host, label, label === "De" || label === "Até" ? "input" : "select"), value);
+      if (tz === ZONES[0]) {
+        const actions = await values("Ação");
+        const who = await values("Pessoa");
+        assert.ok(actions.length > 30 && who.length === 4, `${actions.length} ações e ${who.length} pessoas`);
+        for (const action of [...actions, ""]) await set("Ação", action);
+        for (const id of [...who, ""]) await set("Pessoa", id);
+      }
+      for (const date of DATES)
+        for (const label of ["De", "Até"]) {
+          await set(label, date);
+          await set(label, "");
+        }
+      // Tudo junto, nos dois extremos do campo.
+      await set("Ação", "link.created");
+      await set("Pessoa", NOWHERE);
+      await set("De", "2000-01-01");
+      await set("Até", "9999-12-31");
+      keep("audit", view.asked);
+      await view.unmount();
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("a regra inteira: os pedidos das telas são os que o teste do servidor lê", () => {
+  const now = [...walked].sort().join("\n") + "\n";
+  if (process.env.DRAW_WRITE_REQUESTS) writeFileSync(REQUESTS, now);
+  assert.equal(now, readFileSync(REQUESTS, "utf8"), "as telas mudaram o que pedem: rode com DRAW_WRITE_REQUESTS=1 e faça o commit de web/test/support/list-requests.txt");
 });
