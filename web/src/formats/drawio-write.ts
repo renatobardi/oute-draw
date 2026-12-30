@@ -75,6 +75,15 @@ const restyle = (style: Style, el: SceneElement, meta: Meta | undefined, filled:
 
 const textOf = (el: SceneElement | undefined) => (el ? (el.originalText ?? el.text ?? "") : "");
 
+/** Entrelinha do texto. Vai para o HTML do valor: o que não é um número razoável vira a do canvas. */
+const lineHeightOf = (el: SceneElement) => (typeof el.lineHeight === "number" && el.lineHeight > 0 && el.lineHeight < 10 ? round(el.lineHeight) : 1.25);
+
+/** A altura da linha que o navegador não desenha: a última, quando está em branco (um Enter no fim). */
+const unseen = (el: SceneElement) => {
+  const lines = textOf(el).split("\n");
+  return lines.length > 1 && !/[^ \t\r\f]/.test(lines[lines.length - 1]) ? lineHeightOf(el) * (el.fontSize ?? 16) : 0;
+};
+
 const textStyle = (style: Style, text: SceneElement) => {
   style.set("fontSize", String(round(text.fontSize ?? 16)));
   style.set("fontColor", colorOut(text.strokeColor));
@@ -256,8 +265,12 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
       if (el.type !== "text" || el.autoResize === false) style.set("whiteSpace", "wrap");
       style.set("html", "1");
       if (el.type === "text") {
-        // A caixa é a medida do texto. No alto, o draw.io o desce 7 px (`spacing` 2 mais `baseSpacingTop` 5); no meio, nada.
-        style.set("strokeColor", "none").set("fillColor", "none").set("verticalAlign", "middle");
+        // A caixa é a medida do texto: uma linha que o canvas não quebra sai no meio dela. Com mais linhas, o draw.io pode
+        // desenhar menos (o Enter do fim, a quebra dele): aí a primeira fica presa no alto. No alto ele desce o texto 7 px
+        // (`spacing` 2 mais `baseSpacingTop` 5), que o `spacingTop` tira.
+        const several = el.autoResize === false || value.includes("\n");
+        style.set("strokeColor", "none").set("fillColor", "none").set("verticalAlign", several ? "top" : "middle");
+        if (several) style.set("spacingTop", "-7");
         textStyle(style, el);
         if (el.angle) style.set("rotation", String(round((el.angle * 180) / Math.PI)));
       } else if (el.type === "image") {
@@ -282,12 +295,15 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
     // Nome sem mudança volta como estava, com a formatação HTML.
     if (cell && meta!.text === textOf(text)) value = cell.value;
     else if (el.type !== "frame" && style.get("html") === "1") value = htmlLabel(value);
+    // A entrelinha do editor (a do draw.io é 1,2), para as linhas de baixo não subirem.
+    if (!cell && style.has("spacingTop")) value = `<div style="line-height:${lineHeightOf(el)}">${value}</div>`;
 
     const snap = meta?.snap;
     const [x, y] = position(el);
     const width = cell && snap ? cell.width + el.width - snap.width : el.width;
-    // A altura de um texto solto é a que o canvas mediu; a célula guarda a dela.
-    const height = cell && snap ? (el.type === "text" && same(snap.width, el.width) ? cell.height : cell.height + el.height - snap.height) : el.height;
+    // A altura de um texto solto é a que o canvas mediu; a célula guarda a dela, até o texto mudar.
+    const retyped = el.type === "text" && !!cell && meta!.text !== textOf(el);
+    const height = cell && snap ? (el.type === "text" && !retyped && same(snap.width, el.width) ? cell.height : cell.height + el.height - snap.height - (retyped ? unseen(el) : 0)) : el.height;
     let geometry: Out["geometry"] = { x: round(x - parent.origin[0]), y: round(y - parent.origin[1]), width: round(width), height: round(height) };
     const holder = cell ? mains.get(cell.parent) : undefined;
     if (cell?.relative && holder && !moved(el) && !moved(holder)) {
