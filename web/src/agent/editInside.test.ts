@@ -521,6 +521,42 @@ for (const mark of [bold, link])
   for (const head of BEFORE.slice(1, 3))
     for (const entry of ENTRIES) edge(`${mark.type}, ${head.name}`, [p(t(`${head.nodes[0].text}${entry.word}`, mark), t(" fim"))], entry, []);
 
+// O espaço duplo de uma célula a leitura mostra como um só: sai inteiro quando a troca tira o espaço que aparece, e
+// nunca fica no meio do texto novo. O `new` que só acrescenta antes ou depois o deixa de um lado, inteiro.
+const JOINS: [old: string, fresh: string, want: (gap: string) => string[]][] = [
+  ["um feito", "umfeito", () => ["umfeito fim"]],
+  ["um feito", "um-feito", () => ["um-feito fim"]],
+  ["um feito", "um, feito", (gap) => [`um,${gap}feito fim`]],
+  // O leitor troca a tabulação da célula por um espaço: nada mudou.
+  ["um feito", "um\tfeito", (gap) => [`um${gap}feito fim`]],
+  ["um feito", "um", () => ["um fim"]],
+  ["um feito", "feito", () => ["feito fim"]],
+  ["um feito", "dois desfeito", (gap) => [`dois${gap}desfeito fim`]],
+  ["um feito", "um feitos", (gap) => [`um${gap}feitos fim`]],
+  ["um feito", "um e feito", (gap) => [`um${gap}e feito fim`, `um e${gap}feito fim`]],
+];
+const cellText = (content: JSONContent[]) => (content[0].content as JSONContent[])[1].content?.[0].content?.[0].content?.map((n) => n.text).join("");
+for (const gap of ["  ", "   "])
+  for (const [old, fresh, want] of JOINS) {
+    const base = stored(table(heads, row(cell("tableCell", p(t(`um${gap}feito fim`))), cell("tableCell", p(t("vizinho"))))));
+    counts.combinations++;
+    test(`célula com ${gap.length} espaços no meio: "${old}" vira ${JSON.stringify(fresh)}`, () => {
+      const got = editDocument([base], swaps([old, fresh])) as { state: Uint8Array };
+      const text = cellText(contentOf(opened(4_000_002, got.state))) as string;
+      assert.ok(want(gap).includes(text), JSON.stringify(text));
+    });
+  }
+// A linha que entra antes de um bloco que começa por espaço: a quebra é um limite, e o espaço fica depois dela.
+for (const head of BEFORE.slice(1, 3).concat(BEFORE.slice(6))) {
+  const nodes = joined([...head.nodes, t("feito fim")]);
+  const space = nodes.at(-1) as JSONContent;
+  counts.combinations++;
+  test(`parágrafo, ${head.name}: uma linha entra antes de "feito"`, () => {
+    const got = editDocument([stored(p(...nodes))], swaps(["feito", "zero  \nfeito"])) as { state: Uint8Array };
+    assert.equal(keyOf(contentOf(opened(4_000_002, got.state))), keyOf([p(...joined([...nodes.slice(0, -1), t("zero"), br, space]))]));
+  });
+}
+
 test("nenhuma destas trocas é recusada", (context) => {
   context.diagnostic(`${counts.combinations} combinações, ${counts.refused} trocas recusadas`);
   assert.equal(counts.refused, 0);
