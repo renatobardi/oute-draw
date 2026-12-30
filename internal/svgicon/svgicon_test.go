@@ -419,6 +419,29 @@ func TestCleanCeilingWithGradients(t *testing.T) {
 			b.WriteString(`</svg>`)
 			return b.String()
 		},
+		// The most rules and class names the style and the rects can carry between them.
+		"milhares de regras e de classes": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><style>`)
+			for i := 0; b.Len() < MaxSize/2; i++ {
+				fmt.Fprintf(&b, `.c%d{rx:4;fill:#f00}`, i)
+			}
+			b.WriteString(`</style>`)
+			names := ""
+			for i := range 100 {
+				names += fmt.Sprintf("c%d ", i)
+			}
+			for b.Len() < MaxSize-1024 {
+				b.WriteString(`<rect width="24" height="24" class="` + names + `"/>`)
+			}
+			b.WriteString(`</svg>`)
+			return b.String()
+		},
+		// The largest rewritten file: every url(#g) of a style becomes a see-through colour.
+		"a maior saída, de um style": func() string {
+			return `<svg ` + ns + ` viewBox="0 0 24 24"><linearGradient id="g"><stop stop-color="#fff" stop-opacity=".15"/></linearGradient>` +
+				`<rect width="24" height="24" style="` + strings.Repeat("fill:url(#g);", 4900) + `"/></svg>`
+		},
 		"cadeia de 821 que não resolve": func() string {
 			var b strings.Builder
 			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><defs><linearGradient id="g0"><stop stop-color="#f00"/></linearGradient>`)

@@ -7,10 +7,11 @@ modo="${1:?compara ou carga}"
 base="${OUTE_BASE:?pasta com o checkout da base}"
 aqui="$PWD"
 saida="$(mktemp -d)"
-trap 'rm -rf "${saida:?}"; rm -rf "${base:?}/scripts/contra-a-base/icones"' EXIT
-mkdir -p "$base/scripts/contra-a-base/icones"
-cp "$aqui/scripts/contra-a-base/icones/main.go" "$base/scripts/contra-a-base/icones/main.go"
-(cd "$base" && go build -o "$saida/base" ./scripts/contra-a-base/icones)
+# Uma pasta nova na base, com nome próprio: a base pode já ter o programa versionado, e nele não se mexe.
+copia="$(mktemp -d "${base:?}/oute-contra-a-base.XXXXXX")"
+trap 'rm -rf "${saida:?}" "${copia:?}"' EXIT
+cp "$aqui/scripts/contra-a-base/icones/main.go" "$copia/main.go"
+(cd "$base" && go build -o "$saida/base" "./${copia##*/}")
 (cd "$aqui" && go build -o "$saida/pr" ./scripts/contra-a-base/icones)
 case "$modo" in
   compara)
@@ -27,7 +28,7 @@ case "$modo" in
     ;;
   carga)
     pior_base=0 pior_pr=0 tamanho=0
-    for caso in transparente comum; do
+    for caso in transparente comum classes style; do
       read -r bytes b < <("$saida/base" carga "$caso")
       read -r bytes p < <("$saida/pr" carga "$caso")
       echo "$caso: $bytes bytes, base $b s, PR $p s"

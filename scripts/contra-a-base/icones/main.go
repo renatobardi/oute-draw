@@ -81,14 +81,18 @@ func shape(r *rand.Rand) string {
 	}
 }
 
-// gradients são os três do ícone, opacos, com as paradas sorteadas; um deles herda as paradas de outro.
+// gradients são os três do ícone, opacos, com as paradas sorteadas; um deles herda as paradas de outro. O offset sai
+// em porcentagem, decimal, em branco ou não sai.
 func gradients(r *rand.Rand) string {
 	var b strings.Builder
 	b.WriteString(`<defs>`)
 	for i := range 2 {
 		fmt.Fprintf(&b, `<linearGradient id="g%d">`, i)
 		for s := range 1 + r.IntN(4) {
-			fmt.Fprintf(&b, `<stop offset="%d%%" stop-color="#%06x"/>`, s*25, r.IntN(1<<24))
+			offset := []string{
+				fmt.Sprintf(` offset="%d%%"`, s*25), fmt.Sprintf(` offset=" 0.%d "`, s*25+r.IntN(5)), ` offset=" "`, "",
+			}[r.IntN(4)]
+			fmt.Fprintf(&b, `<stop%s stop-color="#%06x"/>`, offset, r.IntN(1<<24))
 		}
 		b.WriteString(`</linearGradient>`)
 	}
@@ -180,7 +184,7 @@ func paintAll(in io.Reader, out io.Writer) {
 	}
 }
 
-// load é o maior arquivo aceito (64 KiB), de um dos dois piores casos, pelos dois caminhos.
+// load é o maior arquivo aceito (64 KiB), de um dos piores casos, pelos dois caminhos.
 func load(kind string) {
 	var b strings.Builder
 	b.WriteString(head + `<linearGradient id="g"><stop stop-opacity="0.3" stop-color="#f00"/><stop offset="1" stop-opacity="0.1"/></linearGradient>`)
@@ -188,7 +192,22 @@ func load(kind string) {
 	if kind == "comum" {
 		one = `<rect width="24" height="24" rx="8" ry="8" fill="#f00" fill-opacity="0.3"/>` // o que a base já pintava igual
 	}
-	for b.Len() < svgicon.MaxSize-128 {
+	switch kind {
+	case "classes": // metade do arquivo em regras, metade em retângulos com cem classes cada
+		b.WriteString(`<style>`)
+		for i := 0; b.Len() < svgicon.MaxSize/2; i++ {
+			fmt.Fprintf(&b, `.c%d{rx:4;fill:#f00}`, i)
+		}
+		b.WriteString(`</style>`)
+		names := ""
+		for i := range 100 {
+			names += fmt.Sprintf("c%d ", i)
+		}
+		one = `<rect width="24" height="24" class="` + names + `"/>`
+	case "style": // a maior saída: cada url(#g) do style vira uma cor com transparência
+		one = `<rect width="24" height="24" style="` + strings.Repeat("fill:url(#g);", 4900) + `"/>`
+	}
+	for first := true; first || kind != "style" && b.Len() < svgicon.MaxSize-1024; first = false {
 		b.WriteString(one)
 	}
 	b.WriteString(`</svg>`)
@@ -226,6 +245,6 @@ func main() {
 			return
 		}
 	}
-	fmt.Fprintln(os.Stderr, "uso: icones gera <semente> <n> | pinta | carga <transparente|comum>")
+	fmt.Fprintln(os.Stderr, "uso: icones gera <semente> <n> | pinta | carga <transparente|comum|classes|style>")
 	os.Exit(2)
 }
