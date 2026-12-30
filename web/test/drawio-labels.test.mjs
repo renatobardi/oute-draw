@@ -204,6 +204,23 @@ test("draw.io: texto solto reaberto aqui e mudado sai onde o canvas o mostra", a
   assert.deepEqual(wrong, []);
 });
 
+test("draw.io: texto solto reaberto aqui volta na altura de onde saiu", async () => {
+  const wrong = [];
+  for (const text of SHAPES) {
+    for (const fontSize of [11, 16, 36]) {
+      for (const autoResize of [true, false]) {
+        const el = free(text, { fontSize, autoResize });
+        const [page] = await readDrawio(new TextEncoder().encode(writeDrawio({ elements: [el], title: "t" })));
+        const [back] = importPage(page).elements;
+        // Uma linha reaberta vem centrada na caixa; com mais linhas, a primeira fica onde estava (as vazias a importação tira).
+        const off = Math.abs(back.y - el.y);
+        if (off > 0.5) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: ${off.toFixed(1)} px`);
+      }
+    }
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} casos fora do lugar`);
+});
+
 test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio", async () => {
   for (const [name, source] of Object.entries(SOURCES)) {
     const scene = await stored(source);
