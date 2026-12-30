@@ -11,6 +11,7 @@ import { mkdirSync } from "node:fs";
 
 import { base, engine, launch } from "./lib.mjs";
 import { provedor } from "./conversa-provedor.mjs";
+import { esperarSalvo } from "./salvo.mjs";
 
 const dir = process.env.DRAW_SHOTS;
 const parte = (p) => !process.env.DRAW_PARTE || process.env.DRAW_PARTE.split(",").includes(p);
@@ -163,7 +164,7 @@ if (parte("falas")) for (const w of [1280, 390]) for (const tema of ["claro", "e
   for (const k of TECLAS) await page.keyboard.press(k);
   const focos = [];
   for (let i = 0; i < 6; i++) { await page.keyboard.press("Tab"); focos.push(await page.evaluate(() => { const a = document.activeElement; return a.closest("aside[data-panel]") ? "painel" : a.getAttribute("aria-label") ?? a.tagName; })); }
-  await espera(1800);
+  await esperarSalvo(page);
   confere(marca(await vivos(id)) === antes && (await marcado()) === selecao && selecao !== "", `Delete, Backspace, Esc, setas e Tab com o foco no painel: nada muda, nem a seleção; foco do Tab: ${[...new Set(focos)].join(", ")}`);
 
   // Como fecha.
