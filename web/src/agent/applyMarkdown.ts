@@ -43,11 +43,19 @@ const LOST = "Um trecho alterado tinha algo que o Markdown não representa (por 
 const REWRITTEN = "Um trecho com o mesmo texto de antes foi escrito de novo ou trocado de lugar: o que alguém digitava nele ao mesmo tempo pode ter se perdido.";
 const DAMAGED = "Há registro do documento que não pôde ser lido: o estado junto não tem o que estava nele.";
 
+/** O maior número que uma cópia do documento pode ter. */
+const LAST_CLIENT = 0xffffffff;
+
+const empty = (doc: Y.Doc) => {
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  doc.transact(() => fragment.delete(0, fragment.length));
+};
+
 /**
  * A mudança que leva o documento ao Markdown inteiro de um agente. Não há conversão pela metade: dá certo ou recusa.
  *
- * `blind` é quem não pode ler o documento: tudo o que havia sai e o texto entra inteiro, sem comparar um com o outro.
- * Assim a recusa por tamanho sai do Markdown, e não diz se um trecho dele já estava lá.
+ * `blind` é quem não pode ler o documento: a junção é a mesma, e a recusa por tamanho não diz se um trecho do texto
+ * já estava lá.
  */
 export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = false): ApplyAnswer => {
   try {
@@ -83,14 +91,15 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   const fresh = convert();
   const ownWarnings = [...warnings];
 
-  /** Sem ler não há com o que comparar um bloco: todos entram como novos. */
-  const unseen = { readingOf: () => null, changed: () => {} };
-  if (blind) {
-    // O tamanho do texto sozinho, num documento à parte: antes de abrir o gravado, que não decide se ele é grande demais.
+  /** O texto sozinho num documento, escrito por uma cópia de número `client`. */
+  const alone = (client: number) => {
     const own = new Y.Doc();
-    own.transact(() => mergeChildren(own, own.getXmlFragment(DOC_FIELD), fresh, new Rewrites(), unseen));
-    if (Y.encodeStateAsUpdate(own).length > MAX_ALONE) return { tooLarge: true };
-  }
+    own.clientID = client;
+    own.transact(() => mergeChildren(own, own.getXmlFragment(DOC_FIELD), fresh, new Rewrites(), { readingOf: () => null, changed: () => {} }));
+    return Y.encodeStateAsUpdate(own);
+  };
+  // Antes de abrir o gravado, que assim não decide se o texto é grande demais. O maior número é o que mais ocupa.
+  if (blind && alone(LAST_CLIENT).length > MAX_ALONE) return { tooLarge: true };
 
   const { doc, damaged, unreadable } = open(updates);
   if (unreadable) return { unreadable: true };
@@ -128,30 +137,39 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   const rewrites = new Rewrites();
   const changes: Uint8Array[] = [];
   doc.on("update", (u: Uint8Array) => changes.push(u));
-  const fragment = doc.getXmlFragment(DOC_FIELD);
   // Sempre dentro do próprio documento: uma mudança feita noutro pode trazer o número de cópia de quem já escreveu
   // aqui (o interpretador sorteia poucos), e o Yjs a ignoraria como já sabida.
-  doc.transact(() => {
-    if (blind) fragment.delete(0, fragment.length);
-    mergeChildren(
-      doc,
-      fragment,
-      fresh,
-      rewrites,
-      blind
-        ? unseen
-        : {
-            readingOf,
-            changed: (node) => {
-              if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
-            },
-          },
-    );
-  });
+  doc.transact(() =>
+    mergeChildren(doc, doc.getXmlFragment(DOC_FIELD), fresh, rewrites, {
+      readingOf,
+      changed: (node) => {
+        if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
+      },
+    }),
+  );
   if (rewrites.any()) warnings.add(REWRITTEN);
+  const answer = (made: Uint8Array[], state: Uint8Array): ApplyAnswer => ({
+    update: made.length > 1 ? Y.mergeUpdates(made) : (made[0] ?? new Uint8Array()),
+    state,
+    damaged: damaged > 0,
+    ownWarnings,
+    warnings: [...warnings],
+  });
   const state = Y.encodeStateAsUpdate(doc);
-  if (state.length > MAX_DOCUMENT) return { tooLarge: true };
-  return { update: changes.length > 1 ? Y.mergeUpdates(changes) : (changes[0] ?? new Uint8Array()), state, damaged: damaged > 0, ownWarnings, warnings: [...warnings] };
+  if (state.length <= MAX_DOCUMENT) return answer(changes, state);
+  if (!blind) return { tooLarge: true };
+
+  // A junção não coube, e isso depende do que havia: para quem não pode saber, tudo sai e o texto entra inteiro. O
+  // número de cópia tem de ser um que o documento não conhece.
+  const again = open(updates).doc;
+  let client = LAST_CLIENT;
+  while (again.store.clients.has(client)) client--;
+  const made: Uint8Array[] = [];
+  again.on("update", (u: Uint8Array) => made.push(u));
+  empty(again);
+  Y.applyUpdate(again, alone(client));
+  const replaced = Y.encodeStateAsUpdate(again);
+  return replaced.length <= MAX_DOCUMENT ? answer(made, replaced) : { tooLarge: true };
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */
