@@ -164,6 +164,8 @@ func TestSafeKeepsOnlyKnownTexturesByHand(t *testing.T) {
 		`{"strokeStyle":{"x":"dashed"},"fillStyle":["solid"]}`:                  ``,
 		`{"strokeStyle":"` + strings.Repeat("d", 1<<20) + `"}`:                  ``,
 		strings.Repeat(`{"fillStyle":`, 5000) + `1` + strings.Repeat(`}`, 5000): ``,
+		// A note this long is not one the app wrote: it goes away without being read.
+		`{"strokeStyle":"dashed","x":"` + strings.Repeat("x", 1<<20) + `"}`: ``,
 		`{}`:        ``,
 		`"solid"`:   ``,
 		`7`:         ``,
