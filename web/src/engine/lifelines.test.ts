@@ -149,7 +149,8 @@ for (const [name, code] of [
 
 test("linha cortada redimensionada à mão vale o que está desenhado, e um `cut` hostil é ignorado", async () => {
   const first = await scene();
-  for (const cut of [1e9, -Infinity, "-50", { toString: null }, 50]) {
+  // `-50` é um corte de verdade numa linha que não está no tamanho mínimo: não vale.
+  for (const cut of [1e9, -Infinity, "-50", { toString: null }, 50, -50]) {
     const hostile = first.map((e) => (dsl(e).k === "life" ? { ...e, customData: { dsl: { ...dsl(e), cut } } } : e));
     const follow = followLifelines();
     follow.behind(hostile);
@@ -1700,14 +1701,6 @@ const piled = (els: El[]) => {
   const tiles = els.filter((e) => !e.isDeleted && dsl(e).k === "node");
   return tiles.some((p) => tiles.some((q) => tagOf(p) !== tagOf(q) && dsl(p).id === dsl(q).id && Math.abs(p.x - q.x) <= 2 && Math.abs(p.y - q.y) <= 2));
 };
-/**
- * A linha de vida de um participante sobre a do mesmo participante de outro diagrama: no mesmo x (até 2 px) e uma
- * alcançando a altura da outra. A ponta que ninguém levou ainda não diz de qual das duas é (#612).
- */
-const crossed = (els: El[]) => {
-  const lines = els.filter((e) => !e.isDeleted && dsl(e).k === "life");
-  return lines.some((p) => lines.some((q) => tagOf(p) !== tagOf(q) && dsl(p).id === dsl(q).id && Math.abs(p.x - q.x) <= 2 && p.y <= q.y + q.height && q.y <= p.y + p.height));
-};
 /** Junta as falhas de uma parte da regra e diz quantas foram, de quantas. */
 const tally = () => {
   const failures: string[] = [];
@@ -2360,5 +2353,176 @@ test("em coluna, B vê o meio do arrasto de A, que leva a Pessoa do diagrama de 
       }
       assert.equal(worst(page.els), 0, `${order}: toda ponta na linha dela`);
     }
+  }
+});
+
+// Sorteio com o que as outras partes não cruzam: a linha de vida (ou a linha e a autochamada) na seleção de cada um, o
+// participante que desce, até 7 diagramas a mais em coluna (acima e abaixo, no mesmo x ou a poucos px, iguais ou
+// diferentes), uma história de arrastos nos outros diagramas, com e sem a linha, e qualquer dos modos e do que vem depois.
+test("a regra inteira, sorteio com a linha de vida na seleção: o participante que desce, até 7 diagramas em coluna e arrastos antes nos outros diagramas", async () => {
+  const t = tally();
+  const code = await scene();
+  const other = await compiled(OTHER);
+  const rnd = seeded(4242);
+  const any = <T,>(list: readonly T[]) => list[Math.floor(rnd() * list.length)];
+  const KIND = [undefined, "linha", "linha e autochamada"] as const;
+  const total = 600 * ROUNDS;
+  for (let n = 0; n < total; n++) {
+    const count = any([0, 1, 1, 2, 3, 5, 7]);
+    const extra: El[] = [];
+    const tags: string[] = [];
+    for (let k = 0; k < count; k++) {
+      const tag = `d${k}`;
+      tags.push(tag);
+      // Cada diagrama numa altura só dele, com mais de 24 px até o vizinho; a cópia colada (900 px abaixo) não cai em nenhum.
+      extra.push(...tagged(any([code, code, other]), tag, any([0, 0, 3, -3, 10, 24, 25, 40]), [450, -1000, 2000, -2000, 3000, -3000, 4000][k] + any([0, 30, -30])));
+    }
+    const first = [...(rnd() < 0.5 ? [...code, ...extra] : [...extra, ...code]), ...slot(code)];
+    const [pa, pb] = any(PAIRS);
+    const g: Gesture = { a: [["", pa, any(KIND)]], b: [["", pb, any(KIND)]], by: any([[50, -35], [5, -5], [-30, 30], [24, 24], [-60, 60]] as const), down: any([0, 0, 60, 120]), mode: any(["juntos", "em passos", "segurando", "segurando depois de soltar", "recarregando", "à vista"] as const), pages: any([2, 2, 3]) };
+    const steps = Array.from({ length: any([0, 1, 2, 3]) }, () => ({ who: any([0, 1]), tag: any(["", ...tags]), id: any(PEOPLE), kind: any(KIND), dx: any([20, -20, 45, -5]), all: rnd() < 0.2 }));
+    const before: Before | undefined = steps.length ? { run: ({ alone }) => { for (const s of steps) alone(`antes: ${s.all ? "todos" : s.id} de "${s.tag}" ${s.kind ?? "só"} ${s.dx}`, s.who, (els) => drag(els, taking(els, s.all ? PEOPLE.map((p): Piece => [s.tag, p, "linha"]) : [[s.tag, s.id, s.kind]]), s.dx, 0)); } } : undefined;
+    // A cópia é colada 900 px abaixo: com outro diagrama ali, um fica sobre o outro (#612).
+    const later = rnd() < 0.5 ? "nada" : any(LATER);
+    t.run(`A ${pa} ${g.a[0][2] ?? "só"} ${g.by[0]} desce ${g.down}, B ${pb} ${g.b[0][2] ?? "só"} ${g.by[1]}, ${g.mode}, ${g.pages} páginas, ${count} a mais; antes: ${JSON.stringify(steps)}; depois: ${later}`, code, first, g, later, 500000 + n * 31, before);
+  }
+  t.done("sorteio com a linha na seleção");
+});
+
+// ── Cada condição do acerto, uma a uma (R1) ───────────────────────────────────────────────────────────────────────
+const lineOf = (code: string) => (e: El) => dsl(e).k === "life" && dsl(e).id === code;
+const shortened = (els: El[], code: string, height: number) => els.map((e) => (lineOf(code)(e) ? { ...e, height, points: [[0, 0], [0, height]], version: e.version + 1 } : e));
+const endOf = (els: El[], from: string, to: string, end: 0 | 1) => endsOf(messageOf(els, from, to))[end];
+
+test("a linha de vida apagada: as pontas amarradas ao participante dela ficam onde estão quando ele anda, como na main", async () => {
+  const w = await world(2, 1);
+  // Um arrasto antes, para as mensagens da API terem amarra.
+  publish(w, 0, drag(w.pages[0].els, partsOf("api"), 30, 0));
+  drain(w);
+  publish(w, 0, w.pages[0].els.map((e) => (lineOf("api")(e) ? { ...e, isDeleted: true, version: e.version + 1 } : e)));
+  assert.equal(drain(w), 0, "apagar a linha: quem recebe não escreve");
+  const before = w.pages[0].els.filter((e) => dsl(e).k === "msg").map(endsOf);
+  publish(w, 1, drag(w.pages[1].els, partsOf("api"), 40, 0));
+  assert.equal(drain(w), 0, "quem recebe não escreve");
+  same2(w, "depois");
+  for (const page of w.pages) assert.deepEqual(page.els.filter((e) => dsl(e).k === "msg").map(endsOf), before, "sem linha de vida, a ponta não segue o participante");
+});
+
+test("a linha de vida e o participante levados à mão, um de cada vez, 30 px para o lado: as pontas que ficaram não são mais dela, e quem recebeu tudo isso e arrasta o participante não as leva", async () => {
+  const w = await world(2, 1);
+  const x0 = endOf(w.first, "api", "banco", 0);
+  publish(w, 0, drag(w.pages[0].els, lineOf("api"), 30, 0));
+  assert.equal(drain(w), 0);
+  // O participante sozinho, para cima da linha de novo: a linha já não estava sob ele, e ninguém leva nada.
+  assert.equal(publish(w, 0, drag(w.pages[0].els, partsOf("api"), 30, 0)), 0, "quem pôs o participante sobre a linha não escreve");
+  assert.equal(drain(w), 0);
+  for (const who of [1, 0]) {
+    publish(w, who, drag(w.pages[who].els, partsOf("api"), 10, 0));
+    assert.equal(drain(w), 0, "quem recebe não escreve");
+    same2(w, `a API levada pela página ${who}`);
+    for (const page of w.pages) assert.deepEqual([endOf(page.els, "api", "banco", 0), endOf(page.els, "pessoa", "api", 1), lifeOf(page.els, "api").x - centreOf(tileOf(page.els, "api"))], [x0, x0, 0], `a API levada pela página ${who}: as pontas ficam a mais de 24 px da linha, e a linha vai com o participante`);
+  }
+});
+
+test("a linha de vida encurtada à mão por outra pessoa: quem recebeu e arrasta o participante leva só as pontas que a linha ainda alcança", async () => {
+  const w = await world(2, 1);
+  const line = lifeOf(w.first, "api");
+  const [high, low] = [messageOf(w.first, "pessoa", "api"), messageOf(w.first, "api", "pessoa")];
+  // A linha passa a acabar 10 px acima da última mensagem.
+  publish(w, 0, shortened(w.pages[0].els, "api", low.y - 10 - line.y));
+  assert.equal(drain(w), 0);
+  publish(w, 1, drag(w.pages[1].els, partsOf("api"), 10, 0));
+  assert.equal(drain(w), 0, "quem recebe não escreve");
+  same2(w, "depois");
+  for (const page of w.pages) assert.deepEqual([endsOf(page.els.find((e) => e.id === high.id)!)[1], endsOf(page.els.find((e) => e.id === low.id)!)[0]], [line.x + 10, line.x], "a de cima vai, a de baixo fica");
+});
+
+test("a ponta que ficou para trás de propósito (a linha encurtada não a alcança) não volta a ser do participante: outro arrasto escreve a mensagem, a linha é esticada, e quem abre o desenho não a leva", async () => {
+  const w = await world(2, 1);
+  const line = lifeOf(w.first, "api");
+  const low = messageOf(w.first, "api", "pessoa");
+  publish(w, 0, shortened(w.pages[0].els, "api", low.y - 10 - line.y));
+  drain(w);
+  // A API anda 40 px: a última mensagem, que a linha não alcança, fica. Depois a Pessoa anda, e a mensagem é escrita.
+  publish(w, 0, drag(w.pages[0].els, partsOf("api"), 40, 0));
+  drain(w);
+  assert.ok(publish(w, 0, drag(w.pages[0].els, partsOf("pessoa"), -20, 0)) > 0, "a Pessoa leva a ponta dela");
+  assert.equal(drain(w), 0, "quem recebe não escreve");
+  publish(w, 0, shortened(w.pages[0].els, "api", line.height));
+  assert.equal(drain(w), 0, "a linha esticada de volta: quem recebe não escreve");
+  same2(w, "depois");
+  for (const page of w.pages) {
+    assert.deepEqual(endsOf(page.els.find((e) => e.id === low.id)!), [line.x, lifeOf(page.els, "pessoa").x], "a ponta da API fica onde estava, e a da Pessoa na linha dela");
+    assert.equal(followLifelines().behind(JSON.parse(JSON.stringify(page.els))).size, 0, "quem abre o desenho não escreve");
+  }
+});
+
+test("a amarra que a página escreve para a ponta que ela não levou é a de antes do arrasto que ela vê pelo meio, também quando a mensagem acabou de mudar de versão", async () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const w = await world(2, seed);
+    const msg = messageOf(w.first, "api", "banco");
+    // B mexe na mensagem à mão (outra altura): versão nova, e a página ainda não a viu parada.
+    publish(w, 1, drag(w.pages[1].els, (e) => e.id === msg.id || dsl(e).edge === msg.id, 0, 6));
+    drain(w);
+    // A leva a API; B vê o meio, arrasta o Banco e solta; A solta depois.
+    const heldA = hold(w, 0, drag(w.pages[0].els, partsOf("api"), 20, 0));
+    show(w, 0, heldA);
+    assert.equal(drain(w), 0, "quem vê o meio do arrasto não escreve");
+    publish(w, 1, drag(w.pages[1].els, partsOf("banco"), -30, 0));
+    receiveHeld(w, 0, heldA);
+    show(w, 0, heldA, drag(w.pages[0].els, partsOf("api"), 30, 0));
+    release(w, 0, heldA);
+    drain(w);
+    same2(w, `semente ${seed}`);
+    for (const page of w.pages) assert.equal(worst(page.els), 0, `semente ${seed}: ${JSON.stringify(miss(page.els))}`);
+  }
+});
+
+test("desenho hostil: a mensagem que perde os pontos ou ganha pontos entre duas leituras, e a peça que era participante e vira mensagem com o mesmo id, não quebram o acerto", async () => {
+  const first = await scene();
+  const model = messageOf(first, "pessoa", "api");
+  const far = { ...tileOf(first, "banco"), id: "vira", x: 9000 };
+  const els = [...first, { ...model, id: "perde" }, { ...model, id: "ganha", points: [[0, 0]], width: 0 }, far];
+  const follow = followLifelines();
+  assert.equal(follow.behind(els).size, 0);
+  const turned = els.map((e) => (e.id === "perde" ? { ...e, points: [[0, 0]], width: 0, version: e.version + 1 } : e.id === "ganha" ? { ...e, points: model.points, width: model.width, version: e.version + 1 } : e.id === "vira" ? { ...model, id: "vira", version: e.version + 1 } : e));
+  const out = step(follow, turned, "api", 40, 0);
+  assert.deepEqual(out.filter((e) => ["perde", "ganha", "vira"].includes(e.id)).map((e) => [e.x, e.points.length]), [[model.x, 1], [model.x, 2], [model.x, 2]], "as três ficam como chegaram");
+  assert.equal(messageOf(out, "pessoa", "api").width, model.width + 40, "e a mensagem de verdade segue");
+  // Com amarra, e depois sem pontos: a conta da amarra não lê ponta que não existe.
+  const tied = step(follow, out, "api", 10, 0);
+  const real = messageOf(tied, "pessoa", "api");
+  assert.ok(tiesOf(real), "a mensagem levada tem amarra");
+  const emptied = tied.map((e) => (e.id === real.id ? { ...e, points: [[0, 0]], width: 0 } : e));
+  assert.doesNotThrow(() => step(follow, emptied, "api", 10, 0));
+});
+
+test("a mensagem posta à mão abaixo do fim da linha de vida continua fora dela quando o participante desce além do fim e depois anda para o lado, como na main", async () => {
+  const first = await scene();
+  const line = lifeOf(first, "api");
+  const low = messageOf(first, "api", "pessoa");
+  const follow = followLifelines();
+  follow.behind(first);
+  // A última mensagem, e o nome dela, 10 px abaixo do fim da linha.
+  const down = line.y + line.height + 10 - low.y;
+  const moved = drag(first, (e) => e.id === low.id || dsl(e).edge === low.id, 0, down);
+  assert.equal(follow.behind(moved).size, 0);
+  // A API desce além do fim da linha (a linha fica no tamanho mínimo, com o corte) e depois anda 40 px.
+  const below = step(follow, moved, "api", 0, line.height + 60);
+  assert.ok(dsl(lifeOf(below, "api")).cut < 0, "a linha ficou cortada");
+  const out = step(follow, below, "api", 40, 0);
+  assert.equal(endsOf(out.find((e) => e.id === low.id)!)[0], line.x, "a ponta abaixo do fim da linha fica");
+  assert.equal(endOf(out, "pessoa", "api", 1), line.x + 40, "e a que estava na linha vai");
+});
+
+test("desenho hostil: um participante de mesmo código com x que não é número, antes do de verdade na lista, não impede o de verdade de levar a linha e as pontas", async () => {
+  const first = await scene();
+  for (const bad of [NaN, Infinity]) {
+    const els = [{ ...tileOf(first, "api"), id: "torto", x: bad }, ...first];
+    const follow = followLifelines();
+    assert.equal(follow.behind(els).size, 0);
+    const out = step(follow, els, "api", 40, 0);
+    assert.equal(lifeOf(out, "api").x, lifeOf(first, "api").x + 40, `${bad}: a linha vai`);
+    assert.equal(endOf(out, "pessoa", "api", 1), lifeOf(first, "api").x + 40, `${bad}: e a ponta também`);
   }
 });
