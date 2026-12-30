@@ -4,5 +4,7 @@ espera: 12
 # a casca do app
 confere: 200 https://draw.oute.pro/login
 confere: 200 https://draw.oute.pro/convite
-# sem token, a API dos agentes precisa recusar
+# sem sessão, a API privada e a dos agentes precisam recusar. O 401 de /api/me depende do cabeçalho
+# "Accept: application/json", que o kit manda em todos os pedidos; sem ele, o proxy responde 302 para o login
+confere: 401 https://draw.oute.pro/api/me
 confere: 401 https://draw.oute.pro/api/v1/me
