@@ -51,6 +51,9 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 		}
 	}
 	beside := map[string][]limits{
+		"Shaped": {{"EditDocument", []string{
+			"one_list", "one_list_of_equal_items,_changed_at_both_ends", "one_list_of_equal_items,_with_one_more_at_each_end", "one_table", "one_quote", "one_list_of_lists",
+		}}},
 		"Hub": {{"UnreadSizeAnswersOverManyParagraphs", []string{
 			"2700_paragraphs_by_two", "2800_paragraphs_by_two", "4000_paragraphs_by_two", "5000_paragraphs_by_two", "5500_paragraphs_by_two", "3000_paragraphs_in_bold_by_two",
 			"1000_paragraphs_by_two_and_a_damaged_record", "5000_paragraphs_by_two_and_a_damaged_record",
