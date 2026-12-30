@@ -342,3 +342,36 @@ test("nenhuma destas trocas é recusada", (context) => {
   context.diagnostic(`${counts.combinations} combinações, ${counts.refused} trocas recusadas`);
   assert.equal(counts.refused, 0);
 });
+
+// ---- O que a troca não faz sem escrever de novo o que não citou.
+
+/** Palavras de duas letras ao acaso, sempre as mesmas: dois textos assim não têm como ser comparados por inteiro. */
+const words = (seed: number, count: number) => {
+  let state = seed;
+  return Array.from({ length: count }, () => ["aa", "bb", "cc"][(state = (state * 48271) % 2147483647) % 3]).join(" ");
+};
+
+const REFUSED: { name: string; content: JSONContent[]; pair: [string, string]; where: string }[] = [
+  { name: "uma quebra de linha no meio de um texto", content: [t("alfa bravo charlie")], pair: ["alfa bravo", "alfa  \nbravo"], where: "break" },
+  { name: "tirar a quebra de linha de entre dois textos", content: [t("alfa bravo"), br, t("charlie delta")], pair: ["bravo  \ncharlie", "bravo charlie"], where: "break" },
+  { name: "um parágrafo grande demais para comparar", content: [t(words(1, 6_000))], pair: [words(1, 6_000), words(2, 6_000)], where: "text" },
+];
+for (const c of REFUSED)
+  test(`recusa, sem mudar nada: ${c.name}`, () => {
+    // Só o nome da recusa: a diferença entre dois documentos grandes não cabe na memória do teste.
+    const got = editDocument([stored(p(...c.content))], swaps(c.pair)) as { unkept?: string };
+    assert.equal(got.unkept ?? "feita", c.where);
+  });
+
+/** A quebra que não parte nem junta um texto que fica é feita. */
+const MADE: { name: string; content: JSONContent[]; pair: [string, string]; want: JSONContent[] }[] = [
+  { name: "no fim do bloco", content: [t("alfa bravo")], pair: ["bravo", "bravo  \ncharlie"], want: [t("alfa bravo"), br, t("charlie")] },
+  { name: "no começo do bloco", content: [t("alfa bravo")], pair: ["alfa", "zero  \nalfa"], want: [t("zero"), br, t("alfa bravo")] },
+  { name: "com o resto do texto trocado", content: [t("alfa bravo charlie")], pair: [" bravo charlie", "  \nnovo"], want: [t("alfa"), br, t("novo")] },
+  { name: "ao lado de outra, que fica", content: [t("alfa"), br, t("bravo")], pair: ["bravo", "bravo  \ncharlie"], want: [t("alfa"), br, t("bravo"), br, t("charlie")] },
+];
+for (const c of MADE)
+  test(`uma quebra de linha posta ${c.name}`, () => {
+    const got = editDocument([stored(p(...c.content))], swaps(c.pair)) as { state: Uint8Array };
+    assert.equal(keyOf(contentOf(opened(4_000_002, got.state))), keyOf([p(...c.want)]));
+  });

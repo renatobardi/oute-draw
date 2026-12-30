@@ -624,6 +624,8 @@ func TestAnEditTheEngineDoesNotMakeStoresNothing(t *testing.T) {
 		"a part that is not read back one for one":    {says(`{ unkept: "inside" }`), 422, "is not read back as it is stored"},
 		"a reading there is no comparing with":        {says(`{ unkept: "reading" }`), 422, "reads as more than 200,000 characters, or its reading is not converted back"},
 		"too many equal blocks":                       {says(`{ unkept: "many" }`), 422, "too many equal blocks or items between the edits"},
+		"a line break put in or taken out of a text":  {says(`{ unkept: "break" }`), 422, "puts a line break in the middle of a text, or takes out the one between two"},
+		"a paragraph too large to compare":            {says(`{ unkept: "text" }`), 422, "a paragraph or code block too large to tell what changed in it"},
 		"the text that results is too large to write": {says(`{ over: true }`), 413, "this Markdown is too large"},
 		"the document that results is too large":      {says(`{ tooLarge: true }`), 413, "too large to be read back"},
 		"the text that results is refused":            {says(`{ problem: "não" }`), 422, "was not converted"},
