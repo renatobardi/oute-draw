@@ -58,6 +58,23 @@ func TestEditDocumentWithinTheTimeLimit(t *testing.T) {
 		fmt.Fprintf(&formatted, " **w%d** x", i)
 	}
 	formatted.WriteString(" fim\n")
+	// The worst for finding where each letter is in the Markdown (web/src/agent/quoted.ts):
+	// escapes and entities all over, many edits in one block, and blocks inside blocks.
+	escaped := many("começo", ` \* &amp;`, " fim\n", 1)
+	var numbered strings.Builder
+	numbered.WriteString("começo")
+	for i := 0; i < 8_000; i++ {
+		fmt.Fprintf(&numbered, " w%d;", i)
+		if i%4 == 3 {
+			numbered.WriteString("  \n")
+		}
+	}
+	numbered.WriteString(" fim\n")
+	var hundred []Edit
+	for i := range 100 {
+		hundred = append(hundred, Edit{fmt.Sprintf("w%d;", i*80), fmt.Sprintf("n%d;", i)})
+	}
+	nested := many("", strings.Repeat("> ", 12)+"abcdefgh%d\n"+strings.Repeat("> ", 12)+"\n", strings.Repeat("> ", 12)+"fim\n", 2)
 	for _, c := range []struct {
 		name, text string
 		edits      []Edit
@@ -75,6 +92,9 @@ func TestEditDocumentWithinTheTimeLimit(t *testing.T) {
 		{"one table", many("| a | b |\n|---|---|\n", "| abcdefgh%d | x |\n", "| fim | x |\n", 7), []Edit{{"fim", "o fim"}}, ""},
 		{"one quote", many("", "> abcdefgh%d\n>\n", "> fim\n", 2), []Edit{{"fim", "o fim"}}, ""},
 		{"one list of lists", many("", "- abcdefgh%d\n  - x\n  - y\n", "- fim\n", 10), []Edit{{"fim", "o fim"}}, ""},
+		{"a paragraph of escapes and entities", escaped, []Edit{{"começo", "o começo"}, {"fim", "o fim"}}, ""},
+		{"a paragraph changed by a hundred edits", numbered.String(), hundred, ""},
+		{"quotes inside quotes", nested, []Edit{{"fim", "o fim"}}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if len(c.text) > MaxMarkdown {
