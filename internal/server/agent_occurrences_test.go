@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/renatobardi/oute-draw/internal/dsl"
 )
 
 // Every old of up to five letters in every text of up to twelve, of an alphabet small enough to
@@ -26,7 +28,7 @@ func TestOccurrencesAreAllThePlaces(t *testing.T) {
 				want++
 			}
 		}
-		if got := occurrences(text, old); got != want {
+		if got := dsl.Occurrences(text, old); got != want {
 			t.Fatalf("%q in %q: %d, want %d", old, text, got, want)
 		}
 	}
@@ -45,7 +47,7 @@ func TestOccurrencesOfTheLargestTextWithinTime(t *testing.T) {
 	}
 	start := time.Now()
 	for _, old := range []string{"a", strings.Repeat("a", maxAgentMarkdown/2), strings.Repeat("a", 100_000) + "b", strings.Repeat("aaaaaaab", 10_000)} {
-		occurrences(text, old)
+		dsl.Occurrences(text, old)
 	}
 	if _, err := replaceOnce(string(marked), "document", edits, maxAgentMarkdown); err != nil {
 		t.Fatal(err)

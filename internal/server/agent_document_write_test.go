@@ -771,8 +771,6 @@ func writesOfAnother(t *testing.T, e *env, texts ...string) time.Duration {
 	return time.Since(start)
 }
 
-// byManyHands is a document of empty paragraphs, each by a copy of its own, in Yjs encoding v1:
-// deleted, every one leaves a mark of its own, and what results of a write over it grows.
 // byOne is a paragraph of that many letters, written at once by one person.
 func byOne(letters int) []byte {
 	d := &ydoc{client: browser}
@@ -803,6 +801,8 @@ func typedByTwo(letters int) []byte {
 	return yuint(out, 0)
 }
 
+// byManyHands is a document of empty paragraphs, each by a copy of its own, in Yjs encoding v1:
+// deleted, every one leaves a mark of its own, and what results of a write over it grows.
 func byManyHands(count int) []byte {
 	out := yuint(nil, count)
 	for i := range count {

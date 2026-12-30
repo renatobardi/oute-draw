@@ -14,9 +14,11 @@ import (
 // With -race the interpreter does not keep the time limit of the server, so this is not compiled
 // with it: there TestTheTimeLimitOfAnEditWithoutRace runs it in a process without.
 
-// The longest a call takes: the three tries, each on the largest document accepted, within the
-// time the server gives a request (requestTime). The text is at the ceiling of the size and of
-// the parts, and somebody writes at every try but the last.
+// The three tries of a call, each on the largest document accepted, within the time the server
+// gives a call that converts a document (documentCall), which is under what the proxy waits for
+// the app. Each try is one conversion, and has to fit the time of one (documentTimeout): past
+// it the answer would be 422, not 200. The text is at the ceiling of the size and of the parts,
+// and somebody writes at every try but the last.
 func TestThreeTriesOfAnEditOfTheLargestDocumentFitInARequest(t *testing.T) {
 	e := setup(t)
 	tok := e.token(editor, "read", "write")
@@ -42,7 +44,8 @@ func TestThreeTriesOfAnEditOfTheLargestDocumentFitInARequest(t *testing.T) {
 	if n != saveAttempts-1 || !strings.Contains(got.Markdown, "o fim") || !strings.Contains(got.Markdown, "pessoa 1") {
 		t.Errorf("%d writes meanwhile, answered %d bytes: %.200q … %q", n, len(got.Markdown), got.Markdown, got.Markdown[max(len(got.Markdown)-100, 0):])
 	}
-	if took > requestTime/2 {
-		t.Errorf("%v, over half of the %v a request has", took, requestTime)
+	// Half of the time of a call: the machine of CI is slower, and the line may not be free.
+	if took > documentCall/2 {
+		t.Errorf("%v, over half of the %v a call has", took, documentCall)
 	}
 }

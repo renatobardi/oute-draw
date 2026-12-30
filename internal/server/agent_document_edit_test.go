@@ -574,25 +574,24 @@ func TestAnEditTheEngineDoesNotMakeStoresNothing(t *testing.T) {
 	before := e.records(made.ID)
 	real := e.srv.docs
 	defer func() { e.srv.docs = real }()
-	// The state that results from the fake write has two bytes: that is how its reading is told
-	// from the reading of what is stored.
-	script := func(stored, result string) *dsl.Engine {
-		return dsl.New(fmt.Appendf(nil, `
-			const ok = JSON.stringify({ markdown: "um\n", warnings: [] });
-			globalThis.drawDocumentForAgent = (first) => { if (new Uint8Array(first).length === 2) { %s } %s };
-			globalThis.drawApplyMarkdown = () => JSON.stringify({ update: "AAA=", state: "AAA=", damaged: false, warnings: [] });`, result, stored), 1, 2*time.Second)
+	script := func(body string) *dsl.Engine {
+		return dsl.New(fmt.Appendf(nil, `globalThis.drawEditDocument = () => { %s };`, body), 1, 2*time.Second)
 	}
-	const fine, large = `return ok;`, `return JSON.stringify({ tooLarge: true });`
+	says := func(answer string) *dsl.Engine { return script("return JSON.stringify(" + answer + ");") }
 	for name, c := range map[string]struct {
 		docs   *dsl.Engine
 		status int
 		says   string
 	}{
-		"the text there is too large":       {script(large, fine), 413, "Markdown of this document is too large"},
-		"the resulting text is too large":   {script(fine, large), 413, "Markdown of this document is too large"},
-		"the reading takes too long":        {script(`for (;;) {}`, fine), 422, "too long"},
-		"the second reading takes too long": {script(fine, `for (;;) {}`), 422, "too long"},
-		"unreadable":                        {script(`return JSON.stringify({ unreadable: true });`, fine), 422, "damaged"},
+		"the text there, or the one that results, is too large to read": {says(`{ readTooLarge: true }`), 413, "Markdown of this document is too large"},
+		"the text that results is too large to write":                   {says(`{ over: true }`), 413, "this Markdown is too large"},
+		"the document that results is too large":                        {says(`{ tooLarge: true }`), 413, "too large to be read back"},
+		"the text that results is refused":                              {says(`{ problem: "não" }`), 422, "was not converted"},
+		"it takes too long":                                             {script(`for (;;) {}`), 422, "too long"},
+		"unreadable":                                                    {says(`{ unreadable: true }`), 422, "damaged"},
+		"no text":                                                       {says(`{ empty: true }`), 422, "no document yet"},
+		"an old that is not there":                                      {says(`{ refused: { edit: 2, count: 0 } }`), 422, "edit 2: old is not in the document"},
+		"an old that is there three times":                              {says(`{ refused: { edit: 1, count: 3 } }`), 422, "edit 1: old occurs 3 times"},
 	} {
 		e.srv.docs = c.docs
 		r := e.editDoc(tok.Secret, made.ID, -1, "um", "dois")
@@ -680,118 +679,5 @@ func TestAnOldThatOverlapsItselfOccursMoreThanOnce(t *testing.T) {
 	r = e.agent("POST", "/api/v1/scenes/"+drawing.ID+"/code/edits", tok.Secret, map[string]any{"edits": []codeEdit{{"ana", "x"}}})
 	if r.status != 422 || !strings.Contains(string(r.body), "edit 1: old occurs 2 times") {
 		t.Errorf("apply_diff = %d %s", r.status, r.body)
-	}
-}
-
-// An edit makes three conversions and has the turn for one at a time: after each, the turn goes
-// to who waits for it, and the edit stands in line again. So a reading is answered between two
-// of them, not turned away, be it of the neighbour or of the workspace of the edit. And each
-// conversion has the time of one: the edit is made, though the three together take longer than
-// anybody may wait.
-func TestAnEditGivesTheEngineBetweenItsConversions(t *testing.T) {
-	e, _, _ := twoTenants(t)
-	mine := e.token(alice, "read", "write")
-	made := e.create(mine, "")
-	e.storeUpdates(made.ID, []byte("slow one"))
-	var theirs tokenResp
-	e.want(e.do("POST", "/api/w/vizinho/tokens", bob, map[string]any{"name": "agente", "scopes": []string{"read"}}), 201).json(t, &theirs)
-	other := seedID(2, 3)
-	e.sql(`DELETE FROM scene_doc_updates WHERE scene_id = $1`, other)
-	e.storeUpdates(other, []byte("quick"))
-	own := e.create(mine, "")
-	e.storeUpdates(own.ID, []byte("quick"))
-
-	// The conversions of the drawing whose stored record has eight bytes take a second each,
-	// and so does the reading of the state they result in, which has two.
-	real := e.srv.docs
-	defer func() { e.srv.docs = real }()
-	e.srv.docs = dsl.New([]byte(`
-		const wait = (ms) => { const end = Date.now() + ms; while (Date.now() < end) {} };
-		const slow = (u) => { const n = new Uint8Array(u).length; if (n === 8 || n === 2) wait(1000); };
-		globalThis.drawDocumentForAgent = (first) => { slow(first); return JSON.stringify({ markdown: "um\n", warnings: [] }); };
-		globalThis.drawApplyMarkdown = () => { wait(1000); return JSON.stringify({ update: "AAA=", state: "AAA=", damaged: false, warnings: [] }); };`), 2, 10*time.Second)
-	// A reading waits 2.5 s at most, and the three conversions of the edit take 3 s.
-	e.srv.documentTurns.wait, e.srv.documentTurns.yield = 2500*time.Millisecond, 900*time.Millisecond
-
-	edit := make(chan resp)
-	go func() { edit <- e.editDoc(mine.Secret, made.ID, -1, "um", "dois") }()
-	for len(e.srv.documentTurns.reading) == 0 {
-		time.Sleep(10 * time.Millisecond)
-	}
-	before := e.records(made.ID)
-	same := make(chan resp)
-	go func() { same <- e.agent("GET", "/api/v1/scenes/"+own.ID+"/document", mine.Secret, nil) }()
-	if r := e.agent("GET", "/api/v1/scenes/"+other+"/document", theirs.Secret, nil); r.status != 200 {
-		t.Errorf("the reading of the neighbour = %d %s", r.status, r.body)
-	}
-	if r := <-same; r.status != 200 {
-		t.Errorf("the reading of another drawing of the workspace = %d %s", r.status, r.body)
-	}
-	select {
-	case r := <-edit:
-		t.Fatalf("the edit ended before the two readings: %d %s", r.status, r.body)
-	default:
-	}
-	if r := <-edit; r.status != 200 || e.records(made.ID) == before {
-		t.Errorf("the edit, a conversion at a time = %d %s", r.status, r.body)
-	}
-}
-
-// A change of several conversions stands in line again between them, and all its standing in
-// line together lasts no longer than the wait it came with: when that runs out it stops, without
-// the engine, and leaves the line of its workspace free.
-func TestAChangeStandsInLineForNoLongerThanItsWait(t *testing.T) {
-	turns := &documentTurns{reading: make(chan struct{}, 1), wait: 300 * time.Millisecond}
-	ctx := context.Background()
-	mine, ok, err := turns.take(ctx, "a")
-	if !ok || err != nil {
-		t.Fatalf("the first turn: %v %v", ok, err)
-	}
-	// Nobody waits: it has the engine again at once, with the wait it had.
-	if ok, err := mine.again(ctx); !ok || err != nil || mine.left < 250*time.Millisecond {
-		t.Fatalf("again with nobody in line: %v %v, %v left", ok, err, mine.left)
-	}
-	// A neighbour waits, and then keeps the engine for longer than what is left of the wait.
-	neighbour := make(chan *documentTurn)
-	go func() {
-		theirs, _, _ := turns.take(ctx, "b")
-		neighbour <- theirs
-	}()
-	for {
-		if v, ok := turns.spaces.Load("b"); ok && len(v.(chan struct{})) == 1 {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(200 * time.Millisecond) // it is in the line for the engine by now
-	start := time.Now()
-	ok, err = mine.again(ctx)
-	theirs := <-neighbour
-	if ok || err != nil || theirs == nil {
-		t.Fatalf("again behind a neighbour who stays: %v %v, neighbour %v", ok, err, theirs)
-	}
-	if took := time.Since(start); took < 200*time.Millisecond || took > 2*time.Second {
-		t.Errorf("stood in line for %v, with a wait of %v", took, turns.wait)
-	}
-	mine.done()
-	if len(turns.reading) != 1 {
-		t.Fatal("the turn that gave up took the engine from the neighbour")
-	}
-	// Its workspace is free for the next call, which waits for the neighbour.
-	next := make(chan bool)
-	go func() {
-		again, ok, _ := turns.take(ctx, "a")
-		if ok {
-			again.done()
-		}
-		next <- ok
-	}()
-	time.Sleep(50 * time.Millisecond)
-	theirs.done()
-	if !<-next {
-		t.Error("the next call of the workspace did not get the turn")
-	}
-	if len(turns.reading) != 0 {
-		t.Error("the engine is still taken")
 	}
 }
