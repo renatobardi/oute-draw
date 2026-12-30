@@ -429,10 +429,11 @@ export const importPage = (page: Page): Imported => {
     if (kind === "text") {
       main = push(textElement(label, box, null, wraps), meta, groups);
       // A exportação daqui escreve a caixa que o canvas mediu, e é em volta do meio dela que o texto gira. Presa no alto,
-      // a caixa volta inteira. Sem quebra, a que tem a altura de uma linha do texto também, e dá a entrelinha dele.
+      // a caixa volta inteira. O texto no meio, sem quebra, na caixa que tem a altura de uma linha, também, e ela dá a
+      // entrelinha dele.
       const pinned = label.valign === "top" && label.drop === 0 && box.h > 0;
       const oneLine = box.h / label.size;
-      const single = !wraps && !label.text.includes("\n") && oneLine > LINES[0] - 0.001 && oneLine < LINES[1] + 0.001;
+      const single = label.valign === "middle" && !wraps && !label.text.includes("\n") && oneLine > LINES[0] - 0.001 && oneLine < LINES[1] + 0.001;
       if (box.w > 0 && (pinned || single)) Object.assign(main, { x: box.x, y: box.y, width: box.w, height: box.h, ...(single && !pinned ? { lineHeight: Math.round(oneLine * 10_000) / 10_000 } : {}) });
       main.angle = angle;
       main.link = link;
