@@ -2,6 +2,7 @@ package server
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -48,4 +49,36 @@ func TestTheServerTakesWhatTheScreensAsk(t *testing.T) {
 		t.Errorf("only %d requests in the file", len(lines))
 	}
 	t.Logf("%d requests of the screens, %d refused", len(lines), refused)
+}
+
+// A search with a NUL is a search without it, on the list of the screens and on the list of
+// the agents: both ask the same query, and Postgres keeps no NUL in text.
+func TestSearchWithNULListsForScreensAndAgents(t *testing.T) {
+	e := setup(t)
+	e.newScene("ab")
+	e.newScene("outro")
+	secret := e.token(admin, "read").Secret
+	for _, q := range []string{"a%00b", "%00ab%00", "%00"} {
+		want := []string{"ab"}
+		if q == "%00" {
+			want = []string{"outro", "ab"} // nothing to search for: the whole list, newest first
+		}
+		if got := e.titles("/api/scenes?q="+q, admin); !slices.Equal(got, want) {
+			t.Errorf("screens, q=%s: %v, want %v", q, got, want)
+		}
+		r := e.agent("GET", "/api/v1/scenes?q="+q, secret, nil)
+		if r.status != 200 {
+			t.Errorf("agents, q=%s = %d %.80s", q, r.status, r.body)
+			continue
+		}
+		var list []sceneSummary
+		r.json(t, &list)
+		got := []string{}
+		for _, s := range list {
+			got = append(got, s.Title)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("agents, q=%s: %v, want %v", q, got, want)
+		}
+	}
 }
