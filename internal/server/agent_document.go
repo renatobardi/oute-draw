@@ -107,37 +107,88 @@ func convertInTurn[T any](ctx context.Context, t *documentTurns, f func(context.
 	return f(ctx)
 }
 
-// read waits for the turn of a workspace to convert a document, to read it or to write it. ok is false when the wait ran
-// out; otherwise the caller calls done when it ends.
+// documentTurn is the place of a workspace in the line and, while it has it, the engine.
+type documentTurn struct {
+	t     *documentTurns
+	space chan struct{}
+	// left is how long it may still stand in line, of the wait it came with.
+	left time.Duration
+	// engine: it has the engine now.
+	engine bool
+}
+
+// read waits for the turn of a workspace to make one conversion of a document. ok is false when the wait ran out;
+// otherwise the caller calls done when it ends.
 func (t *documentTurns) read(ctx context.Context, workspaceID string) (done func(), ok bool, err error) {
-	v, _ := t.spaces.LoadOrStore(workspaceID, make(chan struct{}, 1))
-	space := v.(chan struct{})
-	wait := time.NewTimer(t.wait)
-	defer wait.Stop()
-	select {
-	case space <- struct{}{}:
-	case <-wait.C:
-		return nil, false, nil
-	case <-ctx.Done():
-		return nil, false, ctx.Err()
-	}
-	if err := t.yieldToExports(ctx); err != nil {
-		<-space
+	turn, ok, err := t.take(ctx, workspaceID)
+	if !ok {
 		return nil, false, err
 	}
+	return turn.done, true, nil
+}
+
+// take is read for a change that may make more than one conversion: it gives the engine between them (again).
+func (t *documentTurns) take(ctx context.Context, workspaceID string) (turn *documentTurn, ok bool, err error) {
+	v, _ := t.spaces.LoadOrStore(workspaceID, make(chan struct{}, 1))
+	u := &documentTurn{t: t, space: v.(chan struct{}), left: t.wait}
+	start := time.Now()
+	wait := time.NewTimer(u.left)
+	defer wait.Stop()
 	select {
-	case t.reading <- struct{}{}:
-		return func() {
-			<-t.reading // the engine first, to the workspace already in line
-			<-space
-		}, true, nil
+	case u.space <- struct{}{}:
 	case <-wait.C:
-		<-space
 		return nil, false, nil
 	case <-ctx.Done():
-		<-space
 		return nil, false, ctx.Err()
 	}
+	u.left -= time.Since(start)
+	if ok, err := u.line(ctx); !ok {
+		u.done()
+		return nil, false, err
+	}
+	return u, true, nil
+}
+
+// line stands in the line for the engine, first come first served, for what is left of the wait.
+func (u *documentTurn) line(ctx context.Context) (ok bool, err error) {
+	start := time.Now()
+	defer func() { u.left -= time.Since(start) }()
+	wait := time.NewTimer(max(u.left, 0))
+	defer wait.Stop()
+	if err := u.t.yieldToExports(ctx); err != nil {
+		return false, err
+	}
+	select {
+	case u.t.reading <- struct{}{}: // nobody ahead: no wait to run out
+		u.engine = true
+		return true, nil
+	default:
+	}
+	select {
+	case u.t.reading <- struct{}{}:
+		u.engine = true
+		return true, nil
+	case <-wait.C:
+		return false, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
+// again gives the engine to who is in line for it, and stands in that line again: between two conversions of one
+// change, so that nobody waits for more than one. The wait is the one the turn came with, not a new one. ok is false
+// when it ran out: the turn no longer has the engine.
+func (u *documentTurn) again(ctx context.Context) (ok bool, err error) {
+	u.engine = false
+	<-u.t.reading
+	return u.line(ctx)
+}
+
+func (u *documentTurn) done() {
+	if u.engine {
+		<-u.t.reading // the engine first, to the workspace already in line
+	}
+	<-u.space
 }
 
 type sceneDocument struct {
@@ -219,8 +270,14 @@ type documentWritten struct {
 	Warnings []string `json:"warnings" jsonschema:"o que foi convertido em outra coisa, e o que pode ter se perdido"`
 }
 
-// documentChange is what takes the stored records of a document to what a call asks.
-type documentChange func(ctx context.Context, updates [][]byte) (dsl.Applied, error)
+// documentChange is what takes the stored records of a document to what a call asks. Each
+// conversion it makes goes through convert.
+type documentChange func(updates [][]byte, convert conversion) (dsl.Applied, error)
+
+// conversion runs one conversion of a change, with the engine for it alone. The first has the
+// turn the change came with. Before each of the others the engine goes to who waits for it, and
+// the change stands in line again: however many it makes, nobody waits for more than one.
+type conversion func(f func(context.Context) error) error
 
 // errDocumentChanged: the document is no longer the one the change was to be made from.
 var errDocumentChanged = refuse(http.StatusConflict, "the document changed since the version you read: read it again and redo your change; nothing was written")
@@ -262,8 +319,12 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	if !c.can(scopeRead) {
 		convert = s.docs.ApplyMarkdownUnread
 	}
-	err = s.changeDocument(ctx, c, &out, last, func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
-		return convert(ctx, updates, markdown)
+	err = s.changeDocument(ctx, c, &out, last, func(updates [][]byte, one conversion) (applied dsl.Applied, err error) {
+		err = one(func(ctx context.Context) (err error) {
+			applied, err = convert(ctx, updates, markdown)
+			return err
+		})
+		return applied, err
 	})
 	return out, err
 }
@@ -276,14 +337,14 @@ func (s *Server) changeDocument(ctx context.Context, c *agentCall, out *document
 	busy := refuse(http.StatusServiceUnavailable, "busy converting other documents: nothing was written, try again in a few seconds")
 	applied, err := func() (dsl.Applied, error) {
 		// The turn comes before the document is in memory, and ends before the write.
-		done, ok, err := s.documentTurns.read(ctx, c.token.WorkspaceID)
+		turn, ok, err := s.documentTurns.take(ctx, c.token.WorkspaceID)
 		if !ok {
 			if err == nil {
 				err = busy
 			}
 			return dsl.Applied{}, err
 		}
-		defer done()
+		defer turn.done()
 		stored, err := s.store.GetDocument(ctx, id)
 		if err != nil {
 			return dsl.Applied{}, err
@@ -291,8 +352,21 @@ func (s *Server) changeDocument(ctx context.Context, c *agentCall, out *document
 		if stored.Last != last {
 			return dsl.Applied{}, errDocumentChanged
 		}
-		return convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (dsl.Applied, error) {
-			return change(ctx, stored.Updates)
+		first := true
+		return change(stored.Updates, func(f func(context.Context) error) error {
+			if !first {
+				if ok, err := turn.again(ctx); !ok {
+					if err == nil {
+						err = busy
+					}
+					return err
+				}
+			}
+			first = false
+			_, err := convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (struct{}, error) {
+				return struct{}{}, f(ctx)
+			})
+			return err
 		})
 	}()
 	var known *agentError

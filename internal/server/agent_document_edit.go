@@ -32,9 +32,14 @@ func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string,
 	}
 	out := documentEdited{documentWritten: documentWritten{ID: sc.ID, URL: c.summary(sc.SceneMeta).URL}}
 	noDocument := refuse(http.StatusUnprocessableEntity, "this drawing has no document yet: write it with update_document; nothing was changed")
-	convert := func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
-		doc, err := s.docs.AgentDocument(ctx, updates)
-		if err != nil {
+	// Three conversions, one after the other, each with the engine for it alone and with the time
+	// of one: the reading, the writing, and the reading of what was written.
+	change := func(updates [][]byte, one conversion) (applied dsl.Applied, err error) {
+		var doc, after dsl.Document
+		if err = one(func(ctx context.Context) (err error) {
+			doc, err = s.docs.AgentDocument(ctx, updates)
+			return err
+		}); err != nil {
 			return dsl.Applied{}, err
 		}
 		if strings.TrimSpace(doc.Markdown) == "" {
@@ -46,28 +51,21 @@ func (s *Server) agentEditDocument(ctx context.Context, c *agentCall, id string,
 		if err != nil {
 			return dsl.Applied{}, err
 		}
-		applied, err := s.docs.ApplyMarkdown(ctx, updates, markdown)
-		if err != nil {
+		if err = one(func(ctx context.Context) (err error) {
+			applied, err = s.docs.ApplyMarkdown(ctx, updates, markdown)
+			return err
+		}); err != nil {
 			return applied, err
 		}
 		// What is read back, which is what the next edit quotes.
-		after, err := s.docs.AgentDocument(ctx, [][]byte{applied.State})
+		err = one(func(ctx context.Context) (err error) {
+			after, err = s.docs.AgentDocument(ctx, [][]byte{applied.State})
+			return err
+		})
 		if err == nil && len(after.Markdown) > answer {
 			err = refuse(http.StatusRequestEntityTooLarge, "the text that results is too large for the answer (over %d bytes); nothing was written. A tool answers less than the route POST /api/v1/scenes/%s/document/edits", answer, id)
 		}
 		out.Markdown = after.Markdown
-		return applied, err
-	}
-	// Three conversions, one after the other, in one turn. Together they have the time the wait
-	// of the one behind counts on, which is that of one conversion (documentWait).
-	change := func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
-		turn, cancel := context.WithTimeout(ctx, s.documentTurns.wait-s.documentTurns.yield)
-		defer cancel()
-		applied, err := convert(turn, updates)
-		// The turn ran out, and not the request nor the conversion, which an export interrupts.
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			err = dsl.ErrTimeout
-		}
 		return applied, err
 	}
 	for attempt := 1; ; attempt++ {
