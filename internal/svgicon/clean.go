@@ -153,6 +153,9 @@ func roundCorners(n *node, rules classes, w, h float64) {
 		if ry == auto {
 			y = x
 		}
+		// A side in pt, cm or mm is drawn as that many user units, unconverted: the rect is
+		// smaller than SVG has it, and the corner keeps its proportion to it.
+		x, y = x/taken(get(n, "width")), y/taken(get(n, "height"))
 		n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool { return a.Name.Local == "rx" || a.Name.Local == "ry" })
 		if rx != auto || ry != auto {
 			// Six digits: a computed one is not to take twenty letters in the file. And a number
@@ -164,6 +167,16 @@ func roundCorners(n *node, rules classes, w, h float64) {
 	for _, c := range n.children {
 		roundCorners(c, rules, w, h)
 	}
+}
+
+// taken is how many user units SVG makes of each one the renderer takes a side to have.
+func taken(side string) float64 {
+	for _, unit := range []string{"pt", "cm", "mm"} {
+		if strings.HasSuffix(strings.TrimSpace(side), unit) {
+			return units[unit]
+		}
+	}
+	return 1
 }
 
 // flatGradients replaces every `url(#id)` that points at a gradient by one colour, the average
