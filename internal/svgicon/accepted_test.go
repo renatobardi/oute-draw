@@ -1,7 +1,6 @@
 package svgicon
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -49,14 +48,18 @@ func TestWhatWasAcceptedStillIs(t *testing.T) {
 	cases["um style muito longo com um gradiente transparente"] = veil + `<rect width="24" height="24" style="` + strings.Repeat("fill:url(#g);", 4900) + `"/>`
 	cases["muitos elementos com preenchimento e contorno transparentes"] = veil + many(`<path d="M0 0h9v9z" fill="url(#g)" stroke="url(#g)"/>`)
 
-	painter := NewPainter()
-	painter.timeout, painter.wait = 20e9, 20e9
+	// Painted here and not in the child process: the same code, and there are too many cases
+	// to start one for each.
 	for name, body := range cases {
 		in := icon(body)
 		if len(in) > MaxSize {
 			t.Fatalf("%s: %d bytes, more than MaxSize", name, len(in))
 		}
-		if _, err := painter.PNG(context.Background(), []byte(in)); err != nil {
+		clean, err := Clean([]byte(in))
+		if err == nil {
+			_, err = paint(clean)
+		}
+		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
