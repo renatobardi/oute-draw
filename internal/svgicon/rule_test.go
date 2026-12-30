@@ -417,7 +417,9 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 		// The corner SVG gives the rect, in the proportion to its sides the renderer draws them at.
 		wantX, wantY := corner(x, y, w, h)
 		wantX, wantY = wantX*side.sx, wantY*side.sy
-		// Twelve digits: every one a file is likely to write, and none of the noise of the sums.
+		// Written the plain way, to twelve digits: the picture is the same but for the noise of
+		// the sums, which the code does not round away (it would move what the renderer already
+		// read by its last bit).
 		num := func(f float64) string { return strconv.FormatFloat(f, 'g', 12, 64) }
 		same := `<rect width="` + num(w*side.sx) + `" height="` + num(h*side.sy) + `" rx="` + num(wantX) + `" ry="` + num(wantY) + `"/>`
 		key := wrap(same)
@@ -433,7 +435,7 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 		// one. A rect drawn a pixel or two wide has no corner to look at.
 		_, _, _, a := img.At(1, (Side-h*Side/w)/2+1).RGBA()
 		switch {
-		case !bytes.Equal(img.Pix, plain[key].Pix):
+		case apart(img, plain[key]) > noise:
 			corners.breakf("%s: not painted as %s\n\t%s", name, same, svg)
 		case side.sx < .1:
 		case wantX >= 4 && wantY >= 4 && a>>8 > 40, (wantX == 0 || wantY == 0) && a>>8 < 200:
@@ -495,6 +497,30 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 		for _, x := range append(pair, "6pt", "2mm", ".2cm") {
 			for _, y := range append(pair, "6pt", "2mm", ".2cm") {
 				rectOf(fmt.Sprintf("rx %q e ry %q num rect de %s por %s", x, y, side.w, side.h), said('a', x), said('s', y), bare, side)
+			}
+		}
+	}
+
+	// What the renderer already read as SVG has it: both radii by their attributes, in user
+	// units, px or a percentage. It paints them to the pixel as it did, and it is touchy: the
+	// last bit of a radius moves a pixel.
+	already := []string{"0", "8", "4", "2.5", "7.123456789", "0.000001", "1e1", "1E1", "8.", "+8", ".5", " 8 ", "8px", "25%", "12.5%", "33.333333%", "8 %",
+		"100", "1e3", "1e-3"}
+	for _, size := range []string{`width="24" height="24"`, `width="20" height="10"`, `width="10" height="20"`, `x="2" y="3" width="17" height="9"`} {
+		for _, x := range already {
+			for _, y := range already {
+				svg := icon(`<rect ` + size + ` rx="` + x + `" ry="` + y + `"/>`)
+				name := fmt.Sprintf("rx %q e ry %q, que o pintor já lia, num rect de %s", x, y, size)
+				img := accept(name, svg)
+				if img == nil {
+					continue
+				}
+				corners.cases++
+				if as, err := paint([]byte(svg)); err != nil {
+					t.Fatalf("%s: the renderer alone: %v", name, err)
+				} else if !bytes.Equal(img.Pix, as.(*image.RGBA).Pix) {
+					corners.breakf("%s: not painted as the renderer paints the file as it is\n\t%s", name, svg)
+				}
 			}
 		}
 	}
@@ -612,4 +638,22 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 			t.Errorf("%s: %d de %d combinações falham. As primeiras:\n%s", rule, c.broken, c.cases, strings.Join(c.first, "\n"))
 		}
 	}
+}
+
+// noise is how far the last bit of a radius moves a pixel of the renderer: 10vw of 48 is 4.8
+// by hand and 4.800000000000001 by the sum, and the edge of the rect comes out up to 12 levels
+// of 255 away. A radius that is wrong moves whole pixels.
+const noise = 16
+
+// apart is the most any channel of any pixel differs between two pictures of one size.
+func apart(a, b *image.RGBA) int {
+	most := 0
+	for i := range a.Pix {
+		d := int(a.Pix[i]) - int(b.Pix[i])
+		if d < 0 {
+			d = -d
+		}
+		most = max(most, d)
+	}
+	return most
 }
