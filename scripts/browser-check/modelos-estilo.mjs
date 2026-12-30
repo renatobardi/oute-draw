@@ -407,21 +407,19 @@ if (SO.includes("8") && FASE === "depois") {
   const casos = [
     // O modelo de dados fica de fora (#553): a tabela (#443) não tem texto preso a uma caixa, o nome fica no cabeçalho.
     // Na grade (#444) o cartão e o nome são um grupo: o clique pega os dois.
-    ["Retro", "retro", TEXTOS.retro.cartao, false],
-    ["Roadmap", "roadmap", TEXTOS.roadmap.outro, false],
+    ["Retro", "retro", TEXTOS.retro.cartao],
+    ["Roadmap", "roadmap", TEXTOS.roadmap.outro],
     // No diagrama por código o nó e o nome são um grupo: o clique pega os dois.
-    ["Fluxo", "fluxo", TEXTOS.flow.passo, false],
+    ["Fluxo", "fluxo", TEXTOS.flow.passo],
   ];
-  for (const [nome, slug, texto, sozinha] of casos) {
+  for (const [nome, slug, texto] of casos) {
     const { ctx, page } = await nova(1280);
     const id = await criar(page, nome);
     await abrir(page, id);
     const antes = await salvo(page, id);
     const alvo = comTexto(texto)(antes);
     const tela = await paraTela(page, antes);
-    if (sozinha) await page.keyboard.down("Control");
     await page.mouse.click(...tela(alvo.x + 16, alvo.y + 8));
-    if (sozinha) await page.keyboard.up("Control");
     await page.waitForTimeout(800);
     // A alça do canto de baixo à direita fica um pouco fora da seleção.
     let depois = antes;
