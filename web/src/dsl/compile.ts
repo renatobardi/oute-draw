@@ -37,7 +37,7 @@ export type DslMeta =
   // Lateral esquerda, lateral direita ou corpo do cilindro de um bloco (#447).
   | { k: "nside"; id: string; part: "left" | "right" | "body" }
   | { k: "nlabel" | "ncaption" | "icon"; id: string }
-  | { k: "group"; gid: string; name: string; parent: string | null; order: number; declared?: Role; eff: Role; doc?: DslDocument }
+  | { k: "group"; gid: string; name: string; parent: string | null; order: number; declared?: Role; eff: Role; doc?: DslDocument; lane?: "x" | "y" }
   | { k: "gpill" | "gname"; gid: string }
   | ({ k: "edge"; i: number; from: string; to: string; ends?: DiagramEdge["ends"] } & Partial<EdgeRoute>)
   // Tabela (#440). `table` no nó: é uma entidade; `grid`: é o quadro de uma tabela simples, com quantas colunas e linhas ela
@@ -164,7 +164,9 @@ export const compileLayout = (d: Diagram, layout: Layout, source: string, finish
     const eff = effectiveRole(d, g.role, g.parent);
     const color = ROLE_COLORS[eff].stroke;
     const groups = [`dsl-gg-${g.key}`];
-    const meta: DslMeta = { k: "group", gid: g.key, name: g.name, parent: g.parent, order: g.order, declared: g.role, eff, doc: takeDoc() };
+    // Na raia, a faixa diz em que eixo as faixas se empilham: o quadro de uma raia colada num desenho de outro tipo se reconhece sozinho (#589).
+    const lane = d.kind === "swimlane" ? (d.style.direction === "down" || d.style.direction === "up" ? "x" : "y") : undefined;
+    const meta: DslMeta = { k: "group", gid: g.key, name: g.name, parent: g.parent, order: g.order, declared: g.role, eff, doc: takeDoc(), ...(lane ? { lane } : {}) };
     // Vista isométrica: o grupo é um piso, o retângulo do plano girado, com a etiqueta sobre o canto de cima.
     const corners = layout.iso ? floorCorners(layout.iso, layout.iso.floors[g.key]) : undefined;
     if (corners) {
