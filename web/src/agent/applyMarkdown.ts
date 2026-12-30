@@ -10,7 +10,7 @@ import { toBase64 } from "../document/sync.ts";
 import { emptiedSize } from "./emptied.ts";
 import { keyOf, LISTS, mergeChildren, Rewrites, type Reading } from "./mergeDocument.ts";
 import { MarkdownRefused, markdownParser } from "./parseMarkdown.ts";
-import { open, type Opened } from "./records.ts";
+import { open, type Opened, type Read } from "./records.ts";
 
 /** O maior documento que a leitura aceita: `MaxDocument`, no servidor (internal/dsl/document.go). */
 export const MAX_DOCUMENT = 1 << 20;
@@ -19,7 +19,7 @@ export const MAX_DOCUMENT = 1 << 20;
  * O maior texto gravado que se lê de novo para achar o que não mudou, em caracteres: o dobro do que um agente pode
  * mandar (`MaxMarkdown`, no servidor). O que passa disso não teria como voltar igual.
  */
-const MAX_READING = 200_000;
+export const MAX_READING = 200_000;
 
 /**
  * Sem o escopo `read`, o tamanho se recusa por duas contas que não se misturam, e a soma das duas cabe no documento: a
@@ -94,13 +94,17 @@ const storedAloneIsTooLarge = (doc: Y.Doc, size: number, damaged: boolean) => {
   return (damaged ? size + emptied.erasing : emptied.size) > MAX_MARKS;
 };
 
+/** Os registros já abertos e lidos por quem chama, que depois lê neles o resultado. */
+export type OpenedAndRead = Opened & { read: Read };
+
 /**
  * A mudança que leva o documento ao Markdown inteiro de um agente. Não há conversão pela metade: dá certo ou recusa.
  *
  * `blind` é quem não pode ler o documento: a junção é a mesma, e a recusa por tamanho não diz se um trecho do texto
- * já estava lá. `opened` são os mesmos registros já abertos por quem chama, que depois lê neles o resultado.
+ * já estava lá. Com `opened`, os registros não são abertos nem lidos de novo, e o texto novo não é lido de volta aqui:
+ * quem chama lê o resultado.
  */
-export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = false, opened?: Opened): ApplyAnswer => {
+export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = false, opened?: OpenedAndRead): ApplyAnswer => {
   try {
     return apply(updates, markdown, blind, opened);
   } catch (error) {
@@ -110,7 +114,7 @@ export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = f
   }
 };
 
-const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?: Opened): ApplyAnswer => {
+const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?: OpenedAndRead): ApplyAnswer => {
   const parse = markdownParser();
   const schema = getSchema([...baseExtensions, Figure]);
   /** Os blocos como o editor os tem, conferidos contra o schema dele. */
@@ -128,7 +132,7 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
     const { blocks, size, warnings: said } = parse(markdown);
     if (size > MAX_DOCUMENT) throw new MarkdownTooLarge(size);
     for (const w of said) warnings.add(w);
-    toAgentMarkdown({ type: "doc", content: blocks });
+    if (!opened) toAgentMarkdown({ type: "doc", content: blocks });
     return nodesOf(blocks);
   };
   const fresh = convert();
@@ -175,7 +179,11 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
     const readingOf = (old: JSONContent[]): Reading[] | null => {
       let read, seen;
       try {
-        read = agentLines({ type: "doc", content: old }, MAX_READING);
+        // Quem chamou já leu estes mesmos blocos, com este mesmo teto: a leitura é a dele.
+        if (opened && old === opened.read.content) {
+          if (!opened.read.lines) return null;
+          read = { markdown: opened.read.markdown, lines: opened.read.lines };
+        } else read = agentLines({ type: "doc", content: old }, MAX_READING);
         seen = parse(read.markdown);
       } catch (error) {
         // Não cabe no que se compara, ou a leitura escreve algo que aqui se recusa: não há como ter voltado igual.
@@ -206,12 +214,19 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
     // Sempre dentro do próprio documento: uma mudança feita noutro pode trazer o número de cópia de quem já escreveu
     // aqui (o interpretador sorteia poucos), e o Yjs a ignoraria como já sabida.
     doc.transact(() =>
-      mergeChildren(doc, doc.getXmlFragment(DOC_FIELD), fresh, rewrites, {
-        readingOf,
-        changed: (node) => {
-          if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
+      mergeChildren(
+        doc,
+        doc.getXmlFragment(DOC_FIELD),
+        fresh,
+        rewrites,
+        {
+          readingOf,
+          changed: (node) => {
+            if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
+          },
         },
-      }),
+        opened?.read.content,
+      ),
     );
     if (rewrites.any()) warnings.add(REWRITTEN);
     const joined = answer(changes, Y.encodeStateAsUpdate(doc), damaged);

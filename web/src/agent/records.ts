@@ -1,4 +1,5 @@
 // Os registros do documento, como o servidor os guarda.
+import type { JSONContent } from "@tiptap/core";
 import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
@@ -10,6 +11,16 @@ export interface Opened {
   damaged: number;
   /** Nenhum pôde. */
   unreadable: boolean;
+}
+
+/**
+ * O documento aberto como um agente acabou de lê-lo: os blocos, o Markdown deles e as linhas que cada um ocupa nele.
+ * `lines` é null quando a leitura passa do que a junção compara.
+ */
+export interface Read {
+  content: JSONContent[];
+  markdown: string;
+  lines: Map<number, [number, number]> | null;
 }
 
 /** Os registros do documento juntos, do mais antigo ao mais novo. */

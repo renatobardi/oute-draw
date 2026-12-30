@@ -1,8 +1,10 @@
 // A troca de trechos do documento de um desenho (issue #519): numa abertura só, ele é lido, o texto é trocado e o
 // resultado é juntado a ele e lido de novo. Só o servidor chama (internal/dsl/document.go).
-import { MarkdownTooLarge, toAgentMarkdown } from "../document/markdown.ts";
+import type { JSONContent } from "@tiptap/core";
+
+import { MarkdownTooLarge, agentLines, toAgentMarkdown } from "../document/markdown.ts";
 import { toBase64 } from "../document/sync.ts";
-import { applyMarkdown, letGo, type Applied } from "./applyMarkdown.ts";
+import { applyMarkdown, letGo, MAX_READING, type Applied } from "./applyMarkdown.ts";
 import { contentOf, open } from "./records.ts";
 
 /**
@@ -17,29 +19,38 @@ export type EditAnswer = (Applied & { markdown: string }) | Record<string, unkno
 export const editDocument = (updates: Uint8Array[], replace: Replace): EditAnswer => {
   const opened = open(updates);
   if (opened.unreadable) return { unreadable: true };
-  /** O documento como um agente o lê agora; `null` quando o Markdown dele passa do que se devolve. */
-  const reading = (): string | null => {
+  // A leitura de antes serve duas vezes: é o texto em que as trocas são feitas, e é como a junção sabe o que quem mandou
+  // o texto novo tinha lido. Por isso vem com as linhas de cada bloco, e com o teto do que a junção compara.
+  const content: JSONContent[] = contentOf(opened.doc)?.content ?? [];
+  const doc = { type: "doc", content };
+  let read: { markdown: string; lines: Map<number, [number, number]> | null } = { markdown: "", lines: null };
+  try {
+    if (content.length) read = agentLines(doc, MAX_READING);
+  } catch (error) {
+    if (!(error instanceof MarkdownTooLarge)) throw error;
+    // Passa do que a junção compara: lê-se inteiro, e a junção não compara, como numa escrita do texto todo.
     try {
-      const json = contentOf(opened.doc);
-      return json ? toAgentMarkdown(json).markdown : "";
+      read = { markdown: toAgentMarkdown(doc).markdown, lines: null };
     } catch (error) {
-      if (error instanceof MarkdownTooLarge) return null;
+      if (error instanceof MarkdownTooLarge) return { readTooLarge: true };
       throw error;
     }
-  };
-  const before = reading();
-  if (before === null) return { readTooLarge: true };
-  const replaced = replace(before);
+  }
+  const replaced = replace(read.markdown);
   if (typeof replaced.text !== "string") return replaced;
-  // O que a leitura montou não fica na memória ao lado da junção.
-  letGo();
-  const applied = applyMarkdown(updates, replaced.text, false, opened);
+  // A junção não confere antes se o texto novo se lê de volta: ele é lido logo abaixo, do documento já mudado, e nada
+  // é gravado se não couber.
+  const applied = applyMarkdown(updates, replaced.text, false, { ...opened, read: { content, ...read } });
   if (!("state" in applied)) return applied;
   // O que se lê de volta, que é o que a próxima troca cita: o mesmo documento, com a mudança já nele.
   letGo();
-  const markdown = reading();
-  if (markdown === null) return { readTooLarge: true };
-  return { ...applied, markdown };
+  try {
+    const json = contentOf(opened.doc);
+    return { ...applied, markdown: json ? toAgentMarkdown(json).markdown : "" };
+  } catch (error) {
+    if (error instanceof MarkdownTooLarge) return { tooLarge: true };
+    throw error;
+  }
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */
