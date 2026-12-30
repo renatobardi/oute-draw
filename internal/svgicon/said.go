@@ -198,7 +198,8 @@ func init() {
 }
 
 // readLength reads a radius: auto, or a number from zero up with a CSS unit, a percentage or
-// nothing after it. The number is read as the renderer reads the sides of the same rect.
+// nothing after it. The number is read by what the renderer reads one with (strconv), so a
+// radius it read before is still read.
 func readLength(v string) (length, bool) {
 	v = strings.ToLower(v)
 	if v == "auto" {

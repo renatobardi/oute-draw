@@ -140,8 +140,9 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 
 // roundCorners writes out the two radii of a rect as numbers, in a picture of w by h. With
 // only one of rx and ry, or the other "auto", SVG rounds both by it, and the renderer (oksvg)
-// took the other as zero and painted a square corner (the Azure icons: #398). It reads them
-// from the attributes only, and refuses the whole file on one it cannot read.
+// took the other as zero and painted a square corner (the Azure icons: #398). The renderer
+// reads them from the attributes only, and refuses the whole file on one it cannot read: here
+// they are read as CSS has them (said.go) and written back as two numbers.
 func roundCorners(n *node, rules classes, w, h float64) {
 	if n.name == "rect" {
 		said := rules.look(n)
@@ -158,9 +159,11 @@ func roundCorners(n *node, rules classes, w, h float64) {
 		x, y = x/taken(get(n, "width")), y/taken(get(n, "height"))
 		n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool { return a.Name.Local == "rx" || a.Name.Local == "ry" })
 		if rx != auto || ry != auto {
-			// Six digits: a computed one is not to take twenty letters in the file. And a number
-			// the renderer reads, which keeps a radius to half the side whatever its size.
-			digits := func(f float64) string { return strconv.FormatFloat(math.Min(f, math.MaxFloat64), 'g', 6, 64) }
+			// Twelve digits: every one a file is likely to write, so a radius the renderer already
+			// read is painted to the pixel as it was, and none of the noise of a sum, which would
+			// take twenty letters in the file. And a number the renderer reads: it keeps a radius
+			// to half the side, whatever its size.
+			digits := func(f float64) string { return strconv.FormatFloat(math.Min(f, math.MaxFloat64), 'g', 12, 64) }
 			n.attrs = append(n.attrs, attr("rx", digits(x)), attr("ry", digits(y)))
 		}
 	}
