@@ -5,8 +5,11 @@
 //   3. Outro estilo pronto tira a paleta; um Ctrl+Z desfaz a troca inteira; reabrir o desenho o mostra marcado.
 //   4. Teclado com o foco no painel: Delete, Backspace, Esc, Tab e setas não mudam o desenho.
 //   5. Larguras de 768 a 1100 px, com o painel aberto e fechado (só no tema claro).
+//   6. Com o Alto contraste ligado: Texto, o chip marcado de novo (volta ao estilo base), Estilo do time e cada botão do
+//      cabeçalho; o teclado com "Compartilhar" aberto.
+//   7. Traço e trama feitos à mão: o repintar de Cor os mantém, e sair do Alto contraste devolve só o que ele deu.
 // Dados de teste só: o repositório é público. Uso:
-//   PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [PLAYWRIGHT_EXECUTABLE=…] node estilo-alto-contraste.mjs [antes|depois]
+//   PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [PLAYWRIGHT_EXECUTABLE=…] node estilo-alto-contraste.mjs [antes|depois|acoes|mao-antes|mao-depois]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -97,6 +100,202 @@ async function desenho(width, theme) {
   if (await fechar.count()) await fechar.first().click();
   await p.waitForTimeout(800);
   return { ctx, page: p, id: body.id };
+}
+
+const labels = (els) => els.filter((e) => e.type === "text" && e.customData?.dsl?.k === "nlabel");
+const comum = (els) => nos(els).every((e) => e.strokeStyle === "solid" && e.fillStyle === "solid" && e.strokeWidth !== 2);
+const comTrama = (els) => JSON.stringify(trama(els)) === JSON.stringify(ESPERADO) && nos(els).every((e) => e.strokeWidth === 2);
+const marcado = async (page, nome) => (await page.getByRole("radio", { name: nome, exact: true }).getAttribute("aria-checked")) === "true";
+const radio = (page, grupo, nome) => page.getByRole("radiogroup", { name: grupo }).getByRole("radio", { name: nome, exact: true });
+
+// 6. O que a pessoa faz com o Alto contraste ligado.
+async function acoes(width) {
+  log(`\n== ${eng} ações ${width}`);
+  const { ctx, page, id } = await desenho(width, "claro");
+  await painel(page, width);
+  const chip = page.getByRole("radio", { name: "Alto contraste" });
+  await chip.click();
+  await esperar(page, id, comTrama);
+
+  // Texto: P, M e G repintam o tamanho, e o Alto contraste continua.
+  for (const [nome, tamanho] of [["G", 17], ["P", 13], ["M", 15], ["G", 17]]) {
+    await radio(page, "Texto", nome).click();
+    const els = await esperar(page, id, (els) => labels(els).every((e) => e.fontSize === tamanho));
+    expect(labels(els).every((e) => e.fontSize === tamanho) && comTrama(els) && (await marcado(page, "Alto contraste")), `Texto ${nome}: nomes com ${tamanho} px, tramas e chip continuam`);
+  }
+
+  // O chip marcado, com Texto e Acabamento trocados: o clique, Enter e Espaço voltam ao estilo base.
+  const noBase = (els) => labels(els).every((e) => e.fontSize === 15) && nos(els).every((e) => e.roughness === 0) && comTrama(els);
+  const trocado = (els) => labels(els).every((e) => e.fontSize === 17) && nos(els).every((e) => e.roughness === 1) && comTrama(els);
+  for (const jeito of ["clique", "Enter", " "]) {
+    await radio(page, "Texto", "G").click();
+    await radio(page, "Acabamento", "Esboço").click();
+    await esperar(page, id, trocado);
+    expect(await marcado(page, "Alto contraste"), "com Texto G e Esboço, Alto contraste segue marcado");
+    if (jeito === "clique") await chip.click();
+    else {
+      await chip.focus();
+      await page.keyboard.press(jeito);
+    }
+    const els = await esperar(page, id, noBase);
+    expect(noBase(els) && (await marcado(page, "Alto contraste")), `${jeito === " " ? "Espaço" : jeito} no chip marcado: volta a Texto M e Limpo, e o Alto contraste fica`);
+  }
+  // Com o foco que veio do clique, Espaço continua chegando ao canvas (é o "arrastar a tela"), que o cancela.
+  const espaco = async () => {
+    await page.evaluate(() => {
+      window.__espaco = [];
+      document.addEventListener("keydown", (e) => e.key === " " && window.__espaco.push(e.defaultPrevented), { once: true });
+    });
+    await page.keyboard.press(" ");
+    await page.waitForTimeout(300);
+    return page.evaluate(() => window.__espaco);
+  };
+  await chip.click();
+  expect(JSON.stringify(await espaco()) === "[true]", "depois de um clique no chip, Espaço chega ao canvas");
+  await chip.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  expect(JSON.stringify(await espaco()) === "[]", "com o foco do teclado no chip, Espaço não chega ao canvas");
+  const quieto = JSON.stringify(await cena(page, id));
+  await chip.click();
+  await page.waitForTimeout(1500);
+  expect(JSON.stringify(await cena(page, id)) === quieto, "no estilo base, clicar no chip marcado não muda nada");
+  await radio(page, "Texto", "G").click();
+  await esperar(page, id, (els) => labels(els).every((e) => e.fontSize === 17));
+  await chip.click();
+  await esperar(page, id, noBase);
+  if (width >= 768) {
+    await page.getByRole("button", { name: "Desfazer" }).click();
+    const els = await esperar(page, id, (els) => labels(els).every((e) => e.fontSize === 17));
+    expect(labels(els).every((e) => e.fontSize === 17) && comTrama(els), "um Desfazer volta ao Texto G, ainda no Alto contraste");
+    await chip.click();
+    await esperar(page, id, noBase);
+  }
+
+  // Estilo do time: escolher um tira o Alto contraste.
+  for (const nome of ["Padrão do Draw", "Cliente de teste"]) {
+    const estilo = page.getByRole("radiogroup", { name: "Estilo do time" }).getByRole("radio", { name: nome });
+    await estilo.click();
+    const els = await esperar(page, id, comum);
+    expect(comum(els) && !(await marcado(page, "Alto contraste")) && !(await radio(page, "Cor", "Forte").isDisabled()), `Estilo do time "${nome}": tira o Alto contraste e a Cor volta`);
+    await chip.click();
+    await esperar(page, id, comTrama);
+  }
+
+  // Cabeçalho: cada botão à vista é clicado, e o que ele abre é fechado. O desenho salvo não muda.
+  if (width < 768) await page.getByRole("button", { name: "Estilo do diagrama" }).first().click();
+  const antes = JSON.stringify(await cena(page, id));
+  const nomes = await page.locator("header button:visible").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label") ?? b.textContent.trim()));
+  log(`cabeçalho a ${width} px: ${nomes.join(" | ")}`);
+  for (const nome of nomes.filter((n) => n !== "Voltar aos desenhos")) {
+    const botao = page.locator("header").getByRole("button", { name: nome, exact: true }).or(page.locator("header").getByRole("tab", { name: nome, exact: true })).first();
+    if (!(await botao.isVisible())) {
+      expect(false, `${nome}: o botão sumiu depois do anterior`);
+      continue;
+    }
+    await botao.click();
+    await page.waitForTimeout(900);
+    const abriu = await page.evaluate(() =>
+      [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], aside[data-panel]')]
+        .filter((e) => e.getClientRects().length)
+        .map((e) => e.getAttribute("aria-label") ?? e.querySelector("h1,h2,h3")?.textContent ?? e.getAttribute("role") ?? e.tagName),
+    );
+    log(`      ${nome}: ${abriu.length ? `abriu ${abriu.join(", ")}` : "sem janela nem painel"}`);
+    if (nome === "Compartilhar") {
+      // O teclado com a janela aberta: nada atrás dela muda, e Esc a fecha.
+      for (const key of ["Delete", "Backspace", "Tab", "Shift+Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) await page.keyboard.press(key);
+      await page.waitForTimeout(1200);
+      expect(JSON.stringify(await cena(page, id)) === antes, "Compartilhar aberto: Delete, Backspace, Tab e setas não mudam o desenho");
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    const fechar = page.locator("aside[data-panel]").getByRole("button", { name: "Fechar painel" });
+    if (await fechar.count()) await fechar.first().click();
+    // Os botões que trocam (tema, Documento) voltam.
+    if (nome === "Documento") await page.getByRole("button", { name: "Desenho", exact: true }).or(page.getByRole("tab", { name: "Desenho" })).first().click();
+    if (/tema/i.test(nome)) await page.locator("header").getByRole("button", { name: /tema/i }).first().click();
+    await page.waitForTimeout(600);
+    expect(JSON.stringify(await cena(page, id)) === antes, `${nome}: o desenho salvo não muda`);
+  }
+  await page.getByRole("button", { name: "Voltar aos desenhos" }).click();
+  await page.waitForTimeout(1500);
+  expect(!page.url().includes(id), "Voltar aos desenhos: sai do editor");
+  expect(JSON.stringify(await cena(page, id)) === antes, "Voltar aos desenhos: o desenho salvo não muda");
+  await page.goto(`${base}/scene/${id}`);
+  await page.waitForTimeout(2000);
+  await painel(page, width);
+  expect((await marcado(page, "Alto contraste")) && comTrama(await cena(page, id)), "reaberto, segue no Alto contraste");
+  await ctx.close();
+}
+
+// 7. Traço e trama feitos à mão, pela folha "Propriedades".
+async function aMao(width, fase) {
+  log(`\n== ${eng} à mão ${fase} ${width}`);
+  const { ctx, page, id } = await desenho(width, "claro");
+  const mudar = async (grupo, opcao) => {
+    await page.mouse.click(width - 30, 200);
+    await page.keyboard.press("Control+a");
+    const folha = page.getByRole("complementary", { name: "Propriedades do elemento" });
+    await folha.waitFor();
+    await folha.getByRole("radiogroup", { name: grupo }).getByRole("radio", { name: opcao }).click();
+    await page.waitForTimeout(700);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+  };
+  const todos = (stroke, fill) => (els) => nos(els).every((e) => (!stroke || e.strokeStyle === stroke) && (!fill || e.fillStyle === fill));
+  await caber(page);
+  await mudar("Estilo do traço", "Tracejado");
+  await mudar("Preenchimento", "Cruzado");
+  const mao = await esperar(page, id, todos("dashed", "cross-hatch"));
+  expect(todos("dashed", "cross-hatch")(mao), "à mão: todo nó com traço tracejado e trama cruzada");
+  await painel(page, width);
+  await radio(page, "Cor", "Forte").click();
+  await page.waitForTimeout(2000);
+  const forte = await cena(page, id);
+  log(`      depois de Cor Forte: ${JSON.stringify(trama(forte))}`);
+  if (width < 768) await page.getByRole("button", { name: "Estilo do diagrama" }).first().click();
+  await caber(page);
+  await shot(page, PR, `05-editor-estilo-do-diagrama-claro-trama-a-mao-cor-forte-${fase}-${width}`);
+  if (fase === "antes") {
+    expect(todos("solid", "solid")(forte), "antes da correção: Cor Forte apaga o traço e a trama feitos à mão");
+    return ctx.close();
+  }
+  expect(todos("dashed", "cross-hatch")(forte), "Cor Forte mantém o traço tracejado e a trama cruzada");
+
+  // Trocados à mão durante o Alto contraste: ao sair, volta ao comum só o que é igual ao que ele deu.
+  await painel(page, width);
+  await page.getByRole("radio", { name: "Alto contraste" }).click();
+  await esperar(page, id, comTrama);
+  if (width < 768) await page.getByRole("button", { name: "Estilo do diagrama" }).first().click();
+  await mudar("Estilo do traço", "Pontos");
+  await esperar(page, id, todos("dotted"));
+  await painel(page, width);
+  await page.getByRole("radio", { name: "Padrão", exact: true }).click();
+  const fora = await esperar(page, id, (els) => nos(els).every((e) => e.strokeWidth !== 2));
+  const quer = Object.fromEntries(Object.entries(ESPERADO).map(([r, [stroke]]) => [r, [stroke === "dotted" ? "solid" : "dotted", "solid"]]));
+  const ordem = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
+  expect(ordem(trama(fora)) === ordem(quer), `sair do Alto contraste: o pontilhado à mão fica onde ele não o deu (${JSON.stringify(trama(fora))})`);
+  await ctx.close();
+}
+
+if (fase.startsWith("mao-")) {
+  for (const width of widths) await aMao(width, fase.slice(4));
+  await b.close();
+  process.exit();
+}
+if (fase !== "antes") {
+  // Um segundo estilo do time só para as ações: ele acrescenta uma linha ao painel, e sai no fim.
+  const { ctx, page } = await open(b, { width: 1280, theme: "claro" });
+  const estilos = async () => (await api(page, "GET", "/api/team-styles")).body.styles;
+  if (!(await estilos()).some((e) => e.name === "Cliente de teste")) await api(page, "POST", "/api/team-styles", { ...(await estilos())[0].style, name: "Cliente de teste" });
+  for (const width of widths) await acoes(width);
+  await api(page, "DELETE", `/api/team-styles/${(await estilos()).find((e) => e.name === "Cliente de teste").id}`);
+  await ctx.close();
+  for (const width of widths) await aMao(width, "depois");
+}
+if (fase === "acoes") {
+  await b.close();
+  process.exit();
 }
 
 for (const theme of themes) {
