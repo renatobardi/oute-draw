@@ -30,6 +30,14 @@ func TestRectWithOneRadiusHasRoundCorners(t *testing.T) {
 		"com unidade px":              {24, 24, `<rect width="24" height="24" rx="8px"/>`, 1, 1},
 		"com espaços em volta do rx":  {24, 24, `<rect width="24" height="24" rx=" 8 "/>`, 1, 1},
 		"com os dois raios, como era": {24, 24, `<rect width="24" height="24" rx="8" ry="8"/>`, 1, 1},
+		"o outro não é número":        {24, 24, `<rect width="24" height="24" rx="8" ry="nan"/>`, 1, 1},
+		"o outro é negativo":          {24, 24, `<rect width="24" height="24" rx="-1" ry="8"/>`, 1, 1},
+		"rx no style":                 {24, 24, `<rect width="24" height="24" style="fill:#000;rx:8"/>`, 1, 1},
+		"ry numa classe":              {24, 24, `<style>.c{ry:8}</style><rect class="c" width="24" height="24"/>`, 1, 1},
+		"rx numa de duas classes":     {24, 24, `<style>.x{fill:#000} .y, .c{rx:8}</style><rect class="x c" width="24" height="24"/>`, 1, 1},
+		"o style vence o atributo":    {24, 24, `<rect width="24" height="24" rx="0" style="rx:8"/>`, 1, 1},
+		"a classe vence o atributo":   {24, 24, `<style>.c{rx:8}</style><rect class="c" width="24" height="24" rx="0"/>`, 1, 1},
+		"rx em % no style":            {48, 24, `<rect width="48" height="24" style="rx:25%"/>`, 4, 2},
 	} {
 		svg := fmt.Sprintf(`<svg %s viewBox="0 0 %d %d">%s</svg>`, ns, c.w, c.h, c.body)
 		out, err := NewPainter().PNG(context.Background(), []byte(svg))
@@ -52,6 +60,24 @@ func TestRectWithOneRadiusHasRoundCorners(t *testing.T) {
 		}
 		if a := at(float64(c.w)/2, 1); a < 200 {
 			t.Errorf("%s: the top edge is not painted (alpha %d)", name, a)
+		}
+	}
+}
+
+// A radius that says nothing is no radius: "auto", the value rx and ry have when left out,
+// and what is not a length. The rect is square, and the file is not refused for it.
+func TestRectWithNoRadiusIsSquare(t *testing.T) {
+	for _, radii := range []string{
+		`rx="auto"`, `ry="auto"`, `rx="auto" ry="auto"`, `style="rx:auto"`, `rx="8" style="rx:auto"`,
+		`rx="nan"`, `rx="inf" ry="nan"`, `rx="-4"`, `rx="1e999%"`, `rx="round"`,
+	} {
+		out, err := NewPainter().PNG(context.Background(), []byte(icon(`<rect width="24" height="24" `+radii+`/>`)))
+		if err != nil {
+			t.Errorf("%s: %v", radii, err)
+			continue
+		}
+		if a := pixel(t, out, 1, 1)[3]; a < 200 {
+			t.Errorf("%s: the corner is not painted (alpha %d), want a square one", radii, a)
 		}
 	}
 }

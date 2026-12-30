@@ -31,6 +31,22 @@ func TestSeeThroughColoursStaySeeThrough(t *testing.T) {
 			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
 		"stop-opacity ilegível conta como não dito": {grad(`<stop stop-color="#f00" stop-opacity="meio"/>`) + `<rect ` + full + ` fill="url(#g)"/>`,
 			color.NRGBA{255, 0, 0, 255}},
+		"offset em branco vale 0": {grad("<stop offset=\" \n\" stop-color=\"#f00\"/><stop offset=\"1\" stop-color=\"#00f\"/>") +
+			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{128, 0, 128, 255}},
+		"stop-opacity em branco conta como não dito": {grad("<stop stop-color=\"#f00\" stop-opacity=\" \n\"/>") + `<rect ` + full + ` fill="url(#g)"/>`,
+			color.NRGBA{255, 0, 0, 255}},
+		"atributo em branco deixa valer o style": {grad(`<stop stop-color="#f00" stop-opacity=" " style="stop-opacity:.5"/>`) +
+			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
+		"stop-opacity numa classe": {`<style>.s{stop-opacity:.5}</style>` + grad(`<stop class="s" stop-color="#f00"/>`) +
+			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
+		"cor e transparência numa de duas classes": {`<style>.x{fill:#000} .y, .s{stop-color:#f00;stop-opacity:.5}</style>` + grad(`<stop class="x s"/>`) +
+			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
+		"o style da parada vence o atributo": {grad(`<stop stop-color="#00f" stop-opacity="1" style="STOP-COLOR:#f00;stop-opacity:.5"/>`) +
+			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
+		"a classe vence o atributo": {`<style>.s{stop-color:#f00;stop-opacity:.5}</style>` + grad(`<stop class="s" stop-color="#00f" stop-opacity="1"/>`) +
+			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
+		"o style vence a classe": {`<style>.s{stop-color:#00f;stop-opacity:1}</style>` + grad(`<stop class="s" style="stop-color:#f00;stop-opacity:.5"/>`) +
+			`<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
 		"parada em rgba": {grad(`<stop stop-color="rgba(255,0,0,.5)"/>`) + `<rect ` + full + ` fill="url(#g)"/>`, color.NRGBA{255, 0, 0, 128}},
 		"no contorno":    {half + `<path d="M0 12h24" stroke="url(#g)" stroke-width="12" fill="none"/>`, color.NRGBA{128, 0, 128, 128}},
 		"no style":       {half + `<rect ` + full + ` style="fill:url(#g)"/>`, color.NRGBA{128, 0, 128, 128}},
