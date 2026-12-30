@@ -217,7 +217,8 @@ func (e *Engine) EditDocument(ctx context.Context, updates [][]byte, edits []Edi
 // document calls fn with the text arguments and then each of the updates.
 func (e *Engine) document(ctx context.Context, fn string, updates [][]byte, text ...string) (string, error) {
 	size := 0
-	args := make([]any, 0, len(text)+len(updates))
+	// No capacity worked out from the two lengths: the sum is what a scanner sees overflowing.
+	var args []any
 	for _, t := range text {
 		args = append(args, t)
 	}
