@@ -175,7 +175,7 @@ func (c classes) look(n *node) look {
 // length is a radius as it is written.
 type length struct {
 	n  float64
-	of string // "": user units; "%", "vw", "vh", "vmin", "vmax": hundredths of the picture; "auto"
+	of string // a unit of units, "" for user units; "%", "vw", "vh", "vmin", "vmax": hundredths of the picture; "auto"
 }
 
 var (
@@ -219,28 +219,35 @@ func readLength(v string) (length, bool) {
 	if !ok || n < 0 {
 		return length{}, false
 	}
-	if px, ok := units[v[i:]]; ok {
-		return length{n: n * px}, true
+	if _, ok := units[v[i:]]; ok {
+		return length{n, v[i:]}, true
 	}
 	of, ok := shares[v[i:]]
 	return length{n, of}, ok
 }
 
-// in is the length in user units, in a picture of w by h; side is the one a percentage is of.
-func (l length) in(side, w, h float64) float64 {
+// in is the length in the units the renderer draws a side in, in a picture of w by h: side is
+// the one a percentage is of, and per is how many user units SVG makes of one of those. With
+// per 1, a number and a percentage come out of the sum the renderer does itself.
+func (l length) in(side, w, h, per float64) float64 {
+	var whole float64
 	switch l.of {
 	case "%":
-		return l.n / 100 * side
+		whole = side
 	case "vw":
-		return l.n / 100 * w
+		whole = w
 	case "vh":
-		return l.n / 100 * h
+		whole = h
 	case "vmin":
-		return l.n / 100 * math.Min(w, h)
+		whole = math.Min(w, h)
 	case "vmax":
-		return l.n / 100 * math.Max(w, h)
+		whole = math.Max(w, h)
+	default:
+		// The unit over the one of the side, first: a radius in the unit of its side is the
+		// number it is written as, and not one converted there and back.
+		return l.n * (units[l.of] / per)
 	}
-	return l.n
+	return l.n / 100 * whole / per
 }
 
 func number(v string) (float64, bool) {

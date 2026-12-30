@@ -147,16 +147,16 @@ func roundCorners(n *node, rules classes, w, h float64) {
 	if n.name == "rect" {
 		said := rules.look(n)
 		rx, ry := said.rx.or(auto), said.ry.or(auto)
-		x, y := rx.in(w, w, h), ry.in(h, w, h)
-		if rx == auto {
-			x = y
-		}
-		if ry == auto {
-			y = x
-		}
 		// A side in pt, cm or mm is drawn as that many user units, unconverted: the rect is
 		// smaller than SVG has it, and the corner keeps its proportion to it.
-		x, y = x/taken(get(n, "width")), y/taken(get(n, "height"))
+		perX, perY := taken(get(n, "width")), taken(get(n, "height"))
+		x, y := rx.in(w, w, h, perX), ry.in(h, w, h, perY)
+		if rx == auto {
+			x = ry.in(h, w, h, perX)
+		}
+		if ry == auto {
+			y = rx.in(w, w, h, perY)
+		}
 		n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool { return a.Name.Local == "rx" || a.Name.Local == "ry" })
 		if rx != auto || ry != auto {
 			// Every digit of the number, so it is read back as the one it is: the last bit of a
