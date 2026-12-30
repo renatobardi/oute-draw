@@ -1,7 +1,7 @@
 // Painel "Estilo do diagrama" (docs/design/draw-v1, seção 5): aparece sem nada selecionado e vale
 // para o quadro todo. Trocar uma chave só repinta; nós e grupos ficam onde estão.
 import { Palette } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { TeamStyleEntry } from "../api";
 import { OUTE_STYLE, ROLES, STYLE_PRESETS, aspectsOf, type DiagramKind, type PaletteName, type ResolvedStyle, type View } from "../dsl";
@@ -58,12 +58,16 @@ export const DiagramStylePanel = ({
   const chosen = styleId ?? teamStyles.find((e) => e.default)?.id ?? null;
   // Em tela estreita o painel cobriria o desenho: abre pelo botão.
   const [open, setOpen] = useState(false);
+  // O botão que o ponteiro apertou; chegar por Tab desfaz. O `:focus-visible` não serve: o navegador o liga na própria tecla.
+  const clicked = useRef<Element | null>(null);
   return (
     <div
       className="flex flex-col items-start gap-2"
       // O canvas cancela o Espaço no documento (é o "arrastar a tela"), e o botão em foco não seria acionado.
-      // Só com o foco do teclado: depois de um clique, segurar Espaço continua arrastando a tela.
-      onKeyDown={(e) => e.key === " " && (e.target as HTMLElement).matches(":focus-visible") && e.stopPropagation()}
+      // No botão que foi clicado a tecla segue: segurar Espaço depois de um clique continua arrastando a tela.
+      onPointerDown={(e) => (clicked.current = (e.target as Element).closest("button"))}
+      onKeyUp={(e) => e.key === "Tab" && (clicked.current = null)}
+      onKeyDown={(e) => e.key === " " && e.target !== clicked.current && e.stopPropagation()}
     >
       <button
         type="button"
