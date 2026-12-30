@@ -14,7 +14,7 @@ api "api" [icone: pacote]
 job "tarefas" [icone: pacote]
 auth "acesso" [icone: pacote, papel: seguranca]
 ped "pedidos" [icone: pacote, papel: destaque]
-pag "cobranca" [icone: pacote]
+pag "cobrança" [icone: pacote]
 dad "dados" [icone: pacote, papel: dados]
 web > api
 api > auth

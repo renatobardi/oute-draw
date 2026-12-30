@@ -1,6 +1,6 @@
 import type { Model } from "./types.ts";
 
-// Modelo por código (#421): o número vai no nome do passo; não há animação.
+// Modelo por código (#421): o número vai no nome do passo; não há animação. De cima para baixo, para caber no celular.
 const model: Model = {
   id: "passo-a-passo",
   // Antes dos sem `order`: sem isso, "passo a passo" + Enter escolhia o Fluxograma.
@@ -10,7 +10,7 @@ const model: Model = {
   stage: "construir",
   keywords: ["passo a passo", "numerado", "guia", "tutorial", "como fazer", "onboarding", "procedimento"],
   code: `titulo: Passo a passo
-estilo direcao: direita
+estilo direcao: baixo
 p1 "1. Pedir acesso" [icone: chave, legenda: "Ao time", papel: pessoa]
 p2 "2. Clonar o código" [icone: codigo, legenda: "Repositório"]
 p3 "3. Configurar" [icone: engrenagem, legenda: "Arquivo .env"]
