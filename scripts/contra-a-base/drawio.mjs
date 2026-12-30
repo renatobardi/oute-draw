@@ -1,0 +1,178 @@
+// "Contra a base" da exportação `.drawio` (#554): o exportador da base (OUTE_BASE) e o desta árvore lado a lado, sobre
+// o mesmo desenho, sem servidor. Na raiz do repositório, com `npm ci` feito em `web/` nas duas árvores:
+//   OUTE_BASE=<checkout da base> [OUTE_SEMENTE=<n>] node scripts/contra-a-base/drawio.mjs compara|carga
+//
+// compara: sorteia (OUTE_SEMENTE) OUTE_OPERACOES operações (3.000, se não disser) num desenho: criar forma, texto
+// solto, texto preso, seta, linha, traço livre, quadro e imagem; mover, redimensionar, apagar, desfazer, duplicar,
+// agrupar, escrever, pintar, girar e reabrir o `.drawio` exportado. Depois de cada uma, compara o arquivo que as duas
+// escrevem. Fica fora, porque a #554 manda mudar, só o estilo do texto solto novo: o `verticalAlign`, que passou de
+// `top` para `middle`, e o `whiteSpace=wrap`, que sai do texto que o canvas não quebra. Os dois são conferidos à parte:
+// todo texto solto novo do PR diz `middle`, e a quebra fica só nos de largura fixa (`autoResize: false`).
+// carga: desenhos de 30 mil elementos (textos soltos, setas com nome, no mesmo lugar ou espalhados, texto enorme).
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const mode = process.argv[2];
+const baseDir = process.env.OUTE_BASE;
+if (!baseDir || !["compara", "carga"].includes(mode)) {
+  console.error("uso: OUTE_BASE=<checkout da base> [OUTE_SEMENTE=<n>] node scripts/contra-a-base/drawio.mjs compara|carga");
+  process.exit(2);
+}
+const here = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const load = async (dir, file) => import(pathToFileURL(resolve(dir, "web/src/formats", file)).href);
+const write = { base: (await load(baseDir, "drawio-write.ts")).writeDrawio, pr: (await load(here, "drawio-write.ts")).writeDrawio };
+
+let seed = Number(process.env.OUTE_SEMENTE ?? 1) >>> 0;
+const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+const int = (from, to) => from + Math.floor(random() * (to - from + 1));
+const any = (list) => list[Math.floor(random() * list.length)];
+
+const WORDS = ["POST /pedido", "valida", "201", "QQQQQ OOOOO", "duas\nlinhas", "A & <B> \"C\"", "日本語のラベル", "@@@@ %%%%", "", "seta   com   espaços", "x".repeat(300)];
+const COLORS = ["#1c1917", "#ddedff", "transparent", "#e03131"];
+let made = 0;
+const element = (type, extra = {}) => ({
+  id: `e${++made}`,
+  type,
+  x: int(-500, 1500),
+  y: int(-500, 1500),
+  width: int(1, 300),
+  height: int(1, 200),
+  angle: 0,
+  strokeColor: any(COLORS),
+  backgroundColor: "transparent",
+  strokeWidth: any([1, 1.25, 2, 4]),
+  strokeStyle: any(["solid", "dashed", "dotted"]),
+  opacity: any([100, 60]),
+  groupIds: [],
+  ...extra,
+});
+const words = (extra = {}) => {
+  const text = any(WORDS);
+  const fontSize = any([10, 11, 16, 36]);
+  return { text, originalText: text, fontSize, fontFamily: any([3, 6, 8]), textAlign: any(["left", "center", "right"]), verticalAlign: any(["top", "middle"]), height: text.split("\n").length * fontSize * 1.25, ...extra };
+};
+const points = (n) => [[0, 0], ...Array.from({ length: n }, () => [int(-200, 300), int(-200, 300)])];
+
+const CREATE = {
+  forma: () => [element(any(["rectangle", "ellipse", "diamond"]), { backgroundColor: any(COLORS), roundness: any([null, { type: 3 }]) })],
+  texto: () => [element("text", words({ autoResize: any([true, true, false, undefined]) }))],
+  preso: () => {
+    const box = element(any(["rectangle", "ellipse", "diamond"]));
+    return [box, element("text", words({ containerId: box.id }))];
+  },
+  seta: (live) => {
+    const shapes = live.filter((e) => ["rectangle", "ellipse", "diamond"].includes(e.type));
+    const bind = () => (shapes.length && random() < 0.6 ? { elementId: any(shapes).id } : null);
+    const arrow = element("arrow", { points: points(int(1, 3)), startBinding: bind(), endBinding: bind(), startArrowhead: any([null, "bar"]), endArrowhead: any(["triangle", "arrow", null]) });
+    return random() < 0.5 ? [arrow, element("text", words({ containerId: arrow.id }))] : [arrow];
+  },
+  linha: () => [element("line", { points: random() < 0.5 ? [[0, 0], [60, 0], [30, 50], [0, 0]] : points(int(1, 2)) })],
+  traco: () => [element("freedraw", { points: points(int(2, 6)) })],
+  quadro: () => [element("frame", { name: any(WORDS) })],
+  imagem: () => [element("image", { fileId: "f1" })],
+};
+const FILES = { f1: { id: "f1", mimeType: "image/png", dataURL: "data:image/png;base64,iVBORw0KGgo=", created: 1 } };
+
+/** O estilo de texto solto novo que a base escreve e que o PR muda (ver o começo do arquivo). */
+const NEW_TEXT = /style="text;(?:whiteSpace=wrap;)?html=1;strokeColor=none;fillColor=none;verticalAlign=(?:top|middle);/g;
+const blind = (xml) => xml.replace(NEW_TEXT, 'style="text;html=1;strokeColor=none;fillColor=none;');
+const count = (xml, pattern) => (xml.match(pattern) ?? []).length;
+
+if (mode === "compara") {
+  const { readDrawio } = await load(here, "drawio-read.ts");
+  const { importPage } = await load(here, "drawio-import.ts");
+  const total = Number(process.env.OUTE_OPERACOES ?? 3000);
+  let elements = [];
+  let files = { ...FILES };
+  const history = [];
+  const kinds = new Map();
+  let differences = 0;
+  for (let n = 0; n < total; n++) {
+    const live = elements.filter((e) => !e.isDeleted);
+    const roll = random();
+    const op = !live.length || roll < 0.35 ? `criar ${any(Object.keys(CREATE))}` : any(["mover", "redimensionar", "apagar", "desfazer", "duplicar", "agrupar", "escrever", "pintar", "girar", "reabrir", "recomeçar"]);
+    const before = elements;
+    const target = any(live);
+    const change = (fn) => (elements = elements.map((e) => (e.id === target.id ? { ...e, ...fn(e) } : e)));
+    if (op.startsWith("criar ")) elements = [...elements, ...CREATE[op.slice(6)](live)];
+    else if (op === "mover") {
+      const [dx, dy] = [int(-200, 200), int(-200, 200)];
+      const together = new Set([target.id, ...live.filter((e) => e.containerId === target.id || (target.groupIds[0] && e.groupIds.includes(target.groupIds[0]))).map((e) => e.id)]);
+      elements = elements.map((e) => (together.has(e.id) ? { ...e, x: e.x + dx, y: e.y + dy } : e));
+    } else if (op === "redimensionar") change((e) => (e.type === "text" ? { width: int(10, 400) } : { width: int(1, 400), height: int(1, 300) }));
+    else if (op === "apagar") elements = elements.map((e) => (e.id === target.id || e.containerId === target.id ? { ...e, isDeleted: true } : e));
+    else if (op === "desfazer") elements = history.pop() ?? elements;
+    else if (op === "duplicar") elements = [...elements, { ...target, id: `e${++made}`, x: target.x + 10, y: target.y + 10 }];
+    else if (op === "agrupar") {
+      const group = `g${++made}`;
+      const chosen = new Set([target.id, any(live).id]);
+      elements = elements.map((e) => (chosen.has(e.id) ? { ...e, groupIds: target.groupIds.length ? [] : [group] } : e));
+    } else if (op === "escrever") change((e) => (e.type === "text" ? { ...words(), ...(e.containerId ? { containerId: e.containerId } : {}) } : {}));
+    else if (op === "pintar") change(() => ({ strokeColor: any(COLORS), backgroundColor: any(COLORS) }));
+    else if (op === "girar") change(() => ({ angle: any([0, 0.5, Math.PI / 2]) }));
+    else if (op === "reabrir") {
+      // Um desenho enorme não passa do limite de entrada: aí começa outro.
+      try {
+        const [page] = await readDrawio(new TextEncoder().encode(write.pr({ elements, files, title: "t" })));
+        const back = importPage(page);
+        elements = back.elements;
+        files = { ...FILES, ...Object.fromEntries(back.files.map((f) => [f.id, f])) };
+      } catch (error) {
+        console.log(`operação ${n + 1}: reabrir falhou: ${error.message}`);
+        differences++;
+        elements = [];
+      }
+    } else [elements, files] = [[], { ...FILES }];
+    if (op !== "desfazer") history.push(before);
+    if (history.length > 20) history.shift();
+    // Desenho que só cresce deixa o sorteio lento sem provar mais.
+    if (elements.length > 150) elements = [];
+    kinds.set(op.split(" ")[0], (kinds.get(op.split(" ")[0]) ?? 0) + 1);
+
+    const source = { elements, files, title: "desenho <&>" };
+    const [base, pr] = [write.base(source), write.pr(source)];
+    const fresh = elements.filter((e) => !e.isDeleted && e.type === "text" && !e.customData && !(e.containerId && elements.some((c) => !c.isDeleted && c.id === e.containerId)));
+    const wrong = [];
+    if (blind(base) !== blind(pr)) wrong.push("o arquivo difere além do estilo do texto solto");
+    if (count(pr, /strokeColor=none;fillColor=none;verticalAlign=top;/g) !== count(base, /strokeColor=none;fillColor=none;verticalAlign=top;/g) - fresh.length) wrong.push("sobrou texto solto novo no alto");
+    const fixed = fresh.filter((e) => e.autoResize === false).length;
+    if (count(base, /style="text;whiteSpace=wrap;/g) - count(pr, /style="text;whiteSpace=wrap;/g) !== fresh.length - fixed) wrong.push("a quebra de linha não ficou só nos de largura fixa");
+    if (wrong.length) {
+      differences++;
+      console.log(`operação ${n + 1} (${op}): ${wrong.join("; ")}`);
+      elements = [];
+    }
+  }
+  console.log(`por tipo: ${[...kinds].map(([kind, times]) => `${kind} ${times}`).join(", ")}`);
+  console.log(`oute-compara: ${total} operações, ${differences} diferenças`);
+  process.exit(differences ? 1 : 0);
+}
+
+const N = 10_000;
+const SCENES = [
+  ["no mesmo lugar", () => ({ x: 0, y: 0 })],
+  ["espalhados", (k) => ({ x: (k % 100) * 300, y: Math.floor(k / 100) * 100 })],
+];
+const worst = { base: 0, pr: 0 };
+for (const [name, at] of SCENES) {
+  const elements = [];
+  for (let k = 0; k < N; k++) {
+    const arrow = element("arrow", { ...at(k), points: [[0, 0], [80, 0]] });
+    elements.push(element("text", words({ ...at(k), autoResize: k % 2 === 0 })), arrow, element("text", words({ ...at(k), containerId: arrow.id })));
+  }
+  const huge = "palavra ".repeat(200_000);
+  elements.push(element("text", words({ text: huge, originalText: huge })));
+  const took = {};
+  for (const [who, writer] of Object.entries(write)) {
+    const run = () => {
+      const start = performance.now();
+      writer({ elements, files: FILES, title: "carga" });
+      return (performance.now() - start) / 1000;
+    };
+    took[who] = Math.min(run(), run(), run());
+    worst[who] = Math.max(worst[who], took[who]);
+  }
+  console.log(`${name}: ${took.base.toFixed(2)} s na base, ${took.pr.toFixed(2)} s no PR`);
+}
+console.log(`oute-carga: 30 mil elementos e um texto de 1,6 milhão de letras, ${worst.base.toFixed(2)} s na base, ${worst.pr.toFixed(2)} s no PR`);
+process.exit(worst.pr > 10 ? 1 : 0);
