@@ -366,6 +366,20 @@ test("o traço e a trama postos à mão ficam: em todo diagrama, peça e repintu
   assert.equal(lost.length, 0, `${lost.length} de ${checks}:\n${lost.slice(0, 12).join("\n")}`);
 });
 
+test("depois do Aplicar, que tira a paleta, o que o Alto contraste pintou na forma da mão continua sendo dele", async () => {
+  const plain = await scene(SOURCE);
+  const hand = (e: El) => e.id.startsWith("hand-");
+  const on: StyleChange = { style: { palette: "contraste" } };
+  const off: StyleChange = { style: { palette: undefined } };
+  // Aplicar o código: os elementos dele saem do layout, sem a paleta, e os feitos à mão ficam como estavam.
+  const applied = [...plain, ...apply([...plain, ...handShapes()], on).filter(hand)] as El[];
+  const between: StyleChange[][] = [[], [on], [{ style: { font: "mono" } }], ...COLORS.map((color) => [{ style: { color } }])];
+  for (const steps of between) {
+    const out = [on, ...steps, off].reduce(apply, applied);
+    for (const e of out.filter(hand)) assert.deepEqual([e.strokeStyle, e.fillStyle, e.strokeWidth], ["solid", "solid", 1], `${e.id}, ${JSON.stringify(steps)}`);
+  }
+});
+
 test("com o time nas cores do Alto contraste, o repintar não toma a forma da mão por uma que o Alto contraste pintou", async () => {
   const plain = await scene(SOURCE);
   inTeamStyle({ ...OUTE_STYLE, palette: CONTRAST_PALETTE }, () => {
