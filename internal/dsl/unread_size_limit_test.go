@@ -22,6 +22,8 @@ import (
 //   - who wrote what is stored: two people, a letter each; thousands of copies, a paragraph
 //     each; one person, at once, with or without a record beside that cannot be read;
 //   - how much is stored, from nothing to the ceiling of a document, in bytes and in pieces;
+//   - in how many paragraphs it is, from one to thousands, plain or in bold: each paragraph is
+//     what stays of the document when everything in it goes out;
 //   - the Markdown: short, or an address repeated in few or many links, with text before or not,
 //     under and over what fits by itself, and the heaviest to join, thousands of paragraphs;
 //   - whether the two fit together, which only tells if what is stored stays or goes out.
@@ -107,6 +109,17 @@ func TestUnreadSizeAnswersWithinTheTimeLimit(t *testing.T) {
 		{"135 KB and a damaged record", func() [][]byte { return [][]byte{byOne(strings.Repeat("a", 135_000)), damaged} }, false},
 		{"200 KB and a damaged record", func() [][]byte { return [][]byte{byOne(strings.Repeat("a", 200_000)), damaged} }, false},
 		{"600 KB and a damaged record", func() [][]byte { return [][]byte{byOne(strings.Repeat("a", 600_000)), damaged} }, true},
+		// The same letters in many paragraphs, under the most pieces a document may have here
+		// (auditoria 4 do PR #618): the main branch writes over every one of them.
+		{"2700 paragraphs by two", func() [][]byte { return [][]byte{paragraphsByTwo(2_700, 34, false)} }, false},
+		{"2800 paragraphs by two", func() [][]byte { return [][]byte{paragraphsByTwo(2_800, 33, false)} }, false},
+		{"4000 paragraphs by two", func() [][]byte { return [][]byte{paragraphsByTwo(4_000, 22, false)} }, false},
+		{"5000 paragraphs by two", func() [][]byte { return [][]byte{paragraphsByTwo(5_000, 17, false)} }, false},
+		{"5500 paragraphs by two", func() [][]byte { return [][]byte{paragraphsByTwo(5_500, 16, false)} }, false},
+		{"3000 paragraphs in bold by two", func() [][]byte { return [][]byte{paragraphsByTwo(3_000, 28, true)} }, false},
+		{"1000 paragraphs by two and a damaged record", func() [][]byte { return [][]byte{paragraphsByTwo(1_000, 20, false), damaged} }, false},
+		// Beside a record that cannot be read the records stay, and these leave no room.
+		{"5000 paragraphs by two and a damaged record", func() [][]byte { return [][]byte{paragraphsByTwo(5_000, 17, false), damaged} }, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if os.Getenv(sharedRunnerEnv) != "" {
@@ -195,6 +208,58 @@ func byOne(text string) []byte {
 	out = str(num(str(num(append(out, 7), 1), "document"), 3), "paragraph")
 	out = num(num(num(append(out, 7, 0), 1), 0), 6)
 	out = str(num(num(append(out, 4, 0), 1), 1), text)
+	return num(out, 0)
+}
+
+// paragraphsByTwo is a document of that many paragraphs, each typed by two people taking turns,
+// one letter each, the client 1 and the client 2. In bold, the mark opens before the letters and
+// closes after them, both by the client 1.
+func paragraphsByTwo(paragraphs, letters int, bold bool) []byte {
+	num := func(b []byte, n int) []byte { return binary.AppendUvarint(b, uint64(n)) }
+	str := func(b []byte, s string) []byte { return append(num(b, len(s)), s...) }
+	var by [2][]byte
+	var clock [2]int
+	before := 0
+	for p := range paragraphs {
+		// The paragraph, after the one before, and its text.
+		paragraph := clock[0]
+		if p == 0 {
+			by[0] = str(num(append(by[0], 7), 1), "document")
+		} else {
+			by[0] = num(num(append(by[0], 7|0x80), 1), before)
+		}
+		by[0] = str(num(by[0], 3), "paragraph")
+		by[0] = num(num(num(append(by[0], 7, 0), 1), paragraph), 6)
+		clock[0] += 2
+		before = paragraph
+		// What is in the text, each after the one before: the first hangs from the text itself.
+		last := [2]int{0, 0}
+		put := func(who int, kind byte, content func(b []byte) []byte) {
+			if last[0] == 0 {
+				by[who] = num(num(append(by[who], kind, 0), 1), paragraph+1)
+			} else {
+				by[who] = num(num(append(by[who], kind|0x80), last[0]), last[1])
+			}
+			by[who] = content(by[who])
+			last = [2]int{who + 1, clock[who]}
+			clock[who]++
+		}
+		mark := func(value string) func(b []byte) []byte {
+			return func(b []byte) []byte { return str(str(b, "bold"), value) }
+		}
+		if bold {
+			put(0, 6, mark("{}"))
+		}
+		for i := range letters {
+			put(i%2, 4, func(b []byte) []byte { return str(b, "a") })
+		}
+		if bold {
+			put(0, 6, mark("null"))
+		}
+	}
+	out := num(nil, 2)
+	out = append(num(num(num(out, clock[0]), 1), 0), by[0]...)
+	out = append(num(num(num(out, clock[1]), 2), 0), by[1]...)
 	return num(out, 0)
 }
 
