@@ -79,7 +79,9 @@ var ErrResultTooLarge = fmt.Errorf("the result: %w", ErrDocumentTooLarge)
 // the way (NotKept, in web/src/agent/mergeDocument.ts): "block", a block the reading joins to
 // another one or splits; "inside", a list, quote or table with an item, row or cell that is not
 // read back one for one; "reading", a reading too long to compare, or one that is not converted
-// back; "many", too many equal blocks or items between the edits.
+// back; "many", too many equal blocks or items between the edits; "break", a line break put in the
+// middle of a text or taken out from between two; "text", a paragraph or code block too large to
+// tell what changed in it.
 type NotKeptError struct{ Where string }
 
 func (e *NotKeptError) Error() string {

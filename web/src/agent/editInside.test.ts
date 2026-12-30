@@ -375,3 +375,37 @@ for (const c of MADE)
     const got = editDocument([stored(p(...c.content))], swaps(c.pair)) as { state: Uint8Array };
     assert.equal(keyOf(contentOf(opened(4_000_002, got.state))), keyOf([p(...c.want)]));
   });
+
+// ---- O bloco grande demais para a tabela inteira: a menor mudança é achada passo a passo.
+
+test("num bloco grande de palavras repetidas, só as palavras trocadas mudam", () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    let state = seed;
+    const below = (n: number) => (state = (state * 48271) % 2147483647) % n;
+    const before = words(seed, 2_500).split(" ");
+    const after = [...before];
+    // As duas pontas mudam, para nada igual sobrar nelas, e mais umas tantas no meio: muda, tira ou põe.
+    const places = [0, ...Array.from({ length: 30 }, () => below(2_400) + 50).sort((x, y) => x - y), before.length - 1];
+    for (const at of [...new Set(places)].reverse()) {
+      const kind = at === 0 || at >= before.length - 1 ? 0 : below(3);
+      if (kind === 0) after[at] = `novo${at}`;
+      else if (kind === 1) after.splice(at, 1);
+      else after.splice(at, 0, `mais${at}`);
+    }
+    const base = stored(p(t(before.join(" "))));
+    const got = editDocument([base], swaps([before.join(" "), after.join(" ")])) as { state: Uint8Array; update: Uint8Array; unkept?: string };
+    assert.equal(got.unkept, undefined, `semente ${seed}`);
+    assert.equal(keyOf(contentOf(opened(4_000_002, got.state))), keyOf([p(t(after.join(" ")))]), `semente ${seed}`);
+    // Uma pessoa escreve no meio de um trecho que ninguém trocou: o que ela digitou fica no lugar.
+    const gap = places.findIndex((at, i) => (places[i + 1] ?? at) - at > 6);
+    const word = places[gap] + 3;
+    const person = opened(4_000_003, base);
+    const vector = Y.encodeStateVector(person);
+    const offset = before.slice(0, word).join(" ").length + 1;
+    textsOf(person.getXmlFragment(DOC_FIELD))[0].insert(offset + 1, "PESSOA");
+    const typed = Y.encodeStateAsUpdate(person, vector);
+    const written = contentOf(opened(4_000_002, base, got.update, typed))[0].content?.map((n) => n.text).join("") ?? "";
+    const around = `${before.slice(word - 2, word).join(" ")} ${before[word][0]}PESSOA${before[word].slice(1)} ${before[word + 1]}`;
+    assert.ok(written.includes(around), `semente ${seed}: ${around}`);
+  }
+});

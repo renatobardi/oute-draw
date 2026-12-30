@@ -801,25 +801,22 @@ test("sem o escopo read, o maior texto que cabe sozinho entra no lugar do maior 
 const randomEdits = (seed: number, plain: boolean, count: number) => {
   const { below, make } = randomDocuments(seed, plain);
   const plainOf = (text: Y.XmlText) => (text.toDelta() as { insert: unknown }[]).map((d) => (typeof d.insert === "string" ? d.insert : "")).join("");
-  /** O documento sem os blocos de texto em que os trechos estão: esses a troca muda, e ficam como a leitura os escreve. */
-  const rest = (nodes: JSONContent[]): JSONContent[] =>
-    nodes.map((node) => {
-      if (!node.content) return node;
-      if (node.type === "codeBlock" || node.content.some((c) => c.type === "text" || c.type === "hardBreak")) return node.content.some((c) => /NOVO[QR]/.test(c.text ?? "")) ? { type: "paragraph", content: [t("o trecho")] } : node;
-      return { ...node, content: rest(node.content) };
-    });
   const seen = { done: 0, refused: 0, typed: 0, two: 0 };
   for (let i = 0; i < count; i++) {
     const nodes = make();
     const doc = opened(stored(...nodes));
     const texts = textsOf(doc.getXmlFragment(DOC_FIELD));
     if (!texts.length) continue;
-    /** Onde cada trecho está: o texto e a posição nele. O segundo, quando há, fica em outro bloco. */
+    /** Onde cada trecho está: o texto e a posição nele. O segundo, quando há, pode ficar no mesmo bloco. */
     const passages = [{ text: below(texts.length), at: 0, old: "ALVOQ", fresh: "NOVOQ" }];
     const second = below(texts.length);
-    if (below(2) && texts[second].parent !== texts[passages[0].text].parent) passages.push({ text: second, at: 0, old: "ALVOR", fresh: "NOVOR" });
+    if (below(2)) passages.push({ text: second, at: 0, old: "ALVOR", fresh: "NOVOR" });
     for (const passage of passages) {
       passage.at = below(plainOf(texts[passage.text]).length + 1);
+      // Um trecho não entra no meio do outro.
+      const [first] = passages;
+      if (passage !== first && passage.text === first.text && passage.at > first.at && passage.at < first.at + first.old.length) passage.at = first.at;
+      if (passage !== first && passage.text === first.text && passage.at <= first.at) first.at += passage.old.length;
       texts[passage.text].insert(passage.at, passage.old);
     }
     const base = Y.encodeStateAsUpdate(doc);
@@ -847,23 +844,25 @@ const randomEdits = (seed: number, plain: boolean, count: number) => {
     const wanted = opened(base);
     const own = textsOf(wanted.getXmlFragment(DOC_FIELD));
     wanted.transact(() => {
-      for (const { text, at, old, fresh } of passages) {
-        own[text].delete(at, old.length);
-        own[text].insert(at, fresh);
+      for (const { text, old, fresh } of passages) {
+        // O novo entra antes de o velho sair, com a formatação dele.
+        const at = plainOf(own[text]).indexOf(old);
+        own[text].insert(at + 1, fresh);
+        own[text].delete(at, 1);
+        own[text].delete(at + fresh.length, old.length - 1);
       }
     });
-    same(rest(content(base, answer.update as Uint8Array)), rest(content(Y.encodeStateAsUpdate(wanted))), why);
+    same(content(base, answer.update as Uint8Array), content(Y.encodeStateAsUpdate(wanted)), why);
 
-    // Uma pessoa digita em outro bloco, sobre o documento de antes, e o registro dela chega depois.
+    // Uma pessoa digita no fim de um texto, o do trecho também, sobre o documento de antes, e o registro chega depois.
     const person = opened(base);
     const others = textsOf(person.getXmlFragment(DOC_FIELD));
     const other = below(others.length);
-    if (passages.some(({ text }) => others[other].parent === others[text].parent)) continue;
     const before = Y.encodeStateVector(person);
     others[other].insert(plainOf(others[other]).length, "DIGITADO");
     const typed = Y.encodeStateAsUpdate(person, before);
     own[other].insert(plainOf(own[other]).length, "DIGITADO");
-    same(rest(content(base, answer.update as Uint8Array, typed)), rest(content(Y.encodeStateAsUpdate(wanted))), `com a pessoa digitando: ${why}`);
+    same(content(base, answer.update as Uint8Array, typed), content(Y.encodeStateAsUpdate(wanted)), `com a pessoa digitando: ${why}`);
     seen.typed++;
   }
   return seen;

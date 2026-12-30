@@ -9,10 +9,12 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { updateYFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
+import { mergeText, startComparing } from "./mergeText.ts";
+
 type YChild = Y.XmlElement | Y.XmlText;
 type Span = [oldFrom: number, oldTo: number, newFrom: number, newTo: number];
 
-const attrsKey = (attrs: object | null | undefined): string => {
+export const attrsKey = (attrs: object | null | undefined): string => {
   let out = "";
   for (const name of Object.keys(attrs ?? {}).sort()) {
     const value = (attrs as Record<string, unknown>)[name];
@@ -69,7 +71,7 @@ const increasing = (list: readonly number[]): number[] => {
  * Os pares de iguais entre `a` e `b`, na ordem, e em `gaps` o que sobrou entre eles. As pontas iguais saem primeiro;
  * no meio, o que é único dos dois lados serve de âncora. O tempo cresce com o tamanho, e não com o quadrado dele.
  */
-const align = (a: readonly string[], b: readonly string[], span: Span, gaps: Span[], pairs: [number, number][], rounds = 8) => {
+export const align = (a: readonly string[], b: readonly string[], span: Span, gaps: Span[], pairs: [number, number][], rounds = 8) => {
   let [a0, a1, b0, b1] = span;
   while (a0 < a1 && b0 < b1 && a[a0] === b[b0]) pairs.push([a0++, b0++]);
   while (a0 < a1 && b0 < b1 && a[a1 - 1] === b[b1 - 1]) pairs.push([--a1, --b1]);
@@ -138,7 +140,8 @@ const pairUp = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly P
   const score = Array.from({ length: n }, () => new Float64Array(m));
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--) {
-      score[i][j] = same(i, j) ? 0.01 + likeness(before[i], after[j]) : -1;
+      // Na troca, o bloco que voltou como era vale mais que o parecido: sem texto, dois iguais não se parecem em nada.
+      score[i][j] = !same(i, j) ? -1 : strict && keyOf(old[i]) === keyOfNode(fresh[j]) ? 2 : 0.01 + likeness(before[i], after[j]);
       best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], score[i][j] < 0 ? 0 : score[i][j] + best[i + 1][j + 1]);
     }
   for (let i = 0, j = 0; i < n && j < m; ) {
@@ -163,11 +166,12 @@ export interface Reading {
 /**
  * A junção parou: mudaria algo que o texto novo não mudou. Só acontece com `strict`, que é a troca de trechos. `where`
  * diz o que impede: o bloco que a leitura junta a outro ou reparte ("block"), os filhos de um bloco que a leitura não
- * devolve um a um ("inside"), a leitura que não dá para comparar ("reading") e blocos iguais demais entre as trocas
- * ("many").
+ * devolve um a um ("inside"), a leitura que não dá para comparar ("reading"), blocos iguais demais entre as trocas
+ * ("many"), uma quebra de linha posta no meio de um texto ou tirada de entre dois ("break") e o texto de um bloco grande
+ * demais para comparar ("text").
  */
 export class NotKept extends Error {
-  readonly where: "block" | "inside" | "reading" | "many";
+  readonly where: "block" | "inside" | "reading" | "many" | "break" | "text";
   constructor(where: NotKept["where"]) {
     super(`a junção mudaria o que o texto novo não mudou (${where})`);
     this.where = where;
@@ -396,7 +400,7 @@ const shareLists = (old: readonly (JSONContent | JSONContent[])[], fresh: readon
   return { nodes, anchors: increasing(found.map(([, j]) => j)).map((i) => found[i]) };
 };
 
-const meta = () => ({ mapping: new Map(), isOMark: new Map() }) as Parameters<typeof updateYFragment>[3];
+export const meta = () => ({ mapping: new Map(), isOMark: new Map() }) as Parameters<typeof updateYFragment>[3];
 
 const setAttributes = (y: Y.XmlElement, node: PMNode) => {
   const stored = y.getAttributes() as Record<string, unknown>;
@@ -447,6 +451,7 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
   // `known` é o conteúdo que quem chamou já leu, quando ele tem um nó por filho.
   const old = known?.length === ys.length ? known : childrenOf(parent);
   const strict = hooks?.strict ?? !!inside;
+  if (hooks?.strict) startComparing();
   /** Com `strict`, só é avisado o que é mesmo reescrito ou apagado, em qualquer nível. */
   const changed = hooks?.changed ?? inside?.changed;
   const newKeys = fresh.map(keyOfNode);
@@ -544,6 +549,17 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
       if (keyOf(was) === key || (read && keyOf(read) === key)) return;
       touch(place);
       const whole = node.isTextblock || node.isLeaf;
+      if (strict && node.isTextblock) {
+        // O bloco de texto da troca: só o que mudou entre a leitura e o texto novo é mexido, no texto e nos atributos.
+        if (!read || read.type !== node.type.name) throw new NotKept("block");
+        rewrites.turned(was, node);
+        if (attrsKey(read.attrs) !== attrsKey(node.attrs)) {
+          changed?.({ type: read.type, attrs: Array.isArray(was) ? undefined : was.attrs });
+          setAttributes(y, node);
+        }
+        mergeText(doc, y, read, node, (erased) => changed?.({ type: "paragraph", content: erased }));
+        return;
+      }
       if (!strict || whole) changed?.(was);
       if (whole) {
         rewrites.turned(was, node);
