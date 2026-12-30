@@ -61,9 +61,11 @@ type SceneFilter struct {
 	Sort string
 }
 
-// titleKey orders titles the same in any database: case and accents do not count. What is
-// taken out is the whole block of combining marks, the same as the search of the browser
-// (web/src/pages/workspace/search.ts).
+// titleKey orders titles without case and without accents. What is taken out is the whole
+// block of combining marks, the same as the search of the browser
+// (web/src/pages/workspace/search.ts). The comparison is by code point (COLLATE "C"), the
+// same in any database; lower follows the locale of the database, and in one with the
+// locale "C" the case of a letter outside ASCII still counts.
 const titleKey = `lower(regexp_replace(normalize(s.title, NFD), '[\u0300-\u036f]', '', 'g')) COLLATE "C"`
 
 // sceneOrders is the closed list of the orders of a list of drawings (#497): what the

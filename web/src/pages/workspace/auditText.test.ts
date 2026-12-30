@@ -47,19 +47,11 @@ test("a ação de um agente aparece como feita por agente, a da pessoa não", ()
 // ---------------------------------------------------------------- filtros (#497)
 
 const none = { action: "", actor: "", from: "", to: "" };
-const local = (y: number, m: number, d: number) => new Date(y, m - 1, d).toISOString();
 
 test("o pedido leva só o filtro preenchido", () => {
   assert.equal(auditQuery(none), "");
   assert.equal(auditQuery({ ...none, action: "link.created" }), "action=link.created");
   assert.equal(auditQuery({ ...none, actor: "a&b" }), "actor=a%26b");
-});
-
-test("o período vai do começo do dia 'de' ao fim do dia 'até', no fuso de quem olha", () => {
-  const q = new URLSearchParams(auditQuery({ ...none, from: "2026-12-05", to: "2026-12-31" }));
-  assert.equal(q.get("from"), local(2026, 12, 5));
-  assert.equal(q.get("to"), local(2027, 1, 1), "o dia 'até' inteiro entra");
-  assert.equal(new URLSearchParams(auditQuery({ ...none, to: "2026-02-28" })).get("to"), local(2026, 3, 1));
 });
 
 test("data pela metade, ou que não é data, fica fora do pedido", () => {
@@ -120,7 +112,10 @@ test("o período nos extremos do campo fica dentro do que o servidor aceita; for
   inZone("Pacific/Kiritimati", () => assert.deepEqual(period("2000-01-01"), [FIRST, "2000-01-01T10:00:00.000Z"]));
   inZone("America/Sao_Paulo", () => {
     assert.deepEqual(period("2000-01-01"), ["2000-01-01T02:00:00.000Z", "2000-01-02T02:00:00.000Z"]);
+    // "Até" leva o dia inteiro, também na virada do mês e do ano.
     assert.deepEqual(period("2026-12-05"), ["2026-12-05T03:00:00.000Z", "2026-12-06T03:00:00.000Z"]);
+    assert.deepEqual(period("2026-02-28"), ["2026-02-28T03:00:00.000Z", "2026-03-01T03:00:00.000Z"]);
+    assert.deepEqual(period("2026-12-31"), ["2026-12-31T03:00:00.000Z", "2027-01-01T03:00:00.000Z"]);
     assert.deepEqual(period("9999-12-31"), ["9999-12-31T03:00:00.000Z", LAST]);
   });
   inZone("Etc/GMT+12", () => assert.deepEqual(period("9999-12-31"), ["9999-12-31T12:00:00.000Z", LAST]));
