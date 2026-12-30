@@ -127,9 +127,9 @@ desenho, e o tempo, a soma deles.
 | Registros de um documento gravado por agente | 100, ou 768 KiB somados: a gravação que chega aí deixa um registro só, equivalente. Com registro estragado, não junta | 413 ao passar de 1 MiB |
 | Uma conversão | 20 s e 672 MiB de memória (as do interpretador) | 422 |
 | Trocas numa chamada de `edit_document` | 100; o texto que resulta, 100.000 bytes e o que a gravação aceita | 400 ou 413 |
-| Uma chamada de `edit_document` | 3 conversões por tentativa (ler, gravar, ler o resultado), juntas em 20 s (senão, 422), e até 3 tentativas quando alguém grava no meio | 409 |
+| Uma chamada de `edit_document` | 3 conversões por tentativa (ler, gravar, ler o resultado), cada uma com 20 s (senão, 422); entre elas a troca volta para a fila, que soma até 30 s por tentativa (senão, 503); até 3 tentativas quando alguém grava no meio | 409 |
 | Markdown que sozinho faz um documento grande, num token sem `read` | 768 KiB de documento | 413 |
-| Documento gravado que, com tudo apagado, ainda é grande, num token sem `read` | 255 KiB | 413 |
+| Documento gravado que não deixa lugar para esse Markdown, num token sem `read` | 255 KiB com tudo apagado; com registro estragado, 255 KiB de registros mais a mudança que apaga tudo; ou 100.000 pedaços | 413 |
 | Conversões de agente ao mesmo tempo, no servidor, somando leituras, gravações e trocas | 1 | as outras esperam a vez |
 | Lugares na fila, por workspace | 1: os outros pedidos do workspace esperam atrás dele, sem passar na frente dos demais | |
 | Espera pela vez | 30 s | 503 |

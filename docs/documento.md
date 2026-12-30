@@ -64,7 +64,7 @@ Markdown da leitura e passam o texto que resulta pelo mesmo caminho.
 
 Um token sem o escopo `read` passa por `Engine.ApplyMarkdownUnread`: a junção é a mesma, e a recusa por tamanho sai só
 do Markdown ou só do gravado. Quando o que fica e o que entra não cabem juntos, tudo o que havia sai e o texto entra
-inteiro ([API](api.md#gravar-o-documento-update_document)).
+inteiro: a junção sai da memória e o gravado é aberto de novo ([API](api.md#gravar-o-documento-update_document)).
 
 O que mudou se acha comparando o Markdown novo com a leitura do documento gravado. O bloco que voltou como a leitura o
 escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mesmo tempo é preservado; dentro de uma lista
