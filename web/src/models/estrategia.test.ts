@@ -98,14 +98,12 @@ const cuts = ([x1, y1]: Point, [x2, y2]: Point, b: Box) => {
 /** A folga para a ponta que encosta na borda de uma caixa. */
 const inner = (b: Box): Box => ({ x: b.x + 1, y: b.y + 1, width: b.width - 2, height: b.height - 2 });
 
-/** Os cinco estilos prontos e, fora deles, todo conector com todo tamanho de texto, letra e cor do editor. */
+/** Os cinco estilos prontos e, fora deles, todo conector com todo tamanho de texto e letra do editor. A cor não entra: o teste seguinte mostra que ela não move nada. */
 const STYLES = [
   ...CODE_STYLES.map((p) => p.style),
   ...(["elbow", "straight", "arc"] as const).flatMap((connector) =>
     (["s", "m", "l"] as const).flatMap((text) =>
-      (["inter", "mono", "handwritten"] as const).flatMap((font) =>
-        (["pastel", "strong", "outline"] as const).map((color) => ({ connector, text, font, color, finish: "clean" as const })),
-      ),
+      (["inter", "mono", "handwritten"] as const).map((font) => ({ connector, text, font, color: "pastel" as const, finish: "clean" as const })),
     ),
   ),
 ];
@@ -137,6 +135,22 @@ test("nos dez, com cada estilo, nenhuma seta do desenho final passa sobre nó (q
     }
   }
   assert.deepEqual([...found], []);
+});
+
+test("nos dez, trocar a cor não move nenhum elemento nem ponto de seta, em nenhum conector", async () => {
+  for (const id of IDS) {
+    for (const connector of ["elbow", "straight", "arc"] as const) {
+      const [pastel, ...rest] = await Promise.all(
+        (["pastel", "strong", "outline"] as const).map(async (color) => {
+          const code = withStyle(modelOf(id).code, { connector, color });
+          const scene = (await compileDiagram(diagramOf(code), code)).elements.map(toSceneElement) as unknown as Drawn[];
+          return scene.map((e) => [e.id, e.x, e.y, e.width, e.height, e.points]);
+        }),
+      );
+      assert.ok(pastel.length > 0, id);
+      for (const other of rest) assert.deepEqual(other, pastel, `${id} (${connector})`);
+    }
+  }
 });
 
 test("nos dez, do estilo só a direção vem escrita, e todo ícone é genérico", () => {
