@@ -188,7 +188,7 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		"agent_document*.go", "agent_against_base_test.go", "agent_occurrences_test.go", "testdata/contra-a-base.sh",
 		"../dsl/document*.go", "../dsl/edits*.go", "../dsl/*unread*.go", "../dsl/markdown*.go", "../dsl/stored_shared_test.go",
 		"../../web/src/agent/applyMarkdown*.ts", "../../web/src/agent/mergeDocument*.ts", "../../web/src/agent/mergeText*.ts", "../../web/src/agent/editDocument*.ts", "../../web/src/agent/editKeeps*.ts",
-		"../../web/src/agent/editInside*.ts",
+		"../../web/src/agent/editInside*.ts", "../../web/src/agent/editQuoted*.ts", "../../web/src/agent/quoted*.ts", "../../web/src/agent/parseMarkdown*.ts",
 		"../../web/src/agent/emptied*.ts", "../../web/src/agent/records.ts", "../../web/src/agent/document*.ts",
 	} {
 		found, err := filepath.Glob(pattern)
