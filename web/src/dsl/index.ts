@@ -137,7 +137,7 @@ export interface StyleChange {
 /** O nó, grupo ou conexão a que um elemento pertence; o feito à mão responde por si. */
 const ownerOf = (el: SceneElement) => {
   const m = metaOf(el);
-  if (m?.k === "node" || m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" || m?.k === "nfield" || m?.k === "nkey" || m?.k === "nrule" || m?.k === "cell") return `n ${m.id}`;
+  if (m?.k === "node" || m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" || m?.k === "nfield" || m?.k === "nkey" || m?.k === "nrule" || m?.k === "cell" || m?.k === "nside") return `n ${m.id}`;
   if (m?.k === "group" || m?.k === "gpill" || m?.k === "gname") return `g ${m.gid}`;
   return el.id;
 };

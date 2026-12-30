@@ -73,9 +73,11 @@ let high = false;
  * elemento ainda tem a cor que ele deu), volta ao comum só o que é igual ao que ele deu: o resto é da mão, e fica.
  */
 const weave = (el: SceneElement, role: Role, leaving: boolean): Record<string, unknown> => {
-  const gave = CONTRAST_PATTERNS[role];
-  if (high) return { strokeWidth: CONTRAST_WIDTH, ...gave };
-  if (!leaving && el.strokeColor !== CONTRAST_COLORS[role].stroke) return {};
+  if (high) return { strokeWidth: CONTRAST_WIDTH, ...CONTRAST_PATTERNS[role] };
+  // A cor diz com que papel ele foi pintado, que pode não ser o de agora.
+  const painted = ROLE_IDS.find((r) => CONTRAST_COLORS[r].stroke === el.strokeColor);
+  if (!leaving && !painted) return {};
+  const gave = CONTRAST_PATTERNS[painted ?? role];
   return {
     ...(el.strokeWidth === CONTRAST_WIDTH ? { strokeWidth: 1 } : {}),
     ...(el.strokeStyle === gave.strokeStyle ? { strokeStyle: "solid" } : {}),
