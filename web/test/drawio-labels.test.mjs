@@ -329,6 +329,24 @@ test("draw.io: texto de arquivo mudado aqui, exportado e reaberto, volta na mesm
   assert.deepEqual(first, [], summary);
 });
 
+test("draw.io: a cópia de um texto de arquivo sai onde a cópia está, e não onde o arquivo tinha o original", async () => {
+  for (const align of ["left", "center", "right"]) {
+    for (const valign of ["top", "middle", "bottom"]) {
+      const opened = await openedText(foreignFile({ lines: 2, fontSize: 12, valign, align, wraps: false, height: 120, rotation: 0, html: true, spacing: "", grouped: false }));
+      // Como o editor duplica: outro id, o mesmo `customData`, deslocada.
+      const copy = { ...opened, id: "copia", x: opened.x + 10, y: opened.y + 10 };
+      const xml = writeDrawio({ elements: [opened, copy], title: "t" });
+      const cells = (await cellsIn(xml)).filter((c) => c.vertex);
+      assert.equal(cells.length, 2);
+      const made = cells.find((c) => c.id !== "t");
+      assert.deepEqual([made.x, made.y, made.width, made.height], [copy.x, copy.y, copy.width, copy.height].map((v) => Math.round(v * 10_000) / 10_000), `${align} ${valign}`);
+      // O original, que não mudou, sai como entrou.
+      const kept = cells.find((c) => c.id === "t");
+      assert.deepEqual([kept.x, kept.y, kept.width, kept.height], [100, 200, 60, 120], `${align} ${valign}`);
+    }
+  }
+});
+
 test("draw.io: texto solto reaberto aqui volta na mesma caixa e com a mesma entrelinha", async () => {
   const wrong = [];
   for (const text of SHAPES) {
