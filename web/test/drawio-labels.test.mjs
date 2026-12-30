@@ -252,7 +252,6 @@ const CHANGES = {
   "mais estreito": resized(0.5, 9),
 };
 
-const anchorX = (box, align) => (align === "left" ? box.x : align === "right" ? box.x + box.width : box.x + box.width / 2);
 const degrees = (angle) => (((angle * 180) / Math.PI) % 360 + 360) % 360;
 
 /** Todas as células de texto de arquivo e todas as mudanças: `check` devolve o que está errado em cada uma. */
@@ -314,21 +313,17 @@ test("draw.io: texto de arquivo mudado aqui sai numa célula válida, na caixa d
   assert.deepEqual(first, [], summary);
 });
 
-/** A maior palavra: a importação alarga o texto de largura fixa até ela caber, para o canvas não a partir. */
-const widestWord = (el) => Math.max(...el.originalText.split(/\s+/).map((word) => textWidth(word, el.fontSize)));
-
-test("draw.io: texto de arquivo mudado aqui, exportado e reaberto, volta onde estava", async () => {
+test("draw.io: texto de arquivo mudado aqui, exportado e reaberto, volta na mesma caixa", async () => {
   const { first, summary } = await sweepChanged(async ({ el, xml }) => {
     const back = await openedText(xml);
-    if (Math.abs(back.y - el.y) > 0.5) return ["outra altura:", `${(back.y - el.y).toFixed(1)} px abaixo`];
-    const aside = anchorX(back, back.textAlign) - anchorX(el, el.textAlign);
-    if (back.textAlign !== el.textAlign || Math.abs(aside) > 0.5) return ["outro lado:", `${aside.toFixed(1)} px, alinhado a ${back.textAlign}`];
+    // O texto gira em volta do meio da caixa: girado, só fica no lugar se a caixa inteira voltar, e não só o alto dela.
+    const off = [back.x - el.x, back.y - el.y, back.width - el.width, back.height - el.height].map(Math.abs);
+    if (Math.max(...off) > 0.01) return ["outra caixa:", `em ${back.x}, ${back.y}, com ${back.width} × ${back.height}, e estava em ${el.x}, ${el.y}, com ${el.width} × ${el.height}`];
+    if (back.textAlign !== el.textAlign) return ["outro lado:", back.textAlign];
     if (Math.abs(degrees(back.angle) - degrees(el.angle)) > 0.01) return ["outro giro:", degrees(back.angle)];
     if ((back.autoResize === false) !== (el.autoResize === false)) return ["largura fixa trocada:", back.autoResize === false];
-    if (el.autoResize === false) return widestWord(el) <= el.width && Math.abs(back.width - el.width) > 0.01 ? ["outra largura fixa:", `${back.width} px, e tinha ${el.width}`] : null;
-    // Sem largura fixa, as linhas voltam todas, as em branco também: girado, o texto roda em volta do meio dessa caixa.
-    if (back.text.split("\n").length !== el.text.split("\n").length) return ["outras linhas:", `${JSON.stringify(back.text)}, e era ${JSON.stringify(el.text)}`];
-    if (Math.abs(back.height - el.height) > 0.01) return ["outra altura da caixa:", `${back.height} px, e tinha ${el.height}`];
+    // As linhas voltam todas, as em branco também (na largura fixa a quebra é refeita, e conta o que foi escrito).
+    if (back.originalText.split("\n").length !== el.originalText.split("\n").length) return ["outras linhas:", `${JSON.stringify(back.originalText)}, e era ${JSON.stringify(el.originalText)}`];
     return null;
   });
   assert.deepEqual(first, [], summary);
@@ -347,6 +342,8 @@ test("draw.io: texto solto reaberto aqui volta na altura de onde saiu", async ()
         const lines = back.originalText.split("\n").length;
         if (off > 0.5) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: ${off.toFixed(1)} px`);
         else if (lines !== text.split("\n").length || Math.abs(back.height - el.height) > 0.01) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: voltou com ${lines} linha(s) e ${back.height} px de altura`);
+        // A largura é a que o canvas mediu (aqui, 240 px), não a que a importação estima.
+        else if (Math.abs(back.x - el.x) > 0.01 || Math.abs(back.width - el.width) > 0.01) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: voltou em ${back.x}, com ${back.width} px de largura`);
       }
     }
   }
@@ -364,10 +361,9 @@ test("draw.io: texto solto de largura fixa reaberto aqui volta com a largura fix
       assert.equal(loose.autoResize, true, `${JSON.stringify(text)} fonte ${fontSize}`);
     }
   }
-  // O que o guia diz que se perde: a caixa alarga até a maior palavra caber, e a quebra é refeita.
+  // A palavra que não cabe não alarga a caixa: o canvas a parte, como antes de exportar. A quebra é refeita.
   const narrow = await openedText(writeDrawio({ elements: [free("uma palavracompridademais aqui", { autoResize: false, width: 40 })], title: "t" }));
-  assert.equal(narrow.autoResize, false);
-  assert.ok(narrow.width > 40 && narrow.text.split("\n").length === 3, `${narrow.width} px, ${JSON.stringify(narrow.text)}`);
+  assert.deepEqual([narrow.autoResize, narrow.width, narrow.text.split("\n").length], [false, 40, 3], JSON.stringify(narrow.text));
 });
 
 const fileWith = (value, style) => `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="t" value="${value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/\n/g, "&#10;")}" style="${style}" vertex="1" parent="1"><mxGeometry x="100" y="200" width="200" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
