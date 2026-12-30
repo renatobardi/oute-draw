@@ -21,6 +21,11 @@ func TestEditDocumentIsTheThreeStepsInOneCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every row is read with the width of the widest: 300,000 letters, over what a write compares and under what is read.
+	wide, err := e.ApplyMarkdown(ctx, nil, "um dois três um\n\n| "+strings.Repeat("x", 2_000)+" |\n|---|\n"+strings.Repeat("| y |\n", 150))
+	if err != nil {
+		t.Fatal(err)
+	}
 	fixture, _ := documentFixture(t)
 	damaged := []byte("isto não é um registro")
 	steps := func(stored [][]byte, edits []Edit) (Edited, error) {
@@ -47,6 +52,7 @@ func TestEditDocumentIsTheThreeStepsInOneCall(t *testing.T) {
 		"an empty paragraph":               {byManyCopies(1)},
 		"a paragraph":                      {byOne("um dois três um")},
 		"rich":                             {rich.State},
+		"a table read as 300,000 letters":  {wide.State},
 		"written by two people":            fixture,
 		"typed by two":                     {typedByTwo(300)},
 		"paragraphs typed by two":          {paragraphsByTwo(40, 6, false)},
@@ -64,6 +70,8 @@ func TestEditDocumentIsTheThreeStepsInOneCall(t *testing.T) {
 		"over the text of a write":     {{"dois", strings.Repeat("x", MaxMarkdown)}},
 		"a new the conversion refuses": {{"um", "\n\n" + strings.Repeat(">", 30) + " fundo\n\n"}, {"dois", strings.Repeat(">", 30) + " fundo"}},
 		"a table in the place":         {{"dois", "\n\n| x |\n|---|\n| y |\n\n"}},
+		// Every row is read back with the width of the widest: 200 rows of 30,000 letters pass what an agent reads.
+		"a table too wide to read back": {{"dois", "\n\n| " + strings.Repeat("x", 30_000) + " |\n|---|\n" + strings.Repeat("| y |\n", 200) + "\n"}},
 	}
 	for d, stored := range docs {
 		for name, list := range edits {

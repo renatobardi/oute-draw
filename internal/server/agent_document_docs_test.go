@@ -118,7 +118,7 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		"limites.md, the wait":           {row("Espera pela vez"), []string{seconds(documentWait) + ", com a pausa para a exportação dentro"}},
 		"limites.md, the exports":        {row("Exportação de workspace convertendo"), []string{"até " + seconds(documentYield), "dentro dos " + seconds(documentWait) + " da vez", "os " + seconds(documentTimeout) + " de uma conversão"}},
 		"limites.md, the Markdown alone": {row("Markdown que sozinho faz um documento grande, num token sem `read`"), []string{kib(alone), mark + " bytes por bloco do texto e por item de lista"}},
-		"limites.md, the stored document alone": {row("Documento gravado que não deixa lugar para esse Markdown, num token sem `read`"), []string{
+		"limites.md, the stored document alone": {row("Documento gravado que não deixa lugar para esse Markdown, ou pesado demais para juntar, num token sem `read`"), []string{
 			kib(marks) + " com tudo apagado", kib(marks) + " de registros", thousands(pieces) + " pedaços",
 		}},
 		"documento.md, token without read": {passage(document, "Um token sem o escopo `read`", "\n\n"), []string{

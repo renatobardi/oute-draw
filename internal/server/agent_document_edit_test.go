@@ -436,12 +436,22 @@ func TestAnEditKeepsWhatWasWrittenMeanwhile(t *testing.T) {
 		t.Errorf("the passage gone meanwhile = %d %s, %d writes, read %q", r.status, r.body, n, read(id))
 	}
 
-	// Somebody writes at every try: after saveAttempts it gives up, and their writes stay.
+	// Somebody writes at every try: after saveAttempts it gives up, and their writes stay. The
+	// writes go on for as long as a try waits: the row is not handed over in the order of who
+	// waits, so one try may wait through two writes, and a counted number of them would run out
+	// before the tries do.
 	id, at, _ = start()
-	done = e.meanwhile(id, saveAttempts, func(i int) []byte { return typed(browser+i, at[1], fmt.Sprint(" ", i)) })
+	done = e.meanwhile(id, 1000, func(i int) []byte { return typed(browser+i, at[1], fmt.Sprint(" ", i)) })
 	r = e.editDoc(tok.Secret, id, -1, "um", "um do agente")
-	if n := done(); n != saveAttempts || r.status != 409 || strings.Contains(read(id), "agente") {
-		t.Errorf("writes at every try = %d %s, %d writes, read %q", r.status, r.body, n, read(id))
+	n := done()
+	text := read(id)
+	if n < saveAttempts || r.status != 409 || strings.Contains(text, "agente") {
+		t.Errorf("writes at every try = %d %s, %d writes, read %q", r.status, r.body, n, text)
+	}
+	for i := range n {
+		if !strings.Contains(text, fmt.Sprint(" ", i)) {
+			t.Errorf("the write %d of %d is not in %q", i, n, text)
+		}
 	}
 }
 

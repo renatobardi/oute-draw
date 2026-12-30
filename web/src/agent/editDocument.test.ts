@@ -67,3 +67,11 @@ test("o que não dá para trocar volta como o servidor disse, e nada é mudado",
   const beside = editDocument([...stored, new Uint8Array([9, 9, 9, 9])], swap("dois", "DOIS"));
   assert.ok("state" in beside && beside.damaged === true);
 });
+
+test("o que não se leria de volta não é mudado, mesmo cabendo no texto", () => {
+  const stored = [written(TEXT)];
+  // Cada linha da tabela é lida com a largura da mais larga: 200 linhas de 30.000 letras passam do que um agente lê.
+  const table = `\n\n| ${"x".repeat(30_000)} |\n|---|\n${"| y |\n".repeat(200)}\n`;
+  assert.deepEqual(editDocument(stored, swap("um **dois** três", table)), applyMarkdown(stored, documentForAgent(stored).markdown.replace("um **dois** três", table)));
+  assert.deepEqual(editDocument(stored, swap("um **dois** três", table)), { tooLarge: true });
+});
