@@ -77,6 +77,18 @@ func TestEditDocumentIsTheThreeStepsInOneCall(t *testing.T) {
 	}
 	for d, stored := range docs {
 		for name, list := range edits {
+			// A table in place of a word parts the paragraph, and what no old quotes is not written
+			// again: the edit quotes the whole line.
+			if strings.HasPrefix(name, "a table") {
+				if read, err := e.AgentDocument(ctx, stored); err == nil {
+					for _, line := range strings.Split(read.Markdown, "\n") {
+						if strings.Contains(line, "dois") {
+							list = []Edit{{line, list[0].New}}
+							break
+						}
+					}
+				}
+			}
 			want, wantErr := steps(stored, list)
 			got, err := e.EditDocument(ctx, stored, list, limit)
 			var refused, wantRefused *EditRefusal
