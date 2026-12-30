@@ -20,12 +20,12 @@ import (
 const againstOps = 1200
 
 type against struct {
-	e                *env
-	full, writeOnly  tokenResp
-	r                *rand.Rand
-	id               string
-	texts            []string // what was written to this drawing, to write again
-	words            int
+	e               *env
+	full, writeOnly tokenResp
+	r               *rand.Rand
+	id              string
+	texts           []string // what was written to this drawing, to write again
+	words           int
 }
 
 func (a *against) pick(s ...string) string { return s[a.r.IntN(len(s))] }
