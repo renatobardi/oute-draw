@@ -1578,6 +1578,110 @@ const desfaz = (prev: El[], now: El[], g: Gesto, bump: number): El[] => {
   });
 };
 
+/** Quantos gestos de Alt o sorteio fez, por tipo de seleção. */
+const altFeitos = new Map<string, number>();
+/**
+ * A seleção de um Alt sorteado, num dos desenhos da cena (o original ou uma cópia colada): tudo (Ctrl+A); uma faixa ou um quadro; uma
+ * faixa ou um quadro e uma peça de dentro; todos os quadros de grupo (o de fora e o de dentro); todos e parte dos nós; qualquer conjunto.
+ */
+const selecaoDoAlt = (alea: () => number, now: El[]): { nome: string; quem: Set<string> } => {
+  const pick = <T,>(list: T[]) => list[Math.floor(alea() * list.length)];
+  const quadros = now.filter((e) => dsl(e).k === "group");
+  const sufixo = suffixOf(pick(quadros).id);
+  const daqui = now.filter((e) => suffixOf(e.id) === sufixo);
+  const meus = quadros.filter((e) => suffixOf(e.id) === sufixo);
+  const nos = daqui.filter((e) => dsl(e).k === "node");
+  const inteiro = (caixas: El[]) => new Set(daqui.filter((e) => caixas.some((c) => unitOf(c) === unitOf(e))).map((e) => e.id));
+  const dentro = (f: El) => nos.filter((n) => dsl(n).group === dsl(f).gid || meus.some((g) => dsl(g).gid === dsl(n).group && dsl(g).parent === dsl(f).gid));
+  const modo = Math.floor(alea() * 6);
+  if (modo === 0) return { nome: "tudo", quem: new Set(now.map((e) => e.id)) };
+  const um = pick(meus);
+  if (modo === 1) return { nome: isLane(um) ? "uma faixa" : "um quadro", quem: inteiro([um]) };
+  if (modo === 2) {
+    const peca = pick(dentro(um));
+    return { nome: isLane(um) ? "a faixa e um passo" : "o quadro e um nó de dentro", quem: inteiro(peca ? [um, peca] : [um]) };
+  }
+  const grupos = meus.filter((e) => !isLane(e));
+  const todos = grupos.length ? grupos : meus;
+  if (modo === 3) return { nome: grupos.length ? "os quadros de grupo" : "todas as faixas", quem: inteiro(todos) };
+  if (modo === 4) return { nome: grupos.length ? "os quadros de grupo e parte dos nós" : "todas as faixas e parte dos passos", quem: inteiro([...todos, ...nos.filter(() => alea() < 0.5)]) };
+  let caixas = [...meus, ...nos].filter(() => alea() < 0.3);
+  if (!caixas.length) caixas = [um];
+  return { nome: "um conjunto qualquer", quem: inteiro(caixas) };
+};
+
+/**
+ * Um Alt e arrastar sorteado, com o Ctrl+Z, o Ctrl+Shift+Z e de novo o Ctrl+Z dele. Devolve o que não se cumpriu e as cópias, que
+ * ficam apagadas: a cena acaba desfeita. `apagadas` são as cópias dos Alt anteriores, que seguem na cena.
+ */
+const regraDoAltSorteado = (follow: DiagramFollower, now: El[], apagadas: El[], quem: Set<string>, por: [number, number], quando: Quando): { erros: string[]; copias: El[] } => {
+  const erros = new Set<string>();
+  const f = gestoDaBiblioteca(follow, [...now, ...apagadas], quem, por, quando);
+  const [a, d] = [porId(now), porId(f.depois)];
+  const andou = (id: string): [number, number] => [d.get(id)!.x - a.get(id)!.x, d.get(id)!.y - a.get(id)!.y];
+  // `FUZZ_ALT_MOSTRA=1` mostra onde estava e para onde foi cada caixa, e as cópias.
+  if (process.env.FUZZ_ALT_MOSTRA) for (const e of f.depois) if (["group", "node"].includes(dsl(e).k)) console.log(`  ${quem.has(e.id) ? "*" : " "} ${e.id} ${a.has(e.id) ? `${Math.round(a.get(e.id)!.x)},${Math.round(a.get(e.id)!.y)} ${Math.round(e.width)}x${Math.round(e.height)} andou ${andou(e.id).map(Math.round)}` : `nova em ${Math.round(e.x)},${Math.round(e.y)}`}`);
+  // A cópia nova fica no lugar que a peça tinha no clique.
+  for (const [de, para] of f.copias) {
+    const [o, c] = [a.get(de)!, d.get(para)];
+    if (!c || c.isDeleted) erros.add("a cópia do Alt sumiu");
+    else if (o.type === "arrow" ? !mesmoLugar(o, c) : Math.abs(o.x - c.x) > TOL || Math.abs(o.y - c.y) > TOL) erros.add(`a cópia do Alt saiu do lugar (${dsl(o).k})`);
+  }
+  // O que não foi selecionado fica (a seta presa a uma forma que foi é traçada de novo, e o rótulo vai com ela).
+  for (const e of now) {
+    if (quem.has(e.id) || e.type === "arrow" || dsl(e).k === "epill" || dsl(e).k === "elabel") continue;
+    if (!mesmoLugar(e, d.get(e.id)!)) erros.add(`com Alt, o que não estava selecionado andou (${dsl(e).k})`);
+  }
+  // O selecionado vai com a mão. O passo selecionado com uma faixa do código dele (a dele ou a de uma cópia colada: o código é o mesmo),
+  // e que estava dentro dela, vai aonde ela pousa; o que um gesto anterior tinha deixado fora da faixa vai com a mão (na borda, vale um
+  // ou outro).
+  const faixasDe = (e: El) => (dsl(e).k === "node" ? now.filter((g) => isLane(g) && dsl(g).gid === dsl(e).group && quem.has(g.id)) : []);
+  const fora = (e: El, g: El) => e.x >= g.x + g.width || e.x + e.width <= g.x || e.y >= g.y + g.height || e.y + e.height <= g.y;
+  const cabe = (e: El, g: El) => e.x >= g.x && e.x + e.width <= g.x + g.width && e.y >= g.y && e.y + e.height <= g.y + g.height;
+  for (const e of now) {
+    const k = dsl(e).k;
+    if (!quem.has(e.id) || isLane(e) || (k !== "node" && k !== "group")) continue;
+    const faixas = faixasDe(e).filter((g) => !fora(e, g));
+    const esperados = [...faixas.map((g) => andou(g.id)), ...(faixas.some((g) => cabe(e, g)) ? [] : [por])];
+    const [mx, my] = andou(e.id);
+    if (esperados.some(([ex, ey]) => Math.abs(mx - ex) <= TOL && Math.abs(my - ey) <= TOL)) continue;
+    erros.add(`a peça selecionada não ficou onde a mão (ou a faixa dela) a deixou (${k})`);
+    if (process.env.FUZZ_ALT_MOSTRA) console.log(`  ! ${e.id} andou ${[mx, my]} e devia ${JSON.stringify(esperados)}`);
+  }
+  // Nenhuma faixa que andou passa a cobrir outra (a cópia nova conta), a não ser a que andou junto com ela.
+  const faixas = vivos(f.depois).filter(isLane);
+  for (const x of faixas) {
+    if (!quem.has(x.id)) continue;
+    for (const y of faixas) {
+      if (y.id === x.id || quem.has(y.id) || !overlap(x, y)) continue;
+      const [x0, y0] = [a.get(x.id)!, a.get(y.id)];
+      if (!y0 || !overlap(x0, y0)) erros.add("com Alt, a faixa que andou ficou por cima de outra");
+    }
+  }
+  if (follow.behind(f.depois, true).patches.size) erros.add("o seguidor continua escrevendo depois do Alt");
+  // Ctrl+Z: tudo volta ao que era, com setas e rótulos, e as cópias somem. Ctrl+Shift+Z: a cena de depois. E de novo Ctrl+Z.
+  const voltou = (cena: El[], nome: string) => {
+    const c = porId(cena);
+    for (const e of now) {
+      const agora = c.get(e.id);
+      if (!agora || agora.isDeleted || !mesmoLugar(e, agora)) erros.add(`${nome} do Alt não volta (${e.type === "arrow" ? "seta" : dsl(e).k})`);
+      else if (JSON.stringify([e.startBinding?.elementId, e.endBinding?.elementId]) !== JSON.stringify([agora.startBinding?.elementId, agora.endBinding?.elementId])) erros.add(`${nome} do Alt deixa a seta presa a outra forma`);
+    }
+    for (const id of f.copias.values()) if (!c.get(id)?.isDeleted) erros.add(`${nome} do Alt deixa a cópia`);
+    if (follow.behind(cena, true).patches.size) erros.add(`o seguidor continua escrevendo depois do ${nome} do Alt`);
+  };
+  const desfeito = historico(follow, f, f.depois, false);
+  voltou(desfeito, "Ctrl+Z");
+  const refeito = historico(follow, f, desfeito, true);
+  const r = porId(refeito);
+  for (const e of f.depois) if (!r.get(e.id) || !!r.get(e.id)!.isDeleted !== !!e.isDeleted || !mesmoLugar(e, r.get(e.id)!)) erros.add(`Ctrl+Shift+Z do Alt não refaz (${e.type === "arrow" ? "seta" : dsl(e).k})`);
+  if (follow.behind(refeito, true).patches.size) erros.add("o seguidor continua escrevendo depois do Ctrl+Shift+Z do Alt");
+  const fim = historico(follow, f, refeito, false);
+  voltou(fim, "o segundo Ctrl+Z");
+  const novas = new Set(f.copias.values());
+  return { erros: [...erros], copias: fim.filter((e) => novas.has(e.id)) };
+};
+
 const roda = async (summary: Map<string, number> | null) => {
   const falhas: string[] = [];
   for (const arr of await arranjos()) {
@@ -1591,6 +1695,8 @@ const roda = async (summary: Map<string, number> | null) => {
       follow.behind(arr.els, true);
       let now = arr.els;
       let bump = 1000;
+      // As cópias dos Alt já desfeitos: a biblioteca as deixa na cena, apagadas, e a cópia de um Alt novo tem sempre um id novo.
+      const apagadas: El[] = [];
       // Onde cada quadro já esteve em repouso: o arrasto que o leva a um lugar onde já esteve é a volta de uma viagem e não se distingue de um desfazer.
       const visitas = new Map<string, Set<string>>();
       const lugarDe = (e: El) => `${Math.round(e.x * 10)},${Math.round(e.y * 10)}`;
@@ -1626,27 +1732,25 @@ const roda = async (summary: Map<string, number> | null) => {
             const [gw, gh] = [Math.round(rnd() * 250), Math.round(rnd() * 250)];
           now = settle(follow, now.map((e) => (e.id === alvo.id ? { ...e, width: e.width + gw, height: e.height + gh, version: e.version + 1 } : e)), true);
         }
-        // Alt e arrastar uma faixa (a cópia nova fica no lugar, o original anda) e desfazer o Alt: a faixa não fica por cima de outra, e nada fica mudado.
-        const faixas = quadros.filter(isLane);
-        if (faixas.length && alea() < 0.12 && !process.env.FUZZ_SEMALT) {
-          const alvo = faixas[Math.floor(alea() * faixas.length)];
-          const donos = new Set(now.filter((e) => dsl(e).gid === dsl(alvo).gid && suffixOf(e.id) === suffixOf(alvo.id) && ["group", "gpill", "gname"].includes(dsl(e).k)).map((e) => e.id));
-          const quem = (e: El) => donos.has(e.id);
-          const [ax, ay] = [(alea() < 0.5 ? -1 : 1) * (20 + Math.round(alea() * 580)), (alea() < 0.5 ? -1 : 1) * (20 + Math.round(alea() * 580))];
-          // Como a biblioteca: a cópia nova fica no lugar do original na ordem do desenho, e o original, que andou, vai para a frente.
-          const copia = pasted(now, "~alt", 0, new RegExp(`^(${[...donos].join("|")})$`));
-          let alt = [...copia, ...now.filter((e) => !quem(e)), ...now.filter(quem)];
-          for (let i = 0; i < 3; i++) alt = settle(follow, drag(alt, (e) => quem(e), ax / 3, ay / 3), false);
-          alt = settle(follow, settle(follow, alt, false, true), true);
-          for (const outra of faixas) {
-            if (outra.id === alvo.id || overlap(get(now, alvo.id), get(now, outra.id))) continue;
-            assert.ok(!overlap(get(alt, alvo.id), get(alt, outra.id)), `${label}: Alt e arrastar deixou a faixa ${alvo.id} por cima de ${outra.id}`);
+        // Alt e arrastar (desde o início ou no meio do arrasto) com uma seleção sorteada, e o Ctrl+Z e o Ctrl+Shift+Z dele, com a biblioteca
+        // imitada por `gestoDaBiblioteca`: a cópia nova e o que não foi selecionado ficam, o selecionado vai, nenhuma faixa passa a cobrir
+        // outra, o Ctrl+Z devolve a cena exata (setas e rótulos também) e nada fica escrevendo.
+        if (alea() < 0.12 && !process.env.FUZZ_SEMALT) {
+          const { nome, quem } = selecaoDoAlt(alea, now);
+          const quando: Quando = alea() < 0.5 ? "alt" : "alt no meio";
+          const por: [number, number] = [(alea() < 0.5 ? -1 : 1) * (20 + Math.round(alea() * 580)), (alea() < 0.5 ? -1 : 1) * (20 + Math.round(alea() * 580))];
+          const caso = `${label}: ${quando} [${por}] com ${nome}`;
+          altFeitos.set(nome, (altFeitos.get(nome) ?? 0) + 1);
+          const { erros, copias } = regraDoAltSorteado(follow, now, apagadas, quem, por, quando);
+          apagadas.push(...copias);
+          if (erros.length) {
+            falhas.push(`${caso}: ${erros[0]}`);
+            if (summary) for (const erro of erros) summary.set(`Alt: ${erro}`, (summary.get(`Alt: ${erro}`) ?? 0) + 1);
+            break;
           }
-          // Ctrl+Z da biblioteca: o original volta e a cópia fica na cena, apagada.
-          const undone = settle(follow, [...now.filter(quem), ...copia.map((e) => ({ ...e, isDeleted: true, version: ++bump })), ...now.filter((e) => !quem(e))].map((e) => ({ ...e, version: e.isDeleted ? e.version : ++bump })), true);
-          assert.deepEqual(now.filter((e) => { const u = get(undone, e.id); return Math.abs(u.x - e.x) > 0.01 || Math.abs(u.y - e.y) > 0.01; }).map((e) => e.id), [], `${label}: desfazer o Alt moveu algo ${alvo.id} ${ax},${ay}`);
-          assert.equal(follow.behind(undone, true).patches.size, 0, `${label}: continua escrevendo depois de desfazer o Alt`);
-          now = now.map((e) => get(undone, e.id));
+          // A cena segue como estava antes do Alt (o último passo foi o Ctrl+Z), sem as cópias apagadas.
+          now = now.map((e) => ({ ...e, version: (bump += 1) }));
+          assert.equal(follow.behind(now, true).patches.size, 0, `${caso}: continua escrevendo depois de desfazer o Alt`);
         }
         const g = sortear(rnd, now);
         const prev = now;
@@ -1690,6 +1794,7 @@ test("gestos sorteados (semente fixa) sobre raias, cópias e fluxos: nada cobre 
   const resumo = process.env.FUZZ_RESUMO ? new Map<string, number>() : null;
   const falhas = await roda(resumo);
   if (resumo) console.log([...resumo].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v}\t${k}`).join("\n"));
+  if (resumo) console.log(`# diagram sorteio: ${[...altFeitos.values()].reduce((x, y) => x + y, 0)} gestos de Alt (${[...altFeitos].map(([k, v]) => `${k}: ${v}`).join("; ")}); ${falhas.length} sequências com falha`);
   assert.deepEqual(falhas.slice(0, process.env.FUZZ_RESUMO ? 12 : 3), [], `${falhas.length} gestos falharam`);
 });
 
