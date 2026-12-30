@@ -6,10 +6,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { darkColor } from "../engine/dark.ts";
+import { applyCode } from "../agent/apply.ts";
 import { toSceneElement } from "../engine/draw.ts";
 import { CONNECTOR, CONTRAST_COLORS, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
+import { drawKeepingHand } from "./keepHand.ts";
 import { OUTE_STYLE, inTeamStyle } from "./team.ts";
 import { CONTRAST_PALETTE, ROLES, STYLE_PRESETS, codeFromScene, parseCode, restyleScene, styleFromScene, type StyleChange } from "./index.ts";
 
@@ -524,4 +526,50 @@ test("nota do que é da mão escrita por fora do app (hostil) não quebra o repi
     assert.deepEqual(look(apply(edited, off)), want);
     assert.ok(performance.now() - started < 5_000);
   }
+});
+
+test("Aplicar o código não esquece o que é da mão: pelo painel e pelo agente, sair do Alto contraste o mantém", async () => {
+  const diagram = parseCode(SOURCE).diagram;
+  /** O que o canvas faz no "Aplicar": sai o diagrama de antes, entra o novo, e o feito à mão fica. */
+  const panel = async (elements: El[]) => {
+    let now = elements;
+    await drawKeepingHand(
+      {
+        elements: () => now,
+        applyDiagram: (model, _files, remove) => {
+          const drawn = model.map((e) => toSceneElement(e as Record<string, unknown>)) as unknown as El[];
+          const gone = new Set([...remove, ...drawn.map((e) => e.id)]);
+          now = [...now.filter((e) => !gone.has(e.id)), ...drawn];
+        },
+      },
+      diagram,
+      SOURCE,
+    );
+    return now;
+  };
+  const agent = async (elements: El[]) => {
+    const done = await applyCode(SOURCE, elements);
+    assert.ok(done.ok);
+    const fresh = new Map((done.elements as El[]).map((e) => [e.id, e]));
+    return [...elements.filter((e) => !fresh.has(e.id)), ...[...fresh.values()].filter((e) => !e.isDeleted)];
+  };
+  const saved = [...(await scene(SOURCE)), ...handShapes()];
+  const off: StyleChange = { style: { palette: undefined } };
+  const plain = new Map(apply(apply(saved, { style: { palette: "contraste" } }), off).map((e) => [e.id, e]));
+  const lost: string[] = [];
+  for (const [path, again] of Object.entries({ panel, agent }))
+    for (const stroke of STROKES)
+      for (const fill of FILLS) {
+        const hand = { strokeStyle: stroke, fillStyle: fill };
+        const edited = saved.map((e) => (textured(e) ? { ...e, ...hand } : e)) as El[];
+        const out = new Map(apply(await again(apply(edited, { style: { palette: "contraste" } })), off).map((e) => [e.id, e]));
+        // No código, o traço e a trama da mão atravessam o Aplicar só quando diferem do que ele desenha (#578); a forma feita à mão fica sempre.
+        for (const e of saved.filter((e) => e.id.startsWith("hand-")))
+          for (const key of ["strokeStyle", "fillStyle"] as const) {
+            const want = hand[key] !== "solid" ? hand[key] : plain.get(e.id)![key];
+            const got = out.get(e.id)![key] ?? "solid";
+            if (got !== want) lost.push(`${path}, ${e.id} ${key} ${hand[key]} virou ${got}`);
+          }
+      }
+  assert.equal(lost.length, 0, `${lost.length}:\n${lost.slice(0, 12).join("\n")}`);
 });
