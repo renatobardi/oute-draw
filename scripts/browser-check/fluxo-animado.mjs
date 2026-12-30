@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { CODIGO as DEITADO, doCodigo, elementos, espiar, ordemVista, PASSOS, pontos, zerar } from "./fluxo-lib.mjs";
 import { api, base, engine, launch, log, open, shot } from "./lib.mjs";
+import { esperarSalvo } from "./salvo.mjs";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
 const FASE = process.env.DRAW_FASE ?? "depois";
@@ -260,7 +261,7 @@ if (FASE !== "antes") {
   confere(animado.replace(/<style>@media \(prefers-reduced-motion[\s\S]*?<\/g><\/svg>/, "</svg>") === parado, "tirando os pontos, é o mesmo SVG");
   await guarda(page, "05-editor-exportar");
   for (const k of ["Delete", "Backspace", "Tab", "Shift+Tab", "ArrowLeft", "ArrowDown"]) await page.keyboard.press(k);
-  await page.waitForTimeout(1500);
+  await esperarSalvo(page);
   confere((await versoes(cenas.ramo)) === guardado, "com a janela aberta, Delete, Backspace, Tab e setas não mexem no desenho");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
@@ -310,7 +311,7 @@ if (FASE !== "antes") {
   await page.waitForTimeout(200);
   await guarda(page, "05-editor-compartilhar");
   for (const k of ["Delete", "Backspace", "Tab", "Shift+Tab", "ArrowLeft", "ArrowDown"]) await page.keyboard.press(k);
-  await page.waitForTimeout(1500);
+  await esperarSalvo(page);
   confere((await versoes(id)) === guardado, "com Compartilhar aberta, Delete, Backspace, Tab e setas não mexem no desenho");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);

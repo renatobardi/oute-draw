@@ -3,6 +3,7 @@
 // "Comentar neste ponto": sai por Esc e por um segundo clique, e apagar e mover não mudam o desenho.
 // Uso: BROWSER=chromium|webkit node teclado-do-editor.mjs (app local em DRAW_URL, `DRAW_AUTH_MODE=dev`).
 import { api, base, launch, log, open } from "./lib.mjs";
+import { esperarSalvo } from "./salvo.mjs";
 
 let falhas = 0;
 const confere = (ok, texto, extra = "") => {
@@ -56,19 +57,11 @@ const fechar = async (page) => {
   await page.waitForTimeout(300);
 };
 
-/** As versões no servidor, depois que o salvamento assenta. */
+/** As versões no servidor, depois que o editor grava (#553). */
 const versoes = async (page, id) => {
-  let last = "";
-  let iguais = 0;
-  let elements = [];
-  for (let i = 0; i < 40 && iguais < 4; i++) {
-    elements = (await api(page, "GET", `/api/scenes/${id}`)).body.scene.elements;
-    const now = JSON.stringify(elements.map((e) => [e.id, e.version, e.isDeleted, e.x, e.y]));
-    iguais = now === last ? iguais + 1 : 0;
-    last = now;
-    await page.waitForTimeout(400);
-  }
-  return { last, elements };
+  await esperarSalvo(page);
+  const { elements } = (await api(page, "GET", `/api/scenes/${id}`)).body.scene;
+  return { last: JSON.stringify(elements.map((e) => [e.id, e.version, e.isDeleted, e.x, e.y])), elements };
 };
 
 /** Clica no papel (canto de baixo, à direita do meio, longe das peças) e seleciona tudo. */
