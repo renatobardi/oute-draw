@@ -79,7 +79,14 @@ func TestEditDocumentIsTheThreeStepsInOneCall(t *testing.T) {
 			got, err := e.EditDocument(ctx, stored, list, limit)
 			var refused, wantRefused *EditRefusal
 			var problem, wantProblem *MarkdownError
+			var unkept *NotKeptError
 			switch {
+			// The reading of this one is too long to tell what an edit leaves alone: where the three
+			// steps write, the edit is refused. The shapes it keeps are in web/src/agent/editKeeps.test.ts.
+			case wantErr == nil && d == "a table read as 300,000 letters":
+				if !errors.As(err, &unkept) || unkept.Where != "reading" {
+					t.Errorf("%s, %s: %v, want the refusal of what cannot be compared", d, name, err)
+				}
 			case errors.As(wantErr, &wantRefused):
 				if !errors.As(err, &refused) || *refused != *wantRefused {
 					t.Errorf("%s, %s: %v (%+v), want %+v", d, name, err, refused, *wantRefused)

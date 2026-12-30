@@ -10,6 +10,7 @@ import * as Y from "yjs";
 import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
 import { MAX_DOCUMENT, applyMarkdown, type Applied } from "./applyMarkdown.ts";
 import { documentForAgent } from "./document.ts";
+import { editDocument } from "./editDocument.ts";
 import { keyOf } from "./mergeDocument.ts";
 import { MAX_DEPTH, MAX_PARTS } from "./parseMarkdown.ts";
 
@@ -791,4 +792,72 @@ test("sem o escopo read, o maior texto que cabe sozinho entra no lugar do maior 
   assert.ok(answer.state.length > empty.state.length + 200_000 + kept * 10, `${answer.state.length} bytes guardados, ${empty.state.length} do texto sozinho`);
   assert.equal(readBack(answer.state), readBack(empty.state));
   assert.equal(readBack(old, answer.update), readBack(empty.state), "o registro que se soma leva ao mesmo texto");
+});
+
+/** Trocas ao acaso em documentos ao acaso: quantas foram feitas, quantas recusadas, e em quantas uma pessoa digitava. */
+const randomEdits = (seed: number, plain: boolean, count: number) => {
+  const { below, make } = randomDocuments(seed, plain);
+  const plainOf = (text: Y.XmlText) => (text.toDelta() as { insert: unknown }[]).map((d) => (typeof d.insert === "string" ? d.insert : "")).join("");
+  /** O documento sem o bloco de texto em que o trecho está: esse a troca muda, e fica como a leitura o escreve. */
+  const rest = (nodes: JSONContent[], word: string): JSONContent[] =>
+    nodes.map((node) => {
+      if (!node.content) return node;
+      if (node.type === "codeBlock" || node.content.some((c) => c.type === "text" || c.type === "hardBreak")) return node.content.some((c) => c.text?.includes(word)) ? { type: "paragraph", content: [t("o trecho")] } : node;
+      return { ...node, content: rest(node.content, word) };
+    });
+  const seen = { done: 0, refused: 0, typed: 0 };
+  for (let i = 0; i < count; i++) {
+    const nodes = make();
+    const doc = opened(stored(...nodes));
+    const texts = textsOf(doc.getXmlFragment(DOC_FIELD));
+    if (!texts.length) continue;
+    const passage = below(texts.length);
+    const at = below(plainOf(texts[passage]).length + 1);
+    texts[passage].insert(at, "ALVOQ");
+    const base = Y.encodeStateAsUpdate(doc);
+    const why = `${plain ? "simples " : ""}${i}: ${JSON.stringify(content(base))}\n${readBack(base)}`;
+    const answer = editDocument([base], (markdown) => (markdown.split("ALVOQ").length === 2 ? { text: markdown.replace("ALVOQ", "NOVOQ") } : { refused: { edit: 1, count: markdown.split("ALVOQ").length - 1 } }));
+    // A leitura pode escrever o trecho duas vezes (um endereço repetido): a troca nem começa.
+    if ("refused" in answer) continue;
+    if ("unkept" in answer) {
+      // No documento que o Markdown devolve igual não há o que recusar.
+      assert.ok(!plain, `${JSON.stringify(answer)}\n${why}`);
+      seen.refused++;
+      continue;
+    }
+    assert.ok("state" in answer, `${JSON.stringify(answer)}\n${why}`);
+    seen.done++;
+
+    // O que tinha de acontecer no gravado: só o texto do trecho muda.
+    const wanted = opened(base);
+    const own = textsOf(wanted.getXmlFragment(DOC_FIELD))[passage];
+    wanted.transact(() => {
+      own.delete(at, 5);
+      own.insert(at, "NOVOQ");
+    });
+    same(rest(content(base, answer.update as Uint8Array), "NOVOQ"), rest(content(Y.encodeStateAsUpdate(wanted)), "NOVOQ"), why);
+
+    // Uma pessoa digita em outro bloco, sobre o documento de antes, e o registro dela chega depois.
+    const person = opened(base);
+    const others = textsOf(person.getXmlFragment(DOC_FIELD));
+    const other = below(others.length);
+    if (others[other].parent === others[passage].parent) continue;
+    const before = Y.encodeStateVector(person);
+    others[other].insert(plainOf(others[other]).length, "DIGITADO");
+    const typed = Y.encodeStateAsUpdate(person, before);
+    const near = textsOf(wanted.getXmlFragment(DOC_FIELD))[other];
+    near.insert(plainOf(near).length, "DIGITADO");
+    same(rest(content(base, answer.update as Uint8Array, typed), "NOVOQ"), rest(content(Y.encodeStateAsUpdate(wanted)), "NOVOQ"), `com a pessoa digitando: ${why}`);
+    seen.typed++;
+  }
+  return seen;
+};
+
+test("ao acaso: a troca de um trecho deixa o resto como está gravado, ou é recusada", () => {
+  // Com tudo o que a leitura escreve torto: a recusa existe, e não é a saída de sempre.
+  const hostile = randomEdits(519, false, 1500);
+  assert.ok(hostile.done > hostile.refused && hostile.refused > 100 && hostile.typed > 300, JSON.stringify(hostile));
+  // Sem nada disso, toda troca é feita.
+  const plain = randomEdits(520, true, 500);
+  assert.ok(plain.done > 400 && plain.typed > 200, JSON.stringify(plain));
 });
