@@ -3,6 +3,8 @@ import type { Model } from "./types.ts";
 // Modelo por código (#421): o número vai no nome do passo; não há animação.
 const model: Model = {
   id: "passo-a-passo",
+  // Antes dos sem `order`: sem isso, "passo a passo" + Enter escolhia o Fluxograma.
+  order: 88,
   name: "Passo a passo",
   hint: "Passos numerados, em ordem",
   stage: "construir",
