@@ -14,7 +14,7 @@
 //   - o texto solto que veio de um arquivo e mudou de texto ou de tamanho aqui: sai como um novo, na caixa do canvas.
 //     Nele se medem, na base e no PR: o tamanho da célula, que tem de ser maior que zero; onde o draw.io desenha cada
 //     linha, com a caixa, a margem e o giro da célula, contra o canvas; e onde o texto volta quando cada árvore reabre
-//     o próprio arquivo (o alto da caixa e o lado do alinhamento). O PR nunca pode ficar mais longe que a base.
+//     o próprio arquivo (os quatro cantos da caixa, já girada). O PR nunca pode ficar mais longe que a base.
 // carga: desenhos de 30 mil elementos (textos soltos, setas com nome, no mesmo lugar ou espalhados, texto enorme): o
 // tempo de exportar, e o de cada árvore importar o mesmo arquivo do PR: o máximo de textos de uma página e o máximo de
 // linhas em branco que cabe num arquivo.
@@ -171,8 +171,14 @@ const farInDrawio = (cells, id, el, wrapped) => {
     return Math.hypot(there[0] - here[0], there[1] - here[1]);
   }));
 };
-/** A distância entre o alto da caixa do texto, do lado do alinhamento, antes de exportar e depois de reaberto. */
-const farReopened = (back, el) => (back ? Math.hypot(side(back, back.textAlign) - side(el, el.textAlign), back.y - el.y) : Number.POSITIVE_INFINITY);
+/** Os quatro cantos de um texto, depois do giro em volta do meio da caixa dele. */
+const corners = (el) => [0, el.height].flatMap((down) => ["left", "right"].map((align) => placed(el, align, el.angle, down)));
+/** A maior distância entre um canto do texto antes de exportar e o mesmo canto depois de reaberto. */
+const farReopened = (back, el) => {
+  if (!back) return Number.POSITIVE_INFINITY;
+  const [there, here] = [corners(back), corners(el)];
+  return Math.max(...here.map((corner, k) => Math.hypot(there[k][0] - corner[0], there[k][1] - corner[1])));
+};
 const turn = (angle) => ((((angle * 180) / Math.PI) % 360) + 360) % 360;
 
 if (mode === "compara") {
@@ -313,8 +319,7 @@ if (mode === "compara") {
           else {
             if ((found.autoResize === false) !== (el.autoResize === false)) wrong.push(`${about}: reaberto, a largura fixa virou ${found.autoResize === false}`);
             if (Math.abs(turn(found.angle) - turn(el.angle)) > 0.01) wrong.push(`${about}: reaberto, o giro virou ${turn(found.angle)}`);
-            // Sem largura fixa, as linhas voltam todas, e a caixa com a mesma altura: é em volta do meio dela que o texto gira.
-            if (el.autoResize !== false && (found.originalText.split("\n").length !== el.originalText.split("\n").length || Math.abs(found.height - el.height) > 0.01)) wrong.push(`${about}: reaberto, voltou com ${found.originalText.split("\n").length} linha(s) e ${found.height} px de altura, e tinha ${el.height}`);
+            if (found.originalText.split("\n").length !== el.originalText.split("\n").length) wrong.push(`${about}: reaberto, voltou com ${found.originalText.split("\n").length} linha(s)`);
           }
         }
         for (const [kind, where] of [["drawio", "no draw.io"], ["reopened", "reaberto"]]) {
