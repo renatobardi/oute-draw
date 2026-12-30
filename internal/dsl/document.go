@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"unicode/utf8"
 )
 
@@ -72,10 +73,11 @@ var ErrMarkdownOverLimit = errors.New("markdown too large to convert")
 var ErrResultTooLarge = fmt.Errorf("the result: %w", ErrDocumentTooLarge)
 
 // ErrHistoryTooLarge: the stored document, by itself, is too much for ApplyMarkdownUnread,
-// whatever the Markdown: it has more pieces than are opened twice in the time of a conversion,
-// or it leaves no room for the largest Markdown accepted (what it keeps with everything erased
-// or, with a record that cannot be read, the records and the change that erases). It is an
-// ErrDocumentTooLarge too.
+// whatever the Markdown: it leaves no room for the largest Markdown accepted, or it has more
+// pieces than are joined with the heaviest Markdown in the time and the memory of a
+// conversion. For the room, what counts is what it keeps with everything erased or, with a
+// record that cannot be read, the records and the change that erases. All of it is counted on
+// the document as it is opened, the one time it is. It is an ErrDocumentTooLarge too.
 var ErrHistoryTooLarge = fmt.Errorf("the history: %w", ErrDocumentTooLarge)
 
 // MarkdownError is Markdown that is not converted: nested too deep, too many parts, a figure
@@ -112,7 +114,9 @@ func (e *Engine) ApplyMarkdown(ctx context.Context, updates [][]byte, markdown s
 // size says nothing of the text there: it comes either from the Markdown alone
 // (ErrResultTooLarge) or from the stored document alone, for any Markdown
 // (ErrHistoryTooLarge). When what is kept and what comes in do not fit together, everything
-// goes out and the Markdown comes in whole: the stored document is opened a second time for it.
+// goes out and the Markdown comes in whole, in the same document: the stored document is
+// opened once, as in ApplyMarkdown. The time and the memory are those of ApplyMarkdown, and of
+// making the Markdown into a document by itself before, to measure it.
 func (e *Engine) ApplyMarkdownUnread(ctx context.Context, updates [][]byte, markdown string) (Applied, error) {
 	return e.applyMarkdown(ctx, "drawApplyMarkdownUnread", updates, markdown)
 }
@@ -150,6 +154,64 @@ func (e *Engine) applyMarkdown(ctx context.Context, fn string, updates [][]byte,
 		return Applied{}, ErrResultTooLarge
 	}
 	return res.Applied, nil
+}
+
+// Edited is what the edits of passages make of a document: the change, and the Markdown it
+// reads as after it.
+type Edited struct {
+	Applied
+	// Markdown is the document as AgentDocument reads it once the change is stored.
+	Markdown string `json:"markdown"`
+}
+
+// ErrNoDocument: there is no text in the document for an edit to quote.
+var ErrNoDocument = errors.New("the document has no text")
+
+// EditDocument changes passages of the Markdown the document in updates reads as, and leaves
+// the rest as it is (ApplyMarkdown). The document is opened once, in one call: it is read, the
+// edits are made on the text (ReplaceOnce), the text that results is joined to it and what it
+// reads as then comes back. limit bounds the text on the way, in bytes; at the end it is the
+// text of a write, within MaxMarkdown. It is all or nothing: ErrNoDocument, an *EditRefusal,
+// ErrMarkdownTooLarge (the reading), or what ApplyMarkdown refuses.
+func (e *Engine) EditDocument(ctx context.Context, updates [][]byte, edits []Edit, limit int) (Edited, error) {
+	list, err := json.Marshal(edits)
+	if err != nil {
+		return Edited{}, err
+	}
+	out, err := e.document(ctx, "drawEditDocument", updates, string(list), strconv.Itoa(limit))
+	if err != nil {
+		return Edited{}, err
+	}
+	var res struct {
+		Edited
+		Problem      string       `json:"problem"`
+		Unreadable   bool         `json:"unreadable"`
+		TooLarge     bool         `json:"tooLarge"`
+		ReadTooLarge bool         `json:"readTooLarge"`
+		Empty        bool         `json:"empty"`
+		Over         bool         `json:"over"`
+		Refused      *EditRefusal `json:"refused"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return Edited{}, fmt.Errorf("document answer: %w", err)
+	}
+	switch {
+	case res.Unreadable:
+		return Edited{}, ErrDocumentUnreadable
+	case res.ReadTooLarge:
+		return Edited{}, ErrMarkdownTooLarge
+	case res.Empty:
+		return Edited{}, ErrNoDocument
+	case res.Refused != nil:
+		return Edited{}, res.Refused
+	case res.Over:
+		return Edited{}, ErrMarkdownOverLimit
+	case res.Problem != "":
+		return Edited{}, &MarkdownError{res.Problem}
+	case res.TooLarge:
+		return Edited{}, ErrResultTooLarge
+	}
+	return res.Edited, nil
 }
 
 // document calls fn with the text arguments and then each of the updates.

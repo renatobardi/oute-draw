@@ -503,6 +503,15 @@ type codeEdit struct {
 	New string `json:"new" jsonschema:"o que entra no lugar; vazio remove"`
 }
 
+// passages are the edits as the code that makes them takes them (dsl.ReplaceOnce).
+func passages(edits []codeEdit) []dsl.Edit {
+	out := make([]dsl.Edit, len(edits))
+	for i, e := range edits {
+		out[i] = dsl.Edit(e)
+	}
+	return out
+}
+
 // checkEditCount refuses a list of edits no text could take, before any is read.
 func checkEditCount(edits []codeEdit) error {
 	if len(edits) == 0 || len(edits) > maxEdits {
@@ -511,65 +520,29 @@ func checkEditCount(edits []codeEdit) error {
 	return nil
 }
 
-// occurrences counts the places of text where old starts, those that overlap too: "ana" is
-// twice in "banana". The count of one, which is the edit that holds, is two searches; counting
-// the others is Knuth–Morris–Pratt, linear however repetitive the text is.
-func occurrences(text, old string) int {
-	first := strings.Index(text, old)
+// editRefusal is the answer to the edit that did not hold. what names the text in it.
+func editRefusal(e *dsl.EditRefusal, what string) error {
 	switch {
-	case first < 0:
-		return 0
-	case !strings.Contains(text[first+1:], old):
-		return 1
+	case e.Empty:
+		return refuse(http.StatusBadRequest, "edit %d: old is empty", e.Edit)
+	case e.TooLarge:
+		return refuse(http.StatusRequestEntityTooLarge, "the %s became too large", what)
+	case e.Count == 0:
+		return refuse(http.StatusUnprocessableEntity, "edit %d: old is not in the %s; nothing was changed", e.Edit, what)
 	}
-	// back[i] is how much of old is still matched after its first i+1 bytes stop matching.
-	back := make([]int32, len(old))
-	for i, k := 1, int32(0); i < len(old); i++ {
-		for k > 0 && old[i] != old[k] {
-			k = back[k-1]
-		}
-		if old[i] == old[k] {
-			k++
-		}
-		back[i] = k
-	}
-	n, k := 0, int32(0)
-	for i := first; i < len(text); i++ {
-		for k > 0 && text[i] != old[k] {
-			k = back[k-1]
-		}
-		if text[i] == old[k] {
-			k++
-		}
-		if int(k) == len(old) {
-			n++
-			k = back[k-1]
-		}
-	}
-	return n
+	return refuse(http.StatusUnprocessableEntity, "edit %d: old occurs %d times, include more around it; nothing was changed", e.Edit, e.Count)
 }
 
 // replaceOnce makes the edits on text, in order: each old occurs exactly once in it as it is
 // then, and the first that fails names the refusal. what names the text in it. A text over limit
 // bytes is refused.
 func replaceOnce(text, what string, edits []codeEdit, limit int) (string, error) {
-	for i, e := range edits {
-		if e.Old == "" {
-			return "", refuse(http.StatusBadRequest, "edit %d: old is empty", i+1)
-		}
-		switch n := occurrences(text, e.Old); n {
-		case 1:
-			text = strings.Replace(text, e.Old, e.New, 1)
-		case 0:
-			return "", refuse(http.StatusUnprocessableEntity, "edit %d: old is not in the %s; nothing was changed", i+1, what)
-		default:
-			return "", refuse(http.StatusUnprocessableEntity, "edit %d: old occurs %d times, include more around it; nothing was changed", i+1, n)
-		}
-		if len(text) > limit {
-			return "", refuse(http.StatusRequestEntityTooLarge, "the %s became too large", what)
-		}
+	text, err := dsl.ReplaceOnce(text, passages(edits), limit)
+	var refused *dsl.EditRefusal
+	if errors.As(err, &refused) {
+		return "", editRefusal(refused, what)
 	}
-	return text, nil
+	return text, err
 }
 
 func editCode(edits []codeEdit) codeChange {

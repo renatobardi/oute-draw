@@ -19,12 +19,19 @@ const (
 	// documentReads is how many documents agents have converted at the same time. It is one
 	// less than the slots of the engine, which the export of a workspace also uses.
 	documentReads = exportSlots - 1
-	// documentWait is how long a read waits for its turn: longer than the longest conversion,
-	// so the one ahead, of another workspace, does not turn it away.
+	// documentWait is how long a call waits for its turn, the pause for the exports included:
+	// longer than the longest conversion, so the one ahead, of another workspace, does not turn
+	// it away.
 	documentWait = documentTimeout + documentYield
-	// documentYield is how long a read lets the exports of people go first, before its turn and
+	// documentYield is how long a call lets the exports of people go first, before its turn and
 	// once more when an export starts in the middle of its conversion.
 	documentYield = 10 * time.Second
+	// documentCall is how long a call that converts a document takes at most, from the line to
+	// the last conversion: its waits, its pauses, its conversions and its tries all come out of
+	// it. It is less than what the proxy in front of the app waits for an answer
+	// (OAUTH2_PROXY_UPSTREAM_TIMEOUT in deploy/compose.yaml), and more than one whole try:
+	// the wait, a conversion, and the pause and the conversion again after an export.
+	documentCall = 100 * time.Second
 	// exportPause is how long after its last conversion an export still counts as converting:
 	// it writes one drawing and asks for the next.
 	exportPause = 500 * time.Millisecond
@@ -43,6 +50,10 @@ type documentTurns struct {
 	spaces  sync.Map // workspace id → chan struct{} of one
 	wait    time.Duration
 	yield   time.Duration
+	// call is the time of a whole call, and convert the part of it a conversion may take: no
+	// step starts that could end after the call.
+	call    time.Duration
+	convert time.Duration
 	// exporting counts the exports converting a document now; exported is when the last ended.
 	exporting atomic.Int32
 	exported  atomic.Int64
@@ -52,7 +63,7 @@ type documentTurns struct {
 }
 
 func newDocumentTurns() *documentTurns {
-	return &documentTurns{reading: make(chan struct{}, documentReads), wait: documentWait, yield: documentYield}
+	return &documentTurns{reading: make(chan struct{}, documentReads), wait: documentWait, yield: documentYield, call: documentCall, convert: documentTimeout}
 }
 
 // export marks a conversion of an export; the caller calls what it returns when it ends. The
@@ -72,13 +83,37 @@ func (t *documentTurns) export() (done func()) {
 	}
 }
 
-// yieldToExports waits while exports are converting, up to the yield: a read is made later by
-// an export, never refused.
-func (t *documentTurns) yieldToExports(ctx context.Context) error {
-	end := time.Now().Add(t.yield)
-	for time.Now().Before(end) && (t.exporting.Load() > 0 || time.Since(time.Unix(0, t.exported.Load())) < exportPause) {
+// errCallOver is why the context of a call ends when its time does (callTime).
+var errCallOver = errors.New("the time of the call is over")
+
+// callTime gives a call its time, whole. The line and the conversions go by the context it
+// returns; what the call reads and writes in the store goes by its own.
+func (t *documentTurns) callTime(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, t.call, errCallOver)
+}
+
+// left is how long the call of ctx may still wait before a conversion: its time, less the
+// conversion. has is false when the call has no time of its own.
+func (t *documentTurns) left(ctx context.Context) (d time.Duration, has bool) {
+	end, has := ctx.Deadline()
+	return time.Until(end) - t.convert, has
+}
+
+// timeFor says whether the call still has the time of a conversion.
+func (t *documentTurns) timeFor(ctx context.Context) bool {
+	left, has := t.left(ctx)
+	return !has || left >= 0
+}
+
+// yieldToExports waits while exports are converting, up to the yield and never past until: a
+// read is made later by an export, never refused.
+func (t *documentTurns) yieldToExports(ctx context.Context, until time.Time) error {
+	if end := time.Now().Add(t.yield); end.Before(until) {
+		until = end
+	}
+	for time.Now().Before(until) && (t.exporting.Load() > 0 || time.Since(time.Unix(0, t.exported.Load())) < exportPause) {
 		select {
-		case <-time.After(50 * time.Millisecond):
+		case <-time.After(min(50*time.Millisecond, time.Until(until))):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -87,7 +122,8 @@ func (t *documentTurns) yieldToExports(ctx context.Context) error {
 }
 
 // convertInTurn makes a conversion whose turn it is. An export that starts meanwhile
-// stops it, once: it is made again after the yield, to the end.
+// stops it, once: it is made again after the yield, to the end, when the call still has the
+// time of one. Without it the answer is dsl.ErrBusy.
 func convertInTurn[T any](ctx context.Context, t *documentTurns, f func(context.Context) (T, error)) (T, error) {
 	first, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -101,98 +137,68 @@ func convertInTurn[T any](ctx context.Context, t *documentTurns, f func(context.
 	if err == nil || first.Err() == nil || ctx.Err() != nil {
 		return doc, err
 	}
-	if err := t.yieldToExports(ctx); err != nil {
+	until := time.Now().Add(t.yield)
+	if left, has := t.left(ctx); has {
+		until = time.Now().Add(min(t.yield, left))
+	}
+	if err := t.yieldToExports(ctx, until); err != nil {
 		return doc, err
+	}
+	if !t.timeFor(ctx) {
+		return doc, dsl.ErrBusy
 	}
 	return f(ctx)
 }
 
-// documentTurn is the turn of one call to convert, and how long it may still wait for it.
-type documentTurn struct {
-	t     *documentTurns
-	space chan struct{}
-	// left is how long it may still stand in line, of the wait it came with.
-	left time.Duration
-	// held: it has the turn now, the place of its workspace and the engine.
-	held bool
-}
-
-// read waits for the turn of a workspace to make one conversion of a document. ok is false when the wait ran out;
-// otherwise the caller calls done when it ends.
+// read waits for the turn of a workspace to make one conversion of a document: its place among
+// those of its workspace, the pause for the exports, and the engine, first come first served.
+// All of it takes no longer than the wait, and leaves the call the time of a conversion. ok is
+// false when that ran out; otherwise the caller calls done when the conversion ends.
 func (t *documentTurns) read(ctx context.Context, workspaceID string) (done func(), ok bool, err error) {
-	turn, ok, err := t.take(ctx, workspaceID)
-	if !ok {
-		return nil, false, err
+	wait := t.wait
+	if left, has := t.left(ctx); has {
+		if left <= 0 {
+			return nil, false, nil
+		}
+		wait = min(wait, left)
 	}
-	return turn.done, true, nil
-}
-
-// take is read for a change that may make more than one conversion: it gives the turn between them (again).
-func (t *documentTurns) take(ctx context.Context, workspaceID string) (turn *documentTurn, ok bool, err error) {
+	until := time.Now().Add(wait)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
 	v, _ := t.spaces.LoadOrStore(workspaceID, make(chan struct{}, 1))
-	u := &documentTurn{t: t, space: v.(chan struct{}), left: t.wait}
-	if ok, err := u.line(ctx); !ok {
-		return nil, false, err
-	}
-	return u, true, nil
-}
-
-// line stands in the two lines, of its workspace and then of the engine, first come first served, for what is left
-// of the wait.
-func (u *documentTurn) line(ctx context.Context) (ok bool, err error) {
-	start := time.Now()
-	defer func() { u.left -= time.Since(start) }()
-	wait := time.NewTimer(max(u.left, 0))
-	defer wait.Stop()
+	space := v.(chan struct{})
 	select {
-	case u.space <- struct{}{}: // nobody ahead: no wait to run out
+	case space <- struct{}{}: // nobody ahead: no wait to run out
 	default:
 		select {
-		case u.space <- struct{}{}:
-		case <-wait.C:
-			return false, nil
+		case space <- struct{}{}:
+		case <-timer.C:
+			return nil, false, nil
 		case <-ctx.Done():
-			return false, ctx.Err()
+			return nil, false, ctx.Err()
 		}
 	}
-	if err := u.t.yieldToExports(ctx); err != nil {
-		<-u.space
-		return false, err
+	if err := t.yieldToExports(ctx, until); err != nil {
+		<-space
+		return nil, false, err
 	}
 	select {
-	case u.t.reading <- struct{}{}: // nobody ahead: no wait to run out
-		u.held = true
-		return true, nil
+	case t.reading <- struct{}{}: // nobody ahead: no wait to run out
 	default:
+		select {
+		case t.reading <- struct{}{}:
+		case <-timer.C:
+			<-space
+			return nil, false, nil
+		case <-ctx.Done():
+			<-space
+			return nil, false, ctx.Err()
+		}
 	}
-	select {
-	case u.t.reading <- struct{}{}:
-		u.held = true
-		return true, nil
-	case <-wait.C:
-		<-u.space
-		return false, nil
-	case <-ctx.Done():
-		<-u.space
-		return false, ctx.Err()
-	}
-}
-
-// again ends the turn and stands in line for another: between two conversions of one change, so that nobody waits
-// for more than one, in the other workspaces or in its own. The wait is the one the call came with, not a new one.
-// ok is false when it ran out: the call no longer has the turn.
-func (u *documentTurn) again(ctx context.Context) (ok bool, err error) {
-	u.done()
-	return u.line(ctx)
-}
-
-func (u *documentTurn) done() {
-	if !u.held {
-		return
-	}
-	u.held = false
-	<-u.t.reading // the engine first, to the workspace already in line
-	<-u.space
+	return func() {
+		<-t.reading // the engine first, to the workspace already in line
+		<-space
+	}, true, nil
 }
 
 type sceneDocument struct {
@@ -222,9 +228,11 @@ func (s *Server) agentDocument(ctx context.Context, c *agentCall, id string) (sc
 	}
 	// The turn comes before the document is in memory.
 	busy := refuse(http.StatusServiceUnavailable, "busy reading other documents: try again in a few seconds")
-	done, ok, err := s.documentTurns.read(ctx, c.token.WorkspaceID)
+	call, cancel := s.documentTurns.callTime(ctx)
+	defer cancel()
+	done, ok, err := s.documentTurns.read(call, c.token.WorkspaceID)
 	if !ok {
-		if err == nil {
+		if err == nil || ctx.Err() == nil {
 			err = busy
 		}
 		return out, err
@@ -235,12 +243,12 @@ func (s *Server) agentDocument(ctx context.Context, c *agentCall, id string) (sc
 	if err != nil {
 		return out, err
 	}
-	doc, err := convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (dsl.Document, error) {
+	doc, err := convertInTurn(call, s.documentTurns, func(ctx context.Context) (dsl.Document, error) {
 		return s.docs.AgentDocument(ctx, stored.Updates)
 	})
 	switch {
 	case err == nil:
-	case errors.Is(err, dsl.ErrBusy):
+	case errors.Is(err, dsl.ErrBusy), errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil: // the time of the call ended
 		return out, busy
 	case errors.Is(err, dsl.ErrDocumentTooLarge):
 		return out, tooLarge
@@ -274,14 +282,9 @@ type documentWritten struct {
 	Warnings []string `json:"warnings" jsonschema:"o que foi convertido em outra coisa, e o que pode ter se perdido"`
 }
 
-// documentChange is what takes the stored records of a document to what a call asks. Each
-// conversion it makes goes through convert.
-type documentChange func(updates [][]byte, convert conversion) (dsl.Applied, error)
-
-// conversion runs one conversion of a change, with the turn for it alone. The first has the
-// turn the change came with. Before each of the others the turn goes to who waits for it, and
-// the change stands in line again: however many it makes, nobody waits for more than one.
-type conversion func(f func(context.Context) error) error
+// documentChange is what takes the stored records of a document to what a call asks, in one
+// conversion: it has the turn while it runs, and the time of one.
+type documentChange func(ctx context.Context, updates [][]byte) (dsl.Applied, error)
 
 // errDocumentChanged: the document is no longer the one the change was to be made from.
 var errDocumentChanged = refuse(http.StatusConflict, "the document changed since the version you read: read it again and redo your change; nothing was written")
@@ -323,32 +326,31 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	if !c.can(scopeRead) {
 		convert = s.docs.ApplyMarkdownUnread
 	}
-	err = s.changeDocument(ctx, c, &out, last, func(updates [][]byte, one conversion) (applied dsl.Applied, err error) {
-		err = one(func(ctx context.Context) (err error) {
-			applied, err = convert(ctx, updates, markdown)
-			return err
-		})
-		return applied, err
+	call, cancel := s.documentTurns.callTime(ctx)
+	defer cancel()
+	err = s.changeDocument(ctx, call, c, &out, last, func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
+		return convert(ctx, updates, markdown)
 	})
 	return out, err
 }
 
 // changeDocument makes a change over the document whose last record is `last`, and puts the new
 // version and the warnings in out. The conversion takes seconds and holds no lock: what it
-// makes is stored only if the document is still the one it was made from.
-func (s *Server) changeDocument(ctx context.Context, c *agentCall, out *documentWritten, last int64, change documentChange) error {
+// makes is stored only if the document is still the one it was made from. call is the context
+// with the time of the whole call (callTime): the line and the conversion go by it.
+func (s *Server) changeDocument(ctx, call context.Context, c *agentCall, out *documentWritten, last int64, change documentChange) error {
 	id := out.ID
 	busy := refuse(http.StatusServiceUnavailable, "busy converting other documents: nothing was written, try again in a few seconds")
 	applied, err := func() (dsl.Applied, error) {
 		// The turn comes before the document is in memory, and ends before the write.
-		turn, ok, err := s.documentTurns.take(ctx, c.token.WorkspaceID)
+		done, ok, err := s.documentTurns.read(call, c.token.WorkspaceID)
 		if !ok {
 			if err == nil {
 				err = busy
 			}
 			return dsl.Applied{}, err
 		}
-		defer turn.done()
+		defer done()
 		stored, err := s.store.GetDocument(ctx, id)
 		if err != nil {
 			return dsl.Applied{}, err
@@ -356,21 +358,8 @@ func (s *Server) changeDocument(ctx context.Context, c *agentCall, out *document
 		if stored.Last != last {
 			return dsl.Applied{}, errDocumentChanged
 		}
-		first := true
-		return change(stored.Updates, func(f func(context.Context) error) error {
-			if !first {
-				if ok, err := turn.again(ctx); !ok {
-					if err == nil {
-						err = busy
-					}
-					return err
-				}
-			}
-			first = false
-			_, err := convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (struct{}, error) {
-				return struct{}{}, f(ctx)
-			})
-			return err
+		return convertInTurn(call, s.documentTurns, func(ctx context.Context) (dsl.Applied, error) {
+			return change(ctx, stored.Updates)
 		})
 	}()
 	var known *agentError
@@ -379,7 +368,7 @@ func (s *Server) changeDocument(ctx context.Context, c *agentCall, out *document
 	case err == nil:
 	case errors.As(err, &known), errors.Is(err, store.ErrNotFound), errors.Is(err, dsl.ErrUnavailable), ctx.Err() != nil:
 		return err
-	case errors.Is(err, dsl.ErrBusy):
+	case errors.Is(err, dsl.ErrBusy), errors.Is(err, context.DeadlineExceeded): // the time of the call ended
 		return busy
 	case errors.As(err, &refused):
 		return refuse(http.StatusUnprocessableEntity, "this Markdown was not converted, and nothing was written: %s", refused.Problem)

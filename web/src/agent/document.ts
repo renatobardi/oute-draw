@@ -42,6 +42,14 @@ const apply = async (blind: boolean, markdown: string, updates: ArrayBuffer[]) =
   return applyMarkdownText(bytes(updates), markdown, blind);
 };
 
+/** As trocas de trechos: o servidor as faz no texto lido (internal/dsl/edits.go). */
+declare const drawReplaceOnce: (markdown: string, edits: string, limit: number) => Record<string, unknown>;
+
+const edit = async (edits: string, limit: string, updates: ArrayBuffer[]) => {
+  const { editDocumentText } = await import("./editDocument.ts");
+  return editDocumentText(bytes(updates), (markdown) => drawReplaceOnce(markdown, edits, Number(limit)));
+};
+
 Object.assign(globalThis, {
   drawDocument: (...updates: ArrayBuffer[]) => documentMarkdown(bytes(updates)),
   drawDocumentForAgent: (...updates: ArrayBuffer[]) => JSON.stringify(documentForAgent(bytes(updates))),
@@ -49,4 +57,6 @@ Object.assign(globalThis, {
   drawApplyMarkdown: (markdown: string, ...updates: ArrayBuffer[]) => apply(false, markdown, updates),
   // O mesmo para quem não tem o escopo read.
   drawApplyMarkdownUnread: (markdown: string, ...updates: ArrayBuffer[]) => apply(true, markdown, updates),
+  // A troca de trechos: ler, trocar, juntar e ler de novo, com o documento aberto uma vez.
+  drawEditDocument: (edits: string, limit: string, ...updates: ArrayBuffer[]) => edit(edits, limit, updates),
 });
