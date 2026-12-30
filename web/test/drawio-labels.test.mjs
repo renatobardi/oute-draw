@@ -6,10 +6,11 @@ import { unzipSync } from "fflate";
 
 import { compileDiagram } from "../src/dsl/compile.ts";
 import { parseCode } from "../src/dsl/index.ts";
+import { textWidth } from "../src/dsl/layout.ts";
 import { toSceneElement } from "../src/engine/draw.ts";
 import { importPage } from "../src/formats/drawio-import.ts";
 import { readDrawio } from "../src/formats/drawio-read.ts";
-import { htmlLabel, parseStyle } from "../src/formats/drawio-scene.ts";
+import { htmlLabel, metaOf, parseStyle } from "../src/formats/drawio-scene.ts";
 import { writeDrawio } from "../src/formats/drawio-write.ts";
 import { writeVsdx } from "../src/formats/vsdx.ts";
 import { parseXml } from "../src/formats/xml.ts";
@@ -51,8 +52,8 @@ const byHand = () =>
   );
 
 /** As células com a posição absoluta: a de um grupo é somada à dos filhos. */
-const cellsOf = async (scene) => {
-  const [page] = await readDrawio(new TextEncoder().encode(writeDrawio({ ...scene, title: "rotulos" })));
+const cellsIn = async (xml) => {
+  const [page] = await readDrawio(new TextEncoder().encode(xml));
   const byId = new Map(page.cells.map((c) => [c.id, c]));
   return page.cells.map((c) => {
     let [x, y] = [c.x, c.y];
@@ -60,6 +61,7 @@ const cellsOf = async (scene) => {
     return { ...c, x, y };
   });
 };
+const cellsOf = (scene) => cellsIn(writeDrawio({ ...scene, title: "rotulos" }));
 
 /** Linha que o navegador não desenha quando é a última: só espaço que ele junta. */
 const blank = (line) => /^[ \t\r\f]*$/.test(line);
@@ -202,6 +204,133 @@ test("draw.io: texto solto reaberto aqui e mudado sai onde o canvas o mostra", a
     }
   }
   assert.deepEqual(wrong, []);
+});
+
+// ---------------------------------------------------------------- texto de um arquivo do draw.io, mudado aqui
+
+/** Um arquivo do draw.io com um texto solto de caixa própria: mais baixa ou mais alta que o texto, que pode passar dela. */
+const foreignFile = ({ lines, fontSize, valign, align, wraps, height, rotation, html, spacing, grouped }) => {
+  const value = Array.from({ length: lines }, (_, k) => `linha ${k} do arquivo`).join(html ? "<br>" : "\n");
+  const attr = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/\n/g, "&#10;");
+  const style = `text;${html ? "html=1;" : ""}strokeColor=none;fillColor=none;align=${align};verticalAlign=${valign};${wraps ? "whiteSpace=wrap;" : ""}fontSize=${fontSize};${rotation ? `rotation=${rotation};` : ""}${spacing}`;
+  const group = grouped ? '<mxCell id="g" value="" style="group" vertex="1" parent="1"><mxGeometry x="300" y="100" width="400" height="300" as="geometry"/></mxCell>' : "";
+  const text = `<mxCell id="t" value="${attr(value)}" style="${style}" vertex="1" parent="${grouped ? "g" : "1"}"><mxGeometry x="100" y="200" width="60" height="${height}" as="geometry"/></mxCell>`;
+  return `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${group}${text}</root></mxGraphModel></diagram></mxfile>`;
+};
+
+const openedText = async (xml) => {
+  const [page] = await readDrawio(new TextEncoder().encode(xml));
+  return importPage(page).elements.find((e) => e.type === "text" && metaOf(e)?.part === "main");
+};
+
+/**
+ * Como o editor guarda um texto solto depois de escrito: a altura segue as linhas. Sem largura fixa, a largura segue o
+ * texto e o lado do alinhamento fica parado; `stale` deixa a largura antiga, como na auditoria.
+ */
+const typed = (text, stale = false) => (el) => {
+  const next = { ...el, text, originalText: text, height: text.split("\n").length * el.fontSize * el.lineHeight };
+  if (el.autoResize === false || stale) return next;
+  const width = Math.max(...text.split("\n").map((line) => textWidth(line, el.fontSize)));
+  const x = el.textAlign === "left" ? el.x : el.textAlign === "right" ? el.x + el.width - width : el.x + (el.width - width) / 2;
+  return { ...next, x, width };
+};
+/** Puxar o lado de um texto de largura fixa muda a largura e o número de linhas; puxar o canto de um outro muda a fonte. */
+const resized = (factor, wrappedLines) => (el) =>
+  el.autoResize === false ? { ...el, width: el.width * factor, height: wrappedLines * el.fontSize * el.lineHeight } : { ...el, fontSize: el.fontSize * factor, width: el.width * factor, height: el.height * factor };
+
+const LONGER = "Confirma\no pagamento\ndo pedido\ne avisa\na loja\nhoje\nmesmo";
+const CHANGES = {
+  encurta: typed("Paga"),
+  "encurta, largura antiga": typed("Paga", true),
+  cresce: typed(LONGER),
+  "cresce, largura antiga": typed(LONGER, true),
+  "Enter no fim": typed("x\n"),
+  "Enter no fim, largura antiga": typed("x\n", true),
+  "dois Enter no fim": typed("x\n\n"),
+  "Enter no começo": typed("\nx"),
+  "Enter no começo, largura antiga": typed("\nx", true),
+  "linha vazia no meio": typed("a\n\nb"),
+  "mais largo": resized(3, 1),
+  "mais estreito": resized(0.5, 9),
+};
+
+const anchorX = (box, align) => (align === "left" ? box.x : align === "right" ? box.x + box.width : box.x + box.width / 2);
+const degrees = (angle) => (((angle * 180) / Math.PI) % 360 + 360) % 360;
+
+/** Todas as células de texto de arquivo e todas as mudanças: `check` devolve o que está errado em cada uma. */
+const sweepChanged = async (check) => {
+  const wrong = [];
+  const kinds = new Map();
+  let total = 0;
+  for (const lines of [1, 3, 6]) {
+    for (const fontSize of [11, 20]) {
+      for (const valign of ["top", "middle", "bottom"]) {
+        for (const align of ["left", "center", "right"]) {
+          for (const wraps of [true, false]) {
+            for (const height of [10, 30, 120]) {
+              for (const rotation of [0, 45, 90, 180]) {
+                for (const [html, spacing, grouped] of [[true, "", false], [false, "spacing=10;spacingTop=6;spacingBottom=3;spacingLeft=4;", true]]) {
+                  const file = { lines, fontSize, valign, align, wraps, height, rotation, html, spacing, grouped };
+                  const opened = await openedText(foreignFile(file));
+                  for (const [name, change] of Object.entries(CHANGES)) {
+                    const el = change(opened);
+                    const xml = writeDrawio({ elements: [el], title: "t" });
+                    total++;
+                    // A leitura daqui tira o sinal do tamanho: o que o arquivo diz vem do XML.
+                    const [, width, height] = /<mxCell id="t"[^>]*><mxGeometry[^>]* width="([^"]*)" height="([^"]*)"/.exec(xml);
+                    const found = await check({ el, xml, written: { width: Number(width), height: Number(height) }, cell: (await cellsIn(xml)).find((c) => c.id === "t") });
+                    if (!found) continue;
+                    kinds.set(found[0], (kinds.get(found[0]) ?? 0) + 1);
+                    wrong.push(`${name}: ${found.join(" ")} (${Object.entries(file).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(", ")})`);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return { first: wrong.slice(0, 5), summary: `${wrong.length} de ${total} casos errados: ${[...kinds].map(([kind, times]) => `${times} com ${kind}`).join(", ")}` };
+};
+
+test("draw.io: texto de arquivo mudado aqui sai numa célula válida, na caixa do canvas, com cada linha onde o canvas a mostra", async () => {
+  const { first, summary } = await sweepChanged(({ el, cell, written }) => {
+    if (!(written.width > 0 && written.height > 0)) return ["célula de tamanho zero ou negativo:", `${written.width} × ${written.height}`];
+    // A célula gira em volta do próprio centro, como o elemento: com a mesma caixa e o mesmo giro, as linhas ficam no mesmo quadro.
+    const off = [cell.x - el.x, cell.y - el.y, cell.width - el.width, cell.height - el.height].map(Math.abs);
+    if (Math.max(...off) > 0.01) return ["célula fora da caixa do canvas:", `em ${cell.x}, ${cell.y}, com ${cell.width} × ${cell.height}, e o canvas em ${el.x}, ${el.y}, com ${el.width} × ${el.height}`];
+    const style = parseStyle(cell.style);
+    if (Math.abs(Number(style.get("rotation") ?? 0) - degrees(el.angle)) > 0.01) return ["outro giro:", style.get("rotation")];
+    if ((style.get("whiteSpace") === "wrap") !== (el.autoResize === false)) return ["outra quebra de linha:", `whiteSpace=${style.get("whiteSpace")}`];
+    const shown = el.originalText.split("\n");
+    // Na largura fixa o draw.io quebra com a fonte dele, em mais ou menos linhas: vale onde a primeira cai.
+    const counts = el.autoResize === false ? Array.from({ length: shown.length + 3 }, (_, k) => k + 1) : [undefined];
+    for (const wrapped of counts) {
+      const centres = drawnLines(cell, wrapped).map((centre, k) => [centre, k]).filter(([, k]) => (el.autoResize === false ? k === 0 : !blank(shown[k])));
+      const far = Math.max(...centres.map(([centre, k]) => Math.abs(centre - canvasLine(el, k))));
+      if (far > 0.5) return ["linha fora do lugar:", `${far.toFixed(1)} px`];
+    }
+    return null;
+  });
+  assert.deepEqual(first, [], summary);
+});
+
+/** A maior palavra: a importação alarga o texto de largura fixa até ela caber, para o canvas não a partir. */
+const widestWord = (el) => Math.max(...el.originalText.split(/\s+/).map((word) => textWidth(word, el.fontSize)));
+
+test("draw.io: texto de arquivo mudado aqui, exportado e reaberto, volta onde estava", async () => {
+  const { first, summary } = await sweepChanged(async ({ el, xml }) => {
+    const back = await openedText(xml);
+    if (Math.abs(back.y - el.y) > 0.5) return ["outra altura:", `${(back.y - el.y).toFixed(1)} px abaixo`];
+    const aside = anchorX(back, back.textAlign) - anchorX(el, el.textAlign);
+    if (back.textAlign !== el.textAlign || Math.abs(aside) > 0.5) return ["outro lado:", `${aside.toFixed(1)} px, alinhado a ${back.textAlign}`];
+    if (Math.abs(degrees(back.angle) - degrees(el.angle)) > 0.01) return ["outro giro:", degrees(back.angle)];
+    if ((back.autoResize === false) !== (el.autoResize === false)) return ["largura fixa trocada:", back.autoResize === false];
+    if (el.autoResize === false && widestWord(el) <= el.width && Math.abs(back.width - el.width) > 0.01) return ["outra largura fixa:", `${back.width} px, e tinha ${el.width}`];
+    return null;
+  });
+  assert.deepEqual(first, [], summary);
 });
 
 test("draw.io: texto solto reaberto aqui volta na altura de onde saiu", async () => {
