@@ -240,7 +240,7 @@ export class Trace {
         from = i + 1;
       }
     // Antes da primeira barra só há o que abre a citação ou o item em que a tabela está.
-    const prefix = parts.length > 1 && /^[\s>]*(?:(?:[-*+]|\d{1,9}[.)])\s+[\s>]*)*$/.test(source.slice(...parts[0]));
+    const prefix = parts.length > 1 && /^[\s>]*(?:(?:[-*+]|\d{1,9}[.)])\s[\s>]*)*$/.test(source.slice(...parts[0]));
     this.row = { line, parts, next: prefix ? 1 : 0 };
   }
 
