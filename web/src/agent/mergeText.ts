@@ -431,11 +431,28 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
     return run.child instanceof Y.XmlText ? { text: run.child, at: run.at + position - run.from } : null;
   };
 
-  /** Para cada posição lida, onde no gravado termina o que vem antes dela e onde começa o que vem a partir dela. */
+  /**
+   * Para cada posição lida, onde no gravado termina o que vem antes dela e onde começa o que vem a partir dela. O espaço
+   * que a leitura não mostra e está junto de um que ela mostra (dois numa célula, mostrados como um) é parte dele: sai
+   * ou fica com ele.
+   */
   const ends = new Int32Array(seen.text.length + 1);
   const starts = new Int32Array(seen.text.length + 1).fill(stored.text.length);
-  for (let r = 0; r < seen.text.length; r++) ends[r + 1] = place[r] >= 0 ? place[r] + 1 : ends[r];
-  for (let r = seen.text.length - 1; r >= 0; r--) starts[r] = place[r] >= 0 ? place[r] : starts[r + 1];
+  {
+    const paired = new Uint8Array(stored.text.length);
+    for (const s of place) if (s >= 0) paired[s] = 1;
+    const hidden = (s: number) => paired[s] === 0 && /\s/.test(stored.text[s]);
+    for (let r = 0; r < seen.text.length; r++) {
+      let [first, end] = [place[r], place[r] + 1];
+      if (first >= 0 && /\s/.test(seen.text[r])) {
+        while (hidden(first - 1)) first--;
+        while (hidden(end)) end++;
+      }
+      starts[r] = first;
+      ends[r + 1] = first >= 0 ? end : ends[r];
+    }
+    for (let r = seen.text.length - 1; r >= 0; r--) if (starts[r] < 0) starts[r] = starts[r + 1];
+  }
 
   /** Os pedaços do texto novo de `from` até `to`. */
   const partsOf = (from: number, to: number) => {
@@ -456,10 +473,13 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
 
   // O plano inteiro antes de mexer: o que não dá para fazer é recusado com o documento como estava.
   const plan = changes.map(([r1, r2, f1, f2]) => {
-    const [left, right] = [ends[r1], starts[r2]];
-    // O que só o gravado tem, ao lado do que mudou, fica. O que entra sem nada sair vai logo depois do que ficou antes.
-    let from = r1 < r2 && place[r1] >= 0 ? place[r1] : left;
-    let to = r1 < r2 ? (place[r2 - 1] >= 0 ? place[r2 - 1] + 1 : right) : from;
+    // Onde entra o que vem antes da posição lida `r1`. O espaço que a leitura não mostra fica junto do limite que tem à
+    // esquerda (o começo do bloco, uma quebra de linha, o espaço que aparece), e o que entra vai depois dele; a linha
+    // nova que entra é ela mesma um limite. Sem limite à esquerda há uma letra ali, e o que entra vai logo depois dela.
+    const bounded = (r1 === 0 || seen.nodes.has(r1 - 1) || /\s/.test(seen.text[r1 - 1])) && !(f2 > f1 && wanted.nodes.has(f2 - 1));
+    // O que só o gravado tem, ao lado do que mudou, fica.
+    let from = bounded || (r1 < r2 && place[r1] >= 0) ? starts[r1] : ends[r1];
+    let to = r1 < r2 ? (place[r2 - 1] >= 0 ? ends[r2] : starts[r2]) : from;
     // O que nenhum `old` citou não sai: o espaço fica onde está, e o resto é recusado.
     for (let s = from; s < to; s++) if (!cited[s] && !/\s/.test(stored.text[s])) throw new NotKept("uncited");
     const start = from;
