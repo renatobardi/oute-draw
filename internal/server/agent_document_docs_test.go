@@ -12,9 +12,11 @@ import (
 	"github.com/renatobardi/oute-draw/internal/dsl"
 )
 
-// What the documentation says of the write without the read scope and of the time of
-// edit_document is what the code does: each number there is worked out here from the code, and
-// the refusal is quoted as the server writes it. A text that stays behind fails here.
+// What the texts say of the write without the read scope and of the time of edit_document is
+// what the code does: each number there is worked out here from the code, and the refusal is
+// quoted as the server writes it. A text that stays behind fails here. The texts are the pages
+// of docs/, the description of the tool and the comments of the functions: each place where a
+// review found a text that said something else has to go on saying what it says now.
 func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 	source, err := os.ReadFile("../../web/src/agent/applyMarkdown.ts")
 	if err != nil {
@@ -44,7 +46,21 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 	seconds := func(d time.Duration) string { return fmt.Sprintf("%d s", int(d.Seconds())) }
 	const refusal = "the stored document is too large to be changed without the read scope; nothing was written"
 
-	api, limits := readDoc(t, "api.md"), readDoc(t, "limites.md")
+	api, limits, document := readDoc(t, "api.md"), readDoc(t, "limites.md"), readDoc(t, "documento.md")
+	language := string(mustRead(t, "../dsl/document.go"))
+	// comment is the comment right over a declaration of internal/dsl/document.go.
+	comment := func(declaration string) string {
+		before, _, ok := strings.Cut(language, "\n"+declaration)
+		if !ok {
+			t.Fatalf("internal/dsl/document.go has no %q", declaration)
+		}
+		lines := strings.Split(before, "\n")
+		at := len(lines)
+		for at > 0 && strings.HasPrefix(lines[at-1], "//") {
+			at--
+		}
+		return strings.Join(strings.Fields(strings.ReplaceAll(strings.Join(lines[at:], " "), "//", " ")), " ")
+	}
 	passage := func(doc, from, to string) string {
 		_, rest, ok := strings.Cut(doc, from)
 		if !ok {
@@ -59,6 +75,7 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		says []string
 	}{
 		"api.md, token without read": {passage(api, "- **Token sem `read`**", "\n- **"), []string{
+			"**Só do Markdown enviado:**", "**Só do documento gravado:**", "tudo o que havia sai e o texto entra inteiro",
 			"mais de " + kib(alone), "passa de " + kib(marks), "passam de " + kib(marks), "mais de " + thousands(pieces) + " pedaços", "`" + refusal + "`",
 		}},
 		"api.md, the time of edit_document": {passage(api, "- **Tempo.** Cada tentativa", "\n- **"), []string{
@@ -70,6 +87,18 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		"limites.md, the Markdown alone": {row("Markdown que sozinho faz um documento grande, num token sem `read`"), []string{kib(alone)}},
 		"limites.md, the stored document alone": {row("Documento gravado que não deixa lugar para esse Markdown, num token sem `read`"), []string{
 			kib(marks) + " com tudo apagado", kib(marks) + " de registros", thousands(pieces) + " pedaços",
+		}},
+		"documento.md, token without read": {passage(document, "Um token sem o escopo `read`", "\n\n"), []string{
+			"só do Markdown ou só do gravado", "tudo o que havia sai e o texto entra inteiro", "o gravado é aberto de novo",
+		}},
+		// It is read by the token without the read scope too: what a person types is not always kept.
+		"the description of update_document": {updateDocumentGuide, []string{"num token sem read", fmt.Sprintf("em %d MiB", dsl.MaxDocument>>20), "o texto substitui tudo"}},
+		"the description of edit_document":   {editDocumentGuide, []string{fmt.Sprintf("Até %d trocas", maxEdits), "(" + thousands(dsl.MaxMarkdown) + " bytes)"}},
+		"the comment of ErrHistoryTooLarge": {comment("var ErrHistoryTooLarge"), []string{
+			"whatever the Markdown", "more pieces than are opened twice in the time of a conversion", "with everything erased", "a record that cannot be read",
+		}},
+		"the comment of ApplyMarkdownUnread": {comment("func (e *Engine) ApplyMarkdownUnread("), []string{
+			"ErrResultTooLarge", "ErrHistoryTooLarge", "everything goes out and the Markdown comes in whole", "opened a second time",
 		}},
 	} {
 		for _, want := range c.says {
