@@ -43,6 +43,7 @@ const MAX_CUT = 1e6;
 const EXACT = 1e-3;
 /** Quantas peças uma leitura do desenho compara, no máximo: acima disso o desenho é hostil, e o resto fica como está. */
 const MAX_LOOKS = 2e6;
+const OVER = new Error("a leitura passou do teto");
 /** O teto das vezes e da soma de um livro: um número maior é lixo, não uma contagem. */
 const MAX_LED = 1e9;
 
@@ -67,8 +68,8 @@ const ledOf = (v: unknown): Led =>
   Array.isArray(v) && Number.isInteger(v[0]) && v[0] >= 0 && v[0] <= MAX_LED && typeof v[1] === "number" && Math.abs(v[1]) <= MAX_LED ? [v[0], v[1]] : UNLED;
 /** O livro de cada ponta de uma mensagem; `null` é a ponta que não está em linha nenhuma. */
 const endsLedOf = (el: Item): (Led | null)[] => {
-  const v = el.customData?.dsl?.led;
-  return [0, 1].map((end) => (Array.isArray(v) ? (v[end] === null ? null : ledOf(v[end])) : UNLED));
+  const v = el.customData?.dsl?.led as unknown[] | null | undefined;
+  return [0, 1].map((end) => (v?.[end] === null ? null : ledOf(v?.[end])));
 };
 const sameLed = (a: Led | null, b: Led | null) => (a && b ? a[0] === b[0] && a[1] === b[1] : a === b);
 
@@ -143,7 +144,7 @@ export const followLifelines = (): Lifelines => {
         for (const list of rows.values()) list.sort((p, q) => p.x - q.x);
         return rows;
       };
-      /** Mostra a `visit` cada peça de `code` a até `reach` de `x`. Devolve `false` se a leitura passou do teto. */
+      /** Mostra a `visit` cada peça de `code` a até `reach` de `x`. Para tudo (`OVER`) se a leitura passou do teto. */
       const around = <T>(rows: Map<string, Row<T>[]>, code: string, x: number, reach: number, visit: (item: T, off: number) => void) => {
         const list = rows.get(code) ?? [];
         let [lo, hi] = [0, list.length];
@@ -153,167 +154,157 @@ export const followLifelines = (): Lifelines => {
           else hi = mid;
         }
         for (let i = lo; i < list.length && list[i].x <= x + reach; i++) {
-          if (++looks > MAX_LOOKS) return false;
+          if (++looks > MAX_LOOKS) throw OVER;
           visit(list[i].item, Math.abs(list[i].x - x));
         }
-        return true;
       };
       /**
        * A linha de um ponto: a mais perto na largura e, entre duas à mesma distância (cópias empilhadas), a que acaba
        * antes, das que alcançam a altura dele. A mensagem pode ficar acima do topo (o participante desceu).
-       * `null`: nenhuma. `undefined`: a leitura passou do teto.
        */
       const lineAt = <T extends { bottom: number }>(rows: Map<string, Row<T>[]>, code: string, [x, y]: readonly [number, number]) => {
         const pick: { line: T | null; off: number } = { line: null, off: Infinity };
-        const done = around(rows, code, x, REACH, (line, off) => {
+        around(rows, code, x, REACH, (line, off) => {
           if (y <= line.bottom + NEAR && (off < pick.off || (off === pick.off && line.bottom < pick.line!.bottom))) Object.assign(pick, { line, off });
         });
-        return done ? pick.line : undefined;
+        return pick.line;
       };
 
-      // 1. As linhas que esta página leva agora: o participante de cada uma andou aqui.
-      type Walk = { id: string; bottom: number; dx: number };
-      /** Por onde as linhas estavam: a linha do participante que andou aqui, e de quanto. */
-      const walks: [string, Row<Walk>][] = [];
-      /** A linha levada agora, com o livro que tinha antes: a ponta que estava em dia anda o mesmo número que ela. */
-      const steps = new Map<string, { from: Led; dx: number }>();
-      /** Os códigos das linhas que andam agora, e os das que andam com o livro. */
-      const walkedCodes = new Set<string>();
-      const ledCodes = new Set<string>();
-      if (before) {
-        const tilesWas = rowsOf(tiles.flatMap((tile): [string, Row<{ tile: Item; was: Seen }>][] => {
-          const was = before.get(tile.id);
-          return was ? [[tile.customData!.dsl!.id!, { x: centre(was), item: { tile, was } }]] : [];
-        }));
+      // Quem segue quem. Num desenho hostil a leitura para no teto, e o que ainda não foi visto fica como está.
+      const follow = () => {
+        // 1. As linhas que esta página leva agora: o participante de cada uma andou aqui.
+        type Walk = { id: string; bottom: number; dx: number };
+        /** Por onde as linhas estavam: a linha do participante que andou aqui, e de quanto. */
+        const walks: [string, Row<Walk>][] = [];
+        /** A linha levada agora, com o livro que tinha antes: a ponta que estava em dia anda o mesmo número que ela. */
+        const steps = new Map<string, { from: Led; dx: number }>();
+        /** Os códigos das linhas levadas agora, com o livro. */
+        const ledCodes = new Set<string>();
+        if (before) {
+          const tilesWas = rowsOf(tiles.flatMap((tile): [string, Row<{ tile: Item; was: Seen }>][] => {
+            const was = before.get(tile.id);
+            return was ? [[tile.customData!.dsl!.id!, { x: centre(was), item: { tile, was } }]] : [];
+          }));
+          for (const life of lives) {
+            const code = life.customData!.dsl!.id!;
+            const was = before.get(life.id);
+            if (!was) continue;
+            // Entre os que estão no mesmo meio (cópia empilhada na vertical), o de baixo mais perto do topo da linha.
+            const above: { best?: { tile: Item; was: Seen } } = {};
+            const gap = (t: { was: Seen }) => was.y - (t.was.y + t.was.height);
+            around(tilesWas, code, was.x, NEAR, (t) => {
+              if (gap(t) >= -NEAR && (!above.best || gap(t) < gap(above.best))) above.best = t;
+            });
+            if (!above.best) continue;
+            const { tile, was: t0 } = above.best;
+            const dx = tile.x + tile.width / 2 - centre(t0);
+            const dy = tile.y + tile.height - (t0.y + t0.height);
+            // O que o colaborador moveu, ele mesmo levou.
+            if (remote.get(tile.id) === tile.version) continue;
+            walks.push([code, { x: was.x, item: { id: life.id, bottom: was.y + was.height + was.cut, dx } }]);
+            // Quem já andou junto (seleção, desfazer) fica como está.
+            if ((!dx && !dy) || !same(was, life)) continue;
+            const whole = life.height + was.cut - dy;
+            const height = Math.max(SHORTEST, whole);
+            const { cut: _old, ...dsl } = life.customData!.dsl!;
+            const from = ledOf(dsl.led);
+            const led = dx && from[0] < MAX_LED && Math.abs(from[1] + dx) <= MAX_LED ? [from[0] + 1, from[1] + dx] : undefined;
+            const patch = { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]] as [number, number][], customData: { ...life.customData, dsl: { ...dsl, ...(whole < height ? { cut: whole - height } : {}), ...(led ? { led } : {}) } } };
+            // Um salto que não cabe num número: a linha fica como está, e nada vai com ela.
+            if (![patch.x, patch.y, height].every(Number.isFinite)) continue;
+            moves.set(life.id, patch);
+            if (!led) continue;
+            steps.set(life.id, { from, dx });
+            ledCodes.add(code);
+          }
+        }
+        const walksAt = rowsOf(walks);
+
+        // 2. As linhas como ficam depois disso, pelo lugar de origem e pelo lugar de agora.
+        type Line = { id: string; x: number; bottom: number; led: Led };
+        const afterOf = new Map<string, Line>();
         for (const life of lives) {
-          const code = life.customData!.dsl!.id!;
-          const was = before.get(life.id);
-          if (!was) continue;
-          // Entre os que estão no mesmo meio (cópia empilhada na vertical), o de baixo mais perto do topo da linha.
-          const above: { best?: { tile: Item; was: Seen } } = {};
-          const gap = (t: { was: Seen }) => was.y - (t.was.y + t.was.height);
-          const done = around(tilesWas, code, was.x, NEAR, (t) => {
-            if (gap(t) >= -NEAR && (!above.best || gap(t) < gap(above.best))) above.best = t;
-          });
-          if (!done || !above.best) continue;
-          const { tile, was: t0 } = above.best;
-          const dx = tile.x + tile.width / 2 - centre(t0);
-          const dy = tile.y + tile.height - (t0.y + t0.height);
-          // O que o colaborador moveu, ele mesmo levou.
-          if (remote.get(tile.id) === tile.version) continue;
-          if (dx) walkedCodes.add(code);
-          walks.push([code, { x: was.x, item: { id: life.id, bottom: was.y + was.height + was.cut, dx } }]);
-          // Quem já andou junto (seleção, desfazer) fica como está.
-          if ((!dx && !dy) || !same(was, life)) continue;
-          const whole = life.height + was.cut - dy;
-          const height = Math.max(SHORTEST, whole);
-          const { cut: _old, ...dsl } = life.customData!.dsl!;
-          const from = ledOf(dsl.led);
-          const led = dx && from[0] < MAX_LED && Math.abs(from[1] + dx) <= MAX_LED ? [from[0] + 1, from[1] + dx] : undefined;
-          const patch = { x: life.x + dx, y: life.y + dy, height, points: [[0, 0], [0, height]] as [number, number][], customData: { ...life.customData, dsl: { ...dsl, ...(whole < height ? { cut: whole - height } : {}), ...(led ? { led } : {}) } } };
-          // Um salto que não cabe num número: a linha fica como está, e nada vai com ela.
-          if (![patch.x, patch.y, height].every(Number.isFinite)) {
-            walks.pop();
-            continue;
-          }
-          moves.set(life.id, patch);
-          if (!led) continue;
-          steps.set(life.id, { from, dx });
-          ledCodes.add(code);
+          const patch = moves.get(life.id);
+          const now = patch ? seenOf({ ...life, ...patch } as Item) : next.get(life.id)!;
+          afterOf.set(life.id, { id: life.id, x: now.x, bottom: now.y + now.height + now.cut, led: ledOf((patch ?? life).customData!.dsl!.led) });
         }
-      }
-      const walksAt = rowsOf(walks);
+        const rowsBy = (x: (line: Line) => number) => rowsOf(lives.map((life): [string, Row<Line>] => [life.customData!.dsl!.id!, { x: x(afterOf.get(life.id)!), item: afterOf.get(life.id)! }]));
+        let homes: Map<string, Row<Line>[]> | undefined;
+        let places: Map<string, Row<Line>[]> | undefined;
 
-      // 2. As linhas como ficam depois disso, pelo lugar de origem e pelo lugar de agora; e o maior livro de cada código.
-      type Line = { id: string; x: number; bottom: number; led: Led };
-      const most = new Map<string, number>();
-      const afterOf = new Map<string, Line>();
-      for (const life of lives) {
-        const patch = moves.get(life.id);
-        const now = patch ? seenOf({ ...life, ...patch } as Item) : next.get(life.id)!;
-        const line = { id: life.id, x: now.x, bottom: now.y + now.height + now.cut, led: ledOf((patch ?? life).customData!.dsl!.led) };
-        afterOf.set(life.id, line);
-        const code = life.customData!.dsl!.id!;
-        if (line.led[0] > (most.get(code) ?? 0)) most.set(code, line.led[0]);
-      }
-      const rowsBy = (x: (line: Line) => number) => rowsOf(lives.map((life): [string, Row<Line>] => [life.customData!.dsl!.id!, { x: x(afterOf.get(life.id)!), item: afterOf.get(life.id)! }]));
-      let homes: Map<string, Row<Line>[]> | undefined;
-      let places: Map<string, Row<Line>[]> | undefined;
-
-      // 3. Ponta por ponta.
-      type Plan = { by: number; led: Led | null };
-      for (const message of messages) {
-        const now = next.get(message.id)!.ends;
-        if (!now.length) continue;
-        const was = before?.get(message.id);
-        const { from, to } = message.customData!.dsl!;
-        const books = endsLedOf(message);
-        const local = remote.get(message.id) !== message.version;
-        /** O que a ponta anda e o livro com que fica. `undefined`: a leitura passou do teto, e a mensagem fica como está. */
-        const plan = (end: 0 | 1): Plan | undefined => {
-          const code = (end ? to : from)!;
-          const book = books[end];
-          const keep = { by: 0, led: book };
-          const still = !!was?.ends.length && Math.abs(now[end][0] - was.ends[end][0]) <= EXACT;
-          // A ponta que mudou de largura aqui, nesta leitura, foi a pessoa que pôs (seleção, desfazer): não se mexe nela.
-          const placed = !!was?.ends.length && !still && local;
-          // A ponta sem linha que a pessoa pôs agora, e toda ponta depois de uma linha do código ser levada: vale o lugar.
-          const fresh = (placed && !book) || ledCodes.has(code);
-          // Nada a fazer: nenhuma linha do código anda e o livro da ponta está em dia.
-          if (!fresh && !walkedCodes.has(code) && (!book || book[0] >= (most.get(code) ?? 0))) return keep;
-          // A linha que tem a ponta no livro: a do lugar de origem dela.
-          const home = (led: Led) => lineAt((homes ??= rowsBy((line) => line.x - line.led[1])), code, [now[end][0] - led[1], now[end][1]]);
-          const mine = book && !placed ? home(book) : null;
-          if (mine === undefined) return undefined;
-          // Com menos vezes que a linha dela, perdeu uma escrita (ou a linha foi levada agora): anda a diferença das
-          // somas. A que estava em dia com a linha levada agora anda o mesmo número que ela.
-          if (mine && book![0] < mine.led[0]) {
-            const step = steps.get(mine.id);
-            return { by: step && sameLed(book, step.from) ? step.dx : mine.led[1] - book![1], led: mine.led };
+        // 3. Ponta por ponta.
+        type Plan = { by: number; led: Led | null };
+        for (const message of messages) {
+          const now = next.get(message.id)!.ends;
+          if (!now.length) continue;
+          const was = before?.get(message.id);
+          const { from, to } = message.customData!.dsl!;
+          const books = endsLedOf(message);
+          const local = remote.get(message.id) !== message.version;
+          /** O que a ponta anda e o livro com que fica. */
+          const plan = (end: 0 | 1): Plan => {
+            const code = (end ? to : from)!;
+            const book = books[end];
+            const keep = { by: 0, led: book };
+            const still = !!was?.ends.length && Math.abs(now[end][0] - was.ends[end][0]) <= EXACT;
+            // A ponta que mudou de largura aqui, nesta leitura, foi a pessoa que pôs (seleção, desfazer): não se mexe nela.
+            const placed = !!was?.ends.length && !still && local;
+            // A ponta que a pessoa pôs agora, e toda ponta depois de uma linha do código ser levada: vale o lugar.
+            const fresh = placed || ledCodes.has(code);
+            // A linha que tem a ponta no livro: a do lugar de origem dela.
+            const home = (led: Led) => lineAt((homes ??= rowsBy((line) => line.x - line.led[1])), code, [now[end][0] - led[1], now[end][1]]);
+            const mine = book && !placed ? home(book) : null;
+            // Com menos vezes que a linha dela, perdeu uma escrita (ou a linha foi levada agora): anda a diferença das
+            // somas. A que estava em dia com a linha levada agora anda o mesmo número que ela.
+            if (mine && book![0] < mine.led[0]) {
+              const step = steps.get(mine.id);
+              return { by: step && sameLed(book, step.from) ? step.dx : mine.led[1] - book![1], led: mine.led };
+            }
+            // Pela posição, como antes de o livro existir: a ponta parada, ao lado de uma linha que esta página leva. Vale
+            // para a ponta sem linha no livro e para a linha que andou sem o livro andar (foi junto na seleção); a ponta
+            // que o livro põe em outra linha não vai.
+            if (still) {
+              const walk = lineAt(walksAt, code, was!.ends[end]);
+              if (walk?.dx && (!mine || mine.id === walk.id)) return { by: walk.dx, led: afterOf.get(walk.id)!.led };
+            }
+            if (mine || !fresh) return keep;
+            // Pelo lugar de agora: a ponta fica com o livro da linha em que está, se com ele o lugar de origem aponta de
+            // volta para a mesma linha (com outro diagrama em coluna, pode apontar para a linha de cima). Depois de uma
+            // linha do código ser levada, a que não fica com nenhuma fica sem linha: senão teria menos vezes que a linha,
+            // como a que perdeu uma escrita.
+            const sits = lineAt((places ??= rowsBy((line) => line.x)), code, now[end]);
+            return sits && home(sits.led) === sits ? { by: 0, led: sits.led } : ledCodes.has(code) ? { by: 0, led: null } : keep;
+          };
+          const first = plan(0);
+          // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
+          const second = from === to ? first : plan(1);
+          const [a, b] = [first.by, second.by];
+          const booked = !sameLed(first.led, books[0]) || !sameLed(second.led, books[1]);
+          if (!a && !b && !booked) continue;
+          const patch: LifelinePatch = { x: message.x + a };
+          if (a || b) {
+            const points = message.points!;
+            const local = points.map(([px, py], i): [number, number] => [px + ((b - a) * i) / (points.length - 1), py]);
+            let [left, right] = [0, 0];
+            for (const [px] of local) [left, right] = [Math.min(left, px), Math.max(right, px)];
+            Object.assign(patch, { width: right - left, points: local });
           }
-          // Pela posição, como antes de o livro existir: a ponta parada, ao lado de uma linha que esta página leva. Vale
-          // para a ponta sem linha no livro e para a linha que andou sem o livro andar (foi junto na seleção); a ponta
-          // que o livro põe em outra linha não vai.
-          if (still && walks.length) {
-            const walk = lineAt(walksAt, code, was!.ends[end]);
-            if (walk === undefined) return undefined;
-            if (walk?.dx && (!mine || mine.id === walk.id)) return { by: walk.dx, led: afterOf.get(walk.id)!.led };
-          }
-          if (mine || !fresh) return keep;
-          // Pelo lugar de agora: a ponta fica com o livro da linha em que está, se com ele o lugar de origem aponta de
-          // volta para a mesma linha (com outro diagrama em coluna, pode apontar para a linha de cima). Depois de uma
-          // linha do código ser levada, a que não fica com nenhuma fica sem linha: senão teria menos vezes que a linha,
-          // como a que perdeu uma escrita.
-          const sits = lineAt((places ??= rowsBy((line) => line.x)), code, now[end]);
-          const back = sits && home(sits.led);
-          if (sits === undefined || back === undefined) return undefined;
-          return sits && back === sits ? { by: 0, led: sits.led } : ledCodes.has(code) ? { by: 0, led: null } : keep;
-        };
-        const first = plan(0);
-        if (!first) continue;
-        // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
-        const second = from === to ? { by: first.by, led: first.by ? first.led : books[1] } : plan(1);
-        if (!second) continue;
-        const [a, b] = [first.by, second.by];
-        const booked = !sameLed(first.led, books[0]) || !sameLed(second.led, books[1]);
-        if (!a && !b && !booked) continue;
-        const patch: LifelinePatch = { x: message.x + a };
-        if (a || b) {
-          const points = message.points!;
-          const local = points.map(([px, py], i): [number, number] => [px + ((b - a) * i) / (points.length - 1), py]);
-          let [left, right] = [0, 0];
-          for (const [px] of local) [left, right] = [Math.min(left, px), Math.max(right, px)];
-          Object.assign(patch, { width: right - left, points: local });
+          if (booked) patch.customData = { ...message.customData, dsl: { ...message.customData!.dsl!, led: [first.led, second.led] } };
+          // Um salto de um extremo ao outro não cabe num número: a mensagem fica como está. A largura basta: sai dos
+          // pontos, e com um ponto que não é finito ela também não é.
+          if (!Number.isFinite(patch.width ?? 0)) continue;
+          moves.set(message.id, patch);
+          // O nome vai junto aqui, fora do histórico como a seta: deixado para o acerto dos rótulos, o desfazer de outra
+          // ação o devolveria ao lugar antigo. Soma-se ao que ele tiver (a outra ponta pode ter vindo de um colaborador).
+          // Metade de cada: a soma de dois saltos finitos enormes não cabe num número.
+          const half = a / 2 + b / 2;
+          for (const label of labels.get(message.id) ?? []) if (half && Number.isFinite(label.x + half)) moves.set(label.id, { x: label.x + half });
         }
-        if (booked) patch.customData = { ...message.customData, dsl: { ...message.customData!.dsl!, led: [first.led, second.led] } };
-        // Um salto de um extremo ao outro não cabe num número: a mensagem fica como está.
-        if (![patch.x, patch.width ?? 0, ...(patch.points ?? []).flat()].every(Number.isFinite)) continue;
-        moves.set(message.id, patch);
-        // O nome vai junto aqui, fora do histórico como a seta: deixado para o acerto dos rótulos, o desfazer de outra
-        // ação o devolveria ao lugar antigo. Soma-se ao que ele tiver (a outra ponta pode ter vindo de um colaborador).
-        // Metade de cada: a soma de dois saltos finitos enormes não cabe num número.
-        const half = a / 2 + b / 2;
-        for (const label of labels.get(message.id) ?? []) if (half && Number.isFinite(label.x + half)) moves.set(label.id, { x: label.x + half });
+      };
+      try {
+        follow();
+      } catch (err) {
+        if (err !== OVER) throw err;
       }
 
       // O que sai daqui é o novo ponto de partida.
