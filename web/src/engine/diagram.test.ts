@@ -2421,9 +2421,11 @@ const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<stri
   }
   for (let k = 1; k <= fracoes.length; k++) {
     const [tx, ty] = [dx * fracoes[k - 1], dy * fracoes[k - 1]];
-    // No movimento em que nada sai do lugar a biblioteca não toca em nenhuma peça.
-    if (fracoes[k - 1] !== (k > 1 ? fracoes[k - 2] : 0)) {
-      now = now.map((e) => (quem.has(e.id) ? { ...e, x: clique.get(e.id)!.x + tx, y: clique.get(e.id)!.y + ty, version: e.version + 1 } : e));
+    // No movimento em que nada sai do lugar a biblioteca não leva nenhuma peça. Com as formas já fora do lugar do clique, ela recalcula
+    // de novo as pontas das setas presas a elas, e só essas setas mudam (visto no navegador, com a grade, a 1280 px).
+    const parado = fracoes[k - 1] === (k > 1 ? fracoes[k - 2] : 0);
+    if (!parado || fracoes[k - 1] !== 0) {
+      if (!parado) now = now.map((e) => (quem.has(e.id) ? { ...e, x: clique.get(e.id)!.x + tx, y: clique.get(e.id)!.y + ty, version: e.version + 1 } : e));
       // A seta que está na seleção anda inteira; a que não está tem as pontas recalculadas.
       const soltas = new Set(now.filter((e) => e.type === "arrow" && !quem.has(e.id)).map((e) => e.id));
       now = recalcula(now, quem).map((e, i) => (e.type === "arrow" && !soltas.has(e.id) ? now[i] : e));
