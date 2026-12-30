@@ -2,6 +2,20 @@
 
 // What the PR of edit_document (#519) compares with main: testdata/contra-a-base.sh runs this
 // file in both trees and compares what they wrote down. It only uses what main has too.
+//
+// What the PR changes in what main already did, and the operation that goes through it:
+//   - the write of a document, with the read scope and without it (update_document): over what an
+//     agent wrote, over what a person typed and types meanwhile, with a record that cannot be
+//     read, and over a document of hundreds of KB, with and without such a record;
+//   - how a change waits for its turn and counts what an edit quotes (apply_diff);
+//   - the rest of a drawing's life around them: its code, the trash.
+//
+// What the issue has the PR answer differently stays out, each with its reason where it is
+// left out (large) or not drawn at all: edit_document, which main does not have; an old that
+// only repeats overlapping itself, which apply_diff now refuses; and, without the read scope, a
+// Markdown that makes a document over 768 KiB by itself, one that does not fit together with
+// what is stored (main refuses, the PR puts it in place of everything), and a stored document
+// of over 100,000 pieces or that keeps over 255 KiB with everything erased.
 
 package server
 
@@ -179,6 +193,56 @@ func (a *against) person(i int) (keys []byte) {
 	return append(ystring(keys, " e mais"), 0)
 }
 
+// damagedRecord is a record that cannot be read: the others still are, in the editor and here.
+var damagedRecord = []byte("isto não é um registro")
+
+// large is update_document over a document of hundreds of KB that one person wrote at once, in a
+// drawing of its own: with or without a record that cannot be read, by one of the two tokens.
+func (a *against) large(out map[string]any) {
+	e := a.e
+	e.t.Helper()
+	size := []int{130_000, 200_000, 300_000, 600_000}[a.r.IntN(4)]
+	damaged, read := a.r.IntN(2) == 0, a.r.IntN(2) == 0
+	markdown := a.markdown(a.block() + "\n\n" + a.block() + "\n")
+	name := fmt.Sprintf("update_document over %d KB", size/1000)
+	if damaged {
+		name += " and a damaged record"
+	}
+	tok := a.full
+	if !read {
+		tok, name = a.writeOnly, name+", without read"
+	}
+	out["name"] = name
+	if !read && damaged && size > 250_000 {
+		// The records stay, and beside them there is no room for the largest Markdown: without
+		// the read scope the PR refuses by the stored document alone, whatever the Markdown,
+		// where main answers by the two together (inherited from #518).
+		out["left out"] = "the stored document alone is refused"
+		return
+	}
+	id := e.create(a.full, "").ID
+	d := &ydoc{client: 1<<20 + a.words}
+	d.text(d.element(yref{yroot, -1}, "paragraph"), strings.Repeat("a", size))
+	e.storeUpdates(id, d.update())
+	if damaged {
+		e.storeUpdates(id, damagedRecord)
+	}
+	var doc sceneDocument
+	e.want(e.agent("GET", "/api/v1/scenes/"+id+"/document", a.full.Secret, nil), 200).json(e.t, &doc)
+	r := e.writeDoc(tok.Secret, id, markdown, doc.Version)
+	out["status"] = r.status
+	if r.status != 200 {
+		out["body"] = strings.ReplaceAll(string(r.body), id, "ID")
+		return
+	}
+	var w documentWritten
+	r.json(e.t, &w)
+	out["warnings"] = w.Warnings
+	var after sceneDocument
+	e.want(e.agent("GET", "/api/v1/scenes/"+id+"/document", a.full.Secret, nil), 200).json(e.t, &after)
+	out["large after"], out["large warnings"] = after.Markdown, after.Warnings
+}
+
 // write is update_document by one of the two tokens, over the version given.
 func (a *against) write(out map[string]any, meanwhile string, markdown string, version int64) {
 	a.e.t.Helper()
@@ -216,7 +280,7 @@ func (a *against) op(i int) map[string]any {
 			out["body"] = strings.ReplaceAll(string(r.body), a.id, "ID")
 		}
 	}
-	switch kind := a.r.IntN(22); {
+	switch kind := a.r.IntN(26); {
 	case kind < 8: // update_document
 		markdown := a.markdown(before.Markdown)
 		a.texts = append(a.texts, markdown)
@@ -246,6 +310,12 @@ func (a *against) op(i int) map[string]any {
 		answer("trash_scene", e.agent("DELETE", "/api/v1/scenes/"+a.id, a.full.Secret, nil))
 		out["in the trash"] = e.writeDoc(a.full.Secret, a.id, "no lixo\n", before.version).status
 		e.want(e.agent("POST", "/api/v1/scenes/"+a.id+"/restore", a.full.Secret, nil), 200)
+	case kind < 22: // a record that cannot be read arrives, beside one that can
+		a.person(i)
+		e.storeUpdates(a.id, damagedRecord)
+		out["name"] = "a damaged record arrives"
+	case kind < 25:
+		a.large(out)
 	default: // the same write, twice
 		markdown := a.markdown(before.Markdown)
 		e.writeDoc(a.full.Secret, a.id, markdown, before.version)
