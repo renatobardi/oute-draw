@@ -113,6 +113,8 @@ const WATCH_MS = 10_000;
 const WATCH_TIMES = 5;
 /** O que está no quadro chega logo atrás dele. Passado isto, a peça que chega sozinha foi movida sozinha. */
 const TRAIL_MS = 1500;
+/** De quantos lugares de onde um quadro saiu, movido de outra tela, se guarda a lembrança: os primeiros, onde o arrasto começou. */
+const LEFT_SPOTS = 500;
 
 /** O quadro que esta tela leva: onde cada peça fica em relação a ele, para quando outra pessoa arrasta o mesmo quadro. */
 interface Lead {
@@ -242,8 +244,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   /** Ligações de nós movidos nesta tela há pouco: duas pessoas ao mesmo tempo podem deixar o traçado de uma só. */
   const watched = new Map<string, { until: number; left: number }>();
   /**
-   * O gesto de agora é Alt e arrastar: a biblioteca deixou uma cópia nova no lugar de repouso de um quadro e levou o original. Vale para
-   * o gesto inteiro, até o repouso: o que não foi selecionado é da cópia que ficou, e o seguidor só acerta o que a biblioteca mesma moveu.
+   * O gesto de agora é Alt e arrastar: a biblioteca deixou uma cópia nova no lugar de repouso de um quadro e levou o original. A cópia é
+   * nova em relação ao último repouso, mesmo que nasça num movimento em que nada anda. Vale para o gesto inteiro, até o repouso: o que
+   * não foi selecionado é da cópia que ficou, e o seguidor só acerta o que a biblioteca mesma moveu.
    */
   let alt = false;
   /** O que o seguidor levou neste gesto, desde o último repouso, e quanto somou a cada peça. Com o Alt apertado no meio do arrasto, a soma sai. */
@@ -268,7 +271,24 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
    * O quadro que chega movido de fora: quando, e a cena de antes. As mensagens de um arrasto trazem o quadro um passo à frente do que
    * está dentro dele, então um retrato tirado no meio teria os lugares errados.
    */
-  const news = new Map<string, { at: number; scene: Map<string, Seen> }>();
+  const news = new Map<string, { at: number; scene: Map<string, Seen>; spots: Set<string> }>();
+  /** Um lugar, para achar quem está nele sem olhar todos. */
+  const spotOf = (at: Box) => `${Math.round(at.x * 100)} ${Math.round(at.y * 100)}`;
+  /**
+   * O quadro que ganhou uma cópia no lugar dele (Alt e arrastar, daqui ou de outra tela), e até quando: o que estava dentro dele ficou com
+   * a cópia. A conta de quem arrasta junto e a cena de antes dele são de antes da cópia: saem, e não voltam enquanto ele seguir andando.
+   */
+  const parted = new Map<string, number>();
+  const isParted = (id: string) => {
+    const until = parted.get(id);
+    if (until !== undefined && now() > until) parted.delete(id);
+    return parted.has(id);
+  };
+  const part = (id: string) => {
+    parted.set(id, now() + WATCH_MS);
+    leads.delete(id);
+    news.delete(id);
+  };
 
   /** Uma peça andou com o quadro parado há algum tempo: o retrato de antes dele já não diz o lugar dela. */
   const outdated = (el: Item, was: Seen | undefined) => {
@@ -278,6 +298,11 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
 
   const lead = (frame: Item): Lead => {
     const until = now() + WATCH_MS;
+    // O quadro que ganhou uma cópia há pouco anda sem conta de quem arrasta junto, e o prazo dele se renova.
+    if (isParted(frame.id)) {
+      parted.set(frame.id, until);
+      return { offsets: new Map(), until, left: 0, moved: now(), contested: false, dirty: false };
+    }
     const heard = news.get(frame.id);
     const base = heard && now() - heard.at <= WATCH_MS ? heard.scene : undefined;
     const known = leads.get(frame.id);
@@ -368,12 +393,31 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const was = before.get(el.id);
       return was && sized(was, el) && !turned(was, seenOf(el)) && (!placed(was, el) || snapped.has(el.id)) && !isRemote(el);
     });
-    if (!moved.length) return { moves, rebind, pulled, homed };
     // Alt e arrastar (e o refazer dele): a biblioteca põe a cópia nova no lugar que o original tinha no clique (o do último repouso) e leva
-    // o original. O desfazer dele: a cópia some do lugar aonde o original volta.
+    // o original. A cópia é nova em relação ao último repouso, e não ao movimento anterior: com o Shift, que trava o eixo, ou com a grade,
+    // ela nasce num movimento em que nada sai do lugar. A cópia que chega de outra tela não faz deste gesto um Alt, mas separa o quadro.
     const twin = (a: Item, b: Item) => metaOf(a)!.gid === metaOf(b)!.gid;
-    const fresh = alt ? [] : frames.filter((el) => !before.has(el.id) && !isRemote(el));
-    const began = fresh.length > 0 && moved.some((el) => fresh.some((f) => twin(f, el) && placed((rested ?? before).get(el.id) ?? before.get(el.id)!, f)));
+    const home = rested ?? before;
+    const fresh = frames.filter((el) => !home.has(el.id));
+    let began = false;
+    if (fresh.length) {
+      const copies = new Map(fresh.map((f) => [`${text(metaOf(f)!.gid)} ${spotOf(f)}`, f]));
+      for (const el of frames) {
+        const rest = home.get(el.id);
+        if (!rest) continue;
+        const gid = text(metaOf(el)!.gid);
+        let copy = copies.get(`${gid} ${spotOf(rest)}`);
+        if (!copy) for (const left of news.get(el.id)?.spots ?? []) if ((copy = copies.get(`${gid} ${left}`))) break;
+        if (!copy) continue;
+        part(el.id);
+        if (!alt && !isRemote(copy)) began = true;
+      }
+    }
+    if (!moved.length && !(began && carried.size)) {
+      if (began) alt = true;
+      return { moves, rebind, pulled, homed };
+    }
+    // O desfazer dele: a cópia some do lugar aonde o original volta.
     const gone = alt || began ? [] : all.filter((el) => el.isDeleted && before.has(el.id) && metaOf(el)?.k === "group" && !isRemote(el));
     if (began || (gone.length > 0 && moved.some((el) => gone.some((g) => twin(g, el) && placed(before.get(g.id)!, el))))) alt = true;
 
@@ -930,8 +974,9 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const [movedA, movedB] = [!wasA || !placed(wasA, a) || !sized(wasA, a), !wasB || !placed(wasB, b) || !sized(wasB, b)];
       if (!movedA && !movedB) {
         // A biblioteca recalculou as pontas sem as formas andarem (desfazer e refazer de um Alt, nas setas vizinhas): voltam ao traçado
-        // conhecido. A ponta puxada à mão muda só a seta dela, e fica.
-        if (drew && tips && busy()) {
+        // conhecido. A ponta puxada à mão muda só a seta dela, e fica. A seta que andou inteira (os mesmos pontos em outro lugar) foi
+        // levada pela mão, sozinha ou com outras, no mouse ou no teclado: fica onde foi solta.
+        if (drew && tips && busy() && !samePoints(was.points ?? [], seen.points ?? [])) {
           patchRoute(el, a, known!);
           continue;
         }
@@ -1167,7 +1212,14 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         const old = metaOf(el)?.k === "group" && settled?.get(el.id);
         if (old && !placed(old, el)) {
           const heard = news.get(el.id);
-          news.set(el.id, { at: now(), scene: heard && now() - heard.at <= WATCH_MS ? heard.scene : settled! });
+          if (isParted(el.id)) parted.set(el.id, now() + WATCH_MS);
+          else {
+            const kept = heard && now() - heard.at <= WATCH_MS ? heard : undefined;
+            // Os lugares de onde o quadro saiu: a cópia de um Alt feito na outra tela nasce num deles.
+            const spots = kept?.spots ?? new Set<string>();
+            if (spots.size < LEFT_SPOTS) spots.add(spotOf(old));
+            news.set(el.id, { at: now(), scene: kept?.scene ?? settled!, spots });
+          }
         }
         for (const [id, l] of leads) {
           const was = id === el.id && settled?.get(id);
@@ -1181,7 +1233,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     reset() {
       settled = null;
       rested = null;
-      for (const known of [routes, bent, ours, watched, carried, leads, news, slots, trips]) known.clear();
+      for (const known of [routes, bent, ours, watched, carried, leads, news, parted, slots, trips]) known.clear();
       tripTotal = 0;
       alt = false;
     },
