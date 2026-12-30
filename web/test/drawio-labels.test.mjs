@@ -329,21 +329,22 @@ test("draw.io: texto de arquivo mudado aqui, exportado e reaberto, volta na mesm
   assert.deepEqual(first, [], summary);
 });
 
-test("draw.io: texto solto reaberto aqui volta na altura de onde saiu", async () => {
+test("draw.io: texto solto reaberto aqui volta na mesma caixa e com a mesma entrelinha", async () => {
   const wrong = [];
   for (const text of SHAPES) {
-    for (const fontSize of [11, 16, 36]) {
-      for (const autoResize of [true, false]) {
-        const el = free(text, { fontSize, autoResize });
-        const [page] = await readDrawio(new TextEncoder().encode(writeDrawio({ elements: [el], title: "t" })));
-        const [back] = importPage(page).elements;
-        // Uma linha reaberta vem centrada na caixa; com mais linhas, a primeira fica onde estava, e as em branco voltam.
-        const off = Math.abs(back.y - el.y);
-        const lines = back.originalText.split("\n").length;
-        if (off > 0.5) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: ${off.toFixed(1)} px`);
-        else if (lines !== text.split("\n").length || Math.abs(back.height - el.height) > 0.01) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: voltou com ${lines} linha(s) e ${back.height} px de altura`);
-        // A largura é a que o canvas mediu (aqui, 240 px), não a que a importação estima.
-        else if (Math.abs(back.x - el.x) > 0.01 || Math.abs(back.width - el.width) > 0.01) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: voltou em ${back.x}, com ${back.width} px de largura`);
+    for (const fontSize of [11, 16, 20, 36]) {
+      // As entrelinhas das fontes do canvas: a do texto digitado no editor é 1,35.
+      for (const lineHeight of [1.15, 1.2, 1.25, 1.35]) {
+        for (const autoResize of [true, false]) {
+          const el = free(text, { fontSize, lineHeight, autoResize });
+          const back = await openedText(writeDrawio({ elements: [el], title: "t" }));
+          // O canvas mede o texto de novo ao abrir: com a mesma entrelinha e as mesmas linhas, ele chega na mesma caixa.
+          const off = [back.x - el.x, back.y - el.y, back.width - el.width, back.height - el.height].map(Math.abs);
+          const lines = back.originalText.split("\n").length;
+          if (Math.max(...off) > 0.01 || back.lineHeight !== lineHeight || lines !== text.split("\n").length) {
+            wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}, entrelinha ${lineHeight}${autoResize ? "" : ", largura fixa"}: voltou com entrelinha ${back.lineHeight}, ${lines} linha(s), em ${back.x}, ${back.y}, com ${back.width} × ${back.height}`);
+          }
+        }
       }
     }
   }
@@ -373,9 +374,12 @@ test("draw.io: só o valor que a exportação daqui escreve volta com linha em b
   const text = async (value, style = PINNED) => (await openedText(fileWith(value, style)))?.originalText;
   assert.equal(await text('<div style="line-height:1.25"><br>a<br><br>b<br></div>'), "\na\n\nb\n");
   assert.equal(await text('<div style="line-height:1.25">&lt;img src=x onerror=alert(1)&gt;<br></div>'), "<img src=x onerror=alert(1)>\n");
-  // O que o guia diz que se perde: espaços seguidos viram um, e a entrelinha volta a ser a do editor.
+  // O que o guia diz que se perde: espaços seguidos viram um.
   assert.equal(await text('<div style="line-height:1.35">a   b<br>  </div>'), "a b\n");
-  assert.equal((await openedText(fileWith('<div style="line-height:1.35">a<br>b</div>', PINNED))).lineHeight, 1.25);
+  // A entrelinha volta do `<div>`, também em volta de texto formatado; um número que o canvas não usa vira a padrão.
+  const lineHeight = async (value) => (await openedText(fileWith(value, PINNED))).lineHeight;
+  assert.equal(await lineHeight('<div style="line-height:1.35"><b>a</b><br>b</div>'), 1.35);
+  for (const forged of ["0", "0.01", "9", "1e9", "1.2.3", ".", "99999999999999999999"]) assert.equal(await lineHeight(`<div style="line-height:${forged}">a<br>b</div>`), 1.25, forged);
   // Qualquer marca além do `<br>`, outro atributo no `<div>` ou célula sem `html=1`: as linhas em branco saem, como na base.
   assert.equal(await text('<div style="line-height:1.25">a<br><br><img src=x onerror=alert(1)>b<br></div>'), "a\nb");
   assert.equal(await text('<div style="line-height:1.25">a<br><br></div><script>alert(1)</script>'), "a\nalert(1)");
@@ -386,13 +390,15 @@ test("draw.io: só o valor que a exportação daqui escreve volta com linha em b
   assert.equal(await text(`<div style="line-height:1.25">${"<br>".repeat(4000)}</div>`), undefined);
 });
 
-test("draw.io: num arquivo de fora, a caixa com a altura exata do texto muda só a largura do elemento; as outras entram como antes", async () => {
+test("draw.io: num arquivo de fora, só a caixa com a altura de uma linha do texto entra inteira; as outras entram como antes", async () => {
   const cell = (align, height, extra = "") => `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="t" value="Pedido" style="text;html=1;strokeColor=none;fillColor=none;align=${align};verticalAlign=middle;fontSize=16;${extra}" vertex="1" parent="1"><mxGeometry x="100" y="200" width="300" height="${height}" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
   const measured = textWidth("Pedido", 16);
   for (const [align, left] of [["left", 100], ["center", 100 + (300 - measured) / 2], ["right", 400 - measured]]) {
-    // 16 px de fonte e 20 de altura: a caixa é a do texto. O lado do alinhamento não sai do lugar.
-    const tight = await openedText(cell(align, 20));
-    assert.deepEqual([tight.x, tight.y, tight.width, tight.height, tight.textAlign], [100, 200, 300, 20, align]);
+    // 16 px de fonte e 20 de altura: a caixa é a de uma linha. O lado do alinhamento não sai do lugar.
+    for (const height of [19.2, 20, 21.6]) {
+      const tight = await openedText(cell(align, height));
+      assert.deepEqual([tight.x, tight.y, tight.width, tight.height, tight.textAlign], [100, 200, 300, height, align]);
+    }
     // Caixa mais alta que o texto, ou texto de largura fixa: a largura medida e a posição de antes.
     const tall = await openedText(cell(align, 30));
     assert.deepEqual([tall.x, tall.y, tall.width, tall.height], [left, 205, measured, 20], align);
