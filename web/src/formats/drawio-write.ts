@@ -241,7 +241,8 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
   /** Onde a célula de um vértice fica: a posição do arquivo, deslocada do que o elemento andou. */
   const position = (el: SceneElement): Point => {
     const meta = metaOf(el);
-    if (!meta?.at || !meta.snap || redone(el)) return [el.x, el.y];
+    // A cópia traz o `customData` do original: ela está onde o canvas a mostra, e não onde o arquivo tinha o outro.
+    if (!meta?.at || !meta.snap || copies.has(el.id) || redone(el)) return [el.x, el.y];
     return [meta.at[0] + el.x - meta.snap.x, meta.at[1] + el.y - meta.snap.y];
   };
 
