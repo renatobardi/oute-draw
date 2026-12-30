@@ -4,7 +4,8 @@ export const TEXTOS = {
   architecture: { banco: "Banco de dados", aplicacao: "Aplicação" },
   flow: { decisao: "Aprovado?", passo: "Revisar" },
   sequence: { participante: "API" },
-  "data-model": { entidade: "id · nome · e-mail" },
-  roadmap: { barra: "Descoberta", outra: "Entrega" },
-  retro: { coluna: "Bom" },
+  "data-model": { entidade: "Usuário" },
+  // Cartões à vista: a 1280 px o painel "Estilo do diagrama" cobre a primeira coluna das grades.
+  roadmap: { cartao: "Monitoramento", outro: "Editor e galeria" },
+  retro: { cartao: "Testes lentos" },
 };

@@ -15,6 +15,7 @@
 // Dados de teste só: o repositório é público.
 import { api, base, launch, log, open, shot } from "./lib.mjs";
 import { TEXTOS } from "./modelos-estilo-textos.mjs";
+import { box, group, node } from "../../web/src/models/build.ts";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
 const FASE = process.env.DRAW_FASE ?? "depois";
@@ -95,6 +96,17 @@ if (SO.includes("1")) {
   }
 }
 
+// Desenho à mão, com formas que têm papel: a Retro de antes da grade (#444), coluna por coluna. Hoje os seis são código
+// (#443, #444), e é este desenho que já está salvo na conta de quem usou o modelo antigo.
+const coluna = (papel, titulo, x) => group([...node(papel, titulo, x, 0, 200, 56), box(papel, x, 56, 200, 264)]);
+const criarAMao = async (page) => {
+  const elements = [...coluna("dados", "Bom", 0), ...coluna("mensageria", "A melhorar", 224), ...coluna("destaque", "Ações", 448)].map((e) => ({ version: 1, versionNonce: 1, isDeleted: false, ...e }));
+  const { body } = await api(page, "POST", "/api/scenes", { title: "Retro à mão", elements });
+  await abrir(page, body.id);
+  await salvo(page, body.id);
+  return body.id;
+};
+
 if (SO.some((s) => ["2", "3", "4"].includes(s))) {
   log("-- 2. cada um dos seis cria o desenho");
   for (const [nome, slug] of SEIS) {
@@ -103,7 +115,8 @@ if (SO.some((s) => ["2", "3", "4"].includes(s))) {
     await abrir(page, id);
     const els = await salvo(page, id);
     confere(els.length >= 5, `"${nome}": desenho criado`, `${els.length} elementos`);
-    confere(els.filter((e) => e.type === "text" && !["gname", "gpill"].includes(e.customData?.dsl?.k)).every((e) => FASE !== "depois" || e.fontFamily === 6), `"${nome}": textos em Inter (fora o nome do grupo)`);
+    // "PK" e "FK" da tabela (#443) saem em Mono, de propósito.
+    confere(els.filter((e) => e.type === "text" && !["gname", "gpill", "nkey"].includes(e.customData?.dsl?.k)).every((e) => FASE !== "depois" || e.fontFamily === 6), `"${nome}": textos em Inter (fora o nome do grupo e as marcas PK/FK)`);
     await shot(page, PR, `05-editor-${slug}-${FASE}-1280`);
     await page.setViewportSize({ width: 390, height: 844 });
     await abrir(page, id);
@@ -283,9 +296,9 @@ if (SO.includes("4") && FASE === "depois") {
   await arrasta("Arquitetura", "arquitetura-grupo", "Arquitetura, Aplicação (no quadro Servidor)", comTexto(TEXTOS.architecture.aplicacao));
   await arrasta("Fluxo", "fluxo", "Fluxo, losango", comTexto(TEXTOS.flow.decisao));
   await arrasta("Sequência", "sequencia", "Sequência, participante API", comTexto(TEXTOS.sequence.participante));
-  await arrasta("Modelo de dados", "modelo-de-dados", "Modelo de dados, Usuário (grupo, texto e seta)", comTexto(TEXTOS["data-model"].entidade));
-  await arrasta("Roadmap", "roadmap", "Roadmap, barra Descoberta", comTexto(TEXTOS.roadmap.barra));
-  await arrasta("Retro", "retro", "Retro, coluna Bom (grupo)", comTexto(TEXTOS.retro.coluna));
+  await arrasta("Modelo de dados", "modelo-de-dados", "Modelo de dados, tabela Usuário (grupo e seta)", comTexto(TEXTOS["data-model"].entidade));
+  await arrasta("Roadmap", "roadmap", `Roadmap, cartão ${TEXTOS.roadmap.cartao} (grupo)`, comTexto(TEXTOS.roadmap.cartao));
+  await arrasta("Retro", "retro", `Retro, cartão ${TEXTOS.retro.cartao} (grupo)`, comTexto(TEXTOS.retro.cartao));
 }
 
 if (SO.includes("5") && FASE === "depois") {
@@ -360,7 +373,7 @@ if (SO.includes("6") && FASE === "depois") {
 if (SO.includes("7") && FASE === "depois") {
   log("-- 7. o painel de estilo num desenho à mão: 390 px e de 768 a 1100 px");
   const { ctx, page } = await nova(1280);
-  const id = await criar(page, "Retro");
+  const id = await criarAMao(page);
   for (const width of [390, 768, 900, 1100]) {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 800 });
     await abrir(page, id);
@@ -392,10 +405,10 @@ if (SO.includes("7") && FASE === "depois") {
 if (SO.includes("8") && FASE === "depois") {
   log("-- 8. redimensionar uma caixa com texto e seta presos");
   const casos = [
-    // A entidade é um grupo: Ctrl+clique pega só a caixa dos atributos, com o texto e a seta presos.
-    ["Modelo de dados", "modelo-de-dados", TEXTOS["data-model"].entidade, true],
-    ["Retro", "retro", TEXTOS.retro.coluna, true],
-    ["Roadmap", "roadmap", TEXTOS.roadmap.outra, false],
+    // O modelo de dados fica de fora (#553): a tabela (#443) não tem texto preso a uma caixa, o nome fica no cabeçalho.
+    // Na grade (#444) o cartão e o nome são um grupo: o clique pega os dois.
+    ["Retro", "retro", TEXTOS.retro.cartao, false],
+    ["Roadmap", "roadmap", TEXTOS.roadmap.outro, false],
     // No diagrama por código o nó e o nome são um grupo: o clique pega os dois.
     ["Fluxo", "fluxo", TEXTOS.flow.passo, false],
   ];
@@ -449,14 +462,20 @@ if (SO.includes("9") && FASE === "depois") {
       const id = await criar(page, nome);
       await page.waitForTimeout(2000);
       const campo = page.locator('textarea[aria-label="Código do diagrama"]');
-      confere(await campo.isVisible(), `${width} px: ${nome} recém-criado abre o painel "Código do diagrama"`);
-      const [c, f] = [await page.getByRole("complementary", { name: "Código do diagrama" }).or(page.locator("aside").filter({ has: campo })).first().boundingBox(), await page.locator("canvas").last().boundingBox()];
-      log(`visto: ${width} px, painel em x=${c.x.toFixed(0)} y=${c.y.toFixed(0)}, ${c.width.toFixed(0)}x${c.height.toFixed(0)}; canvas ${f.width.toFixed(0)}x${f.height.toFixed(0)}`);
-      await shot(page, PR, `05-editor-codigo-claro-${slug}-recem-criado-${width}`);
-      await page.getByRole("button", { name: "Fechar painel" }).click();
-      await page.waitForTimeout(800);
-      confere(!(await campo.isVisible()), `${width} px: ${nome}, "Fechar painel" fecha`);
-      await shot(page, PR, `05-editor-codigo-claro-${slug}-fechado-${width}`);
+      if (width <= 760) {
+        // Até 760 px o painel monta o desenho escondido e fecha no fim (#567).
+        confere(!(await campo.isVisible()), `${width} px: ${nome} recém-criado não deixa o painel "Código do diagrama" por cima do desenho`);
+        await shot(page, PR, `05-editor-codigo-claro-${slug}-recem-criado-${width}`);
+      } else {
+        confere(await campo.isVisible(), `${width} px: ${nome} recém-criado abre o painel "Código do diagrama"`);
+        const [c, f] = [await page.getByRole("complementary", { name: "Código do diagrama" }).or(page.locator("aside").filter({ has: campo })).first().boundingBox(), await page.locator("canvas").last().boundingBox()];
+        log(`visto: ${width} px, painel em x=${c.x.toFixed(0)} y=${c.y.toFixed(0)}, ${c.width.toFixed(0)}x${c.height.toFixed(0)}; canvas ${f.width.toFixed(0)}x${f.height.toFixed(0)}`);
+        await shot(page, PR, `05-editor-codigo-claro-${slug}-recem-criado-${width}`);
+        await page.getByRole("button", { name: "Fechar painel" }).click();
+        await page.waitForTimeout(800);
+        confere(!(await campo.isVisible()), `${width} px: ${nome}, "Fechar painel" fecha`);
+        await shot(page, PR, `05-editor-codigo-claro-${slug}-fechado-${width}`);
+      }
       await ctx.close();
     }
     const { ctx, page } = await nova(width);
@@ -503,8 +522,7 @@ if (SO.includes("11")) {
   for (const width of [1280, 390]) {
     // A mistura é feita a 1280 px (a folha Propriedades muda na tela estreita) e vista na largura pedida.
     const { ctx, page } = await nova(1280);
-    const id = await criar(page, "Retro");
-    await abrir(page, id);
+    const id = await criarAMao(page);
     const aside = page.getByRole("complementary", { name: "Estilo do diagrama" });
     const abrirPainel = async () => {
       if (page.viewportSize().width < 768 && !(await aside.isVisible())) await page.getByRole("button", { name: "Estilo do diagrama" }).first().click();
