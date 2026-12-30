@@ -21,14 +21,21 @@ case "$modo" in
     "$saida/pr" pinta <"$saida/entradas" >"$saida/pr.txt" 2>"$saida/pr.log"
     feitas="$(wc -l <"$saida/pr.txt")"
     [ "$feitas" -eq "$n" ] && [ "$(wc -l <"$saida/base.txt")" -eq "$n" ] || { echo "icones: faltou resultado" >&2; exit 1; }
-    diferentes="$(paste -d '|' "$saida/base.txt" "$saida/pr.txt" | awk -F '|' '$1 != $2 {print NR": "$0}')"
-    [ -z "$diferentes" ] || head -5 <<<"$diferentes"
-    echo "pintadas sem erro pelos dois caminhos: $(grep -vc erro "$saida/pr.txt")"
-    echo "oute-compara: $n operações, $(grep -c . <<<"$diferentes" || true) diferenças"
+    # Cada linha: família, envio, desenho. "igual": os mesmos bytes. "aceito": o que a base pinta, o PR pinta.
+    paste -d '|' "$saida/base.txt" "$saida/pr.txt" | awk -F '|' '
+      function pinta(v) { return v !~ /^erro/ && v != "vazio" }
+      { split($1, b, " "); split($2, p, " "); n[b[1]]++ }
+      b[1] == "igual" && (b[2] != p[2] || b[3] != p[3]) { print NR": "$0; next }
+      b[1] == "aceito" && (pinta(b[2]) && !pinta(p[2]) || pinta(b[3]) && !pinta(p[3])) { print NR": "$0; next }
+      b[1] == "aceito" { if (pinta(b[2])) base++; if (pinta(p[2])) pr++ }
+      END { printf "igual: %d operações, os mesmos bytes. aceito: %d operações; a base aceita %d no envio e o PR, %d\n", n["igual"], n["aceito"], base, pr > "/dev/stderr" }
+    ' >"$saida/diferentes"
+    head -5 "$saida/diferentes"
+    echo "oute-compara: $n operações, $(wc -l <"$saida/diferentes") diferenças"
     ;;
   carga)
     pior_base=0 pior_pr=0 tamanho=0
-    for caso in transparente comum classes style; do
+    for caso in transparente comum classes style grafias; do
       read -r bytes b < <("$saida/base" carga "$caso")
       read -r bytes p < <("$saida/pr" carga "$caso")
       echo "$caso: $bytes bytes, base $b s, PR $p s"

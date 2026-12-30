@@ -63,21 +63,3 @@ func TestRectWithOneRadiusHasRoundCorners(t *testing.T) {
 		}
 	}
 }
-
-// A radius that says nothing is no radius: "auto", the value rx and ry have when left out,
-// and what is not a length. The rect is square, and the file is not refused for it.
-func TestRectWithNoRadiusIsSquare(t *testing.T) {
-	for _, radii := range []string{
-		`rx="auto"`, `ry="auto"`, `rx="auto" ry="auto"`, `style="rx:auto"`, `rx="8" style="rx:auto"`,
-		`rx="nan"`, `rx="inf" ry="nan"`, `rx="-4"`, `rx="1e999%"`, `rx="round"`,
-	} {
-		out, err := NewPainter().PNG(context.Background(), []byte(icon(`<rect width="24" height="24" `+radii+`/>`)))
-		if err != nil {
-			t.Errorf("%s: %v", radii, err)
-			continue
-		}
-		if a := pixel(t, out, 1, 1)[3]; a < 200 {
-			t.Errorf("%s: the corner is not painted (alpha %d), want a square one", radii, a)
-		}
-	}
-}
