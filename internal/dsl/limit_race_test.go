@@ -54,6 +54,7 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 		"Hub": {{"UnreadSizeAnswersOverManyParagraphs", []string{
 			"2700_paragraphs_by_two", "2800_paragraphs_by_two", "4000_paragraphs_by_two", "5000_paragraphs_by_two", "5500_paragraphs_by_two", "3000_paragraphs_in_bold_by_two",
 			"1000_paragraphs_by_two_and_a_damaged_record", "5000_paragraphs_by_two_and_a_damaged_record",
+			"2800_paragraphs_by_two_browsers", "5000_paragraphs_by_two_browsers",
 		}}},
 	}
 	for _, c := range []limits{

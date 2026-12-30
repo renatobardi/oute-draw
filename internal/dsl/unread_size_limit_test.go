@@ -99,6 +99,10 @@ func TestUnreadSizeAnswersOverManyParagraphsWithinTheTimeLimit(t *testing.T) {
 		{"1000 paragraphs by two and a damaged record", func() [][]byte { return [][]byte{paragraphsByTwo(1_000, 20, false), damaged} }, false},
 		// Beside a record that cannot be read the records stay, and these leave no room.
 		{"5000 paragraphs by two and a damaged record", func() [][]byte { return [][]byte{paragraphsByTwo(5_000, 17, false), damaged} }, true},
+		// With the numbers of two browsers they are the sizes the audit measured, 860 KB and over:
+		// the heaviest Markdown no longer fits beside them, and comes in place of everything.
+		{"2800 paragraphs by two browsers", func() [][]byte { return [][]byte{paragraphsByTwoFrom(browserClient, 2_800, 29, false)} }, false},
+		{"5000 paragraphs by two browsers", func() [][]byte { return [][]byte{paragraphsByTwoFrom(browserClient, 5_000, 15, false)} }, false},
 	})
 }
 

@@ -49,6 +49,15 @@ func byOne(text string) []byte {
 // one letter each, the client 1 and the client 2. In bold, the mark opens before the letters and
 // closes after them, both by the client 1.
 func paragraphsByTwo(paragraphs, letters int, bold bool) []byte {
+	return paragraphsByTwoFrom(1, paragraphs, letters, bold)
+}
+
+// browserClient is a number as a browser draws for its copy, among billions: it takes four
+// bytes where it is written, and the same letters weigh a quarter more.
+const browserClient = 1 << 21
+
+// paragraphsByTwoFrom is paragraphsByTwo with the clients first and first+1.
+func paragraphsByTwoFrom(first, paragraphs, letters int, bold bool) []byte {
 	num := func(b []byte, n int) []byte { return binary.AppendUvarint(b, uint64(n)) }
 	str := func(b []byte, s string) []byte { return append(num(b, len(s)), s...) }
 	var by [2][]byte
@@ -60,22 +69,22 @@ func paragraphsByTwo(paragraphs, letters int, bold bool) []byte {
 		if p == 0 {
 			by[0] = str(num(append(by[0], 7), 1), "document")
 		} else {
-			by[0] = num(num(append(by[0], 7|0x80), 1), before)
+			by[0] = num(num(append(by[0], 7|0x80), first), before)
 		}
 		by[0] = str(num(by[0], 3), "paragraph")
-		by[0] = num(num(num(append(by[0], 7, 0), 1), paragraph), 6)
+		by[0] = num(num(num(append(by[0], 7, 0), first), paragraph), 6)
 		clock[0] += 2
 		before = paragraph
 		// What is in the text, each after the one before: the first hangs from the text itself.
 		last := [2]int{0, 0}
 		put := func(who int, kind byte, content func(b []byte) []byte) {
 			if last[0] == 0 {
-				by[who] = num(num(append(by[who], kind, 0), 1), paragraph+1)
+				by[who] = num(num(append(by[who], kind, 0), first), paragraph+1)
 			} else {
 				by[who] = num(num(append(by[who], kind|0x80), last[0]), last[1])
 			}
 			by[who] = content(by[who])
-			last = [2]int{who + 1, clock[who]}
+			last = [2]int{first + who, clock[who]}
 			clock[who]++
 		}
 		mark := func(value string) func(b []byte) []byte {
@@ -92,8 +101,8 @@ func paragraphsByTwo(paragraphs, letters int, bold bool) []byte {
 		}
 	}
 	out := num(nil, 2)
-	out = append(num(num(num(out, clock[0]), 1), 0), by[0]...)
-	out = append(num(num(num(out, clock[1]), 2), 0), by[1]...)
+	out = append(num(num(num(out, clock[0]), first), 0), by[0]...)
+	out = append(num(num(num(out, clock[1]), first+1), 0), by[1]...)
 	return num(out, 0)
 }
 
