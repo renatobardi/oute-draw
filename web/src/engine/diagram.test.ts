@@ -2483,3 +2483,56 @@ test("regra inteira do Alt e arrastar e do Ctrl+Z, em uso normal: raia nas duas 
   const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave} (por exemplo: ${exemplo.get(chave)})`);
   assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
 });
+
+test("a ponta de uma seta do código puxada à mão, sem mais nada mudar, fica onde a pessoa a pôs: só a ponta que a biblioteca recalcula junto de outra mudança volta (#589)", async () => {
+  const first = await scene(RAIA("direita"));
+  const follow = followDiagram();
+  follow.behind(first, true);
+  const seta = get(first, "dsl-e-0");
+  // A mão leva a primeira ponta 5 px para baixo; as dobras e a outra ponta ficam.
+  const abs = seta.points.map(([x, y]: number[]) => [seta.x + x, seta.y + y]);
+  abs[0] = [abs[0][0], abs[0][1] + 5];
+  const puxada = { ...seta, x: abs[0][0], y: abs[0][1], points: abs.map(([x, y]: number[]) => [x - abs[0][0], y - abs[0][1]]), version: seta.version + 1 };
+  let now = first.map((e) => (e.id === seta.id ? puxada : e));
+  for (const [rest, drop] of [[false, true], [true, false], [true, false]]) {
+    const { patches } = follow.behind(now, rest, drop);
+    assert.ok(!patches.has(seta.id), "o seguidor desfez a ponta puxada à mão");
+    now = apply(now, patches);
+  }
+  assert.ok(mesmoLugar(puxada, get(now, seta.id)));
+});
+
+/** Dez raias de 300 passos e 600 setas, lado a lado: perto de 12 mil elementos, o maior desenho do uso normal. */
+const dezRaias = async () => {
+  const lanes = ["A", "B", "C"].map((l, k) => `grupo "${l}" {\n${Array.from({ length: 100 }, (_, i) => `  p${k}_${i} "P ${k} ${i}"`).join("\n")}\n}`);
+  const arrows = [
+    ...Array.from({ length: 297 }, (_, i) => `p${Math.floor(i / 99)}_${i % 99} > p${Math.floor(i / 99)}_${(i % 99) + 1}`),
+    ...Array.from({ length: 300 }, (_, i) => `p${Math.floor(i / 100)}_${i % 100} > p${(Math.floor(i / 100) + 1) % 3}_${i % 100}`),
+    ...[0, 1, 2].map((k) => `p${k}_0 > p${k}_50`),
+  ];
+  const one = await scene(`raia\n${lanes.join("\n")}\n${arrows.join("\n")}\n`);
+  const alto = Math.max(...one.filter(isLane).map((e) => e.y + e.height)) - Math.min(...one.filter(isLane).map((e) => e.y));
+  return { one, all: [...one, ...Array.from({ length: 9 }, (_, j) => pasted(one, `~c${j}`, 0, undefined, (j + 1) * (alto + 400))).flat()] };
+};
+for (const [nome, quando] of [["Alt desde o início", "alt"], ["Alt no meio do arrasto", "alt no meio"]] as const)
+  for (const selecao of ["uma faixa", "a raia inteira"])
+    test(`teto com ${nome}, ${selecao}, num desenho de 12 mil elementos: o gesto, o Ctrl+Z e o Ctrl+Shift+Z abaixo do teto (#589)`, async () => {
+      const { one, all } = await dezRaias();
+      assert.ok(all.length > 12_000, `${all.length} elementos`);
+      const quem = new Set((selecao === "uma faixa" ? one.filter(lane("g1")) : one).map((e) => e.id));
+      const follow = followDiagram();
+      follow.behind(all, true);
+      const start = performance.now();
+      const f = gestoDaBiblioteca(follow, all, quem, [40, 300], quando);
+      const desfeito = historico(follow, f, f.depois, false);
+      const refeito = historico(follow, f, desfeito, true);
+      const ms = performance.now() - start;
+      console.log(`# diagram teto: ${nome}, ${selecao}, ${all.length} elementos, ${ms.toFixed(0)} ms`);
+      // Nove chamadas do seguidor. O servidor corta o pedido em 20 s; o gesto tem de caber com folga na máquina do CI.
+      assert.ok(ms < 5000, `${ms.toFixed(0)} ms`);
+      const [a, d, r] = [porId(all), porId(desfeito), porId(refeito)];
+      for (const e of all) assert.ok(mesmoLugar(e, d.get(e.id)!), `Ctrl+Z não volta: ${e.id}`);
+      for (const e of f.depois) assert.ok(mesmoLugar(e, r.get(e.id)!), `Ctrl+Shift+Z não refaz: ${e.id}`);
+      for (const [de, para] of f.copias) if (a.get(de)!.type !== "arrow") assert.ok(Math.abs(a.get(de)!.x - r.get(para)!.x) <= TOL && Math.abs(a.get(de)!.y - r.get(para)!.y) <= TOL, `a cópia saiu do lugar: ${para}`);
+      for (const e of all) if (!quem.has(e.id) && e.type !== "arrow" && dsl(e).k !== "epill" && dsl(e).k !== "elabel") assert.ok(mesmoLugar(e, porId(f.depois).get(e.id)!), `o que não estava selecionado andou: ${e.id}`);
+    });
