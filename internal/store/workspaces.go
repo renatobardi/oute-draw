@@ -86,7 +86,7 @@ func (s *Store) WorkspacesOf(ctx context.Context, userID string) ([]MemberWorksp
 // ListMembers lists the people of a workspace, each with the role they have in it.
 func (s *Store) ListMembers(ctx context.Context, workspaceID string) ([]User, error) {
 	rows, err := s.pool.Query(ctx, `SELECT u.id, u.email, u.name, m.role, u.created_at, u.last_seen_at, u.title, u.team,
-			u.avatar_kind, u.avatar_color, u.avatar_version
+			u.avatar_kind, u.avatar_color, u.avatar_version, m.created_at
 		FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 ORDER BY u.email`, workspaceID)
 	if err != nil {
 		return nil, notFound(err)
@@ -94,7 +94,7 @@ func (s *Store) ListMembers(ctx context.Context, workspaceID string) ([]User, er
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (User, error) {
 		var u User
 		return u, r.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.LastSeenAt, &u.Title, &u.Team,
-			&u.AvatarKind, &u.AvatarColor, &u.AvatarVersion)
+			&u.AvatarKind, &u.AvatarColor, &u.AvatarVersion, &u.JoinedAt)
 	})
 }
 

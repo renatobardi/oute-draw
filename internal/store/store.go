@@ -197,6 +197,8 @@ type User struct {
 	Role       string    `json:"role"`
 	CreatedAt  time.Time `json:"createdAt"`
 	LastSeenAt time.Time `json:"lastSeenAt"`
+	// JoinedAt is when the membership began; only ListMembers fills it.
+	JoinedAt *time.Time `json:"joinedAt,omitempty"`
 	// What the profile shows of a person to the others (profile.go).
 	Title         string `json:"title"`
 	Team          string `json:"team"`

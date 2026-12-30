@@ -2,7 +2,7 @@ import { knownMessage, serverMessage } from "./apiMessages.ts";
 import { ifNoneMatch, readAnswer } from "./conditional.ts";
 import { NEEDS_ACCEPTANCE, askAcceptance, readLegal, type Legal } from "./legal.ts";
 import { liveProtocols } from "./live.ts";
-import { apiPath, currentWorkspace, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
+import { apiPath, currentWorkspace, listId, quotaMessage, readDays, readLeaving, readWorkspaces, validSlug, type LeavingWorkspace, type MemberRole, type WorkspaceRef } from "./workspace.ts";
 import type { Preview } from "./dsl/ops.ts";
 import type { ChatAnswer, ChatRequest } from "./editor/chat.ts";
 import type { AuditPage } from "./pages/workspace/auditText.ts";
@@ -68,7 +68,7 @@ export interface Me {
 }
 
 /** Uma pessoa do workspace, com o papel de verdade. */
-export type Member = Omit<User, "role"> & { role: MemberRole };
+export type Member = Omit<User, "role"> & { role: MemberRole; /** Quando entrou neste workspace. */ joinedAt?: string };
 
 /** Convite à espera. O token não vem aqui: só o link, e só na resposta de quem cria. */
 export interface Invite {
@@ -582,8 +582,12 @@ export const api = {
   renameCollection: (id: string, name: string) => request<void>("PATCH", w(`/api/collections/${id}`), { name }),
   deleteCollection: (id: string) => request<void>("DELETE", w(`/api/collections/${id}`)),
 
-  scenes: (f: { collection?: string; q?: string; trash?: boolean }, have?: SceneMeta[]) => {
+  scenes: (f: { collection?: string; q?: string; trash?: boolean; owner?: string; sort?: string }, have?: SceneMeta[]) => {
+    // O endereço de uma coleção aceita um id que o servidor recusa na lista; desenho nenhum está nele.
+    if (f.collection && f.collection !== "none" && !listId(f.collection)) return Promise.resolve(have ?? []);
     const p = new URLSearchParams();
+    if (f.sort) p.set("sort", f.sort);
+    if (f.owner) p.set("owner", f.owner);
     if (f.collection) p.set("collection", f.collection);
     if (f.q) p.set("q", f.q);
     if (f.trash) p.set("trash", "1");
@@ -615,8 +619,14 @@ export const api = {
   deleteEmbed: (id: string, eid: string) => request<void>("DELETE", w(`/api/scenes/${id}/embeds/${eid}`)),
 
   tokens: (all: boolean, have?: ApiToken[]) => get<ApiToken[]>(w(`/api/tokens${all ? "?all=1" : ""}`), have),
-  /** Uma página da auditoria; `before` é o `next` da página anterior. */
-  audit: (before: string, have?: AuditPage) => get<AuditPage>(w(`/api/audit${before ? `?before=${encodeURIComponent(before)}` : ""}`), have),
+  /** Uma página da auditoria; `before` é o `next` da página anterior, e `filter` o que `auditQuery` monta. */
+  audit: (before: string, have?: AuditPage, filter = "") => {
+    const p = new URLSearchParams(filter);
+    if (before) p.set("before", before);
+    // Pelo texto, e não por `p.size`: Safari e iOS 16.4 e Chrome 111, que a build atende, não o têm.
+    const query = p.toString();
+    return get<AuditPage>(w(`/api/audit${query && `?${query}`}`), have);
+  },
   tokenCalls: (all: boolean, have?: ApiCall[]) => get<ApiCall[]>(w(`/api/tokens/calls${all ? "?all=1" : ""}`), have),
   createToken: (t: { name: string; scopes: Scope[]; days: number }) => request<NewToken>("POST", w("/api/tokens"), t),
   revokeToken: (id: string) => request<void>("DELETE", w(`/api/tokens/${id}`)),

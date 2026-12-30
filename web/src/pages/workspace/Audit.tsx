@@ -2,14 +2,16 @@
 import { ScrollText } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, api } from "../../api";
-import { Button, Card, Icon, Skeleton } from "../../ui/components";
-import { actionText, detailText, targetText, type AuditEvent, type AuditPage } from "./auditText";
+import { ApiError, api, type Member } from "../../api";
+import { Button, Card, Icon, Input, Skeleton } from "../../ui/components";
+import { ACTION_OPTIONS, NO_AUDIT_FILTER, actionText, auditQuery, detailText, targetText, type AuditEvent, type AuditFilter, type AuditPage, type AuditPerson } from "./auditText";
+import { ListTools, NoMatch, ToolField, ToolSelect } from "./ListTools";
 import { useAutoRefresh } from "./useAutoRefresh";
 
 const when = (iso: string): string => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "medium" });
 
-export const Audit = () => {
+/** O registro já filtrado. Quem monta dá uma `key` por filtro: a resposta de um filtro antigo não chega aqui. */
+const AuditList = ({ filter, onPeople, onClear }: { filter: string; onPeople: (people: AuditPerson[]) => void; onClear: () => void }) => {
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,9 +28,10 @@ export const Audit = () => {
     setBusy(true);
     setError("");
     try {
-      const page = await api.audit(before);
+      const page = await api.audit(before, undefined, filter);
       if (!alive.current) return;
       if (!before) first.current = page;
+      if (page.people) onPeople(page.people);
       setEvents((had) => (before && had ? [...had, ...page.events] : page.events));
       setNext(page.next);
     } catch (e) {
@@ -37,7 +40,7 @@ export const Audit = () => {
       loading.current = false;
       if (alive.current) setBusy(false);
     }
-  }, []);
+  }, [filter, onPeople]);
   useEffect(() => {
     alive.current = true;
     void load("");
@@ -50,10 +53,11 @@ export const Audit = () => {
   useAutoRefresh(async () => {
     const had = first.current;
     if (!had || events !== had.events || loading.current) return;
-    const page = await api.audit("", had).catch(() => had);
+    const page = await api.audit("", had, filter).catch(() => had);
     // "Carregar mais" clicado com este pedido no ar: trocar a primeira página agora deixaria um buraco
     // entre ela e a seguinte, que sai com o cursor antigo.
     if (!alive.current || loading.current || page === had) return;
+    if (page.people) onPeople(page.people);
     setEvents((current) => {
       if (current !== had.events) return current;
       first.current = page;
@@ -72,6 +76,7 @@ export const Audit = () => {
   );
 
   if (!events) return failed || <Skeleton className="h-64" />;
+  if (events.length === 0 && filter) return <NoMatch query="" onClearQuery={onClear} onClearFilters={onClear} />;
   if (events.length === 0)
     return (
       <div className="flex flex-col items-center gap-2.5 px-6 py-16 text-center">
@@ -135,6 +140,42 @@ export const Audit = () => {
           {busy ? "Carregando…" : "Carregar mais"}
         </Button>
       )}
+    </div>
+  );
+};
+
+/** Quem se pode escolher no filtro por pessoa: os membros e quem tem linhas no registro, mesmo tendo saído. */
+const choices = (users: Member[], acted: AuditPerson[]): [string, string][] =>
+  [...new Map([...acted, ...users].map((p) => [p.id, p])).values()]
+    .map((p): [string, string] => [p.id, p.name && p.email ? `${p.name} (${p.email})` : p.name || p.email])
+    .sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+
+export const Audit = ({ users }: { users?: Member[] | null }) => {
+  const [filter, setFilter] = useState<AuditFilter>(NO_AUDIT_FILTER);
+  const [acted, setActed] = useState<AuditPerson[]>([]);
+  const query = auditQuery(filter);
+  const pick = (part: Partial<AuditFilter>) => setFilter((had) => ({ ...had, ...part }));
+  const clear = () => setFilter(NO_AUDIT_FILTER);
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <ListTools label="Filtrar" active={[...new URLSearchParams(query)].length}>
+          <ToolSelect label="Ação" value={filter.action} options={ACTION_OPTIONS} onChange={(action) => pick({ action })} />
+          <ToolSelect label="Pessoa" value={filter.actor} options={[["", "Qualquer pessoa"], ...choices(users ?? [], acted)]} onChange={(actor) => pick({ actor })} />
+          <ToolField label="De">
+            <Input type="date" min="2000-01-01" value={filter.from} onChange={(e) => pick({ from: e.target.value })} />
+          </ToolField>
+          <ToolField label="Até">
+            <Input type="date" min="2000-01-01" value={filter.to} onChange={(e) => pick({ to: e.target.value })} />
+          </ToolField>
+          {query && (
+            <Button type="button" variant="outline" size="sm" onClick={clear}>
+              Limpar filtros
+            </Button>
+          )}
+        </ListTools>
+      </div>
+      <AuditList key={query} filter={query} onPeople={setActed} onClear={clear} />
     </div>
   );
 };

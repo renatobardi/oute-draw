@@ -55,6 +55,35 @@ type SceneFilter struct {
 	Collection string
 	Query      string
 	Trash      bool
+	// Owner is the id of who made the drawing; "" = anybody.
+	Owner string
+	// Sort is one of the keys of sceneOrders; "" = by last change.
+	Sort string
+}
+
+// titleKey orders titles without case and without accents. What is taken out is the whole
+// block of combining marks, the same as the search of the browser
+// (web/src/pages/workspace/search.ts). The comparison is by code point (COLLATE "C"), the
+// same in any database; lower follows the locale of the database, and in one with the
+// locale "C" the case of a letter outside ASCII still counts.
+const titleKey = `lower(regexp_replace(normalize(s.title, NFD), '[\u0300-\u036f]', '', 'g')) COLLATE "C"`
+
+// sceneOrders is the closed list of the orders of a list of drawings (#497): what the
+// database sorts by before the ceiling of 500.
+var sceneOrders = map[string]string{
+	"":            `s.updated_at DESC`,
+	"updated":     `s.updated_at DESC`,
+	"name":        titleKey + `, s.title COLLATE "C", s.id`,
+	"name-desc":   titleKey + ` DESC, s.title COLLATE "C" DESC, s.id DESC`,
+	"created":     `s.created_at DESC, s.id DESC`,
+	"created-asc": `s.created_at, s.id`,
+}
+
+// Listed reports whether the order, who made it and the collection are each a value a list
+// takes. It is for what comes from outside: ListScenes does not check.
+func (f SceneFilter) Listed() bool {
+	_, sorted := sceneOrders[f.Sort]
+	return sorted && (f.Owner == "" || isUUID(f.Owner)) && (f.Collection == "" || f.Collection == "none" || isUUID(f.Collection))
 }
 
 func (s *Store) ListScenes(ctx context.Context, f SceneFilter) ([]SceneMeta, error) {
@@ -62,8 +91,9 @@ func (s *Store) ListScenes(ctx context.Context, f SceneFilter) ([]SceneMeta, err
 		WHERE (s.deleted_at IS NOT NULL) = $1
 		  AND ($2 = '' OR ($2 = 'none' AND s.collection_id IS NULL) OR s.collection_id::text = $2)
 		  AND ($3 = '' OR s.title ILIKE '%' || $3 || '%' OR s.text_content ILIKE '%' || $3 || '%')
-		ORDER BY s.updated_at DESC LIMIT 500`
-	rows, err := s.db.Query(ctx, q, f.Trash, f.Collection, likeEscape(f.Query))
+		  AND ($4 = '' OR s.owner_id::text = $4)
+		ORDER BY ` + sceneOrders[f.Sort] + ` LIMIT 500`
+	rows, err := s.db.Query(ctx, q, f.Trash, f.Collection, likeEscape(f.Query), f.Owner)
 	if err != nil {
 		return nil, err
 	}
@@ -73,9 +103,14 @@ func (s *Store) ListScenes(ctx context.Context, f SceneFilter) ([]SceneMeta, err
 	})
 }
 
+// likeEscape is a search as LIKE takes it: its own signs as plain text, and without NUL,
+// which Postgres keeps in no text and answers with an error.
 func likeEscape(s string) string {
 	out := make([]rune, 0, len(s))
 	for _, r := range s {
+		if r == 0 {
+			continue
+		}
 		if r == '%' || r == '_' || r == '\\' {
 			out = append(out, '\\')
 		}

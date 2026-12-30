@@ -1,5 +1,5 @@
 // Para onde "Voltar aos desenhos" leva (#499). Sem imports de runtime e sem DOM: o teste roda isto no Node.
-import { validId, type Page } from "./workspace.ts";
+import { readChoice, validId, type Page } from "./workspace.ts";
 
 /** As telas de onde um desenho se abre; é o que vai no estado do histórico. */
 export type Origin = Extract<Page, { kind: "all" | "none" | "trash" | "collection" }>;
@@ -12,11 +12,15 @@ export interface BackScene {
 
 /** O estado do histórico vem de fora (outra aba, recarga): só uma tela conhecida e com id válido passa. */
 export const readOrigin = (state: unknown): Origin | null => {
-  const from = (state as { from?: { kind?: unknown; id?: unknown } } | null)?.from;
+  const from = (state as { from?: { kind?: unknown; id?: unknown; choice?: unknown } } | null)?.from;
   if (!from || typeof from !== "object") return null;
-  if (from.kind === "all" || from.kind === "none" || from.kind === "trash") return { kind: from.kind };
-  if (from.kind === "collection" && validId(from.id)) return { kind: "collection", id: from.id };
-  return null;
+  let origin: Origin;
+  if (from.kind === "all" || from.kind === "none" || from.kind === "trash") origin = { kind: from.kind };
+  else if (from.kind === "collection" && validId(from.id)) origin = { kind: "collection", id: from.id };
+  else return null;
+  // A ordem e o filtro da tela voltam com ela (#497).
+  const choice = readChoice(from.choice, origin.kind);
+  return choice ? { ...origin, choice } : origin;
 };
 
 /**
@@ -39,6 +43,6 @@ export const backTarget = (state: unknown, scene: BackScene | null): Origin => {
     case "trash":
       return scene.deletedAt ? from : all;
     default:
-      return all;
+      return from;
   }
 };

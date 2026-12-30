@@ -1,18 +1,19 @@
 // Workspace no DS do Kubo. Aqui ficam o estado e as chamadas da API; as telas estão em ./workspace.
-import { ArchiveRestore, Copy, Download, FilePen, LayoutGrid, List, Lock, Menu as MenuIcon, Pencil, Plus, Search, Trash2, TriangleAlert, Type, X, FolderOpen, type LucideIcon, Upload } from "lucide-react";
+import { ArchiveRestore, Copy, Download, FilePen, LayoutGrid, List, Lock, Menu as MenuIcon, Pencil, Plus, Trash2, TriangleAlert, Type, X, FolderOpen, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api, type Collection, type Me, type Member, type SceneMeta } from "../api";
 import { queuePending } from "../dsl/pending";
 import type { Origin } from "../backTarget";
 import { navigate, openScene, pagePath } from "../nav";
-import { Button, Icon, Input, Segmented, SegmentedItem } from "../ui/components";
+import { Button, Icon, Segmented, SegmentedItem } from "../ui/components";
 import { pageTitle } from "../ui/title";
-import { ADMIN_PATH, NEW_WORKSPACE_PATH, administers, aiWorks, appPath, daysLabel, layoutKey } from "../workspace";
+import { ADMIN_PATH, NEW_WORKSPACE_PATH, SCENE_SORTS, administers, aiWorks, appPath, daysLabel, layoutKey, readChoice, type ListChoice, type SceneSort } from "../workspace";
 import { swap } from "./workspace/autoRefresh";
 import { useAutoRefresh } from "./workspace/useAutoRefresh";
 import { ConfirmDialog, ExportDialog, ImportDialog, NameDialog, type ExportFormat } from "./workspace/dialogs";
 import { exportScene, importFiles } from "./workspace/files";
+import { Empty, ListTools, NoMatch, SearchField, ToolSelect } from "./workspace/ListTools";
 import { Audit } from "./workspace/Audit";
 import { Members } from "./workspace/Members";
 import type { MenuEntry } from "./workspace/Menu";
@@ -50,20 +51,14 @@ const savedLayout = (slug: string): Layout => {
   }
 };
 
-const Empty = ({ icon, title, text, action }: { icon: LucideIcon; title: string; text?: string; action?: { label: string; onClick: () => void } }) => (
-  <div className="flex flex-col items-center gap-2.5 px-6 py-16 text-center">
-    <span className="flex size-12 items-center justify-center rounded-full bg-muted">
-      <Icon icon={icon} size={20} />
-    </span>
-    <span className="font-semibold">{title}</span>
-    {text && <span className="text-muted-foreground [overflow-wrap:anywhere]">{text}</span>}
-    {action && (
-      <Button variant="outline" size="sm" onClick={action.onClick}>
-        {action.label}
-      </Button>
-    )}
-  </div>
-);
+/** O nome de cada ordem, como o menu a oferece; no título da lista ela vem no meio da frase. */
+const SORT_LABEL: Record<SceneSort, string> = {
+  updated: "Edição recente",
+  name: "Nome de A a Z",
+  "name-desc": "Nome de Z a A",
+  created: "Criação mais recente",
+  "created-asc": "Criação mais antiga",
+};
 
 /**
  * As telas de um workspace. `me` já vem com o workspace aberto e o papel da pessoa nele; `view` vem do
@@ -106,9 +101,17 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     api.scenes({ trash: true }).then(setTrashed).catch(fail);
   }, [fail]);
   const listsScenes = view.kind !== "members" && view.kind !== "integrations" && view.kind !== "tokens" && view.kind !== "settings" && view.kind !== "profile" && view.kind !== "audit";
+  // A ordem e o filtro vêm do endereço, junto com a tela (#497).
+  const choice = "choice" in view ? view.choice : undefined;
   const sceneFilter = useCallback(
-    () => ({ collection: view.kind === "collection" ? view.id : view.kind === "none" ? "none" : "", q: query.trim(), trash: view.kind === "trash" }),
-    [view, query],
+    () => ({
+      collection: view.kind === "collection" ? view.id : view.kind === "none" ? "none" : choice?.collection,
+      q: query.trim(),
+      trash: view.kind === "trash",
+      owner: choice?.owner,
+      sort: choice?.sort,
+    }),
+    [view, choice, query],
   );
   const loadScenes = useCallback(() => {
     if (!listsScenes) return;
@@ -167,14 +170,24 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
     navigate(pagePath(next));
   };
   const origin: Origin | undefined = view.kind === "all" || view.kind === "none" || view.kind === "trash" || view.kind === "collection" ? view : undefined;
-  const at = viewKey(view);
+  // Outra tela, ou a mesma com outra ordem ou outro filtro: a lista que estava na tela já não vale.
+  const at = `${viewKey(view)}?${new URLSearchParams({ ...choice })}`;
   const shown = useRef(at);
   useEffect(() => {
     if (shown.current === at) return;
     shown.current = at;
     setScenes(null);
-    if (at === "members") loadUsers();
-  }, [at, loadUsers]);
+    if (view.kind === "members") loadUsers();
+  }, [at, view.kind, loadUsers]);
+
+  // Escolher é navegar: o voltar do navegador desfaz.
+  const choose = (part: ListChoice) => {
+    if (origin) navigate(pagePath({ ...origin, choice: readChoice({ ...choice, ...part }, origin.kind) }));
+  };
+  const people = (users ?? []).map((u): [string, string] => [u.id, u.name || u.email]).sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+  /** As opções, mais a que veio no endereço e já não existe, para o campo não ficar em branco. */
+  const withChosen = (options: [string, string][], value: string | undefined, gone: string): [string, string][] =>
+    value && !options.some(([v]) => v === value) ? [...options, [value, gone]] : options;
 
   const act = async (fn: () => Promise<unknown>) => {
     try {
@@ -334,7 +347,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
             : "Desenhos removidos. Ficam aqui até você excluir de vez."
           : count === undefined
             ? " "
-            : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por edição recente`;
+            : `${count} ${count === 1 ? "desenho" : "desenhos"} · ordenados por ${SORT_LABEL[choice?.sort ?? "updated"].replace(/^./, (c) => c.toLowerCase())}`;
 
   const sceneTools = listsScenes && view.kind !== "trash";
 
@@ -378,17 +391,13 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
             <Bell />
           </div>
           {listsScenes && (
-            <div className="relative w-[340px] max-w-full md:order-1 md:min-w-40 md:shrink-[100]">
-              <Icon icon={Search} className="pointer-events-none absolute left-3 top-2.5 text-muted-foreground" />
-              <Input
-                type="search"
-                className="!pl-9"
-                placeholder="Buscar no título e no texto dos desenhos"
-                aria-label="Buscar desenhos"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
+            <SearchField
+              className="w-[340px] max-w-full md:order-1 md:min-w-40 md:shrink-[100]"
+              label="Buscar desenhos"
+              placeholder="Buscar no título e no texto dos desenhos"
+              value={query}
+              onChange={setQuery}
+            />
           )}
         </header>
 
@@ -410,6 +419,25 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
                   Excluir coleção
                 </Button>
               </>
+            )}
+            {origin && (
+              <ListTools active={Object.keys(choice ?? {}).length}>
+                <ToolSelect label="Ordenar por" value={choice?.sort ?? "updated"} options={SCENE_SORTS.map((v) => [v, SORT_LABEL[v]] as const)} onChange={(v) => choose({ sort: v as SceneSort })} />
+                <ToolSelect
+                  label="Criado por"
+                  value={choice?.owner ?? ""}
+                  options={withChosen([["", "Qualquer pessoa"], ...people], choice?.owner, "Pessoa fora do workspace")}
+                  onChange={(owner) => choose({ owner })}
+                />
+                {view.kind === "all" && (
+                  <ToolSelect
+                    label="Coleção"
+                    value={choice?.collection ?? ""}
+                    options={withChosen([["", "Todas"], ["none", "Sem coleção"], ...collections.map((c): [string, string] => [c.id, c.name])], choice?.collection, "Coleção que não existe mais")}
+                    onChange={(collection) => choose({ collection })}
+                  />
+                )}
+              </ListTools>
             )}
             {listsScenes && (
               <Segmented aria-label="Visualização">
@@ -495,7 +523,7 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
             />
           ) : view.kind === "audit" ? (
             administers(me.workspace) ? (
-              <Audit />
+              <Audit users={users} />
             ) : (
               <Empty icon={Lock} title="Só quem administra o workspace vê a auditoria" action={{ label: "Ver todos os desenhos", onClick: () => go({ kind: "all" }) }} />
             )
@@ -504,8 +532,13 @@ export const Dashboard = ({ me, view, onAccount }: { me: Me; view: View; onAccou
           ) : scenes === null ? (
             <SceneSkeleton />
           ) : scenes.length === 0 ? (
-            query ? (
-              <Empty icon={Search} title="Nada encontrado" text={`Nenhum título ou texto de desenho tem “${query}”.`} action={{ label: "Limpar busca", onClick: () => setQuery("") }} />
+            query.trim() || choice?.owner || choice?.collection ? (
+              <NoMatch
+                query={query}
+                text={query.trim() ? `Nenhum título ou texto de desenho tem “${query}”.` : "Nenhum desenho passa por esses filtros."}
+                onClearQuery={() => setQuery("")}
+                onClearFilters={() => choose({ owner: undefined, collection: undefined })}
+              />
             ) : view.kind === "trash" ? (
               <Empty icon={Trash2} title="A lixeira está vazia" action={{ label: "Ver todos os desenhos", onClick: () => go({ kind: "all" }) }} />
             ) : (

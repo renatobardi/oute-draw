@@ -7,6 +7,8 @@ import { SCOPES, scopeLabel } from "../../scopes";
 import { Badge, Button, Card, Icon, Input, Label, Select, Skeleton } from "../../ui/components";
 import { swap } from "./autoRefresh";
 import { ConfirmDialog, Modal } from "./dialogs";
+import { ListTools, NoMatch, SearchField, ToolSelect } from "./ListTools";
+import { pickTokens, tokenState, type TokenSort, type TokenState } from "./search";
 import { useAutoRefresh } from "./useAutoRefresh";
 
 const DAYS = [
@@ -135,7 +137,8 @@ export const CreateDialog = ({ canEdit, onCreated, onClose }: { canEdit: boolean
   );
 };
 
-const status = (t: ApiToken) => (t.revokedAt ? "revogado" : new Date(t.expiresAt) <= new Date() ? "vencido" : "ativo");
+const STATE_OPTIONS = [["", "Todas"], ["ativo", "Ativo"], ["revogado", "Revogado"], ["vencido", "Vencido"]] as const;
+const SORT_OPTIONS = [["created", "Criação mais recente"], ["used", "Último uso"]] as const;
 
 const th = "px-4 py-2.5 font-medium";
 const td = "px-4 py-2.5";
@@ -147,6 +150,10 @@ export const Tokens = ({ me, onGuide }: { me: Me | null; onGuide: () => void }) 
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
+  const [query, setQuery] = useState("");
+  const [state, setState] = useState<TokenState | "">("");
+  const [sort, setSort] = useState<TokenSort>("created");
+  const shown = tokens && pickTokens(tokens, { query, state, sort });
   const isAdmin = me?.user.role === "admin";
 
   const load = useCallback(async () => {
@@ -202,10 +209,21 @@ export const Tokens = ({ me, onGuide }: { me: Me | null; onGuide: () => void }) 
           {error}
         </p>
       )}
-      {tokens === null ? (
+      {!!tokens?.length && (
+        <div className="flex items-center gap-2">
+          <SearchField className="min-w-0 grow md:max-w-80" label="Buscar token" placeholder="Buscar token pelo nome" value={query} onChange={setQuery} />
+          <ListTools active={(state ? 1 : 0) + (sort === "created" ? 0 : 1)}>
+            <ToolSelect label="Situação" value={state} options={STATE_OPTIONS} onChange={(v) => setState(v as TokenState | "")} />
+            <ToolSelect label="Ordenar por" value={sort} options={SORT_OPTIONS} onChange={(v) => setSort(v as TokenSort)} />
+          </ListTools>
+        </div>
+      )}
+      {shown === null ? (
         !error && <Skeleton className="h-40" />
-      ) : tokens.length === 0 ? (
+      ) : tokens!.length === 0 ? (
         <p className="py-8 text-center text-muted-foreground">Nenhum token ainda.</p>
+      ) : shown.length === 0 ? (
+        <NoMatch query={query} onClearQuery={() => setQuery("")} onClearFilters={() => setState("")} />
       ) : (
         <Card className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-left">
@@ -220,7 +238,7 @@ export const Tokens = ({ me, onGuide }: { me: Me | null; onGuide: () => void }) 
               </tr>
             </thead>
             <tbody>
-              {tokens.map((t) => (
+              {shown.map((t) => (
                 <tr key={t.id} className="border-t border-border">
                   <td className={td}>
                     <span className="flex flex-col leading-tight">
@@ -235,7 +253,7 @@ export const Tokens = ({ me, onGuide }: { me: Me | null; onGuide: () => void }) 
                   <td className={`${td} text-muted-foreground`}>{t.lastUsedAt ? timeAgo(t.lastUsedAt) : "nunca"}</td>
                   <td className={`${td} text-muted-foreground`}>{date(t.expiresAt)}</td>
                   <td className={td}>
-                    <Badge variant="secondary">{status(t)}</Badge>
+                    <Badge variant="secondary">{tokenState(t)}</Badge>
                   </td>
                   <td className="px-4 py-1.5 text-right">
                     {!t.revokedAt && (

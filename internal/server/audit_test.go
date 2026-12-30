@@ -413,7 +413,7 @@ func TestTheTrailIsOfOneWorkspaceAndForWhoAdministers(t *testing.T) {
 		t.Errorf("the title of the neighbour's drawing came through a line: %+v", got)
 	}
 	// Without a workspace the store reads and writes nothing.
-	if list, _, err := e.srv.store.ListAudit(context.Background(), "", 50); err != nil || len(list) != 0 {
+	if list, _, err := e.srv.store.ListAudit(context.Background(), "", 50, store.AuditFilter{}); err != nil || len(list) != 0 {
 		t.Errorf("outside any workspace: %d lines, %v", len(list), err)
 	}
 	if err := e.srv.store.RecordAudit(context.Background(), store.AuditEntry{Action: "scene.trashed"}); err == nil {
@@ -696,7 +696,7 @@ func TestMeasureTheTrails(t *testing.T) {
 	t.Logf("100 mil eventos, uma das últimas páginas: %v", run(200, fmt.Sprintf("/api/audit?before=%d_%s", at.UnixMicro(), id), same))
 	start = time.Now()
 	for range 200 {
-		if _, _, err := e.srv.store.ListAudit(store.WithWorkspace(context.Background(), small), "", auditPage); err != nil {
+		if _, _, err := e.srv.store.ListAudit(store.WithWorkspace(context.Background(), small), "", auditPage, store.AuditFilter{}); err != nil {
 			t.Fatal(err)
 		}
 	}

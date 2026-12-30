@@ -59,9 +59,21 @@ func (s *Store) RecordAudit(ctx context.Context, e AuditEntry) error {
 	return err
 }
 
+// AuditFilter narrows the trail; a zero field narrows nothing.
+type AuditFilter struct {
+	// Action is the name of one action, and Actor the id of who did it.
+	Action, Actor string
+	// From is in the period and To is past it.
+	From, To time.Time
+}
+
+// Listed reports whether the person is an id. It is for what comes from outside: the list
+// of actions is of who writes the trail.
+func (f AuditFilter) Listed() bool { return f.Actor == "" || isUUID(f.Actor) }
+
 // ListAudit is one page of the trail of the workspace of the context, newest first, and
 // the cursor of the next one ("" on the last). The names are looked up for the page only.
-func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) ([]AuditEvent, string, error) {
+func (s *Store) ListAudit(ctx context.Context, cursor string, limit int, f AuditFilter) ([]AuditEvent, string, error) {
 	at, id, err := readCursor(cursor)
 	if err != nil {
 		return nil, "", err
@@ -70,6 +82,10 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) ([]Audi
 			SELECT * FROM audit_events
 			WHERE workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
 			  AND (created_at, id) < ($1, $2::uuid)
+			  AND ($6 = '' OR action = $6)
+			  AND ($7 = '' OR actor_id = nullif($7, '')::uuid)
+			  AND ($8::timestamptz IS NULL OR created_at >= $8)
+			  AND ($9::timestamptz IS NULL OR created_at < $9)
 			ORDER BY created_at DESC, id DESC LIMIT $3)
 		SELECT p.id, p.created_at, p.action, CASE WHEN p.action LIKE 'platform.%' THEN $5 ELSE coalesce(a.name, $4) END, coalesce(a.email, ''), p.target_kind, coalesce(p.target_id::text, ''),
 			coalesce(CASE p.target_kind
@@ -79,7 +95,8 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) ([]Audi
 				WHEN 'client' THEN (SELECT name FROM oauth_clients WHERE id = p.target_id)
 				WHEN 'user' THEN (SELECT name FROM users WHERE id = p.target_id)
 			END, ''), p.detail, coalesce(host(p.ip), '')
-		FROM page p LEFT JOIN users a ON a.id = p.actor_id ORDER BY p.created_at DESC, p.id DESC`, at, id, limit+1, GoneName, PlatformName)
+		FROM page p LEFT JOIN users a ON a.id = p.actor_id ORDER BY p.created_at DESC, p.id DESC`,
+		at, id, limit+1, GoneName, PlatformName, f.Action, f.Actor, instant(f.From), instant(f.To))
 	if err != nil {
 		return nil, "", err
 	}
@@ -97,6 +114,34 @@ func (s *Store) ListAudit(ctx context.Context, cursor string, limit int) ([]Audi
 	return list[:limit], strconv.FormatInt(last.At.UnixMicro(), 10) + "_" + last.ID, nil
 }
 
+// AuditPerson is somebody with lines in the trail, in the workspace or not any more.
+type AuditPerson struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// AuditPeople is who the trail of the workspace of the context can be narrowed to. The
+// platform's lines and those of deleted accounts name nobody.
+func (s *Store) AuditPeople(ctx context.Context) ([]AuditPerson, error) {
+	rows, err := s.db.Query(ctx, `SELECT u.id, u.name, u.email FROM users u JOIN (
+			SELECT DISTINCT actor_id FROM audit_events
+			WHERE workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid) a ON a.actor_id = u.id
+		ORDER BY u.email`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditPerson])
+}
+
+// instant is a time as a parameter of a query: nil when there is none.
+func instant(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
 // lastMicros is the end of the year 9999, after everything the trail holds.
 const lastMicros = 253402300799999999
 
@@ -112,6 +157,7 @@ func readCursor(cursor string) (time.Time, string, error) {
 	return time.UnixMicro(n), id, nil
 }
 
+// isUUID reports whether s has the form of the ids this app hands out.
 func isUUID(s string) bool {
 	if len(s) != 36 {
 		return false
