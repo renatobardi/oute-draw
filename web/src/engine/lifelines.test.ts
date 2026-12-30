@@ -921,11 +921,15 @@ test("a ponta que ficou para trás de propósito e volta, à mão, para onde a l
     publish(w, 0, drag(w.pages[0].els, partsOf("api"), by, 0));
     drain(w);
     same2(w, "depois do arrasto");
-    // De volta, à mão, a 0, 2 e 20 px de onde a linha estava: nada a leva para a linha.
+    // De volta, à mão, a 0, 2 e 20 px de onde a linha estava: nada a leva para a linha. Quem a pôs só escreve o livro
+    // dela quando ela fica a até 24 px de onde a linha está agora (a linha passa a ser dela, e o desenho não muda).
     for (const near of [0, 2, -20]) {
-      const written = publish(w, 1, setEnd(w.pages[1].els, id, 0, x0 + near)) + drain(w);
-      assert.equal(written, 0, `ninguém escreve (saiu ${away}, linha andou ${by}, voltou a ${near} px do lugar antigo)`);
+      const what = `saiu ${away}, linha andou ${by}, voltou a ${near} px do lugar antigo`;
+      const lands = Math.abs(x0 + near - lifeOf(w.pages[1].els, "api").x) <= 24 && ledOf(w.pages[1].els.find((e) => e.id === id)!)[0] === null;
+      assert.equal(publish(w, 1, setEnd(w.pages[1].els, id, 0, x0 + near)), lands ? 1 : 0, `quem pôs (${what})`);
+      assert.equal(drain(w), 0, `quem recebe não escreve (${what})`);
       for (const page of w.pages) assert.equal(page.els.find((e) => e.id === id)!.x, x0 + near);
+      for (const page of w.pages) assert.equal(page.follow.behind(page.els).size, 0);
     }
   }
 });
@@ -952,6 +956,83 @@ test("o participante e uma mensagem dele arrastados juntos (os dois na seleção
       const now = page.els.find((e) => e.id === id)!;
       assert.deepEqual([now.x, now.x + now.points.at(-1)[0]], [lifeOf(page.els, "api").x, lifeOf(page.els, "banco").x + by], `${by} px`);
     }
+  }
+});
+
+test("a ponta sem linha que a pessoa põe de volta na linha (à mão, ou junto com outro participante na seleção) fica com o livro dela, e dois arrastos juntos a deixam onde um depois do outro deixa", async () => {
+  for (const back of ["à mão", "na seleção"] as const) {
+    for (let seed = 1; seed <= 12; seed++) {
+      const shots = [];
+      for (const how of ["juntos", "um depois do outro"] as const) {
+        const w = await world(2, seed);
+        const id = messageId(w.first, "pessoa", "api");
+        const x0 = lifeOf(w.first, "api").x;
+        // A ponta de chegada de `pedido` sai da linha da API, à mão; a API anda 5 px, e a ponta fica sem linha.
+        publish(w, 0, setEnd(w.pages[0].els, id, 1, x0 - 30));
+        drain(w);
+        publish(w, 0, drag(w.pages[0].els, partsOf("api"), 5, 0));
+        drain(w);
+        for (const page of w.pages) assert.deepEqual(ledOf(page.els.find((e) => e.id === id)!), [[0, 0], null], "sem linha");
+        // De volta para perto da linha (a 5 px dela): à mão, ou a mensagem inteira levada com a Pessoa, 40 px.
+        const written = back === "à mão" ? publish(w, 1, setEnd(w.pages[1].els, id, 1, x0 + 10)) : publish(w, 1, drag(w.pages[1].els, (e) => !!partsOf("pessoa")(e) || e.id === id, 40, 0));
+        assert.ok(written > 0, "quem pôs a ponta escreve o livro dela");
+        assert.equal(drain(w), 0, "quem recebe não escreve");
+        same2(w, back);
+        for (const page of w.pages) {
+          const now = page.els.find((e) => e.id === id)!;
+          assert.equal(now.x + now.points.at(-1)[0], x0 + 10, "a ponta fica onde a pessoa a pôs");
+          assert.deepEqual(ledOf(now)[1], ledOf(lifeOf(page.els, "api")), "com o livro da linha em que ficou");
+        }
+        // A Pessoa e a API soltas juntas: as duas páginas escrevem `pedido`, e só uma versão fica.
+        publish(w, 0, drag(w.pages[0].els, partsOf("pessoa"), -30, 0));
+        if (how !== "juntos") drain(w);
+        publish(w, 1, drag(w.pages[1].els, partsOf("api"), 30, 0));
+        drain(w);
+        same2(w, `${back}, ${how}, semente ${seed}`);
+        const now = w.pages[0].els.find((e) => e.id === id)!;
+        shots.push([now.x, now.x + now.points.at(-1)[0]]);
+        assert.deepEqual(shots.at(-1), [lifeOf(w.pages[0].els, "pessoa").x, lifeOf(w.pages[0].els, "api").x + 5], `${back}, ${how}, semente ${seed}`);
+      }
+      assert.deepEqual(shots[0], shots[1]);
+    }
+  }
+});
+
+test("com outro diagrama em coluna: a ponta sem linha posta de volta onde a linha dela estava, que é onde está a linha do diagrama de baixo, fica onde a pessoa a pôs", async () => {
+  for (const below of [false, true]) {
+    const code = await scene();
+    const copy = tagged(code, "baixo", 0, 2000);
+    const w = await world(2, 5, below ? [...copy, ...code] : [...code, ...copy]);
+    const mine = (els: El[]) => els.filter((e) => tagOf(e) === "");
+    const id = messageId(mine(w.first), "api", "banco");
+    const x0 = lifeOf(mine(w.first), "api").x;
+    const api = (e: El) => tagOf(e) === "" && !!partsOf("api")(e);
+    // A ponta sai da linha à mão, a API do diagrama de cima anda 60 px, e a ponta fica sem linha.
+    publish(w, 0, setEnd(w.pages[0].els, id, 0, x0 - 40));
+    publish(w, 0, drag(w.pages[0].els, api, 60, 0));
+    drain(w);
+    assert.deepEqual(ledOf(w.pages[1].els.find((e) => e.id === id)!)[0], null);
+    for (const near of [0, 2, -20]) {
+      publish(w, 1, setEnd(w.pages[1].els, id, 0, x0 + near));
+      assert.equal(drain(w), 0, "quem recebe não escreve");
+      for (const page of w.pages) assert.deepEqual([page.els.find((e) => e.id === id)!.x, page.follow.behind(page.els).size], [x0 + near, 0], `a ${near} px do lugar antigo`);
+    }
+    // E a API de cima, levada de novo, não a leva: ela não é de linha nenhuma do diagrama dela.
+    publish(w, 0, drag(w.pages[0].els, api, -10, 0));
+    drain(w);
+    same2(w, "depois");
+    for (const page of w.pages) assert.equal(page.els.find((e) => e.id === id)!.x, x0 - 20);
+  }
+});
+
+test("a ponta que a pessoa tira da linha à mão e põe de volta, sem a linha andar: ninguém escreve, e o livro fica como estava", async () => {
+  const w = await world(2, 3);
+  const id = messageId(w.first, "api", "banco");
+  const x0 = lifeOf(w.first, "api").x;
+  for (const off of [10, 30, 300, 3, 0]) {
+    assert.equal(publish(w, off % 20 ? 0 : 1, setEnd(w.pages[off % 20 ? 0 : 1].els, id, 0, x0 + off)) + drain(w), 0, `${off} px`);
+    same2(w, `${off} px`);
+    for (const page of w.pages) assert.deepEqual([page.els.find((e) => e.id === id)!.x, ledOf(page.els.find((e) => e.id === id)!)], [x0 + off, undefined]);
   }
 });
 
@@ -1080,8 +1161,9 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
   /** Uma edição só: quem recebe não escreve, e o que foi feito fica (`keep`: as peças que ficam como a edição as deixou). */
   const alone = (when: string, i: number, edit: (els: El[]) => El[], opts: { quiet?: boolean; keep?: (e: El) => boolean; lines?: boolean } = {}) => {
     let made: El[] = [];
-    const mine = act(i, (els) => (made = edit(els)));
-    if (opts.quiet && mine) problems.push(`${when}: quem editou escreve`);
+    act(i, (els) => (made = edit(els)));
+    // Quem editou à mão pode escrever o livro da ponta que pôs (a linha em que ela ficou, ou nenhuma); o desenho, não.
+    if (opts.quiet && made.some((e, k) => shapeOf(w.pages[i].els[k]) !== shapeOf(e))) problems.push(`${when}: quem editou mexe no que fez`);
     if (drain(w)) problems.push(`${when}: quem recebe escreve`);
     if (opts.keep) for (const page of w.pages) if (made.some((e, k) => opts.keep!(e) && shapeOf(page.els[k]) !== shapeOf(e))) problems.push(`${when}: a edição não ficou como foi feita`);
     checkpoint(when, opts.lines);
@@ -1096,6 +1178,11 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
   const half = (v: number) => [Math.round(v * 0.4), v - Math.round(v * 0.4)];
   const [a1, a2] = half(g.by[0]);
   let shot = "";
+  /** A ponta `end` da mensagem está a até 24 px da linha do participante dela, no diagrama dela. */
+  const held = (els: El[], msg: El, end: 0 | 1) => {
+    const line = els.find((l) => !l.isDeleted && tagOf(l) === tagOf(msg) && dsl(l).k === "life" && dsl(l).id === (end ? dsl(msg).to : dsl(msg).from));
+    return !!line && Math.abs(msg.x + (end ? msg.points[msg.points.length - 1][0] : 0) - line.x) <= 24;
+  };
   try {
     before?.run({
       w,
@@ -1106,6 +1193,7 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
         checkpoint("restaurar antes");
       },
     });
+    const mask = new Set(w.pages[0].els.filter((e) => !e.isDeleted && dsl(e).k === "msg").flatMap((e) => ([0, 1] as const).filter((end) => !held(w.pages[0].els, e, end)).map((end) => `${e.id}|${end}`)));
     if (g.mode === "um só") (act(0, moveA(g.by[0], g.down)), drain(w));
     else if (g.mode === "juntos" || (how !== "juntos" && (g.mode === "segurando" || g.mode === "recarregando"))) together([[0, moveA(g.by[0], g.down)], [1, moveB(g.by[1])], ...others]);
     else if (g.mode === "recarregando") {
@@ -1157,8 +1245,10 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
       drain(w);
     }
     checkpoint("os arrastos", !before?.loose);
-    // Onde cada ponta ficou, para comparar os arrastos juntos com um depois do outro.
-    shot = JSON.stringify(w.pages[0].els.filter((e) => !e.isDeleted && dsl(e).k === "msg").map((e) => [e.id, Math.round(e.x * 1e6), Math.round((e.x + e.points[e.points.length - 1][0]) * 1e6), e.y]));
+    // Onde cada ponta ficou, para comparar os arrastos juntos com um depois do outro. Entra a ponta que estava a até
+    // 24 px da linha dela antes dos arrastos: a que a pessoa deixou mais longe não é de linha nenhuma (na `main` também),
+    // e só passa a ser se uma linha parar perto dela, o que depende de onde cada passo do gesto parou.
+    shot = JSON.stringify(w.pages[0].els.filter((e) => !e.isDeleted && dsl(e).k === "msg").map((e) => [e.id, mask.has(`${e.id}|0`) ? null : Math.round(e.x * 1e6), mask.has(`${e.id}|1`) ? null : Math.round((e.x + e.points[e.points.length - 1][0]) * 1e6), e.y]));
 
     const j = seed % 2;
     const mine = [pa, pb][j];
@@ -1235,10 +1325,12 @@ const tally = () => {
   const failures: string[] = [];
   const kinds = new Map<string, number>();
   let [total, overlapped] = [0, 0];
+  let failed = false;
   return {
     /** A combinação roda três vezes: os arrastos juntos e um depois do outro, nas duas ordens. As três têm de dar certo. */
     run(name: string, code: El[], first: El[], g: Gesture, later: Parameters<typeof play>[3], seed: number, before?: Before) {
       total++;
+      failed = false;
       if (fooled(first)) return void overlapped++;
       const [ab, ba, both] = (["AB", "BA", "juntos"] as const).map((how) => play(code, first, g, later, seed, how, before));
       const found = [...ab.problems, ...ba.problems].map((p) => `em série: ${p}`).concat(both.problems);
@@ -1249,8 +1341,14 @@ const tally = () => {
       // desenho em que a posição não diz de que diagrama a peça é (#612); o resultado em série não serve de referência.
       if (g.a.length + g.b.length === 2 && (both.shot !== ab.shot || both.shot !== ba.shot)) found.push("os arrastos juntos não acabam como um depois do outro");
       if (!found.length) return;
+      failed = true;
       failures.push(`${name}; semente ${seed}: ${found[0]}`);
       for (const kind of new Set(found.map((p) => p.replace(/^restaurar com a ponta fora, [^:]+/, "restaurar com a ponta fora")))) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+    },
+    /** Se a última combinação falhou, e uma nota para ela (a história que o sorteio fez). */
+    last: () => failed,
+    note(text: string) {
+      failures[failures.length - 1] += `\n    história: ${text}`;
     },
     done(what: string) {
       const count = `${failures.length} de ${total} combinações falham${overlapped ? ` (${overlapped} fora da regra: um diagrama sobre o outro já ao abrir)` : ""}`;
@@ -1470,6 +1568,77 @@ test("a regra inteira, e o que vem antes: o código editado e aplicado, o Aplica
     },
   }), ["nada", "Aplicar", "colar e arrastar a cópia"]);
   t.done("e o que vem antes");
+});
+
+// Sessões sorteadas: antes dos dois arrastos, uma história de edições de uso comum, uma de cada vez, por qualquer das
+// páginas. Depois de cada uma, quem recebe não escreve e as telas ficam iguais; e os dois arrastos juntos acabam como um
+// depois do outro, ponta por ponta, também nas pontas que a história deixou fora da linha.
+test("a regra inteira, sessões sorteadas: arrastos, pontas e mensagens à mão, seleções, teclado, Aplicar, desfazer, recarregar e restaurar, e depois os dois arrastos", async () => {
+  const t = tally();
+  const code = await scene();
+  const first = [...code, ...slot(code)];
+  const arrows = code.filter((e) => dsl(e).k === "msg" && dsl(e).from !== dsl(e).to).map((e) => e.id);
+  for (let n = 0; n < 600 * ROUNDS; n++) {
+    const pair = PAIRS[n % PAIRS.length];
+    const g: Gesture = { a: [["", pair[0]]], b: [["", pair[1]]], by: ([[50, -35], [5, -5], [-30, 30], [20, 45]] as const)[(n >> 2) % 4], down: 0, mode: (["juntos", "em passos", "segurando", "segurando depois de soltar", "recarregando"] as const)[n % 5], pages: n % 7 === 6 ? 3 : 2 };
+    const told: string[] = [];
+    const before: Before = {
+      loose: true,
+      run({ w, alone, restore }) {
+        // O mesmo sorteio nas três vezes que a combinação roda.
+        const random = seeded(70000 + n);
+        const any = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+        const done: [number, string, number][] = [];
+        told.length = 0;
+        for (let k = 0, steps = 2 + Math.floor(random() * 6); k < steps; k++) {
+          const [who, kind, id, arrow, end] = [Math.floor(random() * w.pages.length), random(), any(PEOPLE), any(arrows), random() < 0.5 ? 0 : 1] as const;
+          const far = any([5, -5, 10, -20, 30, -30, 40, 50, -60]);
+          const tell = (what: string) => (told.push(`${who}: ${what}`), what);
+          if (kind < 0.3) {
+            done.push([who, id, far]);
+            alone(tell(`arrasta ${id} ${far}`), who, (els) => drag(els, pieces([["", id]]), far, 0), { lines: false });
+          } else if (kind < 0.45) alone(tell(`ponta ${end} de ${arrow} ${far} à mão`), who, (els) => {
+            const msg = els.find((e) => e.id === arrow)!;
+            return setEnd(els, arrow, end, msg.x + (end ? msg.points[msg.points.length - 1][0] : 0) + far);
+          }, { quiet: true, keep: (e) => e.id === arrow, lines: false });
+          else if (kind < 0.55) alone(tell(`mensagem ${arrow} inteira ${far} à mão`), who, (els) => drag(els, (e) => e.id === arrow, far, any([0, 40])), { quiet: true, keep: (e) => e.id === arrow, lines: false });
+          else if (kind < 0.63) alone(tell(`arrasta ${id} com ${arrow} na seleção ${far}`), who, (els) => drag(els, (e) => !!pieces([["", id]])(e) || e.id === arrow, far, 0), { lines: false });
+          else if (kind < 0.7) alone(tell(`arrasta ${id} com a linha na seleção ${far}`), who, (els) => drag(els, (e) => !!pieces([["", id]])(e) || (tagOf(e) === "" && dsl(e).k === "life" && dsl(e).id === id), far, 0), { lines: false });
+          else if (kind < 0.76) alone(tell("teclado: tudo 5 px"), who, (els) => drag(els, (e) => !e.isDeleted, 5, 0), { quiet: true, keep: () => true, lines: false });
+          else if (kind < 0.82) {
+            // Como na `main`: a ponta que já está onde o código a põe, com o participante dela fora do lugar do código,
+            // conta como parada e vai com ele quando o Aplicar o leva de volta. Aí o Aplicar não fica como foi feito,
+            // na base e aqui (uma pessoa só contra a base: scripts/contra-a-base).
+            const now = new Map(w.pages[who].els.map((e) => [e.id, e]));
+            const endX = (e: El, end: number) => e.x + (end ? e.points[e.points.length - 1][0] : 0);
+            const taken = code.some((m) => dsl(m).k === "msg" && [dsl(m).from, dsl(m).to].some((id, end) => Math.abs(endX(now.get(m.id)!, end) - endX(m, end)) <= 1e-3 && now.get(`dsl-n-${id}`)!.x !== code.find((e) => e.id === `dsl-n-${id}`)!.x));
+            alone(tell("Aplicar"), who, applyCode(code).edit, taken ? { lines: false } : { keep: applyCode(code).mine });
+          }
+          else if (kind < 0.9 && done.length) {
+            // Desfazer: o participante do último arrasto desta página volta.
+            const at = done.findLastIndex(([page]) => page === who);
+            if (at < 0) continue;
+            const [[, back, by]] = done.splice(at, 1);
+            alone(tell(`desfaz o arrasto de ${back}`), who, (els) => drag(els, pieces([["", back]]), -by, 0), { lines: false });
+          } else if (kind < 0.95) {
+            tell("recarrega");
+            const fresh = followLifelines();
+            const opened = JSON.parse(JSON.stringify(w.pages[who].els)) as El[];
+            // Abrir um desenho em dia não escreve nada.
+            assert.equal(fresh.behind(opened).size, 0, `abrir escreve: ${told.join("; ")}`);
+            w.pages[who].follow = fresh;
+          } else {
+            tell("restaura o início");
+            restore(first);
+            done.length = 0;
+          }
+        }
+      },
+    };
+    t.run(`sessão ${n}; ${pair.join(" e ")} ${g.by.join(" e ")}, ${g.mode}, ${g.pages} páginas`, code, first, g, "nada", 70000 + n, before);
+    if (t.last()) t.note(told.join("; "));
+  }
+  t.done("sessões sorteadas");
 });
 
 for (const dy of [0, 300, 2000]) {
