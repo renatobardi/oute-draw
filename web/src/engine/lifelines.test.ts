@@ -551,10 +551,10 @@ for (const dy of [0, 40]) {
   });
 }
 
-test("o livro (`led`) de uma mensagem passa pelo filtro do navegador como veio, e o resto de `dsl` também", async () => {
+test("a amarra (`tie`) de uma mensagem passa pelo filtro do navegador como veio, e o resto de `dsl` também", async () => {
   const { safeElement } = await import("./safe.ts");
-  const msg = { id: "m", type: "arrow", customData: { dsl: { k: "msg", from: "a", to: "b", led: [[3, 40], null] }, hostil: 1 } };
-  assert.deepEqual(safeElement(msg), { id: "m", type: "arrow", customData: { dsl: { k: "msg", from: "a", to: "b", led: [[3, 40], null] } } });
+  const msg = { id: "m", type: "arrow", customData: { dsl: { k: "msg", from: "a", to: "b", tie: ["m", 4, ["n", 3, 40.5], null] }, hostil: 1 } };
+  assert.deepEqual(safeElement(msg), { id: "m", type: "arrow", customData: { dsl: { k: "msg", from: "a", to: "b", tie: ["m", 4, ["n", 3, 40.5], null] } } });
 });
 
 // ── Várias páginas e a rede entre elas ────────────────────────────────────────────────────────────────────────────
@@ -759,7 +759,7 @@ for (const [by, seed] of [[10, 3], [-12, 4], [20, 5], [7, 11], [-30, 12], [15, 1
   });
 }
 
-// Também com a cópia a 45 px de altura, sobreposta ao original: o livro de cada ponta diz de que linha ela é.
+// Também com a cópia a 45 px de altura, sobreposta ao original: a página já viu cada ponta na linha dela.
 for (const [dx, dy, copyFirst] of [[45, 0, false], [45, 0, true], [58, 0, false], [58, 0, true], [58, 45, false], [58, 45, true], [58, 300, false], [58, 300, true], [58, 2000, false], [58, 2000, true], [58, -2000, false], [58, -2000, true]] as const) test(`Aplicar com uma cópia do diagrama ${dx} px ao lado e ${dy} px de altura, ${copyFirst ? "antes" : "depois"} do original na lista: a ponta do original fica na linha dele na outra página, como na main`, async () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const code = await scene();
@@ -774,7 +774,7 @@ for (const [dx, dy, copyFirst] of [[45, 0, false], [45, 0, true], [58, 0, false]
     publish(w, 0, drag(w.pages[0].els, (e) => original(e) && !!partsOf("api")(e), 58, 0));
     drain(w);
     onOriginal(`depois do arrasto (semente ${seed})`);
-    // Aplicar: as peças do original voltam ao lugar do código, sem livro, com versão acima da atual.
+    // Aplicar: as peças do original voltam ao lugar do código, sem amarra, com versão acima da atual.
     const applied = w.pages[0].els.map((e) => {
       const was = code.find((c) => c.id === e.id);
       return was ? { ...was, version: e.version + 1 } : e;
@@ -819,98 +819,130 @@ test("Aplicar com 1 a 30 cópias empilhadas: nenhuma ponta do original fica fora
   }
 });
 
-// ── O livro (#577) ────────────────────────────────────────────────────────────────────────────────────────────────
-// Cada linha de vida guarda em `customData.dsl.led = [vezes, soma]` quantas vezes uma página a levou atrás do participante
-// e quanto ela andou assim, somado. Cada mensagem guarda em `led = [saída, chegada]` o livro que a linha de cada ponta
-// tinha quando a ponta foi com ela; `null` é a ponta que não está em linha nenhuma. Sem o campo, vale [0, 0].
-const ledOf = (e: El) => dsl(e).led;
+// ── A amarra (#577) ───────────────────────────────────────────────────────────────────────────────────────────────
+// Quem leva uma ponta escreve na mensagem `customData.dsl.tie = [id da mensagem, versão da mensagem, saída, chegada]`.
+// A amarra de cada ponta é `[peça do participante, versão dele, meio dele]`: com que participante a ponta está em dia,
+// e onde ele estava. `null` é a ponta que não está em linha nenhuma. A linha de vida não guarda nada.
 const messageOf = (els: El[], from: string, to: string) => els.find((e) => dsl(e).k === "msg" && dsl(e).from === from && dsl(e).to === to)!;
+const tileOf = (els: El[], code: string) => els.find((e) => dsl(e).k === "node" && dsl(e).id === code)!;
+const centreOf = (e: El) => e.x + e.width / 2;
+/** A amarra em dia com o participante como ele está. */
+const tiedTo = (tile: El) => [tile.id, tile.version, centreOf(tile)];
+/** As amarras das duas pontas, se valem: são da mensagem e da versão em que foram escritas. */
+const tiesOf = (e: El) => (Array.isArray(dsl(e).tie) && dsl(e).tie[0] === e.id && dsl(e).tie[1] === e.version ? dsl(e).tie.slice(2) : undefined);
+const endsOf = (e: El) => [e.x, e.x + e.points.at(-1)[0]];
 
-test("o livro: a linha levada soma uma vez e o quanto andou, a ponta que vai junto copia, e a que não é dela fica como está", async () => {
+test("a amarra: quem leva a ponta escreve, na mensagem, com que participante cada ponta está em dia; a linha de vida não guarda nada", async () => {
   const first = await scene();
   const follow = followLifelines();
   follow.behind(first);
   const out = step(follow, first, "api", 60, 0);
-  assert.deepEqual(ledOf(lifeOf(out, "api")), [1, 60]);
-  assert.equal(ledOf(lifeOf(out, "banco")), undefined, "a linha que não andou não ganha livro");
-  assert.deepEqual(ledOf(messageOf(out, "pessoa", "api")), [[0, 0], [1, 60]]);
-  assert.deepEqual(ledOf(messageOf(out, "api", "api")), [[1, 60], [1, 60]], "a autochamada");
-  assert.deepEqual(ledOf(messageOf(out, "banco", "api")), [[0, 0], [1, 60]]);
-  // De volta: a soma zera, as vezes não.
+  const [pessoa, api, banco] = PEOPLE.map((p) => tileOf(out, p));
+  // A ponta que foi fica em dia com o participante onde ele está; a que ficou, com o dela, que não saiu do lugar.
+  assert.deepEqual(tiesOf(messageOf(out, "pessoa", "api")), [tiedTo(pessoa), tiedTo(api)]);
+  assert.deepEqual(tiesOf(messageOf(out, "api", "api")), [tiedTo(api), tiedTo(api)], "a autochamada");
+  assert.deepEqual(tiesOf(messageOf(out, "banco", "api")), [tiedTo(banco), tiedTo(api)]);
+  for (const p of PEOPLE) assert.deepEqual(Object.keys(dsl(lifeOf(out, p))).sort(), Object.keys(dsl(lifeOf(first, p))).sort(), "a linha de vida não guarda nada");
+  // De volta: a amarra acompanha.
   const back = step(follow, out, "api", -60, 0);
-  assert.deepEqual(ledOf(lifeOf(back, "api")), [2, 0]);
-  assert.deepEqual(ledOf(messageOf(back, "api", "banco")), [[2, 0], [0, 0]]);
-  // Só para baixo: a linha não andou para o lado, e o livro não muda.
+  assert.deepEqual(tiesOf(messageOf(back, "api", "banco")), [tiedTo(tileOf(back, "api")), tiedTo(banco)]);
+  assert.deepEqual(endsOf(messageOf(back, "api", "banco")), endsOf(messageOf(first, "api", "banco")));
+  // Só para baixo: o participante não andou para o lado, e a mensagem não é escrita.
   const down = step(follow, back, "api", 0, 30);
-  assert.deepEqual(ledOf(lifeOf(down, "api")), [2, 0]);
-  assert.deepEqual(ledOf(messageOf(down, "api", "banco")), [[2, 0], [0, 0]]);
+  assert.equal(messageOf(down, "api", "banco").version, messageOf(back, "api", "banco").version);
+  assert.equal(follow.behind(down).size, 0);
 });
 
-test("livro ausente, negativo, texto, enorme ou de outro tipo vale [0, 0], e o que se escreve é [inteiro de 0 a 1e9, número finito] ou `null`", async () => {
+test("amarra que não vale (de outra mensagem, de outra versão, com lixo, de peça que não é o participante da ponta) é como não ter amarra: abrir não escreve, e o arrasto vai pela posição", async () => {
   const first = await scene();
-  const valid = (v: unknown) => Array.isArray(v) && v.length === 2 && Number.isInteger(v[0]) && v[0] >= 0 && v[0] <= 1e9 && Number.isFinite(v[1]) && Math.abs(v[1]) <= 1e9;
-  // [o livro que a peça trazia, o que a linha da API tem depois de andar 60 px, o que a ponta de chegada de `pessoa > api` tem]
-  const cases: [unknown, unknown, unknown][] = [
-    [undefined, [1, 60], [1, 60]], [null, [1, 60], [1, 60]], ["[3,10]", [1, 60], [1, 60]], [[-5, 3], [1, 60], [1, 60]], [["7", 2], [1, 60], [1, 60]], [[1.5, 0], [1, 60], [1, 60]],
-    [[2, Number.NaN], [1, 60], [1, 60]], [[2, "9"], [1, 60], [1, 60]], [[1e12, 0], [1, 60], [1, 60]], [[2, 1e300], [1, 60], [1, 60]], [[2, -Infinity], [1, 60], [1, 60]], [{ 0: 4, 1: 4 }, [1, 60], [1, 60]],
-    [[], [1, 60], [1, 60]], [[4], [1, 60], [1, 60]], [[4, 20], [5, 80], [5, 80]], [[1e9, 0], [1e9, 0], [1e9, 0]], [[3, 1e9], [3, 1e9], [3, 1e9]],
+  const id = messageId(first, "pessoa", "api");
+  const [api, banco, line] = [tileOf(first, "api"), tileOf(first, "banco"), lifeOf(first, "api")];
+  // Se valesse, esta amarra diria que a ponta de chegada está 500 px atrás da API.
+  const far = [api.id, 1, centreOf(api) - 500];
+  const tied = (tie: unknown) => first.map((e) => (e.id === id ? { ...e, customData: { dsl: { ...dsl(e), tie } } } : e));
+  // A que vale: ao abrir, a ponta anda os 500 px. É o que cada caso abaixo deixa de fazer.
+  const good = tied([id, 1, null, far]);
+  const opened = apply(good, followLifelines().behind(good));
+  assert.equal(endsOf(opened.find((e) => e.id === id)!)[1], endsOf(messageOf(first, "pessoa", "api"))[1] + 500);
+  const cases: [string, unknown][] = [
+    ["de outra mensagem (a cópia colada leva a amarra do original)", ["dsl-e-9", 1, null, far]],
+    ["de outra versão (alguém mexeu na mensagem depois)", [id, 0, null, far]],
+    ["versão da mensagem em texto", [id, "1", null, far]],
+    ["um objeto no lugar da lista", { 0: id, 1: 1, 2: null, 3: far }],
+    ["a lista em texto", JSON.stringify([id, 1, null, far])],
+    ["a ponta é um objeto", [id, 1, null, { 0: api.id, 1: 1, 2: far[2] }]],
+    ["a peça não é texto", [id, 1, null, [7, 1, far[2]]]],
+    ["a versão do participante não é número", [id, 1, null, [api.id, "1", far[2]]]],
+    ["o meio não é número", [id, 1, null, [api.id, 1, Number.NaN]]],
+    ["o meio é infinito", [id, 1, null, [api.id, 1, -Infinity]]],
+    ["a peça não existe", [id, 1, null, ["dsl-n-nenhum", 1, far[2]]]],
+    ["a peça é o participante de outra ponta", [id, 1, null, [banco.id, 1, centreOf(banco) - 500]]],
+    ["a peça é a linha de vida, não o participante", [id, 1, null, [line.id, 1, line.x - 500]]],
+    ["a amarra está à frente do participante (ele ainda vai chegar)", [id, 1, null, [api.id, 2, far[2]]]],
   ];
-  for (const [led, line, end] of cases) {
-    const book = led === undefined ? {} : { led };
-    const els = first.map((e) => (dsl(e).k === "life" ? { ...e, customData: { dsl: { ...dsl(e), ...book } } } : dsl(e).k === "msg" ? { ...e, customData: { dsl: { ...dsl(e), ...(led === undefined ? {} : { led: [led, led] }) } } } : e));
+  for (const [name, tie] of cases) {
+    const els = tied(tie);
     const follow = followLifelines();
-    // Abrir não escreve, a não ser o livro da ponta sem linha (`null`) que está sobre uma linha: uma vez, e para.
-    const opened = apply(els, follow.behind(els));
-    assert.deepEqual(opened.filter((e, k) => e.version !== els[k].version).map((e) => [dsl(e).k, shapeOf(e) === shapeOf(els.find((x) => x.id === e.id)!)]), led === null ? first.filter((e) => dsl(e).k === "msg").map(() => ["msg", true]) : [], `abrir: ${JSON.stringify(led)}`);
-    assert.equal(follow.behind(opened).size, 0, `abrir para: ${JSON.stringify(led)}`);
-    const out = step(follow, opened, "api", 60, 0);
-    assert.deepEqual(ledOf(lifeOf(out, "api")), line, `a linha: ${JSON.stringify(led)}`);
-    assert.deepEqual(ledOf(messageOf(out, "pessoa", "api"))[1], end, `a ponta: ${JSON.stringify(led)}`);
-    for (const e of out) {
-      if (dsl(e).k === "life" && e.version !== els.find((x) => x.id === e.id)!.version) assert.ok(valid(ledOf(e)), `${JSON.stringify(led)} => ${JSON.stringify(ledOf(e))}`);
-      if (dsl(e).k === "msg" && e.version !== els.find((x) => x.id === e.id)!.version) assert.ok(Array.isArray(ledOf(e)) && ledOf(e).length === 2 && ledOf(e).every((v: unknown) => v === null || valid(v)), `${JSON.stringify(led)} => ${JSON.stringify(ledOf(e))}`);
-    }
-    // Com a soma no teto (1e9), a linha anda mas o livro não muda; com as vezes no teto, também.
-    assert.equal(lifeOf(out, "api").x, lifeOf(els, "api").x + 60, `a linha anda: ${JSON.stringify(led)}`);
-    assert.equal(messageOf(out, "pessoa", "api").width, messageOf(els, "pessoa", "api").width + 60, `a ponta anda: ${JSON.stringify(led)}`);
+    assert.equal(follow.behind(els).size, 0, `abrir não escreve: ${name}`);
+    if (name.startsWith("a amarra está à frente")) continue;
+    const out = step(follow, els, "api", 60, 0);
+    assert.deepEqual(endsOf(out.find((e) => e.id === id)!), [endsOf(els.find((e) => e.id === id)!)[0], endsOf(els.find((e) => e.id === id)!)[1] + 60], `a ponta anda o que o participante andou: ${name}`);
+    assert.deepEqual(tiesOf(out.find((e) => e.id === id)!), [tiedTo(tileOf(out, "pessoa")), tiedTo(tileOf(out, "api"))], `e o que se escreve é a amarra em dia: ${name}`);
   }
 });
 
-test("quem abre o desenho com uma ponta que ficou para trás (a outra página fechou antes de acertar) leva a ponta à linha, e para", async () => {
+test("amarra com o meio num extremo (±1.7e308): nenhum patch sai com número que não é finito", async () => {
   const first = await scene();
-  const peer = followLifelines();
-  peer.behind(first);
-  const led = step(peer, first, "api", 50, 0);
-  // O desenho salvo: a linha e as outras mensagens como a página que arrastou as deixou, e `consulta` como a outra página
-  // a escreveu no mesmo instante, sem ter visto o arrasto (a ponta de saída no x antigo).
-  const lost = messageOf(first, "api", "banco");
-  const saved = JSON.parse(JSON.stringify(led.map((e) => (e.id === lost.id ? { ...lost, version: 7 } : e)))) as El[];
-  const follow = followLifelines();
-  const out = apply(saved, follow.behind(saved));
-  assert.deepEqual(miss(out).flat().filter(Boolean), [], JSON.stringify(miss(out)));
-  assert.deepEqual(ledOf(messageOf(out, "api", "banco")), [[1, 50], [0, 0]]);
-  assert.equal(follow.behind(out).size, 0, "para de escrever");
-  // A ponta de chegada não era de linha levada: fica como estava.
-  assert.equal(messageOf(out, "api", "banco").x + messageOf(out, "api", "banco").points.at(-1)[0], lifeOf(first, "banco").x);
+  const id = messageId(first, "pessoa", "api");
+  const api = tileOf(first, "api");
+  for (const c of [1.7e308, -1.7e308]) {
+    for (const end of [2, 3]) {
+      const tie = [id, 1, null, null];
+      tie[end] = [end === 2 ? tileOf(first, "pessoa").id : api.id, 1, c];
+      const els = first.map((e) => (e.id === id ? { ...e, x: -c / 2, customData: { dsl: { ...dsl(e), tie } } } : e));
+      const follow = followLifelines();
+      for (const patch of [...follow.behind(els).values(), ...follow.behind(drag(els, partsOf("api"), 60, 0)).values()]) for (const v of [patch.x, patch.y ?? 0, patch.width ?? 0, patch.height ?? 0, ...(patch.points ?? []).flat()]) assert.ok(Number.isFinite(v), `${c}, ponta ${end}: ${JSON.stringify(patch)}`);
+    }
+  }
 });
 
-test("a mensagem que chega antes da linha dela (o livro da ponta está à frente do da linha) fica como chegou, e ninguém escreve", async () => {
+/** O desenho depois de P e Q arrastarem no mesmo instante, cada um sem ver o outro; das peças que os dois escreveram fica a de `winner`. */
+const collide = (first: El[], byP: El[], byQ: El[], winner: "P" | "Q") => first.map((e, k) => (byP[k].version === e.version ? byQ[k] : byQ[k].version === e.version || winner === "P" ? byP[k] : byQ[k]));
+
+test("quem abre o desenho com uma ponta que ficou para trás (as duas páginas fecharam antes de acertar) leva a ponta à linha, e para", async () => {
+  for (const winner of ["P", "Q"] as const) {
+    const first = await scene();
+    const [p, q] = [followLifelines(), followLifelines()];
+    p.behind(first);
+    q.behind(first);
+    // P leva a API e Q leva o Banco, no mesmo instante. De `consulta` e de `dados` fica a versão de um só.
+    const saved = JSON.parse(JSON.stringify(collide(first, step(p, first, "api", 50, 0), step(q, first, "banco", -30, 0), winner))) as El[];
+    assert.deepEqual(miss(saved).filter((row) => row[0] || row[1]).length, 2, "duas mensagens com uma ponta fora da linha");
+    const follow = followLifelines();
+    const out = apply(saved, follow.behind(saved));
+    assert.deepEqual(miss(out).flat().filter(Boolean), [], `${winner}: ${JSON.stringify(miss(out))}`);
+    assert.deepEqual(out.filter((e, k) => dsl(e).k === "msg" && e.version !== saved[k].version).map((e) => e.id).sort(), [messageId(first, "api", "banco"), messageId(first, "banco", "api")].sort(), "só as duas mensagens são escritas");
+    assert.equal(follow.behind(out).size, 0, "para de escrever");
+  }
+});
+
+test("a mensagem que chega antes do participante dela (a amarra está à frente dele) fica como chegou, e ninguém escreve", async () => {
   const first = await scene();
   const peer = followLifelines();
   peer.behind(first);
-  const led = step(peer, first, "api", 50, 0);
+  const moved = step(peer, first, "api", 50, 0);
   const follow = followLifelines();
   follow.behind(first);
   // Só as mensagens chegam: a linha e o participante ainda não.
-  const early = led.filter((e) => dsl(e).k === "msg");
+  const early = moved.filter((e) => dsl(e).k === "msg");
   follow.accept(early);
   const byId = new Map(early.map((e) => [e.id, e]));
   const page = first.map((e) => byId.get(e.id) ?? e);
   assert.equal(follow.behind(page).size, 0, "não leva a ponta de volta");
   // Depois chega o resto: tudo certo, sem escrever.
-  const rest = led.filter((e, i) => e.version !== first[i].version && dsl(e).k !== "msg");
+  const rest = moved.filter((e, i) => e.version !== first[i].version && dsl(e).k !== "msg");
   follow.accept(rest);
-  assert.equal(follow.behind(led).size, 0);
+  assert.equal(follow.behind(moved).size, 0);
 });
 
 test("a ponta que ficou para trás de propósito e volta, à mão, para onde a linha estava, fica onde a pessoa a pôs, nesta página e na de quem recebe", async () => {
@@ -924,12 +956,10 @@ test("a ponta que ficou para trás de propósito e volta, à mão, para onde a l
     publish(w, 0, drag(w.pages[0].els, partsOf("api"), by, 0));
     drain(w);
     same2(w, "depois do arrasto");
-    // De volta, à mão, a 0, 2 e 20 px de onde a linha estava: nada a leva para a linha. Quem a pôs só escreve o livro
-    // dela quando ela fica a até 24 px de onde a linha está agora (a linha passa a ser dela, e o desenho não muda).
+    // De volta, à mão, a 0, 2 e 20 px de onde a linha estava: nada a leva para a linha, e ninguém escreve.
     for (const near of [0, 2, -20]) {
       const what = `saiu ${away}, linha andou ${by}, voltou a ${near} px do lugar antigo`;
-      const lands = Math.abs(x0 + near - lifeOf(w.pages[1].els, "api").x) <= 24 && ledOf(w.pages[1].els.find((e) => e.id === id)!)[0] === null;
-      assert.equal(publish(w, 1, setEnd(w.pages[1].els, id, 0, x0 + near)), lands ? 1 : 0, `quem pôs (${what})`);
+      assert.equal(publish(w, 1, setEnd(w.pages[1].els, id, 0, x0 + near)), 0, `quem pôs não escreve (${what})`);
       assert.equal(drain(w), 0, `quem recebe não escreve (${what})`);
       for (const page of w.pages) assert.equal(page.els.find((e) => e.id === id)!.x, x0 + near);
       for (const page of w.pages) assert.equal(page.follow.behind(page.els).size, 0);
@@ -962,43 +992,120 @@ test("o participante e uma mensagem dele arrastados juntos (os dois na seleção
   }
 });
 
-test("mesmas vezes e soma diferente não é estar em dia: levada a linha, a ponta anda a diferença das somas e acaba na linha", async () => {
+test("a amarra diz onde o participante estava: a ponta que chega atrasada anda a diferença até a linha, e não o último passo", async () => {
   const first = await scene();
-  const x0 = lifeOf(first, "api").x;
+  const [p, q] = [followLifelines(), followLifelines()];
+  p.behind(first);
+  q.behind(first);
   const id = messageId(first, "pessoa", "api");
-  // A linha da API já andou 60 px uma vez; a ponta de chegada de `pedido` também uma vez, mas só 10 px: está 50 px atrás.
-  const els = setEnd(first, id, 1, x0 - 50).map((e) => (e.id === lifeOf(first, "api").id ? { ...e, customData: { dsl: { ...dsl(e), led: [1, 60] } } } : e.id === id ? { ...e, customData: { dsl: { ...dsl(e), led: [[0, 0], [1, 10]] } } } : e));
-  const follow = followLifelines();
-  assert.equal(follow.behind(els).size, 0, "com as mesmas vezes, abrir não mexe");
-  const out = step(follow, els, "api", 20, 0);
+  // P leva a API 40 px; Q recebe, e leva a Pessoa sem ver que P já levou a API mais 20 px.
+  const one = step(p, first, "api", 40, 0);
+  q.accept(one.filter((e, k) => e.version !== first[k].version));
+  assert.equal(q.behind(one).size, 0);
+  const byQ = step(q, one, "pessoa", -30, 0);
+  const two = step(p, one, "api", 20, 0);
+  // De `pedido` fica a versão de Q: a ponta de chegada está em dia com a API de 40 px atrás, não a de 60.
+  const mine = two.map((e, k) => (e.id === id ? byQ[k] : e));
+  assert.deepEqual(tiesOf(mine.find((e) => e.id === id)!)![1], tiedTo(tileOf(one, "api")));
+  p.accept([mine.find((e) => e.id === id)!]);
+  const out = apply(mine, p.behind(mine));
   const msg = out.find((e) => e.id === id)!;
-  assert.deepEqual([msg.x + msg.points.at(-1)[0], ledOf(msg)[1], ledOf(lifeOf(out, "api"))], [x0 + 20, [2, 80], [2, 80]]);
-  // As outras pontas da API não tinham livro: foram com a linha pela posição, e ficam com o livro dela.
-  const others = out.filter((e) => dsl(e).k === "msg" && e.id !== id && dsl(e).from !== dsl(e).to && [dsl(e).from, dsl(e).to].includes("api"));
-  assert.ok(others.length >= 2);
-  for (const e of others) assert.deepEqual([ledOf(e)[dsl(e).from === "api" ? 0 : 1], e.x + (dsl(e).from === "api" ? 0 : e.points.at(-1)[0])], [[2, 80], x0 + 20], e.id);
-  assert.equal(follow.behind(out).size, 0);
+  assert.deepEqual([endsOf(msg)[1], tiesOf(msg)![1]], [lifeOf(first, "api").x + 60, tiedTo(tileOf(out, "api"))], "anda os 20 px que faltam");
+  assert.equal(endsOf(msg)[0], endsOf(byQ.find((e) => e.id === id)!)[0], "a ponta que Q levou fica");
+  assert.equal(p.behind(out).size, 0);
 });
 
-test("a ponta que perdeu duas levadas de soma zero fica com o livro da linha sem andar: o patch só traz o livro", async () => {
+test("o participante foi e voltou ao lugar que a amarra diz: a mensagem que chega não está atrasada, e ninguém escreve", async () => {
   const first = await scene();
+  const [p, q] = [followLifelines(), followLifelines()];
+  p.behind(first);
+  q.behind(first);
   const id = messageId(first, "pessoa", "api");
-  // A largura guardada não bate com os pontos (um arquivo de fora): escrever só o livro não a refaz.
-  const els = first.map((e) => (e.id === lifeOf(first, "api").id ? { ...e, customData: { dsl: { ...dsl(e), led: [2, 0] } } } : e.id === id ? { ...e, width: 999 } : e));
-  const follow = followLifelines();
-  const patches = follow.behind(els);
-  const patch = patches.get(id)!;
-  assert.ok(patch, "a ponta com menos vezes é acertada ao abrir");
-  assert.deepEqual([Object.keys(patch).sort(), patch.x, (patch.customData as El).dsl.led], [["customData", "x"], els.find((e) => e.id === id)!.x, [[0, 0], [2, 0]]]);
-  // Nem o nome nem a pílula da mensagem são escritos: nada andou.
-  assert.deepEqual([...patches.keys()].filter((k) => dsl(els.find((e) => e.id === k)!).edge === id), []);
-  assert.equal(follow.behind(apply(els, patches)).size, 0, "e para");
+  // P leva a API 40 px e a traz de volta; Q, sem ver nada disso, leva a Pessoa. De `pedido` fica a versão de Q.
+  const there = step(p, step(p, first, "api", 40, 0), "api", -40, 0);
+  const byQ = step(q, first, "pessoa", -30, 0);
+  const mine = there.map((e, k) => (e.id === id ? { ...byQ[k], version: e.version + 1 } : e)).map((e) => (e.id === id ? { ...e, customData: { dsl: { ...dsl(e), tie: [e.id, e.version, ...dsl(e).tie.slice(2)] } } } : e));
+  assert.ok(tileOf(mine, "api").version > tiesOf(mine.find((e) => e.id === id)!)![1][1], "o participante é mais novo que a amarra");
+  p.accept([mine.find((e) => e.id === id)!]);
+  assert.equal(p.behind(mine).size, 0);
 });
 
-test("a ponta em dia anda exatamente o que o participante andou, também com passos de fração de pixel e a soma do livro grande", async () => {
-  // A linha já andou muito: somar o passo à soma e tirar a soma de volta não devolve o mesmo passo, pela conta com vírgula.
-  const big = [5, 123456.789];
-  let els = (await scene()).map((e) => (dsl(e).k === "life" && dsl(e).id === "api" ? { ...e, customData: { dsl: { ...dsl(e), led: big } } } : dsl(e).k === "msg" ? { ...e, customData: { dsl: { ...dsl(e), led: [dsl(e).from === "api" ? big : [0, 0], dsl(e).to === "api" ? big : [0, 0]] } } } : e));
+test("quem só vê o arrasto de outra pessoa não escreve: o participante chega no meio do arrasto, com ou sem a linha na seleção, e as amarras continuam como estavam", async () => {
+  for (const withLine of [false, true]) {
+    const first = await scene();
+    const [p, q] = [followLifelines(), followLifelines()];
+    p.behind(first);
+    q.behind(first);
+    // Um arrasto antes, para as mensagens da API terem amarra.
+    const one = step(p, first, "api", 40, 0);
+    q.accept(one.filter((e, k) => e.version !== first[k].version));
+    assert.equal(q.behind(one).size, 0);
+    // P arrasta de novo, e a posição chega a Q a cada instante, com o botão de P ainda apertado.
+    let seen = one;
+    for (const by of [1, 2, 20, 30]) {
+      const mid = drag(seen, (e) => !!partsOf("api")(e) || (withLine && dsl(e).k === "life" && dsl(e).id === "api"), by, 0);
+      q.accept(mid.filter((e, k) => e.version !== seen[k].version));
+      assert.equal(q.behind(mid).size, 0, `${withLine ? "com" : "sem"} a linha, mais ${by} px`);
+      seen = mid;
+    }
+    // P solta: quem arrastou leva as pontas.
+    const done = apply(seen, p.behind(seen));
+    assert.deepEqual(miss(done).flat().filter(Boolean), [], JSON.stringify(miss(done)));
+    q.accept(done.filter((e, k) => e.version !== seen[k].version));
+    assert.equal(q.behind(done).size, 0, "e quem recebe o acerto não escreve");
+  }
+});
+
+test("linha de vida encurtada à mão, participante levado e linha esticada de volta: a ponta que ficou para trás fica, também para quem abre o desenho depois, como na main", async () => {
+  const first = await scene();
+  const msg = messageOf(first, "api", "banco");
+  const line = lifeOf(first, "api");
+  const follow = followLifelines();
+  follow.behind(first);
+  // Um arrasto antes, para `consulta` ter amarra.
+  const one = step(follow, first, "api", 40, 0);
+  const short = (els: El[], height: number) => els.map((e) => (e.id === line.id ? { ...e, height, points: [[0, 0], [0, height]], version: e.version + 1 } : e));
+  // A linha passa a acabar 10 px acima de `consulta`; a API anda 30 px, e a ponta não vai.
+  const cut = short(one, msg.y - 10 - line.y);
+  assert.equal(follow.behind(cut).size, 0);
+  const two = step(follow, cut, "api", 30, 0);
+  assert.equal(endsOf(two.find((e) => e.id === msg.id)!)[0], line.x + 40, "a ponta fica");
+  assert.deepEqual(tiesOf(two.find((e) => e.id === msg.id)!)![0], null, "e a amarra dela sai");
+  assert.equal(follow.behind(two).size, 0);
+  // A linha volta ao tamanho: ninguém leva a ponta, nesta página nem na de quem abre o desenho.
+  const long = short(two, line.height);
+  assert.equal(follow.behind(long).size, 0, "nesta página");
+  assert.equal(followLifelines().behind(JSON.parse(JSON.stringify(long))).size, 0, "ao abrir");
+  // E outro arrasto leva a ponta como a posição manda: ela está a 30 px da linha, fora do alcance, e fica.
+  const three = step(follow, long, "api", 5, 0);
+  assert.equal(endsOf(three.find((e) => e.id === msg.id)!)[0], line.x + 40);
+});
+
+test("B vê o meio do arrasto de A, que leva a API com a linha de vida na seleção, e solta o Banco: a amarra que B escreve para a ponta da API é a de antes do arrasto, e A acerta a ponta ao soltar", async () => {
+  for (const by of [20, 60]) {
+    const first = await scene();
+    const [a, b] = [followLifelines(), followLifelines()];
+    a.behind(first);
+    b.behind(first);
+    const id = messageId(first, "api", "banco");
+    // O meio do arrasto de A chega a B, que está parado.
+    const mid = drag(first, (e) => !!partsOf("api")(e) || (dsl(e).k === "life" && dsl(e).id === "api"), by, 0);
+    b.accept(mid.filter((e, k) => e.version !== first[k].version));
+    assert.equal(b.behind(mid).size, 0);
+    // B leva o Banco e solta: escreve `consulta`, com a ponta da API em dia com a API de antes do arrasto de A.
+    const byB = step(b, mid, "banco", -30, 0);
+    assert.deepEqual(tiesOf(byB.find((e) => e.id === id)!), [tiedTo(tileOf(first, "api")), tiedTo(tileOf(byB, "banco"))], `${by} px`);
+    // A recebe com o botão apertado e solta: leva a ponta até a linha.
+    a.accept(byB.filter((e, k) => e.version !== mid[k].version));
+    const out = apply(byB, a.behind(byB));
+    assert.deepEqual(miss(out).flat().filter(Boolean), [], `${by} px: ${JSON.stringify(miss(out))}`);
+    assert.equal(a.behind(out).size, 0);
+  }
+});
+
+test("a ponta em dia anda exatamente o que o participante andou, também com passos de fração de pixel e o desenho longe da origem", async () => {
+  // Longe da origem, somar o passo ao x e tirar o x de volta não devolve o mesmo passo, pela conta com vírgula.
+  let els = drag(await scene(), () => true, 123456.789, 0);
   const follow = followLifelines();
   follow.behind(els);
   const id = messageId(els, "pessoa", "api");
@@ -1015,7 +1122,7 @@ test("a ponta em dia anda exatamente o que o participante andou, também com pas
   }
 });
 
-test("o participante arrastado junto com a linha de vida dele (os dois na seleção): as pontas vão junto e o livro não muda", async () => {
+test("o participante arrastado junto com a linha de vida dele (os dois na seleção): as pontas vão junto, e a linha de vida não guarda nada", async () => {
   for (const by of [10, -20, 60]) {
     const w = await world(2, 1);
     const both = (e: El) => !!partsOf("api")(e) || (dsl(e).k === "life" && dsl(e).id === "api");
@@ -1025,7 +1132,7 @@ test("o participante arrastado junto com a linha de vida dele (os dois na seleç
     onLines(w, `${by} px`);
     for (const page of w.pages) {
       assert.equal(lifeOf(page.els, "api").x, lifeOf(w.first, "api").x + by);
-      assert.equal(ledOf(lifeOf(page.els, "api")), undefined, "a linha andou na seleção: ninguém a levou");
+      assert.deepEqual(dsl(lifeOf(page.els, "api")), dsl(lifeOf(w.first, "api")), "a linha andou na seleção, e não guarda nada");
       assert.deepEqual(offsets(page.els), offsets(w.first), "o nome e a pílula continuam no meio");
     }
   }
@@ -1067,7 +1174,7 @@ test("a autochamada no fim de uma linha de vida encurtada à mão: a ponta de ch
   const out = step(follow, els, "api", 30, 0);
   const now = out.find((e) => e.id === self.id)!;
   assert.deepEqual([now.x, now.points, now.width], [self.x + 30, self.points, self.width]);
-  assert.deepEqual(ledOf(now), [[1, 30], [1, 30]]);
+  assert.deepEqual(tiesOf(now), [tiedTo(tileOf(out, "api")), tiedTo(tileOf(out, "api"))]);
 });
 
 test("mensagem com um ponto só (um arquivo de fora) não quebra o acerto: fica como está, e as outras seguem", async () => {
@@ -1112,7 +1219,7 @@ test("saltos de um extremo ao outro (±1.7e308): nenhum patch sai com número qu
   }
 });
 
-test("a ponta sem linha que a pessoa põe de volta na linha (à mão, ou junto com outro participante na seleção) fica com o livro dela, e dois arrastos juntos a deixam onde um depois do outro deixa", async () => {
+test("a ponta sem linha que a pessoa põe de volta na linha (à mão, ou junto com outro participante na seleção) passa a ser dela, e dois arrastos juntos a deixam onde um depois do outro deixa", async () => {
   for (const back of ["à mão", "na seleção"] as const) {
     for (let seed = 1; seed <= 12; seed++) {
       const shots = [];
@@ -1125,16 +1232,15 @@ test("a ponta sem linha que a pessoa põe de volta na linha (à mão, ou junto c
         drain(w);
         publish(w, 0, drag(w.pages[0].els, partsOf("api"), 5, 0));
         drain(w);
-        for (const page of w.pages) assert.deepEqual(ledOf(page.els.find((e) => e.id === id)!), [[0, 0], null], "sem linha");
+        for (const page of w.pages) assert.equal(endsOf(page.els.find((e) => e.id === id)!)[1], x0 - 30, "a ponta a 30 px não é da linha, e fica");
         // De volta para perto da linha (a 5 px dela): à mão, ou a mensagem inteira levada com a Pessoa, 40 px.
         const written = back === "à mão" ? publish(w, 1, setEnd(w.pages[1].els, id, 1, x0 + 10)) : publish(w, 1, drag(w.pages[1].els, (e) => !!partsOf("pessoa")(e) || e.id === id, 40, 0));
-        assert.ok(written > 0, "quem pôs a ponta escreve o livro dela");
+        if (back === "à mão") assert.equal(written, 0, "quem pôs a ponta à mão não escreve");
         assert.equal(drain(w), 0, "quem recebe não escreve");
         same2(w, back);
         for (const page of w.pages) {
           const now = page.els.find((e) => e.id === id)!;
           assert.equal(now.x + now.points.at(-1)[0], x0 + 10, "a ponta fica onde a pessoa a pôs");
-          assert.deepEqual(ledOf(now)[1], ledOf(lifeOf(page.els, "api")), "com o livro da linha em que ficou");
         }
         // A Pessoa e a API soltas juntas: as duas páginas escrevem `pedido`, e só uma versão fica.
         publish(w, 0, drag(w.pages[0].els, partsOf("pessoa"), -30, 0));
@@ -1164,7 +1270,7 @@ test("com outro diagrama em coluna: a ponta sem linha posta de volta onde a linh
     publish(w, 0, setEnd(w.pages[0].els, id, 0, x0 - 40));
     publish(w, 0, drag(w.pages[0].els, api, 60, 0));
     drain(w);
-    assert.deepEqual(ledOf(w.pages[1].els.find((e) => e.id === id)!)[0], null);
+    assert.equal(w.pages[1].els.find((e) => e.id === id)!.x, x0 - 40, "a ponta a 100 px da linha fica");
     for (const near of [0, 2, -20]) {
       publish(w, 1, setEnd(w.pages[1].els, id, 0, x0 + near));
       assert.equal(drain(w), 0, "quem recebe não escreve");
@@ -1190,14 +1296,14 @@ test("a linha que chega à ponta sem linha (o participante e a linha levados jun
       drain(w);
       publish(w, 1, drag(w.pages[1].els, partsOf("banco"), -5, 0));
       drain(w);
-      for (const page of w.pages) assert.deepEqual(ledOf(page.els.find((e) => e.id === id)!)[0], null, "sem linha");
+      for (const page of w.pages) assert.equal(page.els.find((e) => e.id === id)!.x, x0 + 40, "a ponta a 45 px da linha fica");
       // O Banco e a linha dele, os dois na seleção, vão 50 px: a linha para a 5 px da ponta, que não andou.
       publish(w, 0, drag(w.pages[0].els, (e) => !!partsOf("banco")(e) || (dsl(e).k === "life" && dsl(e).id === "banco"), 50, 0));
       assert.equal(drain(w), 0, "quem recebe não escreve");
       same2(w, "a linha chegou");
       for (const page of w.pages) {
         const now = page.els.find((e) => e.id === id)!;
-        assert.deepEqual([now.x, lifeOf(page.els, "banco").x, ledOf(now)[0]], [x0 + 40, x0 + 45, ledOf(lifeOf(page.els, "banco"))], "a ponta não anda e fica com o livro da linha");
+        assert.deepEqual([now.x, lifeOf(page.els, "banco").x], [x0 + 40, x0 + 45], "a ponta não anda");
       }
       // A API e o Banco soltos juntos: as duas páginas escrevem `dados`, e só uma versão fica.
       publish(w, 0, drag(w.pages[0].els, partsOf("api"), 30, 0));
@@ -1224,42 +1330,40 @@ test("coluna quase alinhada (o diagrama de baixo 3 px ao lado): a ponta do diagr
       const id = messageId(mine(w.first), "pessoa", "api");
       const x0 = lifeOf(mine(w.first), "api").x;
       const endX = (page: Page) => page.els.find((e) => e.id === id)!.x + page.els.find((e) => e.id === id)!.points.at(-1)[0];
-      const seen = (page: Page) => [endX(page), page.follow.behind(page.els).size, ledOf(page.els.find((e) => e.id === id)!)[1]];
+      const seen = (page: Page) => [endX(page), page.follow.behind(page.els).size];
       // A API de cima anda uma vez; a de baixo, duas (a linha de baixo fica com mais vezes que a de cima).
       publish(w, 0, drag(w.pages[0].els, pieces([["", "api"]]), -35, 0));
       for (const by of [20, 30]) publish(w, 0, drag(w.pages[0].els, pieces([["baixo", "api"]]), by, 0));
       assert.equal(drain(w), 0);
-      // A ponta de chegada de `pedido`, de cima, posta à mão à direita da linha dela. Tirado o que o livro diz que a
-      // linha dela andou, fica mais perto do lugar de origem da linha de baixo (a 7 e a 24 px) que do da linha dela (a
-      // 10 e a 27). A linha de baixo só alcança a altura da ponta por estar mais abaixo; a de cima a cobre, e vem antes.
-      // A 10 px a ponta continua com o livro da linha dela, e ninguém escreve; a 27 px fica sem linha.
-      assert.equal(publish(w, 1, setEnd(w.pages[1].els, id, 1, x0 - 35 + off)), off === 10 ? 0 : 1, "quem pôs só escreve o livro que mudou");
+      // A ponta de chegada de `pedido`, de cima, posta à mão à direita da linha dela. A 10 px ela continua da linha
+      // dela; a 27 px fica sem linha. Ninguém escreve.
+      assert.equal(publish(w, 1, setEnd(w.pages[1].els, id, 1, x0 - 35 + off)), 0, "quem pôs não escreve");
       assert.equal(drain(w), 0, "quem recebe não escreve");
-      for (const page of w.pages) assert.deepEqual(seen(page), [x0 - 35 + off, 0, off === 10 ? [1, -35] : null], `${off} px: a ponta fica onde a pessoa a pôs`);
+      for (const page of w.pages) assert.deepEqual(seen(page), [x0 - 35 + off, 0], `${off} px: a ponta fica onde a pessoa a pôs`);
       // A linha dela anda 20 px: a ponta a 10 px vai junto. A de 27 px fica; a linha parou a 7 px dela, e a ponta
       // passa a ser dessa linha.
       publish(w, 0, drag(w.pages[0].els, pieces([["", "api"]]), 20, 0));
       assert.equal(drain(w), 0);
       same2(w, "depois");
       const then = x0 - 35 + off + (off === 10 ? 20 : 0);
-      for (const page of w.pages) assert.deepEqual([...seen(page), lifeOf(mine(page.els), "api").x], [then, 0, [2, -15], x0 - 15], `${off} px: a linha dela anda`);
+      for (const page of w.pages) assert.deepEqual([...seen(page), lifeOf(mine(page.els), "api").x], [then, 0, x0 - 15], `${off} px: a linha dela anda`);
       // A linha de baixo anda 15 px: a ponta de cima não é dela.
       publish(w, 1, drag(w.pages[1].els, pieces([["baixo", "api"]]), 15, 0));
       assert.equal(drain(w), 0);
       same2(w, "a linha de baixo anda");
-      for (const page of w.pages) assert.deepEqual(seen(page), [then, 0, [2, -15]], `${off} px: a linha de baixo anda`);
+      for (const page of w.pages) assert.deepEqual(seen(page), [then, 0], `${off} px: a linha de baixo anda`);
     }
   }
 });
 
-test("a ponta que a pessoa tira da linha à mão e põe de volta, sem a linha andar: ninguém escreve, e o livro fica como estava", async () => {
+test("a ponta que a pessoa tira da linha à mão e põe de volta, sem a linha andar: ninguém escreve, e a mensagem continua sem amarra", async () => {
   const w = await world(2, 3);
   const id = messageId(w.first, "api", "banco");
   const x0 = lifeOf(w.first, "api").x;
   for (const off of [10, 30, 300, 3, 0]) {
     assert.equal(publish(w, off % 20 ? 0 : 1, setEnd(w.pages[off % 20 ? 0 : 1].els, id, 0, x0 + off)) + drain(w), 0, `${off} px`);
     same2(w, `${off} px`);
-    for (const page of w.pages) assert.deepEqual([page.els.find((e) => e.id === id)!.x, ledOf(page.els.find((e) => e.id === id)!)], [x0 + off, undefined]);
+    for (const page of w.pages) assert.deepEqual([page.els.find((e) => e.id === id)!.x, dsl(page.els.find((e) => e.id === id)!).tie], [x0 + off, undefined]);
   }
 });
 
@@ -1293,8 +1397,15 @@ const compiled = async (code: string): Promise<El[]> => {
 /** De que diagrama é a peça: o original não tem marca; os outros levam `~marca` no id (colar troca o id e mantém o `customData`). */
 const tagOf = (e: El) => (e.id.includes("~") ? e.id.slice(e.id.indexOf("~") + 1) : "");
 const tagged = (els: El[], tag: string, dx: number, dy: number, extra: El = {}): El[] => els.map((e) => ({ ...e, id: `${e.id}~${tag}`, x: e.x + dx, y: e.y + dy, ...extra }));
-type Piece = readonly [tag: string, id: string];
+/** `also`: o que a pessoa leva na seleção junto com o participante (a linha de vida dele, ou a linha e a autochamada dele). */
+type Piece = readonly [tag: string, id: string, also?: "linha" | "linha e autochamada"];
 const pieces = (list: readonly Piece[]) => (e: El) => list.some(([tag, id]) => tagOf(e) === tag && !!partsOf(id)(e));
+/** A seleção inteira de um gesto: os participantes e o que cada um leva junto. A autochamada vai com o nome e a pílula (o grupo dela). */
+const taking = (els: El[], list: readonly Piece[]) => {
+  // A cópia colada repete os grupos do original: o grupo vale dentro do diagrama dele.
+  const groups = new Set(els.filter((e) => dsl(e).k === "msg" && dsl(e).from === dsl(e).to && list.some(([tag, id, also]) => also === "linha e autochamada" && tagOf(e) === tag && dsl(e).from === id)).flatMap((e) => ((e.groupIds ?? []) as string[]).map((id) => `${tagOf(e)}|${id}`)));
+  return (e: El) => pieces(list)(e) || list.some(([tag, id, also]) => !!also && tagOf(e) === tag && dsl(e).k === "life" && dsl(e).id === id) || !!e.groupIds?.some((id: string) => groups.has(`${tagOf(e)}|${id}`));
+};
 /** A ponta mais longe da linha dela, diagrama por diagrama. */
 const worst = (els: El[], only?: string) => {
   const live = els.filter((e) => !e.isDeleted);
@@ -1327,6 +1438,13 @@ const receiveHeld = (w: World, i: number, held: ReturnType<typeof hold>) => {
     page.els = mergeIn(page.els, batch);
   }
 };
+/** O app manda a cada instante a posição do que a página arrasta, ainda com o botão apertado e sem acerto. */
+const show = (w: World, i: number, held: ReturnType<typeof hold>, after?: El[]) => {
+  const page = w.pages[i];
+  if (after) page.els = renonce(w, after, page.els);
+  const batch = changedFrom(page.els, held.was).filter((e) => !held.got.has(stampOf(e)));
+  for (const [k, other] of w.pages.entries()) if (k !== i && batch.length) other.inbox.push(batch);
+};
 const release = (w: World, i: number, held: ReturnType<typeof hold>) => {
   const page = w.pages[i];
   const { els } = settle(w, page, page.els);
@@ -1349,13 +1467,13 @@ const setEnd = (els: El[], id: string, end: 0 | 1, x: number) => {
   const xs = points.map(([px]: number[]) => px);
   return els.map((e) => (e.id === id ? { ...e, x: abs[0], width: Math.max(...xs) - Math.min(...xs), points, version: e.version + 1 } : e));
 };
-/** "Aplicar": as peças do diagrama do código voltam ao lugar do código, sem livro, com versão acima da atual. */
+/** "Aplicar": as peças do diagrama do código voltam ao lugar do código, sem amarra, com versão acima da atual. */
 const applyCode = (code: El[]) => {
   const byId = new Map(code.map((e) => [e.id, e]));
   return { mine: (e: El) => byId.has(e.id), edit: (els: El[]) => els.map((e) => (byId.has(e.id) ? { ...byId.get(e.id)!, version: e.version + 1 } : e)) };
 };
 
-const MODES = ["juntos", "em passos", "segurando", "segurando depois de soltar", "um só"] as const;
+const MODES = ["juntos", "em passos", "segurando", "segurando depois de soltar", "à vista", "um só"] as const;
 const PAIRS = [["api", "banco"], ["banco", "api"], ["pessoa", "api"], ["api", "pessoa"]] as const;
 const LATER = ["mão: mensagem inteira", "mão: ponta no x antigo", "teclado: tudo 5 px", "Aplicar", "restaurar o início", "restaurar com a ponta fora", "reabrir", "desfazer", "repetir os dois arrastos", "colar e arrastar a cópia"] as const;
 /** O que A e B arrastam (a primeira peça de cada um é do original), quanto, e como os dois gestos se encontram. */
@@ -1391,7 +1509,7 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
   const alone = (when: string, i: number, edit: (els: El[]) => El[], opts: { quiet?: boolean; keep?: (e: El) => boolean; lines?: boolean } = {}) => {
     let made: El[] = [];
     act(i, (els) => (made = edit(els)));
-    // Quem editou à mão pode escrever o livro da ponta que pôs (a linha em que ela ficou, ou nenhuma); o desenho, não.
+    // Quem editou à mão não mexe no desenho que fez.
     if (opts.quiet && made.some((e, k) => shapeOf(w.pages[i].els[k]) !== shapeOf(e))) problems.push(`${when}: quem editou mexe no que fez`);
     if (drain(w)) problems.push(`${when}: quem recebe escreve`);
     if (opts.keep) for (const page of w.pages) if (made.some((e, k) => opts.keep!(e) && shapeOf(page.els[k]) !== shapeOf(e))) problems.push(`${when}: a edição não ficou como foi feita`);
@@ -1401,8 +1519,8 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
   const [pa, pb] = [g.a[0][1], g.b[0][1]];
   const taken = [...g.a, ...g.b].filter(([tag]) => tag === "").map(([, id]) => id);
   const third = PEOPLE.find((p) => !taken.includes(p));
-  const moveA = (dx: number, dy = 0) => (els: El[]) => drag(els, pieces(g.a), dx, dy);
-  const moveB = (dx: number) => (els: El[]) => drag(els, pieces(g.b), dx, 0);
+  const moveA = (dx: number, dy = 0) => (els: El[]) => drag(els, taking(els, g.a), dx, dy);
+  const moveB = (dx: number) => (els: El[]) => drag(els, taking(els, g.b), dx, 0);
   const others: [number, (els: El[]) => El[]][] = g.pages === 3 && third ? [[2, (els) => drag(els, pieces([["", third]]), 20, 0)]] : [];
   const half = (v: number) => [Math.round(v * 0.4), v - Math.round(v * 0.4)];
   const [a1, a2] = half(g.by[0]);
@@ -1424,7 +1542,7 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
     });
     const mask = new Set(w.pages[0].els.filter((e) => !e.isDeleted && dsl(e).k === "msg").flatMap((e) => ([0, 1] as const).filter((end) => !held(w.pages[0].els, e, end)).map((end) => `${e.id}|${end}`)));
     if (g.mode === "um só") (act(0, moveA(g.by[0], g.down)), drain(w));
-    else if (g.mode === "juntos" || (how !== "juntos" && (g.mode === "segurando" || g.mode === "recarregando"))) together([[0, moveA(g.by[0], g.down)], [1, moveB(g.by[1])], ...others]);
+    else if (g.mode === "juntos" || (how !== "juntos" && (g.mode === "segurando" || g.mode === "recarregando" || g.mode === "à vista"))) together([[0, moveA(g.by[0], g.down)], [1, moveB(g.by[1])], ...others]);
     else if (g.mode === "recarregando") {
       // A solta e recarrega a página antes de receber o de B: abre o que o servidor juntou, sem lembrar de nada.
       act(0, moveA(g.by[0], g.down));
@@ -1454,6 +1572,33 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
         }
         drain(w);
       }
+    } else if (g.mode === "à vista") {
+      // O arrasto de cada um chega ao outro ainda no meio. B, parado, lê o começo do de A; depois arrasta também, e
+      // cada um recebe o meio do arrasto do outro com o botão apertado. Soltam em ordem sorteada, e quem solta por
+      // último pode já ter recebido o que o primeiro acertou. A terceira página lê tudo parada.
+      const [b1, b2] = half(g.by[1]);
+      const idle = (k: number) => {
+        // Sem a linha de vida na seleção, quem só recebe o meio do arrasto não escreve: a linha ainda não andou.
+        while (w.pages[k]?.inbox.length) if (deliver(w, k, 0) && ![...g.a, ...g.b].some(([, , also]) => also)) problems.push("o meio do arrasto de outra pessoa: quem recebe escreve");
+      };
+      const heldA = hold(w, 0, moveA(a1, g.down)(w.pages[0].els));
+      show(w, 0, heldA);
+      idle(1);
+      idle(2);
+      const heldB = hold(w, 1, moveB(b1)(w.pages[1].els));
+      show(w, 1, heldB);
+      receiveHeld(w, 0, heldA);
+      show(w, 0, heldA, moveA(a2)(w.pages[0].els));
+      receiveHeld(w, 1, heldB);
+      show(w, 1, heldB, moveB(b2)(w.pages[1].els));
+      idle(2);
+      const [one, two] = w.random() < 0.5 ? ([[0, heldA], [1, heldB]] as const) : ([[1, heldB], [0, heldA]] as const);
+      receiveHeld(w, one[0], one[1]);
+      release(w, one[0], one[1]);
+      if (w.random() < 0.5) receiveHeld(w, two[0], two[1]);
+      release(w, two[0], two[1]);
+      for (const [i, edit] of others) act(i, edit);
+      drain(w);
     } else if (g.mode === "segurando") {
       // A ainda segura quando o de B chega; acerta tudo de uma vez quando solta.
       const held = hold(w, 0, moveA(g.by[0], g.down)(w.pages[0].els));
@@ -1505,7 +1650,7 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
       together([[0, moveA(-20)], [1, moveB(25)]]);
       checkpoint(later);
     } else if (later === "colar e arrastar a cópia") {
-      // A cópia colada leva o `customData` do original, com o livro dele.
+      // A cópia colada leva o `customData` do original, com a amarra dele, que não vale para ela.
       alone("colar", j, (els) => {
         const now = new Map(els.filter((e) => tagOf(e) === "").map((e) => [e.id, e]));
         const from = (e: El) => now.get(e.id.split("~")[0])!;
@@ -1517,7 +1662,7 @@ const play = (code: El[], first: El[], g: Gesture, later: (typeof LATER)[number]
     else if (later === "mão: mensagem inteira") alone(later, j, (els) => drag(els, isMsg, -g.by[j], seed % 3 ? 0 : 40), { quiet: true, keep: isMsg, lines: false });
     else if (later === "mão: ponta no x antigo") alone(later, j, (els) => setEnd(els, msg.id, end, lineX(first) + [0, 2, -2][seed % 3]), { quiet: true, keep: isMsg, lines: false });
     else {
-      // A versão V1 tem a ponta fora da linha; depois a ponta volta, o participante vai e volta (o livro anda), e V1 é restaurada.
+      // A versão V1 tem a ponta fora da linha; depois a ponta volta, o participante vai e volta (as amarras mudam), e V1 é restaurada.
       alone(`${later}, V1`, j, (els) => setEnd(els, msg.id, end, lineX(els) + [10, -12, 20][seed % 3]), { quiet: true, keep: isMsg, lines: false });
       const v1 = w.pages[j].els;
       alone(`${later}, volta`, j, (els) => setEnd(els, msg.id, end, lineX(els)), { quiet: true, lines: false });
@@ -1554,6 +1699,14 @@ const piled = (els: El[]) => {
   const tiles = els.filter((e) => !e.isDeleted && dsl(e).k === "node");
   return tiles.some((p) => tiles.some((q) => tagOf(p) !== tagOf(q) && dsl(p).id === dsl(q).id && Math.abs(p.x - q.x) <= 2 && Math.abs(p.y - q.y) <= 2));
 };
+/**
+ * A linha de vida de um participante sobre a do mesmo participante de outro diagrama: no mesmo x (até 2 px) e uma
+ * alcançando a altura da outra. A ponta que ninguém levou ainda não diz de qual das duas é (#612).
+ */
+const crossed = (els: El[]) => {
+  const lines = els.filter((e) => !e.isDeleted && dsl(e).k === "life");
+  return lines.some((p) => lines.some((q) => tagOf(p) !== tagOf(q) && dsl(p).id === dsl(q).id && Math.abs(p.x - q.x) <= 2 && p.y <= q.y + q.height && q.y <= p.y + p.height));
+};
 /** Junta as falhas de uma parte da regra e diz quantas foram, de quantas. */
 const tally = () => {
   const failures: string[] = [];
@@ -1565,9 +1718,9 @@ const tally = () => {
     run(name: string, code: El[], first: El[], g: Gesture, later: Parameters<typeof play>[3], seed: number, before?: Before) {
       total++;
       failed = false;
-      // Fora da regra também o gesto que põe um participante exatamente sobre o de outro diagrama, com os dois gestos ou
-      // com um só (um depois do outro passa por esse desenho).
-      const after = (list: readonly (readonly [readonly Piece[], number, number])[]) => list.reduce((els, [who, dx, dy]) => drag(els, pieces(who), dx, dy), first);
+      // Fora da regra também o gesto que põe um participante, ou a linha de vida dele, exatamente sobre o de outro
+      // diagrama, com os dois gestos ou com um só (um depois do outro passa por esse desenho).
+      const after = (list: readonly (readonly [readonly Piece[], number, number])[]) => list.reduce((els, [who, dx, dy]) => drag(els, taking(els, who.map(([tag, id]): Piece => [tag, id, "linha"])), dx, dy), first);
       const [da, db] = [[g.a, g.by[0], g.down], [g.b, g.by[1], 0]] as const;
       if (fooled(first) || [[da], [db], [da, db]].some((list) => piled(after(list)))) return void overlapped++;
       const [ab, ba, both] = (["AB", "BA", "juntos"] as const).map((how) => play(code, first, g, later, seed, how, before));
@@ -1591,7 +1744,7 @@ const tally = () => {
     done(what: string) {
       const count = `${failures.length} de ${total} combinações falham${overlapped ? ` (${overlapped} fora da regra: um diagrama sobre o outro, ao abrir ou com o gesto)` : ""}`;
       console.log(`regra inteira, ${what}: ${count}`);
-      assert.equal(failures.length, 0, `${count}\npor tipo: ${JSON.stringify([...kinds])}\n${failures.slice(0, 12).join("\n")}`);
+      assert.equal(failures.length, 0, `${count}\npor tipo: ${JSON.stringify([...kinds])}\n${failures.slice(0, Number(process.env.FALHAS ?? 12)).join("\n")}`);
     },
   };
 };
@@ -1642,7 +1795,7 @@ test("a regra inteira, coluna quase alinhada: uma linha levada antes, uma ponta 
           const first = [...code, ...tagged(code, "vizinho", side, dy), ...slot(code)];
           const [pa, pb] = PAIRS[n % PAIRS.length];
           const who = (n >> 2) % 2;
-          const g: Gesture = { a: [["", pa]], b: [["", pb]], by: [30, -20], down: 0, mode: (["juntos", "em passos", "segurando", "recarregando"] as const)[(n >> 3) % 4], pages: 2 };
+          const g: Gesture = { a: [["", pa]], b: [["", pb]], by: [30, -20], down: 0, mode: (["juntos", "em passos", "segurando", "recarregando", "à vista"] as const)[(n >> 3) % 5], pages: 2 };
           // A ponta que fica em `pa`, de uma mensagem entre os dois arrastados.
           const msg = code.find((e) => dsl(e).k === "msg" && dsl(e).from !== dsl(e).to && [dsl(e).from, dsl(e).to].includes(pa) && [dsl(e).from, dsl(e).to].includes(pb))!;
           const end = dsl(msg).from === pa ? 0 : 1;
@@ -1750,7 +1903,7 @@ const EDITED: [name: string, code: string][] = [
 const cornerOf = (list: El[]) => [Math.min(...list.map((e) => e.x + Math.min(0, ...(e.points ?? []).map((q: number[]) => q[0])))), Math.min(...list.map((e) => e.y))];
 /**
  * "Aplicar" um código editado, como o app faz (`applyDiagram`): as peças do código novo entram pelo id, com versão acima
- * da atual e sem livro; as do diagrama que o código novo não tem são apagadas; e o diagrama novo começa onde o anterior
+ * da atual e sem amarra; as do diagrama que o código novo não tem são apagadas; e o diagrama novo começa onde o anterior
  * começava.
  */
 const applyEdited = (next: El[]) => (els: El[]) => {
@@ -1781,7 +1934,7 @@ test("a regra inteira, e o que vem antes: o código editado e aplicado, o Aplica
         for (const who of [0, 1]) {
           for (const later of laters) {
             for (let round = 0; round < 2 * ROUNDS; round++) {
-              const g: Gesture = { a: [["", pair[0]]], b: [["", pair[1]]], by, down: 0, mode: (["juntos", "em passos", "segurando", "segurando depois de soltar", "recarregando"] as const)[(n + round) % 5], pages: (n + round) % 7 === 6 ? 3 : 2 };
+              const g: Gesture = { a: [["", pair[0]]], b: [["", pair[1]]], by, down: 0, mode: (["juntos", "em passos", "segurando", "segurando depois de soltar", "recarregando", "à vista"] as const)[(n + round) % 6], pages: (n + round) % 7 === 6 ? 3 : 2 };
               t.run(`${name}, pela página ${who}; ${pair.join(" e ")} ${by.join(" e ")}, ${g.mode}, ${g.pages} páginas; depois: ${later}`, code, first, g, later, 31000 + n * 13 + round * 7919, before(who));
             }
             n++;
@@ -1812,7 +1965,7 @@ test("a regra inteira, e o que vem antes: o código editado e aplicado, o Aplica
       },
     }));
   }
-  // Uma pessoa arrasta antes (o livro anda), e só depois o código é editado e aplicado.
+  // Uma pessoa arrasta antes (as mensagens ganham amarra), e só depois o código é editado e aplicado.
   for (const k of [3, 4, 9, 11]) each(`a API vai 40 px, e depois Aplicar com ${EDITED[k][0]}`, pairsOf(variants[k]).slice(0, 2), (who) => ({
     run({ alone }) {
       alone("o arrasto de antes", 1 - who, (els) => drag(els, pieces([["", "api"]]), 40, 0));
@@ -1843,6 +1996,57 @@ test("a regra inteira, e o que vem antes: o código editado e aplicado, o Aplica
   t.done("e o que vem antes");
 });
 
+// A linha de vida na seleção (11ª auditoria). Quem arrasta o participante pode levar na seleção a linha de vida dele, ou
+// a linha e a autochamada: a linha anda com a mão, e não atrás do participante. As pontas das outras mensagens seguem do
+// mesmo jeito, com uma pessoa só (também com outro diagrama logo abaixo, no mesmo x ou a poucos px) e com as duas
+// soltando juntas.
+test("a regra inteira, a linha de vida na seleção: uma pessoa só com outro diagrama logo abaixo, e os dois arrastos juntos, cada um com ou sem a linha", async () => {
+  const t = tally();
+  const code = await scene();
+  let n = 0;
+  // Uma pessoa só leva o participante e a linha dele, ou os três participantes e as três linhas, sem as mensagens.
+  for (const aside of [0, 3, 10, 24, 25, 40]) {
+    for (const dy of [380, 900, 2000]) {
+      for (const order of ["antes", "depois"] as const) {
+        for (const id of PEOPLE) {
+          for (const by of [-40, 30]) {
+            for (const lower of ["parado", "levado antes", "levado antes com a linha"] as const) {
+              for (const all of [false, true]) {
+                if (all && id !== "api") continue;
+                const below = tagged(code, "baixo", aside, dy);
+                const first = [...(order === "antes" ? [...code, ...below] : [...below, ...code]), ...slot(code)];
+                const g: Gesture = { a: all ? PEOPLE.map((p): Piece => ["", p, "linha"]) : [["", id, "linha"]], b: [["", PEOPLE[(PEOPLE.indexOf(id) + 1) % 3]]], by: [by, 0], down: 0, mode: "um só", pages: 2 };
+                const before: Before | undefined = lower === "parado" ? undefined : { run: ({ alone }) => alone("o de baixo, antes", 1, (els) => drag(els, taking(els, [["baixo", id, lower === "levado antes" ? undefined : "linha"]]), 20, 0)) };
+                for (let round = 0; round < ROUNDS; round++) t.run(`uma pessoa leva ${all ? "os três participantes e as três linhas" : `${id} e a linha`} ${by} px; outro diagrama a (${aside},${dy}), ${lower}, original ${order}`, code, first, g, "nada", 110000 + n + round * 7919, before);
+                n++;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  // Duas pessoas soltam juntas, cada uma com o participante só, com a linha, ou com a linha e a autochamada.
+  const KINDS = [[undefined, "linha"], ["linha", undefined], ["linha", "linha"], ["linha e autochamada", undefined], ["linha e autochamada", "linha"], [undefined, "linha e autochamada"]] as const;
+  const around: [string, El[]][] = [["sem outro diagrama", []], ["outro logo abaixo, no mesmo x", tagged(code, "baixo", 0, 380)], ["outro abaixo, 3 px ao lado", tagged(code, "baixo", 3, 900)], ["cópia 30 px ao lado", tagged(code, "lado", 30, 0)]];
+  for (const [ka, kb] of KINDS) {
+    for (const [where, extra] of around) {
+      for (const [pa, pb] of PAIRS) {
+        for (const by of [[50, -35], [5, -5], [-30, 30]] as const) {
+          for (const mode of ["juntos", "em passos", "segurando", "segurando depois de soltar", "recarregando", "à vista"] as const) {
+            const first = [...(n % 2 ? [...extra, ...code] : [...code, ...extra]), ...slot(code)];
+            const g: Gesture = { a: [["", pa, ka]], b: [["", pb, kb]], by, down: 0, mode, pages: n % 7 === 6 ? 3 : 2 };
+            const later = n % 3 ? "nada" : LATER[Math.floor(n / 3) % LATER.length];
+            for (let round = 0; round < ROUNDS; round++) t.run(`A leva ${pa}${ka ? ` com a ${ka}` : ""} ${by[0]} px, B leva ${pb}${kb ? ` com a ${kb}` : ""} ${by[1]} px, ${mode}, ${g.pages} páginas; ${where}; depois: ${later}`, code, first, g, later, 120000 + n + round * 7919);
+            n++;
+          }
+        }
+      }
+    }
+  }
+  t.done("a linha de vida na seleção");
+});
+
 // Sessões sorteadas: antes dos dois arrastos, uma história de edições de uso comum, uma de cada vez, por qualquer das
 // páginas. Depois de cada uma, quem recebe não escreve e as telas ficam iguais; e os dois arrastos juntos acabam como um
 // depois do outro, ponta por ponta, também nas pontas que a história deixou fora da linha.
@@ -1853,7 +2057,7 @@ test("a regra inteira, sessões sorteadas: arrastos, pontas e mensagens à mão,
   const arrows = code.filter((e) => dsl(e).k === "msg" && dsl(e).from !== dsl(e).to).map((e) => e.id);
   for (let n = 0; n < 600 * ROUNDS; n++) {
     const pair = PAIRS[n % PAIRS.length];
-    const g: Gesture = { a: [["", pair[0]]], b: [["", pair[1]]], by: ([[50, -35], [5, -5], [-30, 30], [20, 45]] as const)[(n >> 2) % 4], down: 0, mode: (["juntos", "em passos", "segurando", "segurando depois de soltar", "recarregando"] as const)[n % 5], pages: n % 7 === 6 ? 3 : 2 };
+    const g: Gesture = { a: [["", pair[0]]], b: [["", pair[1]]], by: ([[50, -35], [5, -5], [-30, 30], [20, 45]] as const)[(n >> 2) % 4], down: 0, mode: (["juntos", "em passos", "segurando", "segurando depois de soltar", "recarregando", "à vista"] as const)[n % 6], pages: n % 7 === 6 ? 3 : 2 };
     const told: string[] = [];
     const before: Before = {
       loose: true,
@@ -1937,9 +2141,9 @@ test("a linha que saiu do lugar com o que chegou leva a ponta junto: um arquivo 
   for (const [seed, by] of [[1, 10], [2, -12], [3, 20], [4, 0]]) {
     const w = await world(2, seed);
     const id = messageId(w.first, "api", "banco");
-    // O arquivo: o desenho do início, com a ponta de `consulta` a `by` px da linha do Banco. Não tem livro.
+    // O arquivo: o desenho do início, com a ponta de `consulta` a `by` px da linha do Banco. Não tem amarra.
     const file = setEnd(w.first, id, 1, lifeOf(w.first, "banco").x + by);
-    // Depois de salvo o arquivo, A leva o Banco 30 px: a linha anda, a ponta vai junto e o livro das duas sobe.
+    // Depois de salvo o arquivo, A leva o Banco 30 px: a linha anda, a ponta vai junto e a mensagem ganha amarra.
     publish(w, 0, drag(w.pages[0].els, partsOf("banco"), 30, 0));
     drain(w);
     onLines(w, "depois do arrasto");
@@ -1977,7 +2181,7 @@ test("a linha que saiu do lugar com o que chegou leva a ponta junto: um arquivo 
     const wrote = follow.behind(moved);
     const after = moved.map((e) => ({ ...e, ...wrote.get(e.id), version: e.version + (wrote.has(e.id) ? 1 : 0) }));
     follow.behind(after);
-    // Uma versão de fora traz as mensagens de volta ao lugar antigo, com o livro antigo.
+    // Uma versão de fora traz as mensagens de volta ao lugar antigo, com a amarra antiga, que não vale mais.
     const back = [...after.slice(0, 2 * n), ...messages.map((e) => ({ ...e, version: 9 }))];
     follow.accept(back.slice(2 * n));
     for (let round = 0; round < 3; round++) for (const patch of follow.behind(back).values()) assert.ok(Number.isFinite(patch.x));
@@ -1987,7 +2191,7 @@ test("a linha que saiu do lugar com o que chegou leva a ponta junto: um arquivo 
   });
 }
 
-test("ir, voltar e Aplicar: o diagrama do código chega com a linha no mesmo lugar e sem livro, e quem recebe não escreve", async () => {
+test("ir, voltar e Aplicar: o diagrama do código chega com a linha no mesmo lugar e sem amarra, e quem recebe não escreve", async () => {
   for (const seed of [1, 2, 3]) {
     const w = await world(3, seed);
     const code = await scene();
@@ -2004,7 +2208,7 @@ for (const who of ["esta página", "outra página"] as const) {
   test(`a ponta que ${who} levou à mão para longe da linha não é mais dela: o participante anda e ela fica onde está`, async () => {
     const w = await world(2, 1);
     const id = messageId(w.first, "api", "banco");
-    // Antes, o Banco vai e a ponta segue: fica com o livro da linha dela.
+    // Antes, o Banco vai e a ponta segue: fica em dia com ele.
     publish(w, 0, drag(w.pages[0].els, partsOf("banco"), 30, 0));
     drain(w);
     onLines(w, "depois do primeiro arrasto");
@@ -2062,7 +2266,7 @@ test("linha de vida apagada e trocada por outra no mesmo lugar: as pontas passam
     const code = await scene();
     const old = lifeOf(code, "banco");
     const w = await world(2, seed, [...code, { ...old, id: `${old.id}~nova`, isDeleted: true }]);
-    // Primeiro o Banco anda: cada ponta dele fica com o livro da linha.
+    // Primeiro o Banco anda: cada ponta dele fica em dia com ele.
     publish(w, 0, drag(w.pages[0].els, pieces([["", "banco"]]), 30, 0));
     drain(w);
     // A linha é duplicada e a antiga, apagada.
