@@ -182,3 +182,7 @@ test("a busca acha cada um pelo nome e pelas palavras, sem acento nem caixa, e o
   // Enter na busca escolhe o primeiro.
   assert.equal(find("arquitetura")[0], "architecture");
 });
+
+test("digitar o nome de um dos dez e apertar Enter escolhe o próprio", () => {
+  for (const id of IDS) assert.equal(filterModels(MODELS, modelOf(id).name)[0].id, id, modelOf(id).name);
+});
