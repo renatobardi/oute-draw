@@ -17,6 +17,12 @@
 //     Nele se medem, na base e no PR: o tamanho da célula, que tem de ser maior que zero; onde o draw.io desenha cada
 //     linha, com a caixa, a margem e o giro da célula, contra o canvas; e onde o texto volta quando cada árvore reabre
 //     o próprio arquivo (os quatro cantos da caixa, já girada). O PR nunca pode ficar mais longe que a base.
+// Quando o original de uma cópia foi apagado, o passo não é medido (o motivo está no código).
+// Toda abertura passa pelo `settleImported` da própria árvore, como no editor, com um motor de mentira
+// (`web/test/motor.mjs`, a regra da biblioteca) que mede outra largura e, na largura fixa, outras linhas:
+//   - cada arquivo de fora é aberto nas duas árvores, e cada texto solto é medido contra onde o draw.io o desenha. O PR
+//     nunca pode ficar mais longe que a base;
+//   - nos textos soltos novos, o ponto do alinhamento, no alto, tem de voltar onde estava também com outra largura.
 // carga: desenhos de 30 mil elementos (textos soltos, setas com nome, no mesmo lugar ou espalhados, texto enorme): o
 // tempo de exportar, e o de cada árvore importar o mesmo arquivo do PR: o máximo de textos de uma página e o máximo de
 // linhas em branco que cabe num arquivo.
@@ -187,23 +193,53 @@ if (mode === "compara") {
   const { readDrawio } = await load(here, "drawio-read.ts");
   const { importPage } = await load(here, "drawio-import.ts");
   const reader = { base: { read: (await load(baseDir, "drawio-read.ts")).readDrawio, page: (await load(baseDir, "drawio-import.ts")).importPage }, pr: { read: readDrawio, page: importPage } };
-  /** Cada árvore reabre o próprio arquivo; o que ela não lê volta vazio. */
-  const reopened = async (who, xml) => {
+  const { fakeEngine } = await import(pathToFileURL(resolve(here, "web/test/motor.mjs")).href);
+  const openers = { base: (await load(baseDir, "../engine/open.ts")).createOpeners, pr: (await load(here, "../engine/open.ts")).createOpeners };
+  /** O que o editor mostra: os elementos da página depois de o motor os medir, com a largura `factor` vezes a estimada. */
+  const settled = (who, elements, factor = 1, extra = 0) => openers[who](fakeEngine(factor, extra)).settleImported(elements);
+  /** Cada árvore reabre o próprio arquivo; o que ela não lê volta vazio. Com `factor`, o motor mede de novo. */
+  const reopened = async (who, xml, factor) => {
     try {
       const [page] = await reader[who].read(new TextEncoder().encode(xml));
-      return reader[who].page(page).elements;
+      const { elements: read } = reader[who].page(page);
+      return factor ? await settled(who, read, factor) : read;
     } catch {
       return [];
     }
   };
+  /** A maior distância, em px, entre cada linha de um texto de um arquivo de fora no draw.io e a mesma linha no editor. */
+  const farForeign = (cells, id, el, extra) => {
+    const cell = cells.get(id);
+    const style = styleOf(cell);
+    const wraps = el.autoResize === false;
+    const lines = el.text.split("\n").length + (wraps ? extra : 0);
+    const at = drawn(cell, wraps ? lines : undefined);
+    const align = ["left", "right"].includes(style.get("align")) ? style.get("align") : "center";
+    // A caixa da célula, andada para o lado pelas margens do draw.io (`spacing` e as de cada lado).
+    const side = (name) => Number(style.get("spacing") ?? 2) + Number(style.get(name) ?? 0);
+    const box = boxIn(cells, id);
+    const shift = align === "left" ? side("spacingLeft") : align === "right" ? -side("spacingRight") : (side("spacingLeft") - side("spacingRight")) / 2;
+    const angle = (Number(style.get("rotation") ?? 0) * Math.PI) / 180;
+    return Math.max(...Array.from({ length: lines }, (_, k) => {
+      // Primeiro a margem, depois o giro em volta do meio da célula.
+      const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+      const [px, py] = placed(box, align, 0, at(k));
+      const there = [cx + (px + shift - cx) * Math.cos(angle) - (py - cy) * Math.sin(angle), cy + (px + shift - cx) * Math.sin(angle) + (py - cy) * Math.cos(angle)];
+      const here = placed(el, el.textAlign, el.angle, ((k + 0.5) * el.height) / lines);
+      return Math.hypot(there[0] - here[0], there[1] - here[1]);
+    }));
+  };
   const total = Number(process.env.OUTE_OPERACOES ?? 3000);
   let elements = [];
   let files = { ...FILES };
+  const outside = { count: 0, worse: 0, excess: 0, base: 0, pr: 0, moved: 0 };
+  const remeasured = { count: 0, base: 0, pr: 0 };
   const history = [];
   const kinds = new Map();
   let differences = 0;
   let measured = 0;
   let copied = 0;
+  let reused = 0;
   const fresher = { count: 0, base: 0, pr: 0 };
   let farthest = { base: 0, pr: 0 };
   const redone = { count: 0, rotated: 0, nothing: { base: 0, pr: 0 }, drawio: { base: 0, pr: 0 }, reopened: { base: 0, pr: 0 }, worse: { drawio: 0, reopened: 0 } };
@@ -244,7 +280,7 @@ if (mode === "compara") {
       try {
         const [page] = await readDrawio(new TextEncoder().encode(write.pr({ elements, files, title: "t" })));
         const back = importPage(page);
-        elements = back.elements;
+        elements = await settled("pr", back.elements);
         files = { ...FILES, ...Object.fromEntries(back.files.map((f) => [f.id, f])) };
       } catch (error) {
         console.log(`operação ${n + 1}: reabrir falhou: ${error.message}`);
@@ -252,8 +288,30 @@ if (mode === "compara") {
         elements = [];
       }
     } else if (op === "abrir") {
-      const [page] = await readDrawio(new TextEncoder().encode(foreignFile()));
-      elements = importPage(page).elements;
+      const xml = foreignFile();
+      const cells = new Map(xml.match(/<mxCell [^>]*?\/>|<mxCell [\s\S]*?<\/mxCell>/g).map((cell) => [attr(cell, "id"), cell]));
+      const [factor, extra] = [any([0.6, 1, 1.6]), any([0, 0, 1])];
+      const shown = {};
+      for (const who of ["base", "pr"]) {
+        const [page] = await reader[who].read(new TextEncoder().encode(xml));
+        shown[who] = await settled(who, reader[who].page(page).elements, factor, extra);
+      }
+      elements = shown.pr;
+      for (const el of elements.filter((e) => e.type === "text" && !e.containerId && e.customData?.drawio?.part === "main")) {
+        const id = el.customData.drawio.id;
+        const old = shown.base.find((e) => e.type === "text" && e.customData?.drawio?.id === id && e.customData.drawio.part === "main");
+        const [inBase, after] = [farForeign(cells, id, old, extra), farForeign(cells, id, el, extra)];
+        outside.count++;
+        outside.base = Math.max(outside.base, inBase);
+        outside.pr = Math.max(outside.pr, after);
+        if (Math.abs(after - inBase) > 0.01) outside.moved++;
+        outside.excess = Math.max(outside.excess, after - inBase);
+        if (after > inBase + 0.01) {
+          outside.worse++;
+          console.log(`operação ${n + 1}, ${id}, motor ${factor} e ${extra} linha(s) a mais: aberto a ${after.toFixed(1)} px do draw.io, e ${inBase.toFixed(1)} px na base; ${attr(cells.get(id), "style")} ${attr(cells.get(id), "width")}x${attr(cells.get(id), "height")} ${JSON.stringify(unescape(attr(cells.get(id), "value")))}`);
+          differences++;
+        }
+      }
     } else [elements, files] = [[], { ...FILES }];
     if (op !== "desfazer") history.push(before);
     if (history.length > 20) history.shift();
@@ -281,10 +339,19 @@ if (mode === "compara") {
       const near = (a, b) => Math.abs(a - b) < 0.01;
       return meta.text !== e.originalText || !near(meta.snap.width, e.width) || !near(meta.snap.height, e.height);
     });
+    // Apagado o original e viva a cópia, as duas árvores podem dar o id dele a um elemento novo: aí a célula de um id
+    // não é a do texto que o carrega, e o passo não é medido.
+    const gone = new Set(elements.filter((e) => e.isDeleted && e.customData?.drawio).map((e) => e.customData.drawio.id));
+    if ([...mains.keys()].some((id) => gone.has(id))) {
+      reused++;
+      continue;
+    }
     const rewritten = new Set(changedHere.map((e) => e.customData.drawio.id));
     const [was, now] = [base.split("\n"), pr.split("\n")];
     const wrong = [];
     const back = fresh.length || changedHere.length ? { base: await reopened("base", base), pr: await reopened("pr", pr) } : {};
+    const factor = any([0.6, 0.85, 1.3, 1.6]);
+    const other = fresh.length ? { base: await reopened("base", base, factor), pr: await reopened("pr", pr, factor) } : {};
     if (was.length !== now.length) wrong.push("os arquivos têm células a mais ou a menos");
     const changed = was.flatMap((cell, k) => (cell === now[k] ? [] : [[cell, now[k]]]));
     const newOnes = changed.filter(([, b]) => !rewritten.has(attr(b, "id")));
@@ -293,7 +360,12 @@ if (mode === "compara") {
       for (const [k, [a, b]] of newOnes.entries()) {
         const el = fresh[k];
         const copy = !!el.customData?.drawio;
-        const plain = (cell) => cell.replace(/ (value|label|style)="[^"]*"/g, "").replace(copy ? /<mxGeometry x="[^"]*" y="[^"]*"/ : /$^/, "");
+        /** A célula sem o que pode mudar: o estilo e o valor e, na cópia, a posição. */
+        const plain = (cell) => {
+          const rest = cell.replace(/ (value|label|style)="[^"]*"/g, "");
+          if (!copy) return rest;
+          return rest.replace(/<mxGeometry x="[^"]*" y="[^"]*"/, "<mxGeometry");
+        };
         if (attr(a, "style") === attr(b, "style")) wrong.push("célula mudou sem ser texto solto novo nem texto de arquivo mudado aqui");
         if (plain(a) !== plain(b)) wrong.push("o texto solto novo mudou além do estilo e do valor");
         if (copy) {
@@ -313,6 +385,16 @@ if (mode === "compara") {
         fresher.count++;
         for (const who of ["base", "pr"]) fresher[who] = Math.max(fresher[who], Number.isFinite(again[who]) ? again[who] : 0);
         if (again.pr > again.base + 0.01 || again.pr > 0.5) wrong.push(`${JSON.stringify(el.text.slice(0, 20))} fonte ${el.fontSize}, entrelinha ${el.lineHeight}: reaberto, a ${again.pr.toFixed(1)} px de onde estava, e ${again.base.toFixed(1)} px na base`);
+        // Com o motor medindo outra largura: o lado do alinhamento, no alto, é o que não anda.
+        const moved = {};
+        for (const who of ["base", "pr"]) {
+          const found = other[who].find((e) => e.type === "text" && e.customData?.drawio?.id === attr(b, "id") && e.customData.drawio.part === "main");
+          const [there, here] = [found ? placed(found, found.textAlign, found.angle, 0) : [Infinity, Infinity], placed(el, el.textAlign, el.angle, 0)];
+          moved[who] = Math.hypot(there[0] - here[0], there[1] - here[1]);
+          remeasured[who] = Math.max(remeasured[who], Number.isFinite(moved[who]) ? moved[who] : 0);
+        }
+        remeasured.count++;
+        if (moved.pr > moved.base + 0.01 || moved.pr > 0.5) wrong.push(`${JSON.stringify(el.text.slice(0, 20))} fonte ${el.fontSize}, motor ${factor}: reaberto, a ${moved.pr.toFixed(1)} px de onde estava, e ${moved.base.toFixed(1)} px na base`);
       }
     if (changedHere.length) {
       const cells = { base: new Map(was.map((cell) => [attr(cell, "id"), cell])), pr: new Map(now.map((cell) => [attr(cell, "id"), cell])) };
@@ -353,7 +435,10 @@ if (mode === "compara") {
   }
   console.log(`textos soltos novos medidos: ${measured}, ${copied} deles cópias de texto de arquivo; o mais longe do canvas: ${farthest.base.toFixed(1)} px na base, ${farthest.pr.toFixed(1)} px no PR`);
   console.log(`  reabertos: ${fresher.count}; o mais longe de onde estava: ${fresher.base.toFixed(1)} px na base, ${fresher.pr.toFixed(1)} px no PR`);
-  console.log(`arquivos de fora abertos: ${opened}; textos de arquivo mudados aqui medidos: ${redone.count}, ${redone.rotated} deles girados`);
+  console.log(`  reabertos com o motor medindo outra largura: ${remeasured.count}; o ponto do alinhamento andou até ${remeasured.base.toFixed(1)} px na base, ${remeasured.pr.toFixed(1)} px no PR`);
+  console.log(`arquivos de fora abertos: ${opened}; textos soltos deles medidos nas duas árvores: ${outside.count}, ${outside.moved} em outro lugar que na base, ${outside.worse} mais longe que ela (no máximo ${outside.excess.toFixed(1)} px a mais); o mais longe do draw.io: ${outside.base.toFixed(1)} px na base, ${outside.pr.toFixed(1)} px no PR`);
+  console.log(`textos de arquivo mudados aqui medidos: ${redone.count}, ${redone.rotated} deles girados`);
+  console.log(`passos sem medida, com o original de uma cópia apagado: ${reused}`);
   console.log(`  célula de tamanho zero ou negativo: ${redone.nothing.base} na base, ${redone.nothing.pr} no PR`);
   console.log(`  o mais longe do canvas no draw.io: ${redone.drawio.base.toFixed(1)} px na base, ${redone.drawio.pr.toFixed(1)} px no PR; mais longe que a base: ${redone.worse.drawio}`);
   console.log(`  o mais longe de onde estava, reaberto: ${redone.reopened.base.toFixed(1)} px na base, ${redone.reopened.pr.toFixed(1)} px no PR; mais longe que a base: ${redone.worse.reopened}`);
