@@ -241,7 +241,8 @@ const changedSpans = (readings: readonly Reading[], oldCount: number, newKeys: r
   return out;
 };
 
-const LISTS = ["bulletList", "orderedList"];
+/** As listas, que a junção reparte entre as gravadas: um pedaço para cada. */
+export const LISTS = ["bulletList", "orderedList"];
 
 /**
  * Reparte as listas novas entre as gravadas, item a item: a leitura escreve como uma só as listas do mesmo tipo que

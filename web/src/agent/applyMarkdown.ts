@@ -7,9 +7,10 @@ import * as Y from "yjs";
 import { MarkdownTooLarge, agentLines, losesInMarkdown, toAgentMarkdown } from "../document/markdown.ts";
 import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
 import { toBase64 } from "../document/sync.ts";
-import { keyOf, mergeChildren, Rewrites, type Reading } from "./mergeDocument.ts";
+import { emptiedSize } from "./emptied.ts";
+import { keyOf, LISTS, mergeChildren, Rewrites, type Reading } from "./mergeDocument.ts";
 import { MarkdownRefused, markdownParser } from "./parseMarkdown.ts";
-import { open } from "./records.ts";
+import { open, type Opened } from "./records.ts";
 
 /** O maior documento que a leitura aceita: `MaxDocument`, no servidor (internal/dsl/document.go). */
 export const MAX_DOCUMENT = 1 << 20;
@@ -28,8 +29,14 @@ const MAX_ALONE = (MAX_DOCUMENT >> 2) * 3;
 /** O resto, com folga para os cabeçalhos da mudança: o que o gravado pode ocupar depois de apagado. */
 const MAX_MARKS = MAX_DOCUMENT - MAX_ALONE - 1024;
 /**
- * Quantos pedaços o gravado pode ter (cada trecho escrito de uma vez é um): quando o texto não cabe junto, o gravado é
- * aberto duas vezes, e com mais do que isto as duas não cabem no tempo de uma conversão.
+ * O que um bloco do texto ainda ocupa quando a junção o põe e ele sai em seguida, com tudo o mais: menos do que isto.
+ * Entra na conta do texto, que assim não depende de quantos deles a junção chegou a pôr.
+ */
+const MARK = 32;
+/**
+ * Quantos pedaços o gravado pode ter (cada trecho escrito de uma vez é um). Com mais do que isto, juntar o texto mais
+ * pesado não cabe com folga no tempo e na memória de uma conversão, com ou sem o escopo `read`: quem não lê recebe a
+ * recusa do gravado, a mesma para qualquer texto, e não uma resposta que mudaria com o texto.
  */
 const MAX_PIECES = 100_000;
 
@@ -63,7 +70,7 @@ const TRY_LEVELS = 1000;
  * `try`. Um documento montado e largado continua assim na memória, até outro bloco chegar ao mesmo nível. Blocos vazios,
  * um dentro do outro, tomam esses lugares. Devolve quantos foram.
  */
-const letGo = (levels = TRY_LEVELS): number => {
+export const letGo = (levels = TRY_LEVELS): number => {
   let below = 0;
   try {
     if (levels > 0) below = letGo(levels - 1);
@@ -73,67 +80,29 @@ const letGo = (levels = TRY_LEVELS): number => {
   return below;
 };
 
-/** O gravado com tudo apagado: o documento, as mudanças feitas nele (a primeira é a que apagou) e quanto ele ainda ocupa. */
-const emptied = (updates: Uint8Array[]) => {
-  const { doc, damaged } = open(updates);
-  const made: Uint8Array[] = [];
-  doc.on("update", (u: Uint8Array) => made.push(u));
-  const fragment = doc.getXmlFragment(DOC_FIELD);
-  doc.transact(() => fragment.delete(0, fragment.length));
-  return { doc, damaged, made, size: Y.encodeStateAsUpdate(doc).length };
-};
-
 /**
- * Só as medidas: quanto ele ocupa apagado, e quanto ocupa a mudança que apaga. A cópia aberta para medir não fica na
- * memória ao lado da que vai ser mudada.
+ * Se o gravado, sozinho, é pesado demais ou não deixa lugar para o maior texto que cabe sozinho: a recusa de quem não lê
+ * que vem do gravado, e é a mesma para qualquer texto. Sem registro estragado, o que conta é o gravado com tudo apagado.
+ * Com um, não há estado que substitua os registros: eles ficam, e ao lado deles vai a mudança que apaga tudo. As
+ * medidas saem do documento já aberto, o único que se abre.
  */
-const emptiedSizes = (updates: Uint8Array[]) => {
-  const { size, made } = emptied(updates);
-  const erasing = made.reduce((sum, u) => sum + u.length, 0);
-  letGo();
-  return { size, erasing };
-};
-
-/** Cada bloco do gravado, e cada cópia que escreveu nele, deixa apagado bem menos do que isto. */
-const MARK = 96;
-
-/**
- * Se o gravado com tudo apagado pode passar de `MAX_MARKS`. Do que está nos blocos do documento sobra uma marca por
- * bloco e por cópia, e o resto some: com poucos dos dois não é preciso medir, o que pede abrir o gravado outra vez, e
- * um documento grande aberto duas vezes não cabe na memória.
- */
-const mayKeepTooMuch = (doc: Y.Doc) => {
-  const fragment = doc.getXmlFragment(DOC_FIELD);
-  // O que está fora dos blocos do documento não sai ao apagá-los: aí só medindo.
-  if (doc.share.size > 1 || fragment._map.size > 0 || doc.store.pendingStructs || doc.store.pendingDs) return true;
-  let marks = doc.store.clients.size;
-  for (let item = fragment._start; item; item = item.right) marks++;
-  return marks * MARK > MAX_MARKS;
-};
-
-/**
- * Se o gravado, sozinho, não deixa lugar para o maior texto que cabe sozinho: a recusa de quem não lê que vem do
- * gravado, e é a mesma para qualquer texto. Sem registro estragado, o que conta é o gravado com tudo apagado. Com um,
- * não há estado que substitua os registros: eles ficam, e ao lado deles vai a mudança que apaga tudo.
- */
-const storedAloneIsTooLarge = (doc: Y.Doc, updates: Uint8Array[], size: number, damaged: boolean) => {
+const storedAloneIsTooLarge = (doc: Y.Doc, size: number, damaged: boolean) => {
   let pieces = 0;
   for (const structs of doc.store.clients.values()) pieces += structs.length;
   if (pieces > MAX_PIECES) return true;
-  if (damaged) return size + emptiedSizes(updates).erasing > MAX_MARKS;
-  // Apagar tudo não deixa mais do que o dobro do que está gravado: abaixo disso nem se mede.
-  return 2 * size > MAX_MARKS && mayKeepTooMuch(doc) && emptiedSizes(updates).size > MAX_MARKS;
+  const emptied = emptiedSize(doc);
+  return (damaged ? size + emptied.erasing : emptied.size) > MAX_MARKS;
 };
 
 /**
  * A mudança que leva o documento ao Markdown inteiro de um agente. Não há conversão pela metade: dá certo ou recusa.
  *
  * `blind` é quem não pode ler o documento: a junção é a mesma, e a recusa por tamanho não diz se um trecho do texto
- * já estava lá.
+ * já estava lá. `opened` são os mesmos registros já abertos por quem chama, que depois lê neles o resultado.
  */
-export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = false): ApplyAnswer => {
+export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = false, opened?: Opened): ApplyAnswer => {
   try {
-    return apply(updates, markdown, blind);
+    return apply(updates, markdown, blind, opened);
   } catch (error) {
     if (error instanceof MarkdownRefused) return { problem: error.message };
     if (error instanceof MarkdownTooLarge) return { tooLarge: true };
@@ -141,7 +110,7 @@ export const applyMarkdown = (updates: Uint8Array[], markdown: string, blind = f
   }
 };
 
-const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAnswer => {
+const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?: Opened): ApplyAnswer => {
   const parse = markdownParser();
   const schema = getSchema([...baseExtensions, Figure]);
   /** Os blocos como o editor os tem, conferidos contra o schema dele. */
@@ -175,9 +144,11 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
     letGo();
     return update;
   };
-  // Antes de abrir o gravado, que assim não decide se o texto é grande demais. O maior número é o que mais ocupa.
+  // Antes de abrir o gravado, que assim não decide se o texto é grande demais. O maior número é o que mais ocupa. Cada
+  // bloco do texto, e cada item de uma lista dele, é o que a junção pode pôr solto no documento.
   const whole = blind ? alone(LAST_CLIENT) : null;
-  if (whole && whole.length > MAX_ALONE) return { tooLarge: true };
+  const loose = fresh.reduce((n, node) => n + 1 + (LISTS.includes(node.type.name) ? node.childCount : 0), 0);
+  if (whole && whole.length + loose * MARK > MAX_ALONE) return { tooLarge: true };
 
   const size = updates.reduce((sum, u) => sum + u.length, 0);
   const answer = (made: Uint8Array[], state: Uint8Array, damaged: number): Applied => ({
@@ -188,13 +159,18 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
     warnings: [...warnings],
   });
 
-  /** A junção com o gravado. `null` quando o resultado não cabe: nada do que ela montou fica com quem chamou. */
-  const join = (): ApplyAnswer | null => {
-    const { doc, damaged, unreadable } = open(updates);
-    if (unreadable) return { unreadable: true };
-    if (damaged) warnings.add(DAMAGED);
-    if (blind && storedAloneIsTooLarge(doc, updates, size, damaged > 0)) return { storedTooLarge: true };
+  const { doc, damaged, unreadable } = opened ?? open(updates);
+  if (unreadable) return { unreadable: true };
+  if (damaged) warnings.add(DAMAGED);
+  if (blind && storedAloneIsTooLarge(doc, size, damaged > 0)) return { storedTooLarge: true };
+  const before = Y.encodeStateVector(doc);
 
+  // O que o servidor guarda tem de caber: o estado, ou, com um registro estragado, a mudança ao lado dos registros.
+  // Quem lê recebe do servidor a recusa do que não coube ao lado deles, como sempre.
+  const kept = (a: Applied) => (blind && a.damaged ? size + a.update.length : a.state.length);
+
+  /** A junção com o gravado. `null` quando o resultado não cabe. */
+  const join = (): Applied | null => {
     /** O documento gravado como quem mandou o Markdown o leu, para saber o que ele mudou. */
     const readingOf = (old: JSONContent[]): Reading[] | null => {
       let read, seen;
@@ -239,24 +215,24 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
     );
     if (rewrites.any()) warnings.add(REWRITTEN);
     const joined = answer(changes, Y.encodeStateAsUpdate(doc), damaged);
-    // O que o servidor guarda tem de caber: o estado, ou, com um registro estragado, a mudança ao lado dos registros.
-    // Quem lê recebe do servidor a recusa do que não coube ao lado deles, como sempre.
-    const kept = blind && joined.damaged ? size + joined.update.length : joined.state.length;
-    return kept <= MAX_DOCUMENT ? joined : null;
+    return kept(joined) <= MAX_DOCUMENT ? joined : null;
   };
   const joined = join();
   if (joined) return joined;
   if (!whole) return { tooLarge: true };
 
-  // A junção não coube, e isso depende do que havia: para quem não pode saber, tudo sai e o texto entra inteiro, o que
-  // cabe sempre depois das duas contas. O gravado é aberto de novo, e antes disso a junção sai da memória: os dois não
-  // cabem nela lado a lado. O número de cópia tem de ser um que o documento não conhece.
+  // A junção não coube, e isso depende do que havia: para quem não pode saber, tudo sai e o texto entra inteiro, no
+  // mesmo documento, o que cabe sempre depois das duas contas. O número de cópia tem de ser um que o documento não
+  // conhece. A mudança é o que há agora a mais do que o gravado: do que a junção pôs, só as marcas.
   letGo();
-  const bare = emptied(updates);
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  doc.transact(() => fragment.delete(0, fragment.length));
   let client = LAST_CLIENT;
-  while (bare.doc.store.clients.has(client)) client--;
-  Y.applyUpdate(bare.doc, client === LAST_CLIENT ? whole : alone(client));
-  return answer(bare.made, Y.encodeStateAsUpdate(bare.doc), bare.damaged);
+  while (doc.store.clients.has(client)) client--;
+  Y.applyUpdate(doc, client === LAST_CLIENT ? whole : alone(client));
+  const replaced = answer([Y.encodeStateAsUpdate(doc, before)], Y.encodeStateAsUpdate(doc), damaged);
+  if (kept(replaced) > MAX_DOCUMENT) throw new Error("o texto sozinho não coube no lugar do gravado");
+  return replaced;
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */
