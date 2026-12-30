@@ -408,6 +408,17 @@ func TestCleanCeilingWithGradients(t *testing.T) {
 			b.WriteString(`</svg>`)
 			return b.String()
 		},
+		// The most rects that say one radius, each with a see-through gradient: every one is
+		// rewritten twice (the radius, the colour) and painted with round corners (#398).
+		"cantos de um raio só sob sombra transparente": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><linearGradient id="g"><stop stop-opacity="0.3"/><stop offset="1" stop-opacity="0"/></linearGradient>`)
+			for b.Len() < MaxSize-64 {
+				b.WriteString(`<rect width="24" height="24" rx="25%" fill="url(#g)"/>`)
+			}
+			b.WriteString(`</svg>`)
+			return b.String()
+		},
 		"cadeia de 821 que não resolve": func() string {
 			var b strings.Builder
 			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><defs><linearGradient id="g0"><stop stop-color="#f00"/></linearGradient>`)
