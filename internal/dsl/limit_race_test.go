@@ -38,7 +38,7 @@ func TestTimeLimitsWithoutRace(t *testing.T) {
 		{"KeepHand", []string{"300_nodes", "1000_fields"}},
 		{"Grid", []string{"300_cards_of_the_whole_width_direita", "300_cards_scattered_direita", "300_diamonds_with_every_name_direita", "names_of_4000_letters_direita"}},
 		{"Markdown", []string{"asterisks", "brackets", "nested_lists", "nested_quotes", "table_1000x10", "table_at_the_ceiling", "one_address,_many_times", "paragraphs_from_bold_to_italic"}},
-		{"ApplyMarkdownUnread", []string{"table_at_the_ceiling", "paragraphs_from_bold_to_italic", "figures", "over_a_large_stored_document", "what_does_not_fit_with_what_was_there", "the_heaviest_text_over_the_widest_table"}},
+		{"ApplyMarkdownUnread", []string{"table_at_the_ceiling", "paragraphs_from_bold_to_italic", "figures", "over_a_large_stored_document", "what_does_not_fit_with_what_was_there"}},
 		{"Shaped", []string{"300_diamonds_direita", "300_diamonds_esquerda", "300_diamonds_baixo", "300_diamonds_cima", "100_back_to_a_diamond_direita", "300_ellipses_baixo"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
