@@ -255,7 +255,8 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
       style.set("whiteSpace", "wrap");
       style.set("html", "1");
       if (el.type === "text") {
-        style.set("strokeColor", "none").set("fillColor", "none").set("verticalAlign", "top");
+        // A caixa é a medida do texto. No alto, o draw.io o desce 7 px (`spacing` 2 mais `baseSpacingTop` 5); no meio, nada.
+        style.set("strokeColor", "none").set("fillColor", "none").set("verticalAlign", "middle");
         textStyle(style, el);
         if (el.angle) style.set("rotation", String(round((el.angle * 180) / Math.PI)));
       } else if (el.type === "image") {
