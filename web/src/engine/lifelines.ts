@@ -229,6 +229,7 @@ export const followLifelines = (): Lifelines => {
           afterOf.set(life.id, { id: life.id, x: now.x, bottom: now.y + now.height + now.cut, led: ledOf((patch ?? life).customData!.dsl!.led) });
         }
         const rowsBy = (x: (line: Line) => number) => rowsOf(lives.map((life): [string, Row<Line>] => [life.customData!.dsl!.id!, { x: x(afterOf.get(life.id)!), item: afterOf.get(life.id)! }]));
+        const homeRows = () => rowsBy((line) => line.x - line.led[1]);
         let homes: Map<string, Row<Line>[]> | undefined;
         let places: Map<string, Row<Line>[]> | undefined;
 
@@ -249,10 +250,11 @@ export const followLifelines = (): Lifelines => {
             const still = !!was?.ends.length && Math.abs(now[end][0] - was.ends[end][0]) <= EXACT;
             // A ponta que mudou de largura aqui, nesta leitura, foi a pessoa que pôs (seleção, desfazer): não se mexe nela.
             const placed = !!was?.ends.length && !still && local;
-            // A ponta que a pessoa pôs agora, e toda ponta depois de uma linha do código ser levada: vale o lugar.
-            const fresh = placed || ledCodes.has(code);
+            // A ponta que a pessoa pôs agora, a que está sem linha e toda ponta depois de uma linha do código ser levada:
+            // vale o lugar.
+            const fresh = placed || !book || ledCodes.has(code);
             // A linha que tem a ponta no livro: a do lugar de origem dela.
-            const home = (led: Led) => lineAt((homes ??= rowsBy((line) => line.x - line.led[1])), code, [now[end][0] - led[1], now[end][1]]);
+            const home = (led: Led) => lineAt((homes ??= homeRows()), code, [now[end][0] - led[1], now[end][1]]);
             const mine = book && !placed ? home(book) : null;
             // Com menos vezes que a linha dela, perdeu uma escrita (ou a linha foi levada agora): anda a diferença das
             // somas. A que estava em dia com a linha levada agora anda o mesmo número que ela.
@@ -265,15 +267,21 @@ export const followLifelines = (): Lifelines => {
             // que o livro põe em outra linha não vai.
             if (still) {
               const walk = lineAt(walksAt, code, was!.ends[end]);
-              if (walk?.dx && (!mine || mine.id === walk.id)) return { by: walk.dx, led: afterOf.get(walk.id)!.led };
+              if (walk?.dx && (!mine || mine.id === walk.id)) {
+                const line = afterOf.get(walk.id)!;
+                // Com o livro dela só se, com ele, o lugar de origem aponta de volta para a mesma linha.
+                return { by: walk.dx, led: lineAt((homes ??= homeRows()), code, [now[end][0] + walk.dx - line.led[1], now[end][1]]) === line ? line.led : null };
+              }
             }
             if (mine || !fresh) return keep;
             // Pelo lugar de agora: a ponta fica com o livro da linha em que está, se com ele o lugar de origem aponta de
-            // volta para a mesma linha (com outro diagrama em coluna, pode apontar para a linha de cima). Depois de uma
-            // linha do código ser levada, a que não fica com nenhuma fica sem linha: senão teria menos vezes que a linha,
-            // como a que perdeu uma escrita.
+            // volta para a mesma linha (com outro diagrama em coluna, pode apontar para a linha dele).
             const sits = lineAt((places ??= rowsBy((line) => line.x)), code, now[end]);
-            return sits && home(sits.led) === sits ? { by: 0, led: sits.led } : ledCodes.has(code) ? { by: 0, led: null } : keep;
+            if (sits && home(sits.led) === sits) return { by: 0, led: sits.led };
+            // Senão fica sem linha, e daí em diante vale só a posição. O livro que ela tinha só fica quando não a põe
+            // em linha nenhuma e nenhuma linha do código foi levada agora: quem tira a ponta da linha à mão não escreve.
+            // Depois de uma linha ser levada, a ponta que não foi teria menos vezes que ela, como a que perdeu uma escrita.
+            return book && !sits && !ledCodes.has(code) && !home(book) ? keep : { by: 0, led: null };
           };
           const first = plan(0);
           // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
