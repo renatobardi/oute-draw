@@ -440,3 +440,47 @@ test("tirada a trama, o repintar de Cor devolve o texto claro no quadro Forte", 
     assert.deepEqual(back.map((e) => [e.id, e.strokeColor]), strong.map((e) => [e.id, e.strokeColor]), name);
   }
 });
+
+test("o que foi posto à mão atravessa sequências de repintura, mesmo igual ao que o Alto contraste dá ao papel", async () => {
+  const on: StyleChange = { style: { palette: "contraste" } };
+  const off: StyleChange = { style: { palette: undefined } };
+  const preset = (name: string): StyleChange => {
+    const p = STYLE_PRESETS.find((p) => p.name === name)!;
+    return { style: { ...p.style, palette: p.palette } };
+  };
+  const lost: string[] = [];
+  let checks = 0;
+  for (const name of Object.keys(DIAGRAMS)) {
+    const saved = [...(await diagram(name)), ...handShapes()];
+    const role = (i: number) => roleChanges(saved)[i];
+    const sequences: StyleChange[][] = [
+      [on, off],
+      [on, preset("Padrão"), on, preset("Padrão")],
+      ...ROLES.map((_, i) => [on, role(i), role((i + 3) % ROLES.length), off]),
+      ...ROLES.map((_, i) => [role(i), { style: { color: "outline" as const } }, on, role((i + 5) % ROLES.length), preset("Apresentação")]),
+    ];
+    const untouched = sequences.map((sequence) => sequence.reduce<El[][]>((steps, change) => [...steps, apply(steps.at(-1) ?? saved, change)], []));
+    for (const stroke of STROKES)
+      for (const fill of FILLS) {
+        const hand = { strokeStyle: stroke, fillStyle: fill };
+        const edited = saved.map((e) => (textured(e) ? { ...e, ...hand } : e)) as El[];
+        sequences.forEach((sequence, s) => {
+          let now = edited;
+          sequence.forEach((change, step) => {
+            now = apply(now, change);
+            const byId = new Map(now.map((e) => [e.id, e]));
+            const plain = new Map(untouched[s][step].map((e) => [e.id, e]));
+            for (const e of saved.filter(textured))
+              for (const key of ["strokeStyle", "fillStyle"] as const) {
+                checks++;
+                const want = (e[key] ?? "solid") !== hand[key] ? hand[key] : (plain.get(e.id)![key] ?? "solid");
+                const got = byId.get(e.id)![key] ?? "solid";
+                if (got !== want) lost.push(`${name}, ${e.id} ${key} ${hand[key]} virou ${got} no passo ${step + 1} de ${JSON.stringify(sequence.map((c) => c.style?.palette ?? c.style?.color ?? c.role?.role ?? "sai"))}`);
+              }
+          });
+        });
+      }
+  }
+  assert.ok(checks > 50_000, `${checks}`);
+  assert.equal(lost.length, 0, `${lost.length} de ${checks}:\n${lost.slice(0, 12).join("\n")}`);
+});
