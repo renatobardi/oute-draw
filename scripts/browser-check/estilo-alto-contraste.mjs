@@ -255,6 +255,9 @@ async function aMao(width, fase) {
   log(`      depois de Cor Forte: ${JSON.stringify(trama(forte))}`);
   if (width < 768) await page.getByRole("button", { name: "Estilo do diagrama" }).first().click();
   await caber(page);
+  // Um clique no vazio tira a borda de seleção que sobra do grupo, e que se confundiria com o traço tracejado.
+  await page.mouse.click(width - 30, 200);
+  await page.waitForTimeout(500);
   await shot(page, PR, `05-editor-estilo-do-diagrama-claro-trama-a-mao-cor-forte-${fase}-${width}`);
   if (fase === "antes") {
     expect(todos("solid", "solid")(forte), "antes da correção: Cor Forte apaga o traço e a trama feitos à mão");
