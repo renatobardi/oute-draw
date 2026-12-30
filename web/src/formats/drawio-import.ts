@@ -109,6 +109,8 @@ interface Label {
   color: string;
   align: string;
   valign: string;
+  /** Quanto o texto no alto desce ao entrar no canvas. */
+  drop: number;
 }
 
 /** `%nome%` de um `<object placeholders="1">` vale o atributo dele, como o draw.io mostra. */
@@ -122,6 +124,8 @@ const labelOf = (style: Style, value: string): Label => ({
   color: color(style, "fontColor", "#000000"),
   align: ["left", "right"].includes(style.get("align") ?? "") ? style.get("align")! : "center",
   valign: ["top", "bottom"].includes(style.get("verticalAlign") ?? "") ? style.get("verticalAlign")! : "middle",
+  // `spacingTop=-7` anula o recuo do draw.io no alto (é o que a exportação daqui escreve): o texto começa na caixa.
+  drop: style.get("spacingTop") === "-7" ? 0 : 4,
 });
 
 /** Um texto dentro (ou ao lado) de `box`; `container` o prende a uma forma ou seta. */
@@ -135,7 +139,7 @@ const textElement = (l: Label, box: Box, container: string | null, wraps: boolea
   const w = wraps && box.w > 0 ? Math.max(box.w, container ? 0 : word) : measured;
   const h = lines.length * l.size * LINE;
   const x = l.align === "left" ? box.x : l.align === "right" ? box.x + box.w - w : box.x + (box.w - w) / 2;
-  const y = l.valign === "top" ? box.y + 4 : l.valign === "bottom" ? box.y + box.h - h - 4 : box.y + (box.h - h) / 2;
+  const y = l.valign === "top" ? box.y + l.drop : l.valign === "bottom" ? box.y + box.h - h - 4 : box.y + (box.h - h) / 2;
   return element("text", { x, y, w, h }, {
     strokeColor: l.color,
     text: value,
