@@ -12,4 +12,4 @@ const page = {
 const context = { addInitScript: async () => {}, newPage: async () => page };
 const browser = { version: () => "de mentira", newContext: async () => context };
 const engine = { launch: async () => browser };
-module.exports = { firefox: engine, chromium: engine, webkit: engine };
+module.exports = { firefox: engine }; // lib.mjs abre o Firefox quando o teste não diz outro

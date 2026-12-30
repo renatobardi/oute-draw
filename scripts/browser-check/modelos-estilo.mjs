@@ -2,11 +2,11 @@
 //  1. "Novo desenho" e a etapa de estilo (Arquitetura e Modelo de dados), a 1280 e 390 px;
 //  2. cada um dos seis cria o desenho; capturas a 1280 e 390 px;
 //  3. (depois) "Estilo do diagrama" > Cor "Forte" e "Contorno": a pintura muda, nada se move, e Ctrl+Z volta;
-//  4. (depois) arrastar uma caixa leva o texto e a seta (seta presa, texto preso e grupo), medido no desenho salvo;
+//  4. (depois) arrastar uma caixa leva o nome e a seta (seta presa e grupo), medido no desenho salvo;
 //  5. (depois) os botões de "Novo desenho", como ele fecha e o teclado com ele aberto;
 //  6. (depois) o cartão do canvas vazio ("Usar um modelo", pede o app com a chave de IA posta, mesmo falsa) põe cada um dos seis;
 //  7. (depois) o painel de estilo num desenho à mão, a 390 px e de 768 a 1100 px;
-//  8. (depois) redimensionar uma caixa leva o texto e a seta presa;
+//  8. (depois) redimensionar uma caixa leva o nome e a seta presa;
 //  9. (depois) o painel de código de Arquitetura e Fluxo recém-criados, "Em branco" e "Desenhar";
 // 10. os seis e "Novo desenho" no tema escuro (`DRAW_FASE=antes` contra um app de antes do #544);
 // 11. pintura misturada num desenho à mão: nenhuma cor marcada, e "Pastel" repinta (`antes` contra o #544);
@@ -14,7 +14,7 @@
 // Uso: PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [DRAW_FASE=antes|depois] [DRAW_SO=1,2,3] node modelos-estilo.mjs
 // Dados de teste só: o repositório é público.
 import { api, base, launch, log, open, shot } from "./lib.mjs";
-import { caixaDe, irmaosDe, MOVER, presosDe, REDIMENSIONAR } from "./modelos-estilo-casos.mjs";
+import { caixaDe, irmaosDe, MOVER, REDIMENSIONAR } from "./modelos-estilo-casos.mjs";
 import { box, group, node } from "../../web/src/models/build.ts";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
@@ -214,11 +214,7 @@ const arrasta = async ({ nome, slug, rotulo, texto }) => {
   confere(Math.hypot(mx, my) > 50, `${rotulo}: a caixa arrastada andou`, `${mx.toFixed(0)}, ${my.toFixed(0)}`);
   // Grupo: quem divide o grupo mais de fora com o alvo anda igual.
   const irmaos = irmaosDe(antes, alvo);
-  if (irmaos.length) {
-    confere(irmaos.every((e) => Math.abs(andou(e)[0] - mx) <= 2 && Math.abs(andou(e)[1] - my) <= 2), `${rotulo}: o grupo andou junto`, `${irmaos.length} elementos`);
-  }
-  const presos = presosDe(antes, moveu);
-  confere(presos.every((e) => Math.abs(andou(e)[0] - mx) <= 2 && Math.abs(andou(e)[1] - my) <= 2), `${rotulo}: o texto preso andou junto`, presos.map((e) => e.text).join(", ") || "sem texto preso nas caixas movidas");
+  confere(irmaos.every((e) => Math.abs(andou(e)[0] - mx) <= 2 && Math.abs(andou(e)[1] - my) <= 2), `${rotulo}: o grupo (a caixa e o nome) andou junto`, `${irmaos.length} elementos`);
   for (const seta of depois.filter((e) => e.type === "arrow" && (e.startBinding || e.endBinding))) {
     const pontas = [[seta.startBinding, seta.points[0]], [seta.endBinding, seta.points.at(-1)]];
     const d = pontas.map(([bind, p]) => daBorda(porId.get(bind.elementId), [seta.x + p[0], seta.y + p[1]]));
@@ -284,7 +280,7 @@ const sequencia = async (page, id, rotulo, antes, depois, alvo, mx) => {
 };
 
 if (SO.includes("4") && FASE === "depois") {
-  log("-- 4. mover uma caixa leva o texto e a seta");
+  log("-- 4. mover uma caixa leva o nome e a seta");
   for (const caso of MOVER) await arrasta(caso);
 }
 
@@ -390,7 +386,7 @@ if (SO.includes("7") && FASE === "depois") {
 }
 
 if (SO.includes("8") && FASE === "depois") {
-  log("-- 8. redimensionar uma caixa com texto e seta presos");
+  log("-- 8. redimensionar uma caixa leva o nome e a seta presa");
   for (const { nome, slug, texto } of REDIMENSIONAR) {
     const { ctx, page } = await nova(1280);
     const id = await criar(page, nome);

@@ -43,9 +43,7 @@ before(async () => {
     const els = elements.map(espia);
     const caixa = casos.caixaDe(els, caso.texto);
     const irmaos = casos.irmaosDe(els, caixa);
-    // Todo elemento do desenho como "o que se moveu": é o máximo que um arrasto pode levar.
-    const presos = casos.presosDe(els, els);
-    rodadas.push({ caso, elements, caixa: caixa.id, irmaos: irmaos.map((e) => e.id), presos: presos.length });
+    rodadas.push({ caso, elements, caixa: caixa.id, irmaos: irmaos.map((e) => e.id) });
   }
   const { result } = await v8.post("Profiler.takePreciseCoverage");
   v8.disconnect();
@@ -59,10 +57,6 @@ test("cada caso acha no desenho do modelo a caixa do texto, e o nome anda junto 
     const t = elements.find((e) => e.type === "text" && e.text === caso.texto);
     assert.ok(irmaos.includes(caixa) && irmaos.includes(t.id), `${caso.nome}, ${caso.texto}`);
   }
-});
-
-test("a conferência do texto preso tem o que conferir em algum caso", () => {
-  assert.ok(rodadas.some((r) => r.presos > 0));
 });
 
 test("nenhum trecho do módulo dos casos fica sem rodar", () => {
