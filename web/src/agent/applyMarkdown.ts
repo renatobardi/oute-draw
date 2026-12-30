@@ -22,11 +22,16 @@ const MAX_READING = 200_000;
 
 /**
  * Sem o escopo `read`, o tamanho se recusa por duas contas que não se misturam, e a soma das duas cabe no documento: a
- * do texto, sozinho num documento, e a do gravado, com tudo apagado (as marcas do que já esteve lá).
+ * do texto, sozinho num documento, e a do gravado, que tem de deixar lugar para o maior texto que cabe sozinho.
  */
 const MAX_ALONE = (MAX_DOCUMENT >> 2) * 3;
-/** O resto, com folga para os cabeçalhos da mudança. */
+/** O resto, com folga para os cabeçalhos da mudança: o que o gravado pode ocupar depois de apagado. */
 const MAX_MARKS = MAX_DOCUMENT - MAX_ALONE - 1024;
+/**
+ * Quantos pedaços o gravado pode ter (cada trecho escrito de uma vez é um): quando o texto não cabe junto, o gravado é
+ * aberto duas vezes, e com mais do que isto as duas não cabem no tempo de uma conversão.
+ */
+const MAX_PIECES = 100_000;
 
 export interface Applied {
   /** A mudança que leva os registros ao texto novo; vazia quando o texto já é o que está lá. */
@@ -68,21 +73,25 @@ const letGo = (levels = TRY_LEVELS): number => {
   return below;
 };
 
-/** O gravado com tudo apagado: o documento, a mudança que apagou e quanto ele ainda ocupa. */
+/** O gravado com tudo apagado: o documento, as mudanças feitas nele (a primeira é a que apagou) e quanto ele ainda ocupa. */
 const emptied = (updates: Uint8Array[]) => {
-  const { doc } = open(updates);
+  const { doc, damaged } = open(updates);
   const made: Uint8Array[] = [];
   doc.on("update", (u: Uint8Array) => made.push(u));
   const fragment = doc.getXmlFragment(DOC_FIELD);
   doc.transact(() => fragment.delete(0, fragment.length));
-  return { doc, made, size: Y.encodeStateAsUpdate(doc).length };
+  return { doc, damaged, made, size: Y.encodeStateAsUpdate(doc).length };
 };
 
-/** Só quanto ele ocupa: a cópia aberta para medir não fica na memória ao lado da que vai ser mudada. */
-const emptiedSize = (updates: Uint8Array[]) => {
-  const { size } = emptied(updates);
+/**
+ * Só as medidas: quanto ele ocupa apagado, e quanto ocupa a mudança que apaga. A cópia aberta para medir não fica na
+ * memória ao lado da que vai ser mudada.
+ */
+const emptiedSizes = (updates: Uint8Array[]) => {
+  const { size, made } = emptied(updates);
+  const erasing = made.reduce((sum, u) => sum + u.length, 0);
   letGo();
-  return size;
+  return { size, erasing };
 };
 
 /** Cada bloco do gravado, e cada cópia que escreveu nele, deixa apagado bem menos do que isto. */
@@ -100,6 +109,20 @@ const mayKeepTooMuch = (doc: Y.Doc) => {
   let marks = doc.store.clients.size;
   for (let item = fragment._start; item; item = item.right) marks++;
   return marks * MARK > MAX_MARKS;
+};
+
+/**
+ * Se o gravado, sozinho, não deixa lugar para o maior texto que cabe sozinho: a recusa de quem não lê que vem do
+ * gravado, e é a mesma para qualquer texto. Sem registro estragado, o que conta é o gravado com tudo apagado. Com um,
+ * não há estado que substitua os registros: eles ficam, e ao lado deles vai a mudança que apaga tudo.
+ */
+const storedAloneIsTooLarge = (doc: Y.Doc, updates: Uint8Array[], size: number, damaged: boolean) => {
+  let pieces = 0;
+  for (const structs of doc.store.clients.values()) pieces += structs.length;
+  if (pieces > MAX_PIECES) return true;
+  if (damaged) return size + emptiedSizes(updates).erasing > MAX_MARKS;
+  // Apagar tudo não deixa mais do que o dobro do que está gravado: abaixo disso nem se mede.
+  return 2 * size > MAX_MARKS && mayKeepTooMuch(doc) && emptiedSizes(updates).size > MAX_MARKS;
 };
 
 /**
@@ -156,75 +179,84 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   const whole = blind ? alone(LAST_CLIENT) : null;
   if (whole && whole.length > MAX_ALONE) return { tooLarge: true };
 
-  const { doc, damaged, unreadable } = open(updates);
-  if (unreadable) return { unreadable: true };
-  if (damaged) warnings.add(DAMAGED);
-  // A conta do gravado. Apagar tudo não deixa mais do que o dobro do que está gravado: abaixo disso nem se mede. Com um
-  // registro estragado não há estado que substitua os registros, e o dobro é o teto do que a mudança lhes soma.
   const size = updates.reduce((sum, u) => sum + u.length, 0);
-  if (blind && 2 * size > MAX_MARKS && (damaged || (mayKeepTooMuch(doc) && emptiedSize(updates) > MAX_MARKS))) return { storedTooLarge: true };
-
-  /** O documento gravado como quem mandou o Markdown o leu, para saber o que ele mudou. */
-  const readingOf = (old: JSONContent[]): Reading[] | null => {
-    let read, seen;
-    try {
-      read = agentLines({ type: "doc", content: old }, MAX_READING);
-      seen = parse(read.markdown);
-    } catch (error) {
-      // Não cabe no que se compara, ou a leitura escreve algo que aqui se recusa: não há como ter voltado igual.
-      if (error instanceof MarkdownRefused || error instanceof MarkdownTooLarge) return null;
-      throw error;
-    }
-    const keys = nodesOf(seen.blocks).map((n) => keyOf(n.toJSON() as JSONContent));
-    // Um bloco pode ser lido como vários, e vários como um: os que dividem alguma linha andam juntos.
-    const out: Reading[] = [];
-    let k = 0;
-    for (const [i, [first, last]] of read.lines) {
-      while (k < keys.length && seen.lines[k][1] <= first) k++;
-      const before = out.at(-1);
-      if (before && before.keys.length && k > 0 && before.lastLine >= first) before.old.push(i);
-      else out.push({ old: [i], keys: [], lastLine: -1 });
-      const group = out[out.length - 1];
-      for (; k < keys.length && seen.lines[k][0] <= last; k++) {
-        group.keys.push(keys[k]);
-        group.lastLine = seen.lines[k][1] - 1;
-      }
-    }
-    return out;
-  };
-
-  const rewrites = new Rewrites();
-  const changes: Uint8Array[] = [];
-  doc.on("update", (u: Uint8Array) => changes.push(u));
-  // Sempre dentro do próprio documento: uma mudança feita noutro pode trazer o número de cópia de quem já escreveu
-  // aqui (o interpretador sorteia poucos), e o Yjs a ignoraria como já sabida.
-  doc.transact(() =>
-    mergeChildren(doc, doc.getXmlFragment(DOC_FIELD), fresh, rewrites, {
-      readingOf,
-      changed: (node) => {
-        if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
-      },
-    }),
-  );
-  if (rewrites.any()) warnings.add(REWRITTEN);
-  const answer = (made: Uint8Array[], state: Uint8Array): ApplyAnswer => ({
+  const answer = (made: Uint8Array[], state: Uint8Array, damaged: number): Applied => ({
     update: made.length > 1 ? Y.mergeUpdates(made) : (made[0] ?? new Uint8Array()),
     state,
     damaged: damaged > 0,
     ownWarnings,
     warnings: [...warnings],
   });
-  const state = Y.encodeStateAsUpdate(doc);
-  if (state.length <= MAX_DOCUMENT) return answer(changes, state);
+
+  /** A junção com o gravado. `null` quando o resultado não cabe: nada do que ela montou fica com quem chamou. */
+  const join = (): ApplyAnswer | null => {
+    const { doc, damaged, unreadable } = open(updates);
+    if (unreadable) return { unreadable: true };
+    if (damaged) warnings.add(DAMAGED);
+    if (blind && storedAloneIsTooLarge(doc, updates, size, damaged > 0)) return { storedTooLarge: true };
+
+    /** O documento gravado como quem mandou o Markdown o leu, para saber o que ele mudou. */
+    const readingOf = (old: JSONContent[]): Reading[] | null => {
+      let read, seen;
+      try {
+        read = agentLines({ type: "doc", content: old }, MAX_READING);
+        seen = parse(read.markdown);
+      } catch (error) {
+        // Não cabe no que se compara, ou a leitura escreve algo que aqui se recusa: não há como ter voltado igual.
+        if (error instanceof MarkdownRefused || error instanceof MarkdownTooLarge) return null;
+        throw error;
+      }
+      const keys = nodesOf(seen.blocks).map((n) => keyOf(n.toJSON() as JSONContent));
+      // Um bloco pode ser lido como vários, e vários como um: os que dividem alguma linha andam juntos.
+      const out: Reading[] = [];
+      let k = 0;
+      for (const [i, [first, last]] of read.lines) {
+        while (k < keys.length && seen.lines[k][1] <= first) k++;
+        const before = out.at(-1);
+        if (before && before.keys.length && k > 0 && before.lastLine >= first) before.old.push(i);
+        else out.push({ old: [i], keys: [], lastLine: -1 });
+        const group = out[out.length - 1];
+        for (; k < keys.length && seen.lines[k][0] <= last; k++) {
+          group.keys.push(keys[k]);
+          group.lastLine = seen.lines[k][1] - 1;
+        }
+      }
+      return out;
+    };
+
+    const rewrites = new Rewrites();
+    const changes: Uint8Array[] = [];
+    doc.on("update", (u: Uint8Array) => changes.push(u));
+    // Sempre dentro do próprio documento: uma mudança feita noutro pode trazer o número de cópia de quem já escreveu
+    // aqui (o interpretador sorteia poucos), e o Yjs a ignoraria como já sabida.
+    doc.transact(() =>
+      mergeChildren(doc, doc.getXmlFragment(DOC_FIELD), fresh, rewrites, {
+        readingOf,
+        changed: (node) => {
+          if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
+        },
+      }),
+    );
+    if (rewrites.any()) warnings.add(REWRITTEN);
+    const joined = answer(changes, Y.encodeStateAsUpdate(doc), damaged);
+    // O que o servidor guarda tem de caber: o estado, ou, com um registro estragado, a mudança ao lado dos registros.
+    // Quem lê recebe do servidor a recusa do que não coube ao lado deles, como sempre.
+    const kept = blind && joined.damaged ? size + joined.update.length : joined.state.length;
+    return kept <= MAX_DOCUMENT ? joined : null;
+  };
+  const joined = join();
+  if (joined) return joined;
   if (!whole) return { tooLarge: true };
 
   // A junção não coube, e isso depende do que havia: para quem não pode saber, tudo sai e o texto entra inteiro, o que
-  // cabe sempre depois das duas contas. O número de cópia tem de ser um que o documento não conhece.
+  // cabe sempre depois das duas contas. O gravado é aberto de novo, e antes disso a junção sai da memória: os dois não
+  // cabem nela lado a lado. O número de cópia tem de ser um que o documento não conhece.
+  letGo();
   const bare = emptied(updates);
   let client = LAST_CLIENT;
   while (bare.doc.store.clients.has(client)) client--;
   Y.applyUpdate(bare.doc, client === LAST_CLIENT ? whole : alone(client));
-  return answer(bare.made, Y.encodeStateAsUpdate(bare.doc));
+  return answer(bare.made, Y.encodeStateAsUpdate(bare.doc), bare.damaged);
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */

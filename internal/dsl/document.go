@@ -71,8 +71,11 @@ var ErrMarkdownOverLimit = errors.New("markdown too large to convert")
 // an ErrDocumentTooLarge too.
 var ErrResultTooLarge = fmt.Errorf("the result: %w", ErrDocumentTooLarge)
 
-// ErrHistoryTooLarge: what the stored document keeps of all that was ever in it is too much for
-// ApplyMarkdownUnread, whatever the Markdown. It is an ErrDocumentTooLarge too.
+// ErrHistoryTooLarge: the stored document, by itself, is too much for ApplyMarkdownUnread,
+// whatever the Markdown: it has more pieces than are opened twice in the time of a conversion,
+// or it leaves no room for the largest Markdown accepted (what it keeps with everything erased
+// or, with a record that cannot be read, the records and the change that erases). It is an
+// ErrDocumentTooLarge too.
 var ErrHistoryTooLarge = fmt.Errorf("the history: %w", ErrDocumentTooLarge)
 
 // MarkdownError is Markdown that is not converted: nested too deep, too many parts, a figure
@@ -109,7 +112,7 @@ func (e *Engine) ApplyMarkdown(ctx context.Context, updates [][]byte, markdown s
 // size says nothing of the text there: it comes either from the Markdown alone
 // (ErrResultTooLarge) or from the stored document alone, for any Markdown
 // (ErrHistoryTooLarge). When what is kept and what comes in do not fit together, everything
-// goes out and the Markdown comes in whole.
+// goes out and the Markdown comes in whole: the stored document is opened a second time for it.
 func (e *Engine) ApplyMarkdownUnread(ctx context.Context, updates [][]byte, markdown string) (Applied, error) {
 	return e.applyMarkdown(ctx, "drawApplyMarkdownUnread", updates, markdown)
 }
