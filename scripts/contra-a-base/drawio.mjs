@@ -7,7 +7,8 @@
 // agrupar, escrever, pintar, girar e reabrir o `.drawio` exportado. Depois de cada uma, compara o arquivo que as duas
 // escrevem. Fica fora, porque a #554 manda mudar, só o estilo do texto solto novo: o `verticalAlign`, que passou de
 // `top` para `middle`, e o `whiteSpace=wrap`, que sai do texto que o canvas não quebra. Os dois são conferidos à parte:
-// todo texto solto novo do PR diz `middle`, e a quebra fica só nos de largura fixa (`autoResize: false`).
+// as células que mudam são uma por texto solto novo, todas passam a `middle`, e a quebra fica só nos de largura fixa
+// (`autoResize: false`). Célula que veio de um arquivo sai igual nas duas.
 // carga: desenhos de 30 mil elementos (textos soltos, setas com nome, no mesmo lugar ou espalhados, texto enorme).
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -76,7 +77,6 @@ const FILES = { f1: { id: "f1", mimeType: "image/png", dataURL: "data:image/png;
 /** O estilo de texto solto novo que a base escreve e que o PR muda (ver o começo do arquivo). */
 const NEW_TEXT = /style="text;(?:whiteSpace=wrap;)?html=1;strokeColor=none;fillColor=none;verticalAlign=(?:top|middle);/g;
 const blind = (xml) => xml.replace(NEW_TEXT, 'style="text;html=1;strokeColor=none;fillColor=none;');
-const count = (xml, pattern) => (xml.match(pattern) ?? []).length;
 
 if (mode === "compara") {
   const { readDrawio } = await load(here, "drawio-read.ts");
@@ -131,12 +131,25 @@ if (mode === "compara") {
 
     const source = { elements, files, title: "desenho <&>" };
     const [base, pr] = [write.base(source), write.pr(source)];
-    const fresh = elements.filter((e) => !e.isDeleted && e.type === "text" && !e.customData && !(e.containerId && elements.some((c) => !c.isDeleted && c.id === e.containerId)));
+    // Texto solto novo para o exportador: o que não é nome de outro elemento nem a célula que veio de um arquivo (a
+    // cópia de uma delas é nova).
+    const alive = elements.filter((e) => !e.isDeleted);
+    const ids = new Set(alive.map((e) => e.id));
+    const mains = new Map();
+    for (const e of alive) if (e.customData?.drawio?.part === "main" && !mains.has(e.customData.drawio.id)) mains.set(e.customData.drawio.id, e);
+    const fresh = alive.filter((e) => {
+      const meta = e.customData?.drawio;
+      if (e.type !== "text" || (e.containerId && ids.has(e.containerId))) return false;
+      return meta?.part === "main" ? mains.get(meta.id) !== e : !(meta && mains.has(meta.id));
+    });
+    const [was, now] = [base.match(/<mxCell [^>]*>/g), pr.match(/<mxCell [^>]*>/g)];
+    const changed = was.flatMap((cell, k) => (cell === now[k] ? [] : [[cell, now[k]]]));
     const wrong = [];
     if (blind(base) !== blind(pr)) wrong.push("o arquivo difere além do estilo do texto solto");
-    if (count(pr, /strokeColor=none;fillColor=none;verticalAlign=top;/g) !== count(base, /strokeColor=none;fillColor=none;verticalAlign=top;/g) - fresh.length) wrong.push("sobrou texto solto novo no alto");
-    const fixed = fresh.filter((e) => e.autoResize === false).length;
-    if (count(base, /style="text;whiteSpace=wrap;/g) - count(pr, /style="text;whiteSpace=wrap;/g) !== fresh.length - fixed) wrong.push("a quebra de linha não ficou só nos de largura fixa");
+    if (changed.length !== fresh.length) wrong.push(`${changed.length} células mudaram, e há ${fresh.length} textos soltos novos`);
+    if (!changed.every(([a, b]) => a.includes("verticalAlign=top;") && b.includes("verticalAlign=middle;"))) wrong.push("sobrou texto solto novo no alto");
+    const unwrapped = changed.filter(([, b]) => !b.includes("whiteSpace=wrap;")).length;
+    if (unwrapped !== fresh.filter((e) => e.autoResize !== false).length) wrong.push("a quebra de linha não ficou só nos de largura fixa");
     if (wrong.length) {
       differences++;
       console.log(`operação ${n + 1} (${op}): ${wrong.join("; ")}`);
