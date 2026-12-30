@@ -14,6 +14,7 @@
 // Uso: PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [DRAW_FASE=antes|depois] [DRAW_SO=1,2,3] node modelos-estilo.mjs
 // Dados de teste só: o repositório é público.
 import { api, base, launch, log, open, shot } from "./lib.mjs";
+import { TEXTOS } from "./modelos-estilo-textos.mjs";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
 const FASE = process.env.DRAW_FASE ?? "depois";
@@ -278,13 +279,13 @@ const comTexto = (texto) => (els) => {
 
 if (SO.includes("4") && FASE === "depois") {
   log("-- 4. mover uma caixa leva o texto e a seta");
-  await arrasta("Arquitetura", "arquitetura", "Arquitetura, Banco (seta presa e texto)", comTexto("Banco de dados"));
-  await arrasta("Arquitetura", "arquitetura-grupo", "Arquitetura, Aplicação (no quadro Servidor)", comTexto("Aplicação"));
-  await arrasta("Fluxo", "fluxo", "Fluxo, losango", comTexto("Aprovado?"));
-  await arrasta("Sequência", "sequencia", "Sequência, participante API", comTexto("API"));
-  await arrasta("Modelo de dados", "modelo-de-dados", "Modelo de dados, Usuário (grupo, texto e seta)", comTexto("id · nome · e-mail"));
-  await arrasta("Roadmap", "roadmap", "Roadmap, barra Descoberta", comTexto("Descoberta"));
-  await arrasta("Retro", "retro", "Retro, coluna Bom (grupo)", comTexto("Bom"));
+  await arrasta("Arquitetura", "arquitetura", "Arquitetura, Banco (seta presa e texto)", comTexto(TEXTOS.architecture.banco));
+  await arrasta("Arquitetura", "arquitetura-grupo", "Arquitetura, Aplicação (no quadro Servidor)", comTexto(TEXTOS.architecture.aplicacao));
+  await arrasta("Fluxo", "fluxo", "Fluxo, losango", comTexto(TEXTOS.flow.decisao));
+  await arrasta("Sequência", "sequencia", "Sequência, participante API", comTexto(TEXTOS.sequence.participante));
+  await arrasta("Modelo de dados", "modelo-de-dados", "Modelo de dados, Usuário (grupo, texto e seta)", comTexto(TEXTOS["data-model"].entidade));
+  await arrasta("Roadmap", "roadmap", "Roadmap, barra Descoberta", comTexto(TEXTOS.roadmap.barra));
+  await arrasta("Retro", "retro", "Retro, coluna Bom (grupo)", comTexto(TEXTOS.retro.coluna));
 }
 
 if (SO.includes("5") && FASE === "depois") {
@@ -392,11 +393,11 @@ if (SO.includes("8") && FASE === "depois") {
   log("-- 8. redimensionar uma caixa com texto e seta presos");
   const casos = [
     // A entidade é um grupo: Ctrl+clique pega só a caixa dos atributos, com o texto e a seta presos.
-    ["Modelo de dados", "modelo-de-dados", "id · nome · e-mail", true],
-    ["Retro", "retro", "Bom", true],
-    ["Roadmap", "roadmap", "Entrega", false],
+    ["Modelo de dados", "modelo-de-dados", TEXTOS["data-model"].entidade, true],
+    ["Retro", "retro", TEXTOS.retro.coluna, true],
+    ["Roadmap", "roadmap", TEXTOS.roadmap.outra, false],
     // No diagrama por código o nó e o nome são um grupo: o clique pega os dois.
-    ["Fluxo", "fluxo", "Revisar", false],
+    ["Fluxo", "fluxo", TEXTOS.flow.passo, false],
   ];
   for (const [nome, slug, texto, sozinha] of casos) {
     const { ctx, page } = await nova(1280);
