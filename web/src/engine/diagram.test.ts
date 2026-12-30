@@ -2391,7 +2391,7 @@ type Feito = { inicio: El[]; gravado: El[]; depois: El[]; copias: Map<string, st
 const MOVIMENTOS = 4;
 
 /** Um gesto inteiro sobre `inicio`, com o seguidor chamado como `excalidraw.tsx` o chama (a cada movimento, ao soltar e com a mão solta). */
-const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<string>, [dx, dy]: [number, number], quando: Quando): Feito => {
+const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<string>, [dx, dy]: [number, number], quando: Quando, colega?: { ids: Set<string>; em: number; por: [number, number] }): Feito => {
   const clique = porId(inicio);
   const copias = new Map<string, string>();
   // As formas a que a biblioteca recalcula as setas no desfazer e no refazer: as que andaram e, com Alt, as das setas que trocaram de forma.
@@ -2431,6 +2431,11 @@ const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<stri
         for (const end of [e.startBinding, e.endBinding, a, b]) if (end?.elementId) tocadas.add(end.elementId);
         return { ...e, startBinding: a, endBinding: b, version: e.version + 1 };
       });
+    }
+    if (colega?.em === k) {
+      // O colaborador move a peça dele: chega pronta, e a tela a aceita antes de o seguidor olhar.
+      now = now.map((e) => (colega.ids.has(e.id) ? { ...e, x: e.x + colega.por[0], y: e.y + colega.por[1], version: e.version + 5, versionNonce: 77 } : e));
+      follow.accept(now.filter((e) => colega.ids.has(e.id)));
     }
     now = settle(follow, now, false);
   }
@@ -2745,5 +2750,50 @@ test("regra inteira em sequência: dois gestos em seguida (o segundo: arrastar a
   }
   const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave} (por exemplo: ${exemplo.get(chave)})`);
   console.log(`# regra em sequência: ${combinacoes} combinações, ${ruins} falham; ${foraDoUso} fora do uso normal (cópia por cima da original)`);
+  assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
+});
+
+test("colaborador no meio de um Alt e arrastar: o passo que ele moveu fica onde ele pôs, em qualquer movimento do gesto (antes, junto e depois do Alt), a cópia e o resto ficam no lugar e o seguidor para de escrever; raia nas duas direções e grupo de dois níveis, toda seleção sem o passo dele (#589)", async () => {
+  const cenas: { nome: string; els: El[]; por: [number, number] }[] = [];
+  for (const direction of ["direita", "baixo"]) {
+    const els = await scene(RAIA(direction));
+    const [g1, g2] = [laneBox(els, "g1"), laneBox(els, "g2")];
+    cenas.push({ nome: `raia para ${direction}`, els, por: stackAxis(els) === "y" ? [30, (g2.y - g1.y) * 2.5] : [(g2.x - g1.x) * 2.5, 30] });
+  }
+  cenas.push({ nome: "grupo de dois níveis", els: await scene(GROUPS), por: [40, 260] });
+  const contagem = new Map<string, number>();
+  const exemplo = new Map<string, string>();
+  let [combinacoes, ruins] = [0, 0];
+  for (const cena of cenas) {
+    const passos = [...new Set(cena.els.filter((e) => dsl(e).k === "node").map((e) => unitOf(e)!))];
+    for (const { nome, quem } of selecoesDaRegra(cena.els).filter((x) => !x.nome.includes("só a caixa")))
+      for (const passo of passos) {
+        const dele = new Set(cena.els.filter((e) => unitOf(e) === passo).map((e) => e.id));
+        if ([...dele].some((id) => quem.has(id))) continue;
+        for (const quando of ["alt", "alt no meio"] as const)
+          for (let em = 1; em <= MOVIMENTOS; em++) {
+            combinacoes++;
+            const falhas = new Set<string>();
+            const follow = followDiagram(() => 1000);
+            follow.behind(cena.els, true);
+            const f = gestoDaBiblioteca(follow, cena.els, quem, cena.por, quando, { ids: dele, em, por: [0, 17] });
+            const d = porId(f.depois);
+            for (const e of cena.els) {
+              if (quem.has(e.id) || e.type === "arrow" || dsl(e).k === "epill" || dsl(e).k === "elabel") continue;
+              if (!mesmoLugar(e, d.get(e.id)!, dele.has(e.id) ? [0, 17] : [0, 0])) falhas.add(dele.has(e.id) ? "o passo do colaborador não ficou onde ele pôs" : `o que não estava selecionado andou (${dsl(e).k})`);
+            }
+            for (const [de, para] of f.copias) if (cena.els.find((e) => e.id === de)!.type !== "arrow" && !mesmoLugar(cena.els.find((e) => e.id === de)!, { ...d.get(para)!, points: cena.els.find((e) => e.id === de)!.points })) falhas.add("a cópia saiu do lugar");
+            if (follow.behind(f.depois, true).patches.size) falhas.add("o seguidor continua escrevendo");
+            if (falhas.size) ruins++;
+            for (const falha of falhas) {
+              const chave = `${quando}, colaborador no movimento ${em}: ${falha}`;
+              contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
+              if (!exemplo.has(chave)) exemplo.set(chave, `${cena.nome}, ${nome}, passo ${passo}`);
+            }
+          }
+      }
+  }
+  const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave} (por exemplo: ${exemplo.get(chave)})`);
+  console.log(`# colaborador no Alt: ${combinacoes} combinações, ${ruins} falham`);
   assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
 });
