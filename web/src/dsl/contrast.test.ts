@@ -267,3 +267,30 @@ test("na vista isométrica o tracejado é do externo: entra e sai com o papel, e
   for (const e of outside.filter((e) => ids.includes(e.id))) assert.deepEqual([e.strokeStyle, e.fillStyle], ["dashed", "hachure"], e.id);
   for (const e of apply(outside, { role: { ids, role: "servico" } }).filter((e) => ids.includes(e.id))) assert.deepEqual([e.strokeStyle, e.fillStyle], ["solid", "hachure"], e.id);
 });
+
+test("trocar o papel no repintar de Cor tira a trama que o Alto contraste deu pelo papel de antes", async () => {
+  // Sem a paleta no desenho (o "Aplicar" a tirou), a forma ainda tem a cara do Alto contraste, e ganha outro papel.
+  const plain = await scene(SOURCE);
+  const left = apply([...plain, ...handShapes()], { style: { palette: "contraste" } }).filter((e) => e.id.startsWith("hand-"));
+  for (const role of ROLES)
+    for (const e of apply([...plain, ...left], { role: { ids: left.map((e) => e.id), role } }).filter((e) => e.id.startsWith("hand-")))
+      assert.deepEqual([e.strokeStyle, e.fillStyle, e.strokeWidth], ["solid", "solid", 1], `${e.id} vira ${role}`);
+});
+
+test("na vista isométrica, trocar o papel repinta as laterais junto, com e sem o Alto contraste", async () => {
+  const saved = await scene(`estilo vista: isométrica\n${SOURCE}`);
+  const face = (e: El) => [e.strokeColor, e.strokeWidth, e.fillStyle];
+  for (const palette of [undefined, "contraste"] as const) {
+    const from = palette ? apply(saved, { style: { palette } }) : saved;
+    for (const node of from.filter((e) => kind(e) === "node")) {
+      const id = (node.customData!.dsl as { id: string }).id;
+      for (const role of ROLES) {
+        const out = apply(from, { role: { ids: [node.id], role } });
+        const top = out.find((e) => e.id === node.id)!;
+        const sides = out.filter((e) => kind(e) === "nside" && (e.customData!.dsl as { id: string }).id === id);
+        assert.ok(sides.length > 0, id);
+        for (const side of sides) assert.deepEqual(face(side), face(top), `${side.id} com o papel ${role}, ${palette ?? "sem paleta"}`);
+      }
+    }
+  }
+});
