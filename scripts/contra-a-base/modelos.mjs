@@ -7,7 +7,7 @@
 // (plano e isométrico) e ler o código de volta, e o roteiro de produção escolher o cartão pelo nome.
 // Fica fora, porque a issue manda mudar: os dez modelos novos. Eles são tirados do resultado do PR antes de comparar;
 // a ordem dos antigos entre si tem de ser a mesma. Por isso o Enter só é comparado quando o primeiro achado do PR não é
-// um modelo novo ("eventos", por exemplo, passa a achar também "Arquitetura por eventos").
+// um modelo novo ("eventos", por exemplo, passa a achar também "Arquitetura de eventos").
 // carga: o catálogo inteiro dez vezes: a miniatura de cada cartão, como "Novo desenho" calcula ao abrir, e 200 buscas.
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";

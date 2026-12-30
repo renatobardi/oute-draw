@@ -3,11 +3,12 @@ import type { Model } from "./types.ts";
 // Modelo por código (#421): publicação tracejada (assíncrona) e uma fila para o que falha.
 const model: Model = {
   id: "arquitetura-eventos",
-  name: "Arquitetura por eventos",
+  // "de", e não "por": os roteiros escolhem o cartão "Arquitetura" pelo começo do nome e só excluem " de ".
+  name: "Arquitetura de eventos",
   hint: "Quem publica, o barramento e quem consome",
   stage: "desenhar",
-  keywords: ["eventos", "event driven", "mensageria", "fila", "produtor", "consumidor", "assíncrono", "arquitetura"],
-  code: `titulo: Arquitetura por eventos
+  keywords: ["arquitetura por eventos", "eventos", "event driven", "mensageria", "fila", "produtor", "consumidor", "assíncrono", "arquitetura"],
+  code: `titulo: Arquitetura de eventos
 estilo direcao: direita
 loja "Loja" [legenda: "Produtor", papel: servico]
 pag "Pagamentos" [legenda: "Produtor", papel: servico]

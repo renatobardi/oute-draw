@@ -188,4 +188,6 @@ test("a busca acha cada um pelo nome e pelas palavras, sem acento nem caixa, e o
 
 test("digitar o nome de um dos dez e apertar Enter escolhe o próprio", () => {
   for (const id of IDS) assert.equal(filterModels(MODELS, modelOf(id).name)[0].id, id, modelOf(id).name);
+  // O nome da issue continua a achar o modelo.
+  assert.equal(filterModels(MODELS, "arquitetura por eventos")[0].id, "arquitetura-eventos");
 });

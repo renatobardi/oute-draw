@@ -1,5 +1,5 @@
 // O roteiro de produção escolhe o modelo pelo começo do nome do cartão (`createFromModel`, em e2e/prod). Um modelo
-// novo cujo nome começa com o de outro ("Arquitetura por eventos") faria o clique achar dois cartões e falhar.
+// novo cujo nome começa com o de outro ("Arquitetura por eventos", por exemplo) faria o clique achar dois cartões e falhar.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

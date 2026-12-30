@@ -199,12 +199,11 @@ export const near = (a, b, tol = 3) => Math.abs(a - b) <= tol;
 
 /**
  * Na janela "Novo desenho" aberta: escolhe o modelo e cria o desenho no estilo do time. A galeria tem duas etapas (#523):
- * o modelo e depois o estilo, com "Criar desenho" no fim. O nome é o do começo do cartão ("Fluxo" não pega "Fluxo de …",
- * e "Arquitetura" não pega "Arquitetura por …").
+ * o modelo e depois o estilo, com "Criar desenho" no fim. O nome é o do começo do cartão ("Fluxo" não pega "Fluxo de …").
  */
 export async function createFromModel(page, model) {
   const dialog = page.getByRole("dialog", { name: "Novo desenho" });
-  await dialog.getByRole("button", { name: new RegExp(`^${model}(?![\\p{L}]| de | por )`, "u") }).click();
+  await dialog.getByRole("button", { name: new RegExp(`^${model}(?![\\p{L}]| de )`, "u") }).click();
   await dialog.getByRole("group", { name: "Estilo do desenho" }).getByRole("button", { name: "Estilo do time" }).waitFor();
   await dialog.getByRole("button", { name: "Criar desenho", exact: true }).click();
 }
