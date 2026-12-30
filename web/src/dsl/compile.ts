@@ -24,7 +24,11 @@ export interface DslDocument {
   source: string;
   /** O modo do diagrama: na sequência (#382) o desenho se lê como participantes e mensagens; na raia (#439), cada grupo é uma faixa; na tabela (#440), cada nó é uma entidade, ou não há nó e o quadro traz as células; na grade (#441), cada nó é um cartão. */
   kind?: DiagramKind;
+  /** Por id do elemento, o traço e a trama postos à mão que coincidem com o que o repintar daria: sem a nota, seriam trocados. */
+  byHand?: Record<string, HandTexture>;
 }
+
+export type HandTexture = Partial<Record<"strokeStyle" | "fillStyle", unknown>>;
 
 export type DslMeta =
   // `iso` (#447): o nó é um bloco; `shape` guarda a `forma` do código, que na vista isométrica não muda o desenho.

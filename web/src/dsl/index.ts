@@ -1,6 +1,7 @@
 // Porta de entrada da linguagem de diagrama para o app.
 
 import { PAPER, ROLE_COLORS } from "./colors.ts";
+import type { DslDocument } from "./compile.ts";
 import { ROLE_IDS, decompile, metaOf, readDoc, type Decompiled, type SceneElement } from "./decompile.ts";
 import { isMermaidFlowchart, parseMermaid } from "./mermaid.ts";
 import { isMermaidEr, parseMermaidEr } from "./mermaid-er.ts";
@@ -178,9 +179,17 @@ export const restyleScene = (elements: readonly SceneElement[], change: StyleCha
 
   // Sem documento (parte de um diagrama colada de outro desenho), o primeiro nó ou grupo passa a guardar o estilo.
   const el = holder?.el ?? elements.find((e) => !e.isDeleted && ["node", "group", "board"].includes(metaOf(e)?.k ?? ""));
-  if (change.style && el) {
+  if (el && (change.style || holder)) {
     const meta = el.customData!.dsl as Record<string, unknown>;
-    const doc = holder ? { ...holder.doc, style, source: withStyle(holder.doc.source, change.style) } : { lang: "pt", style, source: "" };
+    const source = holder && change.style ? withStyle(holder.doc.source, change.style) : holder?.doc.source;
+    const { byHand, ...doc }: Partial<DslDocument> = holder ? { ...holder.doc, style, source } : { lang: "pt", style, source: "" };
+    // O desenho pode vir de fora: só um objeto é lido como as notas.
+    const notes = new Map(byHand && typeof byHand === "object" ? Object.entries(byHand) : []);
+    for (const [id, note] of out.notes) {
+      if (note) notes.set(id, note);
+      else notes.delete(id);
+    }
+    if (notes.size) Object.assign(doc, { byHand: Object.fromEntries(notes) });
     if (JSON.stringify(doc) !== JSON.stringify(holder?.doc)) {
       const before = out.patches.get(el.id);
       const customData = (before?.customData ?? el.customData) as Record<string, unknown>;
