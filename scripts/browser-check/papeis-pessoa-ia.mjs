@@ -4,7 +4,7 @@
 //   3. Configurações > Estilo do time: oito linhas de cor; uma paleta salva com seis papéis abre (as duas novas na cor
 //      padrão) e salva sem erro.
 //   4. Código: `papel: pessoa` e `papel: ia` desenham com as cores novas.
-//   5. Teclado com o painel Propriedades aberto e foco no papel: Delete, Backspace, Esc, Tab e setas (o que muda é dito).
+//   5. Teclado com o painel Propriedades aberto e foco no papel: Delete, Backspace, Esc, Tab e setas não mudam o desenho salvo.
 //   6. De 768 a 1100 px, com o painel aberto e fechado.
 // Dados de teste só: o repositório é público. Uso:
 //   PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [PLAYWRIGHT_EXECUTABLE=…] node papeis-pessoa-ia.mjs [antes|depois]
@@ -127,10 +127,12 @@ for (const theme of !so.includes("editor") ? [] : (process.env.DRAW_TEMA ? [proc
 
     // Teclado, com o foco no chip do papel (o painel está aberto, com tudo selecionado): o que cada tecla faz no desenho.
     // Delete e Backspace estão na lista: o painel de propriedades é de uma seleção, e a seleção é do desenho.
+    // Cada leitura espera o salvamento (#553): o editor grava 1,2 s depois, e antes disso o servidor ainda tem o de antes.
+    await esperarSalvo(page);
     const antesTeclas = await cena(page, id);
     const chip = props.locator("button[aria-pressed]").first();
     await chip.focus();
-    log(`painel Propriedades aberto antes das teclas: ${(await props.count()) === 1}`);
+    expect(await chip.evaluate((el) => el === document.activeElement), "o foco está num chip do painel Propriedades antes das teclas");
     const feitas = [];
     for (const key of ["Delete", "Backspace", "Tab", "Shift+Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Escape"]) {
       await page.keyboard.press(key);
@@ -141,7 +143,7 @@ for (const theme of !so.includes("editor") ? [] : (process.env.DRAW_TEMA ? [proc
         break;
       }
     }
-    log(`teclado com o painel Propriedades aberto: ${feitas.length ? `mudou o desenho em ${feitas[0]}` : "Delete, Backspace, Tab, setas e Esc não mudaram o desenho"}`);
+    expect(feitas.length === 0, `teclado com o painel Propriedades aberto: ${feitas.length ? `mudou o desenho em ${feitas[0]}` : "Delete, Backspace, Tab, setas e Esc não mudaram o desenho"}`);
     log(`  (elementos antes ${antesTeclas.length}, depois ${(await cena(page, id)).length})`);
     await ctx.close();
   }
