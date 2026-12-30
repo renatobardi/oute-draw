@@ -27,8 +27,10 @@ A lista é a tabela `auditRules`. Uma rota nova que escreve, ou que exporta, ent
 motivo; `TestEveryWriteIsAuditedOrSaysWhyNot` percorre as rotas e falha enquanto isso não for feito.
 
 - **Filtros da tela:** por ação, por pessoa e por período, aplicados no servidor sobre o registro inteiro, página a
-  página (#497): `?action=`, `?actor=` (o id da conta), `?from=` e `?to=` (RFC 3339; `from` entra, `to` fica de fora).
-  Ação que não está na lista, id ou data fora do formato respondem 400. "Pessoa" oferece os membros e todos os que
+  página (#497): `?action=`, `?actor=` (o id da conta), `?from=` e `?to=` (RFC 3339, do ano 2000 ao 9999
+  em UTC; `from` entra, `to` fica de fora). Ação que não está na lista, id ou data fora do formato respondem 400. A
+  tela mantém o período dentro dessa faixa em qualquer fuso: o que ela pede o servidor aceita, e um teste dos dois
+  lados confere (`web/test/support/list-requests.txt`). "Pessoa" oferece os membros e todos os que
   têm linhas no registro, mesmo tendo saído; a primeira página os traz em `people`. As linhas da plataforma e as de
   uma conta excluída não têm pessoa a escolher.
 - **Quando grava:** depois que o pedido deu certo. Se a gravação falhar, o que foi feito fica feito e o log do app
