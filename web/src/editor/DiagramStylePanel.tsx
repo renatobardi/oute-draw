@@ -59,7 +59,12 @@ export const DiagramStylePanel = ({
   // Em tela estreita o painel cobriria o desenho: abre pelo botão.
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div
+      className="flex flex-col items-start gap-2"
+      // O canvas cancela o Espaço no documento (é o "arrastar a tela"), e o botão em foco não seria acionado.
+      // Só com o foco do teclado: depois de um clique, segurar Espaço continua arrastando a tela.
+      onKeyDown={(e) => e.key === " " && (e.target as HTMLElement).matches(":focus-visible") && e.stopPropagation()}
+    >
       <button
         type="button"
         aria-label="Estilo do diagrama"
