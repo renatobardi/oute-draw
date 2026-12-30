@@ -2245,3 +2245,241 @@ for (const [name, order] of [["enviar o nó para trás", (els: El[]) => toBack(e
     assert.deepEqual(delta(first, now, "dsl-n-cliente").map(Math.round), [0, 0]);
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// A regra inteira do Alt e arrastar e do Ctrl+Z (#589, 13ª auditoria), com a biblioteca imitada pelo código dela
+// (`@excalidraw/excalidraw` 0.18.1, dist/dev/index.js, o `if (event.altKey && !pointerDownState.hit.hasBeenDuplicated)` do arrasto;
+// chunk-4FTI6OG3.js, `fixBindingsAfterDuplication` e `redrawBoundArrows`):
+// - a cada movimento do ponteiro a seleção vai para o lugar do clique mais o deslocamento, e as setas presas a ela, que não estão na
+//   seleção, têm as duas pontas recalculadas (as dobras ficam);
+// - no primeiro movimento com Alt, depois de mover, nasce uma cópia de cada peça selecionada, no lugar que a peça tinha no clique
+//   (mesmo com o Alt apertado no meio do arrasto) e na posição dela na ordem do desenho; os originais vão para o fim da lista; a seta
+//   que não está na seleção e estava presa a um original passa a estar presa à cópia, sem recalcular a ponta;
+// - Ctrl+Z devolve o que o passo do histórico mudou (o que o seguidor escreve com a mão solta não entra no histórico), deixa as
+//   cópias na cena, apagadas, e recalcula as pontas das setas presas às formas que voltaram e às vizinhas de uma seta que trocou de
+//   forma; Ctrl+Shift+Z faz o contrário.
+
+const porId = (els: El[]) => new Map(els.map((e) => [e.id, e]));
+/** As duas pontas de cada seta presa a uma das formas, onde a reta do centro da forma ao ponto vizinho sai da caixa dela, mais 1 px. */
+const recalcula = (els: El[], formas: Set<string>): El[] => {
+  const by = porId(els);
+  return els.map((e) => {
+    if (e.type !== "arrow" || e.isDeleted || !(formas.has(e.startBinding?.elementId) || formas.has(e.endBinding?.elementId))) return e;
+    const abs: number[][] = e.points.map(([x, y]: number[]) => [e.x + x, e.y + y]);
+    const out = abs.map((p) => [...p]);
+    for (const [bind, i, j] of [[e.startBinding, 0, 1], [e.endBinding, abs.length - 1, abs.length - 2]] as const) {
+      const s = bind && by.get(bind.elementId);
+      if (!s || s.isDeleted) continue;
+      const [cx, cy] = [s.x + s.width / 2, s.y + s.height / 2];
+      const [ux, uy] = [abs[j][0] - cx, abs[j][1] - cy];
+      const len = Math.hypot(ux, uy);
+      if (len < 1e-6) continue;
+      const t = Math.min(ux ? s.width / 2 / Math.abs(ux / len) : Infinity, uy ? s.height / 2 / Math.abs(uy / len) : Infinity) + 1;
+      out[i] = [cx + (ux / len) * t, cy + (uy / len) * t];
+    }
+    return { ...e, x: out[0][0], y: out[0][1], points: out.map(([x, y]) => [x - out[0][0], y - out[0][1]]), version: e.version + 1 };
+  });
+};
+
+type Quando = "mouse" | "teclado" | "alt" | "alt no meio";
+type Feito = { inicio: El[]; gravado: El[]; depois: El[]; copias: Map<string, string>; tocadas: Set<string> };
+const MOVIMENTOS = 4;
+
+/** Um gesto inteiro sobre `inicio`, com o seguidor chamado como `excalidraw.tsx` o chama (a cada movimento, ao soltar e com a mão solta). */
+const gestoDaBiblioteca = (follow: DiagramFollower, inicio: El[], quem: Set<string>, [dx, dy]: [number, number], quando: Quando): Feito => {
+  const clique = porId(inicio);
+  const copias = new Map<string, string>();
+  // As formas a que a biblioteca recalcula as setas no desfazer e no refazer: as que andaram e, com Alt, as das setas que trocaram de forma.
+  const tocadas = new Set(quem);
+  let now = inicio;
+  if (quando === "teclado") {
+    now = recalcula(now.map((e) => (quem.has(e.id) ? { ...e, x: e.x + dx, y: e.y + dy, version: e.version + 1 } : e)), quem);
+    // A tecla já é um passo do histórico: o que o seguidor faz depois não entra nele.
+    return { inicio, gravado: now, depois: settle(follow, now, true), copias, tocadas };
+  }
+  for (let k = 1; k <= MOVIMENTOS; k++) {
+    const [tx, ty] = [(dx * k) / MOVIMENTOS, (dy * k) / MOVIMENTOS];
+    now = now.map((e) => (quem.has(e.id) ? { ...e, x: clique.get(e.id)!.x + tx, y: clique.get(e.id)!.y + ty, version: e.version + 1 } : e));
+    // A seta que está na seleção anda inteira; a que não está tem as pontas recalculadas.
+    const soltas = new Set(now.filter((e) => e.type === "arrow" && !quem.has(e.id)).map((e) => e.id));
+    now = recalcula(now, quem).map((e, i) => (e.type === "arrow" && !soltas.has(e.id) ? now[i] : e));
+    if ((quando === "alt" && k === 1) || (quando === "alt no meio" && k === 3)) {
+      const [ficam, vao]: El[][] = [[], []];
+      for (const e of now) {
+        if (!quem.has(e.id)) {
+          ficam.push(e);
+          continue;
+        }
+        copias.set(e.id, `${e.id}~alt`);
+        ficam.push({ ...e, id: `${e.id}~alt`, x: clique.get(e.id)!.x, y: clique.get(e.id)!.y, groupIds: e.groupIds?.map((g: string) => `${g}~alt`), version: 1 });
+        vao.push(e);
+      }
+      const troca = (b: El | null | undefined) => (b && copias.has(b.elementId) ? { ...b, elementId: copias.get(b.elementId) } : b);
+      now = [...ficam, ...vao].map((e) => {
+        if (e.type !== "arrow" || quem.has(e.id)) return e;
+        const [a, b] = [troca(e.startBinding), troca(e.endBinding)];
+        if (a === e.startBinding && b === e.endBinding) return e;
+        for (const end of [e.startBinding, e.endBinding, a, b]) if (end?.elementId) tocadas.add(end.elementId);
+        return { ...e, startBinding: a, endBinding: b, version: e.version + 1 };
+      });
+    }
+    now = settle(follow, now, false);
+  }
+  now = settle(follow, now, false, true);
+  return { inicio, gravado: now, depois: settle(follow, now, true), copias, tocadas };
+};
+
+const igualNoHistorico = (a: El | undefined, b: El | undefined) =>
+  !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && !!a.isDeleted === !!b.isDeleted && JSON.stringify([a.points, a.startBinding, a.endBinding]) === JSON.stringify([b.points, b.startBinding, b.endBinding]);
+/** Ctrl+Z (`ida` falso) ou Ctrl+Shift+Z do passo do histórico de `f`, sobre a cena de agora, e o seguidor com a mão solta. */
+const historico = (follow: DiagramFollower, f: Feito, agora: El[], ida: boolean): El[] => {
+  const [a, g, n] = [porId(f.inicio), porId(f.gravado), porId(agora)];
+  const alvo = ida ? g : a;
+  const novas = new Set(f.copias.values());
+  const ordem = ida ? f.gravado.map((e) => e.id) : f.inicio.flatMap((e) => (f.copias.has(e.id) ? [e.id, f.copias.get(e.id)!] : [e.id]));
+  const cena = ordem.map((id) => {
+    const tem = n.get(id)!;
+    if (novas.has(id)) return { ...(ida ? g.get(id)! : tem), isDeleted: !ida, version: tem.version + 1 };
+    return igualNoHistorico(a.get(id), g.get(id)) ? tem : { ...alvo.get(id)!, version: tem.version + 1 };
+  });
+  return settle(follow, recalcula(cena, new Set([...f.tocadas, ...novas])), true);
+};
+
+const TOL = 0.01;
+const mesmoLugar = (a: El, b: El, d: readonly [number, number] = [0, 0]) =>
+  Math.abs(a.x + d[0] - b.x) <= TOL && Math.abs(a.y + d[1] - b.y) <= TOL && (a.points ?? []).length === (b.points ?? []).length && (a.points ?? []).every((p: number[], i: number) => Math.abs(p[0] - b.points[i][0]) <= TOL && Math.abs(p[1] - b.points[i][1]) <= TOL);
+const vivos = (els: El[]) => els.filter((e) => !e.isDeleted);
+const rotulosDaSeta = (els: El[], seta: El) => els.filter((e) => (dsl(e).k === "epill" || dsl(e).k === "elabel") && dsl(e).edge === (seta.customData?.dsl?.id ?? baseOf(seta.id).replace(/~alt$/, "")) && suffixOf(e.id) === suffixOf(seta.id));
+
+/** O que a regra pede de um gesto, do Ctrl+Z e do Ctrl+Shift+Z dele. Devolve o que não se cumpriu, uma frase por falha. */
+const regraDoGesto = (inicio: El[], quem: Set<string>, por: [number, number], quando: Quando): string[] => {
+  const falhas = new Set<string>();
+  const follow = followDiagram();
+  follow.behind(inicio, true);
+  const f = gestoDaBiblioteca(follow, inicio, quem, por, quando);
+  // `REGRA_CASO="<cena>;<seleção>;<gesto>;<n>"` roda um caso só e mostra o que mudou em cada cena.
+  const mostra = (nome: string, de: El[], para: El[]) => {
+    if (!process.env.REGRA_CASO) return;
+    const b = porId(de);
+    console.log(`== ${nome}`);
+    for (const e of para) {
+      const o = b.get(e.id);
+      if (!o) console.log(`  nova ${e.id} ${Math.round(e.x)},${Math.round(e.y)}${e.isDeleted ? " apagada" : ""}`);
+      else if (!mesmoLugar(o, e) || !!o.isDeleted !== !!e.isDeleted) console.log(`  ${e.id} andou ${(e.x - o.x).toFixed(1)},${(e.y - o.y).toFixed(1)}${e.points ? ` pontos ${JSON.stringify(o.points.map((p: number[]) => p.map(Math.round)))} -> ${JSON.stringify(e.points.map((p: number[]) => p.map(Math.round)))}` : ""}${e.isDeleted ? " apagada" : ""}`);
+    }
+  };
+  mostra("gravado contra o início", inicio, f.gravado);
+  mostra("depois do gesto contra o início", inicio, f.depois);
+  const [a, d] = [porId(inicio), porId(f.depois)];
+  const andou = (id: string): [number, number] => [d.get(id)!.x - a.get(id)!.x, d.get(id)!.y - a.get(id)!.y];
+  const parado = (id: string) => mesmoLugar(a.get(id)!, d.get(id)!);
+  const alt = quando === "alt" || quando === "alt no meio";
+  if (alt) {
+    for (const [de, para] of f.copias) {
+      const [o, c] = [a.get(de)!, d.get(para)];
+      if (!c || c.isDeleted) falhas.add("a cópia do Alt sumiu");
+      else if (o.type === "arrow" ? !mesmoLugar(o, c) : Math.abs(o.x - c.x) > TOL || Math.abs(o.y - c.y) > TOL) falhas.add(`a cópia do Alt saiu do lugar (${dsl(o).k})`);
+    }
+    for (const e of inicio) {
+      if (quem.has(e.id) || e.type === "arrow" || dsl(e).k === "epill" || dsl(e).k === "elabel") continue;
+      if (!parado(e.id)) falhas.add(`com Alt, o que não estava selecionado andou (${dsl(e).k})`);
+    }
+  }
+  // A peça selecionada fora de faixa anda o que a mão andou; o passo selecionado com a faixa dele vai aonde ela pousa.
+  const faixaDe = (e: El) => (dsl(e).k === "node" ? inicio.find((g) => isLane(g) && dsl(g).gid === dsl(e).group && suffixOf(g.id) === suffixOf(e.id)) : undefined);
+  for (const e of inicio) {
+    if (!quem.has(e.id) || e.type === "arrow" || isLane(e)) continue;
+    const k = dsl(e).k;
+    if (k !== "node" && k !== "group") continue;
+    const faixa = faixaDe(e);
+    const esperado = faixa && quem.has(faixa.id) ? andou(faixa.id) : por;
+    const [mx, my] = andou(e.id);
+    if (Math.abs(mx - esperado[0]) > TOL || Math.abs(my - esperado[1]) > TOL) falhas.add(`a peça selecionada não ficou onde a mão (ou a faixa dela) a deixou (${k})`);
+  }
+  // O traçado só depende de onde estão as duas formas: com as duas no mesmo lugar uma da outra, é o de antes, com o rótulo.
+  const formaDe = (cena: Map<string, El>, b: El | null | undefined) => (b ? cena.get(b.elementId) : undefined);
+  for (const e of vivos(f.depois)) {
+    if (e.type !== "arrow" || dsl(e).k !== "edge") continue;
+    const era = a.get(e.id) ?? a.get([...f.copias].find(([, para]) => para === e.id)?.[0] ?? "");
+    if (!era) continue;
+    const [a0, b0, a1, b1] = [formaDe(a, era.startBinding), formaDe(a, era.endBinding), formaDe(d, e.startBinding), formaDe(d, e.endBinding)];
+    if (!a0 || !b0 || !a1 || !b1 || a1.isDeleted || b1.isDeleted) {
+      falhas.add("a seta ficou sem forma numa ponta");
+      continue;
+    }
+    const [da, db] = [[a1.x - a0.x, a1.y - a0.y], [b1.x - b0.x, b1.y - b0.y]] as const;
+    if (Math.abs(da[0] - db[0]) > TOL || Math.abs(da[1] - db[1]) > TOL) continue;
+    if (!mesmoLugar(era, e, da)) falhas.add(`a seta entre duas formas que não mudaram de lugar uma para a outra mudou de traçado${alt ? " (Alt)" : ""}`);
+    else if (a.has(e.id)) for (const r of rotulosDaSeta(inicio, era)) if (!mesmoLugar(r, d.get(r.id)!, da)) falhas.add("o rótulo da seta saiu de junto dela");
+  }
+  if (follow.behind(f.depois, true).patches.size) falhas.add("o seguidor continua escrevendo depois do gesto");
+
+  // Ctrl+Z: tudo o que havia volta ao que era, e as cópias somem. Ctrl+Shift+Z: a cena de depois do gesto. E de novo Ctrl+Z.
+  const voltou = (cena: El[], nome: string) => {
+    const c = porId(cena);
+    for (const e of inicio) {
+      const agora = c.get(e.id);
+      if (!agora || agora.isDeleted || !mesmoLugar(e, agora)) falhas.add(`${nome} não volta (${e.type === "arrow" ? "seta" : dsl(e).k})`);
+      else if (JSON.stringify([e.startBinding?.elementId, e.endBinding?.elementId]) !== JSON.stringify([agora.startBinding?.elementId, agora.endBinding?.elementId])) falhas.add(`${nome} deixa a seta presa a outra forma`);
+    }
+    for (const id of f.copias.values()) if (!c.get(id)?.isDeleted) falhas.add(`${nome} deixa a cópia`);
+    if (follow.behind(cena, true).patches.size) falhas.add(`o seguidor continua escrevendo depois do ${nome}`);
+  };
+  const desfeito = historico(follow, f, f.depois, false);
+  mostra("Ctrl+Z contra o início", inicio, desfeito);
+  voltou(desfeito, "Ctrl+Z");
+  const refeito = historico(follow, f, desfeito, true);
+  mostra("Ctrl+Shift+Z contra o depois do gesto", f.depois, refeito);
+  const r = porId(refeito);
+  for (const e of f.depois) if (!r.get(e.id) || !!r.get(e.id)!.isDeleted !== !!e.isDeleted || !mesmoLugar(e, r.get(e.id)!)) falhas.add(`Ctrl+Shift+Z não refaz (${e.type === "arrow" ? "seta" : dsl(e).k})`);
+  if (follow.behind(refeito, true).patches.size) falhas.add("o seguidor continua escrevendo depois do Ctrl+Shift+Z");
+  voltou(historico(follow, f, refeito, false), "o segundo Ctrl+Z");
+  return [...falhas];
+};
+
+/** As seleções de um desenho: todo conjunto de faixas, quadros e passos, cada um inteiro (com etiqueta e nome) e só a caixa, e tudo (Ctrl+A). */
+const selecoesDaRegra = (els: El[]): { nome: string; quem: Set<string> }[] => {
+  const caixas = els.filter((e) => dsl(e).k === "group" || dsl(e).k === "node");
+  const partes = (c: El) => els.filter((e) => unitOf(e) === unitOf(c)).map((e) => e.id);
+  const out = [{ nome: "tudo", quem: new Set(els.map((e) => e.id)) }];
+  for (let mask = 1; mask < 1 << caixas.length; mask++) {
+    const escolhidas = caixas.filter((_, i) => mask & (1 << i));
+    const nome = escolhidas.map((c) => (dsl(c).k === "group" ? `quadro ${dsl(c).gid}` : dsl(c).id)).join("+");
+    out.push({ nome, quem: new Set(escolhidas.flatMap(partes)) });
+    out.push({ nome: `${nome}, só a caixa`, quem: new Set(escolhidas.map((c) => c.id)) });
+  }
+  return out;
+};
+const GESTOS_DA_REGRA: Quando[] = ["mouse", "teclado", "alt", "alt no meio"];
+
+test("regra inteira do Alt e arrastar e do Ctrl+Z, em uso normal: raia nas duas direções e grupo de dois níveis, toda seleção, mouse, teclado, Alt desde o início e Alt no meio do arrasto, três deslocamentos; a cópia e o que não foi selecionado ficam, o selecionado vai, o traçado e o rótulo são os do lugar, Ctrl+Z e Ctrl+Shift+Z voltam à cena exata e o seguidor para de escrever (#589)", async () => {
+  const cenas: { nome: string; els: El[]; por: [number, number][] }[] = [];
+  for (const direction of ["direita", "baixo"]) {
+    const els = await scene(RAIA(direction));
+    const [g1, g2] = [laneBox(els, "g1"), laneBox(els, "g2")];
+    const eixo = stackAxis(els);
+    const passo = eixo === "y" ? g2.y - g1.y : g2.x - g1.x;
+    cenas.push({ nome: `raia para ${direction}`, els, por: [0.4, 1, 2.5].map((f): [number, number] => (eixo === "y" ? [30, passo * f] : [passo * f, 30])) });
+  }
+  cenas.push({ nome: "grupo de dois níveis", els: await scene(GROUPS), por: [[40, 260], [-30, 90], [300, 20]] });
+  const contagem = new Map<string, number>();
+  const exemplo = new Map<string, string>();
+  let [combinacoes, ruins] = [0, 0];
+  for (const cena of cenas)
+    for (const { nome, quem } of selecoesDaRegra(cena.els))
+      for (const quando of GESTOS_DA_REGRA)
+        for (const [n, por] of cena.por.entries()) {
+          if (process.env.REGRA_CASO && process.env.REGRA_CASO !== `${cena.nome};${nome};${quando};${n}`) continue;
+          if (process.env.REGRA_SEM && nome.includes(process.env.REGRA_SEM)) continue;
+          combinacoes++;
+          const falhas = regraDoGesto(cena.els, quem, por, quando);
+          if (falhas.length) ruins++;
+          for (const falha of falhas) {
+            const chave = `${quando}: ${falha}`;
+            contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
+            if (!exemplo.has(chave)) exemplo.set(chave, `${cena.nome}, ${nome}, por ${por.map(Math.round)}`);
+          }
+        }
+  const linhas = [...contagem].sort((x, y) => y[1] - x[1]).map(([chave, n]) => `${n} × ${chave} (por exemplo: ${exemplo.get(chave)})`);
+  assert.equal(ruins, 0, `${ruins} de ${combinacoes} combinações descumprem a regra:\n${linhas.join("\n")}`);
+});
