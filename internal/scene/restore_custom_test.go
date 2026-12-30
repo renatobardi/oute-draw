@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// #577: what the pages write in customData.dsl (the book of a lifeline and of the ends of a sequence message, `led`)
-// is content of the version. Restoring gives each element back as the version had it, whatever the current one holds:
-// the book of a message is only right next to the book of the lifeline saved with it.
+// #577: what the pages write in customData.dsl (the tie of the ends of a sequence message, `tie`) is content of the
+// version. Restoring gives each element back as the version had it, whatever the current one holds. The restored
+// element gets a new version, so a tie written for the old one no longer counts, and the pages go by position.
 func TestRestoreGivesCustomDataBackAsTheVersionHadIt(t *testing.T) {
 	element := func(version int, dsl string) json.RawMessage {
 		return json.RawMessage(`{"id":"m","type":"arrow","version":` + string(rune('0'+version)) + `,"versionNonce":1,"x":0,"y":0,"customData":{"dsl":` + dsl + `}}`)
@@ -42,11 +42,11 @@ func TestRestoreGivesCustomDataBackAsTheVersionHadIt(t *testing.T) {
 		current, snapshot json.RawMessage
 		want              string
 	}{
-		{"mensagem com livro menor na versão", element(5, `{"k":"msg","led":[[4,80],[2,30]]}`), element(2, `{"k":"msg","led":[[1,50],null]}`), `{"k":"msg","led":[[1,50],null]}`},
-		{"linha com livro menor na versão", element(5, `{"k":"life","id":"a","led":[4,80]}`), element(2, `{"k":"life","id":"a","led":[1,50]}`), `{"id":"a","k":"life","led":[1,50]}`},
-		{"versão sem livro", element(5, `{"k":"msg","led":[[4,80],[2,30]]}`), element(2, `{"k":"msg"}`), `{"k":"msg"}`},
+		{"mensagem com amarra mais antiga na versão", element(5, `{"k":"msg","tie":["m",5,["t",4,80],["u",2,30]]}`), element(2, `{"k":"msg","tie":["m",2,["t",1,50],null]}`), `{"k":"msg","tie":["m",2,["t",1,50],null]}`},
+		{"linha de vida com corte na versão", element(5, `{"k":"life","id":"a"}`), element(2, `{"k":"life","id":"a","cut":-40}`), `{"cut":-40,"id":"a","k":"life"}`},
+		{"versão sem amarra", element(5, `{"k":"msg","tie":["m",5,["t",4,80],["u",2,30]]}`), element(2, `{"k":"msg"}`), `{"k":"msg"}`},
 		{"outra chave qualquer, com número menor na versão", element(5, `{"k":"msg","turns":[0,2]}`), element(2, `{"k":"msg","turns":[0,0]}`), `{"k":"msg","turns":[0,0]}`},
-		{"modelo", model(5, `{"k":"msg","turns":[0,2],"led":[[4,80],null]}`), model(2, `{"k":"msg","turns":[1,0],"led":[[1,50],null]}`), `{"k":"msg","led":[[1,50],null],"turns":[1,0]}`},
+		{"modelo", model(5, `{"k":"msg","turns":[0,2],"tie":["m",5,["t",4,80],null]}`), model(2, `{"k":"msg","turns":[1,0],"tie":["m",2,["t",1,50],null]}`), `{"k":"msg","tie":["m",2,["t",1,50],null],"turns":[1,0]}`},
 	} {
 		out := RestoreTo([]json.RawMessage{c.current}, []json.RawMessage{c.snapshot})
 		if got := dslOfRaw(out); got != c.want {
