@@ -2336,3 +2336,29 @@ test("em coluna quase alinhada, Aplicar traz a linha de volta para a ponta: a p�
     for (const page of w.pages) assert.equal(worst(page.els), 0, `a API levada pela página ${who}: ${JSON.stringify(miss(page.els.filter((e) => tagOf(e) === "" && !e.isDeleted)))}`);
   }
 });
+
+test("em coluna, B vê o meio do arrasto de A, que leva a Pessoa do diagrama de baixo, e leva a Pessoa do de cima: a linha de vida de baixo não vai com o participante de cima", async () => {
+  // No meio do arrasto de A, a Pessoa de baixo já saiu de cima da linha dela, e a linha ainda não andou. O participante
+  // mais perto acima dessa linha passa a ser a Pessoa do diagrama de cima, que já tem a linha dela.
+  const code = await scene();
+  for (const [order, first] of [["cima antes", [...code, ...tagged(code, "baixo", 0, 2000)]], ["baixo antes", [...tagged(code, "baixo", 0, 2000), ...code]]] as const) {
+    const w = await world(2, 1, first);
+    const lower = (e: El) => tagOf(e) === "baixo" && !!partsOf("pessoa")(e);
+    const heldA = hold(w, 0, drag(w.pages[0].els, lower, 20, 0));
+    show(w, 0, heldA);
+    assert.equal(drain(w), 0, "quem vê o meio do arrasto não escreve");
+    publish(w, 1, drag(w.pages[1].els, pieces([["", "pessoa"]]), -35, 0));
+    receiveHeld(w, 0, heldA);
+    show(w, 0, heldA, drag(w.pages[0].els, lower, 30, 0));
+    release(w, 0, heldA);
+    drain(w);
+    same2(w, order);
+    for (const page of w.pages) {
+      for (const tag of ["", "baixo"]) {
+        const own = page.els.filter((e) => tagOf(e) === tag);
+        assert.equal(lifeOf(own, "pessoa").x, centreOf(tileOf(own, "pessoa")), `${order}: a linha de vida da Pessoa de "${tag}" fica sob o participante dela`);
+      }
+      assert.equal(worst(page.els), 0, `${order}: toda ponta na linha dela`);
+    }
+  }
+});
