@@ -217,7 +217,7 @@ type rad struct {
 // the ex and the ch (what CSS gives them when there is no font to measure).
 var radii = map[string]rad{
 	"0": {0, ""}, "8": {8, ""}, " 8 ": {8, ""}, "\t8\n": {8, ""}, "+8": {8, ""}, "8.0": {8, ""}, "8.": {8, ""}, ".8e1": {8, ""}, "8E0": {8, ""}, "80e-1": {8, ""},
-	"4": {4, ""}, "2": {2, ""}, "0.5": {.5, ""}, "1e3": {1000, ""}, "8px": {8, ""}, "8PX": {8, ""}, "8Px": {8, ""}, "0px": {0, ""}, "6pt": {8, ""}, "6PT": {8, ""},
+	"4": {4, ""}, "2": {2, ""}, "0.5": {.5, ""}, "7.123456789": {7.123456789, ""}, "7.99999992": {7.99999992, ""}, "33.333333%": {33.333333, "%"}, "1e3": {1000, ""}, "8px": {8, ""}, "8PX": {8, ""}, "8Px": {8, ""}, "0px": {0, ""}, "6pt": {8, ""}, "6PT": {8, ""},
 	".5pc": {8, ""}, "2pc": {32, ""}, "1in": {96, ""}, "1IN": {96, ""}, ".25in": {24, ""}, ".5em": {8, ""}, "1em": {16, ""}, "1EM": {16, ""},
 	"1rem": {16, ""}, "1ex": {8, ""}, "1ch": {8, ""}, "2.54cm": {96, ""}, "25.4mm": {96, ""}, "2mm": {2 * 96 / 25.4, ""}, ".2cm": {2 * 96 / 25.4, ""}, "101.6q": {96, ""}, "101.6Q": {96, ""}, "8e0px": {8, ""}, "1e308in": {math.MaxFloat64, ""},
 	"25%": {25, "%"}, " 25% ": {25, "%"}, "100%": {100, "%"}, "0%": {0, "%"}, "2.5e1%": {25, "%"},
@@ -417,14 +417,17 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 		// The corner SVG gives the rect, in the proportion to its sides the renderer draws them at.
 		wantX, wantY := corner(x, y, w, h)
 		wantX, wantY = wantX*side.sx, wantY*side.sy
-		num := func(f float64) string { return strconv.FormatFloat(f, 'g', 6, 64) }
+		// Twelve digits: every one a file is likely to write, and none of the noise of the sums.
+		num := func(f float64) string { return strconv.FormatFloat(f, 'g', 12, 64) }
 		same := `<rect width="` + num(w*side.sx) + `" height="` + num(h*side.sy) + `" rx="` + num(wantX) + `" ry="` + num(wantY) + `"/>`
 		key := wrap(same)
 		if plain[key] == nil {
-			var err error
-			if plain[key], err = painted(wide(key)); err != nil {
+			// Painted by the renderer as it is: nothing of this package rewrites it on the way.
+			img, err := paint([]byte(wide(key)))
+			if err != nil {
 				t.Fatalf("the plain %s: %v", key, err)
 			}
+			plain[key] = img.(*image.RGBA)
 		}
 		// The point half a unit in from the corner: outside a corner of 4 or more, inside a square
 		// one. A rect drawn a pixel or two wide has no corner to look at.
@@ -457,7 +460,7 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 	}
 	// The two radii against each other, each in every place, and the rect inside a group, a
 	// symbol and behind a use.
-	pair := []string{"\x00", "auto", "8", "4", "25%", "1em", "-1", "nan", "banana", "0", "inherit", "8PX", "", "1in"}
+	pair := []string{"\x00", "auto", "8", "4", "25%", "1em", "-1", "nan", "banana", "0", "inherit", "8PX", "", "1in", "7.123456789", "33.333333%"}
 	said := func(where byte, text string) []decl {
 		if text == "\x00" { // not said at all
 			return nil
@@ -592,6 +595,7 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 		"muitos rects com um raio em porcentagem, o mais curto":       many(`<rect rx="7%" width="9" height="9"/>`),
 		"muitos rects com o raio no style":                            many(`<rect style="rx:7%" width="9" height="9"/>`),
 		"muitos rects com o raio em polegadas":                        many(`<rect rx=".07in" width="9" height="9"/>`),
+		"muitos rects com o raio em milímetros, de muitas casas":      many(`<rect rx="1mm" width="9" height="9"/>`),
 		"muitas classes com um gradiente transparente":                `<style>` + strings.Repeat("a{b:url(#g)}", 5000) + `</style>` + veil + `<rect width="24" height="24"/>`,
 		"um style muito longo com um gradiente transparente":          veil + `<rect width="24" height="24" style="` + strings.Repeat("fill:url(#g);", 4900) + `"/>`,
 		"muitos elementos com preenchimento e contorno transparentes": veil + many(`<path d="M0 0h9v9z" fill="url(#g)" stroke="url(#g)"/>`),
