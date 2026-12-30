@@ -58,6 +58,10 @@ No menu do desenho (workspace, **Exportar…**) ou no menu do editor.
 
 - **draw.io:** XML sem compactar, uma página. O que veio de um `.drawio` e não foi mexido sai como entrou (estilo,
   texto formatado, camadas, grupos e traçado das setas). O que foi mudado aqui sai com o valor novo.
+  O texto solto novo, como o rótulo de uma seta feita pelo código, sai no meio da caixa e numa linha só, como no editor.
+  Duas perdas ficam: o draw.io usa a fonte dele, então o texto pode passar um pouco dos lados da caixa; e um `.drawio`
+  exportado antes da [#554](https://github.com/renatobardi/oute-draw/issues/554) e reaberto aqui sai de novo com o texto
+  no alto, porque o estilo do arquivo é mantido.
 - **Visio (`.vsdx`):** uma página com formas, textos, imagens PNG, JPEG e GIF e setas presas às formas. Imagem de outro
   tipo (SVG, WebP) não vai.
 
