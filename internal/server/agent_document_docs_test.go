@@ -120,7 +120,6 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		"api.md, what an edit does not quote": {passage(api, "- **O que nenhuma troca toca não é escrito de novo.**", "\n- **"), []string{
 			"o que nenhum `old` cita não sai nem é escrito de novo", "parte, junta ou muda o tipo de um bloco", "o bloco inteiro",
 		}},
-		"the description of edit_document":  {editDocumentGuide, []string{"o que nenhum old cita não sai nem é escrito de novo", "parte, junta ou muda o tipo de um bloco"}},
 		"documento.md, a reading too long":  {passage(document, "- **Documento cuja leitura passa de", "\n\n"), []string{thousands(reading) + " caracteres", "Na troca de trechos (`edit_document`), a chamada é recusada: com 413 enquanto o texto que resulta passa de " + thousands(dsl.MaxMarkdown) + " bytes"}},
 		"the refusal of a reading too long": {notKept["reading"], []string{fmt.Sprintf("more than %d,%03d characters", reading/1000, reading%1000)}},
 		"limites.md, a call of edit_document": {row("Uma chamada de `edit_document`"), []string{
@@ -151,7 +150,7 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		}},
 		// It is read by the token without the read scope too: what a person types is not always kept.
 		"the description of update_document": {updateDocumentGuide, []string{"num token sem read", fmt.Sprintf("em %d MiB", dsl.MaxDocument>>20), "o texto substitui tudo"}},
-		"the description of edit_document":   {editDocumentGuide, []string{fmt.Sprintf("Até %d trocas", maxEdits), "(" + thousands(dsl.MaxMarkdown) + " bytes)", "não é escrito de novo", "a troca é recusada e nada muda"}},
+		"the description of edit_document":   {editDocumentGuide, []string{fmt.Sprintf("Até %d trocas", maxEdits), "(" + thousands(dsl.MaxMarkdown) + " bytes)", "não é escrito de novo", "a troca é recusada e nada muda", "o que nenhum old cita não sai nem é escrito de novo", "parte, junta ou muda o tipo de um bloco"}},
 		"the comment of ErrHistoryTooLarge": {comment(language, "var ErrHistoryTooLarge"), []string{
 			"whatever the Markdown", "with everything erased", "a record that cannot be read", "the one time it is", "more pieces than are joined with the heaviest Markdown",
 		}},
