@@ -40,6 +40,7 @@ type against struct {
 	id              string
 	texts           []string // what was written to this drawing, to write again
 	words           int
+	larges          int // how many large documents were written over
 }
 
 func (a *against) pick(s ...string) string { return s[a.r.IntN(len(s))] }
@@ -196,23 +197,37 @@ func (a *against) person(i int) (keys []byte) {
 // damagedRecord is a record that cannot be read: the others still are, in the editor and here.
 var damagedRecord = []byte("isto não é um registro")
 
-// large is update_document over a document of hundreds of KB that one person wrote at once, in a
-// drawing of its own: with or without a record that cannot be read, by one of the two tokens.
-func (a *against) large(out map[string]any) {
-	e := a.e
-	e.t.Helper()
-	size := []int{130_000, 200_000, 300_000, 600_000}[a.r.IntN(4)]
-	damaged, read := a.r.IntN(2) == 0, a.r.IntN(2) == 0
-	markdown := a.markdown(a.block() + "\n\n" + a.block() + "\n")
+// largeSizes are the letters of the large documents: under and over each count the PR makes of
+// what is stored (docs/limites.md).
+var largeSizes = []int{130_000, 200_000, 300_000, 600_000}
+
+// largeName is the name of the operation of one large document.
+func largeName(size int, damaged, read bool) string {
 	name := fmt.Sprintf("update_document over %d KB", size/1000)
 	if damaged {
 		name += " and a damaged record"
 	}
+	if !read {
+		name += ", without read"
+	}
+	return name
+}
+
+// large is update_document over a document of hundreds of KB that one person wrote at once, in a
+// drawing of its own: with or without a record that cannot be read, by one of the two tokens.
+// Each size, with and without the record, with each token, in turn: none is left to the draw.
+func (a *against) large(out map[string]any) {
+	e := a.e
+	e.t.Helper()
+	n := a.larges
+	a.larges++
+	size, damaged, read := largeSizes[n%4], n/4%2 == 0, n/8%2 == 0
+	markdown := a.markdown(a.block() + "\n\n" + a.block() + "\n")
 	tok := a.full
 	if !read {
-		tok, name = a.writeOnly, name+", without read"
+		tok = a.writeOnly
 	}
-	out["name"] = name
+	out["name"] = largeName(size, damaged, read)
 	if !read && damaged && size > 250_000 {
 		// The records stay, and beside them there is no room for the largest Markdown: without
 		// the read scope the PR refuses by the stored document alone, whatever the Markdown,
@@ -344,15 +359,34 @@ func TestAgainstBaseOperations(t *testing.T) {
 	e.srv.agentLimit, e.srv.agentSpaceLimit = newLimiter(1e9, 1e9), newLimiter(1e9, 1e9)
 	a := &against{e: e, r: rand.New(rand.NewPCG(seed, 519)), full: e.token(editor, "read", "write"), writeOnly: e.token(editor, "write")}
 	lines := json.NewEncoder(f)
-	seen := map[string]int{}
+	seen, reached := map[string]int{}, map[string]bool{}
 	for i := range againstOps {
 		out := a.op(i)
 		seen[fmt.Sprint(out["name"], " ", out["status"])]++
+		reached[fmt.Sprint(out["name"])] = true
 		if err := lines.Encode(out); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Logf("seed %d: %v", seed, seen)
+
+	// Whatever the seed, every state of what is stored was written over with each token.
+	must := []string{"a person types", "a damaged record arrives", "apply_diff", "update_scene", "trash_scene", "update_document again"}
+	for _, token := range []string{"", " without read"} {
+		must = append(must, "update_document"+token, "update_document"+token+", a person typing")
+	}
+	for _, size := range largeSizes {
+		for _, damaged := range []bool{false, true} {
+			for _, read := range []bool{false, true} {
+				must = append(must, largeName(size, damaged, read))
+			}
+		}
+	}
+	for _, name := range must {
+		if !reached[name] {
+			t.Errorf("seed %d did not reach %q", seed, name)
+		}
+	}
 }
 
 // The time of the same calls with inputs far over the usual: a Markdown at the ceiling, over
