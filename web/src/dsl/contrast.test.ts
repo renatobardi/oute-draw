@@ -7,9 +7,10 @@ import { test } from "node:test";
 
 import { darkColor } from "../engine/dark.ts";
 import { toSceneElement } from "../engine/draw.ts";
-import { CONNECTOR, CONTRAST_COLORS, CONTRAST_PATTERNS, INK, PAPER, ROLE_COLORS } from "./colors.ts";
+import { CONNECTOR, CONTRAST_COLORS, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, PAPER, ROLE_COLORS } from "./colors.ts";
 import { compileDiagram } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
+import { OUTE_STYLE, inTeamStyle } from "./team.ts";
 import { CONTRAST_PALETTE, ROLES, STYLE_PRESETS, codeFromScene, parseCode, restyleScene, styleFromScene, type StyleChange } from "./index.ts";
 
 type El = SceneElement & Record<string, any>;
@@ -219,9 +220,8 @@ test("repintar a Cor ou trocar o papel mantém o traço e a trama feitos à mão
           const at = `${e.id}, ${stroke}/${fill}, ${JSON.stringify(change.style ?? change.role?.role)}`;
           assert.equal(e.fillStyle, fill, at);
           if (e.id.startsWith("hand-")) assert.equal(e.strokeWidth, 2, at);
-          // No grupo o traço é parte da Cor (no contorno ele é tracejado), como antes do Alto contraste.
-          if (kind(e) !== "group") assert.equal(e.strokeStyle, stroke, at);
-          else if (change.style) assert.equal(e.strokeStyle, change.style.color === "outline" ? "dashed" : "solid", at);
+          // No grupo, o traço contínuo é o que o app já tinha posto: a Cor Contorno o traceja.
+          if (kind(e) !== "group" || stroke !== "solid") assert.equal(e.strokeStyle, stroke, at);
         }
     }
 });
@@ -304,4 +304,79 @@ test("teto: 5.000 nós no mesmo lugar repintam, entram e saem do Alto contraste 
   const start = performance.now();
   for (const style of [{ color: "strong" }, { palette: "contraste" }, { palette: undefined }] as const) elements = apply(elements, { style });
   assert.ok(performance.now() - start < 5000, `${((performance.now() - start) / 1000).toFixed(2)} s`);
+});
+
+// ---------------------------------------------------------------- o que é feito à mão, em todo diagrama
+
+const DIAGRAMS: Record<string, string> = {
+  plano: SOURCE,
+  isométrico: `estilo vista: isométrica\n${SOURCE}`,
+  sequência: `sequencia\napi "API" [papel: servico]\ndb "Banco" [papel: dados]\napi > db : grava\ndb --> api : ok`,
+  raia: `raia\ngrupo "Pessoa" papel: pessoa {\n  a "Pede" [papel: pessoa]\n}\ngrupo "Time" {\n  b "Faz" [papel: servico]\n  c "Entrega" [papel: destaque]\n}\na > b\nb > c`,
+  tabela: `tabela\ncliente "Cliente" [papel: dados] { id: uuid chave; nome: texto }\npedido "Pedido" [papel: servico] {\n  id: uuid chave\n  cliente: uuid ref\n}\ncliente 1 > * pedido : faz`,
+  grade: `grade\ncolunas: "Hoje", "Depois"\nlinhas: "Time", "Produto"\na "Um" [linha: "Time", coluna: "Hoje", papel: servico, icone: ideia]\nb "Dois" [linha: "Produto", coluna: "Depois", papel: dados]`,
+};
+const diagram = async (name: string) => {
+  assert.deepEqual(parseCode(DIAGRAMS[name]).errors, [], name);
+  return scene(DIAGRAMS[name]);
+};
+/** O que leva traço e trama: quadrados e laterais, grupos, o quadro da grade e as formas feitas à mão. */
+const textured = (e: El) => ["node", "nside", "group", "board", "brule"].includes(kind(e) ?? "") || e.id.startsWith("hand-");
+const roleChanges = (elements: El[]): StyleChange[] => {
+  const ids = elements.filter((e) => kind(e) === "node" || kind(e) === "group" || e.id.startsWith("hand-")).map((e) => e.id);
+  return ROLES.map((role) => ({ role: { ids, role } }));
+};
+const everyChange = (elements: El[]): StyleChange[] => [
+  ...COLORS.map((color) => ({ style: { color } })),
+  // Um estilo pronto sem paleta tira a do Alto contraste, como no painel.
+  ...STYLE_PRESETS.map((p) => ({ style: { ...p.style, palette: p.palette } })),
+  { style: { palette: "oute" as const } },
+  { style: { palette: undefined } },
+  ...roleChanges(elements),
+];
+
+test("o traço e a trama postos à mão ficam: em todo diagrama, peça e repintura; só muda o que o repintar tinha posto", async () => {
+  const lost: string[] = [];
+  let checks = 0;
+  for (const name of Object.keys(DIAGRAMS)) {
+    const saved = [...(await diagram(name)), ...handShapes()];
+    const states = { pintado: saved, contorno: apply(saved, { style: { color: "outline" } }), "alto contraste": apply(saved, { style: { palette: "contraste" } }) };
+    for (const [state, base] of Object.entries(states)) {
+      const changes = everyChange(base);
+      // O gabarito: a mesma operação no desenho em que ninguém mexeu.
+      const untouched = changes.map((change) => new Map(apply(base, change).map((e) => [e.id, e])));
+      for (const stroke of STROKES)
+        for (const fill of FILLS) {
+          const hand = { strokeStyle: stroke, fillStyle: fill };
+          const edited = base.map((e) => (textured(e) ? { ...e, ...hand } : e)) as El[];
+          changes.forEach((change, i) => {
+            const out = new Map(apply(edited, change).map((e) => [e.id, e]));
+            for (const e of base.filter(textured))
+              for (const key of ["strokeStyle", "fillStyle"] as const) {
+                checks++;
+                const want = (e[key] ?? "solid") !== hand[key] ? hand[key] : (untouched[i].get(e.id)![key] ?? "solid");
+                const got = out.get(e.id)![key] ?? "solid";
+                if (got !== want) lost.push(`${name}, ${state}, ${e.id} ${key} ${hand[key]} virou ${got} (${JSON.stringify(change.style ?? change.role?.role)})`);
+              }
+          });
+        }
+    }
+  }
+  assert.ok(checks > 50_000, `${checks}`);
+  assert.equal(lost.length, 0, `${lost.length} de ${checks}:\n${lost.slice(0, 12).join("\n")}`);
+});
+
+test("com o time nas cores do Alto contraste, o repintar não toma a forma da mão por uma que o Alto contraste pintou", async () => {
+  const plain = await scene(SOURCE);
+  inTeamStyle({ ...OUTE_STYLE, palette: CONTRAST_PALETTE }, () => {
+    // Pintada pelo time, a forma fica com as cores do Alto contraste; o traço, a trama e a espessura são da mão.
+    const saved = apply([...plain, ...handShapes()], { style: { color: "pastel" } }).map((e) =>
+      e.id.startsWith("hand-") ? { ...e, ...CONTRAST_PATTERNS[roleOf(e)], strokeWidth: 3 } : e,
+    ) as El[];
+    for (const change of [...COLORS.map((color) => ({ style: { color } })), ...roleChanges(saved)])
+      for (const e of apply(saved, change).filter((e) => e.id.startsWith("hand-"))) {
+        const was = saved.find((s) => s.id === e.id)!;
+        assert.deepEqual([e.strokeStyle, e.fillStyle, e.strokeWidth], [was.strokeStyle, was.fillStyle, was.strokeWidth], `${e.id}, ${JSON.stringify(change)}`);
+      }
+  });
 });
