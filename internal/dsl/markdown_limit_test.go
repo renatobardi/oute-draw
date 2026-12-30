@@ -4,7 +4,6 @@ package dsl
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"strings"
@@ -131,29 +130,4 @@ func TestApplyMarkdownUnreadWithinTheTimeLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-}
-
-// typedByTwo is a paragraph typed by two people taking turns, one letter each: in the stored
-// document every letter is apart, and weighs several times what it weighs written at once.
-func typedByTwo(letters int) []byte {
-	num := func(b []byte, n int) []byte { return binary.AppendUvarint(b, uint64(n)) }
-	str := func(b []byte, s string) []byte { return append(num(b, len(s)), s...) }
-	var by [2][]byte
-	// Client 1: the paragraph (clock 0), its text (clock 1) and the first letter (clock 2).
-	by[0] = str(num(str(num(append(by[0], 7), 1), "document"), 3), "paragraph")
-	by[0] = num(num(num(append(by[0], 7, 0), 1), 0), 6)
-	by[0] = str(num(num(append(by[0], 4, 0), 1), 1), "a")
-	for i := 1; i < letters; i++ {
-		// The letter before is of the other: client 1 has the even ones, from clock 2, and client 2
-		// the odd ones, from clock 0.
-		who, left := i%2, [2]int{2, i/2 - 1}
-		if who == 1 {
-			left = [2]int{1, 2 + i/2}
-		}
-		by[who] = str(num(num(append(by[who], 4|0x80), left[0]), left[1]), "a")
-	}
-	out := num(nil, 2)
-	out = append(num(num(num(out, (letters+1)/2+2), 1), 0), by[0]...)
-	out = append(num(num(num(out, letters/2), 2), 0), by[1]...)
-	return num(out, 0)
 }
