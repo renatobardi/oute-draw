@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 
 import { compileDiagram } from "../dsl/compile.ts";
-import { parseCode } from "../dsl/index.ts";
+import { parseCode, withStyle } from "../dsl/index.ts";
 import { groupPill, layoutDiagram, type Box } from "../dsl/layout.ts";
 import { layoutSwimlane } from "../dsl/swimlane.ts";
 import { loadBrands, loadClouds } from "../dsl/packs.ts";
@@ -13,7 +13,7 @@ import { crosses, overlapping, segments, type Point } from "../dsl/route.ts";
 import { ICON_WORDS } from "../dsl/vocab.ts";
 import { toSceneElement } from "../engine/draw.ts";
 import { filterModels } from "../gallery/search.ts";
-import { CODE_STYLES, styledCode } from "../gallery/style.ts";
+import { CODE_STYLES } from "../gallery/style.ts";
 import { MODELS } from "./index.ts";
 
 const DEZ: Record<string, string> = {
@@ -98,25 +98,45 @@ const cuts = ([x1, y1]: Point, [x2, y2]: Point, b: Box) => {
 /** A folga para a ponta que encosta na borda de uma caixa. */
 const inner = (b: Box): Box => ({ x: b.x + 1, y: b.y + 1, width: b.width - 2, height: b.height - 2 });
 
-test("nos dez, com cada estilo pronto, nenhuma seta do desenho final passa sobre nó ou nome de grupo", async () => {
+/** Os cinco estilos prontos e, fora deles, todo conector com todo tamanho de texto, letra e cor do editor. */
+const STYLES = [
+  ...CODE_STYLES.map((p) => p.style),
+  ...(["elbow", "straight", "arc"] as const).flatMap((connector) =>
+    (["s", "m", "l"] as const).flatMap((text) =>
+      (["inter", "mono", "handwritten"] as const).flatMap((font) =>
+        (["pastel", "strong", "outline"] as const).map((color) => ({ connector, text, font, color, finish: "clean" as const })),
+      ),
+    ),
+  ),
+];
+
+type Drawn = Box & { id: string; type: string; points?: Point[]; customData?: { dsl?: { k: string; id?: string; from?: string; to?: string; edge?: string } } };
+
+test("nos dez, com cada estilo, nenhuma seta do desenho final passa sobre nó (quadrado, ícone, nome e legenda), nome de grupo ou nome de outra seta", async () => {
+  const found = new Set<string>();
   for (const id of IDS) {
-    for (const preset of CODE_STYLES) {
-      const code = styledCode(modelOf(id), preset)!;
+    for (const style of STYLES) {
+      const code = withStyle(modelOf(id).code, style);
       const d = diagramOf(code);
-      const scene = (await compileDiagram(d, code)).elements.map(toSceneElement) as unknown as (Box & { id: string; type: string; points?: Point[]; customData?: { dsl?: { k: string; id?: string; from?: string; to?: string } } })[];
-      const boxes = scene.filter((e) => ["node", "gpill"].includes(e.customData?.dsl?.k ?? "") && e.type !== "text" && e.type !== "image");
-      assert.ok(boxes.length >= d.nodes.length, `${id}: nós não achados no desenho`);
-      const arrows = scene.filter((e) => e.type === "arrow" && e.customData?.dsl?.k === "edge");
+      const scene = (await compileDiagram(d, code)).elements.map(toSceneElement) as unknown as Drawn[];
+      const of = (kinds: string[]) => scene.filter((e) => kinds.includes(e.customData?.dsl?.k ?? ""));
+      const arrows = of(["edge"]).filter((e) => e.type === "arrow");
       assert.equal(arrows.length, d.edges.length, `${id}: setas não achadas no desenho`);
+      const nodes = of(["node", "icon", "nlabel", "ncaption"]);
+      assert.ok(d.nodes.every((n) => nodes.some((b) => b.customData!.dsl!.id === n.id)), `${id}: nós não achados no desenho`);
       for (const a of arrows) {
         const { from, to } = a.customData!.dsl!;
-        const line = a.points!.map(([x, y]) => [a.x + x, a.y + y] as Point);
-        for (const b of boxes.filter((x) => x.customData!.dsl!.id !== from && x.customData!.dsl!.id !== to)) {
-          assert.ok(!segments(line).some(([p, q]) => cuts(p, q, inner(b))), `${id} + ${preset.id}: ${from} > ${to} passa sobre ${b.id}`);
-        }
+        const line = segments(a.points!.map(([x, y]) => [a.x + x, a.y + y] as Point));
+        const others = [
+          ...nodes.filter((b) => b.customData!.dsl!.id !== from && b.customData!.dsl!.id !== to),
+          ...of(["gpill"]),
+          ...of(["epill", "elabel"]).filter((b) => b.customData!.dsl!.edge !== a.id),
+        ];
+        for (const b of others) if (line.some(([p, q]) => cuts(p, q, inner(b)))) found.add(`${id} (${style.connector}): ${from} > ${to} passa sobre ${b.id}`);
       }
     }
   }
+  assert.deepEqual([...found], []);
 });
 
 test("nos dez, do estilo só a direção vem escrita, e todo ícone é genérico", () => {
