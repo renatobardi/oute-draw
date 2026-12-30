@@ -257,9 +257,13 @@ export const followLifelines = (): Lifelines => {
           const still = !!was?.ends.length && Math.abs(now[end][0] - was.ends[end][0]) <= EXACT;
           // A ponta que mudou de largura aqui, nesta leitura, foi a pessoa que pôs (seleção, desfazer): não se mexe nela.
           const placed = !!was?.ends.length && !still && local;
-          if (!walkedCodes.has(code) && (!book || book[0] >= (most.get(code) ?? 0))) return keep;
+          // A ponta sem linha que a pessoa pôs agora, e toda ponta depois de uma linha do código ser levada: vale o lugar.
+          const fresh = (placed && !book) || ledCodes.has(code);
+          // Nada a fazer: nenhuma linha do código anda e o livro da ponta está em dia.
+          if (!fresh && !walkedCodes.has(code) && (!book || book[0] >= (most.get(code) ?? 0))) return keep;
           // A linha que tem a ponta no livro: a do lugar de origem dela.
-          const mine = book && !placed ? lineAt((homes ??= rowsBy((line) => line.x - line.led[1])), code, [now[end][0] - book[1], now[end][1]]) : null;
+          const home = (led: Led) => lineAt((homes ??= rowsBy((line) => line.x - line.led[1])), code, [now[end][0] - led[1], now[end][1]]);
+          const mine = book && !placed ? home(book) : null;
           if (mine === undefined) return undefined;
           // Com menos vezes que a linha dela, perdeu uma escrita (ou a linha foi levada agora): anda a diferença das
           // somas. A que estava em dia com a linha levada agora anda o mesmo número que ela.
@@ -275,12 +279,15 @@ export const followLifelines = (): Lifelines => {
             if (walk === undefined) return undefined;
             if (walk?.dx && (!mine || mine.id === walk.id)) return { by: walk.dx, led: afterOf.get(walk.id)!.led };
           }
-          if (mine) return keep;
-          // Depois de uma linha deste código ser levada, a ponta que não foi com nenhuma fica com o livro da linha em que
-          // está agora, ou sem linha. Sem isso, ela ficaria com menos vezes que a linha, como a que perdeu uma escrita.
-          if (!ledCodes.has(code)) return keep;
+          if (mine || !fresh) return keep;
+          // Pelo lugar de agora: a ponta fica com o livro da linha em que está, se com ele o lugar de origem aponta de
+          // volta para a mesma linha (com outro diagrama em coluna, pode apontar para a linha de cima). Depois de uma
+          // linha do código ser levada, a que não fica com nenhuma fica sem linha: senão teria menos vezes que a linha,
+          // como a que perdeu uma escrita.
           const sits = lineAt((places ??= rowsBy((line) => line.x)), code, now[end]);
-          return sits === undefined ? undefined : { by: 0, led: sits ? sits.led : null };
+          const back = sits && home(sits.led);
+          if (sits === undefined || back === undefined) return undefined;
+          return sits && back === sits ? { by: 0, led: sits.led } : ledCodes.has(code) ? { by: 0, led: null } : keep;
         };
         const first = plan(0);
         if (!first) continue;
