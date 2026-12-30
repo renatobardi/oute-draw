@@ -142,9 +142,21 @@ export const printStyle = (style: Map<string, string | null>) => [...style].map(
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
+/**
+ * As linhas de um texto que a exportação daqui prendeu no alto: `<div style="line-height:n">`, com texto e `<br>` dentro e
+ * mais nada. `null` em qualquer outro valor.
+ */
+const pinnedLines = (value: string) => {
+  const open = /^<div style="line-height:[0-9.]+">/.exec(value);
+  if (!open || !value.endsWith("</div>")) return null;
+  const inner = value.slice(open[0].length, -"</div>".length);
+  return inner.replace(/<br>/g, "").includes("<") ? null : inner;
+};
+
 /** Texto puro de um rótulo; `html` é o `html=1` do estilo. */
 export const plainLabel = (value: string, html: boolean): string => {
-  let text = value;
+  const pinned = html ? pinnedLines(value) : null;
+  let text = pinned ?? value;
   if (html) {
     text = text
       .replace(/<!--[\s\S]*?-->/g, "")
@@ -156,12 +168,13 @@ export const plainLabel = (value: string, html: boolean): string => {
         return code <= 0x10ffff ? String.fromCodePoint(code) : "";
       });
   }
-  return text
+  const lines = text
     .replace(/ /g, " ")
     .split("\n")
-    .map((l) => l.replace(/[ \t\r]+/g, " ").trim())
-    .filter(Boolean)
-    .join("\n");
+    .map((l) => l.replace(/[ \t\r]+/g, " ").trim());
+  // No texto preso no alto daqui a linha em branco é do texto, e volta com ele: é ela que dá a altura da caixa.
+  const kept = pinned !== null && lines.some(Boolean) ? lines : lines.filter(Boolean);
+  return kept.join("\n");
 };
 
 export const htmlLabel = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
