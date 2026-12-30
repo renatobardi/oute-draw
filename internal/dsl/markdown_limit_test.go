@@ -130,6 +130,77 @@ func TestApplyMarkdownUnreadWithinTheTimeLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	// What is built to count the text alone is let go before the stored document is opened: with
+	// the widest table stored, the memory is nearly all taken, and what stays in it is paid in time.
+	// The same write with the read scope, which builds nothing before, is the measure.
+	t.Run("the heaviest text over the widest table", func(t *testing.T) {
+		stored, markdown := [][]byte{wideTable()}, ""
+		for _, c := range hostileMarkdown() {
+			if c.name == "paragraphs from bold to italic" {
+				markdown = c.text
+			}
+		}
+		apart := documentEngine(t, ceiling{3, 3}.timeout())
+		t.Cleanup(apart.Close)
+		fastest := func(name string, f func(context.Context, [][]byte, string) (Applied, error)) time.Duration {
+			best := time.Duration(0)
+			for range 2 {
+				start := time.Now()
+				got, err := f(ctx, stored, markdown)
+				took := time.Since(start)
+				t.Logf("%s: %v, %d bytes stored, %d of Markdown, %d of document, %v", name, took.Round(time.Millisecond), len(stored[0]), len(markdown), len(got.State), err)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if best == 0 || took < best {
+					best = took
+				}
+			}
+			return best
+		}
+		read, unread := fastest("read", apart.ApplyMarkdown), fastest("unread", apart.ApplyMarkdownUnread)
+		if unread > read+read/5 {
+			t.Errorf("without the read scope %v, with it %v: over a fifth more", unread.Round(time.Millisecond), read.Round(time.Millisecond))
+		}
+		if limit := (ceiling{1, 3}).timeout(); unread > limit {
+			t.Errorf("without the read scope %v, over the %v of a conversion", unread.Round(time.Millisecond), limit)
+		}
+	})
+}
+
+// wideTable is a table of one column, as large as the server stores: the first cell has half of
+// it, and every row is read padded to that width. One client wrote it all.
+func wideTable() []byte {
+	num := func(b []byte, n int) []byte { return binary.AppendUvarint(b, uint64(n)) }
+	str := func(b []byte, s string) []byte { return append(num(b, len(s)), s...) }
+	// child is an element inside the one of clock parent; after says which one it comes after.
+	child := func(b []byte, parent, after int, name string) []byte {
+		if after >= 0 {
+			b = num(num(append(b, 7|0x80), 1), after)
+		} else {
+			b = num(num(append(b, 7, 0), 1), parent)
+		}
+		if name == "" {
+			return num(b, 6) // the text of a paragraph
+		}
+		return str(num(b, 3), name)
+	}
+	structs := str(num(str(num([]byte{7}, 1), "document"), 3), "table") // clock 0
+	clock, count, last := 1, 1, -1
+	row := func(text string) {
+		structs = child(structs, 0, last, "tableRow")
+		structs = child(structs, clock, -1, "tableCell")
+		structs = child(structs, clock+1, -1, "paragraph")
+		structs = child(structs, clock+2, -1, "")
+		structs = str(num(num(append(structs, 4, 0), 1), clock+3), text)
+		last, clock, count = clock, clock+4+len(text), count+5
+	}
+	row(strings.Repeat("x", 500_000))
+	for len(structs) < MaxDocument-300 {
+		row("a")
+	}
+	out := num(num(num(num(nil, 1), count), 1), 0)
+	return num(append(out, structs...), 0)
 }
 
 // typedByTwo is a paragraph typed by two people taking turns, one letter each: in the stored
