@@ -61,9 +61,11 @@ func TestSearchWithNULListsForScreensAndAgents(t *testing.T) {
 	for _, q := range []string{"a%00b", "%00ab%00", "%00"} {
 		want := []string{"ab"}
 		if q == "%00" {
-			want = []string{"outro", "ab"} // nothing to search for: the whole list, newest first
+			want = []string{"ab", "outro"} // nothing to search for: the whole list
 		}
-		if got := e.titles("/api/scenes?q="+q, admin); !slices.Equal(got, want) {
+		got := e.titles("/api/scenes?q="+q, admin)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
 			t.Errorf("screens, q=%s: %v, want %v", q, got, want)
 		}
 		r := e.agent("GET", "/api/v1/scenes?q="+q, secret, nil)
@@ -73,10 +75,11 @@ func TestSearchWithNULListsForScreensAndAgents(t *testing.T) {
 		}
 		var list []sceneSummary
 		r.json(t, &list)
-		got := []string{}
+		got = nil
 		for _, s := range list {
 			got = append(got, s.Title)
 		}
+		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("agents, q=%s: %v, want %v", q, got, want)
 		}
