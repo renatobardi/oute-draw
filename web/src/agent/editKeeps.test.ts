@@ -126,14 +126,15 @@ const lines =
     const all = markdown.split("\n");
     const at = all.findIndex((line) => line.includes("ALVO"));
     assert.ok(at >= 0 && all.filter((line) => line.includes("ALVO")).length === 1, `a leitura tem o trecho numa linha: ${JSON.stringify(markdown)}`);
-    all.splice(at, 1, ...make(all[at]));
-    return { text: all.join("\n") };
+    // O `old` é a linha inteira, com a quebra dela.
+    const [old, made] = [`${all[at]}\n`, make(all[at]).map((line) => `${line}\n`).join("")];
+    return { text: markdown.replace(old, () => made), edits: [{ old, new: made }] };
   };
 const words =
   (old: string, fresh: string): Replace =>
   (markdown) => {
     assert.equal(markdown.split(old).length, 2, `a leitura tem "${old}" uma vez: ${JSON.stringify(markdown)}`);
-    return { text: markdown.replace(old, fresh) };
+    return { text: markdown.replace(old, fresh), edits: [{ old, new: fresh }] };
   };
 
 interface Edit {

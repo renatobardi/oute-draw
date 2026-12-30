@@ -826,7 +826,7 @@ const randomEdits = (seed: number, plain: boolean, count: number) => {
         if (markdown.split(old).length !== 2) return { refused: { edit: n + 1, count: markdown.split(old).length - 1 } };
         markdown = markdown.replace(old, fresh);
       }
-      return { text: markdown };
+      return { text: markdown, edits: passages.map(({ old, fresh }) => ({ old, new: fresh })) };
     });
     // A leitura pode escrever o trecho duas vezes (um endereço repetido): a troca nem começa.
     if ("refused" in answer) continue;

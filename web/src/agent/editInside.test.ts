@@ -19,7 +19,7 @@ import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@t
 import * as Y from "yjs";
 
 import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
-import { editDocument } from "./editDocument.ts";
+import { editDocument, type Replace } from "./editDocument.ts";
 import { keyOf } from "./mergeDocument.ts";
 
 const schema = getSchema([...baseExtensions, Figure]);
@@ -74,7 +74,7 @@ const swaps =
       assert.equal(markdown.split(old).length, 2, `a leitura tem "${old}" uma vez: ${JSON.stringify(markdown)}`);
       markdown = markdown.replace(old, fresh);
     }
-    return { text: markdown };
+    return { text: markdown, edits: pairs.map(([old, fresh]) => ({ old, new: fresh })) };
   };
 
 /** Quantas combinações há e quantas foram recusadas: nenhuma destas pode ser. */
@@ -90,7 +90,7 @@ interface Person {
  * Uma troca num documento, e cada coisa que uma pessoa pode fazer ao mesmo tempo: o que fica gravado é o documento de
  * antes com as trocas feitas direto nele (`direct`) e com o que a pessoa fez.
  */
-const check = (name: string, doc: JSONContent[], replace: (markdown: string) => { text: string }, direct: (doc: Y.Doc) => void, people: Person[]) => {
+const check = (name: string, doc: JSONContent[], replace: Replace, direct: (doc: Y.Doc) => void, people: Person[]) => {
   const base = stored(...doc);
   let made: { update: Uint8Array; state: Uint8Array } | { refused: string } | undefined;
   const answer = () => {
@@ -252,18 +252,29 @@ const unitOf = (text: Y.XmlText): Y.XmlElement => {
   throw new Error("o texto não está num item nem numa linha");
 };
 const placeOf = (unit: Y.XmlElement) => (unit.parent as Y.XmlElement).toArray().indexOf(unit);
-/** A linha do Markdown que tem a palavra, trocada pelas que `make` devolve. */
-const lineWith = (markdown: string, word: string, make: (line: string) => string[]) => {
-  const all = markdown.split("\n");
-  const at = all.findIndex((line) => line.includes(word));
-  assert.ok(at >= 0, `a leitura tem "${word}": ${JSON.stringify(markdown)}`);
-  all.splice(at, 1, ...make(all[at]));
-  return all.join("\n");
+type Edit = { old: string; new: string };
+/** A troca da linha do Markdown que tem a palavra pelas que `make` devolve. */
+const lineWith = (markdown: string, word: string, make: (line: string) => string[]): Edit => {
+  const line = markdown.split("\n").find((each) => each.includes(word));
+  assert.ok(line !== undefined, `a leitura tem "${word}": ${JSON.stringify(markdown)}`);
+  return { old: `${line}\n`, new: make(line).map((each) => `${each}\n`).join("") };
 };
+/** As trocas de cada uma, feitas uma depois da outra. */
+const oneByOne =
+  (edits: LineEdit[]): Replace =>
+  (markdown) => {
+    const made = edits.map((e) => {
+      const edit = e.onText(markdown);
+      assert.equal(markdown.split(edit.old).length, 2, `a leitura tem ${JSON.stringify(edit.old)} uma vez: ${JSON.stringify(markdown)}`);
+      markdown = markdown.replace(edit.old, () => edit.new);
+      return edit;
+    });
+    return { text: markdown, edits: made };
+  };
 
 interface LineEdit {
   name: string;
-  onText: (markdown: string) => string;
+  onText: (markdown: string) => Edit;
   direct: (doc: Y.Doc) => void;
 }
 const lineEdits = (word: string): LineEdit[] => [
@@ -286,7 +297,15 @@ const lineEdits = (word: string): LineEdit[] => [
       (unit.parent as Y.XmlElement).delete(placeOf(unit), 1);
     },
   },
-  { name: `muda "${word}"`, onText: (markdown) => markdown.replace(word, `mudado ${word.toUpperCase()}`), direct: (doc) => reword(doc, word, `mudado ${word.toUpperCase()}`) },
+  {
+    name: `muda "${word}"`,
+    // Do começo da linha até a palavra: na tabela ela aparece de novo na célula ao lado.
+    onText: (markdown) => {
+      const old = markdown.slice(markdown.lastIndexOf("\n", markdown.indexOf(word)) + 1, markdown.indexOf(word) + word.length);
+      return { old, new: old.replace(word, `mudado ${word.toUpperCase()}`) };
+    },
+    direct: (doc) => reword(doc, word, `mudado ${word.toUpperCase()}`),
+  },
 ];
 
 const [first, second] = [lineEdits("alvoA"), lineEdits("alvoB")];
@@ -315,7 +334,7 @@ for (const holder of HOLDERS)
     check(
       `${holder.name}: ${edits.map((e) => e.name).join(" e ")}`,
       holder.doc,
-      (markdown) => ({ text: edits.reduce((text, e) => e.onText(text), markdown) }),
+      oneByOne(edits),
       (doc) => edits.forEach((e) => e.direct(doc)),
       [
         ...[0, 1].map(

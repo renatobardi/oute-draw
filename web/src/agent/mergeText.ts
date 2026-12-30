@@ -5,12 +5,16 @@
 // São três textos: o gravado, a leitura dele e o texto novo. O que mudou se acha entre a leitura e o texto novo; onde
 // isso fica no gravado se acha entre o gravado e a leitura, sem contar a formatação. O `updateYFragment` do editor, que
 // a gravação do texto inteiro usa, reescreve tudo entre a primeira e a última diferença do bloco.
+//
+// O que nenhum `old` citou (quoted.ts) fica no lugar nos três: a diferença é procurada entre uma letra dessas e a
+// seguinte, e o que sairia do gravado sem ter sido citado faz a troca ser recusada.
 import type { JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { updateYFragment } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
 import { align, attrsKey, keyOf, meta, NotKept } from "./mergeDocument.ts";
+import type { Quoted } from "./quoted.ts";
 
 /** O lugar de um nó que não é texto (uma quebra de linha), numa posição só. */
 const NODE = "\uFFFC";
@@ -279,6 +283,46 @@ const differences = (a: Line, b: Line, where: NotKept["where"]): [number, number
   return out;
 };
 
+/** Onde cada posição de um bloco de texto está no Markdown (quoted.ts); -1 no que não se achou. */
+const placesOf = (nodes: readonly (JSONContent | PMNode)[], quoted: Quoted): number[] => {
+  const out: number[] = [];
+  for (const node of nodes) for (const position of quoted.trace.of(node) ?? [-1]) out.push(position);
+  return out;
+};
+
+/** Um trecho de um bloco, com as posições dele contadas do começo. */
+const part = (line: Line, from: number, to: number): Line => {
+  const nodes = new Map<number, string>();
+  for (const [position, key] of line.nodes) if (position >= from && position < to) nodes.set(position - from, key);
+  return { text: line.text.slice(from, to), marks: line.marks?.slice(from, to) ?? null, nodes };
+};
+
+/**
+ * O que mudou entre a leitura e o texto novo de um bloco. O que nenhum `old` citou fica onde está nos dois: a diferença
+ * é procurada só entre uma coisa dessas e a seguinte, e um texto repetido ao lado do trecho não é trocado por engano.
+ */
+const changesOf = (seen: Line, wanted: Line, read: readonly number[], fresh: readonly number[], quoted: Quoted) => {
+  const there = new Map<number, number>();
+  fresh.forEach((position, j) => position >= 0 && there.set(position, j));
+  const out: [number, number, number, number][] = [];
+  let [i0, j0] = [0, 0];
+  const upTo = (i1: number, j1: number) => {
+    if (i1 > i0 || j1 > j0)
+      for (const [a0, a1, b0, b1] of differences(part(seen, i0, i1), part(wanted, j0, j1), "text")) out.push([a0 + i0, a1 + i0, b0 + j0, b1 + j0]);
+  };
+  read.forEach((position, i) => {
+    if (position < 0 || quoted.cited(position)) return;
+    const j = there.get(quoted.moved[position]);
+    if (j === undefined || j < j0 || seen.text[i] !== wanted.text[j]) return;
+    // A formatação do espaço a leitura do Markdown decide pelos vizinhos, e não muda o que é.
+    if (!/\s/.test(seen.text[i]) && (seen.marks?.[i] !== wanted.marks?.[j] || seen.nodes.get(i) !== wanted.nodes.get(j))) return;
+    upTo(i, j);
+    [i0, j0] = [i + 1, j + 1];
+  });
+  upTo(seen.text.length, wanted.text.length);
+  return out;
+};
+
 /** A formatação de um texto novo, como o editor a guarda. Nenhuma marca do documento convive com outra do mesmo tipo. */
 const attributesOf = (node: PMNode): Record<string, unknown> => Object.fromEntries(node.marks.map((m) => [m.type.name, m.attrs]));
 
@@ -332,12 +376,14 @@ const write = (text: Y.XmlText, put: TextEdit["put"], cut: TextEdit["cut"]) => {
  * O texto que entra fica no lugar do que saiu, e leva a formatação que o texto novo lhe dá. Recusa (`NotKept`) o que
  * não dá para fazer sem escrever de novo o que a troca não citou: uma quebra de linha posta no meio de um texto ou
  * tirada de entre dois ("break": no Yjs o texto de cada lado da quebra é um, e juntar ou partir é escrever de novo), e o
- * bloco grande demais para comparar ("text").
+ * bloco grande demais para comparar ("text"). Recusa também tirar do gravado o que nenhum `old` citou ("uncited"); o
+ * espaço que nenhum citou fica onde está.
  */
-export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh: PMNode, gone?: (nodes: JSONContent[]) => void) => {
+export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh: PMNode, quoted: Quoted, gone?: (nodes: JSONContent[]) => void) => {
   const seen = readLine(read.content ?? []);
   const wanted = freshLine(fresh);
-  const changes = differences(seen, wanted, "text");
+  const readAt = placesOf(read.content ?? [], quoted);
+  const changes = changesOf(seen, wanted, readAt, placesOf(fresh.children, quoted), quoted);
   if (!changes.length) return;
   const stored = storedLine(y);
 
@@ -349,6 +395,23 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
     for (const [s1, s2, r1, r2] of [...differences(stored, plain, "text"), [stored.text.length, stored.text.length, plain.text.length, plain.text.length]]) {
       for (let s = s0, r = r0; s < s1 && r < r1; s++, r++) place[r] = s;
       [s0, r0] = [s2, r2];
+    }
+  }
+
+  /**
+   * Cada posição gravada foi citada por um `old`. A que a leitura não mostra (um espaço no fim) vai pelas vizinhas que
+   * ela mostra: citada quando as duas são.
+   */
+  const cited = new Uint8Array(stored.text.length);
+  {
+    const shownAt = new Int32Array(stored.text.length).fill(-1);
+    place.forEach((s, r) => s >= 0 && (shownAt[s] = r));
+    const next = new Uint8Array(stored.text.length + 1).fill(1);
+    for (let s = stored.text.length - 1; s >= 0; s--) next[s] = shownAt[s] >= 0 ? Number(quoted.cited(readAt[shownAt[s]])) : next[s + 1];
+    let last = 1;
+    for (let s = 0; s < stored.text.length; s++) {
+      if (shownAt[s] >= 0) cited[s] = last = next[s];
+      else cited[s] = last && next[s];
     }
   }
 
@@ -395,8 +458,14 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
   const plan = changes.map(([r1, r2, f1, f2]) => {
     const [left, right] = [ends[r1], starts[r2]];
     // O que só o gravado tem, ao lado do que mudou, fica. O que entra sem nada sair vai logo depois do que ficou antes.
-    const from = r1 < r2 && place[r1] >= 0 ? place[r1] : left;
-    const to = r1 < r2 ? (place[r2 - 1] >= 0 ? place[r2 - 1] + 1 : right) : from;
+    let from = r1 < r2 && place[r1] >= 0 ? place[r1] : left;
+    let to = r1 < r2 ? (place[r2 - 1] >= 0 ? place[r2 - 1] + 1 : right) : from;
+    // O que nenhum `old` citou não sai: o espaço fica onde está, e o resto é recusado.
+    for (let s = from; s < to; s++) if (!cited[s] && !/\s/.test(stored.text[s])) throw new NotKept("uncited");
+    const start = from;
+    while (from < to && !cited[from]) from++;
+    while (from < to && !cited[to - 1]) to--;
+    if (from === to && r1 < r2) from = to = start;
     const parts = partsOf(f1, f2);
     const [leftText, rightText] = [textAt(from - 1), textAt(to)];
     const breaks = parts.some((part) => part.text === null);
@@ -419,8 +488,14 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
     /** O que sai, em pedaços de um filho só, do fim para o começo. */
     const pieces: { child: Y.XmlText | Y.XmlElement; at: number; length: number }[] = [];
     for (let position = to; position > from; ) {
+      // O espaço que nenhum `old` citou fica.
+      if (!cited[position - 1]) {
+        position--;
+        continue;
+      }
       const run = runAt(position - 1);
-      const start = Math.max(run.from, from);
+      let start = position - 1;
+      while (start > Math.max(run.from, from) && cited[start - 1]) start--;
       pieces.push({ child: run.child, at: run.at + start - run.from, length: position - start });
       if (run.child instanceof Y.XmlText) erased.push({ type: "text", text: stored.text.slice(start, position), ...(run.attrs ? { marks: Object.entries(run.attrs).map(([type, attrs]) => ({ type, attrs: attrs as Record<string, unknown> })) } : {}) });
       else erased.push({ type: run.child.nodeName });

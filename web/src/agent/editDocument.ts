@@ -5,13 +5,14 @@ import type { JSONContent } from "@tiptap/core";
 import { MarkdownTooLarge, agentLines, toAgentMarkdown } from "../document/markdown.ts";
 import { toBase64 } from "../document/sync.ts";
 import { applyMarkdown, letGo, MAX_READING, type Applied } from "./applyMarkdown.ts";
+import { Quoted, type Edit } from "./quoted.ts";
 import { contentOf, open } from "./records.ts";
 
 /**
- * As trocas, feitas no Markdown lido: o texto que resulta, ou por que não há um. Quem as faz é o servidor, com o código
- * que troca trechos do código de um desenho (`drawReplaceOnce`, em internal/dsl/edits.go).
+ * As trocas, feitas no Markdown lido: o texto que resulta e as trocas feitas, ou por que não há um. Quem as faz é o
+ * servidor, com o código que troca trechos do código de um desenho (`drawReplaceOnce`, em internal/dsl/edits.go).
  */
-export type Replace = (markdown: string) => { text: string } | Record<string, unknown>;
+export type Replace = (markdown: string) => { text: string; edits: readonly Edit[] } | Record<string, unknown>;
 
 /** `markdown` é o documento como a leitura por agente o devolve depois da mudança. */
 export type EditAnswer = (Applied & { markdown: string }) | Record<string, unknown>;
@@ -41,7 +42,9 @@ export const editDocument = (updates: Uint8Array[], replace: Replace): EditAnswe
   if (typeof replaced.text !== "string") return replaced;
   // A junção não confere antes se o texto novo se lê de volta: ele é lido logo abaixo, do documento já mudado, e nada
   // é gravado se não couber.
-  const applied = applyMarkdown(updates, replaced.text, false, { ...opened, read: { content, ...read } });
+  // O que as trocas citaram vai junto: fora disso, a junção não tira nem escreve de novo nada.
+  const quoted = new Quoted(read.markdown, replaced.edits as readonly Edit[]);
+  const applied = applyMarkdown(updates, replaced.text, false, { ...opened, read: { content, ...read }, quoted });
   if (!("state" in applied)) return applied;
   // O que se lê de volta, que é o que a próxima troca cita: o mesmo documento, com a mudança já nele.
   letGo();

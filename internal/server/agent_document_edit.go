@@ -25,6 +25,7 @@ var notKept = map[string]string{
 	"many":    "there are too many equal blocks or items between the edits to tell which ones changed (make one edit in each call)",
 	"break":   "the edit puts a line break in the middle of a text, or takes out the one between two",
 	"text":    "the passage is in a paragraph or code block too large to tell what changed in it",
+	"uncited": "it would take out, or write again, text that no old quotes (quoting the whole block in old may do it)",
 }
 
 // agentEditDocument changes passages of a drawing's document and leaves the rest as it is stored,

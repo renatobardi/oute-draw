@@ -10,6 +10,7 @@ import { updateYFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap
 import * as Y from "yjs";
 
 import { mergeText, startComparing } from "./mergeText.ts";
+import type { Quoted } from "./quoted.ts";
 
 type YChild = Y.XmlElement | Y.XmlText;
 type Span = [oldFrom: number, oldTo: number, newFrom: number, newTo: number];
@@ -100,6 +101,30 @@ export const align = (a: readonly string[], b: readonly string[], span: Span, ga
   align(a, b, [a0, a1, b0, b1], gaps, pairs, rounds - 1);
 };
 
+/**
+ * `align` sem cruzar os pares certos (`forced`): o que está entre dois deles é alinhado só entre si. O par certo de
+ * chaves iguais é um par; o outro fica no trecho mudado, com o que está em volta.
+ */
+const alignAround = (a: readonly string[], b: readonly string[], forced: readonly [number, number][], pairs: [number, number][]) => {
+  let [a0, b0] = [0, 0];
+  for (const [a1, b1] of [...forced, [a.length, b.length]]) {
+    align(a, b, [a0, a1, b0, b1], [], pairs);
+    if (a1 < a.length && a[a1] === b[b1]) pairs.push([a1, b1]);
+    [a0, b0] = [a1 + 1, b1 + 1];
+  }
+};
+
+/** Os trechos entre os pares, em `[de, até)` dos dois lados. */
+const between = (pairs: readonly [number, number][], n: number, m: number): Span[] => {
+  const out: Span[] = [];
+  let [a0, b0] = [0, 0];
+  for (const [a1, b1] of [...[...pairs].sort(([x], [y]) => x - y), [n, m]]) {
+    if (a0 < a1 || b0 < b1) out.push([a0, a1, b0, b1]);
+    [a0, b0] = [a1 + 1, b1 + 1];
+  }
+  return out;
+};
+
 const textOf = (node: JSONContent | JSONContent[]): string => (Array.isArray(node) ? node.map(textOf).join("") : (node.text ?? "") + (node.content ? textOf(node.content) : ""));
 
 /** O quanto o começo e o fim de dois textos são iguais, de 0 a 1. */
@@ -121,7 +146,18 @@ const SAMPLE = 200;
  * `strict`, o trecho grande demais para comparar que tem bloco igual dos dois lados e mudou de tamanho é recusado: pela
  * ordem, um bloco que não mudou receberia o texto do vizinho.
  */
-const pairUp = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[], strict = false): Map<number, number> => {
+const pairUp = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[], strict = false, forced: readonly [number, number][] = []): Map<number, number> => {
+  if (forced.length) {
+    // Os pares certos primeiro, e o resto é pareado entre eles.
+    const out = new Map<number, number>();
+    let [i0, j0] = [0, 0];
+    for (const [i1, j1] of [...forced, [old.length, fresh.length]]) {
+      for (const [i, j] of pairUp(old.slice(i0, i1), fresh.slice(j0, j1), strict)) out.set(i0 + i, j0 + j);
+      if (i1 < old.length && (old[i1] as JSONContent).type === fresh[j1].type.name) out.set(i1, j1);
+      [i0, j0] = [i1 + 1, j1 + 1];
+    }
+    return out;
+  }
   const same = (i: number, j: number) => (old[i] as JSONContent).type === fresh[j].type.name;
   const pairs = new Map<number, number>();
   const [n, m] = [old.length, fresh.length];
@@ -164,14 +200,14 @@ export interface Reading {
 }
 
 /**
- * A junção parou: mudaria algo que o texto novo não mudou. Só acontece com `strict`, que é a troca de trechos. `where`
- * diz o que impede: o bloco que a leitura junta a outro ou reparte ("block"), os filhos de um bloco que a leitura não
- * devolve um a um ("inside"), a leitura que não dá para comparar ("reading"), blocos iguais demais entre as trocas
- * ("many"), uma quebra de linha posta no meio de um texto ou tirada de entre dois ("break") e o texto de um bloco grande
- * demais para comparar ("text").
+ * A junção parou: mudaria algo que o texto novo não mudou. Só acontece na troca de trechos. `where` diz o que impede: o
+ * bloco que a leitura junta a outro ou reparte ("block"), os filhos de um bloco que a leitura não devolve um a um
+ * ("inside"), a leitura que não dá para comparar ("reading"), blocos iguais demais entre as trocas ("many"), uma quebra
+ * de linha posta no meio de um texto ou tirada de entre dois ("break"), o texto de um bloco grande demais para comparar
+ * ("text") e o que nenhum `old` citou, que sairia ou seria escrito de novo ("uncited").
  */
 export class NotKept extends Error {
-  readonly where: "block" | "inside" | "reading" | "many" | "break" | "text";
+  readonly where: "block" | "inside" | "reading" | "many" | "break" | "text" | "uncited";
   constructor(where: NotKept["where"]) {
     super(`a junção mudaria o que o texto novo não mudou (${where})`);
     this.where = where;
@@ -243,13 +279,17 @@ export interface MergeHooks {
   readingOf(old: JSONContent[]): Reading[] | null;
   /** Um bloco gravado que foi mudado ou apagado. */
   changed(node: JSONContent | JSONContent[]): void;
-  /** O que o texto novo não mudou tem de ficar como está gravado: sem como garantir, a junção para com `NotKept`. */
-  strict?: boolean;
+  /**
+   * O que as trocas citaram, na troca de trechos: o que o texto novo não mudou tem de ficar como está gravado, e o que
+   * nenhum `old` citou não sai nem é escrito de novo. Sem como garantir, a junção para com `NotKept`.
+   */
+  quoted?: Quoted;
 }
 
 /** Para os filhos de um bloco, na junção de `strict`: o bloco como foi lido, e a quem avisar do que é reescrito. */
 interface Seen {
   read?: JSONContent;
+  quoted: Quoted;
   changed(node: JSONContent | JSONContent[]): void;
 }
 
@@ -322,10 +362,19 @@ const isBlank = (node: JSONContent | JSONContent[]) => !Array.isArray(node) && (
  * O que mudou entre o documento lido e o texto novo. Um trecho só vale como não mudado inteiro: com todos os blocos
  * lidos dele no texto novo, na mesma ordem e um atrás do outro.
  */
-const changedSpans = (readings: readonly Reading[], oldCount: number, newKeys: readonly string[]): Span[] => {
+const changedSpans = (readings: readonly Reading[], oldCount: number, newKeys: readonly string[], forced: readonly [number, number][] = []): Span[] => {
   const pairs: [number, number][] = [];
   const keys = readings.flatMap((r) => r.keys);
-  align(keys, newKeys, [0, keys.length, 0, newKeys.length], [], pairs);
+  // Os pares certos são de blocos gravados: valem para os lidos como um bloco só, um por um.
+  const to = new Map(forced);
+  const sure: [number, number][] = [];
+  let first = 0;
+  for (const { old, keys: own } of readings) {
+    const j = old.length === 1 && own.length === 1 ? to.get(old[0]) : undefined;
+    if (j !== undefined) sure.push([first, j]);
+    first += own.length;
+  }
+  alignAround(keys, newKeys, sure, pairs);
   const place = new Map(pairs);
   const out: Span[] = [];
   let [k, a, b] = [0, 0, 0];
@@ -350,18 +399,20 @@ export const LISTS = ["bulletList", "orderedList"];
  * anterior. Entre listas com outro conteúdo no meio não se reparte: juntá-las foi o que o agente pediu. Devolve os
  * blocos novos já repartidos e os pares certos de lista gravada e nova, na ordem.
  */
-const shareLists = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[], strict = false): { nodes: PMNode[]; anchors: [number, number][] } => {
+const shareLists = (old: readonly (JSONContent | JSONContent[])[], fresh: readonly PMNode[], strict = false, quoted?: Quoted): { nodes: PMNode[]; anchors: [number, number][] } => {
   /** A lista gravada de cada item novo. */
   const owner = new Map<PMNode, number>();
   for (const type of LISTS) {
     const items = old.flatMap((list, i) => (!Array.isArray(list) && list.type === type ? (list.content ?? []).map((item) => ({ item, i })) : []));
     const wanted = fresh.flatMap((list) => (list.type.name === type ? list.children : []));
     if (!items.length || !wanted.length) continue;
-    const gaps: Span[] = [];
     const pairs: [number, number][] = [];
-    align(items.map((x) => keyOf(x.item)), wanted.map(keyOfNode), [0, items.length, 0, wanted.length], gaps, pairs);
-    for (const [a0, a1, b0, b1] of gaps)
-      for (const [i, j] of pairUp(items.slice(a0, a1).map((x) => x.item), wanted.slice(b0, b1), strict)) pairs.push([a0 + i, b0 + j]);
+    const sure = quoted?.forced(items.map((x) => x.item), wanted) ?? [];
+    alignAround(items.map((x) => keyOf(x.item)), wanted.map(keyOfNode), sure, pairs);
+    for (const [a0, a1, b0, b1] of between(pairs, items.length, wanted.length)) {
+      const inGap = sure.filter(([i]) => i >= a0 && i < a1).map(([i, j]): [number, number] => [i - a0, j - b0]);
+      for (const [i, j] of pairUp(items.slice(a0, a1).map((x) => x.item), wanted.slice(b0, b1), strict, inGap)) pairs.push([a0 + i, b0 + j]);
+    }
     for (const [i, j] of pairs) owner.set(wanted[j], items[i].i);
   }
   /** As duas listas gravadas são lidas como uma. */
@@ -438,33 +489,42 @@ const mayRemain = (old: readonly (JSONContent | JSONContent[])[], fresh: readonl
  * Troca os filhos de `parent` por `fresh`. Roda dentro de uma transação. `hooks` só vale para os blocos do documento, e
  * `inside`, para os filhos de um deles.
  *
- * Sem `strict`, é a gravação do texto inteiro (issue #517): nos blocos do documento, o que mudou se decide entre a
+ * Sem `quoted`, é a gravação do texto inteiro (issue #517): nos blocos do documento, o que mudou se decide entre a
  * leitura e o texto novo; dentro de um bloco que mudou, entre o gravado e o texto novo.
  *
- * Com `strict`, é a troca de trechos (issue #519), e a comparação é entre a leitura e o texto novo em todos os níveis: o
+ * Com `quoted`, é a troca de trechos (issue #519), e a comparação é entre a leitura e o texto novo em todos os níveis: o
  * bloco, o item, a linha e a célula que foram lidos iguais ao que voltou ficam como estão gravados, com os atributos
  * deles, mesmo que o Markdown não os devolva iguais (um espaço no fim, uma célula que junta colunas). Onde a leitura
  * não dá um bloco para cada bloco gravado, não se sabe o que mudou, e a junção para com `NotKept`.
+ *
+ * Nela, o que nenhum `old` citou não sai nem é escrito de novo, em nenhum nível (quoted.ts): o bloco gravado é pareado
+ * com o bloco novo em que isso está, só é apagado o que foi citado por inteiro e só vira outro o bloco que o tem todo.
  */
 export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly PMNode[], rewrites: Rewrites, hooks?: MergeHooks, known?: JSONContent[], inside?: Seen) => {
   const ys = parent.toArray() as YChild[];
   // `known` é o conteúdo que quem chamou já leu, quando ele tem um nó por filho.
   const old = known?.length === ys.length ? known : childrenOf(parent);
-  const strict = hooks?.strict ?? !!inside;
-  if (hooks?.strict) startComparing();
+  const quoted = hooks?.quoted ?? inside?.quoted;
+  const strict = !!quoted;
+  if (hooks?.quoted) startComparing();
   /** Com `strict`, só é avisado o que é mesmo reescrito ou apagado, em qualquer nível. */
   const changed = hooks?.changed ?? inside?.changed;
   const newKeys = fresh.map(keyOfNode);
   /** Com `strict`, cada bloco gravado como foi lido, quando se sabe. */
   let seen = inside?.read ? pairSeen(old, inside.read.content ?? []) : null;
+  /** O mesmo, com onde cada coisa está na leitura (quoted.ts). */
+  let shown = seen;
   const oldKeys = old.map(keyOf);
   if (seen) {
     // O bloco que voltou como está gravado também não mudou.
     const wanted = new Set(newKeys);
     seen.forEach((read, i) => read && !wanted.has(oldKeys[i]) && (oldKeys[i] = keyOf(read)));
   }
-  let gaps: Span[] = [];
-  align(oldKeys, newKeys, [0, old.length, 0, fresh.length], gaps, []);
+  /** Os pares certos: o bloco gravado com algo fora de todo `old` é o bloco novo em que isso está. */
+  let sure = (shown && quoted?.forced(shown, fresh)) || [];
+  const same: [number, number][] = [];
+  alignAround(oldKeys, newKeys, sure, same);
+  let gaps = between(same, old.length, fresh.length);
   if (strict && !hooks && gaps.length && !seen) throw new NotKept("inside");
 
   /** O que a leitura não mostra: quem mandou o Markdown não tinha como saber dele, e ele fica onde está. */
@@ -475,6 +535,10 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
     const read = strict || mayRemain(old, fresh, gaps) ? hooks.readingOf(old as JSONContent[]) : null;
     if (strict && !read) throw new NotKept("reading");
     const readings: Reading[] = read ?? oldKeys.map((key, i) => ({ old: [i], keys: unseen.has(i) ? [] : [key], lastLine: 0 }));
+    if (quoted) {
+      shown = seenBlocks(old, readings);
+      sure = quoted.forced(shown, fresh);
+    }
     for (const r of readings) {
       if (!r.keys.length) for (const i of r.old) unseen.add(i);
       // O bloco que a leitura não sabe escrever pode ter vindo certo assim mesmo.
@@ -483,7 +547,7 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
     if (strict) seen = seenBlocks(old, readings);
     const known = new Set(readings.flatMap((r) => r.old));
     old.forEach((_, i) => known.has(i) || unseen.add(i));
-    gaps = changedSpans(readings, old.length, newKeys);
+    gaps = changedSpans(readings, old.length, newKeys, sure);
   }
 
   // Dentro de um bloco, uma linha vazia ao lado de outro conteúdo também não aparece. As do começo de um item contam
@@ -507,11 +571,13 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
 
   for (const [a0, a1, b0, b1] of gaps) {
     const places = Array.from({ length: a1 - a0 }, (_, k) => a0 + k).filter((i) => !unseen.has(i));
-    const { nodes, anchors } = shareLists(places.map(viewOf), fresh.slice(b0, b1), strict);
+    const { nodes, anchors } = shareLists(places.map(viewOf), fresh.slice(b0, b1), strict, quoted);
     const taken = new Map<number, number>();
     let [i0, j0] = [0, 0];
     for (const [i1, j1] of [...anchors, [places.length, nodes.length]]) {
-      for (const [i, j] of pairUp(places.slice(i0, i1).map(viewOf), nodes.slice(j0, j1), strict)) taken.set(j0 + j, places[i0 + i]);
+      const own = places.slice(i0, i1);
+      const forced = quoted?.forced(own.map((i) => shown?.[i]), nodes.slice(j0, j1));
+      for (const [i, j] of pairUp(own.map(viewOf), nodes.slice(j0, j1), strict, forced)) taken.set(j0 + j, places[i0 + i]);
       if (i1 < places.length) taken.set(j1, places[i1]);
       [i0, j0] = [i1 + 1, j1 + 1];
     }
@@ -521,6 +587,9 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
     for (const place of places) {
       if (kept.has(place)) continue;
       touch(place);
+      // O que nenhum `old` citou não sai.
+      const read = shown?.[place];
+      if (quoted && read && !quoted.whole(read)) throw new NotKept("uncited");
       changed?.(old[place]);
       rewrites.gone(old[place]);
       doc.transact((tr) => ys[place]._item?.delete(tr));
@@ -548,16 +617,19 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
       const key = keyOfNode(node);
       if (keyOf(was) === key || (read && keyOf(read) === key)) return;
       touch(place);
+      // Nem é escrito de novo noutro bloco: o que o gravado tem fora de todo `old` tem de estar neste.
+      const before = shown?.[place];
+      if (quoted && before && !quoted.keeps(before, node)) throw new NotKept("uncited");
       const whole = node.isTextblock || node.isLeaf;
-      if (strict && node.isTextblock) {
+      if (quoted && node.isTextblock) {
         // O bloco de texto da troca: só o que mudou entre a leitura e o texto novo é mexido, no texto e nos atributos.
-        if (!read || read.type !== node.type.name) throw new NotKept("block");
+        if (!before || before.type !== node.type.name) throw new NotKept("block");
         rewrites.turned(was, node);
-        if (attrsKey(read.attrs) !== attrsKey(node.attrs)) {
-          changed?.({ type: read.type, attrs: Array.isArray(was) ? undefined : was.attrs });
+        if (attrsKey(before.attrs) !== attrsKey(node.attrs)) {
+          changed?.({ type: before.type, attrs: Array.isArray(was) ? undefined : was.attrs });
           setAttributes(y, node);
         }
-        mergeText(doc, y, read, node, (erased) => changed?.({ type: "paragraph", content: erased }));
+        mergeText(doc, y, before, node, quoted, (erased) => changed?.({ type: "paragraph", content: erased }));
         return;
       }
       if (!strict || whole) changed?.(was);
@@ -573,7 +645,8 @@ export const mergeChildren = (doc: Y.Doc, parent: Y.XmlFragment, fresh: readonly
         // Com `strict`, se os atributos lidos e os do texto novo são todos iguais, ficam os gravados; se algum difere,
         // todos são escritos de novo.
         if (!strict || !read || attrsKey(read.attrs) !== attrsKey(node.attrs)) setAttributes(y, node);
-        mergeChildren(doc, y, node.children, rewrites, undefined, Array.isArray(was) ? undefined : was.content, strict && changed ? { read: viewOf(place) === read ? read : undefined, changed } : undefined);
+        const below = quoted && changed ? { read: before?.type === node.type.name ? before : undefined, quoted, changed } : undefined;
+        mergeChildren(doc, y, node.children, rewrites, undefined, Array.isArray(was) ? undefined : was.content, below);
       }
     });
     insert();

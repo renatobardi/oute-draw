@@ -242,7 +242,11 @@ documento como a leitura o devolve agora.
   parágrafos), e o que alguém digita neles ao mesmo tempo fica. Dentro do bloco do trecho, só muda o que cada troca
   mudou: o que está entre duas trocas, o espaço nas pontas e a formatação que o Markdown escreve de outro jeito ficam como
   estão gravados, e o que alguém digita ali ao mesmo tempo fica onde digitou. O texto que entra leva a formatação que o
-  Markdown lhe dá. Quando não dá para saber o que a troca não tocou, ela é recusada com 422 e nada é gravado: o trecho está
+  Markdown lhe dá. Tocado é o que está dentro de um `old`: o que nenhum `old` cita não sai nem é escrito de novo, e por isso
+  de um texto repetido (palavra, frase, item, parágrafo) só muda a cópia citada. A troca que parte, junta ou muda o tipo de
+  um bloco, que recua um item ou que muda a formatação de um texto precisa citar o texto que sai, que muda de bloco ou que
+  muda de formatação; sem isso é recusada. Citar no `old` o bloco inteiro costuma resolver.
+  Quando não dá para garantir isso, a troca é recusada com 422 e nada é gravado: o trecho está
   num bloco que a leitura junta ao vizinho ou reparte (um parágrafo com duas quebras de linha seguidas, uma lista com um item
   que começa por parágrafo vazio), numa lista, citação ou tabela com parte que não se lê de volta uma a uma (uma tabela
   sem linha de cabeçalho), num documento cuja leitura passa de 200.000 caracteres ou não se converte de volta (quando o texto que resulta cabe nos

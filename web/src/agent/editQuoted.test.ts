@@ -52,12 +52,18 @@ const cell = (type: "tableHeader" | "tableCell", text: string): JSONContent => (
 const row = (...cells: JSONContent[]): JSONContent => ({ type: "tableRow", content: cells });
 
 type Edit = { old: string; new: string };
+/** Quantas vezes `old` começa no texto, contando as que se sobrepõem, como o servidor (internal/dsl/edits.go). */
+const occurrences = (text: string, old: string) => {
+  let n = 0;
+  for (let at = text.indexOf(old); at >= 0; at = text.indexOf(old, at + 1)) n++;
+  return n;
+};
 /** As trocas como o servidor as faz: uma depois da outra, cada `old` uma vez só no texto daquele momento. */
 const swaps =
   (...edits: Edit[]) =>
   (markdown: string) => {
     for (const edit of edits) {
-      assert.equal(markdown.split(edit.old).length, 2, `a leitura tem ${JSON.stringify(edit.old)} uma vez: ${JSON.stringify(markdown)}`);
+      assert.equal(occurrences(markdown, edit.old), 1, `a leitura tem ${JSON.stringify(edit.old)} uma vez: ${JSON.stringify(markdown)}`);
       markdown = markdown.replace(edit.old, () => edit.new);
     }
     return { text: markdown, edits };
@@ -101,7 +107,8 @@ const wrong = (base: Uint8Array, edits: Edit[], direct: (doc: Y.Doc) => void, pe
 /** A troca de `[from, to)` por `put` num texto de um bloco só: o `old` é o trecho, com o mínimo ao lado para ser único. */
 const editOf = (text: string, from: number, to: number, put: string): { edit: Edit; cited: [number, number] } => {
   let [a, b] = [from, to];
-  while (a === b || text.split(text.slice(a, b)).length !== 2) {
+  // O item escreve `- ` antes do texto: o trecho tem de ser único também com esse espaço.
+  while (a === b || occurrences(` ${text}`, text.slice(a, b)) !== 1) {
     if (b < text.length) b++;
     else a--;
   }
@@ -266,7 +273,7 @@ const REFUSED: { name: string; doc: JSONContent[]; edit: Edit }[] = [
   { name: "título vira parágrafo", doc: [heading(2, LINE)], edit: { old: "## alfa", new: "alfa" } },
   { name: "item vira parágrafo", doc: [bullets(item(p(LINE)))], edit: { old: "- alfa", new: "alfa" } },
   { name: "item vira subitem", doc: [bullets(item(p("um")), item(p(LINE)))], edit: { old: "- alfa", new: "  - alfa" } },
-  { name: "lista vira numerada", doc: [bullets(item(p("um")), item(p(LINE)))], edit: { old: "- um", new: "1. um" } },
+  { name: "a lista inteira vira numerada", doc: [bullets(item(p(LINE)))], edit: { old: "- alfa", new: "1. alfa" } },
 ];
 for (const c of REFUSED)
   test(`recusa, sem gravar: ${c.name}`, () => {
@@ -364,6 +371,21 @@ test("o item que recua não mexe no vizinho: o que se digita nele e o espaço na
       list(doc).delete(1, 1);
       (list(doc).get(0) as Y.XmlElement).insert(1, [inner]);
     }, onWords(["zero", "fora"])),
+    [],
+  );
+});
+
+test("o item citado passa para uma lista numerada, e o outro fica na lista dele", () => {
+  assert.deepEqual(
+    wrong(stored(bullets(item(p("um")), item(p(LINE)))), [{ old: "- um", new: "1. um" }], (doc) => {
+      (root(doc).get(0) as Y.XmlElement).delete(0, 1);
+      const made = new Y.XmlElement("orderedList");
+      made.setAttribute("start", 1 as unknown as string);
+      const one = new Y.XmlElement("listItem");
+      one.insert(0, [paragraphOf("um")]);
+      made.insert(0, [one]);
+      root(doc).insert(0, [made]);
+    }, onWords(PARTS)),
     [],
   );
 });

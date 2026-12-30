@@ -19,7 +19,7 @@ const written = (markdown: string) => {
 const swap =
   (old: string, fresh: string): Replace =>
   (markdown) =>
-    markdown.trim() === "" ? { empty: true } : markdown.includes(old) ? { text: markdown.replace(old, fresh) } : { refused: { edit: 1, count: 0 } };
+    markdown.trim() === "" ? { empty: true } : markdown.includes(old) ? { text: markdown.replace(old, fresh), edits: [{ old, new: fresh }] } : { refused: { edit: 1, count: 0 } };
 
 const TEXT = "# Título\n\num **dois** três\n\n- item a\n- item b\n\n| a | b |\n|---|---|\n| c | d |\n";
 

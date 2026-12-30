@@ -81,7 +81,8 @@ var ErrResultTooLarge = fmt.Errorf("the result: %w", ErrDocumentTooLarge)
 // read back one for one; "reading", a reading too long to compare, or one that is not converted
 // back; "many", too many equal blocks or items between the edits; "break", a line break put in the
 // middle of a text or taken out from between two; "text", a paragraph or code block too large to
-// tell what changed in it.
+// tell what changed in it; "uncited", text that no old quotes, which would be taken out or written
+// again.
 type NotKeptError struct{ Where string }
 
 func (e *NotKeptError) Error() string {

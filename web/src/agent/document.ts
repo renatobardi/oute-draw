@@ -4,6 +4,7 @@
 // mudança que leva o documento gravado até ele.
 import "./documentHost.ts";
 import { MarkdownTooLarge, toAgentMarkdown, toMarkdown } from "../document/markdown.ts";
+import type { Edit } from "./quoted.ts";
 import { contentOf, open } from "./records.ts";
 
 const read = (updates: Uint8Array[]) => {
@@ -47,7 +48,7 @@ declare const drawReplaceOnce: (markdown: string, edits: string, limit: number) 
 
 const edit = async (edits: string, limit: string, updates: ArrayBuffer[]) => {
   const { editDocumentText } = await import("./editDocument.ts");
-  return editDocumentText(bytes(updates), (markdown) => drawReplaceOnce(markdown, edits, Number(limit)));
+  return editDocumentText(bytes(updates), (markdown) => ({ ...drawReplaceOnce(markdown, edits, Number(limit)), edits: JSON.parse(edits) as Edit[] }));
 };
 
 Object.assign(globalThis, {

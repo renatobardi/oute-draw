@@ -10,6 +10,7 @@ import { toBase64 } from "../document/sync.ts";
 import { emptiedSize } from "./emptied.ts";
 import { keyOf, LISTS, mergeChildren, NotKept, Rewrites, type Reading } from "./mergeDocument.ts";
 import { MarkdownRefused, markdownParser } from "./parseMarkdown.ts";
+import type { Quoted } from "./quoted.ts";
 import { open, type Opened, type Read } from "./records.ts";
 
 /** O maior documento que a leitura aceita: `MaxDocument`, no servidor (internal/dsl/document.go). */
@@ -95,8 +96,11 @@ const storedAloneIsTooLarge = (doc: Y.Doc, size: number, damaged: boolean) => {
   return (damaged ? size + emptied.erasing : emptied.size) > MAX_MARKS;
 };
 
-/** Os registros já abertos e lidos por quem chama, que depois lê neles o resultado. */
-export type OpenedAndRead = Opened & { read: Read };
+/**
+ * Os registros já abertos e lidos por quem chama, que depois lê neles o resultado. É a troca de trechos, e `quoted` diz
+ * o que as trocas citaram.
+ */
+export type OpenedAndRead = Opened & { read: Read; quoted: Quoted };
 
 /**
  * A mudança que leva o documento ao Markdown inteiro de um agente. Não há conversão pela metade: dá certo ou recusa.
@@ -131,11 +135,13 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
   // O Markdown antes do documento, e o tamanho antes de montar qualquer coisa: é o que se recusa mais barato. O que não
   // dá para ler de volta não se grava, porque ninguém conseguiria mudá-lo depois por aqui.
   const convert = () => {
-    const { blocks, size, warnings: said } = parse(markdown);
+    const { blocks, size, warnings: said } = parse(markdown, opened?.quoted.trace);
     if (size > MAX_DOCUMENT) throw new MarkdownTooLarge(size);
     for (const w of said) warnings.add(w);
     if (!opened) toAgentMarkdown({ type: "doc", content: blocks });
-    return nodesOf(blocks);
+    const nodes = nodesOf(blocks);
+    opened?.quoted.trace.adopt(blocks, nodes);
+    return nodes;
   };
   const fresh = convert();
   const ownWarnings = [...warnings];
@@ -186,13 +192,16 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
           if (!opened.read.lines) return null;
           read = { markdown: opened.read.markdown, lines: opened.read.lines };
         } else read = agentLines({ type: "doc", content: old }, MAX_READING);
-        seen = parse(read.markdown);
+        // Na troca, as trocas citam posições da leitura que quem chamou fez: com outra, não se sabe o que citaram.
+        if (opened && read.markdown !== opened.read.markdown) return null;
+        seen = parse(read.markdown, opened?.quoted.trace);
       } catch (error) {
         // Não cabe no que se compara, ou a leitura escreve algo que aqui se recusa: não há como ter voltado igual.
         if (error instanceof MarkdownRefused || error instanceof MarkdownTooLarge) return null;
         throw error;
       }
       const nodes = nodesOf(seen.blocks).map((n) => n.toJSON() as JSONContent);
+      opened?.quoted.trace.adopt(seen.blocks, nodes);
       const keys = nodes.map(keyOf);
       // Um bloco pode ser lido como vários, e vários como um: os que dividem alguma linha andam juntos.
       const out: Reading[] = [];
@@ -229,7 +238,7 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean, opened?:
             if ([node].flat().some(losesInMarkdown)) warnings.add(LOST);
           },
           // A troca de trechos não mexe no que não trocou.
-          strict: !!opened,
+          quoted: opened?.quoted,
         },
         opened?.read.content,
       ),
