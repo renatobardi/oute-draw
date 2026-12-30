@@ -595,6 +595,10 @@ test("draw.io: o que o guia diz que sai e que não sai de um arquivo mudado aqui
   assert.equal(made(40), made(100));
   // Letra fora de 4 a 200 volta na do limite.
   for (const [before, after] of [[300, 200], [2, 4]]) assert.equal((await openedText(writeDrawio({ elements: [free("a", { fontSize: before })], title: "t" }))).fontSize, after);
+  // Um `.drawio` de antes da #554, sem mudança aqui: o estilo do arquivo é mantido, com o texto no alto.
+  const OLD = "text;html=1;strokeColor=none;fillColor=none;whiteSpace=wrap;verticalAlign=top;fontSize=12;";
+  const [oldPage] = await readDrawio(new TextEncoder().encode(fileWith("a", OLD)));
+  assert.ok(writeDrawio({ elements: resnapshot(importPage(oldPage).elements), title: "t" }).includes(`style="${OLD}"`));
 });
 
 test("draw.io: o máximo de textos de uma página passa pelo motor dentro do teto", async () => {
