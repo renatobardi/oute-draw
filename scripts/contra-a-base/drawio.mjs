@@ -4,11 +4,13 @@
 //
 // compara: sorteia (OUTE_SEMENTE) OUTE_OPERACOES operações (3.000, se não disser) num desenho: criar forma, texto
 // solto, texto preso, seta, linha, traço livre, quadro e imagem; mover, redimensionar, apagar, desfazer, duplicar,
-// agrupar, escrever, pintar, girar e reabrir o `.drawio` exportado. Depois de cada uma, compara o arquivo que as duas
-// escrevem. Fica fora, porque a #554 manda mudar, só o estilo do texto solto novo: o `verticalAlign`, que passou de
-// `top` para `middle`, e o `whiteSpace=wrap`, que sai do texto que o canvas não quebra. Os dois são conferidos à parte:
-// as células que mudam são uma por texto solto novo, todas passam a `middle`, e a quebra fica só nos de largura fixa
-// (`autoResize: false`). Célula que veio de um arquivo sai igual nas duas.
+// agrupar, escrever, pintar, girar e reabrir o `.drawio` exportado. Os textos têm Enter no começo e no fim, muitas
+// linhas, entrelinhas diferentes e largura fixa. Depois de cada uma, compara o arquivo que as duas escrevem. Só duas
+// células podem diferir, porque a #554 manda mudar:
+//   - o texto solto novo (estilo e valor), uma por texto. Nele se mede onde o draw.io desenha cada linha, na base e no
+//     PR, contra o canvas (na largura fixa, a primeira, com o draw.io quebrando em um número de linhas sorteado). O PR
+//     nunca pode ficar mais longe que a base;
+//   - o texto solto que veio de um arquivo e mudou: só a altura, que agora acompanha o canvas.
 // carga: desenhos de 30 mil elementos (textos soltos, setas com nome, no mesmo lugar ou espalhados, texto enorme).
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -28,7 +30,7 @@ const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 
 const int = (from, to) => from + Math.floor(random() * (to - from + 1));
 const any = (list) => list[Math.floor(random() * list.length)];
 
-const WORDS = ["POST /pedido", "valida", "201", "QQQQQ OOOOO", "duas\nlinhas", "A & <B> \"C\"", "日本語のラベル", "@@@@ %%%%", "", "seta   com   espaços", "x".repeat(300)];
+const WORDS = ["POST /pedido", "valida", "201", "QQQQQ OOOOO", "duas\nlinhas", "fim\n", "dois\n\n", "espaço\n  ", "\ncomeço", "a\n\nb", Array.from({ length: 12 }, (_, k) => `l${k}`).join("\n"), "A & <B> \"C\"", "日本語のラベル", "@@@@ %%%%", "", "seta   com   espaços", "x".repeat(300)];
 const COLORS = ["#1c1917", "#ddedff", "transparent", "#e03131"];
 let made = 0;
 const element = (type, extra = {}) => ({
@@ -50,7 +52,8 @@ const element = (type, extra = {}) => ({
 const words = (extra = {}) => {
   const text = any(WORDS);
   const fontSize = any([10, 11, 16, 36]);
-  return { text, originalText: text, fontSize, fontFamily: any([3, 6, 8]), textAlign: any(["left", "center", "right"]), verticalAlign: any(["top", "middle"]), height: text.split("\n").length * fontSize * 1.25, ...extra };
+  const lineHeight = any([1.15, 1.25, 1.35]);
+  return { text, originalText: text, fontSize, lineHeight, fontFamily: any([3, 6, 8]), textAlign: any(["left", "center", "right"]), verticalAlign: any(["top", "middle"]), height: text.split("\n").length * fontSize * lineHeight, ...extra };
 };
 const points = (n) => [[0, 0], ...Array.from({ length: n }, () => [int(-200, 300), int(-200, 300)])];
 
@@ -74,9 +77,34 @@ const CREATE = {
 };
 const FILES = { f1: { id: "f1", mimeType: "image/png", dataURL: "data:image/png;base64,iVBORw0KGgo=", created: 1 } };
 
-/** O estilo de texto solto novo que a base escreve e que o PR muda (ver o começo do arquivo). */
-const NEW_TEXT = /style="text;(?:whiteSpace=wrap;)?html=1;strokeColor=none;fillColor=none;verticalAlign=(?:top|middle);/g;
-const blind = (xml) => xml.replace(NEW_TEXT, 'style="text;html=1;strokeColor=none;fillColor=none;');
+const blank = (line) => !/[^ \t\r\f]/.test(line);
+const attr = (line, name) => new RegExp(` ${name}="([^"]*)"`).exec(line)?.[1];
+const unescape = (text) => text.replace(/&#10;/g, "\n").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/**
+ * Onde o draw.io desenha o meio de cada linha de uma célula, a contar do alto dela (`mxText.getSpacing`, draw.io 33.0.9,
+ * com o `baseSpacingTop` 5 do `Graph.js`). O `<br>` do fim não faz linha; `wrapped` é a quebra dele, na largura fixa.
+ */
+const drawn = (cell, wrapped) => {
+  const style = new Map(attr(cell, "style").split(";").map((part) => part.split("=")));
+  const value = unescape(attr(cell, "value") ?? attr(cell, "label") ?? "");
+  const wrapper = /^<div style="line-height:([0-9.]+)">([\s\S]*)<\/div>$/.exec(value);
+  const lines = (wrapper ? wrapper[2] : value).split("<br>");
+  const count = wrapped ?? (lines.length > 1 && blank(lines.at(-1)) ? lines.length - 1 : lines.length);
+  const line = Number(wrapper?.[1] ?? 1.2) * Number(style.get("fontSize") ?? 12);
+  const extra = Number(style.get("spacingTop") ?? 0);
+  const start = style.get("verticalAlign") === "top" ? 2 + extra + 5 : Number(attr(cell, "height")) / 2 + extra / 2 - (count * line) / 2;
+  return (k) => start + (k + 0.5) * line;
+};
+
+/** A maior distância, em px, entre as linhas no draw.io e no canvas. `top`: onde o canvas começa, a contar da célula. */
+const distance = (cell, el, wrapped, top = 0) => {
+  const at = drawn(cell, wrapped);
+  const lines = (el.text ?? "").split("\n");
+  const line = (el.lineHeight ?? 1.25) * el.fontSize;
+  const seen = el.autoResize === false ? [0] : lines.flatMap((text, k) => (blank(text) ? [] : [k]));
+  return Math.max(0, ...seen.map((k) => Math.abs(at(k) - top - (k + 0.5) * line)));
+};
 
 if (mode === "compara") {
   const { readDrawio } = await load(here, "drawio-read.ts");
@@ -87,6 +115,8 @@ if (mode === "compara") {
   const history = [];
   const kinds = new Map();
   let differences = 0;
+  let [measured, retyped] = [0, 0];
+  let farthest = { base: 0, pr: 0 };
   for (let n = 0; n < total; n++) {
     const live = elements.filter((e) => !e.isDeleted);
     const roll = random();
@@ -142,20 +172,38 @@ if (mode === "compara") {
       if (e.type !== "text" || (e.containerId && ids.has(e.containerId))) return false;
       return meta?.part === "main" ? mains.get(meta.id) !== e : !(meta && mains.has(meta.id));
     });
-    const [was, now] = [base.match(/<mxCell [^>]*>/g), pr.match(/<mxCell [^>]*>/g)];
-    const changed = was.flatMap((cell, k) => (cell === now[k] ? [] : [[cell, now[k]]]));
+    const [was, now] = [base.split("\n"), pr.split("\n")];
     const wrong = [];
-    if (blind(base) !== blind(pr)) wrong.push("o arquivo difere além do estilo do texto solto");
-    if (changed.length !== fresh.length) wrong.push(`${changed.length} células mudaram, e há ${fresh.length} textos soltos novos`);
-    if (!changed.every(([a, b]) => a.includes("verticalAlign=top;") && b.includes("verticalAlign=middle;"))) wrong.push("sobrou texto solto novo no alto");
-    const unwrapped = changed.filter(([, b]) => !b.includes("whiteSpace=wrap;")).length;
-    if (unwrapped !== fresh.filter((e) => e.autoResize !== false).length) wrong.push("a quebra de linha não ficou só nos de largura fixa");
+    if (was.length !== now.length) wrong.push("os arquivos têm células a mais ou a menos");
+    const changed = was.flatMap((cell, k) => (cell === now[k] ? [] : [[cell, now[k]]]));
+    // O texto solto novo muda o estilo; o que veio de um arquivo, não.
+    const newOnes = changed.filter(([a, b]) => attr(a, "style") !== attr(b, "style"));
+    if (newOnes.length !== fresh.length) wrong.push(`${newOnes.length} textos soltos mudaram de estilo, e há ${fresh.length} novos`);
+    else
+      for (const [k, [a, b]] of newOnes.entries()) {
+        const el = fresh[k];
+        const plain = (cell) => cell.replace(/ (value|label|style)="[^"]*"/g, "");
+        if (plain(a) !== plain(b)) wrong.push("o texto solto novo mudou além do estilo e do valor");
+        const wrapped = el.autoResize === false ? int(1, (el.text ?? "").split("\n").length + 3) : undefined;
+        const [inBase, after] = [distance(a, el, wrapped), distance(b, el, wrapped)];
+        measured++;
+        farthest = { base: Math.max(farthest.base, inBase), pr: Math.max(farthest.pr, after) };
+        if (after > inBase + 0.01) wrong.push(`${JSON.stringify(el.text.slice(0, 20))} fonte ${el.fontSize}: ${after.toFixed(1)} px do canvas, e ${inBase.toFixed(1)} px na base`);
+      }
+    for (const [a, b] of changed.filter(([a, b]) => attr(a, "style") === attr(b, "style"))) {
+      retyped++;
+      const el = alive.find((e) => e.customData?.drawio?.id === attr(b, "id") && e.customData.drawio.part === "main");
+      const flat = (cell) => cell.replace(/ height="[^"]*"/, "");
+      if (flat(a) !== flat(b) || el?.type !== "text" || el.customData.drawio.text === el.originalText) wrong.push("célula de arquivo mudou sem o texto mudar, ou mudou além da altura");
+    }
     if (wrong.length) {
       differences++;
       console.log(`operação ${n + 1} (${op}): ${wrong.join("; ")}`);
       elements = [];
     }
   }
+  console.log(`textos soltos novos medidos: ${measured}; o mais longe do canvas: ${farthest.base.toFixed(1)} px na base, ${farthest.pr.toFixed(1)} px no PR`);
+  console.log(`textos de arquivo com a altura acompanhando o texto mudado: ${retyped}`);
   console.log(`por tipo: ${[...kinds].map(([kind, times]) => `${kind} ${times}`).join(", ")}`);
   console.log(`oute-compara: ${total} operações, ${differences} diferenças`);
   process.exit(differences ? 1 : 0);
