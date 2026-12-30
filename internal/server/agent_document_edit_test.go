@@ -623,3 +623,56 @@ func TestAnEditWhoseTextDoesNotFitAToolAnswer(t *testing.T) {
 		t.Errorf("%d bytes: not over the answer of a tool", len(got.Markdown))
 	}
 }
+
+// Occurrences that overlap are occurrences too: an old found at two places of the text, even
+// sharing characters, names none of them.
+func TestAnOldThatOverlapsItselfOccursMoreThanOnce(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	tok := e.token(editor, "read", "write")
+	for name, c := range map[string]struct {
+		markdown string
+		old      func(read string) string
+		times    int
+	}{
+		"equal cells side by side": {"| a | b | c |\n|---|---|---|\n| x | x | y |\n", func(read string) string {
+			cell := read[strings.Index(read, "| x ") : strings.Index(read, "| x ")+strings.Index(read[strings.Index(read, "| x ")+1:], "|")+2]
+			return cell
+		}, 2},
+		"equal rows": {"| a | b |\n|---|---|\n| x | y |\n| x | y |\n", func(read string) string {
+			row := read[strings.Index(read, "| x"):]
+			row = row[:strings.Index(row, "\n")]
+			return "\n" + row + "\n"
+		}, 2},
+		"equal items":      {"- item\n- item\n- fim\n", func(string) string { return "- item\n- " }, 2},
+		"equal paragraphs": {"sim\n\nsim\n\nsim\n", func(string) string { return "sim\n\nsim" }, 2},
+		"letters":          {"banana\n", func(string) string { return "ana" }, 2},
+		"three of them":    {"1010101\n", func(string) string { return "101" }, 3},
+	} {
+		made := e.create(tok, "")
+		e.want(e.writeDoc(tok.Secret, made.ID, c.markdown, -1), 200)
+		old := c.old(e.readDoc(tok.Secret, made.ID).Markdown)
+		before := e.records(made.ID)
+		r := e.editDoc(tok.Secret, made.ID, -1, old, "outro")
+		want := fmt.Sprintf("edit 1: old occurs %d times", c.times)
+		if r.status != 422 || !strings.Contains(string(r.body), want) || e.records(made.ID) != before {
+			t.Errorf("%s, %q = %d %s, want 422 %q and nothing stored", name, old, r.status, r.body, want)
+		}
+	}
+
+	// Made by the edit before.
+	made := e.create(tok, "")
+	e.want(e.writeDoc(tok.Secret, made.ID, "xyz\n", -1), 200)
+	before := e.records(made.ID)
+	r := e.editDoc(tok.Secret, made.ID, -1, "xyz", "banana", "ana", "x")
+	if r.status != 422 || !strings.Contains(string(r.body), "edit 2: old occurs 2 times") || e.records(made.ID) != before {
+		t.Errorf("made by the edit before = %d %s", r.status, r.body)
+	}
+
+	// The code of a drawing takes the same rule.
+	drawing := e.create(tok, "a \"banana\"\n")
+	r = e.agent("POST", "/api/v1/scenes/"+drawing.ID+"/code/edits", tok.Secret, map[string]any{"edits": []codeEdit{{"ana", "x"}}})
+	if r.status != 422 || !strings.Contains(string(r.body), "edit 1: old occurs 2 times") {
+		t.Errorf("apply_diff = %d %s", r.status, r.body)
+	}
+}
