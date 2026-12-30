@@ -9,8 +9,10 @@
 // no fim, muitas linhas, entrelinhas diferentes e largura fixa. Depois de cada uma, compara o arquivo que as duas
 // escrevem. Só duas células podem diferir, porque a #554 manda mudar:
 //   - o texto solto novo (estilo e valor), uma por texto. Nele se mede onde o draw.io desenha cada linha, na base e no
-//     PR, contra o canvas (na largura fixa, a primeira, com o draw.io quebrando em um número de linhas sorteado). O PR
-//     nunca pode ficar mais longe que a base;
+//     PR, contra o canvas (na largura fixa, a primeira, com o draw.io quebrando em um número de linhas sorteado), e onde
+//     o texto volta quando cada árvore reabre o próprio arquivo (os quatro cantos). O PR nunca pode ficar mais longe
+//     que a base. Na cópia de um texto de arquivo muda também a posição da célula: a base a punha onde o arquivo tinha o
+//     original, deslocada; o PR a põe na caixa da cópia, e isso é conferido;
 //   - o texto solto que veio de um arquivo e mudou de texto ou de tamanho aqui: sai como um novo, na caixa do canvas.
 //     Nele se medem, na base e no PR: o tamanho da célula, que tem de ser maior que zero; onde o draw.io desenha cada
 //     linha, com a caixa, a margem e o giro da célula, contra o canvas; e onde o texto volta quando cada árvore reabre
@@ -201,6 +203,8 @@ if (mode === "compara") {
   const kinds = new Map();
   let differences = 0;
   let measured = 0;
+  let copied = 0;
+  const fresher = { count: 0, base: 0, pr: 0 };
   let farthest = { base: 0, pr: 0 };
   const redone = { count: 0, rotated: 0, nothing: { base: 0, pr: 0 }, drawio: { base: 0, pr: 0 }, reopened: { base: 0, pr: 0 }, worse: { drawio: 0, reopened: 0 } };
   for (let n = 0; n < total; n++) {
@@ -280,6 +284,7 @@ if (mode === "compara") {
     const rewritten = new Set(changedHere.map((e) => e.customData.drawio.id));
     const [was, now] = [base.split("\n"), pr.split("\n")];
     const wrong = [];
+    const back = fresh.length || changedHere.length ? { base: await reopened("base", base), pr: await reopened("pr", pr) } : {};
     if (was.length !== now.length) wrong.push("os arquivos têm células a mais ou a menos");
     const changed = was.flatMap((cell, k) => (cell === now[k] ? [] : [[cell, now[k]]]));
     const newOnes = changed.filter(([, b]) => !rewritten.has(attr(b, "id")));
@@ -287,18 +292,30 @@ if (mode === "compara") {
     else
       for (const [k, [a, b]] of newOnes.entries()) {
         const el = fresh[k];
-        const plain = (cell) => cell.replace(/ (value|label|style)="[^"]*"/g, "");
+        const copy = !!el.customData?.drawio;
+        const plain = (cell) => cell.replace(/ (value|label|style)="[^"]*"/g, "").replace(copy ? /<mxGeometry x="[^"]*" y="[^"]*"/ : /$^/, "");
         if (attr(a, "style") === attr(b, "style")) wrong.push("célula mudou sem ser texto solto novo nem texto de arquivo mudado aqui");
         if (plain(a) !== plain(b)) wrong.push("o texto solto novo mudou além do estilo e do valor");
+        if (copy) {
+          const box = boxIn(new Map(now.map((cell) => [attr(cell, "id"), cell])), attr(b, "id"));
+          if (["x", "y", "width", "height"].some((key) => Math.abs(box[key] - el[key]) > 0.001)) wrong.push(`a cópia saiu em ${box.x}, ${box.y}, e está em ${el.x}, ${el.y}`);
+          copied++;
+        }
         const wrapped = el.autoResize === false ? int(1, (el.text ?? "").split("\n").length + 3) : undefined;
         const [inBase, after] = [distance(a, el, wrapped), distance(b, el, wrapped)];
         measured++;
         farthest = { base: Math.max(farthest.base, inBase), pr: Math.max(farthest.pr, after) };
         if (after > inBase + 0.01) wrong.push(`${JSON.stringify(el.text.slice(0, 20))} fonte ${el.fontSize}: ${after.toFixed(1)} px do canvas, e ${inBase.toFixed(1)} px na base`);
+        // Texto sem letra não volta como texto, em nenhuma das duas.
+        if (!/\S/.test(el.originalText)) continue;
+        const again = {};
+        for (const who of ["base", "pr"]) again[who] = farReopened(back[who].find((e) => e.type === "text" && e.customData?.drawio?.id === attr(b, "id") && e.customData.drawio.part === "main"), el);
+        fresher.count++;
+        for (const who of ["base", "pr"]) fresher[who] = Math.max(fresher[who], Number.isFinite(again[who]) ? again[who] : 0);
+        if (again.pr > again.base + 0.01 || again.pr > 0.5) wrong.push(`${JSON.stringify(el.text.slice(0, 20))} fonte ${el.fontSize}, entrelinha ${el.lineHeight}: reaberto, a ${again.pr.toFixed(1)} px de onde estava, e ${again.base.toFixed(1)} px na base`);
       }
     if (changedHere.length) {
       const cells = { base: new Map(was.map((cell) => [attr(cell, "id"), cell])), pr: new Map(now.map((cell) => [attr(cell, "id"), cell])) };
-      const back = { base: await reopened("base", base), pr: await reopened("pr", pr) };
       for (const el of changedHere) {
         const id = el.customData.drawio.id;
         const about = `${JSON.stringify(el.originalText.slice(0, 20))} (${id})`;
@@ -334,7 +351,8 @@ if (mode === "compara") {
       elements = [];
     }
   }
-  console.log(`textos soltos novos medidos: ${measured}; o mais longe do canvas: ${farthest.base.toFixed(1)} px na base, ${farthest.pr.toFixed(1)} px no PR`);
+  console.log(`textos soltos novos medidos: ${measured}, ${copied} deles cópias de texto de arquivo; o mais longe do canvas: ${farthest.base.toFixed(1)} px na base, ${farthest.pr.toFixed(1)} px no PR`);
+  console.log(`  reabertos: ${fresher.count}; o mais longe de onde estava: ${fresher.base.toFixed(1)} px na base, ${fresher.pr.toFixed(1)} px no PR`);
   console.log(`arquivos de fora abertos: ${opened}; textos de arquivo mudados aqui medidos: ${redone.count}, ${redone.rotated} deles girados`);
   console.log(`  célula de tamanho zero ou negativo: ${redone.nothing.base} na base, ${redone.nothing.pr} no PR`);
   console.log(`  o mais longe do canvas no draw.io: ${redone.drawio.base.toFixed(1)} px na base, ${redone.drawio.pr.toFixed(1)} px no PR; mais longe que a base: ${redone.worse.drawio}`);

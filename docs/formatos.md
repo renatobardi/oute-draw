@@ -69,7 +69,7 @@ No menu do desenho (workspace, **Exportar…**) ou no menu do editor.
   - o draw.io usa a fonte dele: o texto pode passar dos lados da caixa, e o de largura fixa pode quebrar em outro ponto;
   - o texto de arquivo mudado aqui perde a caixa e as margens (`spacing`) que tinha no arquivo; se o texto mudou, perde
     também a formatação (negrito, cor de um trecho);
-  - reaberto aqui, o texto volta com a entrelinha do editor (1,25), e espaços seguidos viram um só;
+  - reaberto aqui, a fonte vira a sem serifa do editor ou a de código, e espaços seguidos viram um só;
   - reaberto aqui, o texto de largura fixa é quebrado de novo, com a fonte do editor;
   - um `.drawio` exportado antes da #554 e reaberto aqui sai de novo com o texto no alto, enquanto ele não mudar aqui: o
     estilo do arquivo é mantido.

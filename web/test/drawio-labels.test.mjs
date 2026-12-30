@@ -392,7 +392,8 @@ test("draw.io: só o valor que a exportação daqui escreve volta com linha em b
   const text = async (value, style = PINNED) => (await openedText(fileWith(value, style)))?.originalText;
   assert.equal(await text('<div style="line-height:1.25"><br>a<br><br>b<br></div>'), "\na\n\nb\n");
   assert.equal(await text('<div style="line-height:1.25">&lt;img src=x onerror=alert(1)&gt;<br></div>'), "<img src=x onerror=alert(1)>\n");
-  // O que o guia diz que se perde: espaços seguidos viram um.
+  // O que o guia diz que se perde: espaços seguidos viram um, e a fonte vira a sem serifa (6) ou a de código (3).
+  for (const [before, after] of [[1, 6], [5, 6], [6, 6], [3, 3], [8, 3]]) assert.equal((await openedText(writeDrawio({ elements: [free("a", { fontFamily: before })], title: "t" }))).fontFamily, after, String(before));
   assert.equal(await text('<div style="line-height:1.35">a   b<br>  </div>'), "a b\n");
   // A entrelinha volta do `<div>`, também em volta de texto formatado; um número que o canvas não usa vira a padrão.
   const lineHeight = async (value) => (await openedText(fileWith(value, PINNED))).lineHeight;
