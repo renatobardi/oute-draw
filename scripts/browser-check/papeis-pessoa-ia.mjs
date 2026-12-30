@@ -9,6 +9,7 @@
 // Dados de teste só: o repositório é público. Uso:
 //   PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [PLAYWRIGHT_EXECUTABLE=…] node papeis-pessoa-ia.mjs [antes|depois]
 import { api, base, launch, log, open, shot, themes, widths } from "./lib.mjs";
+import { esperarSalvo } from "./salvo.mjs";
 
 const eng = process.env.BROWSER ?? "firefox";
 const PR = Number(process.env.DRAW_PR ?? 0);
@@ -133,7 +134,7 @@ for (const theme of !so.includes("editor") ? [] : (process.env.DRAW_TEMA ? [proc
     const feitas = [];
     for (const key of ["Delete", "Backspace", "Tab", "Shift+Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Escape"]) {
       await page.keyboard.press(key);
-      await page.waitForTimeout(150);
+      await esperarSalvo(page);
       const agora = await cena(page, id);
       if (agora.length !== antesTeclas.length || pos(agora) !== pos(antesTeclas)) {
         feitas.push(key);
