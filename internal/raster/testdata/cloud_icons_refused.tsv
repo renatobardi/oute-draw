@@ -1,0 +1,56 @@
+# Ícones de nuvem que o pintor recusava como vêm no arquivo oficial, e a causa (#398).
+# Refazer: cd web && npm ci && npm run icons && cd .. && go test ./internal/raster -run CloudPack -write-cloud-list
+aws-app-studio	recorte
+aws-application-recovery-controller	recorte
+aws-bedrock-agentcore	recorte
+aws-data-transfer-terminal	recorte
+aws-devops-agent	recorte
+aws-end-user-messaging	recorte
+aws-finops-agent	recorte
+aws-interconnect	recorte
+aws-parallel-computing-service	recorte
+aws-partner-central	recorte
+aws-quick	recorte
+aws-rtb-fabric	recorte
+aws-security-agent	recorte
+aws-sustainability	recorte
+aws-transform	recorte
+azure-a	gradiente
+azure-aca-sandboxes	recorte
+azure-ai-gateway	recorte
+azure-app-space	gradiente, recorte
+azure-connections	recorte
+azure-cosmos-db	recorte
+azure-data-share-invitations	recorte
+azure-defender-cm-local-manager	gradiente
+azure-defender-dcs-controller	gradiente
+azure-defender-distributer-control-system	gradiente, recorte
+azure-defender-engineering-station	gradiente
+azure-defender-external-management	gradiente, recorte
+azure-defender-freezer-monitor	gradiente
+azure-defender-historian	recorte
+azure-defender-hmi	gradiente, recorte
+azure-defender-industrial-packaging-system	gradiente
+azure-defender-industrial-printer	gradiente, recorte
+azure-defender-industrial-robot	gradiente
+azure-defender-industrial-scale-system	gradiente
+azure-defender-marquee	gradiente
+azure-defender-meter	gradiente
+azure-defender-plc	gradiente, recorte
+azure-defender-pneumatic-device	gradiente
+azure-defender-programable-board	gradiente, recorte
+azure-defender-relay	gradiente
+azure-defender-robot-controller	gradiente
+azure-defender-rtu	gradiente
+azure-defender-sensor	gradiente
+azure-defender-slot	gradiente
+azure-defender-web-guiding-system	gradiente, recorte
+azure-enterprise-applications	recorte
+azure-horizondb	máscara
+azure-integration-environments	recorte
+azure-load-balancer-hub-029029174	gradiente
+azure-multifactor-authentication	recorte
+azure-network-foundation-hub	gradiente
+azure-power-bi-embedded	recorte
+azure-power-platform	máscara
+azure-signalr	recorte
