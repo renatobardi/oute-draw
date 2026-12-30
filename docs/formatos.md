@@ -64,7 +64,7 @@ No menu do desenho (workspace, **Exportar…**) ou no menu do editor.
   Perdas que ficam ([#554](https://github.com/renatobardi/oute-draw/issues/554)):
   - o draw.io usa a fonte dele: o texto pode passar dos lados da caixa, e o de largura fixa pode quebrar em outro ponto;
   - um texto que veio de um arquivo e foi mudado aqui fica com a entrelinha do draw.io, um pouco menor;
-  - o texto de várias linhas ou de largura fixa, reaberto aqui, desce 4 px;
+  - reaberto aqui, o texto perde as linhas em branco, e o de largura fixa deixa de ter largura fixa;
   - um `.drawio` exportado antes da #554 e reaberto aqui sai de novo com o texto no alto, porque o estilo do arquivo é
     mantido.
 - **Visio (`.vsdx`):** uma página com formas, textos, imagens PNG, JPEG e GIF e setas presas às formas. Imagem de outro

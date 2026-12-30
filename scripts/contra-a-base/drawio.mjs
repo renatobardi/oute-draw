@@ -11,7 +11,8 @@
 //     PR, contra o canvas (na largura fixa, a primeira, com o draw.io quebrando em um número de linhas sorteado). O PR
 //     nunca pode ficar mais longe que a base;
 //   - o texto solto que veio de um arquivo e mudou: só a altura, que agora acompanha o canvas.
-// carga: desenhos de 30 mil elementos (textos soltos, setas com nome, no mesmo lugar ou espalhados, texto enorme).
+// carga: desenhos de 30 mil elementos (textos soltos, setas com nome, no mesmo lugar ou espalhados, texto enorme): o
+// tempo de exportar, e o de cada árvore importar o mesmo arquivo do PR.
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -235,5 +236,21 @@ for (const [name, at] of SCENES) {
   }
   console.log(`${name}: ${took.base.toFixed(2)} s na base, ${took.pr.toFixed(2)} s no PR`);
 }
+// A importação, sobre o mesmo arquivo do PR: os textos presos no alto passam pela conta nova.
+const { readDrawio, DRAWIO_LIMITS } = await load(here, "drawio-read.ts");
+const readers = { base: (await load(baseDir, "drawio-import.ts")).importPage, pr: (await load(here, "drawio-import.ts")).importPage };
+const lines = Array.from({ length: DRAWIO_LIMITS.cells - 2 }, (_, k) => element("text", words({ x: (k % 100) * 300, y: Math.floor(k / 100) * 200, text: "a\nb", originalText: "a\nb", height: 40 })));
+const [page] = await readDrawio(new TextEncoder().encode(write.pr({ elements: lines, files: FILES, title: "carga" })));
+const read = {};
+for (const [who, reader] of Object.entries(readers)) {
+  const run = () => {
+    const start = performance.now();
+    reader(page);
+    return (performance.now() - start) / 1000;
+  };
+  read[who] = Math.min(run(), run(), run());
+  worst[who] = Math.max(worst[who], read[who]);
+}
+console.log(`importar ${lines.length} textos presos no alto, o máximo de uma página: ${read.base.toFixed(2)} s na base, ${read.pr.toFixed(2)} s no PR`);
 console.log(`oute-carga: 30 mil elementos e um texto de 1,6 milhão de letras, ${worst.base.toFixed(2)} s na base, ${worst.pr.toFixed(2)} s no PR`);
 process.exit(worst.pr > 10 ? 1 : 0);
