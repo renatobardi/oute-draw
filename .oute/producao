@@ -1,0 +1,8 @@
+# Como o oute-kit confere a produção depois de cada merge automático. Vai em .oute/producao, na main.
+# minutos entre o CI da main ficar verde e a versão estar no ar: o timer do host puxa a cada 5, confere a assinatura e só troca se ficar saudável
+espera: 12
+# a casca do app
+confere: 200 https://draw.oute.pro/login
+confere: 200 https://draw.oute.pro/convite
+# sem token, a API dos agentes precisa recusar
+confere: 401 https://draw.oute.pro/api/v1/me
