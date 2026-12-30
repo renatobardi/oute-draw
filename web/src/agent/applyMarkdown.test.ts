@@ -662,7 +662,24 @@ test("sem o escopo read, o 413 sai só do Markdown enviado ou só do gravado, e 
   const alone = texts.map((markdown) => blind([], markdown));
   assert.deepEqual(alone.map((a) => "tooLarge" in a), [false, false, false, false, true, true, true]);
   const garbage = new Uint8Array([9, 9, 9, 9]);
+  // O que apagar os blocos não tira: outro tipo na raiz, e o que chegou sem aquilo de que depende.
+  const beside = () => {
+    const doc = new Y.Doc();
+    doc.getXmlFragment(DOC_FIELD).insert(0, [new Y.XmlElement("paragraph")]);
+    doc.getMap("outro").set("k", "x".repeat(300_000));
+    return Y.encodeStateAsUpdate(doc);
+  };
+  const orphan = () => {
+    const doc = new Y.Doc();
+    const text = new Y.XmlText();
+    doc.getXmlFragment(DOC_FIELD).insert(0, [text]);
+    const before = Y.encodeStateVector(doc);
+    text.insert(0, "x".repeat(300_000));
+    return Y.encodeStateAsUpdate(doc, before);
+  };
   const docs: Record<string, [Uint8Array[], "o que o vazio responde" | "o gravado recusa tudo"]> = {
+    "300 KB fora do documento": [[beside()], "o gravado recusa tudo"],
+    "300 KB sem aquilo de que dependem": [[orphan()], "o gravado recusa tudo"],
     "4.000 cópias": [[byManyHands(4_000)], "o que o vazio responde"],
     "12.000 cópias": [[byManyHands(12_000)], "o que o vazio responde"],
     "20.000 cópias": [[byManyHands(20_000)], "o gravado recusa tudo"],

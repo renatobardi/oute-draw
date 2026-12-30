@@ -49,16 +49,31 @@ const DAMAGED = "Há registro do documento que não pôde ser lido: o estado jun
 /** O maior número que uma cópia do documento pode ter. */
 const LAST_CLIENT = 0xffffffff;
 
-const empty = (doc: Y.Doc) => {
-  const fragment = doc.getXmlFragment(DOC_FIELD);
-  doc.transact(() => fragment.delete(0, fragment.length));
-};
-
-/** Quanto ocupa o gravado com tudo apagado. */
+/** O gravado com tudo apagado: o documento, a mudança que apagou e quanto ele ainda ocupa. */
 const emptied = (updates: Uint8Array[]) => {
   const { doc } = open(updates);
-  empty(doc);
-  return Y.encodeStateAsUpdate(doc).length;
+  const made: Uint8Array[] = [];
+  doc.on("update", (u: Uint8Array) => made.push(u));
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  doc.transact(() => fragment.delete(0, fragment.length));
+  return { doc, made, size: Y.encodeStateAsUpdate(doc).length };
+};
+
+/** Cada bloco do gravado, e cada cópia que escreveu nele, deixa apagado bem menos do que isto. */
+const MARK = 96;
+
+/**
+ * Se o gravado com tudo apagado pode passar de `MAX_MARKS`. Do que está nos blocos do documento sobra uma marca por
+ * bloco e por cópia, e o resto some: com poucos dos dois não é preciso medir, o que pede abrir o gravado outra vez, e
+ * um documento grande aberto duas vezes não cabe na memória.
+ */
+const mayKeepTooMuch = (doc: Y.Doc) => {
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  // O que está fora dos blocos do documento não sai ao apagá-los: aí só medindo.
+  if (doc.share.size > 1 || fragment._map.size > 0 || doc.store.pendingStructs || doc.store.pendingDs) return true;
+  let marks = doc.store.clients.size;
+  for (let item = fragment._start; item; item = item.right) marks++;
+  return marks * MARK > MAX_MARKS;
 };
 
 /**
@@ -109,7 +124,8 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
     return Y.encodeStateAsUpdate(own);
   };
   // Antes de abrir o gravado, que assim não decide se o texto é grande demais. O maior número é o que mais ocupa.
-  if (blind && alone(LAST_CLIENT).length > MAX_ALONE) return { tooLarge: true };
+  const whole = blind ? alone(LAST_CLIENT) : null;
+  if (whole && whole.length > MAX_ALONE) return { tooLarge: true };
 
   const { doc, damaged, unreadable } = open(updates);
   if (unreadable) return { unreadable: true };
@@ -117,7 +133,7 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   // A conta do gravado. Apagar tudo não deixa mais do que o dobro do que está gravado: abaixo disso nem se mede. Com um
   // registro estragado não há estado que substitua os registros, e o dobro é o teto do que a mudança lhes soma.
   const size = updates.reduce((sum, u) => sum + u.length, 0);
-  if (blind && 2 * size > MAX_MARKS && (damaged || emptied(updates) > MAX_MARKS)) return { storedTooLarge: true };
+  if (blind && 2 * size > MAX_MARKS && (damaged || (mayKeepTooMuch(doc) && emptied(updates).size > MAX_MARKS))) return { storedTooLarge: true };
 
   /** O documento gravado como quem mandou o Markdown o leu, para saber o que ele mudou. */
   const readingOf = (old: JSONContent[]): Reading[] | null => {
@@ -171,18 +187,15 @@ const apply = (updates: Uint8Array[], markdown: string, blind: boolean): ApplyAn
   });
   const state = Y.encodeStateAsUpdate(doc);
   if (state.length <= MAX_DOCUMENT) return answer(changes, state);
-  if (!blind) return { tooLarge: true };
+  if (!whole) return { tooLarge: true };
 
   // A junção não coube, e isso depende do que havia: para quem não pode saber, tudo sai e o texto entra inteiro, o que
   // cabe sempre depois das duas contas. O número de cópia tem de ser um que o documento não conhece.
-  const again = open(updates).doc;
+  const bare = emptied(updates);
   let client = LAST_CLIENT;
-  while (again.store.clients.has(client)) client--;
-  const made: Uint8Array[] = [];
-  again.on("update", (u: Uint8Array) => made.push(u));
-  empty(again);
-  Y.applyUpdate(again, alone(client));
-  return answer(made, Y.encodeStateAsUpdate(again));
+  while (bare.doc.store.clients.has(client)) client--;
+  Y.applyUpdate(bare.doc, client === LAST_CLIENT ? whole : alone(client));
+  return answer(bare.made, Y.encodeStateAsUpdate(bare.doc));
 };
 
 /** A mesma resposta como texto, que é o que sai do interpretador: os bytes vão em base64. */
