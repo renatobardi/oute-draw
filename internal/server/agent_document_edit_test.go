@@ -676,3 +676,42 @@ func TestAnOldThatOverlapsItselfOccursMoreThanOnce(t *testing.T) {
 		t.Errorf("apply_diff = %d %s", r.status, r.body)
 	}
 }
+
+// An edit holds the turn for three conversions, and together they take no longer than the wait
+// of the one behind it allows: the reading of the neighbour is answered, not turned away.
+func TestAnEditDoesNotHoldTheTurnLongerThanOneConversion(t *testing.T) {
+	e, _, _ := twoTenants(t)
+	mine := e.token(alice, "read", "write")
+	made := e.create(mine, "")
+	e.storeUpdates(made.ID, []byte("slow one"))
+	var theirs tokenResp
+	e.want(e.do("POST", "/api/w/vizinho/tokens", bob, map[string]any{"name": "agente", "scopes": []string{"read"}}), 201).json(t, &theirs)
+	other := seedID(2, 3)
+	e.sql(`DELETE FROM scene_doc_updates WHERE scene_id = $1`, other)
+	e.storeUpdates(other, []byte("quick"))
+
+	// The conversions of the drawing whose stored record has eight bytes take a second each,
+	// and so does the reading of the state they result in, which has two.
+	real := e.srv.docs
+	defer func() { e.srv.docs = real }()
+	e.srv.docs = dsl.New([]byte(`
+		const wait = (ms) => { const end = Date.now() + ms; while (Date.now() < end) {} };
+		const slow = (u) => { const n = new Uint8Array(u).length; if (n === 8 || n === 2) wait(1000); };
+		globalThis.drawDocumentForAgent = (first) => { slow(first); return JSON.stringify({ markdown: "um\n", warnings: [] }); };
+		globalThis.drawApplyMarkdown = () => { wait(1000); return JSON.stringify({ update: "AAA=", state: "AAA=", damaged: false, warnings: [] }); };`), 2, 10*time.Second)
+	// The wait is 2.5 s and the yield 0.9 s: a turn has 1.6 s, one conversion and not three.
+	e.srv.documentTurns.wait, e.srv.documentTurns.yield = 2500*time.Millisecond, 900*time.Millisecond
+
+	edit := make(chan resp)
+	go func() { edit <- e.editDoc(mine.Secret, made.ID, -1, "um", "dois") }()
+	for len(e.srv.documentTurns.reading) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r := e.agent("GET", "/api/v1/scenes/"+other+"/document", theirs.Secret, nil); r.status != 200 {
+		t.Errorf("the reading of the neighbour = %d %s", r.status, r.body)
+	}
+	before := e.records(made.ID)
+	if r := <-edit; r.status != 422 || !strings.Contains(string(r.body), "too long") || e.records(made.ID) != before {
+		t.Errorf("the edit that did not fit in its turn = %d %s", r.status, r.body)
+	}
+}
