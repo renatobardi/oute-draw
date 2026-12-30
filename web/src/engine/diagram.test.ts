@@ -2713,6 +2713,33 @@ for (const [rotulo, codigo, copias] of [["de um grupo de 15 passos", GRUPO_15, 7
     for (const id of ["dsl-g-g1", `dsl-g-g1~c${copias - 2}`]) assert.ok(Number.isFinite(get(now, id).x), id);
   });
 
+test("teto com 1.300 cópias da raia, 300 delas movidas 500 vezes pela outra pessoa, e um Alt e arrastar aqui em seguida, abaixo do teto (#589)", async () => {
+  const base = await scene(LANES);
+  let cena = [...base, ...Array.from({ length: 1299 }, (_, j) => pasted(base, `~c${j}`, 0, undefined, 3000 * (j + 1))).flat()];
+  let agora = 1_000;
+  const follow = followDiagram(() => agora);
+  follow.behind(cena, true);
+  // A outra pessoa leva 300 cópias inteiras, 500 vezes: cada faixa delas fica com a lembrança de 500 lugares de onde saiu.
+  let deLa = cena.slice(0, 300 * base.length);
+  for (let k = 0; k < 500; k++) {
+    deLa = deLa.map((e) => ({ ...e, x: e.x + 1, version: e.version + 1 }));
+    follow.accept(deLa);
+  }
+  cena = settle(follow, [...deLa, ...cena.slice(deLa.length)], false);
+  agora += 2_000;
+  const quem = new Set(cena.slice(0, base.length).filter(lane("g1")).map((e) => e.id));
+  const start = performance.now();
+  const f = gestoDaBiblioteca(follow, cena, quem, [40, 300], "alt");
+  const desfeito = historico(follow, f, f.depois, false);
+  const ms = performance.now() - start;
+  console.log(`# diagram teto: ${cena.length} elementos, 600 faixas movidas 500 vezes de lá, Alt e arrastar aqui e Ctrl+Z, ${ms.toFixed(0)} ms`);
+  // Seis chamadas do seguidor. O servidor corta o pedido em 20 s; o gesto tem de caber com folga na máquina do CI.
+  assert.ok(cena.length > 20_000 && ms < 5000, `${cena.length} elementos, ${ms.toFixed(0)} ms`);
+  const copia = get(f.depois, f.copias.get("dsl-g-g1")!);
+  assert.ok(Math.abs(copia.x - get(cena, "dsl-g-g1").x) <= TOL && Math.abs(copia.y - get(cena, "dsl-g-g1").y) <= TOL, "a cópia saiu do lugar");
+  for (const e of cena) assert.ok(mesmoLugar(e, porId(desfeito).get(e.id)!), `Ctrl+Z não volta: ${e.id}`);
+});
+
 test("teto com o Alt num movimento parado, a raia inteira, num desenho de 12 mil elementos: o gesto, o Ctrl+Z e o Ctrl+Shift+Z abaixo do teto (#589)", async () => {
   const { one, all } = await dezRaias();
   const quem = new Set(one.map((e) => e.id));
