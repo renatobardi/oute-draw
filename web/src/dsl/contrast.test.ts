@@ -564,7 +564,8 @@ test("Aplicar o código não esquece o que é da mão: pelo painel e pelo agente
         const hand = { strokeStyle: stroke, fillStyle: fill };
         const edited = saved.map((e) => (textured(e) ? { ...e, ...hand } : e)) as El[];
         const out = new Map(apply(await again(apply(edited, { style: { palette: "contraste" } })), off).map((e) => [e.id, e]));
-        // No código, o traço e a trama da mão atravessam o Aplicar só quando diferem do que ele desenha (#578); a forma feita à mão fica sempre.
+        // Só a forma feita à mão é conferida. No elemento do código, o "Aplicar" mantém a trama que difere da que ele desenha
+        // (#578) e não mantém o traço (`FIELDS` de keepHand.ts não o tem), como na `main`.
         for (const e of saved.filter((e) => e.id.startsWith("hand-")))
           for (const key of ["strokeStyle", "fillStyle"] as const) {
             const want = hand[key] !== "solid" ? hand[key] : plain.get(e.id)![key];
