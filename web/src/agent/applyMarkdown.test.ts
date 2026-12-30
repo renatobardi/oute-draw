@@ -8,7 +8,7 @@ import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@t
 import * as Y from "yjs";
 
 import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
-import { applyMarkdown, type Applied } from "./applyMarkdown.ts";
+import { MAX_DOCUMENT, applyMarkdown, type Applied } from "./applyMarkdown.ts";
 import { documentForAgent } from "./document.ts";
 import { keyOf } from "./mergeDocument.ts";
 import { MAX_DEPTH, MAX_PARTS } from "./parseMarkdown.ts";
@@ -649,6 +649,23 @@ const typedByTwo = (letters: number, first = 1) => {
   }
   return Y.encodeStateAsUpdate(doc);
 };
+/** Muitos parágrafos, cada um digitado por duas pessoas, letra a letra: apagado, cada um deixa a sua marca. */
+const paragraphsByTwo = (paragraphs: number, letters: number) => {
+  const doc = new Y.Doc();
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  for (let p = 0; p < paragraphs; p++) {
+    doc.clientID = 1;
+    const text = new Y.XmlText();
+    const paragraph = new Y.XmlElement("paragraph");
+    paragraph.insert(0, [text]);
+    fragment.insert(p, [paragraph]);
+    for (let i = 0; i < letters; i++) {
+      doc.clientID = 1 + (i % 2);
+      text.insert(i, "a");
+    }
+  }
+  return Y.encodeStateAsUpdate(doc);
+};
 /** Cada `[a]` repete o endereço: um texto curto que dá um documento do tamanho que se quiser. */
 const linked = (links: number) => `[a]: https://example.com/${"x".repeat(10_000)}\n\n${"[a] b ".repeat(links)}`;
 
@@ -685,6 +702,9 @@ test("sem o escopo read, o 413 sai só do Markdown enviado ou só do gravado, e 
     "20.000 cópias": [[byManyHands(20_000)], "o gravado recusa tudo"],
     "30.000 cópias": [[byManyHands(30_000)], "o gravado recusa tudo"],
     "um parágrafo digitado a dois": [[typedByTwo(80_000)], "o que o vazio responde"],
+    "2.000 parágrafos digitados a dois": [[paragraphsByTwo(2_000, 20)], "o que o vazio responde"],
+    "2.000 parágrafos digitados a dois e um registro estragado": [[paragraphsByTwo(2_000, 20), garbage], "o gravado recusa tudo"],
+    "500 parágrafos digitados a dois e um registro estragado": [[paragraphsByTwo(500, 20), garbage], "o que o vazio responde"],
     "4.000 cópias e um registro estragado": [[byManyHands(4_000), garbage], "o que o vazio responde"],
     "12.000 cópias e um registro estragado": [[byManyHands(12_000), garbage], "o gravado recusa tudo"],
   };
@@ -720,4 +740,55 @@ test("sem o escopo read, o que fica é o texto mandado, e só ele", () => {
     assert.equal(readBack(answer.state), "depois\n");
     assert.equal(readBack(...old, answer.update), "depois\n", "o registro que se soma leva ao mesmo texto");
   }
+});
+
+test("sem o escopo read, o maior texto que cabe sozinho entra no lugar do maior gravado que não é recusado", () => {
+  const blind = (old: Uint8Array[], markdown: string) => applyMarkdown(old, markdown, true);
+  // O gravado: um parágrafo digitado a dois e 1.500 parágrafos escritos de uma vez, que o texto repete e por isso a
+  // junção mantém, e o maior número de parágrafos vazios, cada um de uma cópia, que ainda não é recusado por si.
+  const [letters, kept] = [56_000, 1_500];
+  const heavy = (copies: number) => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, typedByTwo(letters));
+    const fragment = doc.getXmlFragment(DOC_FIELD);
+    doc.clientID = 3;
+    for (let i = 0; i < kept; i++) {
+      const paragraph = new Y.XmlElement("paragraph");
+      paragraph.insert(0, [new Y.XmlText(`fica ${i}`)]);
+      fragment.insert(1 + i, [paragraph]);
+    }
+    for (let i = 0; i < copies; i++) {
+      doc.clientID = 1000 + i;
+      fragment.insert(1 + kept + i, [new Y.XmlElement("paragraph")]);
+    }
+    return Y.encodeStateAsUpdate(doc);
+  };
+  let [fits, refused] = [4_000, 20_000];
+  while (refused - fits > 100) {
+    const middle = (fits + refused) >> 1;
+    if ("storedTooLarge" in blind([heavy(middle)], "x\n")) refused = middle;
+    else fits = middle;
+  }
+  const old = heavy(fits);
+  // O texto: os mesmos parágrafos com um novo depois de cada um, que a junção põe um a um antes de não caber (cada um
+  // deixa a sua marca ao sair), e o endereço repetido até o teto do texto.
+  const many = `${"a".repeat(letters)}\n\n${Array.from({ length: kept }, (_, i) => `fica ${i}\n\nentra ${i}\n\n`).join("")}`;
+  const text = (links: number) => `${many}${linked(links)}`;
+  let [under, over] = [0, 101];
+  while (over - under > 1) {
+    const middle = (under + over) >> 1;
+    if ("tooLarge" in blind([], text(middle))) over = middle;
+    else under = middle;
+  }
+  assert.ok(under > 20 && text(under).length < 100_000, `${under} endereços com ${2 * kept} parágrafos, ${text(under).length} caracteres`);
+  const empty = blind([], text(under));
+  assert.ok("state" in empty);
+  const answer = blind([old], text(under));
+  assert.ok("state" in answer, JSON.stringify(answer).slice(0, 200));
+  assert.ok(answer.state.length <= MAX_DOCUMENT, `${answer.state.length} bytes guardados`);
+  // O que fica é o gravado apagado, as marcas do que a junção pôs e o texto: perto do teto, ou não é o caso.
+  assert.ok(answer.state.length > MAX_DOCUMENT - 150_000, `${answer.state.length} bytes guardados: longe do teto`);
+  assert.ok(answer.state.length > empty.state.length + 200_000 + kept * 10, `${answer.state.length} bytes guardados, ${empty.state.length} do texto sozinho`);
+  assert.equal(readBack(answer.state), readBack(empty.state));
+  assert.equal(readBack(old, answer.update), readBack(empty.state), "o registro que se soma leva ao mesmo texto");
 });
