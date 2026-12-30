@@ -197,10 +197,8 @@ test("draw.io: texto solto reaberto aqui e mudado sai onde o canvas o mostra", a
       const [cell] = (await cellsOf({ elements: [el] })).filter((c) => c.vertex);
       const centres = drawnLines(cell);
       const shown = text.split("\n");
-      // O valor mudado perde o `<div>`: a entrelinha é a do draw.io, 0,05 da fonte por linha.
-      const slack = 0.5 + 0.05 * (shown.length - 1) * fontSize;
       const off = Math.max(...centres.map((centre, k) => (blank(shown[k]) ? 0 : Math.abs(centre - canvasLine(el, k)))));
-      if (off > slack) wrong.push(`${JSON.stringify(text)} fonte ${fontSize}: ${off.toFixed(1)} px`);
+      if (off > 0.5) wrong.push(`${JSON.stringify(text)} fonte ${fontSize}: ${off.toFixed(1)} px`);
     }
   }
   assert.deepEqual(wrong, []);
@@ -353,6 +351,55 @@ test("draw.io: texto solto reaberto aqui volta na altura de onde saiu", async ()
     }
   }
   assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} casos fora do lugar`);
+});
+
+test("draw.io: texto solto de largura fixa reaberto aqui volta com a largura fixa", async () => {
+  for (const text of ["uma linha", "duas\nlinhas", "fim\n"]) {
+    for (const fontSize of [11, 16, 36]) {
+      const el = free(text, { fontSize, autoResize: false, width: 320 });
+      const back = await openedText(writeDrawio({ elements: [el], title: "t" }));
+      assert.deepEqual([back.autoResize, back.width, back.x], [false, 320, el.x], `${JSON.stringify(text)} fonte ${fontSize}`);
+      // E o texto sem largura fixa não ganha uma.
+      const loose = await openedText(writeDrawio({ elements: [free(text, { fontSize })], title: "t" }));
+      assert.equal(loose.autoResize, true, `${JSON.stringify(text)} fonte ${fontSize}`);
+    }
+  }
+});
+
+const fileWith = (value, style) => `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="t" value="${value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/\n/g, "&#10;")}" style="${style}" vertex="1" parent="1"><mxGeometry x="100" y="200" width="200" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
+
+test("draw.io: só o valor que a exportação daqui escreve volta com linha em branco; HTML de fora no <div> é lido como antes", async () => {
+  const PINNED = "text;html=1;strokeColor=none;fillColor=none;verticalAlign=top;spacingTop=-7;fontSize=12;";
+  const text = async (value, style = PINNED) => (await openedText(fileWith(value, style)))?.originalText;
+  assert.equal(await text('<div style="line-height:1.25"><br>a<br><br>b<br></div>'), "\na\n\nb\n");
+  assert.equal(await text('<div style="line-height:1.25">&lt;img src=x onerror=alert(1)&gt;<br></div>'), "<img src=x onerror=alert(1)>\n");
+  // Qualquer marca além do `<br>`, outro atributo no `<div>` ou célula sem `html=1`: as linhas em branco saem, como na base.
+  assert.equal(await text('<div style="line-height:1.25">a<br><br><img src=x onerror=alert(1)>b<br></div>'), "a\nb");
+  assert.equal(await text('<div style="line-height:1.25">a<br><br></div><script>alert(1)</script>'), "a\nalert(1)");
+  assert.equal(await text('<div style="line-height:1.25" onclick="alert(1)">a<br><br>b</div>'), "a\nb");
+  assert.equal(await text('<div style="line-height:1.25">a<br/><br/>b</div>'), "a\nb");
+  assert.equal(await text("a\n\nb", PINNED.replace("html=1;", "")), "a\nb");
+  // Só linhas em branco é texto vazio: o canvas o descartaria, e a célula entra como caixa invisível.
+  assert.equal(await text(`<div style="line-height:1.25">${"<br>".repeat(4000)}</div>`), undefined);
+});
+
+test("draw.io: texto de arquivo só redimensionado aqui mantém a formatação; o que não era HTML sai escapado", async () => {
+  const wider = (el) => ({ ...el, width: el.width + 100 });
+  const valueOf = async (xml) => (await cellsIn(xml)).find((c) => c.id === "t");
+  // Com `html=1`, o valor do arquivo volta inteiro, dentro do `<div>` da entrelinha, e uma segunda volta não o embrulha de novo.
+  const rich = "<b>negrito</b><br>segunda linha";
+  const once = writeDrawio({ elements: [wider(await openedText(fileWith(rich, "text;html=1;whiteSpace=wrap;fontSize=12;")))], title: "t" });
+  assert.equal((await valueOf(once)).value, `<div style="line-height:1.25">${rich}</div>`);
+  const twice = writeDrawio({ elements: [wider(await openedText(once))], title: "t" });
+  assert.equal((await valueOf(twice)).value, `<div style="line-height:1.25">${rich}</div>`);
+  // Sem `html=1` o valor é texto puro. A célula passa a ser HTML aqui, então ele sai escapado, mudado ou não.
+  const hostile = "<img src=x onerror=alert(1)> & <script>alert(2)</script>";
+  for (const change of [wider, typed(`${hostile}\nfim`)]) {
+    const cell = await valueOf(writeDrawio({ elements: [change(await openedText(fileWith(hostile, "text;whiteSpace=wrap;fontSize=12;")))], title: "t" }));
+    assert.equal(parseStyle(cell.style).get("html"), "1");
+    assert.ok(!/<(?!br>|div style="line-height:1\.25">|\/div>)/.test(cell.value), cell.value);
+    assert.match(cell.value, /^<div style="line-height:1\.25">&lt;img src=x onerror=alert\(1\)&gt; &amp; &lt;script&gt;alert\(2\)&lt;\/script&gt;(<br>fim)?<\/div>$/);
+  }
 });
 
 test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio", async () => {
