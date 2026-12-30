@@ -626,6 +626,7 @@ func TestAnEditTheEngineDoesNotMakeStoresNothing(t *testing.T) {
 		"too many equal blocks":                       {says(`{ unkept: "many" }`), 422, "too many equal blocks or items between the edits"},
 		"a line break put in or taken out of a text":  {says(`{ unkept: "break" }`), 422, "puts a line break in the middle of a text, or takes out the one between two"},
 		"a paragraph too large to compare":            {says(`{ unkept: "text" }`), 422, "a paragraph or code block too large to tell what changed in it"},
+		"text that no old quotes taken out":           {says(`{ unkept: "uncited" }`), 422, "would take out, or write again, text that no old quotes"},
 		"the text that results is too large to write": {says(`{ over: true }`), 413, "this Markdown is too large"},
 		"the document that results is too large":      {says(`{ tooLarge: true }`), 413, "too large to be read back"},
 		"the text that results is refused":            {says(`{ problem: "não" }`), 422, "was not converted"},

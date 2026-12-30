@@ -115,8 +115,12 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 			"os " + seconds(proxy) + " que o proxy espera", "409 se alguém gravou", "503 se a fila ou o conversor",
 		}},
 		"limites.md, what an edit leaves": {row("O que nenhuma troca de `edit_document` toca"), []string{
-			"Fica como está gravado", "leitura acima de " + thousands(reading) + " caracteres", "no bloco do trecho, só o que cada troca mudou", "grande demais para comparar", "a troca é recusada e nada é gravado", "vale o 413 da linha acima | 422 |",
+			"Fica como está gravado", "leitura acima de " + thousands(reading) + " caracteres", "no bloco do trecho, só o que cada troca mudou", "grande demais para comparar", "a troca é recusada e nada é gravado", "vale o 413 da linha acima | 422 |", "o que nenhum `old` cita não sai nem é escrito de novo", "parte, junta ou muda o tipo de um bloco",
 		}},
+		"api.md, what an edit does not quote": {passage(api, "- **O que nenhuma troca toca não é escrito de novo.**", "\n- **"), []string{
+			"o que nenhum `old` cita não sai nem é escrito de novo", "parte, junta ou muda o tipo de um bloco", "o bloco inteiro",
+		}},
+		"the description of edit_document":  {editDocumentGuide, []string{"o que nenhum old cita não sai nem é escrito de novo", "parte, junta ou muda o tipo de um bloco"}},
 		"documento.md, a reading too long":  {passage(document, "- **Documento cuja leitura passa de", "\n\n"), []string{thousands(reading) + " caracteres", "Na troca de trechos (`edit_document`), a chamada é recusada: com 413 enquanto o texto que resulta passa de " + thousands(dsl.MaxMarkdown) + " bytes"}},
 		"the refusal of a reading too long": {notKept["reading"], []string{fmt.Sprintf("more than %d,%03d characters", reading/1000, reading%1000)}},
 		"limites.md, a call of edit_document": {row("Uma chamada de `edit_document`"), []string{
@@ -137,7 +141,7 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 		}},
 		"documento.md, the edit": {passage(document, "Para mudar só trechos,", "\n\n"), []string{"numa conversão só", "aberto uma vez"}},
 		"documento.md, what an edit leaves": {passage(document, "A junção da troca de trechos", "\n\n"), []string{
-			"em todos os níveis", "não são escritos de novo", "(`NotKept`, 422) sem gravar", "A gravação do texto inteiro, abaixo, não recusa: escreve de novo, e nem sempre avisa",
+			"em todos os níveis", "não são escritos de novo", "(`NotKept`, 422) sem gravar", "o que nenhum `old` cita não sai nem é escrito de novo", "parte, junta ou muda o tipo de um bloco", "A gravação do texto inteiro, abaixo, não recusa: escreve de novo, e nem sempre avisa",
 			"Dentro do bloco do trecho, só muda o que cada troca mudou", "uma quebra de linha no meio de um texto", "grande demais para comparar",
 		}},
 		"documento.md, what a write of the whole text loses": {passage(document, "O que mudou se acha comparando", "\n\n"), []string{"some, sem aviso", "É o que `edit_document` não faz"}},
