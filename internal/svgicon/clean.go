@@ -114,6 +114,7 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 	if flatGradients(root) {
 		dropped = append(dropped, "gradient")
 	}
+	roundCorners(root, box)
 	kept := []xml.Attr{attr("xmlns", svgSpace), attr("viewBox", box)}
 	for _, a := range root.attrs {
 		switch a.Name.Local {
@@ -129,6 +130,43 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 		return nil, nil, ErrInvalid
 	}
 	return out.Bytes(), dropped, nil
+}
+
+// roundCorners writes out the radius a rect leaves to the other: with only one of rx and
+// ry, or the other "auto", SVG rounds both by it, and the renderer (oksvg) took the other as
+// zero and painted a square corner (the Azure icons: #398). A percentage is resolved here,
+// against its own side of the view box, because copied as it is it would read the other side.
+func roundCorners(n *node, box string) {
+	if n.name == "rect" {
+		rx, ry := radius(n, "rx"), radius(n, "ry")
+		if (rx == "") != (ry == "") {
+			value, side := rx, 2 // the width of the view box
+			if rx == "" {
+				value, side = ry, 3 // its height
+			}
+			if pct, ok := strings.CutSuffix(value, "%"); ok {
+				f, err := strconv.ParseFloat(pct, 64)
+				length, sizeErr := strconv.ParseFloat(strings.Fields(box)[side], 64)
+				if err == nil && sizeErr == nil {
+					value = strconv.FormatFloat(f/100*length, 'g', -1, 64)
+				}
+			}
+			n.attrs = append(slices.DeleteFunc(n.attrs, func(a xml.Attr) bool {
+				return a.Name.Local == "rx" || a.Name.Local == "ry"
+			}), attr("rx", value), attr("ry", value))
+		}
+	}
+	for _, c := range n.children {
+		roundCorners(c, box)
+	}
+}
+
+// radius is rx or ry as a rect writes it; "" when it does not say one.
+func radius(n *node, name string) string {
+	if v := strings.TrimSpace(get(n, name)); v != "auto" {
+		return v
+	}
+	return ""
 }
 
 // flatGradients replaces every `url(#id)` that points at a gradient by one colour, the average
