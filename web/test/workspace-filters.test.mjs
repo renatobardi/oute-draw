@@ -571,8 +571,8 @@ test("busca só com espaços não é busca: o vazio oferece limpar os filtros, n
 // Endereço ou valor que a tela aceita não pode virar um pedido que o servidor sempre recusa (#497). O que varia:
 //   - a tela: Todos, Sem coleção, coleção, Lixeira e Auditoria;
 //   - de onde vem o valor: o endereço, um campo do painel, a busca digitada;
-//   - o valor: cada um da lista, fora da lista, id que não é do servidor, data nos extremos do campo e do ano,
-//     data pela metade ou que não existe;
+//   - o valor: cada um da lista, fora da lista, id que não é do servidor, busca com sinais do LIKE e com
+//     caractere nulo, data nos extremos do campo e do ano, data pela metade ou que não existe, período ao contrário;
 //   - o fuso de quem olha, de UTC-12 a UTC+14 (fusos sem horário de verão: o arquivo não muda com o calendário).
 // Cada pedido de lista que as telas fazem aqui fica em `test/support/list-requests.txt`, e
 // `internal/server/list_requests_test.go` manda cada linha ao servidor de verdade, que não pode recusar nenhuma.
@@ -624,7 +624,8 @@ test("a regra inteira, desenhos: o que o endereço, o painel e a busca pedem", a
     ["Coleção", ["none", ARQ, ""]],
   ])
     for (const value of values) await view.choose(label, value);
-  for (const text of ["fluxo", "  ", "100%_\\", "“ação” & <b>'", "ç".repeat(300)]) {
+  // O caractere nulo não se digita, mas um roteiro o escreve no campo; o Postgres não o guarda em texto.
+  for (const text of ["fluxo", "  ", "100%_\\", "“ação” & <b>'", "ç".repeat(300), "a\0b", "\0"]) {
     await fill(field(view.host, "Buscar desenhos"), text);
     await lib.act(async () => new Promise((r) => setTimeout(r, 300)));
   }
@@ -671,7 +672,9 @@ test("a regra inteira, auditoria: cada ação, cada pessoa e cada data, em cada 
           await set(label, date);
           await set(label, "");
         }
-      // Tudo junto, nos dois extremos do campo.
+      // O período ao contrário, e depois tudo junto, nos dois extremos do campo.
+      await set("De", "2026-12-10");
+      await set("Até", "2026-12-01");
       await set("Ação", "link.created");
       await set("Pessoa", NOWHERE);
       await set("De", "2000-01-01");
