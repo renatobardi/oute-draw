@@ -417,6 +417,11 @@ export const importPage = (page: Page): Imported => {
     let main: SceneElement;
     if (kind === "text") {
       main = push(textElement(label, box, null, wraps), meta, groups);
+      // A exportação daqui escreve a caixa que o canvas mediu, e é em volta do meio dela que o texto gira. Presa no alto,
+      // a caixa volta inteira; a que tem a altura exata do texto, sem quebra, volta com a largura dela.
+      const pinned = label.valign === "top" && label.drop === 0 && box.h > 0;
+      if (box.w > 0 && (pinned || (!wraps && Math.abs(box.h - main.height) < 0.01))) Object.assign(main, { x: box.x, width: box.w });
+      if (box.w > 0 && pinned) Object.assign(main, { y: box.y, height: box.h });
       main.angle = angle;
       main.link = link;
     } else if (kind === "image") {
