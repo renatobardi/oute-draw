@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 const againstOps = 1200
@@ -23,9 +24,8 @@ type against struct {
 	full, writeOnly  tokenResp
 	r                *rand.Rand
 	id               string
-	blind            bool     // whether the write-only token writes to this drawing; a person only types in the others
 	texts            []string // what was written to this drawing, to write again
-	words, sceneSeen int
+	words            int
 }
 
 func (a *against) pick(s ...string) string { return s[a.r.IntN(len(s))] }
@@ -159,9 +159,43 @@ func (a *against) state() (s againstState, failed string) {
 }
 
 func (a *against) newScene() {
-	a.sceneSeen++
-	a.blind = a.sceneSeen%2 == 0
 	a.id, a.texts = a.e.create(a.full, a.code()).ID, nil
+}
+
+// person is somebody typing a paragraph of their own, at the start of the drawing's document.
+// keys is what they type next, at its end, without having seen what was written since: it may
+// arrive after a write that started from the paragraph.
+func (a *against) person(i int) (keys []byte) {
+	// A browser draws the number of its copy among billions; the server's, among few.
+	client, text := 1<<20+i, "pessoa "+a.word()
+	d := &ydoc{client: client}
+	d.text(d.element(yref{yroot, -1}, "paragraph"), text)
+	a.e.storeUpdates(a.id, d.update())
+	end := 2 + len(utf16.Encode([]rune(text))) // after the paragraph, its text and the letters
+
+	keys = yuint(yuint(nil, 1), 1) // one client, one struct
+	keys = yuint(yuint(keys, client), end)
+	keys = yuint(yuint(append(keys, 4|0x80), client), end-1) // letters after the last one
+	return append(ystring(keys, " e mais"), 0)
+}
+
+// write is update_document by one of the two tokens, over the version given.
+func (a *against) write(out map[string]any, meanwhile string, markdown string, version int64) {
+	a.e.t.Helper()
+	tok, name := a.full, "update_document"
+	if a.r.IntN(2) == 0 {
+		tok, name = a.writeOnly, "update_document without read"
+	}
+	now, _ := a.state()
+	r := a.e.writeDoc(tok.Secret, a.id, markdown, version)
+	out["name"], out["status"] = name+meanwhile, r.status
+	if r.status != 200 {
+		out["body"] = strings.ReplaceAll(string(r.body), a.id, "ID")
+		return
+	}
+	var w documentWritten
+	r.json(a.e.t, &w)
+	out["warnings"], out["changed"] = w.Warnings, w.Version != now.version
 }
 
 // op makes one operation of real use and writes down what came of it.
@@ -182,44 +216,33 @@ func (a *against) op(i int) map[string]any {
 			out["body"] = strings.ReplaceAll(string(r.body), a.id, "ID")
 		}
 	}
-	switch kind := a.r.IntN(20); {
+	switch kind := a.r.IntN(22); {
 	case kind < 8: // update_document
 		markdown := a.markdown(before.Markdown)
 		a.texts = append(a.texts, markdown)
-		tok, name, version := a.full, "update_document", before.version
-		if a.blind && a.r.IntN(2) == 0 {
-			tok, name = a.writeOnly, "update_document without read"
-		}
+		version := before.version
 		switch a.r.IntN(10) {
 		case 0:
 			version += 1000
 		case 1:
 			version = -1 // left out
 		}
-		r := e.writeDoc(tok.Secret, a.id, markdown, version)
-		answer(name, r)
-		if r.status == 200 {
-			var w documentWritten
-			r.json(e.t, &w)
-			out["warnings"] = w.Warnings
-			// Not compared without read: that token's text now replaces everything, so the version
-			// moves even when the text is the same. The issue asks that its answer not depend on
-			// what was there.
-			if name == "update_document" {
-				out["changed"] = w.Version != before.version
-			}
-		}
+		a.write(out, "", markdown, version)
 	case kind < 14: // apply_diff
 		answer("apply_diff", e.agent("POST", "/api/v1/scenes/"+a.id+"/code/edits", a.full.Secret, map[string]any{"edits": a.edits(before.Code)}))
 	case kind < 15:
 		answer("update_scene", e.agent("PUT", "/api/v1/scenes/"+a.id+"/code", a.full.Secret, map[string]any{"code": a.code()}))
-	case kind < 18 && !a.blind: // a person types: a paragraph of their own, at the start
-		// A browser draws the number of its copy among billions; the server's, among few.
-		d := &ydoc{client: 1<<20 + i}
-		d.text(d.element(yref{yroot, -1}, "paragraph"), "pessoa "+a.word())
-		e.storeUpdates(a.id, d.update())
+	case kind < 16: // a person types
+		a.person(i)
 		out["name"] = "a person types"
-	case kind < 19: // trash, a write there, and back
+	case kind < 20: // a person goes on typing while an agent writes over what was there
+		keys := a.person(i)
+		now, _ := a.state()
+		markdown := a.markdown(now.Markdown)
+		a.texts = append(a.texts, markdown)
+		a.write(out, ", a person typing", markdown, now.version)
+		e.storeUpdates(a.id, keys)
+	case kind < 21: // trash, a write there, and back
 		answer("trash_scene", e.agent("DELETE", "/api/v1/scenes/"+a.id, a.full.Secret, nil))
 		out["in the trash"] = e.writeDoc(a.full.Secret, a.id, "no lixo\n", before.version).status
 		e.want(e.agent("POST", "/api/v1/scenes/"+a.id+"/restore", a.full.Secret, nil), 200)
