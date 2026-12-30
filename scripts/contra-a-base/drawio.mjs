@@ -489,6 +489,23 @@ for (const [who, reader] of Object.entries(readers)) {
   worst[who] = Math.max(worst[who], read[who]);
 }
 console.log(`importar ${lines.length} textos presos no alto, o máximo de uma página: ${read.base.toFixed(2)} s na base, ${read.pr.toFixed(2)} s no PR`);
+// A passagem pelo motor, com um de mentira: textos centralizados e no meio, os que o PR recoloca.
+const { fakeEngine } = await import(pathToFileURL(resolve(here, "web/test/motor.mjs")).href);
+const centred = { ...page, cells: page.cells.map((c) => (c.vertex ? { ...c, style: "text;html=1;strokeColor=none;fillColor=none;verticalAlign=middle;" } : c)) };
+const passed = {};
+for (const [who, dir] of [["base", baseDir], ["pr", here]]) {
+  const { settleImported } = (await load(dir, "../engine/open.ts")).createOpeners(fakeEngine(1.3));
+  const took = [];
+  for (let times = 0; times < 3; times++) {
+    const { elements } = readers[who](centred);
+    const start = performance.now();
+    await settleImported(elements);
+    took.push((performance.now() - start) / 1000);
+  }
+  passed[who] = Math.min(...took);
+  worst[who] = Math.max(worst[who], passed[who]);
+}
+console.log(`passar ${lines.length} textos centralizados pelo motor de mentira: ${passed.base.toFixed(2)} s na base, ${passed.pr.toFixed(2)} s no PR`);
 // As linhas em branco que o PR devolve ao texto preso no alto: o maior texto de uma célula, só com elas, em tantas
 // células quantas cabem num arquivo.
 const empty = `<div style="line-height:1.25">a${"<br>".repeat(Math.floor((DRAWIO_LIMITS.label - 40) / 4))}</div>`.replace(/</g, "&lt;").replace(/"/g, "&quot;");

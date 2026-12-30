@@ -10,7 +10,7 @@ import { textWidth } from "../src/dsl/layout.ts";
 import { toSceneElement } from "../src/engine/draw.ts";
 import { createOpeners } from "../src/engine/open.ts";
 import { importPage } from "../src/formats/drawio-import.ts";
-import { readDrawio } from "../src/formats/drawio-read.ts";
+import { DRAWIO_LIMITS, readDrawio } from "../src/formats/drawio-read.ts";
 import { htmlLabel, metaOf, parseStyle, resnapshot } from "../src/formats/drawio-scene.ts";
 import { writeDrawio } from "../src/formats/drawio-write.ts";
 import { writeVsdx } from "../src/formats/vsdx.ts";
@@ -595,4 +595,15 @@ test("draw.io: o que o guia diz que sai e que não sai de um arquivo mudado aqui
   assert.equal(made(40), made(100));
   // Letra fora de 4 a 200 volta na do limite.
   for (const [before, after] of [[300, 200], [2, 4]]) assert.equal((await openedText(writeDrawio({ elements: [free("a", { fontSize: before })], title: "t" }))).fontSize, after);
+});
+
+test("draw.io: o máximo de textos de uma página passa pelo motor dentro do teto", async () => {
+  const cell = (k) => `<mxCell id="t${k}" value="t" style="text;html=1;strokeColor=none;fillColor=none;" vertex="1" parent="1"><mxGeometry x="${k}" y="${k}" width="60" height="30" as="geometry"/></mxCell>`;
+  const xml = `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${Array.from({ length: DRAWIO_LIMITS.cells - 2 }, (_, k) => cell(k)).join("")}</root></mxGraphModel></diagram></mxfile>`;
+  const [page] = await readDrawio(new TextEncoder().encode(xml));
+  const { elements } = importPage(page);
+  const start = performance.now();
+  const out = await createOpeners(fakeEngine(1.3)).settleImported(elements);
+  assert.equal(out.length, elements.length);
+  assert.ok(performance.now() - start < 5000, `${Math.round(performance.now() - start)} ms`);
 });
