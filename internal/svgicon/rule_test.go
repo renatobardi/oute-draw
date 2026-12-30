@@ -31,7 +31,7 @@ import (
 
 // decl is one declaration of a property on an element.
 type decl struct {
-	where     byte // 'a' the attribute, 's' the style, 'c' a class rule of its own
+	where     byte // 'a' the attribute, 's' the style, 'c' a class rule of its own, 'x' a rule under another kind of selector
 	text      string
 	important bool
 	shout     bool // the name of the property in capitals, with spaces around it
@@ -41,11 +41,13 @@ type decl struct {
 // winner is the declaration CSS takes: an !important one first, then the style, a class rule
 // (the later of two) and the attribute. One that cannot be read is dropped. One the security
 // filter refuses (a function off its list) takes its whole style, or style sheet, with it, as
-// it always did. ok is false when nothing is left, and the property has its initial value.
+// it always did. A rule under a selector that is not a class is not read: the renderer reads
+// none of those either, for anything, so the picture is the one the classes make. ok is false
+// when nothing is left, and the property has its initial value.
 func winner[T any](decls []decl, words map[string]T, filtered map[string]bool) (T, bool) {
 	// Where a declaration lives: the style, the shared style sheet, or a sheet of its own.
 	home := func(i int, d decl) int {
-		if d.apart {
+		if d.apart || d.where == 'x' {
 			return i
 		}
 		return -int(d.where)
@@ -58,7 +60,7 @@ func winner[T any](decls []decl, words map[string]T, filtered map[string]bool) (
 	}
 	best, at := -1, -1
 	for i, d := range decls {
-		if _, ok := words[d.text]; !ok || gone[home(i, d)] || d.important && d.where == 'a' {
+		if _, ok := words[d.text]; !ok || gone[home(i, d)] || d.important && d.where == 'a' || d.where == 'x' {
 			continue
 		}
 		strength := strings.IndexByte("acs", d.where)
@@ -90,6 +92,7 @@ func patterns(w, good, other string) []pattern {
 	imp := func(d decl) decl { d.important = true; return d }
 	shout := func(d decl) decl { d.shout = true; return d }
 	apart := func(d decl) decl { d.apart = true; return d }
+	x := func(t string) decl { return decl{where: 'x', text: t} }
 	return []pattern{
 		{"atributo", []decl{a(w)}},
 		{"style", []decl{s(w)}},
@@ -118,6 +121,9 @@ func patterns(w, good, other string) []pattern {
 		{"duas classes em duas folhas, a boa antes", []decl{apart(c(good)), apart(c(w))}},
 		{"duas classes em duas folhas, a boa depois", []decl{apart(c(w)), apart(c(good))}},
 		{"classe numa folha à parte, e o atributo bom", []decl{apart(c(w)), a(good)}},
+		{"regra de outro seletor", []decl{x(w)}},
+		{"regra de outro seletor, e o atributo bom", []decl{x(w), a(good)}},
+		{"regra de outro seletor !important, e a classe boa", []decl{imp(x(w)), c(good)}},
 		{"nome em maiúsculas no style", []decl{shout(s(w)), a(good)}},
 		{"nome em maiúsculas na classe", []decl{shout(c(w)), a(good)}},
 	}
@@ -140,6 +146,7 @@ func crossed(words []string) []pattern {
 // element collects what is written on one element: attributes, a style, classes and their
 // rules, in one style sheet and in sheets of their own.
 type element struct {
+	tag                                  string
 	attrs, style, classes, rules, sheets []string
 }
 
@@ -158,6 +165,14 @@ func (e *element) say(name string, decls []decl) {
 			e.attrs = append(e.attrs, name+`="`+text+`"`)
 		case 's':
 			e.style = append(e.style, prop+":"+text)
+		case 'x': // selectors CSS would match the element by, and that are no class
+			class := fmt.Sprintf("k%d", len(e.classes))
+			e.classes = append(e.classes, class)
+			selector := []string{e.tag, "*", e.tag + "." + class, "svg ." + class, "[class]", "#e", "svg > * ." + class}[len(text)%7]
+			if selector == "#e" {
+				e.attrs = append(e.attrs, `id="e"`)
+			}
+			e.sheets = append(e.sheets, "<style>"+selector+"{"+prop+":"+text+"}</style>")
 		case 'c':
 			class := fmt.Sprintf("k%d", len(e.classes))
 			e.classes = append(e.classes, class)
@@ -204,7 +219,7 @@ var radii = map[string]rad{
 	"0": {0, ""}, "8": {8, ""}, " 8 ": {8, ""}, "\t8\n": {8, ""}, "+8": {8, ""}, "8.0": {8, ""}, "8.": {8, ""}, ".8e1": {8, ""}, "8E0": {8, ""}, "80e-1": {8, ""},
 	"4": {4, ""}, "2": {2, ""}, "0.5": {.5, ""}, "1e3": {1000, ""}, "8px": {8, ""}, "8PX": {8, ""}, "8Px": {8, ""}, "0px": {0, ""}, "6pt": {8, ""}, "6PT": {8, ""},
 	".5pc": {8, ""}, "2pc": {32, ""}, "1in": {96, ""}, "1IN": {96, ""}, ".25in": {24, ""}, ".5em": {8, ""}, "1em": {16, ""}, "1EM": {16, ""},
-	"1rem": {16, ""}, "1ex": {8, ""}, "1ch": {8, ""}, "2.54cm": {96, ""}, "25.4mm": {96, ""}, "101.6q": {96, ""}, "101.6Q": {96, ""}, "8e0px": {8, ""}, "1e308in": {math.MaxFloat64, ""},
+	"1rem": {16, ""}, "1ex": {8, ""}, "1ch": {8, ""}, "2.54cm": {96, ""}, "25.4mm": {96, ""}, "2mm": {2 * 96 / 25.4, ""}, ".2cm": {2 * 96 / 25.4, ""}, "101.6q": {96, ""}, "101.6Q": {96, ""}, "8e0px": {8, ""}, "1e308in": {math.MaxFloat64, ""},
 	"25%": {25, "%"}, " 25% ": {25, "%"}, "100%": {100, "%"}, "0%": {0, "%"}, "2.5e1%": {25, "%"},
 	"10vw": {10, "vw"}, "50vh": {50, "vh"}, "50VH": {50, "vh"}, "50vmin": {50, "vmin"}, "25vmax": {25, "vmax"}, "10svw": {10, "vw"}, "50dvh": {50, "vh"}, "10vi": {10, "vw"}, "50vb": {50, "vh"}, "10cqw": {10, "vw"}, "50cqmin": {50, "vmin"},
 	"1e308%": {math.MaxFloat64, ""},
@@ -375,11 +390,17 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 	const w, h = 48, 24
 	wide := func(body string) string { return fmt.Sprintf(`<svg %s viewBox="0 0 %d %d">%s</svg>`, ns, w, h, body) }
 	plain := map[string]*image.RGBA{} // the same corner written the plain way, both radii as numbers
-	rect := func(name string, rx, ry []decl, wrap func(rect string) string) {
-		var e element
+	// sides are the two sides of the rect as written, and how many user units the renderer makes
+	// of one of each: it takes a side in pt, cm or mm as that many user units, unconverted.
+	type sides struct {
+		w, h   string
+		sx, sy float64
+	}
+	rectOf := func(name string, rx, ry []decl, wrap func(rect string) string, side sides) {
+		e := element{tag: "rect"}
 		e.say("rx", rx)
 		e.say("ry", ry)
-		svg := wide(e.sheet() + wrap(`<rect width="48" height="24" `+e.String()+`/>`))
+		svg := wide(e.sheet() + wrap(`<rect width="`+side.w+`" height="`+side.h+`" `+e.String()+`/>`))
 		img := accept(name, svg)
 		if img == nil {
 			return
@@ -393,23 +414,31 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 		if !okY {
 			y = rad{0, "auto"}
 		}
+		// The corner SVG gives the rect, in the proportion to its sides the renderer draws them at.
 		wantX, wantY := corner(x, y, w, h)
+		wantX, wantY = wantX*side.sx, wantY*side.sy
 		num := func(f float64) string { return strconv.FormatFloat(f, 'g', 6, 64) }
-		key := wrap("") + num(wantX) + " " + num(wantY)
+		same := `<rect width="` + num(w*side.sx) + `" height="` + num(h*side.sy) + `" rx="` + num(wantX) + `" ry="` + num(wantY) + `"/>`
+		key := wrap(same)
 		if plain[key] == nil {
 			var err error
-			if plain[key], err = painted(wide(wrap(`<rect width="48" height="24" rx="` + num(wantX) + `" ry="` + num(wantY) + `"/>`))); err != nil {
-				t.Fatalf("the plain rect with radii %s: %v", key, err)
+			if plain[key], err = painted(wide(key)); err != nil {
+				t.Fatalf("the plain %s: %v", key, err)
 			}
 		}
-		// The point half a unit in from the corner: outside a corner of 4 or more, inside a square one.
+		// The point half a unit in from the corner: outside a corner of 4 or more, inside a square
+		// one. A rect drawn a pixel or two wide has no corner to look at.
 		_, _, _, a := img.At(1, (Side-h*Side/w)/2+1).RGBA()
 		switch {
 		case !bytes.Equal(img.Pix, plain[key].Pix):
-			corners.breakf("%s: not the corner of rx=%s ry=%s\n\t%s", name, num(wantX), num(wantY), svg)
+			corners.breakf("%s: not painted as %s\n\t%s", name, same, svg)
+		case side.sx < .1:
 		case wantX >= 4 && wantY >= 4 && a>>8 > 40, (wantX == 0 || wantY == 0) && a>>8 < 200:
-			corners.breakf("%s: the corner pixel has alpha %d, with rx=%s ry=%s\n\t%s", name, a>>8, num(wantX), num(wantY), svg)
+			corners.breakf("%s: the corner pixel has alpha %d, painted as %s\n\t%s", name, a>>8, same, svg)
 		}
+	}
+	rect := func(name string, rx, ry []decl, wrap func(rect string) string) {
+		rectOf(name, rx, ry, wrap, sides{"48", "24", 1, 1})
 	}
 	bare := func(rect string) string { return rect }
 	allRadii := keys(radii, notRadii, sorted(filteredLengths))
@@ -454,6 +483,19 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 		}
 	}
 
+	// The sides with a unit. The renderer takes 36pt as 36 user units where SVG makes 48 of
+	// them, so the rect is drawn smaller than SVG says: its corner keeps the proportion to it.
+	// A rect all in millimetres is the picture it was, and not a rounder one.
+	const pt, mm = 72.0 / 96, 25.4 / 96
+	for _, side := range []sides{{"48px", "24px", 1, 1}, {"36pt", "18pt", pt, pt}, {"12.7mm", "6.35mm", mm, mm}, {"1.27cm", ".635cm", mm / 10, mm / 10},
+		{"36pt", "24", pt, 1}, {"48", "6.35mm", 1, mm}, {"100%", "100%", 1, 1}} {
+		for _, x := range append(pair, "6pt", "2mm", ".2cm") {
+			for _, y := range append(pair, "6pt", "2mm", ".2cm") {
+				rectOf(fmt.Sprintf("rx %q e ry %q num rect de %s por %s", x, y, side.w, side.h), said('a', x), said('s', y), bare, side)
+			}
+		}
+	}
+
 	// R3. One stop is the whole gradient, so the left half of the icon is its colour through
 	// its opacity. The right half is solid: a stop that lets everything through still leaves
 	// an icon.
@@ -474,7 +516,7 @@ func TestStopsAndRadiiHoweverTheyAreWritten(t *testing.T) {
 		}
 	}
 	stop := func(name string, colour, opacity []decl) {
-		var e element
+		e := element{tag: "stop"}
 		e.say("stop-color", colour)
 		e.say("stop-opacity", opacity)
 		want, ok := winner(colour, colours, filteredColours)
