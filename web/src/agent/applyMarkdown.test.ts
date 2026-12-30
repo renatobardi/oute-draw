@@ -637,14 +637,14 @@ const byManyHands = (count: number) => {
   return Y.encodeStateAsUpdate(doc);
 };
 /** Um parágrafo digitado por duas pessoas, letra a letra: ele ocupa gravado muito mais do que ocupa escrito. */
-const typedByTwo = (letters: number) => {
+const typedByTwo = (letters: number, first = 1) => {
   const doc = new Y.Doc();
   const paragraph = new Y.XmlElement("paragraph");
   const text = new Y.XmlText();
   paragraph.insert(0, [text]);
   doc.getXmlFragment(DOC_FIELD).insert(0, [paragraph]);
   for (let i = 0; i < letters; i++) {
-    doc.clientID = 1 + (i % 2);
+    doc.clientID = first + (i % 2);
     text.insert(i, "a");
   }
   return Y.encodeStateAsUpdate(doc);
@@ -652,29 +652,51 @@ const typedByTwo = (letters: number) => {
 /** Cada `[a]` repete o endereço: um texto curto que dá um documento do tamanho que se quiser. */
 const linked = (links: number) => `[a]: https://example.com/${"x".repeat(10_000)}\n\n${"[a] b ".repeat(links)}`;
 
-test("sem o escopo read, a recusa por tamanho não depende do texto que já havia", () => {
+test("sem o escopo read, o 413 sai só do Markdown enviado ou só do gravado, e nunca dos dois juntos", () => {
   const blind = (old: Uint8Array[], markdown: string) => {
     const answer = applyMarkdown(old, markdown, true);
     return "state" in answer ? { ownWarnings: answer.ownWarnings } : answer;
   };
-  const olds = (markdown: string) => ({
-    vazio: [] as Uint8Array[],
-    "com o mesmo texto": [applied([], markdown).state],
-    "escrito por muitas cópias": [byManyHands(4_000)],
-  });
-  /** A resposta é a mesma sobre os três documentos, e é devolvida. */
-  const same = (markdown: string, docs: Record<string, Uint8Array[]> = olds(markdown)) => {
-    const [first, ...rest] = Object.entries(docs).map(([name, old]) => [name, blind(old, markdown)] as const);
-    for (const [name, answer] of rest) assert.deepEqual(answer, first[1], `${markdown.length} caracteres: ${name} e ${first[0]}`);
-    return first[1];
+  // Cada resposta sobre o vazio é a do Markdown sozinho: 80 passa do teto do texto, e 75 não.
+  const texts = [0, 1, 60, 75, 80, 88, 101].map((links) => linked(links));
+  const alone = texts.map((markdown) => blind([], markdown));
+  assert.deepEqual(alone.map((a) => "tooLarge" in a), [false, false, false, false, true, true, true]);
+  const garbage = new Uint8Array([9, 9, 9, 9]);
+  const docs: Record<string, [Uint8Array[], "o que o vazio responde" | "o gravado recusa tudo"]> = {
+    "4.000 cópias": [[byManyHands(4_000)], "o que o vazio responde"],
+    "12.000 cópias": [[byManyHands(12_000)], "o que o vazio responde"],
+    "20.000 cópias": [[byManyHands(20_000)], "o gravado recusa tudo"],
+    "30.000 cópias": [[byManyHands(30_000)], "o gravado recusa tudo"],
+    "um parágrafo digitado a dois": [[typedByTwo(80_000)], "o que o vazio responde"],
+    "4.000 cópias e um registro estragado": [[byManyHands(4_000), garbage], "o que o vazio responde"],
+    "12.000 cópias e um registro estragado": [[byManyHands(12_000), garbage], "o gravado recusa tudo"],
   };
-  // 101 cabe sozinho por pouco, e passa do teto junto do que há em alguns documentos; 95 está dentro da folga.
-  for (const links of [101, 95]) assert.deepEqual(same(linked(links)), { tooLarge: true }, `${links}`);
-  for (const links of [80, 1]) assert.deepEqual(same(linked(links)), { ownWarnings: [] }, `${links}`);
-  // Manter um parágrafo igual traz junto o que ele ocupa gravado: isso também não pode mudar a resposta.
-  const typed = `${"a".repeat(50_000)}\n\n${linked(60)}`;
-  assert.deepEqual(same(typed, { vazio: [], "com o mesmo parágrafo, digitado a dois": [typedByTwo(50_000)] }), { ownWarnings: [] });
-  // E o que fica é o texto mandado, e só ele.
+  for (const [name, [old, want]] of Object.entries(docs)) {
+    for (const [i, markdown] of texts.entries()) {
+      const expected = want === "o gravado recusa tudo" && !("tooLarge" in alone[i]) ? { storedTooLarge: true } : alone[i];
+      assert.deepEqual(blind(old, markdown), expected, `${name}, ${markdown.length} caracteres`);
+    }
+  }
+  // Com o mesmo texto já lá, também.
+  for (const [i, markdown] of texts.entries()) if (!("tooLarge" in alone[i])) assert.deepEqual(blind([applied([], markdown).state], markdown), alone[i]);
+});
+
+test("sem o escopo read, a junção que não cabe dá lugar ao texto inteiro, mesmo com o maior número de cópia em uso", () => {
+  // O parágrafo digitado a dois fica, e com o resto passaria de 1 MiB; as duas cópias têm os dois maiores números.
+  const old = typedByTwo(80_000, 0xfffffffe);
+  const markdown = `${"a".repeat(80_000)}\n\n${linked(60)}`;
+  const answer = applyMarkdown([old], markdown, true);
+  assert.ok("state" in answer, JSON.stringify(answer));
+  const empty = applyMarkdown([], markdown, true);
+  assert.ok("state" in empty);
+  assert.equal(readBack(answer.state), readBack(empty.state));
+  assert.equal(readBack(old, answer.update), readBack(empty.state), "o registro que se soma leva ao mesmo texto");
+  assert.deepEqual(answer.ownWarnings, empty.ownWarnings);
+  // E quem pode ler recebe a recusa de sempre.
+  assert.deepEqual(applyMarkdown([old], markdown), { tooLarge: true });
+});
+
+test("sem o escopo read, o que fica é o texto mandado, e só ele", () => {
   for (const old of [[typedByTwo(100)], [byManyHands(10)], [stored(p(t("antes")))]]) {
     const answer = applyMarkdown(old, "depois\n", true);
     assert.ok("state" in answer);

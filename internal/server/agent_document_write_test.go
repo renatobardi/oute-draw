@@ -793,23 +793,28 @@ func linked(links int) string {
 	return "[a]: https://example.com/" + strings.Repeat("x", 10_000) + "\n\n" + strings.Repeat("[a] b ", links)
 }
 
-// A token that does not read gets the same answer for a Markdown whatever the document had,
-// near the size limit too (inherited from the audit of #518).
+// A token that does not read gets, for each Markdown, either the answer it would get over an
+// empty document, or the one the stored document gives to every Markdown: the two reasons of a
+// 413 do not mix, however much was written there and by how many (inherited from the audit of
+// #518).
 func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T) {
 	e := setup(t)
 	e.srv.agentLimit = newLimiter(6000, 1000)
 	reads, writes := e.token(editor, "read", "write"), e.token(editor, "write")
-	// Over the same text, over a document that grows the result, and over an empty one.
-	answer := func(over, markdown string) string {
+	const storedTooLarge = "413 the stored document is too large to be changed without the read scope; nothing was written []"
+	answer := func(over string, copies int, markdown string) string {
 		made := e.create(reads, "")
 		var version int64
-		switch over {
-		case "the same text":
+		switch {
+		case over == "the same text" && strings.HasPrefix(markdown, "[a]: ") && len(markdown) > 10_500:
+			// What the reader may not write either: there is no such document.
+			return ""
+		case over == "the same text":
 			var out documentWritten
 			e.want(e.writeDoc(reads.Secret, made.ID, markdown, -1), 200).json(t, &out)
 			version = out.Version
-		case "many copies":
-			e.storeUpdates(made.ID, byManyHands(4_000))
+		case copies > 0:
+			e.storeUpdates(made.ID, byManyHands(copies))
 			e.sqlRow(`SELECT max(id) FROM scene_doc_updates WHERE scene_id = $1`, []any{made.ID}, &version)
 		}
 		before := e.records(made.ID)
@@ -825,15 +830,20 @@ func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T)
 		warnings := slices.DeleteFunc(out.Warnings, func(w string) bool { return w == writeOnlyWarning }) // there is one only over a document
 		return fmt.Sprint(r.status, " ", out.Error, " ", warnings)
 	}
-	for links, want := range map[int]string{101: "413", 80: "200"} {
-		first := answer("nothing", linked(links))
-		for _, over := range []string{"many copies", "the same text"} {
-			if got := answer(over, linked(links)); got != first {
-				t.Errorf("%d links: over %s = %.120s, over nothing = %.120s", links, over, got, first)
-			}
+	for links, want := range map[int]string{0: "200", 1: "200", 75: "200", 80: "413", 101: "413"} {
+		markdown := linked(links)
+		empty := answer("nothing", 0, markdown)
+		if !strings.HasPrefix(empty, want) || empty == storedTooLarge {
+			t.Errorf("%d links over nothing = %.200s, want %s", links, empty, want)
 		}
-		if !strings.HasPrefix(first, want) {
-			t.Errorf("%d links over nothing = %.200s, want %s", links, first, want)
+		for _, c := range []struct {
+			over   string
+			copies int
+			want   string
+		}{{"the same text", 0, empty}, {"4000 copies", 4_000, empty}, {"12000 copies", 12_000, empty}, {"20000 copies", 20_000, storedTooLarge}} {
+			if got := answer(c.over, c.copies, markdown); got != c.want && got != "" {
+				t.Errorf("%d links over %s = %.200s, want %.200s", links, c.over, got, c.want)
+			}
 		}
 	}
 }
