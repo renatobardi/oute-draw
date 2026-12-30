@@ -78,6 +78,11 @@ func TestTheDocumentTextsSayTheNumbersOfTheCode(t *testing.T) {
 			}
 		}
 	}
+	// The longest call of edit_document: every try waits the whole wait in line and makes three
+	// conversions that take all their time. It fits the time of a request.
+	if longest := saveAttempts * (documentWait + 3*documentTimeout); longest >= requestTime {
+		t.Errorf("the longest call of edit_document takes %v, and a request has %v", longest, requestTime)
+	}
 	if !strings.Contains(string(mustRead(t, "agent_document.go")), `"`+refusal+`"`) {
 		t.Errorf("the server no longer writes the refusal the documentation quotes: %s", refusal)
 	}
