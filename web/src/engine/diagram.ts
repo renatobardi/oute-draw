@@ -246,8 +246,8 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
    * o gesto inteiro, até o repouso: o que não foi selecionado é da cópia que ficou, e o seguidor só acerta o que a biblioteca mesma moveu.
    */
   let alt = false;
-  /** O que o seguidor levou neste gesto, desde o último repouso. Com o Alt apertado no meio do arrasto, volta ao lugar do repouso. */
-  const carried = new Set<string>();
+  /** O que o seguidor levou neste gesto, desde o último repouso, e quanto somou a cada peça. Com o Alt apertado no meio do arrasto, a soma sai. */
+  const carried = new Map<string, [number, number]>();
 
   /**
    * A última cena de repouso: de quem é cada peça se decide nela, não na cena do meio de um arrasto, onde o quadro já pode estar por
@@ -445,15 +445,23 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
     // O Alt veio no meio do arrasto: o que o seguidor já tinha levado volta para onde estava no repouso, com a cópia. A seta volta inteira
     // quando as duas formas dela estão no lugar do repouso; a outra é traçada de novo adiante.
     if (began && rested) {
+      // A peça levada perde o que o seguidor somou a ela, e não mais que isso: o que um colaborador somou no meio do gesto fica.
+      const back = (el: Item, spot: Seen) => {
+        const [sx, sy] = carried.get(el.id)!;
+        const at = { x: el.x - sx, y: el.y - sy };
+        return Math.abs(spot.x - at.x) < 0.01 && Math.abs(spot.y - at.y) < 0.01 ? { x: spot.x, y: spot.y } : at;
+      };
       const home = (id: string | undefined) => {
         const [el, spot] = [id === undefined ? undefined : byId.get(id), id === undefined ? undefined : rested!.get(id)];
-        return !!el && !!spot && (carried.has(el.id) || placed(spot, el));
+        if (!el || !spot) return false;
+        const at = carried.has(el.id) && el.type !== "arrow" ? back(el, spot) : el;
+        return Math.abs(spot.x - at.x) < 0.01 && Math.abs(spot.y - at.y) < 0.01;
       };
-      for (const id of carried) {
+      for (const id of carried.keys()) {
         const [el, spot] = [byId.get(id), rested.get(id)];
-        if (!el || !spot || el.isDeleted || !still(el)) continue;
-        if (el.type !== "arrow") moves.set(id, { x: spot.x, y: spot.y });
-        else if (spot.points && home(endOf(el, "startBinding")) && home(endOf(el, "endBinding"))) {
+        if (!el || !spot || el.isDeleted) continue;
+        if (el.type !== "arrow") moves.set(id, back(el, spot));
+        else if (still(el) && spot.points && home(endOf(el, "startBinding")) && home(endOf(el, "endBinding"))) {
           moves.set(id, { x: spot.x, y: spot.y, points: [...spot.points], ...extent(spot.points) });
           // O rótulo foi posto junto do traçado de quando a seta foi puxada: volta com ela.
           for (const label of labelsOf(el)) {
@@ -633,8 +641,12 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
           homed.add(el.id);
         } else if ((dx || dy) && still(el)) {
           moves.set(el.id, { x: el.x + dx, y: el.y + dy });
-          carried.add(el.id);
+          bring(el.id, dx, dy);
         }
+      };
+      const bring = (id: string, x: number, y: number) => {
+        const sum = carried.get(id);
+        carried.set(id, [(sum?.[0] ?? 0) + x, (sum?.[1] ?? 0) + y]);
       };
       const note = (el: Item) => {
         const [spot, corner] = [from.get(el.id), from.get(frame.id)];
@@ -655,7 +667,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
         // A faixa devolvida ao lugar: a etiqueta e o nome vão para onde a faixa ficou.
         if (!(snapped.has(frame.id) || still(p)) || placed({ ...old, x: old.x + dx, y: old.y + dy }, p)) continue;
         moves.set(p.id, { x: old.x + dx, y: old.y + dy });
-        if (!snapped.has(frame.id)) carried.add(p.id);
+        if (!snapped.has(frame.id)) bring(p.id, old.x + dx - p.x, old.y + dy - p.y);
       }
       if (snapped.has(frame.id)) moves.set(frame.id, { x: frame.x, y: frame.y });
       const take = (el: Item) => {
@@ -728,7 +740,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
           else {
             // A que cruza a borda: a ponta presa vai com a forma, e o resto fica. A do código é traçada depois.
             pulled.add(el.id);
-            carried.add(el.id);
+            bring(el.id, 0, 0);
             const points = el.points!.map(([x, y]): Point => (ha ? [x - dx, y - dy] : [x, y]));
             if (ha) points[0] = [0, 0];
             else points[points.length - 1] = [points[points.length - 1][0] + dx, points[points.length - 1][1] + dy];
