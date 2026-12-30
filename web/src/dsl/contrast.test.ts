@@ -294,3 +294,14 @@ test("na vista isométrica, trocar o papel repinta as laterais junto, com e sem 
     }
   }
 });
+
+test("teto: 5.000 nós no mesmo lugar repintam, entram e saem do Alto contraste em menos de 5 s", async () => {
+  const saved = await scene(SOURCE);
+  const node = saved.find((e) => kind(e) === "node")!;
+  const meta = node.customData!.dsl as Record<string, unknown>;
+  const many = Array.from({ length: 5000 }, (_, i) => ({ ...node, id: `n-${i}`, customData: { role: ROLES[i % ROLES.length], dsl: { ...meta, id: `n${i}`, doc: undefined } } })) as El[];
+  let elements = [...saved, ...many];
+  const start = performance.now();
+  for (const style of [{ color: "strong" }, { palette: "contraste" }, { palette: undefined }] as const) elements = apply(elements, { style });
+  assert.ok(performance.now() - start < 5000, `${((performance.now() - start) / 1000).toFixed(2)} s`);
+});
