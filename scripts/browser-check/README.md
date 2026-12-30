@@ -134,6 +134,19 @@ verdade: não use para fluidez. No [PR #490](https://github.com/renatobardi/oute
 103 ms, número de quem não desenha na tela. Serve para o que o roteiro lê do DOM, do desenho salvo e do que o servidor
 devolve; tempo de quadro e de pintura se medem no Chromium ou no Firefox.
 
+**O WebKit sem tela junta movimentos de mouse seguidos.** Vários `mouse.move` sem intervalo chegam ao app como um só, e o
+gesto não é o que o roteiro desenhou. No [PR #548](https://github.com/renatobardi/oute-draw/pull/548) o traço livre saiu
+com 41 pontos para 66 passos, ou quase todo reto, e a comparação passava assim mesmo. Em arrasto ou traço, espere dois
+quadros entre um ponto e o próximo, e confira no desenho salvo que o gesto aconteceu antes de medir o resultado:
+
+```js
+const quadros = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+```
+
+**Ler o desenho salvo depois de uma tecla.** O editor grava 1,2 s depois da mudança, e antes disso o servidor ainda tem o
+desenho de antes: "a tecla não mudou nada" passa mesmo quando mudou. Antes de ler, chame `esperarSalvo(page)`, de
+`salvo.mjs` (#553).
+
 **Quando um pacote não baixa.** O script para com a mensagem `não baixou <url> (pacote <nome>)`. Em ordem: (1) rode de novo, o
 cache em `NAV_DIR/cache` guarda o que já veio (se o índice ficou velho e um `.deb` deu 404, apague `NAV_DIR/cache/InRelease.*`); (2) `NAV_MIRROR=<outro espelho do Ubuntu>` (só `https://`); (3) `NAV_CODENAME=<série>` se
 `/etc/os-release` não diz a certa; (4) baixe o `.deb` por outro meio, extraia com `dpkg-deb -x <arquivo> NAV_DIR/root` e rode o
