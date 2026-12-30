@@ -140,7 +140,7 @@ test("antes e depois: dois grupos, o de antes acima ou à esquerda do de depois,
   }
 });
 
-test("passo a passo: os passos são numerados de 1 ao último, na ordem das setas e da posição", async () => {
+test("passo a passo: os passos são numerados de 1 ao último, descem na ordem das setas e cabem em 390 px", async () => {
   const d = diagramOf(modelOf("passo-a-passo").code);
   const next = new Map(d.edges.map((e) => [e.from, e.to]));
   let at: string | undefined = d.nodes.find((n) => !d.edges.some((e) => e.to === n.id))!.id;
@@ -151,8 +151,11 @@ test("passo a passo: os passos são numerados de 1 ao último, na ordem das seta
   const l = await layoutDiagram(d);
   chain.forEach((id, i) => {
     assert.ok(d.nodes.find((n) => n.id === id)!.label.startsWith(`${i + 1}. `), `o passo ${i + 1} não traz o número`);
-    if (i) assert.ok(l.nodes[id].x > l.nodes[chain[i - 1]].x, `o passo ${i + 1} fica antes do anterior`);
+    if (i) assert.ok(l.nodes[id].y > l.nodes[chain[i - 1]].y, `o passo ${i + 1} não desce do anterior`);
   });
+  // Em fila, a 390 px o desenho ficava a 20% e ilegível.
+  const boxes = Object.values(l.nodes);
+  assert.ok(Math.max(...boxes.map((b) => b.x + b.width)) - Math.min(...boxes.map((b) => b.x)) <= 390, "o desenho é mais largo que o celular");
 });
 
 test("C4 implantação: grupos aninhados, e nenhuma seta sobre nome nas duas direções", async () => {
