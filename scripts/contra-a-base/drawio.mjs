@@ -4,15 +4,20 @@
 //
 // compara: sorteia (OUTE_SEMENTE) OUTE_OPERACOES operações (3.000, se não disser) num desenho: criar forma, texto
 // solto, texto preso, seta, linha, traço livre, quadro e imagem; mover, redimensionar, apagar, desfazer, duplicar,
-// agrupar, escrever, pintar, girar e reabrir o `.drawio` exportado. Os textos têm Enter no começo e no fim, muitas
-// linhas, entrelinhas diferentes e largura fixa. Depois de cada uma, compara o arquivo que as duas escrevem. Só duas
-// células podem diferir, porque a #554 manda mudar:
+// agrupar, escrever, pintar, girar, reabrir o `.drawio` exportado e abrir um arquivo de fora, com textos em caixa
+// própria (mais baixa ou mais alta que o texto, girada, com margem, dentro de grupo). Os textos têm Enter no começo e
+// no fim, muitas linhas, entrelinhas diferentes e largura fixa. Depois de cada uma, compara o arquivo que as duas
+// escrevem. Só duas células podem diferir, porque a #554 manda mudar:
 //   - o texto solto novo (estilo e valor), uma por texto. Nele se mede onde o draw.io desenha cada linha, na base e no
 //     PR, contra o canvas (na largura fixa, a primeira, com o draw.io quebrando em um número de linhas sorteado). O PR
 //     nunca pode ficar mais longe que a base;
-//   - o texto solto que veio de um arquivo e mudou: só a altura, que agora acompanha o canvas.
+//   - o texto solto que veio de um arquivo e mudou de texto ou de tamanho aqui: sai como um novo, na caixa do canvas.
+//     Nele se medem, na base e no PR: o tamanho da célula, que tem de ser maior que zero; onde o draw.io desenha cada
+//     linha, com a caixa, a margem e o giro da célula, contra o canvas; e onde o texto volta quando cada árvore reabre
+//     o próprio arquivo (o alto da caixa e o lado do alinhamento). O PR nunca pode ficar mais longe que a base.
 // carga: desenhos de 30 mil elementos (textos soltos, setas com nome, no mesmo lugar ou espalhados, texto enorme): o
-// tempo de exportar, e o de cada árvore importar o mesmo arquivo do PR.
+// tempo de exportar, e o de cada árvore importar o mesmo arquivo do PR: o máximo de textos de uma página e o máximo de
+// linhas em branco que cabe num arquivo.
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -78,23 +83,48 @@ const CREATE = {
 };
 const FILES = { f1: { id: "f1", mimeType: "image/png", dataURL: "data:image/png;base64,iVBORw0KGgo=", created: 1 } };
 
+// Um arquivo de fora: textos soltos em caixa própria, que o texto pode passar, uma forma com nome e uma seta.
+const FILE_WORDS = ["Confirma o pagamento do pedido", "e avisa a loja", "Paga", "POST /pedido", "A & B", "um texto bem mais comprido que a caixa dele"];
+const xmlAttr = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;").replace(/\n/g, "&#10;");
+let opened = 0;
+const foreignFile = () => {
+  const n = ++opened;
+  const geometry = (w, h) => `<mxGeometry x="${int(-300, 600)}" y="${int(-300, 600)}" width="${w}" height="${h}" as="geometry"/>`;
+  const grouped = random() < 0.4;
+  const cells = grouped ? [`<mxCell id="f${n}g" value="" style="group" vertex="1" parent="1">${geometry(600, 400)}</mxCell>`] : [];
+  for (let k = int(1, 5); k > 0; k--) {
+    const html = random() < 0.7;
+    const value = Array.from({ length: any([1, 1, 2, 3, 6]) }, () => any(FILE_WORDS)).join(html ? "<br>" : "\n");
+    const style = ["text", html ? "html=1" : "", "strokeColor=none", "fillColor=none", `align=${any(["left", "center", "right"])}`, `verticalAlign=${any(["top", "middle", "bottom"])}`, random() < 0.5 ? "whiteSpace=wrap" : "", `fontSize=${any([10, 12, 20])}`, any(["", "", "rotation=30", "rotation=90", "rotation=180"]), any(["", "", "spacing=10", "spacingTop=6;spacingBottom=3", "spacingLeft=4"])];
+    cells.push(`<mxCell id="f${n}t${k}" value="${xmlAttr(value)}" style="${style.filter(Boolean).join(";")};" vertex="1" parent="${grouped && random() < 0.5 ? `f${n}g` : "1"}">${geometry(int(20, 300), int(5, 200))}</mxCell>`);
+  }
+  cells.push(`<mxCell id="f${n}s" value="Loja" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">${geometry(120, 60)}</mxCell>`);
+  cells.push(`<mxCell id="f${n}e" value="vai" style="endArrow=classic;html=1;" edge="1" parent="1" source="f${n}s"><mxGeometry relative="1" as="geometry"><mxPoint x="700" y="700" as="targetPoint"/></mxGeometry></mxCell>`);
+  return `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells.join("")}</root></mxGraphModel></diagram></mxfile>`;
+};
+
 const blank = (line) => !/[^ \t\r\f]/.test(line);
 const attr = (line, name) => new RegExp(` ${name}="([^"]*)"`).exec(line)?.[1];
 const unescape = (text) => text.replace(/&#10;/g, "\n").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const styleOf = (cell) => new Map(attr(cell, "style").split(";").map((part) => part.split("=")));
 
 /**
  * Onde o draw.io desenha o meio de cada linha de uma célula, a contar do alto dela (`mxText.getSpacing`, draw.io 33.0.9,
- * com o `baseSpacingTop` 5 do `Graph.js`). O `<br>` do fim não faz linha; `wrapped` é a quebra dele, na largura fixa.
+ * com o `baseSpacingTop` 5 e o `baseSpacingBottom` 1 do `Graph.js`). O `<br>` do fim não faz linha; `wrapped` é a quebra
+ * dele, na largura fixa. Sem `html=1` a linha é a do texto puro.
  */
 const drawn = (cell, wrapped) => {
-  const style = new Map(attr(cell, "style").split(";").map((part) => part.split("=")));
+  const style = styleOf(cell);
   const value = unescape(attr(cell, "value") ?? attr(cell, "label") ?? "");
   const wrapper = /^<div style="line-height:([0-9.]+)">([\s\S]*)<\/div>$/.exec(value);
-  const lines = (wrapper ? wrapper[2] : value).split("<br>");
+  const lines = (wrapper ? wrapper[2] : value).split(style.get("html") === "1" ? "<br>" : "\n");
   const count = wrapped ?? (lines.length > 1 && blank(lines.at(-1)) ? lines.length - 1 : lines.length);
   const line = Number(wrapper?.[1] ?? 1.2) * Number(style.get("fontSize") ?? 12);
-  const extra = Number(style.get("spacingTop") ?? 0);
-  const start = style.get("verticalAlign") === "top" ? 2 + extra + 5 : Number(attr(cell, "height")) / 2 + extra / 2 - (count * line) / 2;
+  const top = Number(style.get("spacing") ?? 2) + Number(style.get("spacingTop") ?? 0);
+  const bottom = Number(style.get("spacing") ?? 2) + Number(style.get("spacingBottom") ?? 0);
+  const height = Number(attr(cell, "height"));
+  const align = style.get("verticalAlign");
+  const start = align === "top" ? top + 5 : align === "bottom" ? height - bottom - 1 - count * line : height / 2 + (top - bottom) / 2 - (count * line) / 2;
   return (k) => start + (k + 0.5) * line;
 };
 
@@ -107,21 +137,70 @@ const distance = (cell, el, wrapped, top = 0) => {
   return Math.max(0, ...seen.map((k) => Math.abs(at(k) - top - (k + 0.5) * line)));
 };
 
+// ---------------------------------------------------------------- texto de arquivo mudado aqui
+
+const side = (box, align) => (align === "left" ? box.x : align === "right" ? box.x + box.width : box.x + box.width / 2);
+/** Um ponto da caixa, `down` px abaixo do alto e do lado do alinhamento, depois do giro em volta do meio dela. */
+const placed = (box, align, angle, down) => {
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const [dx, dy] = [side(box, align) - cx, box.y + down - cy];
+  return [cx + dx * Math.cos(angle) - dy * Math.sin(angle), cy + dx * Math.sin(angle) + dy * Math.cos(angle)];
+};
+/** A caixa de uma célula na página: a do arquivo, somada à dos grupos em que está. O tamanho vem com o sinal do arquivo. */
+const boxIn = (cells, id) => {
+  const cell = cells.get(id);
+  const box = { x: Number(attr(cell, "x") ?? 0), y: Number(attr(cell, "y") ?? 0), width: Number(attr(cell, "width")), height: Number(attr(cell, "height")) };
+  for (let parent = cells.get(attr(cell, "parent")); parent?.includes(' vertex="1"'); parent = cells.get(attr(parent, "parent"))) {
+    box.x += Number(attr(parent, "x") ?? 0);
+    box.y += Number(attr(parent, "y") ?? 0);
+  }
+  return box;
+};
+/** A maior distância, em px, entre cada linha do texto no canvas e a mesma linha no draw.io, com caixa, margem e giro. */
+const farInDrawio = (cells, id, el, wrapped) => {
+  const cell = cells.get(id);
+  const style = styleOf(cell);
+  const at = drawn(cell, wrapped);
+  const box = boxIn(cells, id);
+  const align = ["left", "right"].includes(style.get("align")) ? style.get("align") : "center";
+  const angle = (Number(style.get("rotation") ?? 0) * Math.PI) / 180;
+  const line = (el.lineHeight ?? 1.25) * el.fontSize;
+  const seen = el.autoResize === false ? [0] : (el.originalText ?? "").split("\n").flatMap((text, k) => (blank(text) ? [] : [k]));
+  return Math.max(0, ...seen.map((k) => {
+    const [there, here] = [placed(box, align, angle, at(k)), placed(el, el.textAlign, el.angle, (k + 0.5) * line)];
+    return Math.hypot(there[0] - here[0], there[1] - here[1]);
+  }));
+};
+/** A distância entre o alto da caixa do texto, do lado do alinhamento, antes de exportar e depois de reaberto. */
+const farReopened = (back, el) => (back ? Math.hypot(side(back, back.textAlign) - side(el, el.textAlign), back.y - el.y) : Number.POSITIVE_INFINITY);
+const turn = (angle) => ((((angle * 180) / Math.PI) % 360) + 360) % 360;
+
 if (mode === "compara") {
   const { readDrawio } = await load(here, "drawio-read.ts");
   const { importPage } = await load(here, "drawio-import.ts");
+  const reader = { base: { read: (await load(baseDir, "drawio-read.ts")).readDrawio, page: (await load(baseDir, "drawio-import.ts")).importPage }, pr: { read: readDrawio, page: importPage } };
+  /** Cada árvore reabre o próprio arquivo; o que ela não lê volta vazio. */
+  const reopened = async (who, xml) => {
+    try {
+      const [page] = await reader[who].read(new TextEncoder().encode(xml));
+      return reader[who].page(page).elements;
+    } catch {
+      return [];
+    }
+  };
   const total = Number(process.env.OUTE_OPERACOES ?? 3000);
   let elements = [];
   let files = { ...FILES };
   const history = [];
   const kinds = new Map();
   let differences = 0;
-  let [measured, retyped] = [0, 0];
+  let measured = 0;
   let farthest = { base: 0, pr: 0 };
+  const redone = { count: 0, rotated: 0, nothing: { base: 0, pr: 0 }, drawio: { base: 0, pr: 0 }, reopened: { base: 0, pr: 0 }, worse: { drawio: 0, reopened: 0 } };
   for (let n = 0; n < total; n++) {
     const live = elements.filter((e) => !e.isDeleted);
     const roll = random();
-    const op = !live.length || roll < 0.35 ? `criar ${any(Object.keys(CREATE))}` : any(["mover", "redimensionar", "apagar", "desfazer", "duplicar", "agrupar", "escrever", "pintar", "girar", "reabrir", "recomeçar"]);
+    const op = !live.length || roll < 0.35 ? `criar ${any(Object.keys(CREATE))}` : any(["mover", "redimensionar", "apagar", "desfazer", "duplicar", "agrupar", "escrever", "escrever", "pintar", "girar", "reabrir", "abrir", "abrir", "recomeçar"]);
     const before = elements;
     const target = any(live);
     const change = (fn) => (elements = elements.map((e) => (e.id === target.id ? { ...e, ...fn(e) } : e)));
@@ -138,7 +217,16 @@ if (mode === "compara") {
       const group = `g${++made}`;
       const chosen = new Set([target.id, any(live).id]);
       elements = elements.map((e) => (chosen.has(e.id) ? { ...e, groupIds: target.groupIds.length ? [] : [group] } : e));
-    } else if (op === "escrever") change((e) => (e.type === "text" ? { ...words(), ...(e.containerId ? { containerId: e.containerId } : {}) } : {}));
+    } else if (op === "escrever")
+      change((e) => {
+        if (e.type !== "text") return {};
+        if (e.containerId) return { ...words(), containerId: e.containerId };
+        if (!e.customData?.drawio) return words();
+        // O texto de arquivo fica com a entrelinha que tinha, como no editor, e não fica vazio: o canvas o apagaria.
+        const text = any(WORDS.filter(Boolean));
+        const fontSize = any([10, 11, 16, 36]);
+        return { text, originalText: text, fontSize, textAlign: any(["left", "center", "right"]), height: text.split("\n").length * fontSize * e.lineHeight };
+      });
     else if (op === "pintar") change(() => ({ strokeColor: any(COLORS), backgroundColor: any(COLORS) }));
     else if (op === "girar") change(() => ({ angle: any([0, 0.5, Math.PI / 2]) }));
     else if (op === "reabrir") {
@@ -153,6 +241,9 @@ if (mode === "compara") {
         differences++;
         elements = [];
       }
+    } else if (op === "abrir") {
+      const [page] = await readDrawio(new TextEncoder().encode(foreignFile()));
+      elements = importPage(page).elements;
     } else [elements, files] = [[], { ...FILES }];
     if (op !== "desfazer") history.push(before);
     if (history.length > 20) history.shift();
@@ -173,17 +264,25 @@ if (mode === "compara") {
       if (e.type !== "text" || (e.containerId && ids.has(e.containerId))) return false;
       return meta?.part === "main" ? mains.get(meta.id) !== e : !(meta && mains.has(meta.id));
     });
+    // Texto solto de arquivo que mudou de texto ou de tamanho aqui: o PR o escreve como um novo, na caixa do canvas.
+    const changedHere = alive.filter((e) => {
+      const meta = e.customData?.drawio;
+      if (e.type !== "text" || meta?.part !== "main" || mains.get(meta.id) !== e || !meta.cell) return false;
+      const near = (a, b) => Math.abs(a - b) < 0.01;
+      return meta.text !== e.originalText || !near(meta.snap.width, e.width) || !near(meta.snap.height, e.height);
+    });
+    const rewritten = new Set(changedHere.map((e) => e.customData.drawio.id));
     const [was, now] = [base.split("\n"), pr.split("\n")];
     const wrong = [];
     if (was.length !== now.length) wrong.push("os arquivos têm células a mais ou a menos");
     const changed = was.flatMap((cell, k) => (cell === now[k] ? [] : [[cell, now[k]]]));
-    // O texto solto novo muda o estilo; o que veio de um arquivo, não.
-    const newOnes = changed.filter(([a, b]) => attr(a, "style") !== attr(b, "style"));
-    if (newOnes.length !== fresh.length) wrong.push(`${newOnes.length} textos soltos mudaram de estilo, e há ${fresh.length} novos`);
+    const newOnes = changed.filter(([, b]) => !rewritten.has(attr(b, "id")));
+    if (newOnes.length !== fresh.length) wrong.push(`${newOnes.length} células mudaram além dos textos de arquivo mudados aqui, e há ${fresh.length} textos soltos novos`);
     else
       for (const [k, [a, b]] of newOnes.entries()) {
         const el = fresh[k];
         const plain = (cell) => cell.replace(/ (value|label|style)="[^"]*"/g, "");
+        if (attr(a, "style") === attr(b, "style")) wrong.push("célula mudou sem ser texto solto novo nem texto de arquivo mudado aqui");
         if (plain(a) !== plain(b)) wrong.push("o texto solto novo mudou além do estilo e do valor");
         const wrapped = el.autoResize === false ? int(1, (el.text ?? "").split("\n").length + 3) : undefined;
         const [inBase, after] = [distance(a, el, wrapped), distance(b, el, wrapped)];
@@ -191,11 +290,38 @@ if (mode === "compara") {
         farthest = { base: Math.max(farthest.base, inBase), pr: Math.max(farthest.pr, after) };
         if (after > inBase + 0.01) wrong.push(`${JSON.stringify(el.text.slice(0, 20))} fonte ${el.fontSize}: ${after.toFixed(1)} px do canvas, e ${inBase.toFixed(1)} px na base`);
       }
-    for (const [a, b] of changed.filter(([a, b]) => attr(a, "style") === attr(b, "style"))) {
-      retyped++;
-      const el = alive.find((e) => e.customData?.drawio?.id === attr(b, "id") && e.customData.drawio.part === "main");
-      const flat = (cell) => cell.replace(/ height="[^"]*"/, "");
-      if (flat(a) !== flat(b) || el?.type !== "text" || el.customData.drawio.text === el.originalText) wrong.push("célula de arquivo mudou sem o texto mudar, ou mudou além da altura");
+    if (changedHere.length) {
+      const cells = { base: new Map(was.map((cell) => [attr(cell, "id"), cell])), pr: new Map(now.map((cell) => [attr(cell, "id"), cell])) };
+      const back = { base: await reopened("base", base), pr: await reopened("pr", pr) };
+      for (const el of changedHere) {
+        const id = el.customData.drawio.id;
+        const about = `${JSON.stringify(el.originalText.slice(0, 20))} (${id})`;
+        const wrapped = el.autoResize === false ? int(1, el.originalText.split("\n").length + 3) : undefined;
+        const far = { drawio: {}, reopened: {} };
+        redone.count++;
+        if (el.angle) redone.rotated++;
+        for (const who of ["base", "pr"]) {
+          const box = boxIn(cells[who], id);
+          if (!(box.width > 0 && box.height > 0)) redone.nothing[who]++;
+          const found = back[who].find((e) => e.type === "text" && e.customData?.drawio?.part === "main" && e.customData.drawio.id === id);
+          far.drawio[who] = farInDrawio(cells[who], id, el, wrapped);
+          far.reopened[who] = farReopened(found, el);
+          for (const kind of ["drawio", "reopened"]) redone[kind][who] = Math.max(redone[kind][who], Number.isFinite(far[kind][who]) ? far[kind][who] : 0);
+          if (who === "base") continue;
+          if (!(box.width > 0 && box.height > 0)) wrong.push(`${about}: célula de ${box.width} × ${box.height}`);
+          if (!found) wrong.push(`${about}: reaberto, o texto não voltou`);
+          else {
+            if ((found.autoResize === false) !== (el.autoResize === false)) wrong.push(`${about}: reaberto, a largura fixa virou ${found.autoResize === false}`);
+            if (Math.abs(turn(found.angle) - turn(el.angle)) > 0.01) wrong.push(`${about}: reaberto, o giro virou ${turn(found.angle)}`);
+            // Sem largura fixa, as linhas voltam todas, e a caixa com a mesma altura: é em volta do meio dela que o texto gira.
+            if (el.autoResize !== false && (found.originalText.split("\n").length !== el.originalText.split("\n").length || Math.abs(found.height - el.height) > 0.01)) wrong.push(`${about}: reaberto, voltou com ${found.originalText.split("\n").length} linha(s) e ${found.height} px de altura, e tinha ${el.height}`);
+          }
+        }
+        for (const [kind, where] of [["drawio", "no draw.io"], ["reopened", "reaberto"]]) {
+          if (far[kind].pr > far[kind].base + 0.01) redone.worse[kind]++;
+          if (far[kind].pr > far[kind].base + 0.01 || far[kind].pr > 0.5) wrong.push(`${about}: ${where}, a ${far[kind].pr.toFixed(1)} px do canvas, e ${far[kind].base.toFixed(1)} px na base`);
+        }
+      }
     }
     if (wrong.length) {
       differences++;
@@ -204,7 +330,10 @@ if (mode === "compara") {
     }
   }
   console.log(`textos soltos novos medidos: ${measured}; o mais longe do canvas: ${farthest.base.toFixed(1)} px na base, ${farthest.pr.toFixed(1)} px no PR`);
-  console.log(`textos de arquivo com a altura acompanhando o texto mudado: ${retyped}`);
+  console.log(`arquivos de fora abertos: ${opened}; textos de arquivo mudados aqui medidos: ${redone.count}, ${redone.rotated} deles girados`);
+  console.log(`  célula de tamanho zero ou negativo: ${redone.nothing.base} na base, ${redone.nothing.pr} no PR`);
+  console.log(`  o mais longe do canvas no draw.io: ${redone.drawio.base.toFixed(1)} px na base, ${redone.drawio.pr.toFixed(1)} px no PR; mais longe que a base: ${redone.worse.drawio}`);
+  console.log(`  o mais longe de onde estava, reaberto: ${redone.reopened.base.toFixed(1)} px na base, ${redone.reopened.pr.toFixed(1)} px no PR; mais longe que a base: ${redone.worse.reopened}`);
   console.log(`por tipo: ${[...kinds].map(([kind, times]) => `${kind} ${times}`).join(", ")}`);
   console.log(`oute-compara: ${total} operações, ${differences} diferenças`);
   process.exit(differences ? 1 : 0);
@@ -252,5 +381,22 @@ for (const [who, reader] of Object.entries(readers)) {
   worst[who] = Math.max(worst[who], read[who]);
 }
 console.log(`importar ${lines.length} textos presos no alto, o máximo de uma página: ${read.base.toFixed(2)} s na base, ${read.pr.toFixed(2)} s no PR`);
-console.log(`oute-carga: 30 mil elementos e um texto de 1,6 milhão de letras, ${worst.base.toFixed(2)} s na base, ${worst.pr.toFixed(2)} s no PR`);
+// As linhas em branco que o PR devolve ao texto preso no alto: o maior texto de uma célula, só com elas, em tantas
+// células quantas cabem num arquivo.
+const empty = `<div style="line-height:1.25">a${"<br>".repeat(Math.floor((DRAWIO_LIMITS.label - 40) / 4))}</div>`.replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const many = Math.floor((DRAWIO_LIMITS.bytes * 0.9) / empty.length);
+const cell = (k) => `<mxCell id="b${k}" value="${empty}" style="text;html=1;strokeColor=none;fillColor=none;verticalAlign=top;spacingTop=-7;whiteSpace=wrap;" vertex="1" parent="1"><mxGeometry x="${k}" y="${k}" width="60" height="30" as="geometry"/></mxCell>`;
+const [blanks] = await readDrawio(new TextEncoder().encode(`<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${Array.from({ length: many }, (_, k) => cell(k)).join("")}</root></mxGraphModel></diagram></mxfile>`));
+const kept = {};
+for (const [who, reader] of Object.entries(readers)) {
+  const run = () => {
+    const start = performance.now();
+    const texts = reader(blanks).elements;
+    kept[who] = { seconds: Math.min(kept[who]?.seconds ?? Infinity, (performance.now() - start) / 1000), lines: texts.reduce((sum, el) => sum + el.text.split("\n").length, 0) };
+  };
+  for (let times = 0; times < 3; times++) run();
+  worst[who] = Math.max(worst[who], kept[who].seconds);
+}
+console.log(`importar ${many} textos de ${empty.length} letras, quase só linhas em branco: ${kept.base.seconds.toFixed(2)} s na base (${kept.base.lines} linhas), ${kept.pr.seconds.toFixed(2)} s no PR (${kept.pr.lines} linhas)`);
+console.log(`oute-carga: 30 mil elementos, um texto de 1,6 milhão de letras e ${many} textos só de linhas em branco, ${worst.base.toFixed(2)} s na base, ${worst.pr.toFixed(2)} s no PR`);
 process.exit(worst.pr > 10 ? 1 : 0);
