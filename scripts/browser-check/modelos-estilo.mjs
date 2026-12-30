@@ -14,7 +14,7 @@
 // Uso: PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [DRAW_FASE=antes|depois] [DRAW_SO=1,2,3] node modelos-estilo.mjs
 // Dados de teste só: o repositório é público.
 import { api, base, launch, log, open, shot } from "./lib.mjs";
-import { TEXTOS } from "./modelos-estilo-textos.mjs";
+import { caixaDe, irmaosDe, MOVER, presosDe, REDIMENSIONAR } from "./modelos-estilo-casos.mjs";
 import { box, group, node } from "../../web/src/models/build.ts";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
@@ -191,13 +191,13 @@ const daBorda = (el, [x, y]) => {
 const DX = 40;
 const DY = 90;
 
-/** Arrasta a forma que tem `texto` (ou a que `acha` devolve) e confere quem foi junto. */
-const arrasta = async (nome, slug, rotulo, acha) => {
+/** Arrasta a caixa que tem `texto` e confere quem foi junto. */
+const arrasta = async ({ nome, slug, rotulo, texto }) => {
   const { ctx, page } = await nova(1280);
   const id = await criar(page, nome);
   await abrir(page, id);
   const antes = await salvo(page, id);
-  const alvo = acha(antes);
+  const alvo = caixaDe(antes, texto);
   const tela = await paraTela(page, antes);
   // Perto do canto: longe do texto e das setas.
   const [x, y] = alvo.type === "rectangle" ? tela(alvo.x + 16, alvo.y + 8) : tela(alvo.x + alvo.width / 2, alvo.y + alvo.height * 0.2);
@@ -213,12 +213,11 @@ const arrasta = async (nome, slug, rotulo, acha) => {
   const [mx, my] = andou(alvo);
   confere(Math.hypot(mx, my) > 50, `${rotulo}: a caixa arrastada andou`, `${mx.toFixed(0)}, ${my.toFixed(0)}`);
   // Grupo: quem divide o grupo mais de fora com o alvo anda igual.
-  const grupo = alvo.groupIds?.at(-1);
-  if (grupo) {
-    const irmaos = antes.filter((e) => e.groupIds?.includes(grupo) && e.type !== "arrow");
+  const irmaos = irmaosDe(antes, alvo);
+  if (irmaos.length) {
     confere(irmaos.every((e) => Math.abs(andou(e)[0] - mx) <= 2 && Math.abs(andou(e)[1] - my) <= 2), `${rotulo}: o grupo andou junto`, `${irmaos.length} elementos`);
   }
-  const presos = antes.filter((e) => e.type === "text" && moveu.some((m) => m.id === e.containerId));
+  const presos = presosDe(antes, moveu);
   confere(presos.every((e) => Math.abs(andou(e)[0] - mx) <= 2 && Math.abs(andou(e)[1] - my) <= 2), `${rotulo}: o texto preso andou junto`, presos.map((e) => e.text).join(", ") || "sem texto preso nas caixas movidas");
   for (const seta of depois.filter((e) => e.type === "arrow" && (e.startBinding || e.endBinding))) {
     const pontas = [[seta.startBinding, seta.points[0]], [seta.endBinding, seta.points.at(-1)]];
@@ -284,21 +283,9 @@ const sequencia = async (page, id, rotulo, antes, depois, alvo, mx) => {
   confere(passo > 0 && Math.abs(vida(teclado).x - vida(refeito).x - passo) <= 1 && nomesNoMeio(teclado), `${rotulo}: pelas setas do teclado a linha e as mensagens também vão`, `${passo} px`);
 };
 
-const comTexto = (texto) => (els) => {
-  const t = els.find((e) => e.type === "text" && e.text === texto);
-  const id = t.containerId ?? `dsl-n-${t.customData?.dsl?.id}`;
-  return els.find((e) => e.id === id);
-};
-
 if (SO.includes("4") && FASE === "depois") {
   log("-- 4. mover uma caixa leva o texto e a seta");
-  await arrasta("Arquitetura", "arquitetura", "Arquitetura, Banco (seta presa e texto)", comTexto(TEXTOS.architecture.banco));
-  await arrasta("Arquitetura", "arquitetura-grupo", "Arquitetura, Aplicação (no quadro Servidor)", comTexto(TEXTOS.architecture.aplicacao));
-  await arrasta("Fluxo", "fluxo", "Fluxo, losango", comTexto(TEXTOS.flow.decisao));
-  await arrasta("Sequência", "sequencia", "Sequência, participante API", comTexto(TEXTOS.sequence.participante));
-  await arrasta("Modelo de dados", "modelo-de-dados", "Modelo de dados, tabela Usuário (grupo e seta)", comTexto(TEXTOS["data-model"].entidade));
-  await arrasta("Roadmap", "roadmap", `Roadmap, cartão ${TEXTOS.roadmap.cartao} (grupo)`, comTexto(TEXTOS.roadmap.cartao));
-  await arrasta("Retro", "retro", `Retro, cartão ${TEXTOS.retro.cartao} (grupo)`, comTexto(TEXTOS.retro.cartao));
+  for (const caso of MOVER) await arrasta(caso);
 }
 
 if (SO.includes("5") && FASE === "depois") {
@@ -404,20 +391,12 @@ if (SO.includes("7") && FASE === "depois") {
 
 if (SO.includes("8") && FASE === "depois") {
   log("-- 8. redimensionar uma caixa com texto e seta presos");
-  const casos = [
-    // O modelo de dados fica de fora (#553): a tabela (#443) não tem texto preso a uma caixa, o nome fica no cabeçalho.
-    // Na grade (#444) o cartão e o nome são um grupo: o clique pega os dois.
-    ["Retro", "retro", TEXTOS.retro.cartao],
-    ["Roadmap", "roadmap", TEXTOS.roadmap.outro],
-    // No diagrama por código o nó e o nome são um grupo: o clique pega os dois.
-    ["Fluxo", "fluxo", TEXTOS.flow.passo],
-  ];
-  for (const [nome, slug, texto] of casos) {
+  for (const { nome, slug, texto } of REDIMENSIONAR) {
     const { ctx, page } = await nova(1280);
     const id = await criar(page, nome);
     await abrir(page, id);
     const antes = await salvo(page, id);
-    const alvo = comTexto(texto)(antes);
+    const alvo = caixaDe(antes, texto);
     const tela = await paraTela(page, antes);
     await page.mouse.click(...tela(alvo.x + 16, alvo.y + 8));
     await page.waitForTimeout(800);

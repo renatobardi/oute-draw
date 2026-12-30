@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { TEXTOS } from "../../scripts/browser-check/modelos-estilo-textos.mjs";
+import { TEXTOS } from "../../scripts/browser-check/modelos-estilo-casos.mjs";
 
 for (const [modelo, textos] of Object.entries(TEXTOS)) {
   test(`modelos-estilo procura no modelo ${modelo} só o que ele tem`, async () => {
