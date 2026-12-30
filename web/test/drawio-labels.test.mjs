@@ -2,12 +2,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { unzipSync } from "fflate";
+
 import { compileDiagram } from "../src/dsl/compile.ts";
 import { parseCode } from "../src/dsl/index.ts";
 import { toSceneElement } from "../src/engine/draw.ts";
 import { readDrawio } from "../src/formats/drawio-read.ts";
 import { htmlLabel, parseStyle } from "../src/formats/drawio-scene.ts";
 import { writeDrawio } from "../src/formats/drawio-write.ts";
+import { writeVsdx } from "../src/formats/vsdx.ts";
+import { parseXml } from "../src/formats/xml.ts";
 
 const SOURCES = {
   sequencia: `sequencia
@@ -107,6 +111,32 @@ test("draw.io: todo texto solto sai onde o canvas o mostra, em qualquer fonte e 
     for (const el of texts) {
       const off = drawnMiddle(cellOf(cells, el)) - middle(el);
       assert.ok(Math.abs(off) <= 0.5, `${el.originalText} (fonte ${el.fontSize}) a ${off.toFixed(2)} px`);
+    }
+  }
+});
+
+test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio", async () => {
+  for (const [name, source] of Object.entries(SOURCES)) {
+    const scene = await stored(source);
+    const cells = await cellsOf(scene);
+    const page = new TextDecoder().decode(unzipSync(writeVsdx({ ...scene, title: name }))["visio/pages/page1.xml"]);
+    const shapes = parseXml(page).children.find((n) => n.name === "Shapes").children;
+    const cellsIn = (shape) => Object.fromEntries(shape.children.filter((n) => n.name === "Cell").map((n) => [n.attrs.N, Number(n.attrs.V)]));
+    for (const { label, pill } of labelsOf(scene)) {
+      const shape = shapes.find((s) => s.children.some((n) => n.name === "Text" && n.text === label.originalText));
+      const text = cellsIn(shape);
+      assert.deepEqual([text.VerticalAlign, text.TopMargin, text.BottomMargin], [1, 0, 0]);
+      // A forma sem texto do mesmo centro na horizontal e mais perto na vertical é a caixa do rótulo.
+      const box = shapes
+        .filter((s) => !s.children.some((n) => n.name === "Text"))
+        .map(cellsIn)
+        .filter((c) => Math.abs(c.PinX - text.PinX) < 1e-4 && Math.abs(c.Height * 96 - pill.height) < 0.01)
+        .sort((a, b) => Math.abs(a.PinY - text.PinY) - Math.abs(b.PinY - text.PinY))[0];
+      // No Visio o eixo Y sobe; a distância sai em px, para baixo, como no draw.io.
+      const visio = (box.PinY - text.PinY) * 96;
+      const drawio = drawnMiddle(cellOf(cells, label)) - middle(pill);
+      assert.ok(Math.abs(visio) <= 0.5, `${name}: ${label.originalText} no Visio a ${visio.toFixed(2)} px`);
+      assert.ok(Math.abs(visio - drawio) <= 0.5, `${name}: ${label.originalText}: ${visio.toFixed(2)} px no Visio e ${drawio.toFixed(2)} px no draw.io`);
     }
   }
 });
