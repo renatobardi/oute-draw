@@ -202,18 +202,18 @@ export const followLifelines = (): Lifelines => {
       }
       const linesThen = shelve(lines);
       /**
-       * A linha em que um ponto estava, das que alcançam a altura dele. Antes a que cobre essa altura que a que só a
-       * alcança por começar mais abaixo (a de outro diagrama, em coluna). Depois a mais perto na largura. Entre duas à
-       * mesma distância (cópias empilhadas), a que ficou parada vem antes da que mudou de lugar nesta leitura (quem a
-       * mudou levou as pontas dela), e depois a que acaba antes.
+       * A linha em que um ponto estava, das que alcançam a altura dele. Antes a que cobre essa altura; das que só a
+       * alcançam por começar mais abaixo (o participante desceu, ou é a de outro diagrama, em coluna), a que começa mais
+       * perto. Depois a mais perto na largura. Entre duas à mesma distância (cópias empilhadas), a que ficou parada vem
+       * antes da que mudou de lugar nesta leitura (quem a mudou levou as pontas dela), e depois a que acaba antes.
        */
       const lineAt = (code: string, [x, y]: readonly [number, number]) => {
-        const pick: { line?: Line; off: number; below: boolean } = { off: 0, below: false };
+        const pick: { line?: Line; off: number; under: number } = { off: 0, under: 0 };
         around(linesThen, code, x, REACH, (line, off) => {
           if (y > line.bottom + NEAR) return;
-          const below = y < line.top;
+          const under = Math.max(0, line.top - y);
           const held = pick.line;
-          if (!held || (below !== pick.below ? pick.below : off !== pick.off ? off < pick.off : line.gone !== held.gone ? held.gone : line.bottom < held.bottom)) Object.assign(pick, { line, off, below });
+          if (!held || (under !== pick.under ? under < pick.under : off !== pick.off ? off < pick.off : line.gone !== held.gone ? held.gone : line.bottom < held.bottom)) Object.assign(pick, { line, off, under });
         });
         return pick.line;
       };
@@ -221,9 +221,9 @@ export const followLifelines = (): Lifelines => {
       // 2. Ponta por ponta: o quanto ela anda, e a amarra com que fica.
       const tileOf = new Map(tiles.map((tile) => [tile.id, tile]));
       /** O participante que andou para o lado nesta página, desde a leitura anterior. */
-      const led = (tile: Item) => {
-        const stood = then.get(tile.id);
-        return remote.get(tile.id) !== tile.version && !!stood && centreOf(stood) !== centreOf(tile);
+      const led = (id: string) => {
+        const [tile, stood] = [tileOf.get(id), then.get(id)];
+        return !!tile && !!stood && remote.get(id) !== tile.version && centreOf(stood) !== centreOf(tile);
       };
       const knew = known;
       known = new Map();
@@ -236,7 +236,7 @@ export const followLifelines = (): Lifelines => {
         const tied = tiesOf(message);
         const arrived = opening || arriving.has(message.id);
         const memo = knew.get(message.id)?.version === message.version ? knew.get(message.id)! : { version: message.version, ties: [null, null] as Ties };
-        if (!tied) known.set(message.id, memo);
+        known.set(message.id, memo);
         const plan = (end: 0 | 1): Plan => {
           const code = (end ? to : from)!;
           const tie = tied?.[end];
@@ -245,12 +245,12 @@ export const followLifelines = (): Lifelines => {
             // Amarrada: o participante dela está mais adiante do que a amarra diz, e a ponta anda a diferença. A conta
             // se faz quando a mensagem chega e quando ele anda aqui. O participante mais antigo que a amarra ainda vai chegar.
             const lag = centreOf(tile) - tie[2];
-            if (!lag || tile.version < tie[1] || !(arrived || led(tile))) return { by: 0, tie };
+            if (!lag || tile.version < tie[1] || !(arrived || led(tile.id))) return { by: 0, tie };
             // Como pela posição, só vai a ponta que a linha dele alcança.
             const line = lineOf.get(tile.id);
             if (line && now[end][1] <= line.bottom + NEAR) return { by: lag, tie: [tile.id, tile.version, centreOf(tile)] };
             // A que fica para trás quando ele anda nesta página não é mais dele: a amarra sai, e vale a posição.
-            return led(tile) ? { by: 0, tie: null, cut: true } : { by: 0, tie };
+            return led(tile.id) ? { by: 0, tie: null, cut: true } : { by: 0, tie };
           }
           // Sem amarra, pela posição: a ponta parada desde a leitura anterior, na linha em que estava. A que mudou de
           // largura já foi levada (seleção, desfazer, outra pessoa).
@@ -264,9 +264,11 @@ export const followLifelines = (): Lifelines => {
           if (line?.go) return { by: line.go, tie: [line.tile.id, line.tile.version, centreOf(line.tile)] };
           // A que fica: a amarra diz com que participante ela estava em dia, e onde ele estava, desde a primeira vez que
           // a página a viu na linha dele. Se ele andou aqui e ela ficou, não é mais dele.
-          const kept = before && tileOf.has(before[0]) && !led(tileOf.get(before[0])!) ? before : null;
-          memo.ties[end] = kept ?? (line ? [line.tile.id, line.was.version, centreOf(line.was)] : null);
-          return { by: 0, tie: memo.ties[end] };
+          const kept = before && !led(before[0]) ? before : null;
+          const stays: Tie | null = kept ?? (line ? [line.tile.id, line.was.version, centreOf(line.was)] : null);
+          // Só guarda o que viu com a mensagem parada: na leitura em que ela muda, a linha de antes pode não ser mais a dela.
+          if (was.version === message.version) memo.ties[end] = stays;
+          return { by: 0, tie: stays };
         };
         const first = plan(0);
         // A autochamada volta à mesma linha: a ponta de chegada anda o que a de saída andou.
