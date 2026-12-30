@@ -327,7 +327,10 @@ test("draw.io: texto de arquivo mudado aqui, exportado e reaberto, volta onde es
     if (back.textAlign !== el.textAlign || Math.abs(aside) > 0.5) return ["outro lado:", `${aside.toFixed(1)} px, alinhado a ${back.textAlign}`];
     if (Math.abs(degrees(back.angle) - degrees(el.angle)) > 0.01) return ["outro giro:", degrees(back.angle)];
     if ((back.autoResize === false) !== (el.autoResize === false)) return ["largura fixa trocada:", back.autoResize === false];
-    if (el.autoResize === false && widestWord(el) <= el.width && Math.abs(back.width - el.width) > 0.01) return ["outra largura fixa:", `${back.width} px, e tinha ${el.width}`];
+    if (el.autoResize === false) return widestWord(el) <= el.width && Math.abs(back.width - el.width) > 0.01 ? ["outra largura fixa:", `${back.width} px, e tinha ${el.width}`] : null;
+    // Sem largura fixa, as linhas voltam todas, as em branco também: girado, o texto roda em volta do meio dessa caixa.
+    if (back.text.split("\n").length !== el.text.split("\n").length) return ["outras linhas:", `${JSON.stringify(back.text)}, e era ${JSON.stringify(el.text)}`];
+    if (Math.abs(back.height - el.height) > 0.01) return ["outra altura da caixa:", `${back.height} px, e tinha ${el.height}`];
     return null;
   });
   assert.deepEqual(first, [], summary);
@@ -341,9 +344,11 @@ test("draw.io: texto solto reaberto aqui volta na altura de onde saiu", async ()
         const el = free(text, { fontSize, autoResize });
         const [page] = await readDrawio(new TextEncoder().encode(writeDrawio({ elements: [el], title: "t" })));
         const [back] = importPage(page).elements;
-        // Uma linha reaberta vem centrada na caixa; com mais linhas, a primeira fica onde estava (as vazias a importação tira).
+        // Uma linha reaberta vem centrada na caixa; com mais linhas, a primeira fica onde estava, e as em branco voltam.
         const off = Math.abs(back.y - el.y);
+        const lines = back.originalText.split("\n").length;
         if (off > 0.5) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: ${off.toFixed(1)} px`);
+        else if (lines !== text.split("\n").length || Math.abs(back.height - el.height) > 0.01) wrong.push(`${JSON.stringify(text.slice(0, 12))} fonte ${fontSize}${autoResize ? "" : ", largura fixa"}: voltou com ${lines} linha(s) e ${back.height} px de altura`);
       }
     }
   }
