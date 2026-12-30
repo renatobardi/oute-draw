@@ -239,13 +239,17 @@ documento como a leitura o devolve agora.
 - **O que nenhuma troca toca não é escrito de novo.** A troca compara o texto novo com a leitura em todos os níveis: o
   bloco, o item de lista, a linha e a célula de tabela que voltaram como foram lidos ficam como estão gravados, mesmo
   quando o Markdown não os devolve iguais (um espaço no fim, uma célula que junta colunas, uma célula com dois
-  parágrafos), e o que alguém digita neles ao mesmo tempo fica. O bloco de texto em que o trecho está fica como a leitura
-  o escreve. Quando não dá para saber o que a troca não tocou, ela é recusada com 422 e nada é gravado: o trecho está num
-  bloco que a leitura junta ao vizinho ou reparte (um parágrafo com duas quebras de linha seguidas, uma lista com um item
+  parágrafos), e o que alguém digita neles ao mesmo tempo fica. Dentro do bloco do trecho, só muda o que cada troca
+  mudou: o que está entre duas trocas, o espaço nas pontas e a formatação que o Markdown escreve de outro jeito ficam como
+  estão gravados, e o que alguém digita ali ao mesmo tempo fica onde digitou. O texto que entra leva a formatação que o
+  Markdown lhe dá. Quando não dá para saber o que a troca não tocou, ela é recusada com 422 e nada é gravado: o trecho está
+  num bloco que a leitura junta ao vizinho ou reparte (um parágrafo com duas quebras de linha seguidas, uma lista com um item
   que começa por parágrafo vazio), numa lista, citação ou tabela com parte que não se lê de volta uma a uma (uma tabela
   sem linha de cabeçalho), num documento cuja leitura passa de 200.000 caracteres ou não se converte de volta (quando o texto que resulta cabe nos
-  100.000 bytes; senão, 413), ou entre blocos ou itens iguais demais. Nesses
-  casos, leia o documento e grave o bloco inteiro com `update_document`.
+  100.000 bytes; senão, 413), ou entre blocos ou itens iguais demais. Também é recusada a troca que põe uma quebra de
+  linha no meio de um texto, ou tira a que está entre dois, e a que cai num parágrafo ou bloco de código grande demais para
+  comparar (milhares de palavras repetidas, quase todas trocadas). Nesses casos, leia o documento e grave o bloco inteiro
+  com `update_document`.
 - **`old`** é um trecho do Markdown que a leitura devolve, e ocorre uma única vez nele. As ocorrências que se sobrepõem
   contam: `ana` ocorre duas vezes em `banana`, e é recusado. Vale igual para `apply_diff`.
 - **`new`** vazio remove. De 1 a 100 trocas, aplicadas em ordem, cada uma sobre o que a anterior deixou. Se uma falhar,

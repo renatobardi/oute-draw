@@ -67,9 +67,14 @@ A junção da troca de trechos compara o texto novo com a leitura em todos os n�
 `web/src/agent/mergeDocument.ts`): o bloco, o item, a linha e a célula que voltaram como foram lidos não são escritos de
 novo, com os atributos deles, mesmo que o Markdown não os devolva iguais. Para isso cada bloco gravado tem de ser lido
 como um bloco, e cada filho dele como um filho, do mesmo tipo e com as mesmas letras; as listas do mesmo tipo que estão
-juntas repartem os itens da lista lida. Onde o trecho trocado encosta num bloco que a leitura junta, reparte ou muda de
+juntas repartem os itens da lista lida. Ao parear itens e linhas, o que voltou como era vale mais que o parecido, também
+quando não tem texto. Dentro do bloco do trecho, só muda o que cada troca mudou (`web/src/agent/mergeText.ts`): a leitura
+e o texto novo dizem o que mudou, e o gravado e a leitura dizem onde isso está, sem contar a formatação. Assim o que está
+entre duas trocas, o espaço nas pontas e o que uma pessoa digita ali ficam. Onde o trecho trocado encosta num bloco que a leitura junta, reparte ou muda de
 tipo, não se sabe o que a troca não tocou, e ela é recusada (`NotKept`, 422) sem gravar. Também é recusada quando não há
-leitura com que comparar (abaixo) e quando há blocos ou itens iguais demais entre as trocas para saber quais mudaram. A
+leitura com que comparar (abaixo), quando há blocos ou itens iguais demais entre as trocas para saber quais mudaram,
+quando a troca põe uma quebra de linha no meio de um texto ou tira a que está entre dois (no Yjs, o texto de cada lado da
+quebra é um só) e quando o parágrafo ou o código é grande demais para comparar. A
 gravação do texto inteiro, abaixo, não recusa: escreve de novo, e nem sempre avisa.
 
 Um token sem o escopo `read` passa por `Engine.ApplyMarkdownUnread`: a junção é a mesma, e a recusa por tamanho sai só
