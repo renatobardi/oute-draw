@@ -57,18 +57,28 @@ DTD e entidades próprias são recusadas.
 No menu do desenho (workspace, **Exportar…**) ou no menu do editor.
 
 - **draw.io:** XML sem compactar, uma página. O que veio de um `.drawio` e não foi mexido sai como entrou (estilo,
-  texto formatado, camadas, grupos e traçado das setas). O que foi mudado aqui sai com o valor novo.
+  texto formatado, camadas, grupos e traçado das setas). Do que foi mudado aqui, saem com o valor novo: a posição, o
+  tamanho e o giro; o texto e os nomes; nas formas, a cor do traço e do fundo, a espessura, o tracejado e a opacidade;
+  nas setas, a cor, a espessura, o tracejado, a opacidade, as pontas e o traçado.
   Um texto solto novo de uma linha, como o rótulo de uma seta feita pelo código, sai no meio da caixa dele. Um de várias
   linhas ou de largura fixa sai preso no alto, com a primeira linha onde o editor a mostra. Só o de largura fixa o draw.io
   quebra sozinho.
   Um texto solto que veio de um arquivo e mudou de texto ou de tamanho aqui sai como um novo: na caixa que o editor
   mostra, com o tamanho da letra, a cor e o alinhamento do editor. Só movido ou girado, ele sai na caixa do arquivo.
-  Reaberto aqui, o texto solto que a exportação escreveu volta na mesma caixa, com as mesmas linhas, as em branco
-  também, e o de largura fixa continua com largura fixa.
+  Reaberto aqui, o texto solto que a exportação escreveu volta no mesmo lugar, com as mesmas linhas, as em branco
+  também, e o de largura fixa continua com largura fixa. O editor mede a largura de novo: se ela muda, fica o lado do
+  alinhamento (o meio, no centralizado).
   Perdas que ficam ([#554](https://github.com/renatobardi/oute-draw/issues/554)):
   - o draw.io usa a fonte dele: o texto pode passar dos lados da caixa, e o de largura fixa pode quebrar em outro ponto;
-  - o texto de arquivo mudado aqui perde a caixa e as margens (`spacing`) que tinha no arquivo; se o texto mudou, perde
-    também a formatação (negrito, cor de um trecho);
+  - o texto solto de arquivo mudado aqui perde a caixa e as margens (`spacing`) que tinha no arquivo; se o texto mudou,
+    perde também a formatação (negrito, cor de um trecho);
+  - no texto solto de arquivo, mudar só a cor, o alinhamento ou a opacidade não chega ao arquivo, que sai com o valor
+    antigo; a opacidade de um texto solto não sai em caso nenhum, nem a de um criado aqui;
+  - o nome de uma forma e o rótulo de uma seta que vieram de um arquivo saem com a fonte, o tamanho, a cor, o
+    alinhamento e a opacidade do arquivo, mesmo com o texto trocado;
+  - num elemento que veio de um arquivo, não saem o link, o grupo, a trava, a hachura, a rugosidade nem os cantos
+    arredondados mudados aqui;
+  - reaberto aqui, a letra menor que 4 ou maior que 200 volta como 4 ou 200, noutra caixa;
   - reaberto aqui, a fonte vira a sem serifa do editor ou a de código, e espaços seguidos viram um só;
   - reaberto aqui, o texto de largura fixa é quebrado de novo, com a fonte do editor;
   - um `.drawio` exportado antes da #554 e reaberto aqui sai de novo com o texto no alto, enquanto ele não mudar aqui: o

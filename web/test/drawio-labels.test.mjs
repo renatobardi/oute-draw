@@ -11,7 +11,7 @@ import { toSceneElement } from "../src/engine/draw.ts";
 import { createOpeners } from "../src/engine/open.ts";
 import { importPage } from "../src/formats/drawio-import.ts";
 import { readDrawio } from "../src/formats/drawio-read.ts";
-import { htmlLabel, metaOf, parseStyle } from "../src/formats/drawio-scene.ts";
+import { htmlLabel, metaOf, parseStyle, resnapshot } from "../src/formats/drawio-scene.ts";
 import { writeDrawio } from "../src/formats/drawio-write.ts";
 import { writeVsdx } from "../src/formats/vsdx.ts";
 import { parseXml } from "../src/formats/xml.ts";
@@ -554,4 +554,45 @@ test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio"
       assert.ok(Math.abs(visio - drawio) <= 0.5, `${name}: ${label.originalText}: ${visio.toFixed(2)} px no Visio e ${drawio.toFixed(2)} px no draw.io`);
     }
   }
+});
+
+test("draw.io: o que o guia diz que sai e que não sai de um arquivo mudado aqui", async () => {
+  const vertex = (id, value, style, x) => `<mxCell id="${id}" value="${value}" style="${style}" vertex="1" parent="1"><mxGeometry x="${x}" y="40" width="120" height="40" as="geometry"/></mxCell>`;
+  const xml = `<mxfile><diagram id="p" name="p"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${vertex("forma", "Caixa", "rounded=0;whiteSpace=wrap;html=1;", 0)}${vertex("outra", "", "ellipse;html=1;", 300)}${vertex("solto", "Solto", "text;html=1;fillColor=none;strokeColor=none;fontSize=16;", 600)}<mxCell id="seta" value="liga" style="endArrow=classic;html=1;" edge="1" parent="1" source="forma" target="outra"><mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
+  const [page] = await readDrawio(new TextEncoder().encode(xml));
+  const opened = resnapshot(importPage(page).elements);
+  const main = (id) => opened.find((e) => metaOf(e)?.id === id && metaOf(e).part === "main");
+  const [shape, loose, arrow] = [main("forma"), main("solto"), main("seta")];
+  const [name, label] = [shape, arrow].map((holder) => opened.find((e) => e.type === "text" && e.containerId === holder.id));
+  const out = (el, change) => writeDrawio({ elements: opened.map((e) => (e === el ? { ...e, ...change } : e)), title: "t" });
+  const same = out(shape, {});
+  const goes = (el, change, from = same) => out(el, change) !== from;
+
+  const [red, dashed, faded] = [{ strokeColor: "#e03131" }, { strokeStyle: "dashed" }, { opacity: 40 }];
+  // Saem: posição, tamanho e giro; o texto e os nomes; o traço, o fundo e as pontas.
+  for (const el of [shape, loose]) for (const change of [{ x: el.x + 30 }, { width: el.width + 30 }, { angle: 0.5 }]) assert.ok(goes(el, change), JSON.stringify(change));
+  for (const el of [loose, name, label]) assert.ok(goes(el, { text: "novo", originalText: "novo" }));
+  for (const change of [red, { backgroundColor: "#b2f2bb" }, { strokeWidth: 4 }, dashed, faded]) assert.ok(goes(shape, change), JSON.stringify(change));
+  for (const change of [red, { strokeWidth: 4 }, dashed, faded, { startArrowhead: "bar" }, { endArrowhead: null }]) assert.ok(goes(arrow, change), JSON.stringify(change));
+  // Não saem de um elemento de arquivo.
+  const HIDDEN = [{ link: "https://example.com/x" }, { groupIds: ["g"] }, { locked: true }, { fillStyle: "hachure" }, { roughness: 2 }, { roundness: { type: 3 } }];
+  for (const el of [shape, loose, arrow]) for (const change of HIDDEN) assert.ok(!goes(el, change), JSON.stringify(change));
+  // Texto solto: só a cor, o alinhamento ou a opacidade mudados saem com o valor antigo; com o texto trocado, a cor e o
+  // alinhamento saem, e a opacidade não.
+  const retyped = { text: "novo", originalText: "novo" };
+  for (const change of [red, { textAlign: "left" }, faded]) assert.ok(!goes(loose, change), JSON.stringify(change));
+  for (const change of [red, { textAlign: "left" }]) assert.ok(goes(loose, { ...retyped, ...change }, out(loose, retyped)), JSON.stringify(change));
+  assert.ok(!goes(loose, { ...retyped, ...faded }, out(loose, retyped)));
+  // Nome de forma e rótulo de seta: o estilo do arquivo fica, mesmo com o texto trocado.
+  for (const el of [name, label]) {
+    for (const change of [red, faded, { textAlign: "left" }, { fontSize: 28 }, { fontFamily: 3 }]) {
+      assert.ok(!goes(el, change), JSON.stringify(change));
+      assert.ok(!goes(el, { ...retyped, ...change }, out(el, retyped)), JSON.stringify(change));
+    }
+  }
+  // Texto solto criado aqui: a opacidade não vai.
+  const made = (opacity) => writeDrawio({ elements: [free("a", { opacity })], title: "t" });
+  assert.equal(made(40), made(100));
+  // Letra fora de 4 a 200 volta na do limite.
+  for (const [before, after] of [[300, 200], [2, 4]]) assert.equal((await openedText(writeDrawio({ elements: [free("a", { fontSize: before })], title: "t" }))).fontSize, after);
 });
