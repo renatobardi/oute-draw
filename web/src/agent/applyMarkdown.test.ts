@@ -322,10 +322,14 @@ test("a mudança do agente e a de uma pessoa, da mesma base, se juntam sem perde
     "novo colado no mudado": ["um\n\ndois\n\nnovo\n\nO três\n\nquatro\n\ncinco", ["um", "dois", "novo", "O três da pessoa", "quatro", "cinco"]],
   };
   for (const [name, [markdown, want]] of Object.entries(cases)) {
-    const { update } = applied([base], markdown);
-    const got = texts(base, update, person);
-    assert.deepEqual(got, want, name);
-    assert.deepEqual(texts(base, person, update), got, `${name}: em qualquer ordem`);
+    // Com e sem o escopo read: quem não pode ler também não apaga o que a pessoa digita.
+    for (const blind of [false, true]) {
+      const answer = applyMarkdown([base], markdown, blind);
+      assert.ok("state" in answer, name);
+      const got = texts(base, answer.update, person);
+      assert.deepEqual(got, want, `${name}, sem read: ${blind}`);
+      assert.deepEqual(texts(base, person, answer.update), got, `${name}: em qualquer ordem`);
+    }
   }
 });
 

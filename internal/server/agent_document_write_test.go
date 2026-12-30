@@ -857,3 +857,33 @@ func TestTheTextWrittenWithoutReadStaysWhoeverWroteBefore(t *testing.T) {
 		t.Errorf("after the write: %.100q", got)
 	}
 }
+
+// What a person types at the same time, in a passage the agent did not change, stays (#518):
+// with and without the read scope, whether the text written is the same or another passage of it
+// changed. The person starts from the document as it was before the write.
+func TestWhatAPersonTypesMeanwhileStaysWithAndWithoutRead(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	full := e.token(editor, "read", "write")
+	writeOnly := e.token(editor, "write")
+	for name, tok := range map[string]tokenResp{"with read": full, "without read": writeOnly} {
+		for markdown, want := range map[string]string{
+			"um\n\ndois\n":          "um\n\ndois e a pessoa\n",
+			"um mudado\n\ndois\n":   "um mudado\n\ndois e a pessoa\n",
+			"novo\n\num\n\ndois\n":  "novo\n\num\n\ndois e a pessoa\n",
+			"dois\n":                "dois e a pessoa\n",
+			"um\n\ndois\n\nfinal\n": "um\n\ndois e a pessoa\n\nfinal\n",
+		} {
+			made := e.create(full, "")
+			update, at := paragraphs("um", "dois")
+			e.storeUpdates(made.ID, update)
+			version := e.readDoc(full.Secret, made.ID).Version
+			e.want(e.writeDoc(tok.Secret, made.ID, markdown, version), 200)
+			// It arrives after the write, and was made before it.
+			e.storeUpdates(made.ID, typed(2, at[1], " e a pessoa"))
+			if got := e.readDoc(full.Secret, made.ID).Markdown; got != want {
+				t.Errorf("%s, %q: read %q, want %q", name, markdown, got, want)
+			}
+		}
+	}
+}
