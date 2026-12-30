@@ -115,6 +115,19 @@ test("draw.io: todo texto solto sai onde o canvas o mostra, em qualquer fonte e 
   }
 });
 
+test("draw.io: o rótulo não é quebrado em duas linhas; só o texto de largura fixa quebra", async () => {
+  // A largura da caixa é uma estimativa: em rótulos como estes a fonte do draw.io passa dela, e a segunda linha sai da caixa.
+  const wide = await stored(`sequencia\na "A"\nb "B"\n${["QQQQQ OOOOO", "@@@@ %%%% ####", "日本語のラベル テスト"].map((l) => `a > b : ${l}\n`).join("")}`);
+  const hand = byHand().map((e, i) => (i % 2 ? { ...e, autoResize: false } : e));
+  for (const scene of [wide, await stored(SOURCES.sequencia), await stored(SOURCES.comum), { elements: hand }]) {
+    const cells = await cellsOf(scene);
+    for (const el of scene.elements.filter((e) => e.type === "text" && !e.containerId)) {
+      // O draw.io só quebra a linha com `whiteSpace=wrap`; o canvas, só com `autoResize: false`.
+      assert.equal(parseStyle(cellOf(cells, el).style).get("whiteSpace"), el.autoResize === false ? "wrap" : undefined, el.originalText);
+    }
+  }
+});
+
 test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio", async () => {
   for (const [name, source] of Object.entries(SOURCES)) {
     const scene = await stored(source);
