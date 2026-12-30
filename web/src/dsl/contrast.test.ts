@@ -191,3 +191,79 @@ test("um nó feito à mão com papel ganha a trama do Alto contraste e a perde a
   const b = back.find((e) => e.id === "hand")!;
   assert.deepEqual([b.strokeStyle, b.fillStyle, b.strokeWidth], ["solid", "solid", 1]);
 });
+
+// ---------------------------------------------------------------- traço e trama feitos à mão
+
+const STROKES = ["solid", "dashed", "dotted"] as const;
+const FILLS = ["solid", "hachure", "cross-hatch"] as const;
+const COLORS = ["pastel", "strong", "outline"] as const;
+const roleOf = (e: El) => (e.customData?.role ?? (e.customData?.dsl as any)?.eff) as (typeof ROLES)[number];
+/** Uma forma feita à mão por papel, em negrito (o traço de 2 px que o editor oferece). */
+const handShapes = () => ROLES.map((role) => ({ id: `hand-${role}`, type: "rectangle", x: 0, y: 0, width: 80, height: 40, strokeColor: "#1e1e1e", backgroundColor: "transparent", strokeWidth: 2, strokeStyle: "solid", fillStyle: "solid", customData: { role } }) as El);
+const painted = (e: El) => kind(e) === "node" || kind(e) === "group" || e.id.startsWith("hand-");
+
+test("repintar a Cor ou trocar o papel mantém o traço e a trama feitos à mão", async () => {
+  const saved = [...(await scene(SOURCE)), ...handShapes()];
+  assert.ok(saved.some((e) => kind(e) === "node") && saved.some((e) => kind(e) === "group"));
+  const nodes = saved.filter((e) => kind(e) === "node").map((e) => e.id);
+  const changes: StyleChange[] = [
+    ...COLORS.map((color) => ({ style: { color } })),
+    ...COLORS.map((color) => ({ style: { color, palette: "oute" as const } })),
+    ...ROLES.map((role) => ({ role: { ids: [...nodes, ...ROLES.map((r) => `hand-${r}`)], role } })),
+  ];
+  for (const stroke of STROKES)
+    for (const fill of FILLS) {
+      const hand = saved.map((e) => (painted(e) ? { ...e, strokeStyle: stroke, fillStyle: fill } : e)) as El[];
+      for (const change of changes)
+        for (const e of apply(hand, change).filter(painted)) {
+          const at = `${e.id}, ${stroke}/${fill}, ${JSON.stringify(change.style ?? change.role?.role)}`;
+          assert.equal(e.fillStyle, fill, at);
+          if (e.id.startsWith("hand-")) assert.equal(e.strokeWidth, 2, at);
+          // No grupo o traço é parte da Cor (no contorno ele é tracejado), como antes do Alto contraste.
+          if (kind(e) !== "group") assert.equal(e.strokeStyle, stroke, at);
+          else if (change.style) assert.equal(e.strokeStyle, change.style.color === "outline" ? "dashed" : "solid", at);
+        }
+    }
+});
+
+test("ao sair do Alto contraste volta só o que ele deu: o traço ou a trama trocados à mão ficam", async () => {
+  const high = apply([...(await scene(SOURCE)), ...handShapes()], { style: { palette: "contraste" } });
+  const marked = high.filter((e) => kind(e) === "node" || e.id.startsWith("hand-"));
+  assert.equal(new Set(marked.map(roleOf)).size, ROLES.length, "há um elemento de cada papel");
+  for (const stroke of STROKES)
+    for (const fill of FILLS)
+      // Com a cor do Alto contraste ou já repintada à mão: a trama que ele deu sai do mesmo jeito.
+      for (const color of [undefined, "#ff0000"]) {
+        const touched = high.map((e) => (marked.includes(e) ? { ...e, strokeStyle: stroke, fillStyle: fill, ...(color ? { strokeColor: color } : {}) } : e)) as El[];
+        const out = new Map(apply(touched, { style: { palette: undefined } }).map((e) => [e.id, e]));
+        for (const e of marked) {
+          const gave = CONTRAST_PATTERNS[roleOf(e)];
+          const now = out.get(e.id)!;
+          assert.deepEqual(
+            [now.strokeStyle, now.fillStyle],
+            [stroke === gave.strokeStyle ? "solid" : stroke, fill === gave.fillStyle ? "solid" : fill],
+            `${e.id}, ${stroke}/${fill}, ${color}`,
+          );
+        }
+      }
+});
+
+test("sem a paleta no desenho, a forma que ficou com a cara do Alto contraste a perde no repintar de Cor", async () => {
+  // O "Aplicar" que diz outra cor tira a paleta, e não repinta o que foi feito à mão.
+  const plain = await scene(SOURCE);
+  const left = apply([...plain, ...handShapes()], { style: { palette: "contraste" } }).filter((e) => e.id.startsWith("hand-"));
+  for (const color of COLORS)
+    for (const e of apply([...plain, ...left], { style: { color } }).filter((e) => e.id.startsWith("hand-")))
+      assert.deepEqual([e.strokeStyle, e.fillStyle, e.strokeWidth], ["solid", "solid", 1], `${e.id}, ${color}`);
+});
+
+test("na vista isométrica o tracejado é do externo: entra e sai com o papel, e a trama feita à mão fica", async () => {
+  const saved = await scene(`estilo vista: isométrica\n${SOURCE}`);
+  const nodes = saved.filter((e) => kind(e) === "node");
+  assert.ok(nodes.length > 0);
+  const hand = saved.map((e) => (kind(e) === "node" ? { ...e, fillStyle: "hachure" } : e)) as El[];
+  const ids = nodes.map((e) => e.id);
+  const outside = apply(hand, { role: { ids, role: "externo" } });
+  for (const e of outside.filter((e) => ids.includes(e.id))) assert.deepEqual([e.strokeStyle, e.fillStyle], ["dashed", "hachure"], e.id);
+  for (const e of apply(outside, { role: { ids, role: "servico" } }).filter((e) => ids.includes(e.id))) assert.deepEqual([e.strokeStyle, e.fillStyle], ["solid", "hachure"], e.id);
+});
