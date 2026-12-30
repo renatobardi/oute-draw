@@ -126,7 +126,7 @@ Uma ligação se cita por from e to; havendo mais de uma igual, index diz qual (
 
 // updateDocumentGuide is the description of update_document.
 const updateDocumentGuide = `Troca o texto inteiro do documento (a aba de texto) de um desenho pelo Markdown que você manda. O documento NÃO TEM HISTÓRICO: o que sair do texto não volta. Por isso, leia antes com get_document, mude só o que precisa no Markdown que ele devolveu e mande tudo de volta com a version dele. Para mudar só um trecho, use edit_document, que não precisa do texto inteiro. Sem version num documento que já tem conteúdo, ou com uma version que não é mais a atual (alguém escreveu no meio), a chamada é recusada e nada muda: leia de novo e refaça.
-Quem está com o documento aberto vê a mudança na hora, e o que a pessoa digita ao mesmo tempo num trecho que você não mudou é preservado.
+Quem está com o documento aberto vê a mudança na hora, e o que a pessoa digita ao mesmo tempo num trecho que você não mudou é preservado (num token sem read, menos quando o que há e o que entra não cabem juntos em 1 MiB: aí o texto substitui tudo).
 Valem títulos (# a ####), negrito, itálico, riscado, código na linha e em bloco, links http, https e mailto, listas, citação, régua e tabela. Figura é uma imagem com endereço próprio, ![legenda](draw:figura/slide?ids=…) ou draw:figura/selection?ids=…: devolva-a como veio para mantê-la. Não há HTML (vira texto), imagem de fora (vira link) nem célula que junta colunas; o que foi convertido em outra coisa vem em warnings.
 Limites: 100.000 bytes, 20 níveis de lista e citação, cerca de 4.000 células de tabela ou 6.000 parágrafos. O que passa disso é recusado, com o motivo, e nada é gravado.`
 

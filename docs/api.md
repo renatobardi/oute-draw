@@ -200,12 +200,16 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
   estado do workspace são conferidos de novo.
 - **Texto igual** ao que está lá não grava nada, não avisa ninguém e responde com a mesma `version`.
 - **Token sem `read`** pode gravar, mas não fica sabendo o que havia: `warnings` só fala do Markdown enviado, e texto igual
-  é gravado como qualquer outro, com `version` nova. Para ele, tudo o que havia sai e o texto entra inteiro, sem comparação
-  entre os dois: o que alguém digita ao mesmo tempo num trecho igual não é preservado. A recusa por tamanho do resultado sai
-  só do Markdown enviado, antes de o documento ser aberto: o texto que sozinho faz um documento de mais de 896 KiB recebe 413,
-  mesmo abaixo de 1 MiB.
+  é gravado como qualquer outro, com `version` nova. A junção é a mesma dos outros tokens. Só quando o que fica e o que
+  entra passam juntos de 1 MiB, tudo o que havia sai e o texto entra inteiro: aí o que alguém digita ao mesmo tempo se
+  perde. O tamanho se recusa (413) por duas contas que não se misturam:
+  - **Só do Markdown enviado:** o texto que sozinho faz um documento de mais de 768 KiB, mesmo abaixo de 1 MiB. A resposta
+    é a mesma sobre qualquer documento.
+  - **Só do documento gravado:** com tudo apagado ele ainda passa de 255 KiB (marcas do que já esteve lá). A resposta,
+    `the stored document is too large to be changed without the read scope; nothing was written`, é a mesma para qualquer
+    Markdown que passe na primeira conta.
 - **Quem está com o documento aberto** vê a mudança sem recarregar, e o que digita ao mesmo tempo num trecho que o agente
-  não mudou é preservado.
+  não mudou é preservado (a exceção é a do token sem `read`, acima).
 - **Erros.** 404: o desenho não existe neste workspace ou está na lixeira. 413: Markdown acima de 100.000 bytes, documento
   guardado acima de 1 MiB, ou resultado grande demais para ser lido de volta. 422, com o motivo: Markdown que não se
   converte, registros estragados, ou conversão que passa do tempo (20 s) ou da memória. 503 com `Retry-After`: sem vez no
@@ -221,11 +225,15 @@ documento como a leitura o devolve agora.
 
 - **Quando usar.** `edit_document` para mudar partes de um texto que já existe: o agente manda só os trechos, e o resto,
   figuras inclusive, fica como está. `update_document` para escrever o primeiro texto ou reescrever tudo.
-- **`old`** é um trecho do Markdown que a leitura devolve, e ocorre uma única vez nele. **`new`** vazio remove. De 1 a 100
+- **`old`** é um trecho do Markdown que a leitura devolve, e ocorre uma única vez nele. As ocorrências que se sobrepõem
+  contam: `ana` ocorre duas vezes em `banana`, e é recusado. Vale igual para `apply_diff`.
+- **`new`** vazio remove. De 1 a 100
   trocas, aplicadas em ordem, cada uma sobre o que a anterior deixou. Se uma falhar, nenhuma vale, e a resposta diz qual.
 - **`version`** é opcional, porque o trecho citado já mostra que o agente leu o texto. Sem ela, se alguém gravou no meio, o
   servidor refaz a troca sobre o texto atual, até 3 vezes, cada uma esperando a vez de novo. Com ela, diferente da atual,
   409.
+- **Tempo.** Cada tentativa faz três conversões (ler, gravar e ler o resultado) numa vez só, e as três juntas têm os 20 s
+  de uma conversão. Passado isso, 422 e nada é gravado.
 - **O que `new` pode ter** é o que `update_document` aceita, com os mesmos limites: o texto que resulta passa pela mesma
   [conversão](documento.md#markdown-no-documento). `warnings` fala do texto inteiro que resulta.
 - **Escopos.** `write` **e** `read`: a resposta e as recusas dizem o que o texto tem. Segue o papel que a pessoa tem agora.

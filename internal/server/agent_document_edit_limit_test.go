@@ -11,8 +11,8 @@ import (
 	"github.com/renatobardi/oute-draw/internal/dsl"
 )
 
-// With -race the interpreter does not keep the time limit of the server: this runs apart, in a
-// step of its own in CI (.github/workflows/ci.yml).
+// With -race the interpreter does not keep the time limit of the server, so this is not compiled
+// with it: there TestTheTimeLimitOfAnEditWithoutRace runs it in a process without.
 
 // The longest a call takes: the three tries, each on the largest document accepted, within the
 // time the server gives a request (requestTime). The text is at the ceiling of the size and of
