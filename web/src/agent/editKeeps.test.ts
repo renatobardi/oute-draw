@@ -4,8 +4,9 @@
 // tem um bloco que a leitura reparte, junta a outro ou escreve com outra forma.
 //
 // O que varia: onde o trecho está (lista, lista numerada, sublista, lista colada a outra, citação, lista em citação,
-// tabela, parágrafo solto), a forma do vizinho que o Markdown não devolve igual, a troca (muda ou tira palavras) e uma
-// pessoa digitando no vizinho, com o registro dela chegando depois da gravação.
+// tabela, parágrafo solto), a forma do vizinho que o Markdown não devolve igual, a troca (muda, tira ou põe palavras,
+// tira a linha do trecho, repete a linha, troca e repete) e uma pessoa digitando no vizinho, com o registro dela
+// chegando depois da gravação.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -106,36 +107,112 @@ const cases: Case[] = [
   { name: "tabela, célula vizinha de dois parágrafos na mesma linha", doc: [table(row(cell("tableHeader", [p("a")]), cell("tableHeader", [p("b")])), row(cell("tableCell", [p("guardado"), p("segundo")]), cell("tableCell", [p(TARGET)])))] },
 ];
 
-const EDITS: { name: string; old: string; fresh: string }[] = [
-  { name: "muda uma palavra", old: "ALVO", fresh: "NOVO" },
-  { name: "tira uma palavra", old: "ALVO ", fresh: "" },
-  { name: "põe palavras", old: "ALVO", fresh: "ALVO e mais um" },
-];
-
-const swap =
+/** O item, a linha de tabela ou o parágrafo em que o texto está: o que uma linha do Markdown escreve. */
+const unitOf = (text: Y.XmlText): Y.XmlElement => {
+  for (let up = text.parent; up instanceof Y.XmlElement; up = up.parent) if (up.nodeName === "listItem" || up.nodeName === "tableRow") return up;
+  return text.parent as Y.XmlElement;
+};
+const placeOf = (unit: Y.XmlElement) => (unit.parent as Y.XmlElement).toArray().indexOf(unit);
+const reword = (unit: Y.XmlElement, word: string) => {
+  const text = textsOf(unit as unknown as Y.XmlFragment).find((x) => plain(x).includes("ALVO")) as Y.XmlText;
+  const at = plain(text).indexOf("ALVO");
+  text.delete(at, "ALVO".length);
+  text.insert(at, word);
+};
+/** A linha do Markdown em que o trecho está, trocada pelas linhas que make devolve. */
+const lines =
+  (make: (line: string) => string[]): Replace =>
+  (markdown) => {
+    const all = markdown.split("\n");
+    const at = all.findIndex((line) => line.includes("ALVO"));
+    assert.ok(at >= 0 && all.filter((line) => line.includes("ALVO")).length === 1, `a leitura tem o trecho numa linha: ${JSON.stringify(markdown)}`);
+    all.splice(at, 1, ...make(all[at]));
+    return { text: all.join("\n") };
+  };
+const words =
   (old: string, fresh: string): Replace =>
   (markdown) => {
     assert.equal(markdown.split(old).length, 2, `a leitura tem "${old}" uma vez: ${JSON.stringify(markdown)}`);
     return { text: markdown.replace(old, fresh) };
   };
 
+interface Edit {
+  name: string;
+  replace: Replace;
+  /** O que tinha de acontecer, feito direto no documento gravado. */
+  want: (unit: Y.XmlElement, text: Y.XmlText) => void;
+  /** Mexe em linhas inteiras: só onde o trecho é a linha toda, e o vizinho está em outra. */
+  line?: "any" | "item";
+}
+
+const inPlace = (old: string, fresh: string) => (_: Y.XmlElement, text: Y.XmlText) => {
+  const at = plain(text).indexOf(old);
+  text.delete(at, old.length);
+  if (fresh) text.insert(at, fresh);
+};
+const EDITS: Edit[] = [
+  { name: "muda uma palavra", replace: words("ALVO", "NOVO"), want: inPlace("ALVO", "NOVO") },
+  { name: "tira uma palavra", replace: words("ALVO ", ""), want: inPlace("ALVO ", "") },
+  { name: "põe palavras", replace: words("ALVO", "ALVO e mais um"), want: inPlace("ALVO", "ALVO e mais um") },
+  {
+    name: "tira a linha",
+    line: "any",
+    replace: lines(() => []),
+    // Sai o item, a linha ou o parágrafo, e com ele a lista que ficou sem nada.
+    want: (unit) => {
+      for (let gone = unit; ; gone = gone.parent as Y.XmlElement) {
+        const parent = gone.parent as Y.XmlElement;
+        parent.delete(placeOf(gone), 1);
+        if (parent.length || !(parent instanceof Y.XmlElement)) return;
+      }
+    },
+  },
+  {
+    name: "repete a linha",
+    line: "item",
+    replace: lines((line) => [line, line.replace("ALVO", "OUTRO")]),
+    want: (unit) => {
+      const copy = unit.clone() as Y.XmlElement;
+      (unit.parent as Y.XmlElement).insert(placeOf(unit) + 1, [copy]);
+      reword(copy, "OUTRO");
+    },
+  },
+  {
+    name: "troca e repete a linha",
+    line: "item",
+    replace: lines((line) => [line.replace("ALVO", "NOVO"), line.replace("ALVO", "OUTRO")]),
+    want: (unit) => {
+      const copy = unit.clone() as Y.XmlElement;
+      (unit.parent as Y.XmlElement).insert(placeOf(unit) + 1, [copy]);
+      reword(copy, "OUTRO");
+      reword(unit, "NOVO");
+    },
+  },
+];
+
+/** A troca de linhas vale para o caso: o trecho é a linha toda, e o vizinho não está nela. */
+const applies = (edit: Edit, c: Case) => {
+  if (!edit.line) return true;
+  const doc = opened(stored(...c.doc));
+  const text = textWith(doc, "ALVO");
+  const unit = unitOf(text);
+  if (plain(text) !== TARGET || textsOf(unit as unknown as Y.XmlFragment).some((x) => plain(x).includes("guardado"))) return false;
+  return edit.line === "any" || unit.nodeName === "listItem" || unit.nodeName === "tableRow";
+};
+
 for (const c of cases)
-  for (const edit of EDITS)
+  for (const edit of EDITS.filter((e) => applies(e, c)))
     test(`${c.name}: ${edit.name}`, () => {
       const base = stored(...c.doc);
-      const answer = editDocument([base], swap(edit.old, edit.fresh));
+      const answer = editDocument([base], edit.replace);
       if (c.mayRefuse) refusals.may++;
       if (c.mayRefuse && "unkept" in answer) return void refusals.refused++;
       assert.ok("state" in answer, `recusada: ${JSON.stringify(answer)}`);
 
-      // O que tinha de acontecer: no documento gravado, só o texto do trecho muda.
+      // O que tinha de acontecer: no documento gravado, só o trecho muda.
       const wanted = opened(base);
       const passage = textWith(wanted, "ALVO");
-      const at = plain(passage).indexOf(edit.old);
-      wanted.transact(() => {
-        passage.delete(at, edit.old.length);
-        if (edit.fresh) passage.insert(at, edit.fresh);
-      });
+      wanted.transact(() => edit.want(unitOf(passage), passage));
       const after = opened(base, answer.update as Uint8Array);
       assert.equal(keyOf(contentOf(after)), keyOf(contentOf(wanted)), "o resto do documento mudou");
       assert.equal(keyOf(contentOf(opened(answer.state as Uint8Array))), keyOf(contentOf(wanted)), "o estado não é o gravado com a troca");
