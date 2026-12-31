@@ -1,7 +1,8 @@
-// A tinta de dentro segue a trama (#425). Trocar o Preenchimento à mão não repinta: sobre hachura ou cruzado o papel aparece
-// entre as linhas, e o texto, o traço de tabela, a chave e o ícone claros vão na tinta escura; de volta ao fundo cheio do
-// estilo Forte, o claro volta. O motor do canvas chama isto a cada troca de trama, venha de onde vier (painel, "colar
-// estilo", desfazer).
+// A tinta de dentro segue o que está atrás dela (#425). Trocar o Preenchimento à mão não repinta: sobre hachura ou cruzado o
+// papel aparece entre as linhas, e o texto, o traço de tabela, a chave e o ícone no papel do app vão na tinta escura; sobre
+// fundo cheio e escuro, a tinta escura do app vai no papel. A regra não lembra o que havia antes nem olha a borda: decide pela
+// trama e pelo fundo, e não toca em cor que não seja uma das duas do app. O motor do canvas chama isto a cada troca de
+// trama, venha de onde vier (painel, "colar estilo", desfazer).
 import { INK, PAPER } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
@@ -16,13 +17,6 @@ const dslOf = (el: SceneElement) => {
 /** As partes de um nó que ficam dentro (ou embaixo) do quadrado dele. */
 const PARTS = new Set(["nlabel", "ncaption", "icon", "nfield", "nkey", "nrule", "cell"]);
 const groupKey = (el: SceneElement, id: string | undefined) => `${id} ${(el.groupIds as string[] | undefined)?.[0]}`;
-
-const middle = (el: SceneElement) => [Number(el.x) + Number(el.width) / 2, Number(el.y) + Number(el.height) / 2];
-/** O nome de um nó com ícone fica embaixo do quadrado, sobre o papel da página: a trama não passa por ele. */
-const over = (el: SceneElement, tile: SceneElement) => {
-  const [x, y] = middle(el);
-  return x >= Number(tile.x) && x <= Number(tile.x) + Number(tile.width) && y >= Number(tile.y) && y <= Number(tile.y) + Number(tile.height);
-};
 
 /**
  * A forma que está atrás de cada parte: o contêiner do texto preso, ou o quadrado do nó. A cópia de um nó tem o mesmo id
@@ -64,22 +58,56 @@ export const watchFill = () => {
 /** Fundo em que o texto claro se lê melhor que o escuro. */
 const dark = (color: unknown) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) && contrast(PAPER, color) > contrast(INK, color);
 
+type Point = [number, number];
+const centre = (el: SceneElement): Point => {
+  const points = (el.points as Point[] | undefined) ?? [[0, 0], [Number(el.width), Number(el.height)]];
+  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
+  return [Number(el.x) + (Math.min(...xs) + Math.max(...xs)) / 2, Number(el.y) + (Math.min(...ys) + Math.max(...ys)) / 2];
+};
+
+/** Se o ponto cai dentro do contorno: a face do bloco isométrico (linha fechada), o losango, a elipse ou a caixa, girados ou não. */
+const covers = (shape: SceneElement, point: Point) => {
+  const [cx, cy] = centre(shape);
+  const turn = -Number(shape.angle ?? 0);
+  const [dx, dy] = [point[0] - cx, point[1] - cy];
+  const x = dx * Math.cos(turn) - dy * Math.sin(turn);
+  const y = dx * Math.sin(turn) + dy * Math.cos(turn);
+  const [halfWidth, halfHeight] = [Number(shape.width) / 2, Number(shape.height) / 2];
+  if (shape.type === "diamond") return Math.abs(x) / halfWidth + Math.abs(y) / halfHeight <= 1;
+  if (shape.type === "ellipse") return Math.hypot(x / halfWidth, y / halfHeight) <= 1;
+  if (shape.type !== "line") return Math.abs(x) <= halfWidth && Math.abs(y) <= halfHeight;
+  const corners = (shape.points as Point[]).map(([px, py]) => [Number(shape.x) + px - cx, Number(shape.y) + py - cy]);
+  return corners.reduce((inside, [ax, ay], i) => {
+    const [bx, by] = corners.at(i - 1)!;
+    return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !inside : inside;
+  }, false);
+};
+
 /** O que muda na tinta de dentro das formas de `changed`. Só mexe em quem o app pinta: nó do código e forma com papel. */
 export const inkOnFill = (elements: readonly SceneElement[], changed: ReadonlySet<string>) => {
   const patches = new Map<string, Record<string, unknown>>();
   const files = new Map<string, ModelFile>();
   if (changed.size) {
     const tileOf = tileFinder(elements);
+    const sides = new Map<string, SceneElement[]>();
+    for (const el of elements) {
+      const m = dslOf(el);
+      if (el.isDeleted || m?.k !== "nside") continue;
+      const key = groupKey(el, m.id);
+      sides.set(key, [...(sides.get(key) ?? []), el]);
+    }
     for (const el of elements) {
       if (el.isDeleted) continue;
       const tile = tileOf(el);
-      if (!tile || !changed.has(tile.id) || (typeof el.containerId !== "string" && !over(el, tile))) continue;
+      if (!tile) continue;
       const node = dslOf(tile);
       if (node ? node.k !== "node" : !tile.customData?.role) continue;
-      const hatched = (tile.fillStyle ?? "solid") !== "solid";
-      // O Forte pinta a forma com o traço na mesma cor do fundo: é onde ele põe o claro.
-      const strong = !hatched && tile.backgroundColor === tile.strokeColor && dark(tile.backgroundColor);
-      if (!hatched && !strong) continue;
+      // O texto preso é do contêiner. A parte solta se lê sobre o que está embaixo do meio dela: o quadrado, a face do bloco
+      // (a legenda isométrica) ou o papel da página (o nome de um nó com ícone), onde a trama não passa.
+      const back = typeof el.containerId === "string" ? tile : [tile, ...(sides.get(groupKey(tile, node?.id)) ?? [])].find((shape) => covers(shape, centre(el)));
+      if (!back || !changed.has(back.id)) continue;
+      const hatched = (back.fillStyle ?? "solid") !== "solid";
+      if (!hatched && !dark(back.backgroundColor)) continue;
       const m = dslOf(el);
       if (m?.k === "icon") {
         if (!isIconId(node?.icon)) continue;
