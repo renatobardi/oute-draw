@@ -629,7 +629,7 @@ const linePlaces = (doc: Y.Doc, line: string, lead: number, words: string[], gap
 
 const combine = (size: number): number[][] => (size ? combine(size - 1).flatMap((head) => OPS.map((_, k) => [...head, k])) : [[]]);
 
-const manyEdits = (spread: Spread, words: string[], ops: number[], backwards: boolean, withPeople: boolean) => {
+const manyEdits = (spread: Spread, words: string[], ops: number[], backwards: boolean, withPeople: boolean, atEdges: boolean) => {
   const fresh = words.map((word, k) => OPS[ops[k]].fresh(word, k));
   // Nada a trocar, ou a linha inteira sai: não é o caso daqui.
   if (fresh.every((one) => one === null) || fresh.every((one) => one === "")) return;
@@ -666,23 +666,30 @@ const manyEdits = (spread: Spread, words: string[], ops: number[], backwards: bo
       ? []
       : [acts(`digita dentro de "${word}"`, (text, starts) => text.insert(starts[k] + 1, "X")), acts(`apaga "${word}"`, (text, starts) => text.delete(starts[k], word.length))],
   );
+  // Na ponta em que a troca também põe texto, a ordem das duas coisas não tem resposta certa: fica de fora.
+  const [head, tail, end] = [OPS[ops[0]].name, OPS[ops[words.length - 1]].name, words[words.length - 1]];
+  const edges: Person[] = [];
+  if (["fica", "sai", "vira outra", "ganha sufixo", "ganha palavra depois"].includes(head))
+    edges.push(acts("digita no começo", (text, starts) => text.insert(starts[0] - spread.lead.length, "X")));
+  if (["fica", "sai", "ganha prefixo", "ganha palavra antes"].includes(tail) || (tail === "vira outra" && end.length > 1))
+    edges.push(acts("digita no fim", (text, starts) => text.insert(starts[words.length - 1] + end.length + spread.trail.length, "X")));
   check(
     `${spread.name}, "${words.join(" ")}": ${words.map((word, k) => `${word} ${OPS[ops[k]].name}`).join(", ")}${backwards ? ", de trás para a frente" : ""}`,
     spread.around([t(line)]),
     swaps(...pairs),
     direct,
-    withPeople ? people : [],
+    [...(withPeople ? people : []), ...(atEdges ? edges : [])],
   );
 };
 
 for (const words of LINES)
   for (const ops of combine(words.length)) {
-    manyEdits(SPREADS[0], words, ops, false, words === LINES[0] || words === LINES[2]);
-    manyEdits(SPREADS[0], words, ops, true, false);
+    manyEdits(SPREADS[0], words, ops, false, words === LINES[0] || words === LINES[2], words === LINES[0] || words === LINES[2]);
+    manyEdits(SPREADS[0], words, ops, true, false, false);
   }
 for (const spread of SPREADS.slice(1))
   for (const words of [LINES[0], LINES[2]])
-    for (const ops of combine(words.length)) manyEdits(spread, words, ops, false, spread === SPREADS[1] && words === LINES[0]);
+    for (const ops of combine(words.length)) manyEdits(spread, words, ops, false, spread === SPREADS[1] && words === LINES[0], words === LINES[0]);
 
 /** Uma linha sai, vira título ou o parágrafo se parte ali, e a palavra da linha de baixo muda na mesma chamada. */
 const FIRST_LINE: { name: string; pair: [string, string] | null; want: (below: JSONContent[]) => JSONContent[] }[] = [
