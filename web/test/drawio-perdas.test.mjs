@@ -40,6 +40,7 @@ const vertices = (styles, boxed = BOXED) =>
       page(vertex("p", "", html, BOX)),
       page(vertex("p", TRECHO, html, BOX)),
       page(`<UserObject id="p" label="Pedido" link="https://example.org/a" tooltip="dica"><mxCell style="${html}" vertex="1" parent="1">${geometry(...BOX)}</mxCell></UserObject>`),
+      page(`<UserObject id="p" label="Pedido" Responsável="Ana" descrição="nota" ns:a="1"><mxCell style="${html}" vertex="1" parent="1">${geometry(...BOX)}</mxCell></UserObject>`),
       page(`<mxCell id="camada" value="c" parent="0"/>${vertex("g", "", "group", [20, 30, 400, 300], "camada")}${vertex("p", "Pedido", html, BOX, "g")}`),
       page(`${vertex("raia", "Raia", "swimlane;html=1;", [20, 30, 400, 300])}${vertex("p", "Pedido", html, BOX, "raia")}`),
     ];
@@ -67,6 +68,7 @@ const FILE_PIECES = {
     page(ARROW(`endArrow=classic;html=1;${BOXED}${RICH}`, "liga", WAY)),
     page(ARROW("endArrow=classic;html=1;", TRECHO, WAY)),
     page(`<UserObject id="p" label="liga" link="https://example.org/a" tooltip="dica"><mxCell style="endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="100" as="sourcePoint"/><mxPoint x="300" y="220" as="targetPoint"/></mxGeometry></mxCell></UserObject>`),
+    page(`<UserObject id="p" label="liga" Responsável="Ana" ns:a="1"><mxCell style="endArrow=classic;html=1;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="100" y="100" as="sourcePoint"/><mxPoint x="300" y="220" as="targetPoint"/></mxGeometry></mxCell></UserObject>`),
     page(`<mxCell id="camada" value="c" parent="0"/>${ARROW("endArrow=classic;html=1;", "liga", WAY).replace('parent="1"', 'parent="camada"')}`),
     page(`${ARROW("endArrow=classic;html=1;", "liga", "")}${EXTRA_LABEL}`),
     page(
@@ -507,6 +509,53 @@ const CHANGES = [
   },
 ];
 
+/** Os valores do painel (`editor/style.ts`) que os gestos acima não usam. */
+const styled = (prop) => (e) => Number(e[prop] ?? 1);
+for (const w of [1, 2]) { // "Fino" e "Médio"
+  CHANGES.push({ row: "espessura do traço", key: "espessura", apply: offered("width", () => ({ strokeWidth: w }), (e) => styled("strokeWidth")(e) !== w), shows: ({ cell }) => Number(styleOf(cell).get("strokeWidth") ?? 1) === w });
+}
+CHANGES.push(
+  { row: "opacidade", key: "opacidade", apply: (scene) => (scene.piece.some((e) => e.opacity !== 100) ? everyChange(() => ({ opacity: 100 }))(scene) : null), shows: ({ cell }) => Number(styleOf(cell).get("opacity") ?? 100) === 100 },
+  { row: "tracejar ou pontilhar", key: "tracejado", apply: offered("dash", () => ({ strokeStyle: "dashed" }), (e) => e.strokeStyle !== "dashed"), shows: ({ cell }) => styleOf(cell).get("dashed") === "1" && !styleOf(cell).has("dashPattern") },
+  { row: "preenchimento cruzado", key: "fundo", apply: offered("fill", (e) => ({ fillStyle: "cross-hatch", ...(e.backgroundColor === "transparent" ? { backgroundColor: "#ffec99" } : {}) })), shows: ({ cell }) => styleOf(cell).get("fillStyle") === "cross-hatch" },
+);
+for (const size of [16, 20, 36]) {
+  CHANGES.push({ row: "tamanho da letra", key: "letra", apply: textChange((e) => ({ fontSize: size, width: (e.width * size) / e.fontSize, height: (e.height * size) / e.fontSize })), shows: ({ cell, text }) => close(Number(styleOf(cell).get("fontSize")), text.fontSize) && !inline(cell, /font-size|size=/i) });
+}
+CHANGES.push({ row: "alinhamento do texto", key: "alinhamento", apply: textChange((e) => ({ textAlign: e.textAlign === "center" ? "left" : "center" })), shows: ({ cell, text }) => (styleOf(cell).get("align") ?? "center") === text.textAlign && !inline(cell, /align/i) });
+CHANGES.push({ row: "alinhar o nome embaixo na forma", key: "alinhamento vertical", apply: (scene) => all(scene, (e) => isText(e) && !!e.containerId && scene.main.type !== "arrow", () => ({ verticalAlign: "bottom" })), shows: ({ cell }) => styleOf(cell).get("verticalAlign") === "bottom" });
+
+/** Inverter, como o editor: a peça espelhada em volta do meio dela. */
+const flip = (axis) => (scene) => {
+  const i = axis === "x" ? 0 : 1;
+  const size = i ? "height" : "width";
+  const middle = centre(scene.main)[i];
+  const flipped = scene.elements.map((e) => {
+    if (!scene.ids.has(e.id)) return e;
+    const angle = e.angle ? 2 * Math.PI - e.angle : 0;
+    if (e.points) return { ...e, angle, [axis]: 2 * middle - e[axis], points: e.points.map((p) => (i ? [p[0], -p[1]] : [-p[0], p[1]])) };
+    return { ...e, angle, [axis]: 2 * middle - e[axis] - e[size], ...(e.type === "image" ? { scale: i ? [e.scale?.[0] ?? 1, -1] : [-1, e.scale?.[1] ?? 1] } : {}) };
+  });
+  // O que se vê: os cantos e os pontos de cada parte. Peça simétrica não muda na tela.
+  const seen = (list) => JSON.stringify(list.filter((e) => scene.ids.has(e.id)).map((e) => [e.type, e.scale ?? "", Math.round((e.angle % (2 * Math.PI)) * 100), (e.points ? e.points.map((p) => [e.x + p[0], e.y + p[1]]) : [[e.x, e.y], [e.x + e.width, e.y + e.height]]).map((p) => p.map(Math.round).join()).sort()].join("|")).sort());
+  return seen(flipped) === seen(scene.elements) ? null : flipped;
+};
+for (const [axis, where] of [["x", "horizontal"], ["y", "vertical"]]) {
+  CHANGES.push({ row: `inverter na ${where}`, key: "inverter", apply: flip(axis), shows: ({ cell, cells, main, xml, wasXml }) => (cell.edge ? arrives(cells, cell, main) : xml !== wasXml) });
+}
+for (let k = 1; k < 6; k++) {
+  CHANGES.push({
+    row: "mudar só a cor do segundo traço dela em diante",
+    key: "parte",
+    alone: true,
+    apply: (scene) => {
+      const part = scene.piece.filter((e) => e.id !== scene.main.id && !isText(e))[k];
+      return part ? scene.elements.map((e) => (e === part ? { ...e, strokeColor: "#e03131" } : e)) : null;
+    },
+    shows: ({ xml }) => xml.includes("#e03131"),
+  });
+}
+
 /** A cópia colada: os mesmos elementos, com outros ids, ao lado. */
 const pasted = (scene, change = {}) => {
   const id = (old) => `${old}-copia`;
@@ -586,6 +635,7 @@ const ROUND = [
   ["a opacidade", { ...onPiece({ opacity: 30 }), text: "too" }, "opacity"],
   ["o giro", { ...onPiece({ angle: TURN }), text: "too" }, "angle"],
   ["as pontas da seta", onPiece({ startArrowhead: "bar", endArrowhead: null }, ["arrow"]), "startArrowhead"],
+  ...["arrow", "triangle", "circle", "crowfoot_one", "circle_outline", "crowfoot_one_or_many", "crowfoot_many"].map((head) => [`a ponta de seta ${head}`, onPiece({ startArrowhead: head, endArrowhead: head }, ["arrow"]), "endArrowhead"]),
   ["os cantos redondos", onPiece({ roundness: { type: 3 } }, ["rectangle"]), "roundness"],
   ["o link", { ...onPiece({ link: "https://example.com/x" }), text: "too" }, "link"],
   ["a trava", { ...onPiece({ locked: true }), text: "too" }, "locked"],
@@ -773,6 +823,6 @@ test("draw.io: as tabelas do guia dizem o que o arquivo exportado faz, em toda p
     }
   }
   const all_ = Object.values(tables).join("\n\n");
-  assert.doesNotMatch(all_, /às vezes/, "duas peças da mesma coluna se comportam de modo diferente: separe a coluna ou a linha");
   assert.equal(Object.keys(tables).map(written).join("\n\n"), all_, `o guia erra ou não diz ${wrong} de ${cells} casas (${total} conferências no XML). As tabelas certas:\n\n${all_}\n`);
+  assert.doesNotMatch(all_, /às vezes/, "duas peças da mesma coluna se comportam de modo diferente: separe a coluna ou a linha");
 });
