@@ -208,6 +208,30 @@ const lapping = (a: Area, b: Area, gap: number): boolean => {
   }
   return true;
 };
+/** Procura, entre as caixas, uma que encoste na dada e passe em `hits`: ordena por x e por y e percorre só o trecho mais curto dos dois. */
+const nearby = <T>(entries: { item: T; box: Box }[]) => {
+  const sides = ([["x", "width"], ["y", "height"]] as const).map(([axis, size]) => {
+    const list = [...entries].sort((a, b) => a.box[axis] - b.box[axis]);
+    const widest = list.reduce((most, e) => Math.max(most, e.box[size]), 0);
+    // Quantas começam antes de `value`.
+    const before = (value: number) => {
+      let [lo, hi] = [0, list.length];
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (list[mid].box[axis] < value) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    return { list, range: (b: Box) => [before(b[axis] - widest - NEAR), before(b[axis] + b[size] + NEAR)] };
+  });
+  return (box: Box, hits: (item: T) => boolean): boolean => {
+    const [a, b] = sides.map(({ list, range }) => ({ list, range: range(box) }));
+    const { list, range } = a.range[1] - a.range[0] <= b.range[1] - b.range[0] ? a : b;
+    for (let i = range[0]; i < range[1]; i++) if (touch(list[i].box, box) && hits(list[i].item)) return true;
+    return false;
+  };
+};
 const touch = (a: Box, b: Box) => a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height;
 
 /** Chave numérica de uma casela (x, y inteiros): somar 1 ao x ou ao y dá a vizinha. Fora da faixa, -1. */
@@ -860,12 +884,31 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const start = Math.min(...group.map((f) => slots.get(f.id)![axis]));
       return Number.isFinite(end) ? Math.max(0, end - start) : 0;
     };
+    // Cada faixa em todos os lugares em que pode ficar: a pergunta só olha as que estão perto, e não o desenho inteiro.
+    // O nível 3 depende das outras, então o grupo que chega a ele entra em `last` e é olhado sempre.
+    const near = nearby(every.flatMap((h) => {
+      const slot = groupOf.has(h.id) && slots.get(h.id)!;
+      return (slot ? [h, { ...h, [stackOf(h)!]: slot[stackOf(h)!] }, { ...h, x: slot.x, y: slot.y }] : [h]).map((place) => ({ item: h, box: hull(place) }));
+    }));
+    const last: Item[] = [];
+    const lands = (f: Item, i: number) => {
+      const here = at(f);
+      const hits = (h: Item) => {
+        if (groupOf.get(h.id) === i) return false;
+        const there = at(h);
+        return covers(here, there) && !knownOverlaps.has(overlapKey(here, there));
+      };
+      return near(hull(here), hits) || last.some(hits);
+    };
     for (let again = true; again; ) {
       again = false;
       groups.forEach((group, i) => {
-        if (level[i] === 3 || !group.some((f) => every.some((h) => groupOf.get(h.id) !== i && covers(at(f), at(h)) && !knownOverlaps.has(overlapKey(at(f), at(h)))))) return;
+        if (level[i] === 3 || !group.some((f) => lands(f, i))) return;
         level[i] = level[i] === 2 ? 3 : group.every((f) => Math.abs(by(f)[stackOf(f) === "x" ? 0 : 1]) < NEAR) || level[i] === 1 ? 2 : 1;
-        if (level[i] === 3) after[i] = behindLast(i);
+        if (level[i] === 3) {
+          after[i] = behindLast(i);
+          for (const f of group) last.push(f);
+        }
         again = true;
       });
     }
