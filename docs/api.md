@@ -67,7 +67,7 @@ um token colado (um workspace, o teto do papel atual, os limites, a trilha, a re
 | Pedido com erro | `/oauth/authorize` mostra o motivo e o destino; só volta ao aplicativo se a pessoa clicar |
 | Endereço de retorno | `https`, `http` só em `localhost`/`127.0.0.1`/`[::1]` (a porta pode mudar), ou o esquema próprio de um aplicativo instalado. O host, quando há, é escrito em ASCII simples (um nome em outro alfabeto vai na forma `xn--`). Comparado por igualdade com o registrado |
 | Revogar | Em **Tokens de API**, pela pessoa ou por um admin; ou pelo cliente, em `POST /api/public/oauth/revoke` |
-| Registro de cliente | 30 por hora por endereço, rajada de 10; 5.000 ao todo. Um cliente que ninguém autorizou sai em 1 dia; um sem conexão, em 30 |
+| Registro de cliente | 30 por hora por endereço, rajada de 10 (em IPv6, também 90 por hora por /48); 5.000 ao todo, e com a lista cheia o mais antigo não autorizado, com mais de 15 minutos, sai. Um cliente que ninguém autorizou sai em 1 dia; um sem conexão, em 30 |
 
 O que não há: segredo de cliente, o fluxo implícito, PKCE `plain`, documento de metadados do cliente por URL
 (o cliente se registra), e CORS. Um cliente que roda dentro de uma página de outro site não conecta; os que rodam

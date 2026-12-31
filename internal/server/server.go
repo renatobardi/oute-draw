@@ -52,7 +52,9 @@ type Server struct {
 	// oauthRegisterLimit paces the clients one address registers; oauthConsentLimit, the
 	// answers of one person at the consent screen (oauth.go).
 	oauthRegisterLimit *limiter
-	oauthConsentLimit  *limiter
+	// oauthRegisterSiteLimit counts the same registrations by IPv6 /48.
+	oauthRegisterSiteLimit *limiter
+	oauthConsentLimit      *limiter
 	// iconLimit paces the SVG files one person sends to be painted (icons.go).
 	iconLimit *limiter
 	// inviteLimit paces the invitations of one workspace; acceptLimit, the attempts of one
@@ -175,32 +177,33 @@ func New(cfg config.Config, st *store.Store, app fs.FS, log *slog.Logger) *Serve
 		accepted: map[string]string{},
 		first:    first,
 
-		dsl:                dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
-		agentLimit:         newLimiter(agentPerMinute, agentBurst),
-		agentSpaceLimit:    newLimiter(agentSpacePerMinute, agentSpaceBurst),
-		spaceLimit:         newLimiter(workspacesPerMinute, workspacesBurst),
-		spaceIPLimit:       newHourlyLimiter(workspacesPerIPHour, workspacesPerIPBurst),
-		iconLimit:          newLimiter(iconsPerMinute, iconsBurst),
-		oauthRegisterLimit: newHourlyLimiter(30, 10),
-		oauthConsentLimit:  newLimiter(20, 10),
-		inviteLimit:        newLimiter(invitesPerMinute, invitesBurst),
-		aiLimit:            newLimiter(aiPerMinute, aiBurst),
-		acceptLimit:        newLimiter(6, 12),
-		unprovedLog:        newLimiter(1, 1),
-		embedLimit:         newLimiter(embedPerMinute, embedBurst),
-		embedSlot:          make(chan struct{}, embedSlots),
-		embedPics:          lru.New[string](embedCacheBytes),
-		embedTooBig:        lru.New[string](embedRefusedBytes),
-		mentionMail:        newLimiter(1, mentionMailBurst),
-		painter:            svgicon.NewPainter(),
-		pictures:           raster.NewPainter(),
-		avatars:            &avatar.Fetcher{},
-		mailKick:           make(chan struct{}, 1),
-		exportLimit:        newHourlyLimiter(exportsPerHour, exportsBurst),
-		exportSlot:         make(chan struct{}, exportSlots),
-		exporting:          newRunning(),
-		docs:               dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
-		documentTurns:      newDocumentTurns(),
+		dsl:                    dsl.New(web.AgentScript(), dsl.DefaultSlots, dsl.DefaultTimeout),
+		agentLimit:             newLimiter(agentPerMinute, agentBurst),
+		agentSpaceLimit:        newLimiter(agentSpacePerMinute, agentSpaceBurst),
+		spaceLimit:             newLimiter(workspacesPerMinute, workspacesBurst),
+		spaceIPLimit:           newHourlyLimiter(workspacesPerIPHour, workspacesPerIPBurst),
+		iconLimit:              newLimiter(iconsPerMinute, iconsBurst),
+		oauthRegisterLimit:     newHourlyLimiter(30, 10),
+		oauthRegisterSiteLimit: newHourlyLimiter(90, 30),
+		oauthConsentLimit:      newLimiter(20, 10),
+		inviteLimit:            newLimiter(invitesPerMinute, invitesBurst),
+		aiLimit:                newLimiter(aiPerMinute, aiBurst),
+		acceptLimit:            newLimiter(6, 12),
+		unprovedLog:            newLimiter(1, 1),
+		embedLimit:             newLimiter(embedPerMinute, embedBurst),
+		embedSlot:              make(chan struct{}, embedSlots),
+		embedPics:              lru.New[string](embedCacheBytes),
+		embedTooBig:            lru.New[string](embedRefusedBytes),
+		mentionMail:            newLimiter(1, mentionMailBurst),
+		painter:                svgicon.NewPainter(),
+		pictures:               raster.NewPainter(),
+		avatars:                &avatar.Fetcher{},
+		mailKick:               make(chan struct{}, 1),
+		exportLimit:            newHourlyLimiter(exportsPerHour, exportsBurst),
+		exportSlot:             make(chan struct{}, exportSlots),
+		exporting:              newRunning(),
+		docs:                   dsl.New(web.DocumentScript(), exportSlots, documentTimeout),
+		documentTurns:          newDocumentTurns(),
 	}
 	s.csp = newCSPReports(log)
 	s.setLimits(defaultLimits())

@@ -43,7 +43,7 @@ Os limites por endereço contam o endereço que `clientIP` devolve. A regra:
 | Imagem de incorporação | 120 por minuto por token (como antes), somando a parada e a animada | 429 |
 | Setas na imagem animada (`?animated=1`) | 1.000 setas, 10 mil pontos de seta e 60 ms de pintura estimada por quadro ([peso](formatos.md#fluxo-animado)) | a imagem sai parada |
 | Documentos de OAuth (`/.well-known/oauth-…`) | os 1.200 por minuto por endereço das rotas sem login | 429 |
-| Registro de cliente OAuth (`POST /api/public/oauth/register`) | 32 KiB, 15 s para chegar; 30 por hora por endereço, rajada de 10; 5.000 clientes ao todo; até 10 endereços de retorno de 2.000 caracteres | 413, 429 ou 503 |
+| Registro de cliente OAuth (`POST /api/public/oauth/register`) | 32 KiB, 15 s para chegar; 30 por hora por endereço, rajada de 10 (em IPv6, também 90 por hora por /48, rajada de 30); 5.000 clientes ao todo, e com a lista cheia o mais antigo que ninguém autorizou e tem mais de 15 minutos dá o lugar ao novo; até 10 endereços de retorno de 2.000 caracteres | 413, 429 ou 503 |
 | Troca e revogação de token OAuth (`POST /api/public/oauth/token` e `/revoke`) | 32 KiB, 15 s para chegar; os 1.200 por minuto por endereço | 413 ou 429 |
 | Resposta da pessoa na tela de autorização (`POST /api/oauth/consent`, com login) | 20 por minuto por pessoa, rajada de 10 | 429 |
 
