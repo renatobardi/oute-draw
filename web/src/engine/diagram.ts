@@ -1216,7 +1216,10 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   const shared = (el: Item, a: Item, b: Item) => {
     const watch = watched.get(el.id);
     const taken = (end: Item) => !placed(end, end.id === a.id ? a : b);
-    if (watch && (!watch.left || now() > watch.until || watch.ends.some(taken))) watched.delete(el.id);
+    const loose = (end: Item, [x, y]: Point) => Math.hypot(Math.max(end.x - el.x - x, 0, el.x + x - end.x - end.width), Math.max(end.y - el.y - y, 0, el.y + y - end.y - end.height)) > BENT;
+    // A forma que outra tela moveu encerra a vigia, menos se a seta chegou solta dela: os dois mexeram ao mesmo tempo.
+    const over = () => watch!.ends.some(taken) && !loose(a, el.points![0]) && !loose(b, el.points![el.points!.length - 1]);
+    if (watch && (!watch.left || now() > watch.until || over())) watched.delete(el.id);
     return watched.has(el.id);
   };
 
