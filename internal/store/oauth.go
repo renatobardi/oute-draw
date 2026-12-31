@@ -56,16 +56,43 @@ func newSecret(prefix string) string {
 }
 
 // RegisterClient keeps a new client. limit bounds how many there are at all: registering
-// needs no login, and each one is a row.
-func (s *Store) RegisterClient(ctx context.Context, name string, redirectURIs []string, limit int) (OAuthClient, error) {
+// needs no login, and each one is a row. With no room left, the oldest client that nobody
+// approved and that is older than grace gives up its place, so a flood of registrations
+// does not keep everybody else out until the daily pruning.
+func (s *Store) RegisterClient(ctx context.Context, name string, redirectURIs []string, limit int, grace time.Duration) (OAuthClient, error) {
 	c := OAuthClient{ID: NewID(), Name: name, RedirectURIs: redirectURIs}
-	err := s.pool.QueryRow(ctx, `INSERT INTO oauth_clients (id, name, redirect_uris)
-		SELECT $1, $2, $3 WHERE (SELECT count(*) FROM oauth_clients) < $4 RETURNING created_at`,
-		c.ID, name, redirectURIs, limit).Scan(&c.CreatedAt)
+	const insert = `INSERT INTO oauth_clients (id, name, redirect_uris)
+		SELECT $1, $2, $3 WHERE (SELECT count(*) FROM oauth_clients) < $4 RETURNING created_at`
+	err := s.pool.QueryRow(ctx, insert, c.ID, name, redirectURIs, limit).Scan(&c.CreatedAt)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return c, err
+	}
+	// One leaves and one comes in, or neither.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return c, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	// One at a time: two that counted the same excess would each drop it.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('oute-draw: oauth clients'))`); err != nil {
+		return c, err
+	}
+	// A client nobody approved has no code and no connection. Registrations that arrive
+	// together can leave the list a little over the limit: the excess leaves too.
+	if _, err := tx.Exec(ctx, `DELETE FROM oauth_clients WHERE id IN (SELECT id FROM oauth_clients
+		WHERE approved_at IS NULL AND created_at < $1 ORDER BY created_at
+		LIMIT greatest((SELECT count(*) FROM oauth_clients) - $2 + 1, 0) FOR UPDATE SKIP LOCKED)`,
+		time.Now().Add(-grace), limit); err != nil {
+		return c, err
+	}
+	err = tx.QueryRow(ctx, insert, c.ID, name, redirectURIs, limit).Scan(&c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrTooMany
 	}
-	return c, err
+	if err != nil {
+		return c, err
+	}
+	return c, tx.Commit(ctx)
 }
 
 // Client finds a registered client. An id that is not one is not found, like one that was never issued.

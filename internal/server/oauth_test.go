@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -370,6 +372,28 @@ func TestRegisteringIsBounded(t *testing.T) {
 	if r := e.do("POST", "/api/public/oauth/register", "", body); r.status != 503 || r.header.Get("Retry-After") == "" {
 		t.Errorf("over the ceiling = %d %s", r.status, r.body)
 	}
+	// With the list full, the oldest that nobody approved and that had its time gives up
+	// its place. One that was approved never does.
+	e.sql(`UPDATE oauth_clients SET created_at = now() - interval '1 hour', approved_at = now() WHERE id IN (SELECT id FROM oauth_clients LIMIT 1)`)
+	e.sql(`UPDATE oauth_clients SET created_at = now() - interval '20 minutes' WHERE approved_at IS NULL`)
+	e.sql(`UPDATE oauth_clients SET created_at = now() - interval '30 minutes', name = 'oldest'
+		WHERE id IN (SELECT id FROM oauth_clients WHERE approved_at IS NULL LIMIT 1)`)
+	full := testConn(t)
+	start := time.Now()
+	e.want(e.do("POST", "/api/public/oauth/register", "", body), 201)
+	took := time.Since(start)
+	t.Logf("registering with the list full: %s", took)
+	// The request has 15 s to arrive; with room for the machine of CI, this is a small part.
+	if took > 3*time.Second {
+		t.Errorf("registering with the list full took %s", took)
+	}
+	for where, want := range map[string]int{"WHERE name = 'oldest'": 0, "WHERE approved_at IS NOT NULL": 1, "": maxOAuthClients} {
+		if n := countRows(t, full, "oauth_clients", where); n != want {
+			t.Errorf("clients %q = %d, want %d", where, n, want)
+		}
+	}
+	e.sql(`UPDATE oauth_clients SET approved_at = now()`)
+	e.want(e.do("POST", "/api/public/oauth/register", "", body), 503)
 	// Who is never approved leaves; who holds a connection, or held one, stays.
 	conn := testConn(t)
 	e.sql(`DELETE FROM oauth_clients`)
@@ -383,6 +407,57 @@ func TestRegisteringIsBounded(t *testing.T) {
 		t.Error("a client with a connection was dropped")
 	}
 	e.want(e.agent("GET", "/api/v1/me", kept.Access, nil), 200)
+}
+
+// Registrations that arrive together on a list over the limit drop the excess once, not
+// once each.
+func TestRegisteringTogetherOverTheLimitDropsOnlyTheExcess(t *testing.T) {
+	e := setup(t)
+	full := testConn(t)
+	// The race does not show every time.
+	for round := range 20 {
+		e.sql(`DELETE FROM oauth_clients`)
+		e.sql(`INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
+			SELECT gen_random_uuid(), 'x', ARRAY['https://a.test/cb'], now() - interval '1 hour' FROM generate_series(1, 509)`)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 40 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if _, err := e.srv.store.RegisterClient(context.Background(), "novo", []string{callback}, 500, oauthGrace); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		if n := countRows(t, full, "oauth_clients", ""); n != 500 {
+			t.Fatalf("round %d: clients = %d, want 500", round, n)
+		}
+	}
+}
+
+// Many /64 of one /48 count together; IPv4 and another /48 do not.
+func TestRegisteringFromOneIPv6SiteIsBounded(t *testing.T) {
+	e := setup(t)
+	e.srv.cfg.TrustedProxies = 1
+	e.srv.oauthRegisterSiteLimit = newHourlyLimiter(90, 3)
+	body := map[string]any{"redirect_uris": []string{callback}}
+	from := func(addr string) int {
+		return e.do("POST", "/api/public/oauth/register", "", body, "X-Forwarded-For", addr).status
+	}
+	for i, want := range []int{201, 201, 201, 429, 429} {
+		if got := from(fmt.Sprintf("2001:db8:1:%x::1", i)); got != want {
+			t.Errorf("registration %d = %d, want %d", i, got, want)
+		}
+	}
+	for _, other := range []string{"2001:db8:2::1", "192.0.2.7", "::ffff:192.0.2.8"} {
+		if got := from(other); got != 201 {
+			t.Errorf("%s = %d", other, got)
+		}
+	}
 }
 
 // What the screen and the consent refuse, and whom they tell.

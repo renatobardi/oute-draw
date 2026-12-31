@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -35,7 +36,10 @@ const (
 	maxOAuthClients = 5000
 	// A client nobody approved leaves after a day; one whose connections are all gone, after a month.
 	OAuthUnapproved = 24 * time.Hour
-	OAuthIdle       = 30 * 24 * time.Hour
+	// oauthGrace is how long a new client keeps its place when the list is full: the
+	// time a person has to say yes.
+	oauthGrace = 15 * time.Minute
+	OAuthIdle  = 30 * 24 * time.Hour
 
 	maxRedirectURIs = 10
 	maxRedirectURI  = 2000
@@ -210,8 +214,19 @@ func sameRedirect(registered, got string) bool {
 	return a.String() == b.String()
 }
 
+// allowRegisterSite is a second count for IPv6, by /48: a site holds 65,536 of the /64
+// that clientIP counts by.
+func (s *Server) allowRegisterSite(r *http.Request) bool {
+	addr := s.sourceIP(r)
+	if !addr.Is6() {
+		return true
+	}
+	site, err := addr.Prefix(48)
+	return err != nil || s.oauthRegisterSiteLimit.allow(site.String())
+}
+
 func (s *Server) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
-	if !s.oauthRegisterLimit.allow(s.clientIP(r)) {
+	if !s.oauthRegisterLimit.allow(s.clientIP(r)) || !s.allowRegisterSite(r) {
 		unread(w, r)
 		tooMany429(w, time.Minute)
 		return
@@ -241,10 +256,11 @@ func (s *Server) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.Sort(body.RedirectURIs)
-	c, err := s.store.RegisterClient(r.Context(), cleanClientName(body.Name), slices.Compact(body.RedirectURIs), maxOAuthClients)
+	c, err := s.store.RegisterClient(r.Context(), cleanClientName(body.Name), slices.Compact(body.RedirectURIs), maxOAuthClients, oauthGrace)
 	if errors.Is(err, store.ErrTooMany) {
 		s.log.Warn("oauth: the list of registered clients is full")
-		w.Header().Set("Retry-After", "3600")
+		// Room opens when the oldest client that nobody approved has had its time.
+		w.Header().Set("Retry-After", strconv.Itoa(int(oauthGrace/time.Second)))
 		oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "no room for another client now")
 		return
 	}
