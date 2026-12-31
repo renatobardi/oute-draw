@@ -265,6 +265,10 @@ func TestRegisteringWithHostileInput(t *testing.T) {
 		"too many": {"https://a.test/1", "https://a.test/2", "https://a.test/3", "https://a.test/4", "https://a.test/5", "https://a.test/6",
 			"https://a.test/7", "https://a.test/8", "https://a.test/9", "https://a.test/10", "https://a.test/11"},
 		"opaque": {"https:exemplo.test"}, "upper scheme": {"JAVASCRIPT:alert(1)"}, "intent": {"intent://x#Intent;end"},
+		// The address is ASCII as written, and the host it names is not (U+0430 reads like "a").
+		"encoded lookalike host": {"https://%D0%B0pple.test/cb"}, "encoded lookalike in an app scheme": {"cursor://%D0%B0pp/cb"},
+		"encoded bidi host": {"https://exemplo%E2%80%AEtest/cb"}, "quote in host": {`https://exemplo.test"x/cb`},
+		"zone": {"https://[fe80::1%25en0]/cb"},
 	} {
 		r := e.do("POST", "/api/public/oauth/register", "", map[string]any{"client_name": name, "redirect_uris": uris})
 		if r.status != 400 || !strings.Contains(string(r.body), "invalid_redirect_uri") {
@@ -272,7 +276,8 @@ func TestRegisteringWithHostileInput(t *testing.T) {
 		}
 	}
 	// What may be registered.
-	for _, uri := range []string{callback, "http://localhost/cb", "http://[::1]:9/cb", "https://exemplo.test/cb?a=1", "cursor://anysphere.cursor-mcp/oauth/callback", "com.exemplo.app:/cb"} {
+	for _, uri := range []string{callback, "http://localhost/cb", "http://[::1]:9/cb", "https://exemplo.test/cb?a=1", "cursor://anysphere.cursor-mcp/oauth/callback", "com.exemplo.app:/cb",
+		"https://xn--pple-43d.test:8443/cb", "https://[::ffff:192.0.2.1]/cb", "my-app://oauth_callback/cb", "https://exemplo.test/%D0%B0"} {
 		e.register("ok", uri)
 	}
 
@@ -329,6 +334,21 @@ func queryOf(q authRequest) string {
 		}
 	}
 	return v.Encode()
+}
+
+// An address kept before the host was checked is not shown to the person, nor sent to.
+func TestAKeptAddressWithAnOddHostIsRefused(t *testing.T) {
+	e := setup(t)
+	client := e.register("Agente", callback)
+	const odd = "https://%D0%B0pple.test/cb"
+	e.sql(`UPDATE oauth_clients SET redirect_uris = ARRAY[$1] WHERE id = $2`, odd, client)
+	q := request(client)
+	q.RedirectURI = odd
+	for _, r := range []resp{e.do("GET", "/api/oauth/request?"+queryOf(q), editor, nil), e.consent(editor, "oute", q, "read")} {
+		if r.status != 400 || strings.Contains(string(r.body), "pple") || strings.Contains(string(r.body), "drawc_") {
+			t.Errorf("%d %s", r.status, r.body)
+		}
+	}
 }
 
 // One address registers a few clients an hour, and there is a ceiling for all.

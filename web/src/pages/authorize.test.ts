@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { leaveTo, problemText, readRequest } from "./authorize.ts";
+import { leaveTo, problemText, readRequest, refusalOf } from "./authorize.ts";
 
 test("o pedido é lido campo a campo, e o que não é do pedido fica de fora", () => {
   const q = readRequest("?client_id=abc&redirect_uri=http%3A%2F%2F127.0.0.1%3A7%2Fcb&state=s&state=outro&code_challenge=x&allow=true&workspace=oute&scopes=write&__proto__=1");
@@ -54,4 +54,12 @@ test("o texto de um erro vem da tela, nunca do que o servidor ou o aplicativo es
     assert.ok(known.has(text), code);
     assert.ok(!text.includes("<"), code);
   }
+});
+
+test("a volta de um erro mostra o destino, e um endereço que não serve não vira botão", () => {
+  assert.deepEqual(refusalOf("m", "https://evil.test/cb?error=x"), { text: "m", back: { to: "https://evil.test/cb?error=x", where: "evil.test" } });
+  assert.equal(refusalOf("m", "https://exemplo.test@evil.test/cb").back?.where, "evil.test"); // o destino de verdade
+  assert.equal(refusalOf("m", "http://127.0.0.1:7/cb").back?.where, "127.0.0.1:7");
+  assert.equal(refusalOf("m", "cursor://anysphere.cursor-mcp/cb").back?.where, "cursor:");
+  for (const bad of ["javascript:alert(1)", "http://evil.test/cb", "//evil.test", "", undefined]) assert.deepEqual(refusalOf("m", bad), { text: "m" }, String(bad));
 });
