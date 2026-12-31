@@ -349,7 +349,11 @@ export class Quoted {
   /** Para cada posição da leitura, onde ela está no texto novo; -1 no que um `old` citou. */
   readonly moved: Int32Array;
 
+  /** O Markdown lido, em que as trocas foram feitas. */
+  readonly read: string;
+
   constructor(read: string, edits: readonly Edit[]) {
+    this.read = read;
     this.moved = movedBy(read, edits);
   }
 

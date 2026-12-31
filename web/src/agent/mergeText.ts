@@ -297,20 +297,49 @@ const part = (line: Line, from: number, to: number): Line => {
   return { text: line.text.slice(from, to), marks: line.marks?.slice(from, to) ?? null, nodes };
 };
 
+/** Um espaço gravado que nenhum `old` citou: onde ele está, e onde o Markdown novo o escreve. */
+interface Wall {
+  from: number;
+  to: number;
+  moved: number;
+}
+
+/** Uma mudança: `[r1, r2)` da leitura vira `[f1, f2)` do texto novo, e no gravado não sai de `[low, high]`. */
+type Change = [r1: number, r2: number, f1: number, f2: number, low: number, high: number];
+
 /**
  * O que mudou entre a leitura e o texto novo de um bloco. O que nenhum `old` citou fica onde está nos dois: a diferença
  * é procurada só entre uma coisa dessas e a seguinte, e um texto repetido ao lado do trecho não é trocado por engano.
+ * Os espaços que o gravado tem e ninguém citou são paredes, também os que a leitura de um dos textos perde: nenhuma
+ * mudança os atravessa, e o que uma troca põe não vai para o outro lado deles com o que outra tirou.
  */
-const changesOf = (seen: Line, wanted: Line, read: readonly number[], fresh: readonly number[], quoted: Quoted) => {
+const changesOf = (seen: Line, wanted: Line, read: readonly number[], fresh: readonly number[], quoted: Quoted, walls: readonly Wall[], starts: Int32Array) => {
   const there = new Map<number, number>();
   fresh.forEach((position, j) => position >= 0 && there.set(position, j));
-  const out: [number, number, number, number][] = [];
-  let [i0, j0] = [0, 0];
-  const upTo = (i1: number, j1: number) => {
+  const out: Change[] = [];
+  let [i0, j0, low, w] = [0, 0, 0, 0];
+  const upTo = (i1: number, j1: number, high = starts[seen.text.length]) => {
     if (i1 > i0 || j1 > j0)
-      for (const [a0, a1, b0, b1] of differences(part(seen, i0, i1), part(wanted, j0, j1), "text")) out.push([a0 + i0, a1 + i0, b0 + j0, b1 + j0]);
+      for (const [a0, a1, b0, b1] of differences(part(seen, i0, i1), part(wanted, j0, j1), "text")) out.push([a0 + i0, a1 + i0, b0 + j0, b1 + j0, low, high]);
+  };
+  /** Passa pelas paredes que ficam antes da posição gravada `before`. */
+  const cross = (before: number) => {
+    for (; w < walls.length && walls[w].to <= before; w++) {
+      const { from, to, moved } = walls[w];
+      let left = i0;
+      while (left < seen.text.length && starts[left] < from) left++;
+      let right = left;
+      while (right < seen.text.length && starts[right] < to) right++;
+      let until = j0;
+      while (until < wanted.text.length && fresh[until] < moved) until++;
+      upTo(left, until, from);
+      // O próprio espaço, quando o texto novo ainda o mostra, não entra na comparação.
+      while (until < wanted.text.length && fresh[until] === moved) until++;
+      [i0, j0, low] = [right, until, to];
+    }
   };
   read.forEach((position, i) => {
+    cross(starts[i]);
     if (position < 0 || quoted.cited(position)) return;
     const j = there.get(quoted.moved[position]);
     if (j === undefined || j < j0 || seen.text[i] !== wanted.text[j]) return;
@@ -319,8 +348,17 @@ const changesOf = (seen: Line, wanted: Line, read: readonly number[], fresh: rea
     upTo(i, j);
     [i0, j0] = [i + 1, j + 1];
   });
+  cross(starts[seen.text.length]);
   upTo(seen.text.length, wanted.text.length);
   return out;
+};
+
+/** `true` quando os dois blocos têm o mesmo, posição a posição. */
+const equal = (a: Line, b: Line) => {
+  if (a.text !== b.text) return false;
+  const same = sameAt(a, b);
+  for (let i = 0; i < a.text.length; i++) if (!same(i, i)) return false;
+  return true;
 };
 
 /** A formatação de um texto novo, como o editor a guarda. Nenhuma marca do documento convive com outra do mesmo tipo. */
@@ -382,9 +420,9 @@ const write = (text: Y.XmlText, put: TextEdit["put"], cut: TextEdit["cut"]) => {
 export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh: PMNode, quoted: Quoted, gone?: (nodes: JSONContent[]) => void) => {
   const seen = readLine(read.content ?? []);
   const wanted = freshLine(fresh);
+  if (equal(seen, wanted)) return;
+  const freshAt = placesOf(fresh.children, quoted);
   const readAt = placesOf(read.content ?? [], quoted);
-  const changes = changesOf(seen, wanted, readAt, placesOf(fresh.children, quoted), quoted);
-  if (!changes.length) return;
   const stored = storedLine(y);
 
   // Onde cada posição lida está no gravado: a formatação não conta, que a leitura a escreve de outro jeito.
@@ -412,6 +450,38 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
     for (let s = 0; s < stored.text.length; s++) {
       if (shownAt[s] >= 0) cited[s] = last = next[s];
       else cited[s] = last && next[s];
+    }
+  }
+
+  /**
+   * Onde o Markdown escreve cada espaço gravado, ou -1. O que a leitura do Markdown descarta ele também escreve, ao
+   * lado de uma quebra de linha (e depois da marca do título, do item e da citação): é o que está junto da letra, ou da
+   * quebra, ao lado dele.
+   */
+  const written = new Int32Array(stored.text.length).fill(-1);
+  {
+    const paired = new Int32Array(stored.text.length).fill(-1);
+    place.forEach((s, r) => s >= 0 && (paired[s] = r));
+    const blank = (position: number) => quoted.read[position] === " " || quoted.read[position] === "\t";
+    for (let a = 0; a < stored.text.length; a++) {
+      if (!/\s/.test(stored.text[a])) continue;
+      if (paired[a] >= 0) {
+        written[a] = readAt[paired[a]];
+        continue;
+      }
+      let b = a;
+      while (b < stored.text.length && paired[b] < 0 && /\s/.test(stored.text[b])) b++;
+      const [left, right] = [a > 0 ? paired[a - 1] : -1, b < stored.text.length ? paired[b] : -1];
+      // Junto de um espaço que a leitura mostra, são um com ele.
+      if (!(left >= 0 && /\s/.test(seen.text[left])) && !(right >= 0 && /\s/.test(seen.text[right]))) {
+        const after = left >= 0 && !seen.nodes.has(left);
+        const beside = after ? left : right;
+        const start = beside < 0 || readAt[beside] < 0 ? -1 : after ? readAt[beside] + 1 : readAt[beside] - (b - a);
+        let fits = start >= 0;
+        for (let k = 0; fits && k < b - a; k++) fits = blank(start + k);
+        if (fits) for (let k = 0; k < b - a; k++) written[a + k] = start + k;
+      }
+      a = b - 1;
     }
   }
 
@@ -454,6 +524,17 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
     for (let r = seen.text.length - 1; r >= 0; r--) if (starts[r] < 0) starts[r] = starts[r + 1];
   }
 
+  const walls: Wall[] = [];
+  written.forEach((position, s) => {
+    if (position < 0 || quoted.cited(position)) return;
+    // O par que o Markdown escreve como um só (o espaço duplo de uma célula) é uma parede só.
+    const pair = (at: number) => written[at] < 0 && /\s/.test(stored.text[at] ?? "");
+    let [from, to] = [s, s + 1];
+    while (pair(from - 1)) from--;
+    while (pair(to)) to++;
+    walls.push({ from, to, moved: quoted.moved[position] });
+  });
+
   /** Os pedaços do texto novo de `from` até `to`. */
   const partsOf = (from: number, to: number) => {
     let [lo, hi] = [0, wanted.parts.length - 1];
@@ -472,26 +553,34 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
   };
 
   // O plano inteiro antes de mexer: o que não dá para fazer é recusado com o documento como estava.
-  const plan = changes.map(([r1, r2, f1, f2]) => {
-    // Onde entra o que vem antes da posição lida `r1`. O espaço que a leitura não mostra fica junto do limite que tem à
-    // esquerda (o começo do bloco, uma quebra de linha, o espaço que aparece), e o que entra vai depois dele; a linha
-    // nova que entra é ela mesma um limite. Sem limite à esquerda há uma letra ali, e o que entra vai logo depois dela.
-    const bounded = (r1 === 0 || seen.nodes.has(r1 - 1) || /\s/.test(seen.text[r1 - 1])) && !(f2 > f1 && wanted.nodes.has(f2 - 1));
-    // O que só o gravado tem, ao lado do que mudou, fica.
-    let from = bounded || (r1 < r2 && place[r1] >= 0) ? starts[r1] : ends[r1];
-    let to = r1 < r2 ? (place[r2 - 1] >= 0 ? ends[r2] : starts[r2]) : from;
+  const planned = (walls: readonly Wall[]) => changesOf(seen, wanted, readAt, freshAt, quoted, walls, starts).map(([r1, r2, f1, f2, low, high]) => {
+    // A linha nova que entra é ela mesma um limite: pode ir antes do espaço que a leitura não mostra, que fica na linha
+    // de baixo. Pôr a quebra depois dele partiria o texto gravado.
+    const opens = f2 > f1 && wanted.nodes.has(f2 - 1);
+    // O que só o gravado tem, ao lado do que mudou, fica. No começo do bloco ou depois de uma quebra, o que entra vai
+    // depois do que a leitura não mostra; no resto, logo depois do que ficou antes. Sempre do lado das paredes em que
+    // está no Markdown.
+    const bounded = (r1 === 0 || seen.nodes.has(r1 - 1)) && !opens;
+    let from = bounded || r1 < r2 ? starts[r1] : ends[r1];
+    let to = r1 < r2 ? ends[r2] : from;
+    [from, to] = [Math.max(opens ? 0 : low, Math.min(from, high)), Math.max(opens ? 0 : low, Math.min(to, high))];
     // O que nenhum `old` citou não sai: o espaço fica onde está, e o resto é recusado.
     for (let s = from; s < to; s++) if (!cited[s] && !/\s/.test(stored.text[s])) throw new NotKept("uncited");
-    const start = from;
-    while (from < to && !cited[from]) from++;
-    while (from < to && !cited[to - 1]) to--;
-    if (from === to && r1 < r2) from = to = start;
     const parts = partsOf(f1, f2);
     const [leftText, rightText] = [textAt(from - 1), textAt(to)];
     const breaks = parts.some((part) => part.text === null);
     if (leftText && rightText && (breaks ? leftText.text === rightText.text : leftText.text !== rightText.text)) throw new NotKept("break");
     return { from, to, parts, leftText, rightText, breaks };
   });
+  // Ao lado de uma quebra que a troca põe ou tira, o gravado às vezes não consegue deixar o espaço onde está sem partir
+  // um texto. Aí o espaço não é parede.
+  let plan: ReturnType<typeof planned>;
+  try {
+    plan = planned(walls);
+  } catch (error) {
+    if (!(error instanceof NotKept)) throw error;
+    plan = planned([]);
+  }
 
   const erased: JSONContent[] = [];
   /** O que entra e o que sai de cada texto do Yjs, em posições de antes da mudança, na ordem. */
