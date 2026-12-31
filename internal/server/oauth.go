@@ -426,9 +426,13 @@ func (s *Server) handleOAuthRequest(w http.ResponseWriter, r *http.Request, u st
 		choices = append(choices, workspaceChoice{Slug: ws.Slug, Name: ws.Name, Role: ws.Role, Scopes: allowed})
 	}
 	to, _ := url.Parse(redirect)
+	// On the web the host says where the answer goes. The scheme of an app does not: some
+	// hand the address to a browser, and it may be in the host, the path or the query. The
+	// person reads all of it, written as it will be sent: the answer's query is rebuilt, and
+	// a pair that cannot be read is left out.
 	where := to.Host
 	if to.Scheme != "https" && to.Scheme != "http" {
-		where = to.Scheme + ":"
+		where = redirectWith(redirect, nil)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"client":     map[string]string{"name": c.Name},
