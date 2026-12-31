@@ -42,3 +42,21 @@ export const leaveTo = (raw: unknown): string | null => {
   if (url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return null;
   return raw;
 };
+
+/** O que a tela mostra de um pedido recusado: o motivo e, se o aplicativo deve saber dele, o caminho de volta. */
+export interface Refusal {
+  text: string;
+  back?: { to: string; where: string };
+}
+
+/**
+ * Qualquer um registra um aplicativo com o endereço que quiser e manda a outra pessoa um pedido com defeito: se a
+ * tela fosse sozinha ao endereço, o Draw serviria de ponte para um site de terceiro (RFC 9700, 4.11.2). Por isso
+ * a volta de um erro só acontece num clique, com o destino à vista.
+ */
+export const refusalOf = (text: string, redirect: unknown): Refusal => {
+  const to = leaveTo(redirect);
+  if (!to) return { text };
+  const url = new URL(to);
+  return { text, back: { to, where: url.protocol === "https:" || url.protocol === "http:" ? url.host : url.protocol } };
+};
