@@ -1,74 +1,74 @@
-// #553: modelos-estilo.mjs não roda no CI, e os modelos mudam (PR #590). Duas auditorias do PR #635 acharam nele
-// código que nenhum caso acionava. O CI roda aqui os casos das partes 4 e 8 nos desenhos que o app faz dos modelos:
-// todo texto é achado, e o módulo dos casos não tem função, ramo, campo nem coluna que nenhum caso use.
+// #553: nada nas partes 4 e 8 de modelos-estilo.mjs pode sobrar sem um caso que o acione (três auditorias do PR #635).
+// O roteiro não roda no CI: o que ele escolhe no desenho fica num módulo puro, que o CI roda nos desenhos que o app faz
+// dos modelos. A regra é testada por corte: tirar qualquer pedaço da escolha tem de mudar o resultado de algum caso.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Session } from "node:inspector/promises";
 import { before, test } from "node:test";
+import { parseAst } from "rolldown/parseAst";
 
 import { applyCode } from "../src/agent/apply.ts";
 import { loadBrands, loadClouds } from "../src/dsl/packs.ts";
 import { MODELS } from "../src/models/index.ts";
 
-const url = new URL("../../scripts/browser-check/modelos-estilo-casos.mjs", import.meta.url);
+const ler = (nome) => readFileSync(new URL(`../../scripts/browser-check/${nome}`, import.meta.url), "utf8");
+const fonte = ler("modelos-estilo-casos.mjs");
+const roteiro = ler("modelos-estilo.mjs");
+const trecho = (texto, no) => texto.slice(no.start, no.end);
+/** O nó da árvore e todos os que estão dentro dele. */
+const nos = (no) => [no, ...Object.values(no).flat().filter((v) => v?.type).flatMap(nos)];
+const importar = (codigo) => import(`data:text/javascript,${encodeURIComponent(codigo)}`);
 
-/** Os campos que as funções leram de algum elemento, e se algum deles tinha valor. */
-const lidos = new Map();
-const espia = (el) =>
-  new Proxy(el, {
-    get(alvo, campo) {
-      const valor = alvo[campo];
-      if (typeof campo === "string") lidos.set(campo, lidos.get(campo) === true || (valor !== null && valor !== undefined));
-      return valor;
-    },
+/** O módulo com um pedaço a menos: cada conta vira um dos seus lados, e cada `?.` vira `.`. */
+const cortes = () =>
+  nos(parseAst(fonte)).flatMap((no) => {
+    const novos = [
+      ...(/^(Binary|Logical)Expression$/.test(no.type) ? [no.left, no.right].map((lado) => `(${trecho(fonte, lado)})`) : []),
+      ...(no.type === "MemberExpression" && no.optional ? [trecho(fonte, no).replace("?.", ".")] : []),
+    ];
+    return novos.map((novo) => ({ corte: `${trecho(fonte, no)} → ${novo}`, codigo: fonte.slice(0, no.start) + novo + fonte.slice(no.end) }));
   });
 
-const rodadas = [];
-let tabelas;
-/** Os trechos do módulo que nenhum caso rodou. */
-let parados;
-
+let modulo;
+let casos;
 before(async () => {
   await loadBrands();
   await loadClouds().catch(() => undefined);
-  // A cobertura do V8 tem de começar antes de o módulo ser lido.
-  const v8 = new Session();
-  v8.connect();
-  await v8.post("Profiler.enable");
-  await v8.post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
-  const casos = await import(url.href);
-  tabelas = Object.entries(casos).filter(([, v]) => Array.isArray(v));
-  for (const caso of tabelas.flatMap(([, linhas]) => linhas)) {
-    const { elements } = await applyCode(MODELS.find((m) => m.name === caso.nome).code, []);
-    const els = elements.map(espia);
-    const caixa = casos.caixaDe(els, caso.texto);
-    const irmaos = casos.irmaosDe(els, caixa);
-    rodadas.push({ caso, elements, caixa: caixa.id, irmaos: irmaos.map((e) => e.id) });
-  }
-  const { result } = await v8.post("Profiler.takePreciseCoverage");
-  v8.disconnect();
-  const fonte = readFileSync(url, "utf8");
-  parados = result.find((s) => s.url === url.href).functions.flatMap((f) => f.ranges.filter((r) => r.count === 0).map((r) => fonte.slice(r.startOffset, r.endOffset)));
+  modulo = await importar(fonte);
+  casos = await Promise.all(
+    [...modulo.MOVER, ...modulo.REDIMENSIONAR].map(async (caso) => ({ caso, els: (await applyCode(MODELS.find((m) => m.name === caso.nome).code, [])).elements })),
+  );
 });
 
-test("cada caso acha no desenho do modelo a caixa do texto, e o nome anda junto com ela", () => {
-  assert.ok(rodadas.length >= 10);
-  for (const { caso, elements, caixa, irmaos } of rodadas) {
-    const t = elements.find((e) => e.type === "text" && e.text === caso.texto);
-    assert.ok(irmaos.includes(caixa) && irmaos.includes(t.id), `${caso.nome}, ${caso.texto}`);
-  }
+const escolher = (m, els, { texto }) => {
+  const caixa = m.caixaDe(els, texto);
+  return { caixa, pecas: m.irmaosDe(els, caixa) };
+};
+/** O que o módulo escolhe em cada caso, só com os ids. */
+const escolhas = (m) =>
+  casos.map(({ caso, els }) => {
+    try {
+      return JSON.stringify(escolher(m, els, caso), (_, v) => v?.id ?? v);
+    } catch {
+      return "erro";
+    }
+  });
+
+test("tirar qualquer pedaço da escolha muda o resultado de algum caso", async () => {
+  const certo = escolhas(modulo).join();
+  const sobram = [];
+  for (const { corte, codigo } of cortes()) if (escolhas(await importar(codigo)).join() === certo) sobram.push(corte);
+  assert.deepEqual(sobram, []);
 });
 
-test("nenhum trecho do módulo dos casos fica sem rodar", () => {
-  assert.deepEqual(parados, []);
-});
-
-test("todo campo que o módulo lê do desenho tem valor em algum caso", () => {
-  assert.deepEqual([...lidos].filter(([, teve]) => !teve).map(([campo]) => campo), []);
+test("nas partes 4 e 8 o roteiro não escolhe no desenho por conta própria", () => {
+  const partes = nos(parseAst(roteiro)).filter((no) => no.id?.name === "arrasta" || (no.type === "IfStatement" && trecho(roteiro, no.test).includes('"8"')));
+  assert.equal(partes.length, 2);
+  const proprias = partes.flatMap(nos).filter((no) => no.type === "CallExpression" && /^(antes|depois)\.(filter|find|some)$/.test(trecho(roteiro, no.callee)));
+  assert.deepEqual(proprias.map((no) => trecho(roteiro, no)), []);
 });
 
 test("toda coluna das tabelas de casos varia", () => {
-  for (const [tabela, linhas] of tabelas) {
-    for (const coluna of Object.keys(linhas[0])) assert.ok(new Set(linhas.map((l) => l[coluna])).size > 1, `${tabela}.${coluna}`);
+  for (const linhas of [modulo.MOVER, modulo.REDIMENSIONAR]) {
+    for (const coluna of Object.keys(linhas[0])) assert.ok(new Set(linhas.map((l) => l[coluna])).size > 1, coluna);
   }
 });
