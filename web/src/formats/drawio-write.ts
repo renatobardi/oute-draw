@@ -75,12 +75,37 @@ const restyle = (style: Style, el: SceneElement, meta: Meta | undefined, filled:
 
 const textOf = (el: SceneElement | undefined) => (el ? (el.originalText ?? el.text ?? "") : "");
 
+/** Entrelinha do texto. Vai para o HTML do valor: o que não é um número razoável vira a do canvas. */
+const lineHeightOf = (el: SceneElement) => (typeof el.lineHeight === "number" && el.lineHeight > 0 && el.lineHeight < 10 ? round(el.lineHeight) : 1.25);
+
 const textStyle = (style: Style, text: SceneElement) => {
   style.set("fontSize", String(round(text.fontSize ?? 16)));
   style.set("fontColor", colorOut(text.strokeColor));
   style.set("align", text.textAlign ?? "center");
   if (text.fontFamily === 3 || text.fontFamily === 8) style.set("fontFamily", "Courier New");
 };
+
+/**
+ * O texto solto, na caixa que o canvas mediu: uma linha que o canvas não quebra sai no meio dela. Com mais linhas, o
+ * draw.io pode desenhar menos (o Enter do fim, a quebra dele): aí a primeira fica presa no alto. No alto ele desce o
+ * texto 7 px (`spacing` 2 mais `baseSpacingTop` 5), que o `spacingTop` tira; as margens de um arquivo saem junto.
+ */
+const looseText = (style: Style, el: SceneElement) => {
+  // Texto que o canvas não quebra também não quebra no draw.io: a fonte dele pode passar da caixa estimada.
+  if (el.autoResize === false) style.set("whiteSpace", "wrap");
+  else style.delete("whiteSpace");
+  for (const key of ["spacing", "spacingTop", "spacingBottom", "spacingLeft", "spacingRight"]) style.delete(key);
+  const several = el.autoResize === false || textOf(el).includes("\n");
+  style.set("html", "1").set("strokeColor", "none").set("fillColor", "none").set("verticalAlign", several ? "top" : "middle");
+  if (several) style.set("spacingTop", "-7");
+  textStyle(style, el);
+};
+
+/**
+ * As linhas presas no alto levam a entrelinha do editor (a do draw.io é 1,2), para as de baixo não subirem. O valor de um
+ * arquivo que já a trazia fica com a de agora, num `<div>` só.
+ */
+const withLineHeight = (html: string, el: SceneElement) => `<div style="line-height:${lineHeightOf(el)}">${html.replace(/^<div style="line-height:[0-9.]+">([\s\S]*)<\/div>$/, "$1")}</div>`;
 
 export interface DrawioSource {
   elements: readonly SceneElement[];
@@ -202,10 +227,22 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
     return { id: "1", origin: [0, 0] };
   };
 
+  /**
+   * Texto solto de um arquivo que mudou de texto ou de tamanho aqui. A caixa do arquivo não é a medida do texto, que pode
+   * passar dela: acertá-la pela diferença dá altura negativa. Ele sai como um texto novo, na caixa que o canvas mediu.
+   */
+  const redone = (el: SceneElement) => {
+    const meta = metaOf(el);
+    if (el.type !== "text" || meta?.part !== "main" || !meta.cell || copies.has(el.id)) return false;
+    const s = meta.snap;
+    return !s || meta.text !== textOf(el) || !same(s.width, el.width) || !same(s.height, el.height);
+  };
+
   /** Onde a célula de um vértice fica: a posição do arquivo, deslocada do que o elemento andou. */
   const position = (el: SceneElement): Point => {
     const meta = metaOf(el);
-    if (!meta?.at || !meta.snap) return [el.x, el.y];
+    // A cópia traz o `customData` do original: ela está onde o canvas a mostra, e não onde o arquivo tinha o outro.
+    if (!meta?.at || !meta.snap || copies.has(el.id) || redone(el)) return [el.x, el.y];
     return [meta.at[0] + el.x - meta.snap.x, meta.at[1] + el.y - meta.snap.y];
   };
 
@@ -245,6 +282,8 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
     const text = el.type === "text" ? el : (bound.get(el.id) ?? label);
     const style: Style = parseStyle(cell?.style ?? "");
     let value = text ? textOf(text) : "";
+    const loose = el.type === "text" && (!cell || redone(el));
+    const wasHtml = style.get("html") === "1";
 
     if (!cell) {
       if (el.type === "ellipse") style.set("ellipse", null);
@@ -252,11 +291,9 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
       if (el.type === "text") style.set("text", null);
       if (el.type === "rectangle") style.set("rounded", el.roundness ? "1" : "0");
       if (el.type === "frame") style.set("container", "1").set("verticalAlign", "top").set("fillColor", "none");
-      style.set("whiteSpace", "wrap");
-      style.set("html", "1");
+      if (el.type !== "text") style.set("whiteSpace", "wrap").set("html", "1");
       if (el.type === "text") {
-        style.set("strokeColor", "none").set("fillColor", "none").set("verticalAlign", "top");
-        textStyle(style, el);
+        looseText(style, el);
         if (el.angle) style.set("rotation", String(round((el.angle * 180) / Math.PI)));
       } else if (el.type === "image") {
         const file = el.fileId ? files[el.fileId] : undefined;
@@ -275,20 +312,24 @@ export const writeDrawio = ({ elements, files = {}, title }: DrawioSource): stri
       const sourceMeta = invisible ? metaOf(deco!) : meta;
       if (!(style.has("swimlane") && !invisible)) restyle(style, source, sourceMeta, true);
       else restyle(style, el, meta, false);
-    } else if (meta!.snap && !same(meta!.snap.angle, el.angle)) style.set("rotation", String(round((el.angle * 180) / Math.PI)));
+    } else {
+      if (loose) looseText(style, el);
+      if (meta!.snap && !same(meta!.snap.angle, el.angle)) style.set("rotation", String(round((el.angle * 180) / Math.PI)));
+    }
 
-    // Nome sem mudança volta como estava, com a formatação HTML.
-    if (cell && meta!.text === textOf(text)) value = cell.value;
+    // Nome sem mudança volta como estava, com a formatação HTML; o que só aqui passou a ser HTML é escrito de novo.
+    if (cell && meta!.text === textOf(text) && (wasHtml || style.get("html") !== "1")) value = cell.value;
     else if (el.type !== "frame" && style.get("html") === "1") value = htmlLabel(value);
+    if (loose && style.has("spacingTop")) value = withLineHeight(value, el);
 
     const snap = meta?.snap;
     const [x, y] = position(el);
-    const width = cell && snap ? cell.width + el.width - snap.width : el.width;
-    // A altura de um texto solto é a que o canvas mediu; a célula guarda a dela.
-    const height = cell && snap ? (el.type === "text" && same(snap.width, el.width) ? cell.height : cell.height + el.height - snap.height) : el.height;
-    let geometry: Out["geometry"] = { x: round(x - parent.origin[0]), y: round(y - parent.origin[1]), width: round(width), height: round(height) };
+    // O texto solto é a caixa que o canvas mediu, ou a célula do arquivo, intacta. As outras células guardam o tamanho
+    // delas, mais o que o elemento cresceu.
+    const size = cell && snap && !loose ? { width: cell.width + el.width - snap.width, height: el.type === "text" ? cell.height : cell.height + el.height - snap.height } : el;
+    let geometry: Out["geometry"] = { x: round(x - parent.origin[0]), y: round(y - parent.origin[1]), width: round(size.width), height: round(size.height) };
     const holder = cell ? mains.get(cell.parent) : undefined;
-    if (cell?.relative && holder && !moved(el) && !moved(holder)) {
+    if (cell?.relative && holder && !loose && !moved(el) && !moved(holder) && !redone(holder)) {
       geometry = { x: cell.x, y: cell.y, width: cell.width, height: cell.height, relative: true, offset: cell.offset };
     }
     cells.push({

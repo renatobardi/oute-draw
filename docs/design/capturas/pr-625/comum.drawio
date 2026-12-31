@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="oute-draw">
+<diagram id="p1" name="Diagrama comum de teste">
+<mxGraphModel grid="1" gridSize="10" page="0" math="0" shadow="0">
+<root>
+<mxCell id="0"/>
+<mxCell id="1" parent="0"/>
+<mxCell id="g-dsl-ng-pedido" value="" style="group" vertex="1" parent="1"><mxGeometry x="160.25" y="338.55" width="48" height="66.9" as="geometry"/></mxCell>
+<mxCell id="oute-1" value="" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#69625d40;fillColor=#f1eeeb;strokeWidth=1;" vertex="1" parent="g-dsl-ng-pedido"><mxGeometry x="2" y="0" width="44" height="44" as="geometry"/></mxCell>
+<mxCell id="oute-2" value="" style="shape=image;verticalLabelPosition=bottom;verticalAlign=top;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM2OTYyNWQiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xOSAyMXYtMmE0IDQgMCAwIDAtNC00SDlhNCA0IDAgMCAwLTQgNHYyIi8+PGNpcmNsZSBjeD0iMTIiIGN5PSI3IiByPSI0Ii8+PC9zdmc+;" vertex="1" parent="g-dsl-ng-pedido"><mxGeometry x="12" y="10" width="24" height="24" as="geometry"/></mxCell>
+<mxCell id="oute-3" value="Pedido" style="text;html=1;strokeColor=none;fillColor=none;verticalAlign=middle;fontSize=13;fontColor=#1c1917;align=center;" vertex="1" parent="g-dsl-ng-pedido"><mxGeometry x="0" y="50" width="48" height="16.9" as="geometry"/></mxCell>
+<mxCell id="g-dsl-ng-api" value="" style="group" vertex="1" parent="1"><mxGeometry x="442.75" y="338.55" width="44" height="66.9" as="geometry"/></mxCell>
+<mxCell id="oute-4" value="" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#69625d40;fillColor=#f1eeeb;strokeWidth=1;" vertex="1" parent="g-dsl-ng-api"><mxGeometry x="0" y="0" width="44" height="44" as="geometry"/></mxCell>
+<mxCell id="oute-5" value="" style="shape=image;verticalLabelPosition=bottom;verticalAlign=top;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM2OTYyNWQiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxyZWN0IHdpZHRoPSIyMCIgaGVpZ2h0PSI4IiB4PSIyIiB5PSIyIiByeD0iMiIgcnk9IjIiLz48cmVjdCB3aWR0aD0iMjAiIGhlaWdodD0iOCIgeD0iMiIgeT0iMTQiIHJ4PSIyIiByeT0iMiIvPjxsaW5lIHgxPSI2IiB4Mj0iNi4wMSIgeTE9IjYiIHkyPSI2Ii8+PGxpbmUgeDE9IjYiIHgyPSI2LjAxIiB5MT0iMTgiIHkyPSIxOCIvPjwvc3ZnPg==;" vertex="1" parent="g-dsl-ng-api"><mxGeometry x="10" y="10" width="24" height="24" as="geometry"/></mxCell>
+<mxCell id="oute-6" value="API" style="text;html=1;strokeColor=none;fillColor=none;verticalAlign=middle;fontSize=13;fontColor=#1c1917;align=center;" vertex="1" parent="g-dsl-ng-api"><mxGeometry x="8.5" y="50" width="27" height="16.9" as="geometry"/></mxCell>
+<mxCell id="g-dsl-ng-banco" value="" style="group" vertex="1" parent="1"><mxGeometry x="723.75" y="338.55" width="44" height="66.9" as="geometry"/></mxCell>
+<mxCell id="oute-7" value="" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#69625d40;fillColor=#f1eeeb;strokeWidth=1;" vertex="1" parent="g-dsl-ng-banco"><mxGeometry x="0" y="0" width="44" height="44" as="geometry"/></mxCell>
+<mxCell id="oute-8" value="" style="shape=image;verticalLabelPosition=bottom;verticalAlign=top;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM2OTYyNWQiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxlbGxpcHNlIGN4PSIxMiIgY3k9IjUiIHJ4PSI5IiByeT0iMyIvPjxwYXRoIGQ9Ik0zIDV2MTRhOSAzIDAgMCAwIDE4IDBWNSIvPjxwYXRoIGQ9Ik0zIDEyYTkgMyAwIDAgMCAxOCAwIi8+PC9zdmc+;" vertex="1" parent="g-dsl-ng-banco"><mxGeometry x="10" y="10" width="24" height="24" as="geometry"/></mxCell>
+<mxCell id="oute-9" value="Banco" style="text;html=1;strokeColor=none;fillColor=none;verticalAlign=middle;fontSize=13;fontColor=#1c1917;align=center;" vertex="1" parent="g-dsl-ng-banco"><mxGeometry x="0" y="50" width="44" height="16.9" as="geometry"/></mxCell>
+<mxCell id="g-dsl-eg-0" value="" style="group" vertex="1" parent="1"><mxGeometry x="206.25" y="360.55" width="236.5" height="27" as="geometry"/></mxCell>
+<mxCell id="oute-10" value="" style="rounded=0;html=1;strokeColor=#1c19178c;strokeWidth=1.25;startArrow=none;endArrow=block;endFill=1;" edge="1" parent="g-dsl-eg-0" source="oute-1" target="oute-4"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="oute-11" value="" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#1c19171a;fillColor=#fbfaf8;strokeWidth=1;" vertex="1" parent="g-dsl-eg-0"><mxGeometry x="79.5" y="7" width="93" height="20" as="geometry"/></mxCell>
+<mxCell id="oute-12" value="POST /pedido" style="text;html=1;strokeColor=none;fillColor=none;verticalAlign=middle;fontSize=11;fontColor=#69625d;align=center;" vertex="1" parent="g-dsl-eg-0"><mxGeometry x="85.5" y="9.9" width="81" height="14.3" as="geometry"/></mxCell>
+<mxCell id="g-dsl-eg-1" value="" style="group" vertex="1" parent="1"><mxGeometry x="486.75" y="360.55" width="237" height="27" as="geometry"/></mxCell>
+<mxCell id="oute-13" value="" style="rounded=0;html=1;strokeColor=#1c19178c;strokeWidth=1.25;startArrow=none;endArrow=block;endFill=1;" edge="1" parent="g-dsl-eg-1" source="oute-4" target="oute-7"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="oute-14" value="" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#1c19171a;fillColor=#fbfaf8;strokeWidth=1;" vertex="1" parent="g-dsl-eg-1"><mxGeometry x="64" y="7" width="97" height="20" as="geometry"/></mxCell>
+<mxCell id="oute-15" value="grava o pedido" style="text;html=1;strokeColor=none;fillColor=none;verticalAlign=middle;fontSize=11;fontColor=#69625d;align=center;" vertex="1" parent="g-dsl-eg-1"><mxGeometry x="70" y="9.9" width="85" height="14.3" as="geometry"/></mxCell>
+<mxCell id="oute-16" value="seta feita à mão" style="rounded=0;html=1;strokeColor=#1c1917;strokeWidth=2;startArrow=none;endArrow=open;endFill=1;fontSize=20;fontColor=#1c1917;align=center;" edge="1" parent="1"><mxGeometry relative="1" as="geometry"><mxPoint x="440" y="574" as="sourcePoint"/><mxPoint x="840" y="574" as="targetPoint"/></mxGeometry></mxCell>
+</root>
+</mxGraphModel>
+</diagram>
+</mxfile>

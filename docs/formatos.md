@@ -56,10 +56,53 @@ DTD e entidades próprias são recusadas.
 
 No menu do desenho (workspace, **Exportar…**) ou no menu do editor.
 
-- **draw.io:** XML sem compactar, uma página. O que veio de um `.drawio` e não foi mexido sai como entrou (estilo,
-  texto formatado, camadas, grupos e traçado das setas). O que foi mudado aqui sai com o valor novo.
+- **draw.io:** XML sem compactar, uma página. A exportação não é uma cópia fiel: ver
+  [O que pode se perder no `.drawio`](#o-que-pode-se-perder-no-drawio).
 - **Visio (`.vsdx`):** uma página com formas, textos, imagens PNG, JPEG e GIF e setas presas às formas. Imagem de outro
   tipo (SVG, WebP) não vai.
+
+### O que pode se perder no `.drawio`
+
+**Na exportação para `.drawio`, qualquer mudança feita aqui pode não chegar ao arquivo. Tudo o que o arquivo de origem
+tinha pode sumir ou mudar, mesmo sem mudança sua. E o desenho reaberto aqui pode voltar diferente.** Guarde o arquivo
+original e confira o exportado no draw.io.
+
+A lista abaixo é o que já se viu ([#554](https://github.com/renatobardi/oute-draw/issues/554)). Ela não é completa: o
+que não está nela também pode se perder.
+
+**Mudança feita aqui que pode não chegar:**
+
+- no texto: a cor, o tamanho, a letra (sem serifa, de código ou desenhada à mão), o alinhamento nos dois sentidos e
+  soltar o nome da forma;
+- no traço e no fundo: a cor do fundo, tirar o fundo, a espessura, voltar ao traço contínuo, o preenchimento hachurado
+  ou cruzado e o traço de rascunho;
+- na forma: girar, inverter na horizontal ou na vertical, os cantos redondos ou retos e a seta curva;
+- a opacidade;
+- pôr e tirar o link, agrupar, desfazer o grupo do arquivo, travar e pôr dentro de um quadro;
+- na imagem: espelhar, recortar e os cantos;
+- numa peça de vários traços, como o ator e o cilindro: mudar a cor, apagar ou mover um traço ou o nome sozinho.
+
+**Do arquivo de origem, pode sumir ou mudar:**
+
+- a formatação de um trecho do texto, as margens do texto, os pontos de ligação da seta e os outros rótulos da seta;
+- um dado da célula com acento, cedilha ou dois-pontos no nome, como `Responsável`, mesmo sem mudança sua
+  ([#645](https://github.com/renatobardi/oute-draw/issues/645));
+- numa cópia colada, o estilo e os dados que só o arquivo tinha, e mudar o nome da cópia pode mudar o da original
+  ([#643](https://github.com/renatobardi/oute-draw/issues/643)).
+
+**Reaberto aqui, pode voltar diferente:**
+
+- no texto: os espaços seguidos, os do começo e do fim da linha e as linhas em branco;
+- a letra desenhada à mão, o alinhamento e o tamanho menor que 4 ou maior que 200, que pode voltar como 4 ou 200;
+- o giro, o link, a opacidade, a trava, o preenchimento hachurado e o traço de rascunho;
+- a ponta de seta "Um", que pode voltar como "Barra".
+
+**Na tela, o texto pode ficar diferente:**
+
+- o draw.io usa a fonte dele: o texto pode passar dos lados da caixa, e o de largura fixa pode quebrar em outro ponto;
+- reaberto aqui, o texto de largura fixa é quebrado de novo, com a fonte do editor, e pode mudar de linhas;
+- o texto solto pode ficar em outro ponto da caixa, e um `.drawio` exportado antes da #554 pode sair com o texto no
+  alto.
 
 ### Imagem (PNG, SVG e PDF)
 
