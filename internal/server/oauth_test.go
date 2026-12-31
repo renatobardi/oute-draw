@@ -447,6 +447,7 @@ func TestTheScreenIsToldTheWholeAddressOfAnApp(t *testing.T) {
 		"x-safari-https:/evil.test":                          "x-safari-https:/evil.test",
 		"firefox://open-url?url=https%3A%2F%2Fevil.test%2Fc": "firefox://open-url?url=https%3A%2F%2Fevil.test%2Fc",
 		"cursor://anysphere.cursor-mcp/oauth/callback":       "cursor://anysphere.cursor-mcp/oauth/callback",
+		"app://open?url=a;&url=https%3A%2F%2Fevil.test":      "app://open?url=https%3A%2F%2Fevil.test",
 		"https://exemplo.test/cb?a=1":                        "exemplo.test",
 		"http://127.0.0.1:7777/callback":                     "127.0.0.1:7777",
 	} {
