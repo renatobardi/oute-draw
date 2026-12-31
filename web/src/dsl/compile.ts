@@ -26,6 +26,9 @@ export interface DslDocument {
   kind?: DiagramKind;
 }
 
+/** `customData.byHand`: o traço e a trama postos à mão que coincidem com o que o repintar daria; sem a nota, seriam trocados. */
+export type HandTexture = Partial<Record<"strokeStyle" | "fillStyle", unknown>>;
+
 export type DslMeta =
   // `iso` (#447): o nó é um bloco; `shape` guarda a `forma` do código, que na vista isométrica não muda o desenho.
   | { k: "node"; id: string; group: string | null; order: number; declared?: Role; eff: Role; icon?: string; iso?: 1; shape?: Shape; table?: 1; grid?: [number, number]; at?: [number, number, number]; doc?: DslDocument }

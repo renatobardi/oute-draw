@@ -5,6 +5,7 @@
 import { generateNKeysBetween } from "fractional-indexing";
 
 import { codeFromScene, compileDiagram, decompile, isAnnotation, parseCode, printDsl, type ModelFile, type Problem, type SceneElement } from "../dsl/index.ts";
+import { keepNotes } from "../dsl/drawParsed.ts";
 import { budgetOf, framesOf, overBudget, type Frame } from "../dsl/frames.ts";
 import type { DiagramKind } from "../dsl/model.ts";
 import { applyOps, parseOps, type Preview } from "../dsl/ops.ts";
@@ -84,7 +85,7 @@ export const applyCode = async (source: string, stored: readonly unknown[], keep
   const found = decompile(current);
   const gone = new Set(found?.owned ?? []);
   const hand = keepInScene(current, found, diagram, compiled.elements, started, keep);
-  const incoming = hand.elements.map((el) => complete(toSceneElement(el)) as El);
+  const incoming = keepNotes(current, hand.elements).map((el) => complete(toSceneElement(el)) as El);
   const ids = new Set(incoming.map((el) => el.id));
   const live = current.filter((el) => !el.isDeleted);
   const before = live.filter((el) => gone.has(el.id));

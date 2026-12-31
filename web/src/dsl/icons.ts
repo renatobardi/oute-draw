@@ -182,3 +182,13 @@ export const iconFile = (icon: string, color: string) => {
   if (svg === null) return null;
   return { id: `dsl-icon-${icon.replace(":", "-")}-${color.slice(1)}`, mimeType: "image/svg+xml", dataURL: `data:image/svg+xml;base64,${btoa(svg)}`, created: 1 };
 };
+
+/** `iconFile` para quem pinta o desenho inteiro: o arquivo de cada par de ícone e cor é montado uma vez, e não a cada parte. */
+export const iconFiles = () => {
+  const made = new Map<string, ReturnType<typeof iconFile>>();
+  return (icon: string, color: string) => {
+    const key = `${color} ${icon}`;
+    if (!made.has(key)) made.set(key, iconFile(icon, color));
+    return made.get(key) as ReturnType<typeof iconFile>;
+  };
+};

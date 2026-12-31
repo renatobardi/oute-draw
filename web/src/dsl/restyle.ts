@@ -2,10 +2,11 @@
 // grupos. O "Aplicar" do código e o painel passam por aqui, então os dois desenham igual.
 // Entram e saem elementos no formato do canvas; só o que a chave trocada governa é reescrito.
 
-import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, MUTED, PAPER, ROLE_COLORS, SIDE_SHADE, shade } from "./colors.ts";
-import type { DslMeta, ModelFile } from "./compile.ts";
-import { ROLE_IDS, type SceneElement } from "./decompile.ts";
-import { iconFile, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
+import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_COLORS, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, MUTED, PAPER, ROLE_COLORS, SIDE_SHADE, shade } from "./colors.ts";
+import type { DslMeta, HandTexture, ModelFile } from "./compile.ts";
+import { ROLE_IDS, readDoc, type SceneElement } from "./decompile.ts";
+import { iconFiles, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
+import { backFinder, tileFinder } from "./ink.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Cardinality, Diagram, DiagramStyle, Role } from "./model.ts";
 import { crosses, overlapping, segments, spatial, type Segment } from "./route.ts";
@@ -68,33 +69,37 @@ const dslOf = (el: SceneElement) => {
  */
 let high = false;
 
-/** O que o Alto contraste põe num papel; é o que `wasHigh` reconhece depois que a paleta sai. */
-const highLook = (role: Role) => ({ strokeColor: ROLE_COLORS[role].stroke, backgroundColor: ROLE_COLORS[role].soft, strokeWidth: CONTRAST_WIDTH, ...CONTRAST_PATTERNS[role] });
+/** Onde há traço e trama: quadrado, lado do bloco isométrico, grupo, forma feita à mão e linha do quadro da grade. */
+type Part = "tile" | "block" | "group" | "shape" | "line";
 
-/** O elemento ainda tem a cara que o Alto contraste deu ao papel: só então a saída da paleta o devolve ao comum. */
-const wasHigh = (el: SceneElement) =>
-  el.strokeWidth === CONTRAST_WIDTH && Object.values(CONTRAST_PATTERNS).some((p) => el.strokeStyle === p.strokeStyle && el.fillStyle === p.fillStyle);
+/**
+ * O traço e a trama que o repintar dá. No Alto contraste, os do papel (o grupo fica sem trama). Fora dele, tudo é contínuo e
+ * sólido, menos o externo no bloco isométrico e o grupo no contorno, que são tracejados.
+ */
+const texture = (part: Part, role: Role, contrast: boolean, outline: boolean) => {
+  if (contrast && part !== "line") return part === "group" ? { strokeStyle: CONTRAST_PATTERNS[role].strokeStyle, fillStyle: "solid" } : CONTRAST_PATTERNS[role];
+  const dashed = (part === "block" && role === "externo") || (part === "group" && outline);
+  return { strokeStyle: dashed ? "dashed" : "solid", fillStyle: "solid" };
+};
 
 /** Traço e fundo de um quadrado ou caixa de papel. `box`: o texto fica por dentro. */
 const nodeColors = (role: Role, style: ResolvedStyle, inside: boolean) => {
   const c = ROLE_COLORS[role];
-  if (high) return { ...highLook(role), text: INK, icon: c.stroke };
-  const plain = { strokeStyle: "solid", fillStyle: "solid" } as const;
+  if (high) return { strokeColor: c.stroke, backgroundColor: c.soft, strokeWidth: CONTRAST_WIDTH, text: INK, icon: c.stroke };
   if (style.color === "strong") {
     const fill = inside ? c.ink : c.stroke;
-    return { strokeColor: fill, backgroundColor: fill, strokeWidth: 1, ...plain, text: inside ? PAPER : INK, icon: PAPER };
+    return { strokeColor: fill, backgroundColor: fill, strokeWidth: 1, text: inside ? PAPER : INK, icon: PAPER };
   }
-  if (style.color === "outline") return { strokeColor: c.stroke, backgroundColor: PAPER, strokeWidth: 1.25, ...plain, text: INK, icon: c.stroke };
-  return { strokeColor: `${c.stroke}40`, backgroundColor: c.soft, strokeWidth: 1, ...plain, text: INK, icon: c.stroke };
+  if (style.color === "outline") return { strokeColor: c.stroke, backgroundColor: PAPER, strokeWidth: 1.25, text: INK, icon: c.stroke };
+  return { strokeColor: `${c.stroke}40`, backgroundColor: c.soft, strokeWidth: 1, text: INK, icon: c.stroke };
 };
 
 const groupColors = (role: Role, style: ResolvedStyle) => {
   const { stroke } = ROLE_COLORS[role];
-  // O grupo fica transparente: a trama é dos nós, e o traço do papel é o do grupo.
-  if (high) return { strokeColor: stroke, backgroundColor: "transparent", strokeWidth: CONTRAST_WIDTH, strokeStyle: CONTRAST_PATTERNS[role].strokeStyle, fillStyle: "solid" };
-  if (style.color === "strong") return { strokeColor: stroke, backgroundColor: `${stroke}24`, strokeWidth: 1.5, strokeStyle: "solid", fillStyle: "solid" };
-  if (style.color === "outline") return { strokeColor: `${stroke}b3`, backgroundColor: "transparent", strokeWidth: 1.25, strokeStyle: "dashed", fillStyle: "solid" };
-  return { strokeColor: `${stroke}73`, backgroundColor: `${stroke}12`, strokeWidth: 1, strokeStyle: "solid", fillStyle: "solid" };
+  if (high) return { strokeColor: stroke, backgroundColor: "transparent", strokeWidth: CONTRAST_WIDTH };
+  if (style.color === "strong") return { strokeColor: stroke, backgroundColor: `${stroke}24`, strokeWidth: 1.5 };
+  if (style.color === "outline") return { strokeColor: `${stroke}b3`, backgroundColor: "transparent", strokeWidth: 1.25 };
+  return { strokeColor: `${stroke}73`, backgroundColor: `${stroke}12`, strokeWidth: 1 };
 };
 
 const PILL_BORDER = { pastel: "73", strong: "", outline: "b3" } as const;
@@ -439,12 +444,14 @@ export const restyle = (
   aspects: readonly StyleAspect[] = ASPECTS,
   /** Sem isto, vale o quadro todo. */
   only?: ReadonlySet<string>,
+  /** O desenho como estava antes da troca. Sem ele, os elementos acabaram de sair do layout, e nada neles é da mão. */
+  before?: readonly SceneElement[],
 ): Restyled => {
   // A paleta vale só durante o repintar: o desenho que escolheu o "Padrão do Draw" não muda a dos outros.
   applyPalette(paletteOf(wanted?.palette));
   high = wanted?.palette === "contraste";
   try {
-    return restyleWith(all, wanted, aspects, only);
+    return restyleWith(all, wanted, aspects, only, before);
   } finally {
     high = false;
     applyPalette(teamStyle().palette);
@@ -457,13 +464,19 @@ const restyleWith = (
   aspects: readonly StyleAspect[] = ASPECTS,
   /** Sem isto, vale o quadro todo. */
   only?: ReadonlySet<string>,
+  before?: readonly SceneElement[],
 ): Restyled => {
   const style = resolveStyle(wanted);
   const does = new Set(aspects);
   const live = all.filter((el) => !el.isDeleted);
+  const doc = before && readDoc(before)?.doc;
+  const painted = doc?.style;
+  const wasContrast = painted?.palette === "contraste";
+  const old = new Map((before ?? []).map((el) => [el.id, el]));
   const byId = new Map(live.map((el) => [el.id, el]));
   const patches = new Map<string, Patch>();
   const files = new Map<string, ModelFile>();
+  const fileOf = iconFiles();
   const set = (el: SceneElement, patch: Patch) => patches.set(el.id, { ...patches.get(el.id), ...patch });
 
   // Quadrado de cada nó (por id do canvas e do código) e papel de nós e grupos.
@@ -498,7 +511,47 @@ const restyleWith = (
   /** Cartão da grade (#441): como no bloco, o ícone e o texto ficam dentro. */
   const cardOf = (tile: SceneElement) => !!(dslOf(tile) as { at?: unknown }).at;
   const insideOf = (tile: SceneElement) => isoOf(tile) || cardOf(tile);
-  const dashedIfExternal = (tile: SceneElement, look: { strokeStyle: string }) => (isoOf(tile) && !high && roleOfTile(tile) === "externo" ? { strokeStyle: "dashed" } : { strokeStyle: look.strokeStyle });
+  const partOf = (tile: SceneElement): Part => (isoOf(tile) ? "block" : "tile");
+  /** O papel com que o elemento estava pintado: o de um quadrado ou grupo do código, ou o que foi dado à forma feita à mão. */
+  const oldRole = (el: SceneElement | undefined, part: Part): Role | undefined => {
+    const was = el && old.get(el.id);
+    if (!was) return undefined;
+    return part === "shape" ? (isRole(was.customData?.role) ? (was.customData!.role as Role) : undefined) : roleOfTile(was);
+  };
+  /**
+   * O repintar só troca o traço e a trama que são iguais aos que ele mesmo tinha posto, no visual de antes: o resto é da mão,
+   * e fica. `holder` é quem tem o papel (nas laterais do bloco, o quadrado do topo).
+   */
+  const weave = (el: SceneElement, part: Part, role: Role, holder: SceneElement = el): Patch => {
+    const now = texture(part, role, high, style.color === "outline");
+    if (!before) return now;
+    // A cor e a espessura dizem que o Alto contraste pintou, e com que papel, mesmo sem a paleta no desenho (o "Aplicar" a
+    // tira). Num time com essas mesmas cores elas não dizem nada.
+    const dyed = ROLE_IDS.find((r) => CONTRAST_COLORS[r].stroke === el.strokeColor);
+    const marked = dyed && (wasContrast || (el.strokeWidth === CONTRAST_WIDTH && teamStyle().palette[dyed].stroke !== el.strokeColor)) ? dyed : undefined;
+    const was = marked ?? oldRole(holder, part);
+    const contrast = part !== "line" && (!!marked || (wasContrast && !!was));
+    const gave = texture(part, was ?? role, contrast, painted?.color === "outline");
+    const patch: Patch = {};
+    // O que é da mão e por acaso é igual ao que o app daria fica anotado no próprio elemento (`customData.byHand`), que a
+    // cópia leva junto: sem a nota, a próxima repintura o tomaria por seu (a trama cruzada posta antes do Alto contraste num
+    // papel que também a tem sumiria na saída). O desenho pode vir de fora: a nota só é lida por chave.
+    const noted = el.customData?.byHand as HandTexture | undefined;
+    const note: HandTexture = {};
+    for (const key of ["strokeStyle", "fillStyle"] as const) {
+      const value = el[key] ?? "solid";
+      if (value === gave[key] && noted?.[key] !== value) patch[key] = now[key];
+      else if (value === now[key]) note[key] = value;
+    }
+    const kept = Object.keys(note).length ? note : undefined;
+    if (JSON.stringify(kept) !== JSON.stringify(noted)) {
+      const { byHand: _, ...rest } = el.customData ?? {};
+      patch.customData = kept ? { ...rest, byHand: kept } : rest;
+    }
+    // Na forma feita à mão a espessura também é da mão: só a do Alto contraste entra e sai.
+    if (part === "shape" && (high || (contrast && el.strokeWidth === CONTRAST_WIDTH))) patch.strokeWidth = high ? CONTRAST_WIDTH : 1;
+    return patch;
+  };
   const iconOf = (tile: SceneElement) => {
     const icon = (dslOf(tile) as { icon?: unknown }).icon;
     return isIconId(icon) ? icon : undefined;
@@ -506,10 +559,11 @@ const restyleWith = (
   /** O ícone do time tem cores próprias: num quadrado cheio elas sumiriam, então ele fica no suave. */
   const iconStyle = (icon: string | undefined): ResolvedStyle => (icon && isTeamIcon(icon) && style.color === "strong" ? { ...style, color: "pastel" } : style);
   // Caixa sem ícone tem o texto por dentro.
+  const behind = tileFinder(live);
+  const backOf = backFinder(live, behind);
   const tileOfPart = (el: SceneElement) => {
-    if (typeof el.containerId === "string") return tiles.get(el.containerId);
-    const m = dslOf(el);
-    return m?.k === "nlabel" || m?.k === "ncaption" || m?.k === "icon" || m?.k === "nfield" || m?.k === "nkey" || m?.k === "nrule" || m?.k === "cell" ? nodeOf.get(m.id) : undefined;
+    const tile = behind(el);
+    return tile && tiles.has(tile.id) ? tile : undefined;
   };
 
   /** O texto no tipo e no tamanho do estilo, com o meio no mesmo lugar. */
@@ -539,13 +593,17 @@ const restyleWith = (
     set(el, patch);
   };
 
+  /** O elemento depois desta troca tem hachura ou cruzado, e o papel aparece entre as linhas. */
+  const hatched = (el: SceneElement | undefined) => !!el && ((patches.get(el.id)?.fillStyle ?? el.fillStyle) ?? "solid") !== "solid";
+
   /** Arquivo nulo: o ícone não está disponível aqui, e a imagem que já existe fica. */
-  const recolor = (el: SceneElement, icon: string, role: Role) => {
+  const recolor = (el: SceneElement, icon: string, role: Role, over?: SceneElement) => {
     // A figura do time não depende da cor. E o nome pode ter outra figura hoje (o ícone foi excluído e um novo
     // entrou com o mesmo nome): o desenho antigo fica com a que ele tinha.
     if (icon.startsWith("team:") && typeof el.fileId === "string") return;
     // A peça tem três tons e contorno: o papel e o modo de cor do estilo escolhem todos (#451).
-    const file = isPiece(icon) ? pieceFile(icon, role, high ? "outline" : style.color) : iconFile(icon, nodeColors(role, style, false).icon);
+    const color = nodeColors(role, style, false).icon;
+    const file = isPiece(icon) ? pieceFile(icon, role, high ? "outline" : style.color) : fileOf(icon, color === PAPER && hatched(over) ? INK : color);
     if (!file) return;
     files.set(file.id, file);
     set(el, { fileId: file.id });
@@ -576,9 +634,12 @@ const restyleWith = (
 
     if (m?.k === "node") {
       const icon = iconOf(el);
-      const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(el), iconStyle(icon), !icon || insideOf(el));
-      // O quadrado da peça não se pinta: a peça é o desenho (#451).
-      const own = icon && isPiece(icon) && !cardOf(el) ? { strokeColor: "transparent", backgroundColor: "transparent", strokeWidth: 1, fillStyle: "solid", strokeStyle: "solid" } : { strokeColor, backgroundColor, strokeWidth, fillStyle, ...dashedIfExternal(el, { strokeStyle }) };
+      const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(el), iconStyle(icon), !icon || insideOf(el));
+      // O quadrado da peça não se pinta: a peça é o desenho (#451). Invisível, fica contínuo e sólido, sem trama de paleta.
+      const own =
+        icon && isPiece(icon) && !cardOf(el)
+          ? { strokeColor: "transparent", backgroundColor: "transparent", strokeWidth: 1, strokeStyle: "solid", fillStyle: "solid" }
+          : { ...(does.has("color") ? weave(el, partOf(el), roleOfTile(el)) : {}), strokeColor, backgroundColor, strokeWidth };
       set(el, { ...sketch, ...(does.has("color") ? own : {}) });
     } else if (m?.k === "nside") {
       // Lateral do bloco: o tom do papel do nó, mais escuro; assim vale também na paleta do time (#447).
@@ -586,11 +647,12 @@ const restyleWith = (
       // O arquivo pode vir de fora: uma `part` que não é lateral nem corpo não ganha cor inventada.
       const amount = SIDE_SHADE[m.part as keyof typeof SIDE_SHADE];
       if (tile && amount !== undefined && does.has("color")) {
-        const { strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle } = nodeColors(roleOfTile(tile), iconStyle(iconOf(tile)), true);
-        set(el, { ...sketch, strokeColor, backgroundColor: shade(backgroundColor, amount), strokeWidth, fillStyle, ...dashedIfExternal(tile, { strokeStyle }) });
+        const { strokeColor, backgroundColor, strokeWidth } = nodeColors(roleOfTile(tile), iconStyle(iconOf(tile)), true);
+        set(el, { ...sketch, ...weave(el, partOf(tile), roleOfTile(tile), tile), strokeColor, backgroundColor: shade(backgroundColor, amount), strokeWidth });
       } else set(el, sketch);
     } else if (m?.k === "group") {
-      set(el, { ...sketch, ...(does.has("color") ? groupColors(groupRoles.get(m.gid)!, style) : {}) });
+      const role = groupRoles.get(m.gid)!;
+      set(el, { ...sketch, ...(does.has("color") ? { ...weave(el, "group", role), ...groupColors(role, style) } : {}) });
     } else if (m?.k === "gpill") {
       const role = groupRoles.get(m.gid) ?? "externo";
       set(el, { ...sketch, ...(does.has("color") ? { strokeColor: `${ROLE_COLORS[role].stroke}${high ? "" : PILL_BORDER[style.color]}` } : {}) });
@@ -599,9 +661,7 @@ const restyleWith = (
     } else if (m?.k === "epill" || m?.k === "life") {
       set(el, sketch);
     } else if (m?.k === "icon") {
-      const tile = nodeOf.get(m.id);
-      const icon = tile && iconOf(tile);
-      if (tile && icon && does.has("color")) recolor(el, icon, roleOfTile(tile));
+      continue;
     } else if (m?.k === "nrule" || m?.k === "nkey") {
       // Tabela (#440): os traços têm a cor da borda e a marca de chave, a do papel; no quadro cheio, os dois ficam claros.
       const tile = tileOfPart(el);
@@ -616,7 +676,7 @@ const restyleWith = (
     } else if (m?.k === "board" || m?.k === "brule") {
       // Grade (#441): o quadro e os traços, na cor da borda de um grupo externo, sempre cheios e sem fundo.
       const { strokeColor, strokeWidth } = groupColors("externo", style);
-      set(el, { ...sketch, ...(does.has("color") ? { strokeColor, strokeWidth, strokeStyle: "solid" } : {}) });
+      set(el, { ...sketch, ...(does.has("color") ? { ...weave(el, "line", "externo"), strokeColor, strokeWidth } : {}) });
     } else if (m?.k === "bname") {
       if (does.has("font") || does.has("text")) set(el, sized(el));
     } else if (m?.k === "ncaption") {
@@ -631,10 +691,8 @@ const restyleWith = (
       // Elemento feito à mão que ganhou um papel: acompanha o modo de cor do quadro.
       const role = el.customData!.role as Role;
       if (SHAPES.has(el.type)) {
-        const { strokeColor, backgroundColor, text, strokeWidth, strokeStyle, fillStyle } = nodeColors(role, style, true);
-        // Com o Alto contraste, a trama do papel também; ao sair, só a que ele deu volta ao comum.
-        const weave = high ? { strokeWidth, strokeStyle, fillStyle } : wasHigh(el) ? { strokeWidth: 1, strokeStyle: "solid", fillStyle: "solid" } : {};
-        set(el, { strokeColor: style.color === "pastel" || high ? ROLE_COLORS[role].stroke : strokeColor, backgroundColor, ...weave });
+        const { strokeColor, backgroundColor, text } = nodeColors(role, style, true);
+        set(el, { strokeColor: style.color === "pastel" || high ? ROLE_COLORS[role].stroke : strokeColor, backgroundColor, ...weave(el, "shape", role) });
         // O texto de dentro só muda para aparecer no fundo cheio, e volta quando ele sai.
         for (const t of live) if (t.type === "text" && t.containerId === el.id && (text === PAPER || t.strokeColor === PAPER)) set(t, { strokeColor: text });
       } else if (el.type === "text") set(el, { strokeColor: ROLE_COLORS[role].ink });
@@ -660,6 +718,31 @@ const restyleWith = (
       patch.y = above.y + above.height;
     }
     set(el, patch);
+  }
+
+  for (const el of live) {
+    const m = dslOf(el);
+    if (m?.k !== "icon" || !does.has("color")) continue;
+    const tile = tileOfPart(el);
+    const icon = tile && iconOf(tile);
+    if (tile && icon) recolor(el, icon, roleOfTile(tile), tile);
+  }
+
+  // Texto, traço de tabela, chave e ícone claros só sobre fundo cheio: sobre hachura ou cruzado, vão na tinta escura.
+  // Vale também na repintura que não mexe em cor (só a fonte, por exemplo).
+  for (const el of live) {
+    if (dslOf(el)?.k === "icon") {
+      const tile = tileOfPart(el);
+      const icon = tile && iconOf(tile);
+      const ink = icon && hatched(tile) && (patches.get(el.id)?.fileId ?? el.fileId) === fileOf(icon, PAPER)?.id ? fileOf(icon, INK) : null;
+      if (ink) {
+        files.set(ink.id, ink);
+        set(el, { fileId: ink.id });
+      }
+      continue;
+    }
+    const color = String(patches.get(el.id)?.strokeColor ?? el.strokeColor);
+    if (color.startsWith(PAPER) && hatched(backOf(el))) set(el, { strokeColor: INK });
   }
 
   // Conectores do código. Seta feita à mão fica com o traçado de quem a desenhou. Com o conector

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -213,6 +214,46 @@ func TestAgentWritesOnlyTheElementTypesOfTheApp(t *testing.T) {
 	}
 }
 
+// The stroke and fill set by hand (#425) are saved with the element, by a member and by
+// a guest with an edit link; what is not a stroke or a fill of the lists is not served.
+func TestByHandIsSavedWithKnownTexturesOnly(t *testing.T) {
+	e := setup(t)
+	id := e.newScene("Nota")
+	var edit store.ShareLink
+	e.want(e.do("POST", "/api/scenes/"+id+"/shares", admin, map[string]string{"mode": "edit"}), 201).json(t, &edit)
+	for n, path := range []struct{ url, email string }{{"/api/scenes/" + id, admin}, {"/api/public/s/" + edit.Token, ""}} {
+		el := fmt.Sprintf(`{"id":"n%d","type":"rectangle","version":1,"versionNonce":1,"customData":{"role":"dados","byHand":{"strokeStyle":"dashed","fillStyle":"cross-hatch","html":"hostil"}}}`, n)
+		bad := fmt.Sprintf(`{"id":"h%d","type":"rectangle","version":1,"versionNonce":1,"customData":{"role":"dados","byHand":{"fillStyle":"hostil"}}}`, n)
+		var save store.SaveResult
+		e.want(e.do("PUT", path.url+"/content", path.email, map[string]any{"elements": raw(el, bad)}), 200).json(t, &save)
+		var sc struct {
+			Scene struct {
+				Elements []json.RawMessage `json:"elements"`
+			} `json:"scene"`
+		}
+		r := e.want(e.do("GET", path.url, path.email, nil), 200)
+		r.json(t, &sc)
+		got := map[string]string{}
+		for _, raw := range sc.Scene.Elements {
+			var el struct {
+				ID         string
+				CustomData map[string]json.RawMessage
+			}
+			if err := json.Unmarshal(raw, &el); err != nil {
+				t.Fatal(err)
+			}
+			got[el.ID] = string(el.CustomData["byHand"])
+		}
+		var note map[string]string
+		if err := json.Unmarshal([]byte(got[fmt.Sprintf("n%d", n)]), &note); err != nil || len(note) != 2 || note["strokeStyle"] != "dashed" || note["fillStyle"] != "cross-hatch" {
+			t.Errorf("%s: byHand = %q", path.url, got[fmt.Sprintf("n%d", n)])
+		}
+		if got[fmt.Sprintf("h%d", n)] != "" || strings.Contains(string(r.body), "hostil") {
+			t.Errorf("%s served %s", path.url, r.body)
+		}
+	}
+}
+
 // The live message: what the server passes on to the other connections has no element
 // of a type outside the list, no extra customData and no link the app would not open,
 // whether it comes from a member or from a guest with an edit link.
@@ -288,6 +329,11 @@ func TestLiveUpdateRelaysOnlyTheElementTypesOfTheApp(t *testing.T) {
 		send(pair.from, `{"t":"update","elements":[`+strings.Join(dirtyElements, ",")+`]}`)
 		m, data := next(pair.to)
 		if ids := checkServed(t, "relayed", m.M.Elements); len(ids) != len(dirtyElements) {
+			t.Fatalf("relayed %s", data)
+		}
+		// The stroke and fill set by hand (#425) are passed on; nothing else in byHand is.
+		send(pair.from, `{"t":"update","elements":[{"id":"n","type":"rectangle","version":2,"versionNonce":1,"customData":{"byHand":{"fillStyle":"cross-hatch","strokeStyle":"hostil","html":"hostil"}}}]}`)
+		if _, data := next(pair.to); !strings.Contains(data, `"customData":{"byHand":{"fillStyle":"cross-hatch"}}`) || strings.Contains(data, "hostil") {
 			t.Fatalf("relayed %s", data)
 		}
 		// An honest message goes on as it came.
