@@ -14,7 +14,7 @@
 // Uso: PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [DRAW_FASE=antes|depois] [DRAW_SO=1,2,3] node modelos-estilo.mjs
 // Dados de teste só: o repositório é público.
 import { api, base, launch, log, open, shot } from "./lib.mjs";
-import { MOVER, noDe, REDIMENSIONAR } from "./modelos-estilo-casos.mjs";
+import { MOVER, REDIMENSIONAR } from "./modelos-estilo-casos.mjs";
 import { box, group, node } from "../../web/src/models/build.ts";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
@@ -191,13 +191,25 @@ const daBorda = (el, [x, y]) => {
 const DX = 40;
 const DY = 90;
 
-/** Arrasta a caixa do nó `no` e confere quem foi junto. */
-const arrasta = async ({ nome, slug, rotulo, no }) => {
+const porId = (els) => new Map(els.map((e) => [e.id, e]));
+/** Cada seta de `setas` segue com as duas pontas na borda das formas em que está presa. */
+const naBorda = (els, setas, rotulo) => {
+  const de = porId(els);
+  for (const seta of setas.map((id) => de.get(id))) {
+    const pontas = [[seta.startBinding, seta.points[0]], [seta.endBinding, seta.points.at(-1)]];
+    const d = pontas.map(([bind, p]) => daBorda(de.get(bind.elementId), [seta.x + p[0], seta.y + p[1]]));
+    confere(d.every((v) => v <= 12), `${rotulo}: a seta presa segue nas duas formas`, `pontas a ${d.map((v) => v.toFixed(1)).join(" e ")} px da borda`);
+  }
+};
+
+/** Arrasta a caixa do caso e confere quem foi junto. */
+const arrasta = async ({ nome, slug, rotulo, caixa, grupo, setas, linhaDeVida }) => {
   const { ctx, page } = await nova(1280);
   const id = await criar(page, nome);
   await abrir(page, id);
   const antes = await salvo(page, id);
-  const { caixa: alvo, pecas, presas, vida } = noDe(antes, no);
+  const a = porId(antes);
+  const alvo = a.get(caixa);
   const tela = await paraTela(page, antes);
   // Perto do canto: longe do texto e das setas.
   const [x, y] = alvo.type === "rectangle" ? tela(alvo.x + 16, alvo.y + 8) : tela(alvo.x + alvo.width / 2, alvo.y + alvo.height * 0.2);
@@ -207,20 +219,15 @@ const arrasta = async ({ nome, slug, rotulo, no }) => {
   await page.mouse.up();
   await page.waitForTimeout(1200);
   const depois = await salvo(page, id);
-  const porId = new Map(depois.map((e) => [e.id, e]));
-  const andou = (e) => [porId.get(e.id).x - e.x, porId.get(e.id).y - e.y];
-  const [mx, my] = andou(alvo);
+  const d = porId(depois);
+  const andou = (quem) => [d.get(quem).x - a.get(quem).x, d.get(quem).y - a.get(quem).y];
+  const [mx, my] = andou(caixa);
   confere(Math.hypot(mx, my) > 50, `${rotulo}: a caixa arrastada andou`, `${mx.toFixed(0)}, ${my.toFixed(0)}`);
   // Grupo: o que o nó tem no grupo dele anda igual à caixa.
-  confere(pecas.every((e) => Math.abs(andou(e)[0] - mx) <= 2 && Math.abs(andou(e)[1] - my) <= 2), `${rotulo}: o grupo (a caixa e o nome) andou junto`, `${pecas.length} elementos`);
-  for (const { id: presa } of presas) {
-    const seta = porId.get(presa);
-    const pontas = [[seta.startBinding, seta.points[0]], [seta.endBinding, seta.points.at(-1)]];
-    const d = pontas.map(([bind, p]) => daBorda(porId.get(bind.elementId), [seta.x + p[0], seta.y + p[1]]));
-    confere(d.every((v) => v <= 12), `${rotulo}: a seta presa segue nas duas formas`, `pontas a ${d.map((v) => v.toFixed(1)).join(" e ")} px da borda`);
-  }
+  confere(grupo.every((g) => Math.abs(andou(g)[0] - mx) <= 2 && Math.abs(andou(g)[1] - my) <= 2), `${rotulo}: o grupo (a caixa e o nome) andou junto`, `${grupo.length} elementos`);
+  naBorda(depois, setas, rotulo);
   await shot(page, PR, `05-editor-${slug}-depois-movido-1280`);
-  if (vida) await sequencia(page, id, rotulo, antes, depois, alvo, mx);
+  if (linhaDeVida) await sequencia(page, id, rotulo, antes, depois, alvo, mx);
   await ctx.close();
 };
 
@@ -385,12 +392,12 @@ if (SO.includes("7") && FASE === "depois") {
 
 if (SO.includes("8") && FASE === "depois") {
   log("-- 8. redimensionar uma caixa leva o nome e a seta presa");
-  for (const { nome, slug, no } of REDIMENSIONAR) {
+  for (const { nome, slug, caixa, titulo, setas } of REDIMENSIONAR) {
     const { ctx, page } = await nova(1280);
     const id = await criar(page, nome);
     await abrir(page, id);
     const antes = await salvo(page, id);
-    const { caixa: alvo } = noDe(antes, no);
+    const alvo = porId(antes).get(caixa);
     const tela = await paraTela(page, antes);
     await page.mouse.click(...tela(alvo.x + 16, alvo.y + 8));
     await page.waitForTimeout(800);
@@ -404,21 +411,16 @@ if (SO.includes("8") && FASE === "depois") {
       await page.mouse.up();
       await page.waitForTimeout(1200);
       depois = await salvo(page, id);
-      if (noDe(depois, no).caixa.width > alvo.width + 20) break;
+      if (porId(depois).get(caixa).width > alvo.width + 20) break;
       await page.keyboard.press("Control+z");
       await page.waitForTimeout(600);
     }
-    const { caixa: agora, titulo, presas } = noDe(depois, no);
-    confere(agora.width > alvo.width + 20 && agora.height > alvo.height + 20, `${nome}: a caixa "${titulo.text}" cresceu`, `${alvo.width.toFixed(0)}x${alvo.height.toFixed(0)} → ${agora.width.toFixed(0)}x${agora.height.toFixed(0)}`);
-    const meio = [titulo.x + titulo.width / 2 - agora.x - agora.width / 2, titulo.y + titulo.height / 2 - agora.y - agora.height / 2];
+    const agora = porId(depois).get(caixa);
+    const t = porId(depois).get(titulo);
+    confere(agora.width > alvo.width + 20 && agora.height > alvo.height + 20, `${nome}: a caixa "${t.text}" cresceu`, `${alvo.width.toFixed(0)}x${alvo.height.toFixed(0)} → ${agora.width.toFixed(0)}x${agora.height.toFixed(0)}`);
+    const meio = [t.x + t.width / 2 - agora.x - agora.width / 2, t.y + t.height / 2 - agora.y - agora.height / 2];
     confere(Math.abs(meio[0]) <= 3 && Math.abs(meio[1]) <= 3, `${nome}: o texto segue no meio da caixa`, `desvio ${meio.map((v) => v.toFixed(1)).join(", ")} px`);
-    for (const seta of presas) {
-      for (const [bind, p] of [[seta.startBinding, seta.points[0]], [seta.endBinding, seta.points.at(-1)]]) {
-        if (bind.elementId !== alvo.id) continue;
-        const d = daBorda(agora, [seta.x + p[0], seta.y + p[1]]);
-        confere(d <= 12, `${nome}: a seta presa segue na borda`, `${d.toFixed(1)} px`);
-      }
-    }
+    naBorda(depois, setas, nome);
     await shot(page, PR, `05-editor-${slug}-claro-depois-redimensionado-1280`);
     await ctx.close();
   }
