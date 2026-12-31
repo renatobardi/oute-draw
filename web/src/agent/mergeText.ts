@@ -578,7 +578,7 @@ export const mergeText = (doc: Y.Doc, y: Y.XmlElement, read: JSONContent, fresh:
   try {
     plan = planned(walls);
   } catch (error) {
-    if (!(error instanceof NotKept)) throw error;
+    if (!(error instanceof NotKept) || error.where !== "break" || !walls.length) throw error;
     plan = planned([]);
   }
 
