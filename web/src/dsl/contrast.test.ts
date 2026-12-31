@@ -15,6 +15,7 @@ import type { SceneElement } from "./decompile.ts";
 import { keepNotes } from "./drawParsed.ts";
 import { drawKeepingHand } from "./keepHand.ts";
 import { OUTE_STYLE, inTeamStyle } from "./team.ts";
+import { cloudPack, registerClouds } from "./packs.ts";
 import * as dsl from "./index.ts";
 import { CONTRAST_PALETTE, ROLES, STYLE_PRESETS, codeFromScene, parseCode, restyleScene, styleFromScene, type StyleChange } from "./index.ts";
 
@@ -989,8 +990,12 @@ test("teto: trocar o Preenchimento de 5.000 nós no mesmo lugar acerta a tinta",
 });
 
 // O custo é do tamanho do desenho, e não de partes × faces × pontos. O desenho pode vir de fora, com o que o app não faz.
-test("teto: um desenho montado para pesar (faces, partes e pontos no mesmo nó) não trava a tinta nem o repintar", async () => {
-  const base = await scene(`estilo vista: isométrica\na "Um" [papel: servico]\nb "Dois"\na > b`);
+test("teto: um desenho montado para pesar (faces, partes e pontos no mesmo nó) não trava a tinta nem o repintar", async (t) => {
+  const packed = cloudPack();
+  t.after(() => registerClouds(packed));
+  // Um ícone de nuvem grande (o maior oficial tem 46 mil letras), e muitas partes que o mostram.
+  registerClouds({ pesado: ["Pesado", `<svg>${"a".repeat(200_000)}</svg>`] });
+  const base = await scene(`estilo vista: isométrica\na "Um" [papel: servico, icone: servidor]\nb "Dois"\na > b`);
   const part = (k: string) => base.find((e) => kind(e) === k && (e.customData!.dsl as { id?: string }).id === "a")!;
   const [tile, face, label] = [part("node"), part("nside"), part("nlabel")];
   const many = (n: number, make: (i: number) => El) => Array.from({ length: n }, (_, i) => make(i));
@@ -1000,12 +1005,14 @@ test("teto: um desenho montado para pesar (faces, partes e pontos no mesmo nó) 
   const texts = (n: number, extra = {}) => many(n, (i) => ({ ...label, id: `text-${i}`, x: 1e6, strokeColor: PAPER, ...extra }) as El);
   const rule = { ...face, id: "rule", strokeColor: PAPER, customData: { dsl: { k: "nrule", id: "a" } }, points: path(300_000) } as El;
   const loose = { groupIds: [] };
+  const [figure, heavy] = [part("icon"), { ...tile, customData: { ...tile.customData, dsl: { ...(tile.customData!.dsl as object), icon: "cloud:pesado" } } } as El];
   const CASES: Record<string, El[]> = {
     "muitas faces": [tile, ...faces(3_000), ...texts(6_000)],
     "faces de muitos pontos": [tile, ...faces(100, path(1_000)), ...texts(5_000)],
     "uma face de 300 mil pontos": [tile, ...faces(1, path(300_000)), ...texts(2_000)],
     "uma parte de 300 mil pontos": [tile, face, rule, ...texts(100)],
     "quadrado em linha de muitos pontos": [{ ...tile, type: "line", points: path(100_000) } as El, ...texts(5_000)],
+    "muitas partes com o mesmo ícone pesado": [heavy, ...many(5_000, (i) => ({ ...figure, id: `icon-${i}` }) as El)],
     "faces e partes sem grupo": [{ ...tile, ...loose } as El, ...faces(3_000, undefined, loose), ...texts(6_000, loose)],
     "quadrado num grupo de nome enorme": [{ ...tile, groupIds: ["g".repeat(1_000_000)] } as El, face, ...texts(5_000, loose)],
   };
