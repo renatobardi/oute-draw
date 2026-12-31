@@ -168,6 +168,12 @@ func loopback(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
+// redirectHost is a host, with or without a port, as it may be in a redirect address: a
+// name or an IPv4 in plain ASCII, or an IPv6 without a zone. It is matched after url.Parse,
+// which turns "%D0%B0" back into a letter that reads like "a" on the consent screen. A name
+// in another script is registered in its "xn--" form.
+var redirectHost = regexp.MustCompile(`^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]*)?$`)
+
 // validRedirect reports whether an address may be registered: https, http on this machine
 // only, or the private scheme of an installed app. No fragment, no user, nothing odd.
 func validRedirect(raw string) bool {
@@ -175,7 +181,7 @@ func validRedirect(raw string) bool {
 		return false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Fragment != "" || strings.Contains(raw, "#") || u.User != nil || u.Opaque != "" {
+	if err != nil || u.Fragment != "" || strings.Contains(raw, "#") || u.User != nil || u.Opaque != "" || (u.Host != "" && !redirectHost.MatchString(u.Host)) {
 		return false
 	}
 	switch u.Scheme {
