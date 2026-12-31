@@ -65,7 +65,7 @@ um token colado (um workspace, o teto do papel atual, os limites, a trilha, a re
 | Conexão | Vale enquanto é renovada; parada por 90 dias, vence. Conta entre os 20 tokens da pessoa no workspace |
 | Código de autorização | 2 minutos e uso único. Apresentado duas vezes, encerra a conexão que saiu dele |
 | Pedido com erro | `/oauth/authorize` mostra o motivo e o destino; só volta ao aplicativo se a pessoa clicar |
-| Endereço de retorno | `https`, `http` só em `localhost`/`127.0.0.1`/`[::1]` (a porta pode mudar), ou o esquema próprio de um aplicativo instalado. Comparado por igualdade com o registrado |
+| Endereço de retorno | `https`, `http` só em `localhost`/`127.0.0.1`/`[::1]` (a porta pode mudar), ou o esquema próprio de um aplicativo instalado. O host, quando há, é escrito em ASCII simples (um nome em outro alfabeto vai na forma `xn--`). Comparado por igualdade com o registrado |
 | Revogar | Em **Tokens de API**, pela pessoa ou por um admin; ou pelo cliente, em `POST /api/public/oauth/revoke` |
 | Registro de cliente | 30 por hora por endereço, rajada de 10; 5.000 ao todo. Um cliente que ninguém autorizou sai em 1 dia; um sem conexão, em 30 |
 
