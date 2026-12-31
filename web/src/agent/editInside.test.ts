@@ -557,6 +557,179 @@ for (const head of BEFORE.slice(1, 3).concat(BEFORE.slice(6))) {
   });
 }
 
+// ---- Várias trocas na mesma linha: o que cada uma põe fica do lado do que ela citou.
+//
+// O que varia: quantas palavras a linha tem, o que se faz com cada uma (fica, sai, vira outra, ganha letras coladas antes
+// ou depois, ganha uma palavra antes ou depois), a ordem das trocas, o lugar do bloco, os espaços que a leitura não
+// devolve (nas pontas, ao lado de uma quebra, depois da marca do título, do item e da citação) e o que uma pessoa faz
+// numa palavra que ficou ou na ponta. O esperado é o gravado com a mesma mudança feita direto em cada palavra: o espaço
+// que ninguém citou fica onde está, e nunca entra no meio de uma palavra nem sai do lado dela.
+
+interface Op {
+  name: string;
+  fresh: (word: string, k: number) => string | null;
+}
+const OPS: Op[] = [
+  { name: "fica", fresh: () => null },
+  { name: "sai", fresh: () => "" },
+  { name: "vira outra", fresh: (_, k) => `Z${"abc"[k]}` },
+  { name: "ganha prefixo", fresh: (word) => `re${word}` },
+  { name: "ganha sufixo", fresh: (word) => `${word}s` },
+  { name: "ganha palavra antes", fresh: (word) => `x ${word}` },
+  { name: "ganha palavra depois", fresh: (word) => `${word} y` },
+];
+
+const LINES = [
+  ["Prazo", "final"],
+  ["Versão", "1", "interna"],
+  ["comprar", "pão", "hoje"],
+  ["um", "prazo", "final"],
+  ["alfa", "bravo", "charlie"],
+];
+
+interface Spread {
+  name: string;
+  /** O que o gravado tem antes e depois das palavras, no mesmo texto. */
+  lead: string;
+  trail: string;
+  around: (line: JSONContent[]) => JSONContent[];
+}
+const titled = (line: JSONContent[]): JSONContent[] => [{ type: "heading", attrs: { level: 2 }, content: line }, p(t("baixo"))];
+const listed = (line: JSONContent[]): JSONContent[] => [bullets(item(p(t("cima"))), item(p(...line)))];
+const quotedBlock = (line: JSONContent[]): JSONContent[] => [{ type: "blockquote", content: [p(...line)] }];
+const celled = (line: JSONContent[]): JSONContent[] => [table(heads, row(cell("tableCell", p(...line)), cell("tableCell", p(t("vizinho")))))];
+const between = (before: string, after: string) => (line: JSONContent[]) => [p(t(`cima${before}`), br, ...line, br, t(`${after}baixo`))];
+const alone = (line: JSONContent[]) => [p(...line)];
+
+const SPREADS: Spread[] = [
+  { name: "parágrafo", lead: "", trail: "", around: alone },
+  { name: "parágrafo com espaço nas pontas", lead: " ", trail: " ", around: alone },
+  { name: "título", lead: "", trail: "", around: titled },
+  { name: "título com espaços depois da marca", lead: "  ", trail: "", around: titled },
+  // Com mais de um, tiradas duas palavras, o Markdown passaria a ler a linha como código.
+  { name: "item com um espaço depois da marca", lead: " ", trail: "", around: listed },
+  // Com mais de um, tiradas duas palavras, o Markdown passaria a ler a linha como código.
+  { name: "citação com um espaço depois da marca", lead: " ", trail: "", around: quotedBlock },
+  { name: "célula", lead: "", trail: "", around: celled },
+  { name: "célula com espaço nas pontas", lead: " ", trail: " ", around: celled },
+  { name: "linha entre quebras", lead: "", trail: "", around: between("", "") },
+  { name: "linha entre quebras, com espaços ao lado delas", lead: "  ", trail: " ", around: between(" ", " ") },
+];
+
+/** O texto do Yjs que tem a primeira das palavras, e onde cada uma começa nele. */
+const linePlaces = (doc: Y.Doc, line: string, lead: number, words: string[]) => {
+  const text = textsOf(doc.getXmlFragment(DOC_FIELD)).find((each) => plain(each).includes(line)) as Y.XmlText;
+  let at = plain(text).indexOf(line) + lead;
+  return { text, starts: words.map((word) => [at, (at += word.length + 1)][0]) };
+};
+
+const combine = (size: number): number[][] => (size ? combine(size - 1).flatMap((head) => OPS.map((_, k) => [...head, k])) : [[]]);
+
+const manyEdits = (spread: Spread, words: string[], ops: number[], backwards: boolean, withPeople: boolean) => {
+  const fresh = words.map((word, k) => OPS[ops[k]].fresh(word, k));
+  // Nada a trocar, ou a linha inteira sai: não é o caso daqui.
+  if (fresh.every((one) => one === null) || fresh.every((one) => one === "")) return;
+  const line = `${spread.lead}${words.join(" ")}${spread.trail}`;
+  const pairs = words.flatMap((word, k): [string, string][] => (fresh[k] === null ? [] : [[word, fresh[k] as string]]));
+  if (backwards) pairs.reverse();
+  const direct = (doc: Y.Doc) => {
+    const { text, starts } = linePlaces(doc, line, spread.lead.length, words);
+    for (let k = words.length - 1; k >= 0; k--) {
+      const [word, one, at] = [words[k], fresh[k], starts[k]];
+      if (one === null) continue;
+      if (one.startsWith(word)) text.insert(at + word.length, one.slice(word.length));
+      else if (one.endsWith(word)) text.insert(at, one.slice(0, -word.length));
+      else {
+        if (one) text.insert(at + 1, one);
+        text.delete(at, 1);
+        text.delete(at + one.length, word.length - 1);
+      }
+    }
+  };
+  const acts = (name: string, act: (text: Y.XmlText, starts: number[]) => void): Person => ({
+    name,
+    does: (doc) => {
+      const { text, starts } = linePlaces(doc, line, spread.lead.length, words);
+      act(text, starts);
+      return true;
+    },
+  });
+  const people = words.flatMap((word, k): Person[] =>
+    fresh[k] !== null
+      ? []
+      : [acts(`digita dentro de "${word}"`, (text, starts) => text.insert(starts[k] + 1, "X")), acts(`apaga "${word}"`, (text, starts) => text.delete(starts[k], word.length))],
+  );
+  check(
+    `${spread.name}, "${words.join(" ")}": ${words.map((word, k) => `${word} ${OPS[ops[k]].name}`).join(", ")}${backwards ? ", de trás para a frente" : ""}`,
+    spread.around([t(line)]),
+    swaps(...pairs),
+    direct,
+    withPeople ? people : [],
+  );
+};
+
+for (const words of LINES)
+  for (const ops of combine(words.length)) {
+    manyEdits(SPREADS[0], words, ops, false, words === LINES[0] || words === LINES[2]);
+    manyEdits(SPREADS[0], words, ops, true, false);
+  }
+for (const spread of SPREADS.slice(1))
+  for (const words of [LINES[0], LINES[2]])
+    for (const ops of combine(words.length)) manyEdits(spread, words, ops, false, spread === SPREADS[1] && words === LINES[0]);
+
+/** Uma linha sai, vira título ou o parágrafo se parte ali, e a palavra da linha de baixo muda na mesma chamada. */
+const FIRST_LINE: { name: string; pair: [string, string] | null; want: (below: JSONContent[]) => JSONContent[] }[] = [
+  { name: "a primeira linha sai", pair: ["ação  \n", ""], want: (below) => [p(...below)] },
+  { name: "a primeira linha vira título", pair: ["ação  \n", "# ação\n\n"], want: (below) => [{ type: "heading", attrs: { level: 1 }, content: [t("ação")] }, p(...below)] },
+  { name: "o parágrafo se parte", pair: ["ação  \n", "ação\n\n"], want: (below) => [p(t("ação")), p(...below)] },
+  { name: "a primeira linha muda", pair: ["ação", "ações"], want: (below) => [p(t("ações"), br, ...below)] },
+];
+const BELOW: [name: string, make: (word: string) => string][] = [
+  ["ganha prefixo", (word) => `des${word}`],
+  ["ganha palavra antes", (word) => `x ${word}`],
+  ["ganha sufixo", (word) => `${word}s`],
+  ["vira outra", () => "NOVO"],
+];
+for (const first of FIRST_LINE)
+  for (const space of ["", " ", "  "])
+    for (const word of ["😀", "feito"])
+      for (const [name, make] of BELOW)
+        for (const backwards of [false, true]) {
+          const pairs: [string, string][] = [first.pair as [string, string], [word, make(word)]];
+          if (backwards) pairs.reverse();
+          counts.combinations++;
+          test(`${first.name}, ${space.length} espaços antes de "${word}", que ${name}${backwards ? ", de trás para a frente" : ""}`, () => {
+            const got = editDocument([stored(p(t("ação"), br, t(`${space}${word} ano`)))], swaps(...pairs)) as { state: Uint8Array };
+            assert.equal(keyOf(contentOf(opened(4_000_002, got.state))), keyOf(first.want([t(`${space}${make(word)} ano`)])));
+          });
+        }
+
+/** O texto que o Markdown escreve antes de um espaço que a leitura não devolve entra antes dele. */
+const AHEAD: { name: string; doc: JSONContent[]; pair: [string, string]; want: JSONContent[] }[] = [
+  ...[
+    { name: "depois de uma quebra", old: "um  \n", make: (line: JSONContent[]) => [p(t("um"), br, ...line)] },
+    { name: "no título", old: "## ", make: titled },
+    { name: "no item", old: "- ", make: (line: JSONContent[]) => [bullets(item(p(...line)))] },
+    { name: "na citação", old: "> ", make: quotedBlock },
+  ].flatMap(({ name, old, make }) =>
+    [" ", "  "].map((space) => ({
+      name: `${name}, ${space.length} espaços`,
+      doc: make([t(`${space}feito`)]),
+      pair: [old, `${old}zero`] as [string, string],
+      want: make([t(`zero${space}feito`)]),
+    })),
+  ),
+  { name: "antes de uma quebra, ganha palavra depois do espaço", doc: [p(t("um "), br, t("dois"))], pair: ["um ", "um x "], want: [p(t("um x "), br, t("dois"))] },
+  { name: "antes de uma quebra, ganha sufixo", doc: [p(t("um "), br, t("dois"))], pair: ["um", "ums"], want: [p(t("ums "), br, t("dois"))] },
+];
+for (const c of AHEAD) {
+  counts.combinations++;
+  test(`o que entra antes de um espaço escondido, ${c.name}`, () => {
+    const got = editDocument([stored(...c.doc)], swaps(c.pair)) as { state: Uint8Array };
+    assert.equal(keyOf(contentOf(opened(4_000_002, got.state))), keyOf(c.want));
+  });
+}
+
 test("nenhuma destas trocas é recusada", (context) => {
   context.diagnostic(`${counts.combinations} combinações, ${counts.refused} trocas recusadas`);
   assert.equal(counts.refused, 0);
