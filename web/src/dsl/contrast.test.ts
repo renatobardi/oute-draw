@@ -988,6 +988,65 @@ test("teto: trocar o Preenchimento de 5.000 nós no mesmo lugar acerta a tinta",
   assert.ok(performance.now() - start < 5000, `${((performance.now() - start) / 1000).toFixed(2)} s`);
 });
 
+// O custo é do tamanho do desenho, e não de partes × faces × pontos. O desenho pode vir de fora, com o que o app não faz.
+test("teto: um desenho montado para pesar (faces, partes e pontos no mesmo nó) não trava a tinta nem o repintar", async () => {
+  const base = await scene(`estilo vista: isométrica\na "Um" [papel: servico]\nb "Dois"\na > b`);
+  const part = (k: string) => base.find((e) => kind(e) === k && (e.customData!.dsl as { id?: string }).id === "a")!;
+  const [tile, face, label] = [part("node"), part("nside"), part("nlabel")];
+  const many = (n: number, make: (i: number) => El) => Array.from({ length: n }, (_, i) => make(i));
+  const path = (n: number) => Array.from({ length: n }, (_, i) => [i % 100, Math.floor(i / 100) % 40]);
+  const faces = (n: number, points = face.points as number[][], extra = {}) => many(n, (i) => ({ ...face, id: `face-${i}`, points, ...extra }) as El);
+  // Longe de todas as faces: cada parte é comparada com tudo o que houver.
+  const texts = (n: number, extra = {}) => many(n, (i) => ({ ...label, id: `text-${i}`, x: 1e6, strokeColor: PAPER, ...extra }) as El);
+  const rule = { ...face, id: "rule", strokeColor: PAPER, customData: { dsl: { k: "nrule", id: "a" } }, points: path(300_000) } as El;
+  const loose = { groupIds: [] };
+  const CASES: Record<string, El[]> = {
+    "muitas faces": [tile, ...faces(3_000), ...texts(6_000)],
+    "faces de muitos pontos": [tile, ...faces(100, path(1_000)), ...texts(5_000)],
+    "uma face de 300 mil pontos": [tile, ...faces(1, path(300_000)), ...texts(2_000)],
+    "uma parte de 300 mil pontos": [tile, face, rule, ...texts(100)],
+    "quadrado em linha de muitos pontos": [{ ...tile, type: "line", points: path(100_000) } as El, ...texts(5_000)],
+    "faces e partes sem grupo": [{ ...tile, ...loose } as El, ...faces(3_000, undefined, loose), ...texts(6_000, loose)],
+    "quadrado num grupo de nome enorme": [{ ...tile, groupIds: ["g".repeat(1_000_000)] } as El, face, ...texts(5_000, loose)],
+  };
+  const slow: string[] = [];
+  for (const [name, elements] of Object.entries(CASES)) {
+    const shapes = new Set(elements.filter((e) => ["node", "nside"].includes(kind(e) ?? "")).map((e) => e.id));
+    const hatched = elements.map((e) => (shapes.has(e.id) ? ({ ...e, fillStyle: "cross-hatch" } as El) : e));
+    const actions = {
+      "trocar a trama": () => inkOnFill!(hatched, shapes),
+      "repintar só a fonte": () => restyleScene(hatched, { style: { font: "mono" } }),
+      "repintar a Cor": () => restyleScene(hatched, { style: { color: "strong" } }),
+    };
+    for (const [action, run] of Object.entries(actions)) {
+      const start = performance.now();
+      try {
+        run();
+      } catch (error) {
+        slow.push(`${name}, ${action}: ${(error as Error).message}`);
+        continue;
+      }
+      const seconds = (performance.now() - start) / 1000;
+      if (seconds > 2) slow.push(`${name}, ${action}: ${seconds.toFixed(2)} s`);
+    }
+  }
+  assert.deepEqual(slow, []);
+});
+
+test("o limite de faces e de pontos não alcança o bloco do app: um texto sobre o corpo do cilindro segue a trama", async () => {
+  const start = apply(await scene(`estilo vista: isométrica\na "Um" [papel: dados, legenda: "de lado", icone: banco]\nb "Dois"\na > b`), { style: { color: "strong" } });
+  const body = start.find((e) => kind(e) === "nside" && (e.customData!.dsl as { part?: string }).part === "body")!;
+  const caption = start.find((e) => kind(e) === "ncaption")!;
+  assert.ok((body.points as unknown[]).length >= 20 && caption.strokeColor.startsWith(PAPER), "o cilindro com legenda clara");
+  // A legenda desce até a parte do corpo que o topo não cobre.
+  const low = { x: body.x + body.width / 2 - caption.width / 2, y: body.y + body.height - caption.height - 6 };
+  const hatched = start.map((e) =>
+    ["node", "nside"].includes(kind(e) ?? "") ? ({ ...e, fillStyle: "cross-hatch" } as El) : e === caption ? ({ ...e, ...low } as El) : e,
+  );
+  const { patches } = inkOnFill!(hatched, new Set([body.id]));
+  assert.deepEqual(patches.get(caption.id), { strokeColor: INK });
+});
+
 test("o quadrado invisível de uma peça segue contínuo e sólido, sem trama da paleta nem nota", async () => {
   const start = await scene(`a "Um" [icone: peca-servidor, papel: mensageria]\nb "Dois" [icone: peca-servidor, papel: seguranca]`);
   let now = start;
