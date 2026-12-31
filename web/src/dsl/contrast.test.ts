@@ -930,8 +930,8 @@ const sweep = (start: El[], length: number, label: string, bad: string[], seen: 
       // O repintar escolhe a cor de tudo; fora dele, a cor escolhida pela pessoa não muda.
       if (hatched && ink === "clara") bad.push(`${label} [${path}] ${e.id}: clara sobre trama`);
       // O ícone não tem cor que a pessoa escolha: sobre o cheio e escuro, só o claro serve (a peça tem tons próprios).
-      else if (full && (ink === "escura" || (kind(e) === "icon" && ink !== "clara" && !String(e.fileId).includes("peca")))) bad.push(`${label} [${path}] ${e.id}: escura sobre fundo cheio`);
-      else if (!gesture.paint && was === "outra" && (e.strokeColor !== next[i].strokeColor || e.fileId !== next[i].fileId)) bad.push(`${label} [${path}] ${e.id}: trocou a cor escolhida`);
+      else if (full && (ink === "escura" || (kind(e) === "icon" && ink !== "clara" && !String(e.fileId).startsWith("dsl-piece")))) bad.push(`${label} [${path}] ${e.id}: escura sobre fundo cheio`);
+      else if (!gesture.paint && kind(e) !== "icon" && was === "outra" && e.strokeColor !== next[i].strokeColor) bad.push(`${label} [${path}] ${e.id}: trocou a cor escolhida`);
     }
     return { out, watching };
   };
