@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { elements } from "./caber-lib.mjs";
 import { api, base, engine, launch, log, open, shot, shots } from "./lib.mjs";
+import { esperarSalvo } from "./salvo.mjs";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
 const TEMAS = process.env.DRAW_TEMA ? [process.env.DRAW_TEMA] : ["claro", "escuro"];
@@ -253,6 +254,7 @@ for (const tema of TEMAS) {
         if (s.janela) {
           await reabre();
           expect(await aberta(), `${tag} ${s.nome} aberta para o teste de teclado`);
+          await esperarSalvo(page);
           const g0 = await elementosGuardados(page, id);
           const teclas = ["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Control+a", "Tab", "Shift+Tab"];
           const dentro = [];
@@ -260,7 +262,7 @@ for (const tema of TEMAS) {
             await page.keyboard.press(t);
             dentro.push(`${t}→${await page.evaluate(() => (document.activeElement?.closest("dialog") ? "dentro" : `FORA (foco em ${document.activeElement?.tagName ?? "nada"})`))}`);
           }
-          await page.waitForTimeout(500);
+          await esperarSalvo(page);
           const g1 = await elementosGuardados(page, id);
           const tela = await aberta();
           await page.keyboard.press("Escape");

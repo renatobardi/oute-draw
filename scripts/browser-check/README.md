@@ -36,7 +36,7 @@ Três grupos de scripts. `run.sh` (e as páginas `*.html`) conferem o que o serv
 | `elementos-fora-da-lista.mjs` | Desenho com elementos fora da lista e links recusados (#287), por cada caminho até o canvas, em edição, somente leitura e na página do link: nenhum quadro embutido, nenhum link recusado abre. Os três navegadores. |
 | `ia-no-editor.mjs` | O diálogo de IA dentro do editor (#281, #295), a 1280 e 390 px, claro e escuro, com um provedor falso: gerar, editar, recusas, como fecha e teclado. Chromium e WebKit. |
 | `conversa.mjs` | A conversa escrita com o Draw (#561), a 1280 e 390 px, claro e escuro, com o provedor simulado de `conversa-provedor.mjs`: as cinco falas, a transição e o destaque, outra pessoa mexendo enquanto a IA responde e antes do "desfaz", o que chega à conexão dela, resposta que obedece a um rótulo hostil, HTML na resposta, teclado, como fecha, cada botão e link do painel, o nó arrastado à mão, grupo e texto preso, a raia, o fluxo animado ligado durante a conversa, IA desligada, sem crédito, quem não tem a conversa, 768 a 1100 px e o tempo. `DRAW_PARTE` escolhe a parte. Os três navegadores. |
-| `modelos-estilo.mjs` | Os seis modelos de antes no sistema de estilo (#415): cor pelo painel, mover (inclusive o participante da Sequência), redimensionar, "Novo desenho", painel de código recém-aberto e tema escuro. Três navegadores. `DRAW_FASE=antes` nas partes 1, 2 e 10. |
+| `modelos-estilo.mjs` | Os seis modelos de antes no sistema de estilo (#415): cor pelo painel, mover (inclusive o participante da Sequência), redimensionar, "Novo desenho", painel de código recém-aberto e tema escuro. O Modelo de dados (tabela) não é redimensionado, porque o nome fica no cabeçalho e não no meio da caixa; Roadmap e Retro (grade) são exercitados por um cartão; o desenho à mão é a Retro de antes da grade, criada pela API. Três navegadores. `DRAW_FASE=antes` nas partes 1, 2 e 10. |
 | `tamanho-do-envio.mjs` | O tamanho do que o editor manda (#289), contra os tetos de `docs/limites.md`. Os três navegadores. |
 | `sair-sem-perder.mjs` | Recarregar, sair e fechar logo depois de uma mudança grande: nada se perde. Os três navegadores. |
 | `aceite-teclado.mjs` | O aceite dos termos por cima do editor aberto (#488), Chromium e WebKit: com a janela aberta, Tab, Shift+Tab, Esc, Delete, Backspace, setas e Ctrl+X; o foco fica na janela (passa pelo `summary`), ela segue aberta e a faixa do editor ao lado dela não muda (hash da captura). Pede `DRAW_REINICIAR`, o comando que reinicia o app com a versão seguinte de `DRAW_LEGAL_VERSION`. |
@@ -133,6 +133,19 @@ nada é extraído.
 verdade: não use para fluidez. No [PR #490](https://github.com/renatobardi/oute-draw/pull/490) o quadro p50 ficou entre 25 e
 103 ms, número de quem não desenha na tela. Serve para o que o roteiro lê do DOM, do desenho salvo e do que o servidor
 devolve; tempo de quadro e de pintura se medem no Chromium ou no Firefox.
+
+**O WebKit sem tela junta movimentos de mouse seguidos.** Vários `mouse.move` sem intervalo chegam ao app como um só, e o
+gesto não é o que o roteiro desenhou. No [PR #548](https://github.com/renatobardi/oute-draw/pull/548) o traço livre saiu
+com 41 pontos para 66 passos, ou quase todo reto, e a comparação passava assim mesmo. Em arrasto ou traço, espere dois
+quadros entre um ponto e o próximo, e confira no desenho salvo que o gesto aconteceu antes de medir o resultado:
+
+```js
+const quadros = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+```
+
+**Ler o desenho salvo depois de uma tecla.** O editor grava 1,2 s depois da mudança, e antes disso o servidor ainda tem o
+desenho de antes: "a tecla não mudou nada" passa mesmo quando mudou. Antes de ler, chame `esperarSalvo(page)`, de
+`salvo.mjs` (#553).
 
 **Quando um pacote não baixa.** O script para com a mensagem `não baixou <url> (pacote <nome>)`. Em ordem: (1) rode de novo, o
 cache em `NAV_DIR/cache` guarda o que já veio (se o índice ficou velho e um `.deb` deu 404, apague `NAV_DIR/cache/InRelease.*`); (2) `NAV_MIRROR=<outro espelho do Ubuntu>` (só `https://`); (3) `NAV_CODENAME=<série>` se

@@ -6,6 +6,7 @@
 // não mexem no desenho. Mede tudo no desenho salvo e falha quando fora dos limites.
 // Uso: DRAW_PR=<n> BROWSER=chromium|webkit|firefox node vista-isometrica.mjs   (DRAW_LARGURA=390 para a captura de celular)
 import { api, base, launch, log, open, shot } from "./lib.mjs";
+import { esperarSalvo } from "./salvo.mjs";
 
 const LIMITE_PX = Number(process.env.DRAW_LIMITE_PX ?? 2.5); // `DRAW_LIMITE_PX=0.1` mostra o script falhando
 const PR = Number(process.env.DRAW_PR ?? 0);
@@ -35,17 +36,8 @@ const b = await launch();
 const { ctx, page } = await open(b, { width, theme: TEMA });
 const id = (await api(page, "POST", "/api/scenes", { title: "Vista isométrica", elements: [] })).body.id;
 const salvo = async () => {
-  let last = "";
-  let igual = 0;
-  let elements = [];
-  for (let i = 0; i < 40 && igual < 2; i++) {
-    elements = (await api(page, "GET", `/api/scenes/${id}`)).body.scene.elements;
-    const now = JSON.stringify(elements.map((e) => [e.id, e.x, e.y, e.width, e.height, e.version, e.index]));
-    igual = now === last ? igual + 1 : 0;
-    last = now;
-    await page.waitForTimeout(400);
-  }
-  return elements.filter((e) => !e.isDeleted);
+  await esperarSalvo(page);
+  return (await api(page, "GET", `/api/scenes/${id}`)).body.scene.elements.filter((e) => !e.isDeleted);
 };
 const kind = (e) => e.customData?.dsl?.k;
 const LIMITE_ROTULO_PX = 8;
@@ -199,7 +191,6 @@ aside = await painel();
 const antesTeclas = JSON.stringify((await salvo()).map((e) => [e.id, e.x, e.y, e.width, e.height]));
 await vista("Plana").focus();
 for (const k of ["Delete", "Backspace", "Tab", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Escape"]) await page.keyboard.press(k);
-await page.waitForTimeout(800);
 confere(JSON.stringify((await salvo()).map((e) => [e.id, e.x, e.y, e.width, e.height])) === antesTeclas, "Delete, Backspace, Tab, setas e Esc com o foco no painel: o desenho não muda");
 
 // 5. Mover (só o app de mesa: o arrasto do mouse não pega a 390 px).

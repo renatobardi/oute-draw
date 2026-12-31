@@ -252,7 +252,6 @@ for (const width of [1280, 390]) {
   const hdr = { "X-Guest-Name": eu };
   await m1.ctx.request.post(`${base}/api/public/s/${edit.token}/comments`, { data: { body: "Comentário de quem entrou pelo link", x: 380, y: 240 }, headers: hdr });
   await m1.ctx.request.post(`${base}/api/scenes/${id}/comments`, { data: { body: "Comentário de quem tem conta", x: 640, y: 240 } });
-  await m1.ctx.request.put(`${base}/api/public/s/${edit.token}/content`, { data: { elements: [el("c", 820)] }, headers: { "X-Guest-Name": "Bia Lima" } });
   await m1.page.reload();
   await m1.page.getByRole("button", { name: "Compartilhar", exact: true }).waitFor();
   const abre = async (rotulo, noMenu) => {
@@ -269,13 +268,21 @@ for (const width of [1280, 390]) {
   confere(selos.length >= 1 && selos.every((t) => t.startsWith(`${eu} convidado`)) && linhaMembro >= 1, "o comentário do convidado tem o selo; o do membro, não");
   await shot(m1.page, "05-editor-comentarios", width);
   await abre("Comentários", "Comentários");
+  // A versão é vista num desenho que só o convidado mudou. O app guarda um ponto automático a cada 10 minutos, com o
+  // nome de quem fez a primeira mudança: no desenho de cima ele é do membro, cujo editor grava ao abrir (#553).
+  const soDele = (await post("/api/scenes", { title: "Versão de convidado", elements: [el("a", 300)] })).id;
+  const link = await post(`/api/scenes/${soDele}/shares`, { mode: "edit" });
+  const grava = await m1.ctx.request.put(`${base}/api/public/s/${link.token}/content`, { data: { elements: [el("c", 820)] }, headers: { "X-Guest-Name": "Bia Lima" } });
+  confere(grava.status() === 200, `o convidado grava pelo link de edição (${grava.status()})`);
+  await m1.page.goto(`${base}/scene/${soDele}`);
+  await m1.page.getByRole("button", { name: "Compartilhar", exact: true }).waitFor();
   await abre("Histórico", "Histórico de versões");
   const versao = await m1.page.getByText(/Bia Lima\s*convidado/).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
   confere(versao, 'o histórico mostra a versão de "Bia Lima" com o selo "convidado"');
   await shot(m1.page, "05-editor-historico", width);
   await m1.page.keyboard.press("Escape");
 
-  await m1.ctx.request.delete(`${base}/api/scenes/${id}?permanent=1`).catch(() => undefined);
+  for (const s of [id, soDele]) await m1.ctx.request.delete(`${base}/api/scenes/${s}?permanent=1`).catch(() => undefined);
   for (const c of [m1, m2, gv, ge]) await c.ctx.close();
 }
 await b.close();

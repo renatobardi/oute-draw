@@ -47,12 +47,7 @@ const retrato = (els) => JSON.stringify(els.map((e) => [e.id, e.x, e.y, e.width,
 
 const abrir = async (b, { width = 1280, theme = "claro", title }) => {
   const { ctx, page } = await open(b, { width, theme });
-  // O `document` que falta no worker de recorte das fontes, ao abrir "Exportar imagem" no WebKit e no Firefox, é a #492:
-  // fica no log e não conta como falha daqui.
-  page.on("pageerror", (e) => {
-    if (/document is not defined|variable: document/.test(e.message)) log(`info: erro de página já conhecido (#492): ${e.message.split("\n")[0].slice(0, 80)}`);
-    else confere(false, "erro na página", e.message.slice(0, 160));
-  });
+  page.on("pageerror", (e) => confere(false, "erro na página", e.message.slice(0, 160)));
   const id = (await api(page, "POST", "/api/scenes", { title, elements: [] })).body.id;
   await page.goto(`${base}/scene/${id}`);
   await page.locator("canvas").first().waitFor();
