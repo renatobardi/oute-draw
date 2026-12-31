@@ -725,18 +725,6 @@ const copiesFar = (elements: El[]) =>
   elements
     .filter((e) => kind(e) !== "group" && !["gpill", "gname", "edge", "epill", "elabel", "board", "brule", "bname"].includes(kind(e) ?? ""))
     .map((e) => ({ ...structuredClone(e), id: `copia-${e.id}`, x: e.x + 5000, groupIds: ((e.groupIds as string[] | undefined) ?? []).map((g) => `copia-${g}`), ...(e.containerId ? { containerId: `copia-${e.containerId}` } : {}) }) as El);
-/** A forma que está atrás de cada parte: o contêiner, ou o quadrado do nó que cobre o meio dela. */
-const behind = (elements: El[]) => {
-  const byId = new Map(elements.map((e) => [e.id, e]));
-  const tiles = elements.filter((e) => kind(e) === "node");
-  return (e: El) => {
-    if (typeof e.containerId === "string") return byId.get(e.containerId);
-    if (!["nlabel", "ncaption", "nfield", "nkey", "nrule", "cell", "icon"].includes(kind(e) ?? "")) return undefined;
-    const [x, y] = [e.x + e.width / 2, e.y + e.height / 2];
-    return tiles.find((t) => (t.customData!.dsl as { id: string }).id === (e.customData!.dsl as { id: string }).id && x >= t.x && x <= t.x + t.width && y >= t.y && y <= t.y + t.height);
-  };
-};
-
 test("trocar o Preenchimento à mão acerta a tinta de dentro: nas duas ordens, em todo diagrama, parte e cópia", async () => {
   type Step = { paint: StyleChange } | { fill: string; only?: "copias" };
   const strong: Step = { paint: { style: { color: "strong" } } };
@@ -771,7 +759,7 @@ test("trocar o Preenchimento à mão acerta a tinta de dentro: nas duas ordens, 
           plain.paint(op.paint);
         } else page.fill((e) => filled(e) && (!op.only || e.id.startsWith("copia-")), op.fill);
         const out = page.get();
-        const holder = behind(out);
+        const holder = holderOf(out);
         const wanted = new Map(plain.get().map((e) => [e.id, e]));
         for (const e of out) {
           const tile = holder(e);
