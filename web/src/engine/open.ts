@@ -36,6 +36,16 @@ const isShapeLibrary = async (file: Blob) => {
 
 const asElements = (els: readonly unknown[]) => els as unknown as EngineElement[];
 
+/**
+ * O texto solto centralizado e no meio é o único que o motor, ao medir outra largura, deixa em `x`, `y`: ele correria
+ * para o lado. Aqui ele volta a ter o meio que o arquivo lhe deu. Os outros o motor segura pelo lado do alinhamento e
+ * pelo alto, e com mais linhas na quebra dele crescem para baixo, como antes.
+ */
+const keepCentre = (before: SceneElement, after: SceneElement): SceneElement => {
+  if (before.textAlign !== "center" || before.verticalAlign !== "middle" || before.autoResize === false) return after;
+  return { ...after, x: before.x + (before.width - after.width) / 2, y: before.y + (before.height - after.height) / 2 };
+};
+
 export const createOpeners = (lib: OpenLib) => {
   /**
    * Elementos vindos de um arquivo de fora: o motor mede os textos com as fontes de verdade e
@@ -45,8 +55,13 @@ export const createOpeners = (lib: OpenLib) => {
   const settleImported = async (imported: readonly unknown[]): Promise<EngineElement[]> => {
     const raw = safeElements(imported);
     await lib.loadFonts(lib.restore(raw));
-    const restored = lib.restore(raw, { refreshDimensions: true, repairBindings: true });
-    return asElements(resnapshot(migrateLegacyCaptions(restored as SceneElement[])));
+    // O retrato de antes da medida: a biblioteca mexe nos elementos dela.
+    const loose = new Map((raw as SceneElement[]).filter((el) => el.type === "text" && !el.containerId).map((el) => [el.id, { ...el }]));
+    const restored = (lib.restore(raw, { refreshDimensions: true, repairBindings: true }) as SceneElement[]).map((el) => {
+      const before = loose.get(el.id);
+      return before ? keepCentre(before, el) : el;
+    });
+    return asElements(resnapshot(migrateLegacyCaptions(restored)));
   };
 
   /** Um arquivo do draw.io ou um PlantUML, já em elementos; `null` quando não é nenhum dos dois. */
