@@ -794,7 +794,7 @@ test("trocar o Preenchimento à mão acerta a tinta de dentro: nas duas ordens, 
 
 // ---------------------------------------------------------------- a regra inteira da tinta (#425)
 // Depois que a pessoa troca a trama de uma forma, a tinta do app sobre ela (texto, campo, chave, legenda e ícone) é escura
-// na hachura e no cruzado, e clara no fundo cheio e escuro. A cor que não é a tinta nem o papel do app fica como está.
+// na hachura e no cruzado, e clara no fundo cheio e escuro, como a letra que ficou da cor do fundo. Outra cor fica como está.
 // Varia: o diagrama, a peça e a cópia; o que foi escolhido (tudo, só o quadrado, só as laterais); a ordem e a repetição de
 // repintar, trocar a trama, a cor da borda (nas formas ou na seleção inteira), o fundo, colar estilo, girar e reabrir.
 
@@ -864,7 +864,9 @@ const GESTURES: Gesture[] = [
   { name: "seleção vermelha", touch: on(() => true, { strokeColor: ROLE_COLORS.seguranca.stroke }) },
   { name: "seleção tinta", touch: on(() => true, { strokeColor: INK }) },
   { name: "fundo branco", touch: on(shape, { backgroundColor: "#ffffff" }) },
-  { name: "colar estilo Forte", touch: on(shape, { strokeColor: ROLE_COLORS.servico.stroke, backgroundColor: ROLE_COLORS.servico.stroke, fillStyle: "solid" }) },
+  // Colar estilo vale para o grupo inteiro do nó, letra solta junto: ela recebe a cor da borda de origem. O texto preso não,
+  // porque a origem é um quadro do código, sem texto preso.
+  { name: "colar estilo Forte", touch: on((e) => !e.containerId, { strokeColor: ROLE_COLORS.servico.stroke, backgroundColor: ROLE_COLORS.servico.stroke, fillStyle: "solid" }) },
   { name: "girar", turn: true },
   { name: "reabrir", reload: true },
 ];
@@ -879,6 +881,7 @@ const POINTED = [
   ["Hachura só nas laterais", "Contorno", "Forte"],
   // Um ícone na cor do papel (Contorno) recebe o estilo colado de um quadro Forte.
   ["Contorno", "Cruzado", "colar estilo Forte"],
+  ["Cruzado", "colar estilo Forte"],
 ];
 
 const sweep = (start: El[], length: number, label: string, bad: string[], seen: { hatched: number; full: number }) => {
@@ -915,11 +918,14 @@ const sweep = (start: El[], length: number, label: string, bad: string[], seen: 
       if (hatched) seen.hatched++;
       else if (full) seen.full++;
       const was = inkOf(next[i]);
+      // A letra da própria cor do fundo some: não é uma cor que a pessoa escolheu para ler.
+      const gone = (letter: El) => full && kind(e) !== "icon" && letter.strokeColor === back.backgroundColor;
       // O repintar escolhe a cor de tudo; fora dele, a cor escolhida pela pessoa não muda.
       if (hatched && ink === "clara") bad.push(`${label} [${path}] ${e.id}: clara sobre trama`);
       // O ícone não tem cor que a pessoa escolha: sobre o cheio e escuro, só o claro serve (a peça tem tons próprios).
       else if (full && (ink === "escura" || (kind(e) === "icon" && ink !== "clara" && !String(e.fileId).startsWith("dsl-piece")))) bad.push(`${label} [${path}] ${e.id}: escura sobre fundo cheio`);
-      else if (!gesture.paint && kind(e) !== "icon" && was === "outra" && e.strokeColor !== next[i].strokeColor) bad.push(`${label} [${path}] ${e.id}: trocou a cor escolhida`);
+      else if (gone(e)) bad.push(`${label} [${path}] ${e.id}: some no fundo da mesma cor`);
+      else if (!gesture.paint && kind(e) !== "icon" && was === "outra" && !gone(next[i]) && e.strokeColor !== next[i].strokeColor) bad.push(`${label} [${path}] ${e.id}: trocou a cor escolhida`);
     }
     return { out, watching };
   };
