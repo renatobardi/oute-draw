@@ -57,6 +57,27 @@ test("nas partes 4 e 8 nada sobra: o módulo é só dado, o roteiro não escolhe
   const laco8 = nos(parte8).find((no) => no.type === "ForOfStatement" && trecho(roteiro, no.right) === "REDIMENSIONAR");
   for (const no of [arrasta, parte8?.consequent, borda].filter(Boolean).flatMap(nos).filter(escolhe)) sobram.push(`o roteiro escolhe: ${trecho(roteiro, no).slice(0, 80)}`);
 
+  // Desvio novo só entra aqui, junto com o caso que aciona os dois lados. O da forma e o da linha de vida são conferidos
+  // abaixo; o das alças é a nova tentativa, que só o navegador decide.
+  const desvios = [arrasta, borda, laco8].filter(Boolean).flatMap(nos).filter((no) => ["IfStatement", "ConditionalExpression", "SwitchStatement"].includes(no.type));
+  const achados = desvios.map((no) => trecho(roteiro, no.test ?? no.discriminant));
+  const permitidos = ['alvo.type === "rectangle"', "porId(depois).get(caixa).width > alvo.width + 20", "linhaDeVida"];
+  for (const d of achados) if (!permitidos.includes(d)) sobram.push(`o roteiro tem um desvio que nenhum caso está conferido para acionar: ${d}`);
+  for (const d of permitidos) if (!achados.includes(d)) sobram.push(`o desvio permitido já não existe: ${d}`);
+
+  // Nenhum nome declarado nessas partes (coluna lida, parâmetro, constante) fica sem uso.
+  for (const parte of [arrasta, borda, laco8].filter(Boolean)) {
+    const dentro = nos(parte);
+    const declarados = dentro.flatMap((no) => [
+      ...(no.type === "VariableDeclarator" ? [no.id] : []),
+      ...(no.type === "ArrowFunctionExpression" ? no.params : []),
+    ]);
+    const nomes = declarados.flatMap(nos).filter((no) => no.type === "Identifier");
+    // Num padrão `{ a }`, o mesmo nome aparece como chave e como valor, no mesmo lugar: conta o lugar.
+    const lugares = (nome) => new Set(dentro.filter((no) => no.type === "Identifier" && no.name === nome).map((no) => no.start));
+    for (const nome of new Set(nomes.map((no) => no.name))) if (lugares(nome).size < 2) sobram.push(`o roteiro declara e não usa: ${nome}`);
+  }
+
   const abre = { MOVER: arrasta?.params[0], REDIMENSIONAR: laco8?.left.declarations[0].id };
   for (const [tabela, doDes] of Object.entries(TABELAS)) {
     const linhas = casos[tabela];
