@@ -17,7 +17,9 @@
 // Por isso a troca de papel que alcança um bloco escolhe, nas duas árvores, o quadrado e as laterais dele.
 // E o ícone claro sobre trama posta à mão: o PR o passa para a tinta escura (sem trama da mão aqui, não acontece).
 //
-// carga: 5.000 nós no mesmo lugar, um repintar de Cor, ligar o Alto contraste e sair dele.
+// carga: 5.000 nós no mesmo lugar (um repintar de Cor, ligar o Alto contraste e sair dele) e um desenho montado para pesar:
+// um bloco com 100 faces de 1.000 pontos e 5.000 textos claros do mesmo nó (repintar só a fonte e, onde há a ação, trocar a
+// trama). O tempo é a soma dos dois.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -179,9 +181,21 @@ async function carga() {
     let els = [...scene, ...many];
     const start = performance.now();
     for (const style of [{ color: "strong" }, { palette: "contraste" }, { palette: undefined }]) els = patched(els, tree.restyleScene(els, { style }).patches);
-    times[name] = ((performance.now() - start) / 1000).toFixed(2);
+    let spent = performance.now() - start;
+    const iso = await tree.scene(`estilo vista: isométrica\na "Um" [papel: servico]\nb "Dois"\na > b`);
+    const part = (k) => iso.find((e) => e.customData?.dsl?.k === k && e.customData.dsl.id === "a");
+    const points = Array.from({ length: 1000 }, (_, i) => [i % 100, Math.floor(i / 100)]);
+    const faces = Array.from({ length: 100 }, (_, i) => ({ ...part("nside"), id: `face-${i}`, points }));
+    const texts = Array.from({ length: size }, (_, i) => ({ ...part("nlabel"), id: `text-${i}`, x: 1e6, strokeColor: "#fbfaf8" }));
+    const tile = { ...part("node"), fillStyle: "cross-hatch" };
+    const heavy = [tile, ...faces, ...texts];
+    const again = performance.now();
+    tree.restyleScene(heavy, { style: { font: "mono" } });
+    tree.inkOnFill?.(heavy, new Set([tile.id]));
+    spent += performance.now() - again;
+    times[name] = (spent / 1000).toFixed(2);
   }
-  console.log(`oute-carga: ${size} nós no mesmo lugar, três repinturas, ${times.base} s na base, ${times.pr} s no PR`);
+  console.log(`oute-carga: ${size} nós no mesmo lugar e um bloco com 100 faces e ${size} textos, ${times.base} s na base, ${times.pr} s no PR`);
 }
 
 await (mode === "compara" ? compara() : carga());
