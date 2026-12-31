@@ -6,7 +6,7 @@ import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_COLORS, CONTRAST_PAT
 import type { DslMeta, HandTexture, ModelFile } from "./compile.ts";
 import { ROLE_IDS, readDoc, type SceneElement } from "./decompile.ts";
 import { iconFile, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
-import { tileFinder } from "./ink.ts";
+import { backFinder, tileFinder } from "./ink.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Cardinality, Diagram, DiagramStyle, Role } from "./model.ts";
 import { crosses, overlapping, segments, spatial, type Segment } from "./route.ts";
@@ -559,6 +559,7 @@ const restyleWith = (
   const iconStyle = (icon: string | undefined): ResolvedStyle => (icon && isTeamIcon(icon) && style.color === "strong" ? { ...style, color: "pastel" } : style);
   // Caixa sem ícone tem o texto por dentro.
   const behind = tileFinder(live);
+  const backOf = backFinder(live, behind);
   const tileOfPart = (el: SceneElement) => {
     const tile = behind(el);
     return tile && tiles.has(tile.id) ? tile : undefined;
@@ -740,7 +741,7 @@ const restyleWith = (
       continue;
     }
     const color = String(patches.get(el.id)?.strokeColor ?? el.strokeColor);
-    if (color.startsWith(PAPER) && hatched(tileOfPart(el) ?? byId.get(String(el.containerId)))) set(el, { strokeColor: INK });
+    if (color.startsWith(PAPER) && hatched(backOf(el))) set(el, { strokeColor: INK });
   }
 
   // Conectores do código. Seta feita à mão fica com o traçado de quem a desenhou. Com o conector

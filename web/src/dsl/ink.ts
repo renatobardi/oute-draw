@@ -83,28 +83,41 @@ const covers = (shape: SceneElement, point: Point) => {
   }, false);
 };
 
+/**
+ * O que está atrás de cada parte. O texto preso se lê sobre o contêiner; a parte solta, sobre o que está embaixo do meio
+ * dela: o quadrado, a face do bloco (a legenda isométrica) ou o papel da página (o nome de um nó com ícone), onde a trama
+ * não passa. O motor do canvas e o repintar perguntam à mesma função.
+ */
+export const backFinder = (elements: readonly SceneElement[], tileOf = tileFinder(elements)) => {
+  const sides = new Map<string, SceneElement[]>();
+  for (const el of elements) {
+    const m = dslOf(el);
+    if (el.isDeleted || m?.k !== "nside") continue;
+    const key = groupKey(el, m.id);
+    sides.set(key, [...(sides.get(key) ?? []), el]);
+  }
+  return (el: SceneElement) => {
+    const tile = tileOf(el);
+    if (!tile || typeof el.containerId === "string") return tile;
+    // O quadrado é desenhado por cima das laterais: ele vem primeiro.
+    return [tile, ...(sides.get(groupKey(tile, dslOf(tile)?.id)) ?? [])].find((shape) => covers(shape, centre(el)));
+  };
+};
+
 /** O que muda na tinta de dentro das formas de `changed`. Só mexe em quem o app pinta: nó do código e forma com papel. */
 export const inkOnFill = (elements: readonly SceneElement[], changed: ReadonlySet<string>) => {
   const patches = new Map<string, Record<string, unknown>>();
   const files = new Map<string, ModelFile>();
   if (changed.size) {
     const tileOf = tileFinder(elements);
-    const sides = new Map<string, SceneElement[]>();
-    for (const el of elements) {
-      const m = dslOf(el);
-      if (el.isDeleted || m?.k !== "nside") continue;
-      const key = groupKey(el, m.id);
-      sides.set(key, [...(sides.get(key) ?? []), el]);
-    }
+    const backOf = backFinder(elements, tileOf);
     for (const el of elements) {
       if (el.isDeleted) continue;
       const tile = tileOf(el);
       if (!tile) continue;
       const node = dslOf(tile);
       if (node ? node.k !== "node" : !tile.customData?.role) continue;
-      // O texto preso é do contêiner. A parte solta se lê sobre o que está embaixo do meio dela: o quadrado, a face do bloco
-      // (a legenda isométrica) ou o papel da página (o nome de um nó com ícone), onde a trama não passa.
-      const back = typeof el.containerId === "string" ? tile : [tile, ...(sides.get(groupKey(tile, node?.id)) ?? [])].find((shape) => covers(shape, centre(el)));
+      const back = backOf(el);
       if (!back || !changed.has(back.id)) continue;
       const hatched = (back.fillStyle ?? "solid") !== "solid";
       if (!hatched && !dark(back.backgroundColor)) continue;
@@ -112,8 +125,11 @@ export const inkOnFill = (elements: readonly SceneElement[], changed: ReadonlySe
       if (m?.k === "icon") {
         if (!isIconId(node?.icon)) continue;
         const [light, ink] = [iconFile(node.icon, PAPER), iconFile(node.icon, INK)];
-        const [from, to] = hatched ? [light, ink] : [ink, light];
-        if (!from || !to || from.id === to.id || el.fileId !== from.id) continue;
+        // A figura de cor própria (time, nuvem, peça) tem um arquivo só, e fica.
+        if (!light || !ink || light.id === ink.id) continue;
+        // Ícone não tem cor que a pessoa escolha: sobre o cheio e escuro vai no papel, venha da tinta ou da cor do papel.
+        const to = !hatched ? light : el.fileId === light.id ? ink : null;
+        if (!to || el.fileId === to.id) continue;
         patches.set(el.id, { fileId: to.id });
         files.set(to.id, to);
       } else if (hatched) {
