@@ -5,7 +5,7 @@
 import { CAPTION, CONNECTOR, CONTRAST_ARROW_WIDTH, CONTRAST_COLORS, CONTRAST_PATTERNS, CONTRAST_WIDTH, INK, MUTED, PAPER, ROLE_COLORS, SIDE_SHADE, shade } from "./colors.ts";
 import type { DslMeta, HandTexture, ModelFile } from "./compile.ts";
 import { ROLE_IDS, readDoc, type SceneElement } from "./decompile.ts";
-import { iconFile, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
+import { iconFiles, isIconId, isPiece, isTeamIcon, pieceFile } from "./icons.ts";
 import { backFinder, tileFinder } from "./ink.ts";
 import { LINE, NODE_TEXT, returnEdges, textWidth, type Box } from "./layout.ts";
 import type { Cardinality, Diagram, DiagramStyle, Role } from "./model.ts";
@@ -476,6 +476,7 @@ const restyleWith = (
   const byId = new Map(live.map((el) => [el.id, el]));
   const patches = new Map<string, Patch>();
   const files = new Map<string, ModelFile>();
+  const fileOf = iconFiles();
   const set = (el: SceneElement, patch: Patch) => patches.set(el.id, { ...patches.get(el.id), ...patch });
 
   // Quadrado de cada nó (por id do canvas e do código) e papel de nós e grupos.
@@ -602,7 +603,7 @@ const restyleWith = (
     if (icon.startsWith("team:") && typeof el.fileId === "string") return;
     // A peça tem três tons e contorno: o papel e o modo de cor do estilo escolhem todos (#451).
     const color = nodeColors(role, style, false).icon;
-    const file = isPiece(icon) ? pieceFile(icon, role, high ? "outline" : style.color) : iconFile(icon, color === PAPER && hatched(over) ? INK : color);
+    const file = isPiece(icon) ? pieceFile(icon, role, high ? "outline" : style.color) : fileOf(icon, color === PAPER && hatched(over) ? INK : color);
     if (!file) return;
     files.set(file.id, file);
     set(el, { fileId: file.id });
@@ -733,7 +734,7 @@ const restyleWith = (
     if (dslOf(el)?.k === "icon") {
       const tile = tileOfPart(el);
       const icon = tile && iconOf(tile);
-      const ink = icon && hatched(tile) && (patches.get(el.id)?.fileId ?? el.fileId) === iconFile(icon, PAPER)?.id ? iconFile(icon, INK) : null;
+      const ink = icon && hatched(tile) && (patches.get(el.id)?.fileId ?? el.fileId) === fileOf(icon, PAPER)?.id ? fileOf(icon, INK) : null;
       if (ink) {
         files.set(ink.id, ink);
         set(el, { fileId: ink.id });

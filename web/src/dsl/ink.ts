@@ -7,7 +7,7 @@
 import { INK, PAPER } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
-import { iconFile, isIconId } from "./icons.ts";
+import { iconFiles, isIconId } from "./icons.ts";
 import { contrast } from "./team.ts";
 
 const dslOf = (el: SceneElement) => {
@@ -60,28 +60,42 @@ export const watchFill = () => {
 const dark = (color: unknown) => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) && contrast(PAPER, color) > contrast(INK, color);
 
 type Point = [number, number];
+/** O meio da caixa dos pontos. Num laço: `Math.min(...xs)` estoura a pilha numa linha muito longa. */
 const centre = (el: SceneElement): Point => {
-  const points = (el.points as Point[] | undefined) ?? [[0, 0], [Number(el.width), Number(el.height)]];
-  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
-  return [Number(el.x) + (Math.min(...xs) + Math.max(...xs)) / 2, Number(el.y) + (Math.min(...ys) + Math.max(...ys)) / 2];
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of (el.points as Point[] | undefined) ?? [[0, 0], [Number(el.width), Number(el.height)]]) {
+    [left, right] = [Math.min(left, x), Math.max(right, x)];
+    [top, bottom] = [Math.min(top, y), Math.max(bottom, y)];
+  }
+  return [Number(el.x) + (left + right) / 2, Number(el.y) + (top + bottom) / 2];
 };
 
-/** Se o ponto cai dentro do contorno: a face do bloco isométrico (linha fechada), o losango, a elipse ou a caixa, girados ou não. */
-const covers = (shape: SceneElement, point: Point) => {
+// O bloco do app tem duas faces (o cilindro, uma), e a de mais pontos tem 20; a folga vale para as cópias desagrupadas
+// do mesmo nó, que dividem as faces. Um desenho de fora pode ter mais: o que passa daqui não conta, e o custo fica do
+// tamanho do desenho, e não de partes × faces × pontos.
+const MAX_SIDES = 8;
+const MAX_POINTS = 32;
+
+/** Se um ponto cai dentro do contorno: a face do bloco (linha fechada), o losango, a elipse ou a caixa, girados ou não. */
+const outline = (shape: SceneElement): ((point: Point) => boolean) => {
+  const points = shape.points as Point[] | undefined;
+  if (points && points.length > MAX_POINTS) return () => false;
   const [cx, cy] = centre(shape);
   const turn = -Number(shape.angle ?? 0);
-  const [dx, dy] = [point[0] - cx, point[1] - cy];
-  const x = dx * Math.cos(turn) - dy * Math.sin(turn);
-  const y = dx * Math.sin(turn) + dy * Math.cos(turn);
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
   const [halfWidth, halfHeight] = [Number(shape.width) / 2, Number(shape.height) / 2];
-  if (shape.type === "diamond") return Math.abs(x) / halfWidth + Math.abs(y) / halfHeight <= 1;
-  if (shape.type === "ellipse") return Math.hypot(x / halfWidth, y / halfHeight) <= 1;
-  if (shape.type !== "line") return Math.abs(x) <= halfWidth && Math.abs(y) <= halfHeight;
-  const corners = (shape.points as Point[]).map(([px, py]) => [Number(shape.x) + px - cx, Number(shape.y) + py - cy]);
-  return corners.reduce((inside, [ax, ay], i) => {
-    const [bx, by] = corners.at(i - 1)!;
-    return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !inside : inside;
-  }, false);
+  const corners = shape.type === "line" ? points!.map(([px, py]) => [Number(shape.x) + px - cx, Number(shape.y) + py - cy]) : [];
+  return ([px, py]) => {
+    const x = (px - cx) * cos - (py - cy) * sin;
+    const y = (px - cx) * sin + (py - cy) * cos;
+    if (shape.type === "diamond") return Math.abs(x) / halfWidth + Math.abs(y) / halfHeight <= 1;
+    if (shape.type === "ellipse") return Math.hypot(x / halfWidth, y / halfHeight) <= 1;
+    if (shape.type !== "line") return Math.abs(x) <= halfWidth && Math.abs(y) <= halfHeight;
+    return corners.reduce((inside, [ax, ay], i) => {
+      const [bx, by] = corners.at(i - 1)!;
+      return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !inside : inside;
+    }, false);
+  };
 };
 
 /**
@@ -95,13 +109,23 @@ export const backFinder = (elements: readonly SceneElement[], tileOf = tileFinde
     const m = dslOf(el);
     if (el.isDeleted || m?.k !== "nside") continue;
     const key = groupKey(el, m.id);
-    sides.set(key, [...(sides.get(key) ?? []), el]);
+    const faces = sides.get(key);
+    if (!faces) sides.set(key, [el]);
+    else if (faces.length < MAX_SIDES) faces.push(el);
   }
+  // Os contornos de cada quadrado, feitos na primeira parte que perguntar.
+  const under = new Map<SceneElement, [SceneElement, (point: Point) => boolean][]>();
   return (el: SceneElement) => {
     const tile = tileOf(el);
     if (!tile || typeof el.containerId === "string") return tile;
-    // O quadrado é desenhado por cima das laterais: ele vem primeiro.
-    return [tile, ...(sides.get(groupKey(tile, dslOf(tile)?.id)) ?? [])].find((shape) => covers(shape, centre(el)));
+    let shapes = under.get(tile);
+    if (!shapes) {
+      // O quadrado é desenhado por cima das faces: ele vem primeiro.
+      const all = [tile, ...(sides.get(groupKey(tile, dslOf(tile)?.id)) ?? [])];
+      under.set(tile, (shapes = all.map((shape) => [shape, outline(shape)])));
+    }
+    const point = centre(el);
+    return shapes.find(([, covers]) => covers(point))?.[0];
   };
 };
 
@@ -112,6 +136,7 @@ export const inkOnFill = (elements: readonly SceneElement[], changed: ReadonlySe
   if (changed.size) {
     const tileOf = tileFinder(elements);
     const backOf = backFinder(elements, tileOf);
+    const fileOf = iconFiles();
     for (const el of elements) {
       if (el.isDeleted) continue;
       const tile = tileOf(el);
@@ -125,7 +150,7 @@ export const inkOnFill = (elements: readonly SceneElement[], changed: ReadonlySe
       const m = dslOf(el);
       if (m?.k === "icon") {
         if (!isIconId(node?.icon)) continue;
-        const [light, ink] = [iconFile(node.icon, PAPER), iconFile(node.icon, INK)];
+        const [light, ink] = [fileOf(node.icon, PAPER), fileOf(node.icon, INK)];
         // A figura de cor própria (time, nuvem, peça) tem um arquivo só, e fica.
         if (!light || !ink || light.id === ink.id) continue;
         // Ícone não tem cor que a pessoa escolha: sobre o cheio e escuro vai no papel, venha da tinta ou da cor do papel.
