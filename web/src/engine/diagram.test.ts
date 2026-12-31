@@ -3730,7 +3730,7 @@ test("enquanto a outra pessoa arrasta o quadro, apagar ou religar uma seta, apag
         rede.segue(1, false);
         rede.envia(1);
         // A primeira tela grava com a versão que a segunda acabou de mandar, e ganha o desempate. Antes do último movimento, a
-        // versão de quem arrasta é maior e vale a cópia de quem arrasta: é a regra da junção, igual antes deste conserto.
+        // versão de quem arrasta é maior e vale a cópia de quem arrasta: é a regra da junção, igual antes deste conserto (#649).
         const troca: Record<string, (e: El) => object | undefined> = {
           "apagar a seta": (e) => (e.id === seta ? { isDeleted: true } : undefined),
           "apagar o passo": (e) => (e.id === "dsl-n-fila" || e.id === seta ? { isDeleted: true } : undefined),
@@ -3771,7 +3771,7 @@ test("enquanto a outra pessoa arrasta o quadro, apagar ou religar uma seta, apag
       }
       if (jeito === "trocar o desenho") {
         // "Aplicar" o código ou restaurar uma versão, menos de 10 s depois: o desenho inteiro chega novo, com o quadro onde
-        // ficou. Com o quadro noutro lugar, quem o arrastou repõe peças por cima, já antes deste conserto (issue à parte).
+        // ficou. Com o quadro noutro lugar, quem o arrastou repõe peças por cima, já antes deste conserto (#648).
         const novo = porId(inicio.map((e) => ({ ...e, x: e.x + 40, y: e.y - 32 })));
         rede.telas[0].follow.reset(); // o que a tela que troca faz (excalidraw.tsx, replaceScene)
         muda(rede, 0, (e) => ({ ...novo.get(e.id)! }));
