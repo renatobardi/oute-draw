@@ -9,8 +9,10 @@ web: ## build the web app into web/dist (embedded by the Go binary)
 build: web ## the single binary, web app included
 	CGO_ENABLED=0 go build -trimpath -o bin/oute-draw ./cmd/oute-draw
 
+# One process per package here, where CI spreads internal/dsl over four machines of 20 min each
+# (.github/workflows/ci.yml): the time limit tests of the language alone take 15 min on a busy machine.
 test: ## Go tests; the server suite needs DRAW_TEST_DATABASE_URL
-	DRAW_TEST_DATABASE_URL=$${DRAW_TEST_DATABASE_URL:-$(DEV_DB)} go test -race -timeout 20m ./...
+	DRAW_TEST_DATABASE_URL=$${DRAW_TEST_DATABASE_URL:-$(DEV_DB)} go test -race -timeout 40m ./...
 
 check: ## everything CI checks
 	test -z "$$(gofmt -l .)"

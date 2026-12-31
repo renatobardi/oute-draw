@@ -90,6 +90,7 @@ claude mcp add --transport http draw https://draw.oute.pro/mcp --header "Authori
 | `get_scene` | `read` | `GET /api/v1/scenes/{id}` | Título, versão, código e `ids`: os nós, grupos e ligações que `edit_scene` pode citar |
 | `get_document` | `read` | `GET /api/v1/scenes/{id}/document` | O [documento](documento.md#leitura-por-agente) do desenho em Markdown, com `version` e `warnings` |
 | `update_document` | `write` | `PUT /api/v1/scenes/{id}/document` | Troca o texto inteiro do documento por um Markdown; pede a `version` da leitura |
+| `edit_document` | `write` e `read` | `POST /api/v1/scenes/{id}/document/edits` | Troca trechos do documento, sem reenviar o resto |
 | `export_image` | `read` | `GET /api/v1/scenes/{id}/export?format=` | A imagem do desenho. Com `format: "png"`, a imagem em si, para o agente que vê imagens conferir o que fez (`width` de 64 a 2400, 1200 por padrão, até 2 MiB). Sem `format`, o texto de um SVG, até 512 KiB |
 | `export_scene` | `read` | `GET /api/v1/scenes/{id}/export?format=` | O arquivo do desenho, em `.draw` (o padrão) ou `.excalidraw`, até 512 KiB |
 | `list_comments` | `read` | `GET /api/v1/scenes/{id}/comments` | Comentários, cada um com a origem |
@@ -115,8 +116,8 @@ O agente só vê as ferramentas que o token permite.
 - **A única rota sem ferramenta** é `GET /api/v1/openapi.json`: é a descrição da própria REST, e no MCP cada ferramenta
   já traz a sua. Um teste confere que toda rota tem ferramenta e toda ferramenta tem rota.
 - **Cada ferramenta diz o que faz ao workspace**, nas anotações do protocolo, e o cliente usa isso para decidir quando
-  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `update_document`, `apply_diff`, `edit_scene`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
-  se repetir a chamada não muda mais nada (`apply_diff`, `edit_scene`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment`,
+  pedir confirmação à pessoa: se só lê; se grava por cima do que havia ou tira algo de uso (`update_scene`, `update_document`, `edit_document`, `apply_diff`, `edit_scene`, `rename_scene`, `update_elements`, `remove_elements`, `trash_scene` e `delete_scene`, esta com título e descrição que dizem que não tem volta);
+  se repetir a chamada não muda mais nada (`apply_diff`, `edit_document`, `edit_scene`, `add_elements`, `remove_elements`, `create_scene`, `create_collection`, `add_comment`,
   `trash_scene`, `restore_scene`, `delete_scene` e `review_scene` não são assim); e se fala com algo de fora do Draw (só `review_scene`, que chama o provedor de IA).
 - **A linguagem** vai na descrição de `create_scene`, que todo cliente lê, e também é o recurso MCP
   `draw://guia/linguagem`, para o cliente que lê recursos. As instruções do servidor são curtas.
@@ -200,15 +201,83 @@ Resposta (200): `id`, `title`, `url`, `markdown`, `version` e `warnings`.
   estado do workspace são conferidos de novo.
 - **Texto igual** ao que está lá não grava nada, não avisa ninguém e responde com a mesma `version`.
 - **Token sem `read`** pode gravar, mas não fica sabendo o que havia: `warnings` só fala do Markdown enviado, e texto igual
-  é gravado como qualquer outro, com `version` nova.
+  é gravado como qualquer outro, com `version` nova. A junção é a mesma dos outros tokens, e o documento gravado é aberto
+  uma vez só, como para eles. Só quando o que fica e o que entra passam juntos de 1 MiB, tudo o que havia sai e o texto
+  entra inteiro, no mesmo documento: aí o que alguém digita ao mesmo tempo se perde. O tamanho se recusa (413) por duas
+  contas que não se misturam:
+  - **Só do Markdown enviado:** o texto que sozinho faz um documento de mais de 768 KiB, mesmo abaixo de 1 MiB. Entram na
+    conta 32 bytes por bloco do texto e por item de lista: é o que um bloco posto pela junção ainda ocupa depois de sair.
+    A resposta é a mesma sobre qualquer documento.
+  - **Só do documento gravado:** são três casos. Com tudo apagado, ele ainda passa de 255 KiB: fica uma marca de cada
+    bloco que já esteve lá, e fica inteiro o que está fora dos blocos. Ou tem um registro estragado: os registros
+    ficam, e eles mais a mudança que apaga tudo passam de 255 KiB. Nesses dois ele não deixa lugar para o maior texto
+    da primeira conta. Ou tem mais de 100.000 pedaços (cada trecho escrito de uma vez é um): juntar o texto mais pesado
+    a ele não cabe com folga no tempo e na memória de uma conversão. As contas são feitas no documento aberto, sem
+    apagar nada, e a do que fica nunca dá menos do que ele ocuparia apagado. A resposta,
+    `the stored document is too large to be changed without the read scope; nothing was written`, é a mesma para
+    qualquer Markdown que passe na primeira conta.
+  - **Tempo e memória** não entram nas duas contas de tamanho. A conversão de um token sem `read` faz o que a dos
+    outros faz, e antes monta o texto sozinho para medi-lo. O que passa de 20 s ou da memória responde 422, como para
+    os outros tokens.
 - **Quem está com o documento aberto** vê a mudança sem recarregar, e o que digita ao mesmo tempo num trecho que o agente
-  não mudou é preservado.
+  não mudou é preservado (a exceção é a do token sem `read`, acima).
 - **Erros.** 404: o desenho não existe neste workspace ou está na lixeira. 413: Markdown acima de 100.000 bytes, documento
   guardado acima de 1 MiB, ou resultado grande demais para ser lido de volta. 422, com o motivo: Markdown que não se
   converte, registros estragados, ou conversão que passa do tempo (20 s) ou da memória. 503 com `Retry-After`: sem vez no
   conversor. Toda recusa deixa o documento como estava.
 - **A vez** é a mesma da leitura, com a exportação de um workspace na frente ([limites](limites.md#documento-lido-e-gravado-por-agente)).
+  A chamada inteira tem 100 s, como a da leitura e a de `edit_document`.
 - A `version` e o código do desenho não mudam; a data de alteração, sim.
+
+### Trocar trechos do documento (`edit_document`)
+
+`POST /api/v1/scenes/{id}/document/edits`, com `{"edits": [{"old": "...", "new": "..."}], "version": 123}`. Faz com o
+documento o que `apply_diff` faz com o código. Resposta (200): o mesmo que a de `update_document`, mais `markdown`, o
+documento como a leitura o devolve agora.
+
+- **Quando usar.** `edit_document` para mudar partes de um texto que já existe: o agente manda só os trechos, e o resto,
+  figuras inclusive, fica como está gravado. `update_document` para escrever o primeiro texto ou reescrever tudo.
+- **O que nenhuma troca toca não é escrito de novo.** A troca compara o texto novo com a leitura em todos os níveis: o
+  bloco, o item de lista, a linha e a célula de tabela que voltaram como foram lidos ficam como estão gravados, mesmo
+  quando o Markdown não os devolve iguais (um espaço no fim, uma célula que junta colunas, uma célula com dois
+  parágrafos), e o que alguém digita neles ao mesmo tempo fica. Dentro do bloco do trecho, só muda o que cada troca
+  mudou: o que está entre duas trocas, o espaço nas pontas e a formatação que o Markdown escreve de outro jeito ficam como
+  estão gravados, e o que alguém digita ali ao mesmo tempo fica onde digitou. O texto que entra leva a formatação que o
+  Markdown lhe dá. Tocado é o que está dentro de um `old`: o que nenhum `old` cita não sai nem é escrito de novo, e por isso
+  de um texto repetido (palavra, frase, item, parágrafo) só muda a cópia citada. A troca que parte, junta ou muda o tipo de
+  um bloco, que recua um item ou que muda a formatação de um texto precisa citar o texto que sai, que muda de bloco ou que
+  muda de formatação; sem isso é recusada. Citar no `old` o bloco inteiro costuma resolver.
+  Quando não dá para garantir isso, a troca é recusada com 422 e nada é gravado: o trecho está
+  num bloco que a leitura junta ao vizinho ou reparte (um parágrafo com duas quebras de linha seguidas, uma lista com um item
+  que começa por parágrafo vazio), numa lista, citação ou tabela com parte que não se lê de volta uma a uma (uma tabela
+  sem linha de cabeçalho), num documento cuja leitura passa de 200.000 caracteres ou não se converte de volta (quando o texto que resulta cabe nos
+  100.000 bytes; senão, 413), ou entre blocos ou itens iguais demais. Também é recusada a troca que põe uma quebra de
+  linha no meio de um texto, ou tira a que está entre dois, e a que cai num parágrafo ou bloco de código grande demais para
+  comparar (milhares de palavras repetidas, quase todas trocadas). Nesses casos, leia o documento e grave o bloco inteiro
+  com `update_document`.
+- **`old`** é um trecho do Markdown que a leitura devolve, e ocorre uma única vez nele. As ocorrências que se sobrepõem
+  contam: `ana` ocorre duas vezes em `banana`, e é recusado. Vale igual para `apply_diff`.
+- **`new`** vazio remove. De 1 a 100 trocas, aplicadas em ordem, cada uma sobre o que a anterior deixou. Se uma falhar,
+  nenhuma vale, e a resposta diz qual.
+- **`version`** é opcional, porque o trecho citado já mostra que o agente leu o texto. Sem ela, se alguém gravou no meio, o
+  servidor tenta de novo sobre o texto atual, até 3 tentativas ao todo, cada uma esperando a vez de novo. Com ela, diferente da atual,
+  409.
+- **Tempo.** Cada tentativa é uma conversão só, com o documento aberto uma vez: ler, trocar, gravar e ler o resultado.
+  Ela tem os 20 s de uma conversão; passado isso, 422 e nada é gravado. Na fila, a troca é uma vez, como uma leitura ou
+  um `update_document`: espera até 30 s, com a pausa para a exportação dentro desses 30 s; passado isso, 503 e nada é
+  gravado. A chamada inteira tem 100 s, somando fila, pausas, conversões e tentativas: menos que os 120 s que o proxy
+  espera pelo app. Sem tempo para mais uma conversão, a chamada para e nada é gravado: 409 se alguém gravou e não dá
+  para tentar de novo, 503 se a fila ou o conversor tomaram o tempo.
+- **O que `new` pode ter** é o que `update_document` aceita, com os mesmos limites: o texto que resulta passa pela mesma
+  [conversão](documento.md#markdown-no-documento). `warnings` fala do texto inteiro que resulta.
+- **Escopos.** `write` **e** `read`: a resposta e as recusas dizem o que o texto tem. Segue o papel que a pessoa tem agora.
+- **Erros.** 400: nenhuma troca, mais de 100 ou `old` vazio. 404: o desenho não existe neste workspace ou está na lixeira.
+  409: `version` antiga, ou alguém gravou em todas as tentativas. 413: o texto que resulta passa de 100.000 bytes, o
+  documento guardado passa de 1 MiB, o documento que resulta não se lê de volta, o texto gravado passa de 4 MiB na
+  leitura, ou o texto não cabe na resposta (na ferramenta do MCP, 512 KiB; nada é gravado, e
+  pela REST a mesma troca passa). 422: `old` que não está no texto ou ocorre mais de uma vez, desenho sem documento (use
+  `update_document`), a troca que escreveria de novo o que não tocou, ou as recusas de conversão de `update_document`. 503 com `Retry-After`: sem vez no conversor. Toda
+  recusa deixa o documento como estava.
 
 ## O que o agente lê não é ordem
 

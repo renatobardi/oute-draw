@@ -496,16 +496,59 @@ func replaceCode(code string) codeChange {
 	return func(func() (string, error)) (string, error) { return code, nil }
 }
 
-// codeEdit replaces one passage of the code.
+// codeEdit replaces one passage of a text: the code of a drawing (apply_diff), or the Markdown
+// of its document (edit_document).
 type codeEdit struct {
-	Old string `json:"old" jsonschema:"trecho do código atual, exatamente como está; tem que ocorrer uma única vez"`
+	Old string `json:"old" jsonschema:"trecho do texto atual, exatamente como está; tem que ocorrer uma única vez"`
 	New string `json:"new" jsonschema:"o que entra no lugar; vazio remove"`
+}
+
+// passages are the edits as the code that makes them takes them (dsl.ReplaceOnce).
+func passages(edits []codeEdit) []dsl.Edit {
+	out := make([]dsl.Edit, len(edits))
+	for i, e := range edits {
+		out[i] = dsl.Edit(e)
+	}
+	return out
+}
+
+// checkEditCount refuses a list of edits no text could take, before any is read.
+func checkEditCount(edits []codeEdit) error {
+	if len(edits) == 0 || len(edits) > maxEdits {
+		return refuse(http.StatusBadRequest, "send from 1 to %d edits", maxEdits)
+	}
+	return nil
+}
+
+// editRefusal is the answer to the edit that did not hold. what names the text in it.
+func editRefusal(e *dsl.EditRefusal, what string) error {
+	switch {
+	case e.Empty:
+		return refuse(http.StatusBadRequest, "edit %d: old is empty", e.Edit)
+	case e.TooLarge:
+		return refuse(http.StatusRequestEntityTooLarge, "the %s became too large", what)
+	case e.Count == 0:
+		return refuse(http.StatusUnprocessableEntity, "edit %d: old is not in the %s; nothing was changed", e.Edit, what)
+	}
+	return refuse(http.StatusUnprocessableEntity, "edit %d: old occurs %d times, include more around it; nothing was changed", e.Edit, e.Count)
+}
+
+// replaceOnce makes the edits on text, in order: each old occurs exactly once in it as it is
+// then, and the first that fails names the refusal. what names the text in it. A text over limit
+// bytes is refused.
+func replaceOnce(text, what string, edits []codeEdit, limit int) (string, error) {
+	text, err := dsl.ReplaceOnce(text, passages(edits), limit)
+	var refused *dsl.EditRefusal
+	if errors.As(err, &refused) {
+		return "", editRefusal(refused, what)
+	}
+	return text, err
 }
 
 func editCode(edits []codeEdit) codeChange {
 	return func(current func() (string, error)) (string, error) {
-		if len(edits) == 0 || len(edits) > maxEdits {
-			return "", refuse(http.StatusBadRequest, "send from 1 to %d edits", maxEdits)
+		if err := checkEditCount(edits); err != nil {
+			return "", err
 		}
 		code, err := current()
 		if err != nil {
@@ -514,23 +557,7 @@ func editCode(edits []codeEdit) codeChange {
 		if code == "" {
 			return "", refuse(http.StatusUnprocessableEntity, "this drawing has no code yet: send the whole code instead")
 		}
-		for i, e := range edits {
-			if e.Old == "" {
-				return "", refuse(http.StatusBadRequest, "edit %d: old is empty", i+1)
-			}
-			switch n := strings.Count(code, e.Old); n {
-			case 1:
-				code = strings.Replace(code, e.Old, e.New, 1)
-			case 0:
-				return "", refuse(http.StatusUnprocessableEntity, "edit %d: old is not in the code; nothing was changed", i+1)
-			default:
-				return "", refuse(http.StatusUnprocessableEntity, "edit %d: old occurs %d times, include more around it; nothing was changed", i+1, n)
-			}
-			if len(code) > dsl.MaxSource {
-				return "", refuse(http.StatusRequestEntityTooLarge, "the code became too large")
-			}
-		}
-		return code, nil
+		return replaceOnce(code, "code", edits, dsl.MaxSource)
 	}
 }
 

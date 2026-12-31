@@ -58,14 +58,44 @@ na gravação:
 O caminho de volta: `Engine.ApplyMarkdown` (`internal/dsl/document.go`, com o código de `web/src/agent/`) recebe os
 registros do documento e o Markdown inteiro de um agente, e devolve a mudança que leva um ao outro, o documento junto num
 registro só e os avisos do que foi convertido. Quem o usa é a ferramenta `update_document` do MCP e
-`PUT /api/v1/scenes/{id}/document` ([API](api.md#gravar-o-documento-update_document)).
+`PUT /api/v1/scenes/{id}/document` ([API](api.md#gravar-o-documento-update_document)). Para mudar só trechos,
+`edit_document` e `POST …/document/edits` ([API](api.md#trocar-trechos-do-documento-edit_document)) trocam os trechos no
+Markdown da leitura e juntam o texto que resulta ao documento, numa conversão só (`Engine.EditDocument`): o
+documento é aberto uma vez, lido, mudado e lido de novo.
+
+A junção da troca de trechos compara o texto novo com a leitura em todos os níveis (`strict`, em
+`web/src/agent/mergeDocument.ts`): o bloco, o item, a linha e a célula que voltaram como foram lidos não são escritos de
+novo, com os atributos deles, mesmo que o Markdown não os devolva iguais. Para isso cada bloco gravado tem de ser lido
+como um bloco, e cada filho dele como um filho, do mesmo tipo e com as mesmas letras; as listas do mesmo tipo que estão
+juntas repartem os itens da lista lida. Ao parear itens e linhas, o que voltou como era vale mais que o parecido, também
+quando não tem texto. Dentro do bloco do trecho, só muda o que cada troca mudou (`web/src/agent/mergeText.ts`): a
+leitura e o texto novo dizem o que mudou, e o gravado e a leitura dizem onde isso está, sem contar a formatação. Assim o
+que está entre duas trocas, o espaço nas pontas e o que uma pessoa digita ali ficam. A junção sabe também onde cada
+coisa está no Markdown (`web/src/agent/quoted.ts`): cada letra, quebra de linha, figura e bloco vazio, da leitura e do
+texto novo, e para onde vai o que nenhum `old` cita. Com isso, o que nenhum `old` cita não sai nem é escrito de novo, em
+nenhum nível: o bloco gravado é pareado com o bloco novo em que o texto não citado dele está, e de um texto repetido só
+muda a cópia citada. A troca que parte, junta ou muda o tipo de um bloco sem citar o texto que sai ou muda de bloco é
+recusada, e também a que muda a formatação de um texto que ela não cita. Onde o trecho trocado encosta num bloco que a
+leitura junta, reparte ou muda de tipo, não se sabe o que a troca não tocou, e ela é recusada (`NotKept`, 422) sem
+gravar. Também é recusada quando não há leitura com que comparar (abaixo), quando há blocos ou itens iguais demais entre
+as trocas para saber quais mudaram, quando a troca põe uma quebra de linha no meio de um texto ou tira a que está entre
+dois (no Yjs, o texto de cada lado da quebra é um só) e quando o parágrafo ou o código é grande demais para comparar. A
+gravação do texto inteiro, abaixo, não recusa: escreve de novo, e nem sempre avisa.
+
+Um token sem o escopo `read` passa por `Engine.ApplyMarkdownUnread`: a junção é a mesma, e a recusa por tamanho sai só
+do Markdown ou só do gravado. O gravado é aberto uma vez só: a conta dele é feita no documento aberto
+(`web/src/agent/emptied.ts`). Quando o que fica e o que entra não cabem juntos, tudo o que havia sai e o texto entra
+inteiro, no mesmo documento ([API](api.md#gravar-o-documento-update_document)).
 
 O que mudou se acha comparando o Markdown novo com a leitura do documento gravado. O bloco que voltou como a leitura o
 escreveu continua sendo o mesmo conteúdo, e o que uma pessoa digita nele ao mesmo tempo é preservado; dentro de uma lista
 ou tabela que mudou, vale para os itens e as linhas iguais. Devolver a própria leitura não gera mudança nenhuma, mesmo com
 algo que ela não mostra (uma célula que junta colunas, um parágrafo vazio) ou escreve torto (abaixo). Duas listas do mesmo
 tipo, juntas ou com uma linha vazia entre elas, são lidas como uma e continuam duas; o item novo fica na lista do item
-anterior. Com outro conteúdo no meio, tirá-lo e mandar uma lista só junta as duas. O que não é preservado, sempre com um aviso em `warnings`:
+anterior. Com outro conteúdo no meio, tirá-lo e mandar uma lista só junta as duas. Dentro de uma lista, citação ou tabela
+que mudou, o item, o parágrafo ou a célula que o Markdown não devolve igual é escrito de novo como foi lido: o espaço no
+começo ou no fim do texto some, sem aviso, e o que alguém digitava ali pode se perder. É o que `edit_document` não faz. O
+que mais não é preservado na gravação do texto inteiro, com um aviso em `warnings`:
 
 - **Bloco trocado de lugar:** é apagado e escrito de novo, e o que alguém digitava nele se perde.
 - **Bloco mudado com algo que o Markdown não mostra:** perde esse algo, com aviso.
@@ -73,7 +103,9 @@ anterior. Com outro conteúdo no meio, tirá-lo e mandar uma lista só junta as 
   Vale também para o vizinho que a leitura junta a ele.
 - **Bloco que a leitura escreve torto e que aparece repetido, igual, no documento:** pode ser reescrito mesmo sem mudar.
 - **Documento cuja leitura passa de 200.000 caracteres:** ela não caberia de volta inteira. Os blocos mantidos se comparam
-  com o que está gravado, e não com a leitura; os que ela não representa bem são reescritos.
+  com o que está gravado, e não com a leitura; os que ela não representa bem são reescritos. Na troca de trechos
+  (`edit_document`), a chamada é recusada: com 413 enquanto o texto que resulta passa de 100.000 bytes, e com 422 quando
+  as trocas o deixam caber. A leitura que não se converte de volta também dá 422 na troca.
 
 Casos em que a leitura escreve algo que, lido de novo, dá em outra coisa:
 

@@ -8,6 +8,7 @@ import { isAllowedUri } from "@tiptap/extension-link";
 import MarkdownIt, { type Token } from "markdown-it";
 
 import { FIGURE_SCHEME, languageOf } from "../document/schema.ts";
+import type { Trace } from "./quoted.ts";
 
 /** Listas e citações, uma dentro da outra. */
 export const MAX_DEPTH = 20;
@@ -369,21 +370,34 @@ const isLine = (piece: JSONContent[] | JSONContent): piece is JSONContent[] => A
 /** As linhas do Markdown de onde um bloco veio: a primeira e a que vem depois da última. */
 export type Lines = [from: number, to: number];
 
+/** Para a troca de trechos, que precisa saber onde no Markdown cada coisa está (quoted.ts). */
+interface Traced {
+  trace: Trace;
+  md: InstanceType<typeof MarkdownIt>;
+}
+
 /** Os blocos de `tokens` a partir de `at.i`, até o que fecha o bloco de fora. */
-const blocks = (tokens: readonly Token[], at: { i: number }, run: Run, lines?: Lines[]): JSONContent[] => {
+const blocks = (tokens: readonly Token[], at: { i: number }, run: Run, lines?: Lines[], traced?: Traced): JSONContent[] => {
   const out: JSONContent[] = [];
   let own: Lines = [0, 0];
   /** As linhas de cada bloco que o último token deu. */
   const note = () => {
     while (lines && lines.length < out.length) lines.push([...own]);
   };
+  const inner = () => blocks(tokens, at, run, undefined, traced);
+  /** Anota onde está cada parte do texto em linha que acaba de ser lido. */
+  const place = (pieces: (JSONContent[] | JSONContent)[], token: Token, map: [number, number] | null, hashes = false) => {
+    traced?.trace.inline(pieces, token, traced.md, pairedTags(token.children ?? []), map, hashes);
+    return pieces;
+  };
   while (at.i < tokens.length) {
     const t = tokens[at.i++];
     if (t.map) own = [t.map[0], t.map[1]];
     if (t.nesting < 0) return out;
+    const had = out.length;
     switch (t.type) {
       case "paragraph_open":
-        for (const piece of inline(tokens[at.i].children ?? [], run, "text")) out.push(isLine(piece) ? paragraph(piece) : piece);
+        for (const piece of place(inline(tokens[at.i].children ?? [], run, "text"), tokens[at.i], own)) out.push(isLine(piece) ? paragraph(piece) : piece);
         at.i += 2;
         break;
       case "heading_open": {
@@ -391,11 +405,12 @@ const blocks = (tokens: readonly Token[], at: { i: number }, run: Run, lines?: L
         if (t.markup === "-" && tokens[at.i].content === "&nbsp;") {
           // É a régua no começo de um item de lista de dentro: a leitura marca a linha vazia antes dela com &nbsp;.
           out.push({ type: "horizontalRule" });
+          traced?.trace.rule(out[out.length - 1], own[1] - 1);
           at.i += 2;
           break;
         }
         if (depth > 4) run.warnings.add(WARN.heading);
-        const pieces = inline(tokens[at.i].children ?? [], run, "heading");
+        const pieces = place(inline(tokens[at.i].children ?? [], run, "heading"), tokens[at.i], own, t.markup.startsWith("#"));
         const line = pieces.filter(isLine).flat();
         // Um título vazio não aparece na leitura.
         if (line.length) out.push({ type: "heading", attrs: { level: Math.min(4, depth) }, content: line });
@@ -405,7 +420,7 @@ const blocks = (tokens: readonly Token[], at: { i: number }, run: Run, lines?: L
       }
       case "bullet_list_open":
       case "ordered_list_open": {
-        const items = blocks(tokens, at, run);
+        const items = inner();
         const type = t.type === "bullet_list_open" ? "bulletList" : "orderedList";
         // Duas listas do mesmo tipo, uma logo depois da outra, a leitura escreve como uma só.
         const before = out.at(-1);
@@ -416,7 +431,7 @@ const blocks = (tokens: readonly Token[], at: { i: number }, run: Run, lines?: L
         break;
       }
       case "list_item_open": {
-        const content = blocks(tokens, at, run);
+        const content = inner();
         // O item do editor sempre começa por um parágrafo.
         if (content[0]?.type !== "paragraph") content.unshift(paragraph());
         // Logo depois de um parágrafo do item, a leitura escreve a lista sem linha vazia, e ali só o 1 abre uma lista.
@@ -427,7 +442,7 @@ const blocks = (tokens: readonly Token[], at: { i: number }, run: Run, lines?: L
         break;
       }
       case "blockquote_open": {
-        const content = blocks(tokens, at, run);
+        const content = inner();
         out.push({ type: "blockquote", content: content.length ? content : [paragraph()] });
         break;
       }
@@ -436,32 +451,37 @@ const blocks = (tokens: readonly Token[], at: { i: number }, run: Run, lines?: L
         const text = t.content.replace(/\n$/, "");
         const language = languageOf(t.info.trim().split(/\s/)[0]);
         out.push({ type: "codeBlock", attrs: { language }, ...(text ? { content: [{ type: "text", text }] } : {}) });
+        traced?.trace.code(out[out.length - 1], own[0] + (t.type === "fence" ? 1 : 0));
         break;
       }
       case "hr":
         out.push({ type: "horizontalRule" });
+        traced?.trace.rule(out[out.length - 1], own[0]);
         break;
       case "table_open":
-        out.push({ type: "table", content: blocks(tokens, at, run) });
+        out.push({ type: "table", content: inner() });
         break;
       case "thead_open":
       case "tbody_open":
-        out.push(...blocks(tokens, at, run));
+        out.push(...inner());
         break;
       case "tr_open":
-        out.push({ type: "tableRow", content: blocks(tokens, at, run) });
+        traced?.trace.table(own[0]);
+        out.push({ type: "tableRow", content: inner() });
         break;
       case "th_open":
       case "td_open": {
         const align = /text-align:(\w+)/.exec(String(t.attrGet("style") ?? ""))?.[1] ?? null;
-        const content = inline(tokens[at.i].children ?? [], run, "cell").map((piece) => (isLine(piece) ? paragraph(piece) : piece));
+        const content = place(inline(tokens[at.i].children ?? [], run, "cell"), tokens[at.i], null).map((piece) => (isLine(piece) ? paragraph(piece) : piece));
         at.i += 2;
         out.push({ type: t.type === "th_open" ? "tableHeader" : "tableCell", attrs: { align }, content: content.length ? content : [paragraph()] });
+        traced?.trace.cell(out[out.length - 1]);
         break;
       }
       default:
         throw new Error(`token inesperado: ${t.type}`);
     }
+    if (traced) for (let k = had; k < out.length; k++) traced.trace.block(out[k], own[0]);
     note();
   }
   return out;
@@ -472,14 +492,15 @@ export const markdownParser = () => {
   const run: Run = { parts: 0, size: 0, depth: 0, image: false, warnings: new Set() };
   const md = reader(run);
   /** `blocks` vem vazio quando não há texto. `size` é o mínimo de bytes que eles ocupam, com cada endereço repetido; `lines`, as linhas de cada um. */
-  return (markdown: string): { blocks: JSONContent[]; lines: Lines[]; size: number; warnings: string[] } => {
+  return (markdown: string, trace?: Trace): { blocks: JSONContent[]; lines: Lines[]; size: number; warnings: string[] } => {
     Object.assign(run, { parts: 0, size: 0, depth: 0, image: false, warnings: new Set() });
     // A leitura tem um teto próprio para endereço repetido por referência e, passado dele, deixa o resto como texto sem
     // dizer. Aqui não há conversão pela metade: o tamanho do resultado é conferido depois, e a chamada é recusada.
     const env = Object.defineProperty({}, "referenceBudget", { get: () => Infinity, set: () => {} });
     const tokens = md.parse(markdown, env);
     const lines: Lines[] = [];
-    const made = blocks(tokens, { i: 0 }, run, lines);
+    trace?.open(markdown);
+    const made = blocks(tokens, { i: 0 }, run, lines, trace ? { trace, md } : undefined);
     return { blocks: made, lines, size: run.size, warnings: [...run.warnings] };
   };
 };

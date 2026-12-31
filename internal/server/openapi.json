@@ -1183,6 +1183,92 @@
         }
       }
     },
+    "/api/v1/scenes/{id}/document/edits": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Id do desenho."
+        }
+      ],
+      "post": {
+        "operationId": "editDocument",
+        "summary": "Troca trechos do documento de um desenho",
+        "description": "Escopos: `write` e `read`. Cada `old` é um trecho do Markdown que a leitura devolve e ocorre uma única vez; `new` vazio remove. As trocas são aplicadas em ordem: se uma falhar, nenhuma vale e nada é gravado. O que nenhuma troca toca não é escrito de novo: bloco, item, linha e célula ficam como estão gravados; quando não dá para garantir isso, a resposta é 422 e nada é gravado. O Markdown que resulta passa pela mesma conversão e pelos mesmos limites da gravação inteira (`PUT`). Para escrever o primeiro texto, ou trocar tudo, use `PUT /api/v1/scenes/{id}/document`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "edits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "$ref": "#/components/schemas/Edit"
+                    }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "A `version` da leitura. Se o documento mudou desde então, a resposta é 409. Sem ela, a troca é refeita sobre o que foi gravado no meio."
+                  }
+                },
+                "required": [
+                  "edits"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Trocado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentEdited"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
+      }
+    },
     "/api/v1/scenes/{id}/comments": {
       "parameters": [
         {
@@ -1816,6 +1902,25 @@
           }
         }
       },
+      "DocumentEdited": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DocumentWritten"
+          },
+          {
+            "type": "object",
+            "required": [
+              "markdown"
+            ],
+            "properties": {
+              "markdown": {
+                "type": "string",
+                "description": "O documento como a leitura o devolve agora: é dele que a próxima troca cita."
+              }
+            }
+          }
+        ]
+      },
       "SceneDetail": {
         "type": "object",
         "properties": {
@@ -1881,7 +1986,7 @@
         "properties": {
           "old": {
             "type": "string",
-            "description": "Trecho do código atual, que tem que ocorrer uma única vez."
+            "description": "Trecho do texto atual (o código do desenho, ou o Markdown do documento), que tem que ocorrer uma única vez."
           },
           "new": {
             "type": "string",

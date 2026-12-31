@@ -19,12 +19,19 @@ const (
 	// documentReads is how many documents agents have converted at the same time. It is one
 	// less than the slots of the engine, which the export of a workspace also uses.
 	documentReads = exportSlots - 1
-	// documentWait is how long a read waits for its turn: longer than the longest conversion,
-	// so the one ahead, of another workspace, does not turn it away.
+	// documentWait is how long a call waits for its turn, the pause for the exports included:
+	// longer than the longest conversion, so the one ahead, of another workspace, does not turn
+	// it away.
 	documentWait = documentTimeout + documentYield
-	// documentYield is how long a read lets the exports of people go first, before its turn and
+	// documentYield is how long a call lets the exports of people go first, before its turn and
 	// once more when an export starts in the middle of its conversion.
 	documentYield = 10 * time.Second
+	// documentCall is how long a call that converts a document takes at most, from the line to
+	// the last conversion: its waits, its pauses, its conversions and its tries all come out of
+	// it. It is less than what the proxy in front of the app waits for an answer
+	// (OAUTH2_PROXY_UPSTREAM_TIMEOUT in deploy/compose.yaml), and more than one whole try:
+	// the wait, a conversion, and the pause and the conversion again after an export.
+	documentCall = 100 * time.Second
 	// exportPause is how long after its last conversion an export still counts as converting:
 	// it writes one drawing and asks for the next.
 	exportPause = 500 * time.Millisecond
@@ -43,6 +50,10 @@ type documentTurns struct {
 	spaces  sync.Map // workspace id → chan struct{} of one
 	wait    time.Duration
 	yield   time.Duration
+	// call is the time of a whole call, and convert the part of it a conversion may take: no
+	// step starts that could end after the call.
+	call    time.Duration
+	convert time.Duration
 	// exporting counts the exports converting a document now; exported is when the last ended.
 	exporting atomic.Int32
 	exported  atomic.Int64
@@ -52,7 +63,7 @@ type documentTurns struct {
 }
 
 func newDocumentTurns() *documentTurns {
-	return &documentTurns{reading: make(chan struct{}, documentReads), wait: documentWait, yield: documentYield}
+	return &documentTurns{reading: make(chan struct{}, documentReads), wait: documentWait, yield: documentYield, call: documentCall, convert: documentTimeout}
 }
 
 // export marks a conversion of an export; the caller calls what it returns when it ends. The
@@ -72,13 +83,37 @@ func (t *documentTurns) export() (done func()) {
 	}
 }
 
-// yieldToExports waits while exports are converting, up to the yield: a read is made later by
-// an export, never refused.
-func (t *documentTurns) yieldToExports(ctx context.Context) error {
-	end := time.Now().Add(t.yield)
-	for time.Now().Before(end) && (t.exporting.Load() > 0 || time.Since(time.Unix(0, t.exported.Load())) < exportPause) {
+// errCallOver is why the context of a call ends when its time does (callTime).
+var errCallOver = errors.New("the time of the call is over")
+
+// callTime gives a call its time, whole. The line and the conversions go by the context it
+// returns; what the call reads and writes in the store goes by its own.
+func (t *documentTurns) callTime(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, t.call, errCallOver)
+}
+
+// left is how long the call of ctx may still wait before a conversion: its time, less the
+// conversion. has is false when the call has no time of its own.
+func (t *documentTurns) left(ctx context.Context) (d time.Duration, has bool) {
+	end, has := ctx.Deadline()
+	return time.Until(end) - t.convert, has
+}
+
+// timeFor says whether the call still has the time of a conversion.
+func (t *documentTurns) timeFor(ctx context.Context) bool {
+	left, has := t.left(ctx)
+	return !has || left >= 0
+}
+
+// yieldToExports waits while exports are converting, up to the yield and never past until: a
+// read is made later by an export, never refused.
+func (t *documentTurns) yieldToExports(ctx context.Context, until time.Time) error {
+	if end := time.Now().Add(t.yield); end.Before(until) {
+		until = end
+	}
+	for time.Now().Before(until) && (t.exporting.Load() > 0 || time.Since(time.Unix(0, t.exported.Load())) < exportPause) {
 		select {
-		case <-time.After(50 * time.Millisecond):
+		case <-time.After(min(50*time.Millisecond, time.Until(until))):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -87,7 +122,8 @@ func (t *documentTurns) yieldToExports(ctx context.Context) error {
 }
 
 // convertInTurn makes a conversion whose turn it is. An export that starts meanwhile
-// stops it, once: it is made again after the yield, to the end.
+// stops it, once: it is made again after the yield, to the end, when the call still has the
+// time of one. Without it the answer is dsl.ErrBusy.
 func convertInTurn[T any](ctx context.Context, t *documentTurns, f func(context.Context) (T, error)) (T, error) {
 	first, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -101,43 +137,68 @@ func convertInTurn[T any](ctx context.Context, t *documentTurns, f func(context.
 	if err == nil || first.Err() == nil || ctx.Err() != nil {
 		return doc, err
 	}
-	if err := t.yieldToExports(ctx); err != nil {
+	until := time.Now().Add(t.yield)
+	if left, has := t.left(ctx); has {
+		until = time.Now().Add(min(t.yield, left))
+	}
+	if err := t.yieldToExports(ctx, until); err != nil {
 		return doc, err
+	}
+	if !t.timeFor(ctx) {
+		return doc, dsl.ErrBusy
 	}
 	return f(ctx)
 }
 
-// read waits for the turn of a workspace to convert a document, to read it or to write it. ok is false when the wait ran
-// out; otherwise the caller calls done when it ends.
+// read waits for the turn of a workspace to make one conversion of a document: its place among
+// those of its workspace, the pause for the exports, and the engine, first come first served.
+// All of it takes no longer than the wait, and leaves the call the time of a conversion. ok is
+// false when that ran out; otherwise the caller calls done when the conversion ends.
 func (t *documentTurns) read(ctx context.Context, workspaceID string) (done func(), ok bool, err error) {
+	wait := t.wait
+	if left, has := t.left(ctx); has {
+		if left <= 0 {
+			return nil, false, nil
+		}
+		wait = min(wait, left)
+	}
+	until := time.Now().Add(wait)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
 	v, _ := t.spaces.LoadOrStore(workspaceID, make(chan struct{}, 1))
 	space := v.(chan struct{})
-	wait := time.NewTimer(t.wait)
-	defer wait.Stop()
 	select {
-	case space <- struct{}{}:
-	case <-wait.C:
-		return nil, false, nil
-	case <-ctx.Done():
-		return nil, false, ctx.Err()
+	case space <- struct{}{}: // nobody ahead: no wait to run out
+	default:
+		select {
+		case space <- struct{}{}:
+		case <-timer.C:
+			return nil, false, nil
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
 	}
-	if err := t.yieldToExports(ctx); err != nil {
+	if err := t.yieldToExports(ctx, until); err != nil {
 		<-space
 		return nil, false, err
 	}
 	select {
-	case t.reading <- struct{}{}:
-		return func() {
-			<-t.reading // the engine first, to the workspace already in line
+	case t.reading <- struct{}{}: // nobody ahead: no wait to run out
+	default:
+		select {
+		case t.reading <- struct{}{}:
+		case <-timer.C:
 			<-space
-		}, true, nil
-	case <-wait.C:
-		<-space
-		return nil, false, nil
-	case <-ctx.Done():
-		<-space
-		return nil, false, ctx.Err()
+			return nil, false, nil
+		case <-ctx.Done():
+			<-space
+			return nil, false, ctx.Err()
+		}
 	}
+	return func() {
+		<-t.reading // the engine first, to the workspace already in line
+		<-space
+	}, true, nil
 }
 
 type sceneDocument struct {
@@ -167,9 +228,11 @@ func (s *Server) agentDocument(ctx context.Context, c *agentCall, id string) (sc
 	}
 	// The turn comes before the document is in memory.
 	busy := refuse(http.StatusServiceUnavailable, "busy reading other documents: try again in a few seconds")
-	done, ok, err := s.documentTurns.read(ctx, c.token.WorkspaceID)
+	call, cancel := s.documentTurns.callTime(ctx)
+	defer cancel()
+	done, ok, err := s.documentTurns.read(call, c.token.WorkspaceID)
 	if !ok {
-		if err == nil {
+		if err == nil || ctx.Err() == nil {
 			err = busy
 		}
 		return out, err
@@ -180,12 +243,12 @@ func (s *Server) agentDocument(ctx context.Context, c *agentCall, id string) (sc
 	if err != nil {
 		return out, err
 	}
-	doc, err := convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (dsl.Document, error) {
+	doc, err := convertInTurn(call, s.documentTurns, func(ctx context.Context) (dsl.Document, error) {
 		return s.docs.AgentDocument(ctx, stored.Updates)
 	})
 	switch {
 	case err == nil:
-	case errors.Is(err, dsl.ErrBusy):
+	case errors.Is(err, dsl.ErrBusy), errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil: // the time of the call ended
 		return out, busy
 	case errors.Is(err, dsl.ErrDocumentTooLarge):
 		return out, tooLarge
@@ -219,22 +282,29 @@ type documentWritten struct {
 	Warnings []string `json:"warnings" jsonschema:"o que foi convertido em outra coisa, e o que pode ter se perdido"`
 }
 
+// documentChange is what takes the stored records of a document to what a call asks, in one
+// conversion: it has the turn while it runs, and the time of one.
+type documentChange func(ctx context.Context, updates [][]byte) (dsl.Applied, error)
+
+// errDocumentChanged: the document is no longer the one the change was to be made from.
+var errDocumentChanged = refuse(http.StatusConflict, "the document changed since the version you read: read it again and redo your change; nothing was written")
+
+// documentTooLarge refuses to change a document that stores more than the server converts.
+func documentTooLarge() error {
+	return refuse(http.StatusRequestEntityTooLarge, "the stored document is too large to be changed here (over %d bytes stored)", dsl.MaxDocument)
+}
+
 // agentWriteDocument puts the whole Markdown of an agent in place of a drawing's document.
 // version is the one the agent read; only a document nobody has written to goes without it.
-// The conversion takes seconds and holds no lock: what it makes is stored only if the document
-// is still the one it was made from. Every refusal leaves the document as it was.
+// Every refusal leaves the document as it was.
 func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markdown string, version *int64) (documentWritten, error) {
 	sc, err := s.liveScene(ctx, id)
 	if err != nil {
 		return documentWritten{}, err
 	}
 	out := documentWritten{ID: sc.ID, URL: c.summary(sc.SceneMeta).URL}
-	changed := refuse(http.StatusConflict, "the document changed since the version you read: read it again and redo your change; nothing was written")
-	tooLarge := refuse(http.StatusRequestEntityTooLarge, "the stored document is too large to be changed here (over %d bytes stored)", dsl.MaxDocument)
-	markdownTooLarge := refuse(http.StatusRequestEntityTooLarge, "this Markdown is too large (over %d bytes); nothing was written", dsl.MaxMarkdown)
-	busy := refuse(http.StatusServiceUnavailable, "busy converting other documents: nothing was written, try again in a few seconds")
 	if len(markdown) > dsl.MaxMarkdown {
-		return out, markdownTooLarge
+		return out, refuse(http.StatusRequestEntityTooLarge, "this Markdown is too large (over %d bytes); nothing was written", dsl.MaxMarkdown)
 	}
 	size, last, err := s.store.DocumentSize(ctx, id)
 	if err != nil {
@@ -247,15 +317,33 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 		version = &last
 	}
 	if *version != last {
-		return out, changed
+		return out, errDocumentChanged
 	}
 	if size > dsl.MaxDocument {
-		return out, tooLarge
+		return out, documentTooLarge()
 	}
+	convert := s.docs.ApplyMarkdown
+	if !c.can(scopeRead) {
+		convert = s.docs.ApplyMarkdownUnread
+	}
+	call, cancel := s.documentTurns.callTime(ctx)
+	defer cancel()
+	err = s.changeDocument(ctx, call, c, &out, last, func(ctx context.Context, updates [][]byte) (dsl.Applied, error) {
+		return convert(ctx, updates, markdown)
+	})
+	return out, err
+}
 
+// changeDocument makes a change over the document whose last record is `last`, and puts the new
+// version and the warnings in out. The conversion takes seconds and holds no lock: what it
+// makes is stored only if the document is still the one it was made from. call is the context
+// with the time of the whole call (callTime): the line and the conversion go by it.
+func (s *Server) changeDocument(ctx, call context.Context, c *agentCall, out *documentWritten, last int64, change documentChange) error {
+	id := out.ID
+	busy := refuse(http.StatusServiceUnavailable, "busy converting other documents: nothing was written, try again in a few seconds")
 	applied, err := func() (dsl.Applied, error) {
 		// The turn comes before the document is in memory, and ends before the write.
-		done, ok, err := s.documentTurns.read(ctx, c.token.WorkspaceID)
+		done, ok, err := s.documentTurns.read(call, c.token.WorkspaceID)
 		if !ok {
 			if err == nil {
 				err = busy
@@ -267,11 +355,11 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 		if err != nil {
 			return dsl.Applied{}, err
 		}
-		if stored.Last != *version {
-			return dsl.Applied{}, changed
+		if stored.Last != last {
+			return dsl.Applied{}, errDocumentChanged
 		}
-		return convertInTurn(ctx, s.documentTurns, func(ctx context.Context) (dsl.Applied, error) {
-			return s.docs.ApplyMarkdown(ctx, stored.Updates, markdown)
+		return convertInTurn(call, s.documentTurns, func(ctx context.Context) (dsl.Applied, error) {
+			return change(ctx, stored.Updates)
 		})
 	}()
 	var known *agentError
@@ -279,32 +367,36 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	switch {
 	case err == nil:
 	case errors.As(err, &known), errors.Is(err, store.ErrNotFound), errors.Is(err, dsl.ErrUnavailable), ctx.Err() != nil:
-		return out, err
-	case errors.Is(err, dsl.ErrBusy):
-		return out, busy
+		return err
+	case errors.Is(err, dsl.ErrBusy), errors.Is(err, context.DeadlineExceeded): // the time of the call ended
+		return busy
 	case errors.As(err, &refused):
-		return out, refuse(http.StatusUnprocessableEntity, "this Markdown was not converted, and nothing was written: %s", refused.Problem)
+		return refuse(http.StatusUnprocessableEntity, "this Markdown was not converted, and nothing was written: %s", refused.Problem)
 	case errors.Is(err, dsl.ErrMarkdownOverLimit):
-		return out, markdownTooLarge
+		return refuse(http.StatusRequestEntityTooLarge, "this Markdown is too large (over %d bytes); nothing was written", dsl.MaxMarkdown)
 	case errors.Is(err, dsl.ErrResultTooLarge): // before ErrDocumentTooLarge, which it also is
-		return out, refuse(http.StatusRequestEntityTooLarge, "the document this Markdown makes is too large to be read back: make it smaller; nothing was written")
+		return refuse(http.StatusRequestEntityTooLarge, "the document this Markdown makes is too large to be read back: make it smaller; nothing was written")
+	case errors.Is(err, dsl.ErrHistoryTooLarge): // before ErrDocumentTooLarge, which it also is
+		return refuse(http.StatusRequestEntityTooLarge, "the stored document is too large to be changed without the read scope; nothing was written")
 	case errors.Is(err, dsl.ErrDocumentTooLarge):
-		return out, tooLarge
+		return documentTooLarge()
+	case errors.Is(err, dsl.ErrMarkdownTooLarge): // only a change that reads the document first
+		return refuse(http.StatusRequestEntityTooLarge, "the Markdown of this document is too large to be read (over %d bytes); nothing was written", maxAgentMarkdown)
 	case errors.Is(err, dsl.ErrDocumentUnreadable):
-		return out, refuse(http.StatusUnprocessableEntity, "the stored records of this document are damaged: it cannot be changed here; nothing was written")
+		return refuse(http.StatusUnprocessableEntity, "the stored records of this document are damaged: it cannot be changed here; nothing was written")
 	case errors.Is(err, dsl.ErrTooHeavy): // before ErrTimeout, which it also is
-		return out, refuse(http.StatusUnprocessableEntity, "this document took too much memory to convert: make it smaller; nothing was written")
+		return refuse(http.StatusUnprocessableEntity, "this document took too much memory to convert: make it smaller; nothing was written")
 	case errors.Is(err, dsl.ErrTimeout):
-		return out, refuse(http.StatusUnprocessableEntity, "this document took too long to convert: make it smaller; nothing was written")
+		return refuse(http.StatusUnprocessableEntity, "this document took too long to convert: make it smaller; nothing was written")
 	default:
 		s.log.Warn("markdown not applied", "scene", id, "err", err)
-		return out, refuse(http.StatusUnprocessableEntity, "this document could not be converted: its stored records are damaged or too deeply nested; nothing was written")
+		return refuse(http.StatusUnprocessableEntity, "this document could not be converted: its stored records are damaged or too deeply nested; nothing was written")
 	}
 
 	if err := s.stillMay(ctx, c, scopeWrite); err != nil {
-		return out, err
+		return err
 	}
-	write := store.DocumentWrite{Last: *version, Update: applied.Update, State: applied.State, MaxBytes: dsl.MaxDocument}
+	write := store.DocumentWrite{Last: last, Update: applied.Update, State: applied.State, MaxBytes: dsl.MaxDocument}
 	if applied.Damaged {
 		write.State = nil
 	}
@@ -325,16 +417,16 @@ func (s *Server) agentWriteDocument(ctx context.Context, c *agentCall, id, markd
 	out.Version, err = s.store.WriteDocument(ctx, id, write)
 	switch {
 	case errors.Is(err, store.ErrConflict):
-		return out, changed
+		return errDocumentChanged
 	case errors.Is(err, store.ErrTooLarge):
-		return out, tooLarge
+		return documentTooLarge()
 	case err != nil:
-		return out, err
+		return err
 	}
 	if len(write.Update) > 0 {
 		// Only that it changed: whoever has it open reads it by the door they came in.
 		s.hub.Notify(id, "document", nil)
 	}
 	out.Warnings = append([]string{}, warnings...)
-	return out, nil
+	return nil
 }

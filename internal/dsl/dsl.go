@@ -473,6 +473,11 @@ func host(vm *goja.Runtime) *timers {
 		}
 		return base64.StdEncoding.EncodeToString(b)
 	})
+	// The edits of a document's Markdown are made here, by the code that makes those of a
+	// drawing's code: the script reads the document, gives the text and stores what comes back.
+	_ = vm.Set("drawReplaceOnce", func(text, edits string, limit int) goja.Value {
+		return vm.ToValue(replaceForScript(text, edits, limit))
+	})
 	console := vm.NewObject()
 	for _, level := range []string{"log", "info", "warn", "error", "debug"} {
 		_ = console.Set(level, nothing)

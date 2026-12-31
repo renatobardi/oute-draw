@@ -8,8 +8,9 @@ import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@t
 import * as Y from "yjs";
 
 import { DOC_FIELD, Figure, baseExtensions } from "../document/schema.ts";
-import { applyMarkdown, type Applied } from "./applyMarkdown.ts";
+import { MAX_DOCUMENT, applyMarkdown, type Applied } from "./applyMarkdown.ts";
 import { documentForAgent } from "./document.ts";
+import { editDocument } from "./editDocument.ts";
 import { keyOf } from "./mergeDocument.ts";
 import { MAX_DEPTH, MAX_PARTS } from "./parseMarkdown.ts";
 
@@ -322,10 +323,14 @@ test("a mudança do agente e a de uma pessoa, da mesma base, se juntam sem perde
     "novo colado no mudado": ["um\n\ndois\n\nnovo\n\nO três\n\nquatro\n\ncinco", ["um", "dois", "novo", "O três da pessoa", "quatro", "cinco"]],
   };
   for (const [name, [markdown, want]] of Object.entries(cases)) {
-    const { update } = applied([base], markdown);
-    const got = texts(base, update, person);
-    assert.deepEqual(got, want, name);
-    assert.deepEqual(texts(base, person, update), got, `${name}: em qualquer ordem`);
+    // Com e sem o escopo read: quem não pode ler também não apaga o que a pessoa digita.
+    for (const blind of [false, true]) {
+      const answer = applyMarkdown([base], markdown, blind);
+      assert.ok("state" in answer, name);
+      const got = texts(base, answer.update, person);
+      assert.deepEqual(got, want, `${name}, sem read: ${blind}`);
+      assert.deepEqual(texts(base, person, answer.update), got, `${name}: em qualquer ordem`);
+    }
   }
 });
 
@@ -620,4 +625,256 @@ test("o estado que pode ficar no lugar dos registros: com o que espera um regist
   assert.equal(readBack(out.state, parts[0]), "antes um dois\n\nnovo\n", "a primeira chega depois, e a que esperava aparece");
 
   assert.equal(applied([...log, new Uint8Array([9, 9, 9, 9])], "x").damaged, true);
+});
+
+/** Um documento de muitas cópias: apagado, cada bloco deixa uma marca própria, e o resultado junto cresce. */
+const byManyHands = (count: number) => {
+  const doc = new Y.Doc();
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  for (let i = 0; i < count; i++) {
+    doc.clientID = 1000 + i;
+    fragment.insert(i, [new Y.XmlElement("paragraph")]);
+  }
+  return Y.encodeStateAsUpdate(doc);
+};
+/** Um parágrafo digitado por duas pessoas, letra a letra: ele ocupa gravado muito mais do que ocupa escrito. */
+const typedByTwo = (letters: number, first = 1) => {
+  const doc = new Y.Doc();
+  const paragraph = new Y.XmlElement("paragraph");
+  const text = new Y.XmlText();
+  paragraph.insert(0, [text]);
+  doc.getXmlFragment(DOC_FIELD).insert(0, [paragraph]);
+  for (let i = 0; i < letters; i++) {
+    doc.clientID = first + (i % 2);
+    text.insert(i, "a");
+  }
+  return Y.encodeStateAsUpdate(doc);
+};
+/** Muitos parágrafos, cada um digitado por duas pessoas, letra a letra: apagado, cada um deixa a sua marca. */
+const paragraphsByTwo = (paragraphs: number, letters: number) => {
+  const doc = new Y.Doc();
+  const fragment = doc.getXmlFragment(DOC_FIELD);
+  for (let p = 0; p < paragraphs; p++) {
+    doc.clientID = 1;
+    const text = new Y.XmlText();
+    const paragraph = new Y.XmlElement("paragraph");
+    paragraph.insert(0, [text]);
+    fragment.insert(p, [paragraph]);
+    for (let i = 0; i < letters; i++) {
+      doc.clientID = 1 + (i % 2);
+      text.insert(i, "a");
+    }
+  }
+  return Y.encodeStateAsUpdate(doc);
+};
+/** Cada `[a]` repete o endereço: um texto curto que dá um documento do tamanho que se quiser. */
+const linked = (links: number) => `[a]: https://example.com/${"x".repeat(10_000)}\n\n${"[a] b ".repeat(links)}`;
+
+test("sem o escopo read, o 413 sai só do Markdown enviado ou só do gravado, e nunca dos dois juntos", () => {
+  const blind = (old: Uint8Array[], markdown: string) => {
+    const answer = applyMarkdown(old, markdown, true);
+    return "state" in answer ? { ownWarnings: answer.ownWarnings } : answer;
+  };
+  // Cada resposta sobre o vazio é a do Markdown sozinho: 80 passa do teto do texto, e 75 não.
+  const texts = [0, 1, 60, 75, 80, 88, 101].map((links) => linked(links));
+  const alone = texts.map((markdown) => blind([], markdown));
+  assert.deepEqual(alone.map((a) => "tooLarge" in a), [false, false, false, false, true, true, true]);
+  const garbage = new Uint8Array([9, 9, 9, 9]);
+  // O que apagar os blocos não tira: outro tipo na raiz, e o que chegou sem aquilo de que depende.
+  const beside = () => {
+    const doc = new Y.Doc();
+    doc.getXmlFragment(DOC_FIELD).insert(0, [new Y.XmlElement("paragraph")]);
+    doc.getMap("outro").set("k", "x".repeat(300_000));
+    return Y.encodeStateAsUpdate(doc);
+  };
+  const orphan = () => {
+    const doc = new Y.Doc();
+    const text = new Y.XmlText();
+    doc.getXmlFragment(DOC_FIELD).insert(0, [text]);
+    const before = Y.encodeStateVector(doc);
+    text.insert(0, "x".repeat(300_000));
+    return Y.encodeStateAsUpdate(doc, before);
+  };
+  const docs: Record<string, [Uint8Array[], "o que o vazio responde" | "o gravado recusa tudo"]> = {
+    "300 KB fora do documento": [[beside()], "o gravado recusa tudo"],
+    "300 KB sem aquilo de que dependem": [[orphan()], "o gravado recusa tudo"],
+    "4.000 cópias": [[byManyHands(4_000)], "o que o vazio responde"],
+    "12.000 cópias": [[byManyHands(12_000)], "o que o vazio responde"],
+    "20.000 cópias": [[byManyHands(20_000)], "o gravado recusa tudo"],
+    "30.000 cópias": [[byManyHands(30_000)], "o gravado recusa tudo"],
+    "um parágrafo digitado a dois": [[typedByTwo(80_000)], "o que o vazio responde"],
+    "2.000 parágrafos digitados a dois": [[paragraphsByTwo(2_000, 20)], "o que o vazio responde"],
+    "2.000 parágrafos digitados a dois e um registro estragado": [[paragraphsByTwo(2_000, 20), garbage], "o gravado recusa tudo"],
+    "500 parágrafos digitados a dois e um registro estragado": [[paragraphsByTwo(500, 20), garbage], "o que o vazio responde"],
+    "4.000 cópias e um registro estragado": [[byManyHands(4_000), garbage], "o que o vazio responde"],
+    "12.000 cópias e um registro estragado": [[byManyHands(12_000), garbage], "o gravado recusa tudo"],
+  };
+  for (const [name, [old, want]] of Object.entries(docs)) {
+    for (const [i, markdown] of texts.entries()) {
+      const expected = want === "o gravado recusa tudo" && !("tooLarge" in alone[i]) ? { storedTooLarge: true } : alone[i];
+      assert.deepEqual(blind(old, markdown), expected, `${name}, ${markdown.length} caracteres`);
+    }
+  }
+  // Com o mesmo texto já lá, também.
+  for (const [i, markdown] of texts.entries()) if (!("tooLarge" in alone[i])) assert.deepEqual(blind([applied([], markdown).state], markdown), alone[i]);
+});
+
+test("sem o escopo read, a junção que não cabe dá lugar ao texto inteiro, mesmo com o maior número de cópia em uso", () => {
+  // O parágrafo digitado a dois fica, e com o resto passaria de 1 MiB; as duas cópias têm os dois maiores números.
+  const old = typedByTwo(80_000, 0xfffffffe);
+  const markdown = `${"a".repeat(80_000)}\n\n${linked(60)}`;
+  const answer = applyMarkdown([old], markdown, true);
+  assert.ok("state" in answer, JSON.stringify(answer));
+  const empty = applyMarkdown([], markdown, true);
+  assert.ok("state" in empty);
+  assert.equal(readBack(answer.state), readBack(empty.state));
+  assert.equal(readBack(old, answer.update), readBack(empty.state), "o registro que se soma leva ao mesmo texto");
+  assert.deepEqual(answer.ownWarnings, empty.ownWarnings);
+  // E quem pode ler recebe a recusa de sempre.
+  assert.deepEqual(applyMarkdown([old], markdown), { tooLarge: true });
+});
+
+test("sem o escopo read, o que fica é o texto mandado, e só ele", () => {
+  for (const old of [[typedByTwo(100)], [byManyHands(10)], [stored(p(t("antes")))]]) {
+    const answer = applyMarkdown(old, "depois\n", true);
+    assert.ok("state" in answer);
+    assert.equal(readBack(answer.state), "depois\n");
+    assert.equal(readBack(...old, answer.update), "depois\n", "o registro que se soma leva ao mesmo texto");
+  }
+});
+
+test("sem o escopo read, o maior texto que cabe sozinho entra no lugar do maior gravado que não é recusado", () => {
+  const blind = (old: Uint8Array[], markdown: string) => applyMarkdown(old, markdown, true);
+  // O gravado: um parágrafo digitado a dois e 1.500 parágrafos escritos de uma vez, que o texto repete e por isso a
+  // junção mantém, e o maior número de parágrafos vazios, cada um de uma cópia, que ainda não é recusado por si.
+  const [letters, kept] = [56_000, 1_500];
+  const heavy = (copies: number) => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, typedByTwo(letters));
+    const fragment = doc.getXmlFragment(DOC_FIELD);
+    doc.clientID = 3;
+    for (let i = 0; i < kept; i++) {
+      const paragraph = new Y.XmlElement("paragraph");
+      paragraph.insert(0, [new Y.XmlText(`fica ${i}`)]);
+      fragment.insert(1 + i, [paragraph]);
+    }
+    for (let i = 0; i < copies; i++) {
+      doc.clientID = 1000 + i;
+      fragment.insert(1 + kept + i, [new Y.XmlElement("paragraph")]);
+    }
+    return Y.encodeStateAsUpdate(doc);
+  };
+  let [fits, refused] = [4_000, 20_000];
+  while (refused - fits > 100) {
+    const middle = (fits + refused) >> 1;
+    if ("storedTooLarge" in blind([heavy(middle)], "x\n")) refused = middle;
+    else fits = middle;
+  }
+  const old = heavy(fits);
+  // O texto: os mesmos parágrafos com um novo depois de cada um, que a junção põe um a um antes de não caber (cada um
+  // deixa a sua marca ao sair), e o endereço repetido até o teto do texto.
+  const many = `${"a".repeat(letters)}\n\n${Array.from({ length: kept }, (_, i) => `fica ${i}\n\nentra ${i}\n\n`).join("")}`;
+  const text = (links: number) => `${many}${linked(links)}`;
+  let [under, over] = [0, 101];
+  while (over - under > 1) {
+    const middle = (under + over) >> 1;
+    if ("tooLarge" in blind([], text(middle))) over = middle;
+    else under = middle;
+  }
+  assert.ok(under > 20 && text(under).length < 100_000, `${under} endereços com ${2 * kept} parágrafos, ${text(under).length} caracteres`);
+  const empty = blind([], text(under));
+  assert.ok("state" in empty);
+  const answer = blind([old], text(under));
+  assert.ok("state" in answer, JSON.stringify(answer).slice(0, 200));
+  assert.ok(answer.state.length <= MAX_DOCUMENT, `${answer.state.length} bytes guardados`);
+  // O que fica é o gravado apagado, as marcas do que a junção pôs e o texto: perto do teto, ou não é o caso.
+  assert.ok(answer.state.length > MAX_DOCUMENT - 150_000, `${answer.state.length} bytes guardados: longe do teto`);
+  assert.ok(answer.state.length > empty.state.length + 200_000 + kept * 10, `${answer.state.length} bytes guardados, ${empty.state.length} do texto sozinho`);
+  assert.equal(readBack(answer.state), readBack(empty.state));
+  assert.equal(readBack(old, answer.update), readBack(empty.state), "o registro que se soma leva ao mesmo texto");
+});
+
+/**
+ * Trocas ao acaso em documentos ao acaso, uma ou duas por chamada, cada uma num texto sorteado: quantas chamadas foram
+ * feitas, quantas recusadas, em quantas uma pessoa digitava em outro bloco e quantas tinham duas trocas.
+ */
+const randomEdits = (seed: number, plain: boolean, count: number) => {
+  const { below, make } = randomDocuments(seed, plain);
+  const plainOf = (text: Y.XmlText) => (text.toDelta() as { insert: unknown }[]).map((d) => (typeof d.insert === "string" ? d.insert : "")).join("");
+  const seen = { done: 0, refused: 0, typed: 0, two: 0 };
+  for (let i = 0; i < count; i++) {
+    const nodes = make();
+    const doc = opened(stored(...nodes));
+    const texts = textsOf(doc.getXmlFragment(DOC_FIELD));
+    if (!texts.length) continue;
+    /** Onde cada trecho está: o texto e a posição nele. O segundo, quando há, pode ficar no mesmo bloco. */
+    const passages = [{ text: below(texts.length), at: 0, old: "ALVOQ", fresh: "NOVOQ" }];
+    const second = below(texts.length);
+    if (below(2)) passages.push({ text: second, at: 0, old: "ALVOR", fresh: "NOVOR" });
+    for (const passage of passages) {
+      passage.at = below(plainOf(texts[passage.text]).length + 1);
+      // Um trecho não entra no meio do outro.
+      const [first] = passages;
+      if (passage !== first && passage.text === first.text && passage.at > first.at && passage.at < first.at + first.old.length) passage.at = first.at;
+      if (passage !== first && passage.text === first.text && passage.at <= first.at) first.at += passage.old.length;
+      texts[passage.text].insert(passage.at, passage.old);
+    }
+    const base = Y.encodeStateAsUpdate(doc);
+    const why = `${plain ? "simples " : ""}${i}: ${JSON.stringify(content(base))}\n${readBack(base)}`;
+    const answer = editDocument([base], (markdown) => {
+      for (const [n, { old, fresh }] of passages.entries()) {
+        if (markdown.split(old).length !== 2) return { refused: { edit: n + 1, count: markdown.split(old).length - 1 } };
+        markdown = markdown.replace(old, fresh);
+      }
+      return { text: markdown, edits: passages.map(({ old, fresh }) => ({ old, new: fresh })) };
+    });
+    // A leitura pode escrever o trecho duas vezes (um endereço repetido): a troca nem começa.
+    if ("refused" in answer) continue;
+    if ("unkept" in answer) {
+      // No documento que o Markdown devolve igual não há o que recusar.
+      assert.ok(!plain, `${JSON.stringify(answer)}\n${why}`);
+      seen.refused++;
+      continue;
+    }
+    assert.ok("state" in answer, `${JSON.stringify(answer)}\n${why}`);
+    seen.done++;
+    if (passages.length > 1) seen.two++;
+
+    // O que tinha de acontecer no gravado: só o texto de cada trecho muda.
+    const wanted = opened(base);
+    const own = textsOf(wanted.getXmlFragment(DOC_FIELD));
+    wanted.transact(() => {
+      for (const { text, old, fresh } of passages) {
+        // O novo entra antes de o velho sair, com a formatação dele.
+        const at = plainOf(own[text]).indexOf(old);
+        own[text].insert(at + 1, fresh);
+        own[text].delete(at, 1);
+        own[text].delete(at + fresh.length, old.length - 1);
+      }
+    });
+    same(content(base, answer.update as Uint8Array), content(Y.encodeStateAsUpdate(wanted)), why);
+
+    // Uma pessoa digita no fim de um texto, o do trecho também, sobre o documento de antes, e o registro chega depois.
+    const person = opened(base);
+    const others = textsOf(person.getXmlFragment(DOC_FIELD));
+    const other = below(others.length);
+    const before = Y.encodeStateVector(person);
+    others[other].insert(plainOf(others[other]).length, "DIGITADO");
+    const typed = Y.encodeStateAsUpdate(person, before);
+    own[other].insert(plainOf(own[other]).length, "DIGITADO");
+    same(content(base, answer.update as Uint8Array, typed), content(Y.encodeStateAsUpdate(wanted)), `com a pessoa digitando: ${why}`);
+    seen.typed++;
+  }
+  return seen;
+};
+
+test("ao acaso: a troca de um trecho deixa o resto como está gravado, ou é recusada", (context) => {
+  // Com tudo o que a leitura escreve torto: a recusa existe, e não é a saída de sempre.
+  const hostile = randomEdits(519, false, 1500);
+  context.diagnostic(`com o que a leitura escreve torto: ${JSON.stringify(hostile)}`);
+  assert.ok(hostile.done > hostile.refused && hostile.refused > 100 && hostile.typed > 300 && hostile.two > 100, JSON.stringify(hostile));
+  // Sem nada disso, toda troca é feita.
+  const plain = randomEdits(520, true, 500);
+  context.diagnostic(`sem nada disso: ${JSON.stringify(plain)}`);
+  assert.ok(plain.done > 400 && plain.typed > 200 && plain.two > 100, JSON.stringify(plain));
 });

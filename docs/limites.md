@@ -116,7 +116,8 @@ desenho, e o tempo, a soma deles.
 
 ## Documento lido e gravado por agente
 
-`get_document`, `update_document` e `GET` e `PUT /api/v1/scenes/{id}/document`, além dos limites da API de agentes.
+`get_document`, `update_document`, `edit_document` e `GET` e `PUT /api/v1/scenes/{id}/document` e
+`POST …/document/edits`, além dos limites da API de agentes.
 
 | O quê | Limite | Acima dele |
 |---|---|---|
@@ -124,11 +125,17 @@ desenho, e o tempo, a soma deles.
 | Markdown lido | 4 MiB; a conversão para ao passar disso. Na ferramenta do MCP, 512 KiB (a REST entrega até 4 MiB) | 413 |
 | Markdown gravado | 100.000 bytes; 20 níveis de lista e citação; 12.000 partes ([o que conta](documento.md#markdown-no-documento)); o resultado, 1 MiB | 413 (tamanho) ou 422 |
 | Registros de um documento gravado por agente | 100, ou 768 KiB somados: a gravação que chega aí deixa um registro só, equivalente. Com registro estragado, não junta | 413 ao passar de 1 MiB |
-| Uma conversão e 672 MiB de memória (as do interpretador) | 422 |
-| Conversões de agente ao mesmo tempo, no servidor, somando leituras e gravações | 1 | as outras esperam a vez |
+| Uma conversão | 20 s e 672 MiB de memória (as do interpretador) | 422 |
+| Trocas numa chamada de `edit_document` | 100; o texto que resulta, 100.000 bytes e o que a gravação aceita | 400 ou 413 |
+| O que nenhuma troca de `edit_document` toca | Fica como está gravado: bloco, item, linha e célula; no bloco do trecho, só o que cada troca mudou é mudado; o que nenhum `old` cita não sai nem é escrito de novo. Quando não dá para garantir (a troca parte, junta ou muda o tipo de um bloco, ou muda a formatação, sem citar o texto que sai ou muda, a troca parte ou junta um texto com uma quebra de linha, o parágrafo ou código é grande demais para comparar, o trecho está num bloco que a leitura junta ou reparte, numa lista, citação ou tabela com parte que não se lê de volta uma a uma, num documento com leitura acima de 200.000 caracteres ou que não se converte de volta, ou entre blocos ou itens iguais demais), a troca é recusada e nada é gravado. Se o texto que resulta passa de 100.000 bytes, vale o 413 da linha acima | 422 |
+| Uma chamada de `edit_document` | 1 conversão por tentativa (ler, trocar, gravar e ler o resultado, com o documento aberto uma vez), com 20 s (senão, 422); a espera pela vez, até 30 s por tentativa, com a pausa para a exportação dentro (senão, 503); até 3 tentativas quando alguém grava no meio | 409 |
+| Uma chamada que converte um documento: leitura, gravação ou troca | 100 s ao todo, somando fila, pausas, conversões e tentativas; o proxy espera 120 s pelo app. Sem tempo para mais uma conversão, a chamada para e nada é gravado | 503, ou 409 se alguém gravou |
+| Markdown que sozinho faz um documento grande, num token sem `read` | 768 KiB de documento, contando 32 bytes por bloco do texto e por item de lista | 413 |
+| Documento gravado que não deixa lugar para esse Markdown, ou pesado demais para juntar, num token sem `read` | 255 KiB com tudo apagado; com registro estragado, 255 KiB de registros mais a mudança que apaga tudo; 100.000 pedaços (cada trecho escrito de uma vez é um) | 413 |
+| Conversões de agente ao mesmo tempo, no servidor, somando leituras, gravações e trocas | 1 | as outras esperam a vez |
 | Lugares na fila, por workspace | 1: os outros pedidos do workspace esperam atrás dele, sem passar na frente dos demais | |
-| Espera pela vez | 30 s | 503 |
-| Exportação de workspace convertendo | a conversão de agente espera até 10 s antes de começar; a que já começou é interrompida uma vez e refeita | |
+| Espera pela vez | 30 s, com a pausa para a exportação dentro | 503 |
+| Exportação de workspace convertendo | a conversão de agente espera até 10 s antes de começar, dentro dos 30 s da vez; a que já começou é interrompida uma vez e refeita, se a chamada ainda tem os 20 s de uma conversão | 503 sem esse tempo |
 
 A exportação que encontra o conversor ocupado tenta de novo, dentro dos 2 min dela.
 

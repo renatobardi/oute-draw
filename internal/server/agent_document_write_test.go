@@ -10,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -768,4 +769,186 @@ func writesOfAnother(t *testing.T, e *env, texts ...string) time.Duration {
 	start := time.Now()
 	took("the export", func() resp { return e.do("GET", exportPath, bob, nil) })
 	return time.Since(start)
+}
+
+// byOne is a paragraph of that many letters, written at once by one person.
+func byOne(letters int) []byte {
+	d := &ydoc{client: browser}
+	d.text(d.element(yref{yroot, -1}, "paragraph"), strings.Repeat("a", letters))
+	return d.update()
+}
+
+// typedByTwo is a paragraph that two people typed a letter each in turn: every letter is a piece
+// of its own, and none joins the one beside it.
+func typedByTwo(letters int) []byte {
+	var by [2][]byte
+	// Client 1: the paragraph (clock 0), its text (clock 1) and the first letter (clock 2).
+	by[0] = ystring(yuint(ystring(yuint(append(by[0], 7), 1), "document"), 3), "paragraph")
+	by[0] = yuint(yuint(yuint(append(by[0], 7, 0), 1), 0), 6)
+	by[0] = ystring(yuint(yuint(append(by[0], 4, 0), 1), 1), "a")
+	for i := 1; i < letters; i++ {
+		// The letter before is of the other: client 1 has the even ones, from clock 2, and client 2
+		// the odd ones, from clock 0.
+		who, left := i%2, [2]int{2, i/2 - 1}
+		if who == 1 {
+			left = [2]int{1, 2 + i/2}
+		}
+		by[who] = ystring(yuint(yuint(append(by[who], 4|0x80), left[0]), left[1]), "a")
+	}
+	out := yuint(nil, 2)
+	out = append(yuint(yuint(yuint(out, (letters+1)/2+2), 1), 0), by[0]...)
+	out = append(yuint(yuint(yuint(out, letters/2), 2), 0), by[1]...)
+	return yuint(out, 0)
+}
+
+// byManyHands is a document of empty paragraphs, each by a copy of its own, in Yjs encoding v1:
+// deleted, every one leaves a mark of its own, and what results of a write over it grows.
+func byManyHands(count int) []byte {
+	out := yuint(nil, count)
+	for i := range count {
+		out = yuint(yuint(yuint(out, 1), 1000+i), 0) // one struct of this client, from clock 0
+		if i == 0 {
+			out = ystring(yuint(append(out, 7), 1), "document")
+		} else {
+			out = yuint(yuint(append(out, 7|0x80), 1000+i-1), 0)
+		}
+		out = ystring(yuint(out, 3), "paragraph")
+	}
+	return append(out, 0)
+}
+
+// linked is a short Markdown that makes a document as large as wanted: each "[a]" repeats the
+// address. 101 of them are a little under dsl.MaxDocument.
+func linked(links int) string {
+	return "[a]: https://example.com/" + strings.Repeat("x", 10_000) + "\n\n" + strings.Repeat("[a] b ", links)
+}
+
+// A token that does not read gets, for each Markdown, either the answer it would get over an
+// empty document, or the one the stored document gives to every Markdown that is not too large by
+// itself: the two reasons of a 413 do not mix, however much was written there and by how many
+// (inherited from the audit of #518).
+func TestTheSizeRefusalOfAWriteOnlyTokenDoesNotDependOnTheDocument(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	reads, writes := e.token(editor, "read", "write"), e.token(editor, "write")
+	const storedTooLarge = "413 the stored document is too large to be changed without the read scope; nothing was written []"
+	answer := func(over string, stored [][]byte, markdown string) string {
+		made := e.create(reads, "")
+		var version int64
+		switch {
+		case over == "the same text":
+			var out documentWritten
+			e.want(e.writeDoc(reads.Secret, made.ID, markdown, -1), 200).json(t, &out)
+			version = out.Version
+		case len(stored) > 0:
+			for _, record := range stored {
+				e.storeUpdates(made.ID, record)
+			}
+			e.sqlRow(`SELECT max(id) FROM scene_doc_updates WHERE scene_id = $1`, []any{made.ID}, &version)
+		}
+		before := e.records(made.ID)
+		r := e.writeDoc(writes.Secret, made.ID, markdown, version)
+		if r.status != 200 && e.records(made.ID) != before {
+			t.Errorf("%s: a refused write changed the document", over)
+		}
+		var out struct {
+			Error    string
+			Warnings []string
+		}
+		r.json(t, &out)
+		warnings := slices.DeleteFunc(out.Warnings, func(w string) bool { return w == writeOnlyWarning }) // there is one only over a document
+		return fmt.Sprint(r.status, " ", out.Error, " ", warnings)
+	}
+	for links, want := range map[int]string{0: "200", 1: "200", 75: "200", 80: "413", 101: "413"} {
+		markdown := linked(links)
+		empty := answer("nothing", nil, markdown)
+		if !strings.HasPrefix(empty, want) || empty == storedTooLarge {
+			t.Errorf("%d links over nothing = %.200s, want %s", links, empty, want)
+		}
+		for _, c := range []struct {
+			over   string
+			stored [][]byte
+			want   string
+		}{
+			{"the same text", nil, empty},
+			{"4000 copies", [][]byte{byManyHands(4_000)}, empty},
+			{"12000 copies", [][]byte{byManyHands(12_000)}, empty},
+			// With everything erased it still keeps too much.
+			{"20000 copies", [][]byte{byManyHands(20_000)}, storedTooLarge},
+			// More pieces than are joined with the heaviest Markdown in the time and memory of a conversion.
+			{"107,000 letters typed by two", [][]byte{typedByTwo(107_000)}, storedTooLarge},
+			// A record that cannot be read: the records stay, and what counts is them.
+			{"200 KB and a damaged record", [][]byte{byOne(200_000), []byte("isto não é um registro")}, empty},
+			{"600 KB and a damaged record", [][]byte{byOne(600_000), []byte("isto não é um registro")}, storedTooLarge},
+		} {
+			// A Markdown too large by itself is refused before the stored document is opened.
+			if !strings.HasPrefix(empty, "200") {
+				c.want = empty
+			}
+			if got := answer(c.over, c.stored, markdown); got != c.want {
+				t.Errorf("%d links over %s = %.200s, want %.200s", links, c.over, got, c.want)
+			}
+		}
+	}
+}
+
+// The number that names each copy of the document is drawn among few in the server's
+// interpreter, so whoever wrote before may have had any of them. The text of a write without the
+// read scope stays all the same.
+func TestTheTextWrittenWithoutReadStaysWhoeverWroteBefore(t *testing.T) {
+	e := setup(t)
+	full := e.token(editor, "read", "write")
+	writeOnly := e.token(editor, "write")
+	made := e.create(full, "")
+	for client := 1; client < 256; client++ {
+		d := &ydoc{client: client}
+		d.text(d.element(yref{yroot, -1}, "paragraph"), strings.Repeat("a", 100))
+		e.storeUpdates(made.ID, d.update())
+	}
+	version := e.readDoc(full.Secret, made.ID).Version
+	e.want(e.writeDoc(writeOnly.Secret, made.ID, "o texto novo\n", version), 200)
+	if got := e.readDoc(full.Secret, made.ID).Markdown; got != "o texto novo\n" {
+		t.Errorf("after the write: %.100q", got)
+	}
+}
+
+// What a person types at the same time, in a passage the agent did not change, stays (#518):
+// with and without the read scope, whether the text written is the same or another passage of it
+// changed. The person starts from the document as it was before the write.
+func TestWhatAPersonTypesMeanwhileStaysWithAndWithoutRead(t *testing.T) {
+	e := setup(t)
+	e.srv.agentLimit = newLimiter(6000, 1000)
+	full := e.token(editor, "read", "write")
+	writeOnly := e.token(editor, "write")
+	for name, tok := range map[string]tokenResp{"with read": full, "without read": writeOnly} {
+		for markdown, want := range map[string]string{
+			"um\n\ndois\n":          "um\n\ndois e a pessoa\n",
+			"um mudado\n\ndois\n":   "um mudado\n\ndois e a pessoa\n",
+			"novo\n\num\n\ndois\n":  "novo\n\num\n\ndois e a pessoa\n",
+			"dois\n":                "dois e a pessoa\n",
+			"um\n\ndois\n\nfinal\n": "um\n\ndois e a pessoa\n\nfinal\n",
+		} {
+			made := e.create(full, "")
+			update, at := paragraphs("um", "dois")
+			e.storeUpdates(made.ID, update)
+			version := e.readDoc(full.Secret, made.ID).Version
+			e.want(e.writeDoc(tok.Secret, made.ID, markdown, version), 200)
+			// It arrives after the write, and was made before it.
+			e.storeUpdates(made.ID, typed(browser, at[1], " e a pessoa"))
+			if got := e.readDoc(full.Secret, made.ID).Markdown; got != want {
+				t.Errorf("%s, %q: read %q, want %q", name, markdown, got, want)
+			}
+		}
+	}
+	// The same of a passage changed by edit_document, in the paragraph beside or in the one typed in.
+	for old, want := range map[string]string{"um": "UM\n\ndois e a pessoa\n", "do": "um\n\nDOis e a pessoa\n"} {
+		made := e.create(full, "")
+		update, at := paragraphs("um", "dois")
+		e.storeUpdates(made.ID, update)
+		e.want(e.editDoc(full.Secret, made.ID, -1, old, strings.ToUpper(old)), 200)
+		e.storeUpdates(made.ID, typed(browser, at[1], " e a pessoa"))
+		if got := e.readDoc(full.Secret, made.ID).Markdown; got != want {
+			t.Errorf("edit of %q: read %q, want %q", old, got, want)
+		}
+	}
 }

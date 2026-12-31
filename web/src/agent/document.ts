@@ -4,6 +4,7 @@
 // mudança que leva o documento gravado até ele.
 import "./documentHost.ts";
 import { MarkdownTooLarge, toAgentMarkdown, toMarkdown } from "../document/markdown.ts";
+import type { Edit } from "./quoted.ts";
 import { contentOf, open } from "./records.ts";
 
 const read = (updates: Uint8Array[]) => {
@@ -37,12 +38,26 @@ export const documentForAgent = (updates: Uint8Array[]): { unreadable: boolean; 
 
 const bytes = (updates: ArrayBuffer[]) => updates.map((u) => new Uint8Array(u));
 
+const apply = async (blind: boolean, markdown: string, updates: ArrayBuffer[]) => {
+  const { applyMarkdownText } = await import("./applyMarkdown.ts");
+  return applyMarkdownText(bytes(updates), markdown, blind);
+};
+
+/** As trocas de trechos: o servidor as faz no texto lido (internal/dsl/edits.go). */
+declare const drawReplaceOnce: (markdown: string, edits: string, limit: number) => Record<string, unknown>;
+
+const edit = async (edits: string, limit: string, updates: ArrayBuffer[]) => {
+  const { editDocumentText } = await import("./editDocument.ts");
+  return editDocumentText(bytes(updates), (markdown) => ({ ...drawReplaceOnce(markdown, edits, Number(limit)), edits: JSON.parse(edits) as Edit[] }));
+};
+
 Object.assign(globalThis, {
   drawDocument: (...updates: ArrayBuffer[]) => documentMarkdown(bytes(updates)),
   drawDocumentForAgent: (...updates: ArrayBuffer[]) => JSON.stringify(documentForAgent(bytes(updates))),
   // Carregado só na hora: o script roda de novo a cada chamada, e a leitura não paga pelo que não usa.
-  drawApplyMarkdown: async (markdown: string, ...updates: ArrayBuffer[]) => {
-    const { applyMarkdownText } = await import("./applyMarkdown.ts");
-    return applyMarkdownText(bytes(updates), markdown);
-  },
+  drawApplyMarkdown: (markdown: string, ...updates: ArrayBuffer[]) => apply(false, markdown, updates),
+  // O mesmo para quem não tem o escopo read.
+  drawApplyMarkdownUnread: (markdown: string, ...updates: ArrayBuffer[]) => apply(true, markdown, updates),
+  // A troca de trechos: ler, trocar, juntar e ler de novo, com o documento aberto uma vez.
+  drawEditDocument: (edits: string, limit: string, ...updates: ArrayBuffer[]) => edit(edits, limit, updates),
 });

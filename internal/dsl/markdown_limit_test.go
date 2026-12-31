@@ -72,3 +72,62 @@ func TestMarkdownWithinTheTimeLimit(t *testing.T) {
 		})
 	}
 }
+
+// ApplyMarkdownUnread, which a token that may not read takes (#519), builds the text alone
+// before it opens the document, and may replace everything after merging: the heaviest of the
+// cases above, over the document each made, within the same limit.
+func TestApplyMarkdownUnreadWithinTheTimeLimit(t *testing.T) {
+	e := documentEngine(t, ceiling{1, 3}.timeout())
+	t.Cleanup(e.Close)
+	ctx := context.Background()
+	heavy := map[string]bool{"table at the ceiling": true, "paragraphs from bold to italic": true, "figures": true}
+	ran := 0
+	for _, c := range hostileMarkdown() {
+		if !heavy[c.name] {
+			continue
+		}
+		ran++
+		t.Run(c.name, func(t *testing.T) {
+			made, err := e.ApplyMarkdown(ctx, nil, c.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			got, err := e.ApplyMarkdownUnread(ctx, [][]byte{made.State}, c.change)
+			t.Logf("unread: %v, %d bytes of document, %v", time.Since(start).Round(time.Millisecond), len(got.State), err)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if ran != len(heavy) {
+		t.Errorf("%d of %d cases are there", ran, len(heavy))
+	}
+	// A large document is opened once: a second copy of it does not fit in the memory. It is the
+	// largest of its kind that is changed without the read scope, in pieces.
+	t.Run("over a large stored document", func(t *testing.T) {
+		stored := [][]byte{typedByTwo(99_900)}
+		start := time.Now()
+		got, err := e.ApplyMarkdownUnread(ctx, stored, "um texto\n")
+		t.Logf("unread, large: %v, %d bytes stored, %d of document, %v", time.Since(start).Round(time.Millisecond), len(stored[0]), len(got.State), err)
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	// When what is kept and what comes in do not fit together, it merges, gives up and writes the
+	// text alone, within the same limit.
+	t.Run("what does not fit with what was there", func(t *testing.T) {
+		stored := [][]byte{typedByTwo(80_000)}
+		markdown := strings.Repeat("a", 80_000) + "\n\n[a]: https://example.com/" + strings.Repeat("x", 10_000) + "\n\n" + strings.Repeat("[a] b ", 60)
+		// Whoever reads is refused: the two do not fit together.
+		if _, err := e.ApplyMarkdown(ctx, stored, markdown); !errors.Is(err, ErrResultTooLarge) {
+			t.Fatalf("with the read scope: %v", err)
+		}
+		start := time.Now()
+		got, err := e.ApplyMarkdownUnread(ctx, stored, markdown)
+		t.Logf("unread, replaced: %v, %d bytes stored, %d of document, %v", time.Since(start).Round(time.Millisecond), len(stored[0]), len(got.State), err)
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+}

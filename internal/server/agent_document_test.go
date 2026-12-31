@@ -22,6 +22,9 @@ import (
 // ydoc writes the updates a browser would, by hand (Yjs, encoding v1): what a guest with an
 // edit link can store is any tree, far past what the editor lets a person make.
 type ydoc struct {
+	// client is who writes, and whose elements a parent refers to; 0 is the client 1, which is
+	// who an origin refers to.
+	client  int
 	structs []byte
 	items   int
 	clock   int
@@ -50,7 +53,7 @@ func (d *ydoc) item(at yref, sub string, ref byte, length int, content []byte) i
 		if at.parent == yroot {
 			d.structs = ystring(yuint(d.structs, 1), "document")
 		} else {
-			d.structs = yuint(yuint(yuint(d.structs, 0), 1), at.parent)
+			d.structs = yuint(yuint(yuint(d.structs, 0), max(d.client, 1)), at.parent)
 		}
 		if sub != "" {
 			d.structs = ystring(d.structs, sub)
@@ -89,8 +92,8 @@ func (d *ydoc) text(element int, s string) {
 }
 
 func (d *ydoc) update() []byte {
-	out := yuint(yuint(nil, 1), d.items) // one client, its structs
-	out = yuint(yuint(out, 1), 0)        // client 1, from clock 0
+	out := yuint(yuint(nil, 1), d.items)         // one client, its structs
+	out = yuint(yuint(out, max(d.client, 1)), 0) // from clock 0
 	return append(append(out, d.structs...), 0)
 }
 

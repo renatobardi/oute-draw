@@ -40,6 +40,7 @@ func (s *Server) agentRoutes() []agentRoute {
 		{method: "GET", path: "/api/v1/scenes/{id}", scope: scopeRead, handle: s.v1Scene, tools: []string{"get_scene"}},
 		{method: "GET", path: "/api/v1/scenes/{id}/document", scope: scopeRead, handle: s.v1Document, tools: []string{"get_document"}},
 		{method: "PUT", path: "/api/v1/scenes/{id}/document", scope: scopeWrite, handle: s.v1PutDocument, tools: []string{"update_document"}},
+		{method: "POST", path: "/api/v1/scenes/{id}/document/edits", scope: scopeWrite, handle: s.v1EditDocument, tools: []string{"edit_document"}},
 		{method: "DELETE", path: "/api/v1/scenes/{id}", scope: scopeWrite, handle: s.v1Trash, tools: []string{"trash_scene"}},
 		{method: "POST", path: "/api/v1/scenes/{id}/restore", scope: scopeWrite, handle: s.v1Restore, tools: []string{"restore_scene"}},
 		{method: "DELETE", path: "/api/v1/trash/{id}", scope: scopeDelete, handle: s.v1Purge, tools: []string{"delete_scene"}},
@@ -166,6 +167,25 @@ func (s *Server) v1PutDocument(w http.ResponseWriter, r *http.Request, c *agentC
 		return refuse(http.StatusBadRequest, "markdown is required")
 	}
 	out, err := s.agentWriteDocument(r.Context(), c, r.PathValue("id"), *body.Markdown, body.Version)
+	if err == nil {
+		writeJSON(w, http.StatusOK, out)
+	}
+	return err
+}
+
+func (s *Server) v1EditDocument(w http.ResponseWriter, r *http.Request, c *agentCall) error {
+	// What an edit answers, even when refused, tells what the text says.
+	if !c.can(scopeRead) {
+		return refuse(http.StatusForbidden, "editing passages of a document also needs the read scope")
+	}
+	var body struct {
+		Edits   []codeEdit `json:"edits"`
+		Version *int64     `json:"version"`
+	}
+	if !readJSON(w, r, &body) {
+		return nil
+	}
+	out, err := s.agentEditDocument(r.Context(), c, r.PathValue("id"), body.Edits, body.Version, maxAgentMarkdown)
 	if err == nil {
 		writeJSON(w, http.StatusOK, out)
 	}
