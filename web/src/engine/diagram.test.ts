@@ -3232,12 +3232,15 @@ type NaRede = { follow: DiagramFollower; cena: El[]; enviado: Map<string, string
  * Duas telas com atraso e empate de versão: na junção vale a versão maior e, no empate, o menor `versionNonce`, como na biblioteca
  * (`reconcileElements`) e no envio (`relay.ts`).
  */
-const duasNaRede = (semente: number, inicio: El[]) => {
+const duasNaRede = (semente: number, inicio: El[], quantas = 2, atraso = 3) => {
   const roll = dice(semente);
   const relogio = { agora: 0, passo: 0 };
   const selo = (e: El) => `${e.version} ${e.versionNonce}`;
   const sorteiaNonce = () => Math.floor(roll() * 1e9);
-  const telas: NaRede[] = [0, 1].map(() => ({ follow: followDiagram(() => relogio.agora), cena: inicio, enviado: new Map(inicio.map((e) => [e.id, selo(e)])), fila: [], arrastando: false, surda: false }));
+  /** Quantas peças cada tela mandou por ter mudado aqui (o que ela só recebeu não conta). */
+  const mandou = Array.from({ length: quantas }, () => 0);
+  const enviadas = mandou.map(() => [] as string[]);
+  const telas: NaRede[] = mandou.map(() => ({ follow: followDiagram(() => relogio.agora), cena: inicio, enviado: new Map(inicio.map((e) => [e.id, selo(e)])), fila: [], arrastando: false, surda: false }));
   for (const t of telas) t.follow.behind(t.cena, true);
   /** O que mudou de versão na tela ganha um desempate novo. */
   const escreve = (i: number, nova: El[]) => {
@@ -3250,8 +3253,10 @@ const duasNaRede = (semente: number, inicio: El[]) => {
     const novas = t.cena.filter((e) => t.enviado.get(e.id) !== selo(e));
     if (!novas.length) return;
     for (const e of novas) t.enviado.set(e.id, selo(e));
-    const fila = telas[1 - i].fila;
-    fila.push({ em: Math.max(fila.at(-1)?.em ?? 0, relogio.passo + 1 + Math.floor(roll() * 3)), els: novas, ordem: t.cena.map((e) => e.id) });
+    mandou[i] += novas.length;
+    enviadas[i].push(...novas.map((e) => e.id));
+    for (const outra of telas.filter((o) => o !== t))
+      outra.fila.push({ em: Math.max(outra.fila.at(-1)?.em ?? 0, relogio.passo + 1 + Math.floor(roll() * atraso)), els: novas, ordem: t.cena.map((e) => e.id) });
   };
   const recebe = (i: number) => {
     const t = telas[i];
@@ -3275,12 +3280,11 @@ const duasNaRede = (semente: number, inicio: El[]) => {
   const tique = () => {
     relogio.passo++;
     relogio.agora += 30;
-    recebe(0);
-    recebe(1);
+    telas.forEach((_, i) => recebe(i));
   };
   const esvazia = () => {
     for (let n = 0; telas.some((t) => t.fila.length); n++) {
-      assert.ok(n < 400, "as telas não param de escrever");
+      assert.ok(n < 400 + 20 * atraso, "as telas não param de escrever");
       tique();
     }
   };
@@ -3300,7 +3304,7 @@ const duasNaRede = (semente: number, inicio: El[]) => {
     segue(i, true);
     envia(i);
   };
-  return { telas, relogio, escreve, envia, segue, tique, esvazia, arrasta };
+  return { telas, mandou, enviadas, relogio, escreve, envia, segue, tique, esvazia, arrasta };
 };
 
 const UM_NIVEL = `cliente "Cliente"\ngrupo "Servidor" {\n  api "API"\n  banco "Banco"\n  fila "Fila"\n}\ncliente > api : pede\napi > banco : lê\napi > fila\nfila > banco\n`;
@@ -3421,4 +3425,415 @@ test("duas pessoas com atraso de rede movem ao mesmo tempo as duas pontas da mes
     assert.deepEqual(places(t1.cena), places(t2.cena), `sorteio ${semente}: telas iguais`);
     straightAngles(t1.cena, "dsl-e-1");
   }
+});
+
+/** Cenas dos casos da #641 que o teste de cima não percorre: conector reto e arco, três níveis, duas setas no mesmo par e seta de um nó nele mesmo. */
+const TRES_NIVEIS = `cliente "Cliente"\ngrupo "Fora" {\n  api "API"\n  grupo "Meio" {\n    banco "Banco"\n    grupo "Dentro" {\n      fila "Fila"\n      cache "Cache"\n    }\n  }\n}\ncliente > api : pede\napi > banco : lê\napi > banco : grava\nbanco > fila\nfila > cache : avisa\ncache > cache : expira\n`;
+
+/**
+ * A outra pessoa leva o quadro depois do gesto da primeira. `espera`: entre os dois gestos. `dura`: quanto o relógio anda em cada
+ * movimento do arrasto. Devolve o que cada tela que só assiste mandou durante o arrasto e as cenas do fim.
+ */
+const assisteAoArrasto = async (cena: El[], passo: string, quadro: string, { semente, quantas = 2, vezes = 1, espera = 1000, movimentos = 8, por = [40, -30] as [number, number], dura = 0, voltaAoLugar = false, teclas = 0, atraso = 3 }) => {
+  const inicio = cena.map((e, i) => ({ ...e, versionNonce: i }));
+  const rede = duasNaRede(semente, inicio, quantas, atraso);
+  const assistem = rede.telas.map((_, i) => i).filter((i) => i !== 1);
+  // Cada tela que assiste fez antes o gesto dela: a primeira move o passo pedido; uma terceira, outra peça do mesmo quadro.
+  const nos = vivos(inicio).filter((e) => dsl(e).k === "node").map((e) => unitOf(e)!);
+  const pecas = [`N:${passo}`, ...[...new Set(nos)].filter((u) => u !== `N:${passo}`).reverse()];
+  for (const [ordem, i] of assistem.entries()) {
+    const quem = new Set(inicio.filter((e) => unitOf(e) === pecas[ordem]).map((e) => e.id));
+    for (let v = 0; v < vezes; v++) {
+      rede.arrasta(i, quem, [7 + 3 * ordem, 9], 3);
+      rede.esvazia();
+    }
+  }
+  // As pontas a menos de 1 px do traçado do código, como a biblioteca as deixa (ver o teste de cima).
+  for (const t of rede.telas)
+    for (const seta of t.cena.filter((e) => e.type === "arrow" && !e.isDeleted)) {
+      t.cena = t.cena.map((e) => (e.id === seta.id ? { ...e, points: e.points.map((p: number[], k: number) => (k === e.points.length - 1 ? [p[0] + 0.3, p[1] + 0.3] : p)) } : e));
+      t.follow.behind(t.cena, true);
+    }
+  // O que alguma tela ainda consertou nesse preparo sai antes do arrasto: o que se conta depois é só o que o arrasto provoca.
+  rede.telas.forEach((_, i) => rede.envia(i));
+  rede.esvazia();
+  rede.relogio.agora += espera;
+  const antes = rede.telas[1].cena;
+  const doQuadro = new Set(antes.filter((e) => unitOf(e) === quadro).map((e) => e.id));
+  assert.ok(doQuadro.size, `o quadro ${quadro} existe`);
+  const ja = rede.enviadas.map((x) => x.length);
+  const andou = (e: El, d: [number, number]) => (doQuadro.has(e.id) ? { ...e, x: porId(antes).get(e.id)!.x + d[0], y: porId(antes).get(e.id)!.y + d[1], version: e.version + 1 } : e);
+  const t = rede.telas[1];
+  if (teclas) {
+    for (let k = 1; k <= teclas; k++) {
+      rede.escreve(1, t.cena.map((e) => (doQuadro.has(e.id) ? { ...e, x: e.x + 5, y: e.y + 5, version: e.version + 1 } : e)));
+      rede.segue(1, true);
+      rede.envia(1);
+      rede.tique();
+    }
+  } else {
+    t.arrastando = true;
+    for (let k = 1; k <= movimentos; k++) {
+      const f = voltaAoLugar && k === movimentos ? 0 : k / movimentos;
+      rede.escreve(1, t.cena.map((e) => andou(e, [Math.round(por[0] * f), Math.round(por[1] * f)])));
+      rede.segue(1, false);
+      rede.envia(1);
+      rede.relogio.agora += dura;
+      rede.tique();
+    }
+    t.arrastando = false;
+    rede.segue(1, false, true);
+    rede.segue(1, true);
+    rede.envia(1);
+  }
+  rede.esvazia();
+  const arrastado = rede.telas[1].cena;
+  const depoisDoArrasto = rede.telas.map((x) => x.cena);
+  // A seta que cruza a borda do quadro (só uma ponta anda) pode ser acertada por quem moveu a outra ponta: não conta.
+  const era = porId(antes);
+  const levadas = new Set(rede.enviadas[1].slice(ja[1]));
+  const saiu = (id: string) => levadas.has(id);
+  const cruza = (id: string) => {
+    const seta = era.get(id.replace(/-(pill|label)$/, ""));
+    return !!seta?.startBinding && !!seta.endBinding && saiu(seta.startBinding.elementId) !== saiu(seta.endBinding.elementId);
+  };
+  const mandou = assistem.map((i) => rede.enviadas[i].slice(ja[i]).filter((id) => !cruza(id)).length);
+  // O Ctrl+Z e o Ctrl+Shift+Z de quem arrastou: o que o gesto dela mudou volta ao que era, e de novo ao que ficou.
+  for (const alvo of [antes, arrastado]) {
+    const volta = porId(alvo);
+    rede.escreve(1, rede.telas[1].cena.map((e) => (volta.has(e.id) && !mesmoLugar(e, volta.get(e.id)!) ? { ...volta.get(e.id)!, version: e.version + 1 } : e)));
+    rede.segue(1, true);
+    rede.envia(1);
+    rede.esvazia();
+  }
+  // Doze segundos depois, com a mão de todos solta: ninguém escreve mais nada.
+  const [paradas, contadas] = [rede.telas.map((x) => x.cena), [...rede.mandou]];
+  rede.relogio.agora += 12_000;
+  rede.telas.forEach((_, i) => {
+    rede.segue(i, true);
+    rede.envia(i);
+  });
+  rede.esvazia();
+  assert.ok(rede.telas.every((x, i) => x.cena.every((e, k) => e.version === paradas[i][k].version)) && rede.mandou.every((n, i) => n === contadas[i]), "12 s depois as versões não mudam mais");
+  return { rede, antes, depoisDoArrasto, mandou };
+};
+
+test("quem só assiste não manda nada enquanto a outra pessoa leva o quadro, e as telas terminam iguais com as setas de dentro inteiras: 1 a 12 movimentos, saltos grandes, ida e volta, teclado, 0 a 13 s, duas e três telas, três conectores, três níveis, duas setas no mesmo par e seta no próprio nó (#589, #641)", async () => {
+  const cenas = [
+    { nome: "raia deitada", els: await scene(`${RAIA("direita")}um > quatro : dentro\n`), passo: "um", quadros: ["L:g1"] },
+    { nome: "raia em pé", els: await scene(`${RAIA("baixo")}um > quatro : dentro\n`), passo: "um", quadros: ["L:g1"] },
+    { nome: "três níveis, cotovelo", els: await scene(TRES_NIVEIS), passo: "api", quadros: ["L:g1", "L:g2"] },
+    { nome: "três níveis, reto", els: await scene(`estilo conector: reto\n${TRES_NIVEIS}`), passo: "api", quadros: ["L:g1"] },
+    { nome: "três níveis, arco", els: await scene(`estilo conector: arco\n${TRES_NIVEIS}`), passo: "api", quadros: ["L:g1"] },
+  ];
+  const jeitos = [
+    { nome: "1 movimento grande", movimentos: 1, por: [400, -300] as [number, number] },
+    { nome: "3 movimentos grandes", movimentos: 3, por: [400, -300] as [number, number] },
+    { nome: "12 movimentos de fração de pixel", movimentos: 12, por: [40, -30] as [number, number] },
+    { nome: "vai e volta", movimentos: 6, por: [90, 60] as [number, number], voltaAoLugar: true },
+    { nome: "logo em seguida", espera: 0 },
+    { nome: "9,9 s depois", espera: 9900 },
+    { nome: "10,1 s depois", espera: 10_100 },
+    { nome: "arrasto dos 8 aos 13 s", espera: 8000, movimentos: 10, dura: 500 },
+    { nome: "6 movimentos antes", vezes: 6 },
+    { nome: "1 toque de seta", teclas: 1 },
+    { nome: "6 toques de seta", teclas: 6 },
+    { nome: "três telas", quantas: 3 },
+    { nome: "mensagens 50 ms atrasadas", atraso: 2 },
+    { nome: "mensagens 500 ms atrasadas", atraso: 17 },
+    { nome: "mensagens 3 s atrasadas", atraso: 100 },
+  ];
+  let [combinacoes, conferidas] = [0, 0];
+  const falhas: string[] = [];
+  for (const cena of cenas)
+    for (const quadro of cena.quadros)
+      for (const jeito of jeitos)
+        for (let semente = 1; semente <= 4; semente++) {
+          const { rede, antes, depoisDoArrasto, mandou } = await assisteAoArrasto(cena.els, cena.passo, quadro, { ...jeito, semente });
+          combinacoes++;
+          const chave = `${cena.nome}, ${quadro}, ${jeito.nome}, semente ${semente}`;
+          if (mandou.some(Boolean)) falhas.push(`${chave}: quem só assistia mandou ${mandou.join(" e ")} peças`);
+          const era = porId(antes);
+          for (const [etapa, telas] of [["depois do arrasto", depoisDoArrasto], ["depois do Ctrl+Z e do Ctrl+Shift+Z", rede.telas.map((t) => t.cena)]] as const) {
+            const fim = telas[1];
+            if (telas.some((t) => diferentes(fim, t).length)) falhas.push(`${chave}, ${etapa}: as telas ficaram diferentes`);
+            const ficou = porId(fim);
+            const andou = (id: string) => [ficou.get(id)!.x - era.get(id)!.x, ficou.get(id)!.y - era.get(id)!.y];
+            // A seta cujas duas formas andaram o mesmo tanto anda junto com elas.
+            for (const seta of vivos(antes).filter((e) => e.type === "arrow" && e.startBinding && e.endBinding)) {
+              const [d, outra] = [andou(seta.startBinding.elementId), andou(seta.endBinding.elementId)];
+              if (Math.abs(d[0] - outra[0]) > 0.5 || Math.abs(d[1] - outra[1]) > 0.5) continue;
+              if (Math.abs(d[0]) + Math.abs(d[1]) > 1) conferidas++;
+              const dele = ficou.get(seta.id)!;
+              const fora = dele.points.length !== seta.points.length || seta.points.some((p: number[], k: number) => Math.abs(dele.x + dele.points[k][0] - (seta.x + p[0] + d[0])) > 0.5 || Math.abs(dele.y + dele.points[k][1] - (seta.y + p[1] + d[1])) > 0.5);
+              if (fora) falhas.push(`${chave}, ${etapa}: ${seta.id} ficou fora das formas`);
+            }
+          }
+        }
+  console.log(`# quem só assiste: ${combinacoes} combinações, ${conferidas} setas levadas conferidas, ${falhas.length} falhas`);
+  assert.ok(conferidas > combinacoes / 2, "os arrastos levam setas junto");
+  assert.equal(falhas.length, 0, falhas.join("\n"));
+});
+
+test("gestos ao mesmo tempo e cópia que chega atrasada: uma pessoa move um passo de dentro, ainda arrastando ou já solto, a outra leva o quadro por cima, e a primeira às vezes desfaz no meio; 200 rodadas com semente, atrasos de 30 ms a 3 s; as telas terminam iguais, e as rodadas com seta fora não passam das da `main` antes deste conserto (#589, #641, #646)", async () => {
+  const cenas = [
+    { nome: "raia", els: await scene(`${RAIA("direita")}um > quatro : dentro\n`), passo: "um", quadro: "L:g1" },
+    { nome: "grupo de um nível", els: await scene(UM_NIVEL), passo: "api", quadro: "L:g1" },
+    { nome: "grupo de dois níveis", els: await scene(GROUPS), passo: "banco", quadro: "L:g1" },
+  ];
+  let [rodadas, conferidas] = [0, 0];
+  const falhas: string[] = [];
+  for (let semente = 1; semente <= 200; semente++) {
+    const cena = cenas[semente % cenas.length];
+    const roll = dice(semente * 7919);
+    const inicio = cena.els.map((e, i) => ({ ...e, versionNonce: i }));
+    const atraso = [3, 3, 17, 100][Math.floor(roll() * 4)];
+    const rede = duasNaRede(semente, inicio, 2, atraso);
+    const unidade = (u: string) => new Set(inicio.filter((e) => unitOf(e) === u).map((e) => e.id));
+    const gestos = [
+      { i: 0, quem: unidade(`N:${cena.passo}`), por: [14, 18], passos: 6, comeca: 0 },
+      { i: 1, quem: unidade(cena.quadro), por: [40, -30], passos: 3 + Math.floor(roll() * 10), comeca: Math.floor(roll() * 12) },
+    ];
+    const desfaz = roll() < 0.3 ? 6 + Math.floor(roll() * 12) : -1;
+    const clique: (Map<string, El> | undefined)[] = [];
+    for (let tique = 0; tique < 30; tique++) {
+      for (const g of gestos) {
+        const k = tique - g.comeca + 1;
+        if (k < 1 || k > g.passos) continue;
+        const t = rede.telas[g.i];
+        clique[g.i] ??= porId(t.cena);
+        const era = clique[g.i]!;
+        t.arrastando = true;
+        const [tx, ty] = [Math.round((g.por[0] * k) / g.passos), Math.round((g.por[1] * k) / g.passos)];
+        rede.escreve(g.i, t.cena.map((e) => (g.quem.has(e.id) && !e.isDeleted ? { ...e, x: era.get(e.id)!.x + tx, y: era.get(e.id)!.y + ty, version: e.version + 1 } : e)));
+        rede.segue(g.i, false);
+        rede.envia(g.i);
+        if (k === g.passos) {
+          t.arrastando = false;
+          rede.segue(g.i, false, true);
+          rede.segue(g.i, true);
+          rede.envia(g.i);
+        }
+      }
+      if (tique === desfaz && clique[0] && !rede.telas[0].arrastando) {
+        const era = clique[0];
+        const quem = gestos[0].quem;
+        rede.escreve(0, rede.telas[0].cena.map((e) => (quem.has(e.id) ? { ...e, x: era.get(e.id)!.x, y: era.get(e.id)!.y, version: e.version + 1 } : e)));
+        rede.segue(0, true);
+        rede.envia(0);
+      }
+      rede.tique();
+    }
+    rede.esvazia();
+    rodadas++;
+    const [um, outro] = rede.telas.map((t) => t.cena);
+    const chave = `semente ${semente}, ${cena.nome}, atraso até ${atraso * 30} ms`;
+    if (diferentes(um, outro).length) falhas.push(`${chave}: as telas ficaram diferentes`);
+    for (const [n, tela] of [um, outro].entries())
+      for (const seta of vivos(tela).filter((e) => e.type === "arrow" && e.startBinding && e.endBinding)) {
+        conferidas++;
+        const pontas = [seta.points[0], seta.points.at(-1)].map(([x, y]: number[]) => [seta.x + x, seta.y + y]);
+        const longe = [seta.startBinding, seta.endBinding].map((b, k) => Math.abs(border(get(tela, b.elementId), pontas[k][0], pontas[k][1])));
+        if (Math.max(...longe) > 1.5) falhas.push(`${chave}, tela ${n}: ${seta.id} a ${Math.max(...longe).toFixed(1)} px da forma`);
+      }
+  }
+  // Duas pessoas no mesmo instante (uma move o passo, a outra o quadro dele) já deixavam a seta fora antes deste conserto, e
+  // é a issue #646. Aqui as telas têm de terminar iguais, e as rodadas com seta fora não passam muito das que a `main` deixava.
+  const fora = Object.fromEntries(cenas.map((c) => [c.nome, new Set(falhas.filter((f) => f.includes(`, ${c.nome},`)).map((f) => f.split(",")[0])).size]));
+  console.log(`# gestos ao mesmo tempo: ${rodadas} rodadas, ${conferidas} setas conferidas, rodadas com seta fora ${JSON.stringify(fora)}`);
+  assert.deepEqual(falhas.filter((f) => f.includes("diferentes")), []);
+  // Na `main` (6bcae28): 30, 30 e 28.
+  for (const [nome, teto] of Object.entries({ "raia": 30, "grupo de um nível": 30, "grupo de dois níveis": 29 })) assert.ok(fora[nome] <= teto, `${nome}: ${fora[nome]} rodadas com seta fora; o teto é ${teto}`);
+});
+
+/** Duas telas em que a primeira já moveu um passo de dentro do quadro. */
+const depoisDeUmPasso = (cena: El[], passo: string, semente: number, quantas = 2) => {
+  const inicio = cena.map((e, i) => ({ ...e, versionNonce: i }));
+  const rede = duasNaRede(semente, inicio, quantas);
+  const unidade = (u: string) => new Set(inicio.filter((e) => unitOf(e) === u).map((e) => e.id));
+  rede.arrasta(0, unidade(`N:${passo}`), [14, 18], 3);
+  rede.esvazia();
+  rede.relogio.agora += 1000;
+  return { rede, inicio, unidade };
+};
+/** A primeira tela muda peças por conta própria (dobrar, apagar, desfazer) e manda. */
+const muda = (rede: ReturnType<typeof duasNaRede>, i: number, troca: (e: El) => El | undefined) => {
+  rede.escreve(i, rede.telas[i].cena.map((e) => {
+    const novo = troca(e);
+    return novo ? { ...novo, version: e.version + 1 } : e;
+  }));
+  rede.segue(i, true);
+  rede.envia(i);
+};
+const setasNasFormas = (els: El[]) =>
+  vivos(els)
+    .filter((e) => e.type === "arrow" && e.startBinding && e.endBinding)
+    .filter((e) => [[e.points[0], e.startBinding], [e.points.at(-1), e.endBinding]].some(([[x, y], b]) => Math.abs(border(get(els, b.elementId), e.x + x, e.y + y)) > 1.5))
+    .map((e) => e.id);
+
+test("seta de dentro dobrada ou com a ponta puxada à mão, e seta feita à mão, andam inteiras com o quadro que a outra pessoa arrasta (#641)", async () => {
+  const base = await scene(GROUPS);
+  // Uma seta desenhada à mão entre dois passos de dentro, presa nos dois.
+  const [de, para] = [get(base, "dsl-n-banco"), get(base, "dsl-n-fila")];
+  const [x0, y0, x1, y1] = [de.x + de.width, de.y + 8, para.x, para.y + 8];
+  const presa = (e: El) => ({ elementId: e.id, focus: 0, gap: 1 });
+  const feita = { id: "a-mao", type: "arrow", x: x0, y: y0, width: Math.abs(x1 - x0), height: Math.abs(y1 - y0), points: [[0, 0], [x1 - x0, y1 - y0]], startBinding: presa(de), endBinding: presa(para), groupIds: [], version: 1 };
+  let conferidas = 0;
+  for (const jeito of ["dobra", "ponta", "feita à mão"] as const)
+    for (const comPasso of [true, false])
+      for (let semente = 1; semente <= 8; semente++) {
+        const cena = [...base, feita];
+        const { rede, unidade } = comPasso ? depoisDeUmPasso(cena, "banco", semente) : (() => {
+          const inicio = cena.map((e, i) => ({ ...e, versionNonce: i }));
+          return { rede: duasNaRede(semente, inicio), unidade: (u: string) => new Set(inicio.filter((e) => unitOf(e) === u).map((e) => e.id)) };
+        })();
+        const id = jeito === "feita à mão" ? "a-mao" : vivos(rede.telas[0].cena).find((e) => e.type === "arrow" && e.startBinding?.elementId === "dsl-n-fila")!.id;
+        if (jeito !== "feita à mão")
+          muda(rede, 0, (e) => {
+            if (e.id !== id) return undefined;
+            const k = jeito === "ponta" ? e.points.length - 1 : 1;
+            const points = e.points.length > 2 || jeito === "ponta" ? e.points.map((p: number[], i: number) => (i === k ? [p[0] + 3, p[1] + 3] : p)) : [e.points[0], [e.points[1][0] / 2 + 9, e.points[1][1] / 2 + 9], e.points[1]];
+            return { ...e, points };
+          });
+        rede.esvazia();
+        const antes = porId(rede.telas[1].cena);
+        rede.arrasta(1, unidade("L:g1"), [40, -30], 6);
+        rede.esvazia();
+        const [um, outro] = rede.telas.map((x) => x.cena);
+        const chave = `${jeito}, ${comPasso ? "com" : "sem"} o passo movido, semente ${semente}`;
+        assert.deepEqual(diferentes(um, outro).map((e) => e.id), [], `${chave}: as telas iguais`);
+        const [era, ficou] = [antes.get(id)!, get(outro, id)];
+        const banco = [get(outro, "dsl-n-banco").x - antes.get("dsl-n-banco")!.x, get(outro, "dsl-n-banco").y - antes.get("dsl-n-banco")!.y];
+        assert.ok(Math.abs(banco[0]) > 30, `${chave}: o quadro andou`);
+        assert.ok(mesmoLugar(era, ficou, banco as [number, number]), `${chave}: a seta anda inteira, com os mesmos pontos`);
+        conferidas++;
+      }
+  assert.equal(conferidas, 48);
+});
+
+test("enquanto a outra pessoa arrasta o quadro, apagar ou religar uma seta, apagar um passo (com a versão empatada no último movimento), desfazer e refazer o passo movido, ou mover outro passo depois, valem nas duas telas; o código trocado não é reposto (#641)", async () => {
+  const base = await scene(GROUPS);
+  let conferidas = 0;
+  for (const jeito of ["apagar a seta", "apagar o passo", "religar a seta", "desfazer no meio", "desfazer e refazer depois", "mover outro passo 0,5 s depois", "3 s depois", "9 s depois", "trocar o desenho"] as const)
+    for (let semente = 1; semente <= 8; semente++) {
+      const { rede, inicio, unidade } = depoisDeUmPasso(base, "api", semente, 3);
+      const chave = `${jeito}, semente ${semente}`;
+      const passo = unidade("N:api");
+      const seta = vivos(inicio).find((e) => e.type === "arrow" && e.startBinding?.elementId === "dsl-n-fila")!.id;
+      const quadro = unidade("L:g1");
+      const t = rede.telas[1];
+      const clique = porId(t.cena);
+      const parada = rede.mandou[2];
+      t.arrastando = true;
+      for (let k = 1; k <= 8; k++) {
+        rede.escreve(1, t.cena.map((e) => (quadro.has(e.id) && !e.isDeleted ? { ...e, x: clique.get(e.id)!.x + 5 * k, y: clique.get(e.id)!.y - 4 * k, version: e.version + 1 } : e)));
+        rede.segue(1, false);
+        rede.envia(1);
+        // A primeira tela grava com a versão que a segunda acabou de mandar, e ganha o desempate. Antes do último movimento, a
+        // versão de quem arrasta é maior e vale a cópia de quem arrasta: é a regra da junção, igual antes deste conserto.
+        const troca: Record<string, (e: El) => object | undefined> = {
+          "apagar a seta": (e) => (e.id === seta ? { isDeleted: true } : undefined),
+          "apagar o passo": (e) => (e.id === "dsl-n-fila" || e.id === seta ? { isDeleted: true } : undefined),
+          "religar a seta": (e) => (e.id === seta ? { startBinding: { ...e.startBinding, elementId: "dsl-n-cliente" } } : undefined),
+        };
+        if (k === 8 && troca[jeito]) {
+          const dele = porId(t.cena);
+          rede.telas[0].cena = rede.telas[0].cena.map((e) => {
+            const novo = troca[jeito](e);
+            return novo ? { ...e, ...novo, version: dele.get(e.id)!.version, versionNonce: -1 } : e;
+          });
+          rede.segue(0, true);
+          rede.envia(0);
+        }
+        if (k === 4 && jeito === "desfazer no meio") muda(rede, 0, (e) => (passo.has(e.id) ? { ...e, x: e.x - 14, y: e.y - 18 } : undefined));
+        rede.tique();
+      }
+      t.arrastando = false;
+      rede.segue(1, false, true);
+      rede.segue(1, true);
+      rede.envia(1);
+      rede.esvazia();
+      if (jeito === "desfazer e refazer depois")
+        for (const sinal of [-1, 1]) {
+          muda(rede, 0, (e) => (passo.has(e.id) ? { ...e, x: e.x + 14 * sinal, y: e.y + 18 * sinal } : undefined));
+          rede.esvazia();
+        }
+      const espera = { "mover outro passo 0,5 s depois": 500, "3 s depois": 3000, "9 s depois": 9000 }[jeito as string];
+      let posto: [number, number] | undefined;
+      if (espera) {
+        rede.relogio.agora += espera;
+        rede.arrasta(0, unidade("N:banco"), [12, 8], 2);
+        rede.esvazia();
+        const banco = get(rede.telas[1].cena, "dsl-n-banco");
+        posto = [banco.x - get(rede.telas[1].cena, "dsl-n-fila").x, banco.y - get(rede.telas[1].cena, "dsl-n-fila").y];
+        rede.arrasta(1, quadro, [30, 30], 4);
+        rede.esvazia();
+      }
+      if (jeito === "trocar o desenho") {
+        // "Aplicar" o código ou restaurar uma versão, menos de 10 s depois: o desenho inteiro chega novo, com o quadro onde
+        // ficou. Com o quadro noutro lugar, quem o arrastou repõe peças por cima, já antes deste conserto (issue à parte).
+        const novo = porId(inicio.map((e) => ({ ...e, x: e.x + 40, y: e.y - 32 })));
+        rede.telas[0].follow.reset(); // o que a tela que troca faz (excalidraw.tsx, replaceScene)
+        muda(rede, 0, (e) => ({ ...novo.get(e.id)! }));
+        rede.esvazia();
+        for (const tela of rede.telas) assert.deepEqual(diferentes([...novo.values()], tela.cena).map((e) => e.id), [], `${chave}: vale o desenho novo`);
+      }
+      const [um, dois, tres] = rede.telas.map((x) => x.cena);
+      assert.deepEqual(diferentes(um, dois).map((e) => e.id), [], `${chave}: as telas iguais`);
+      assert.deepEqual(diferentes(um, tres).map((e) => e.id), [], `${chave}: a tela parada também`);
+      // No desfazer no meio do arrasto a tela parada também acerta setas, como antes deste conserto.
+      if (jeito !== "desfazer no meio") assert.equal(rede.mandou[2], parada, `${chave}: a tela parada não escreve`);
+      if (jeito.startsWith("apagar")) {
+        assert.ok(get(um, seta).isDeleted, `${chave}: a seta continua apagada`);
+        if (jeito === "apagar o passo") assert.ok(get(um, "dsl-n-fila").isDeleted, `${chave}: o passo continua apagado`);
+      } else if (jeito === "religar a seta") assert.equal(get(um, seta).startBinding.elementId, "dsl-n-cliente", `${chave}: a seta continua no passo novo`);
+      else assert.deepEqual(setasNasFormas(um), [], `${chave}: setas nas formas`);
+      if (posto) {
+        const banco = get(um, "dsl-n-banco");
+        assert.deepEqual([banco.x - get(um, "dsl-n-fila").x, banco.y - get(um, "dsl-n-fila").y], posto, `${chave}: o passo fica onde foi posto`);
+      }
+      conferidas++;
+    }
+  assert.equal(conferidas, 72);
+});
+
+test("as duas pessoas arrastam o mesmo quadro ao mesmo tempo depois de uma mover um passo: as telas terminam iguais, sem mais rodadas com seta fora do que na `main` antes deste conserto (#641, #646)", async () => {
+  const cenas = [
+    { els: await scene(UM_NIVEL), passo: "api" },
+    { els: await scene(GROUPS), passo: "api" },
+  ];
+  let [ruim, rodadas] = [0, 0];
+  for (const cena of cenas)
+    for (const durante of [false, true])
+      for (let semente = 1; semente <= 100; semente++) {
+        const { rede, unidade } = depoisDeUmPasso(cena.els, cena.passo, semente);
+        const [quadro, passo] = [unidade("L:g1"), unidade(`N:${cena.passo}`)];
+        const cliques = rede.telas.map((x) => porId(x.cena));
+        for (let k = 1; k <= 6; k++) {
+          for (const i of [0, 1]) {
+            const t = rede.telas[i];
+            t.arrastando = true;
+            const quem = i === 0 && durante ? passo : quadro;
+            const [dx, dy] = i ? [40, -30] : durante ? [14, 18] : [-30, 45];
+            rede.escreve(i, t.cena.map((e) => (quem.has(e.id) ? { ...e, x: cliques[i].get(e.id)!.x + Math.round((dx * k) / 6), y: cliques[i].get(e.id)!.y + Math.round((dy * k) / 6), version: e.version + 1 } : e)));
+            rede.segue(i, false);
+            rede.envia(i);
+          }
+          rede.tique();
+        }
+        for (const i of [0, 1]) {
+          rede.telas[i].arrastando = false;
+          rede.segue(i, false, true);
+          rede.segue(i, true);
+          rede.envia(i);
+        }
+        rede.esvazia();
+        const [um, outro] = rede.telas.map((x) => x.cena);
+        const chave = `${cena.passo}, ${durante ? "passo" : "quadro"}, semente ${semente}`;
+        assert.deepEqual(diferentes(um, outro).map((e) => e.id), [], `${chave}: as telas iguais`);
+        rodadas++;
+        if (setasNasFormas(um).length) ruim++;
+      }
+  console.log(`# mesmo quadro: ${ruim} de ${rodadas} rodadas com seta fora`);
+  assert.ok(rodadas === 400 && ruim <= 60, `${ruim} rodadas com seta fora; na main eram 60`);
 });
