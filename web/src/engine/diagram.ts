@@ -267,8 +267,12 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
   const bent = new Set<string>();
   /** Ligações traçadas aqui: não têm dobra à mão. */
   const ours = new Set<string>();
-  /** Ligações de nós movidos nesta tela há pouco: duas pessoas ao mesmo tempo podem deixar o traçado de uma só. */
-  const watched = new Map<string, { until: number; left: number }>();
+  /**
+   * Ligações de nós movidos nesta tela há pouco: duas pessoas ao mesmo tempo podem deixar o traçado de uma só. `ends`: as formas
+   * que se moveram aqui e onde ficaram. Se outra tela mover uma delas, a seta passa a ser dela: refeita daqui, no meio do arrasto
+   * de lá, voltaria um passo atrasada e, no empate de versão, venceria a de quem arrasta.
+   */
+  const watched = new Map<string, { until: number; left: number; ends: Item[] }>();
   /**
    * O gesto de agora é Alt e arrastar: a biblioteca deixou uma cópia nova no lugar de repouso de um quadro e levou o original. A cópia é
    * nova em relação ao último repouso, mesmo que nasça num movimento em que nada anda. Vale para o gesto inteiro, até o repouso: o que
@@ -1047,7 +1051,7 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
           ours.delete(el.id);
           bent.delete(el.id);
         }
-        if (drew && isRemote(el) && shared(el)) {
+        if (drew && isRemote(el) && shared(el, a, b)) {
           wanted.push({ el, a, b, key });
           mended.add(el.id);
         }
@@ -1056,18 +1060,21 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
       const here = (el: Item) => moves.has(el.id) || !isRemote(el);
       if (!((movedA && here(a0)) || (movedB && here(b0)))) {
         routes.delete(el.id);
-        if (shared(el)) wanted.push({ el, a, b, key });
+        if (shared(el, a, b)) wanted.push({ el, a, b, key });
         mended.add(el.id);
         continue;
       }
       const iso = metaOf(a0)?.iso || metaOf(b0)?.iso;
       if (moves.has(el.id) && !pulled.has(el.id)) {
-        // Levada inteira pelo quadro, com o rótulo.
+        // Levada inteira pelo quadro, com o rótulo. O que se vigiava dela segue as formas para onde foram levadas.
+        const held = watched.get(el.id);
+        if (held) held.ends = held.ends.map((end) => (end.id === a.id ? a : end.id === b.id ? b : end));
         edges.add(el.id);
         continue;
       }
       if (iso) continue;
-      watched.set(el.id, { until: now() + WATCH_MS, left: WATCH_TIMES });
+      const ends = [...(movedA && here(a0) ? [a] : []), ...(movedB && here(b0) ? [b] : [])];
+      watched.set(el.id, { until: now() + WATCH_MS, left: WATCH_TIMES, ends });
       // O traçado que se conhece para esta posição: as dobras (ou os pontos, quando o desfazer não trouxe a origem) são as dele. O
       // desfazer da biblioteca recalcula as pontas, que ficam a 1 ou 2 px; aqui voltam ao que eram.
       const again = !!known && (sameBends({ ...seen, x: a.x + known.x, y: a.y + known.y, points: known.points }, seen, NEAR) || samePoints(known.points, seen.points!, NEAR));
@@ -1249,9 +1256,13 @@ export const followDiagram = (now: () => number = Date.now): DiagramFollower => 
    * A ligação cujas duas pontas foram movidas por duas pessoas ao mesmo tempo: o traçado que ficou é o de uma só. As duas
    * telas fazem a mesma conta e chegam ao mesmo traçado; o número de escritas tem limite, para nunca virar um laço.
    */
-  const shared = (el: Item) => {
+  const shared = (el: Item, a: Item, b: Item) => {
     const watch = watched.get(el.id);
-    if (watch && (!watch.left || now() > watch.until)) watched.delete(el.id);
+    const taken = (end: Item) => !placed(end, end.id === a.id ? a : b);
+    const loose = (end: Item, [x, y]: Point) => Math.hypot(Math.max(end.x - el.x - x, 0, el.x + x - end.x - end.width), Math.max(end.y - el.y - y, 0, el.y + y - end.y - end.height)) > BENT;
+    // A forma que outra tela moveu encerra a vigia, menos se a seta chegou solta dela: os dois mexeram ao mesmo tempo.
+    const over = () => watch!.ends.some(taken) && !loose(a, el.points![0]) && !loose(b, el.points![el.points!.length - 1]);
+    if (watch && (!watch.left || now() > watch.until || over())) watched.delete(el.id);
     return watched.has(el.id);
   };
 
