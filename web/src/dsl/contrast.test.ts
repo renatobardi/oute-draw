@@ -887,6 +887,10 @@ const POINTED = [
   ["Contorno", "Cruzado", "Forte", "borda vermelha", "Sólido"],
   ["Cruzado", "Sólido"],
   ["Contorno", "Cruzado", "Forte", "Sólido"],
+  ["Hachura só nas laterais", "Forte"],
+  ["Hachura só nas laterais", "Contorno", "Forte"],
+  // Um ícone na cor do papel (Contorno) recebe o estilo colado de um quadro Forte.
+  ["Contorno", "Cruzado", "colar estilo Forte"],
 ];
 
 const sweep = (start: El[], length: number, label: string, bad: string[], seen: { hatched: number; full: number }) => {
@@ -909,21 +913,24 @@ const sweep = (start: El[], length: number, label: string, bad: string[], seen: 
     const changed = watching(next);
     const { patches } = inkOnFill!(next, changed);
     const out = patches.size ? (next.map((e) => ({ ...e, ...patches.get(e.id) })) as El[]) : next;
-    if (!changed.size) return { out, watching };
+    // Repintar não troca a trama posta à mão, e não pode deixar o claro sobre ela (uma face sozinha hachurada, por exemplo).
+    if (!changed.size && !gesture.paint) return { out, watching };
     const holder = holderOf(out);
     for (const [i, e] of out.entries()) {
       if (e.type !== "text" && kind(e) !== "icon" && kind(e) !== "nrule") continue;
       const back = holder(e);
-      if (!back || !changed.has(back.id)) continue;
+      if (!back || !(changed.has(back.id) || gesture.paint)) continue;
       const hatched = (back.fillStyle ?? "solid") !== "solid";
       const full = !hatched && /^#[0-9a-f]{6}$/i.test(String(back.backgroundColor)) && ratio(PAPER, back.backgroundColor) > ratio(INK, back.backgroundColor);
       const ink = inkOf(e);
+      if (!changed.has(back.id) && !hatched) continue;
       if (hatched) seen.hatched++;
       else if (full) seen.full++;
       const was = inkOf(next[i]);
       // O repintar escolhe a cor de tudo; fora dele, a cor escolhida pela pessoa não muda.
       if (hatched && ink === "clara") bad.push(`${label} [${path}] ${e.id}: clara sobre trama`);
-      else if (full && ink === "escura") bad.push(`${label} [${path}] ${e.id}: escura sobre fundo cheio`);
+      // O ícone não tem cor que a pessoa escolha: sobre o cheio e escuro, só o claro serve (a peça tem tons próprios).
+      else if (full && (ink === "escura" || (kind(e) === "icon" && ink !== "clara" && !String(e.fileId).includes("peca")))) bad.push(`${label} [${path}] ${e.id}: escura sobre fundo cheio`);
       else if (!gesture.paint && was === "outra" && (e.strokeColor !== next[i].strokeColor || e.fileId !== next[i].fileId)) bad.push(`${label} [${path}] ${e.id}: trocou a cor escolhida`);
     }
     return { out, watching };
