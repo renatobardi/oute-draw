@@ -719,7 +719,7 @@ const canvas = (start: El[]) => {
     },
   };
 };
-const filled = (e: El) => kind(e) === "node" || (e.id.startsWith("hand-") || e.id.startsWith("copia-hand-")) && e.type !== "text";
+const filled = (e: El) => kind(e) === "node" || kind(e) === "nside" || (e.id.startsWith("hand-") || e.id.startsWith("copia-hand-")) && e.type !== "text";
 /** Cópias longe dos originais, com id e grupos novos, como o canvas faz. */
 const copiesFar = (elements: El[]) =>
   elements
@@ -827,8 +827,9 @@ const turned = ([x, y]: [number, number], [cx, cy]: [number, number], by: number
 const covers = (shape: El, point: [number, number]) => {
   const [x, y] = turned(point, centre(shape), -((shape.angle as number) ?? 0));
   if (shape.type !== "line") {
-    const b = bounds(shape);
-    return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+    const [cx, cy] = centre(shape);
+    const [u, v] = [Math.abs(x - cx) / (shape.width / 2), Math.abs(y - cy) / (shape.height / 2)];
+    return shape.type === "diamond" ? u + v <= 1 : shape.type === "ellipse" ? u * u + v * v <= 1 : u <= 1 && v <= 1;
   }
   const corners = (shape.points as [number, number][]).map(([px, py]) => [shape.x + px, shape.y + py]);
   return corners.reduce((inside, [ax, ay], i) => {
@@ -837,14 +838,14 @@ const covers = (shape: El, point: [number, number]) => {
   }, false);
 };
 const INNER = ["nlabel", "ncaption", "nfield", "nkey", "nrule", "cell", "icon"];
-/** A forma atrás de cada parte: o contêiner do texto preso; senão a lateral do bloco, ou o quadrado, sob o meio dela. */
+/** A forma atrás de cada parte: o contêiner do texto preso; senão o quadrado, ou a lateral do bloco, sob o meio dela. */
 const holderOf = (elements: El[]) => {
   const byId = new Map(elements.map((e) => [e.id, e]));
   const key = (e: El) => `${(e.customData?.dsl as { id?: string } | undefined)?.id} ${(e.groupIds as string[] | undefined)?.[0]}`;
   const shapes = new Map<string, El[]>();
-  for (const e of elements)
-    if (kind(e) === "nside") shapes.set(key(e), [...(shapes.get(key(e)) ?? []), e]);
-  for (const e of elements) if (kind(e) === "node") shapes.set(key(e), [...(shapes.get(key(e)) ?? []), e]);
+  // O quadrado é desenhado por cima das laterais: ele vem primeiro.
+  for (const part of ["node", "nside"])
+    for (const e of elements) if (kind(e) === part) shapes.set(key(e), [...(shapes.get(key(e)) ?? []), e]);
   return (e: El) => {
     if (typeof e.containerId === "string") return byId.get(e.containerId);
     return INNER.includes(kind(e) ?? "") ? shapes.get(key(e))?.find((s) => covers(s, centre(e))) : undefined;
