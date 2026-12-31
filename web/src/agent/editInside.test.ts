@@ -589,6 +589,8 @@ const LINES = [
 
 interface Spread {
   name: string;
+  /** O que há entre duas palavras; um espaço, quando não dito. */
+  gap?: string;
   /** O que o gravado tem antes e depois das palavras, no mesmo texto. */
   lead: string;
   trail: string;
@@ -612,15 +614,17 @@ const SPREADS: Spread[] = [
   { name: "citação com um espaço depois da marca", lead: " ", trail: "", around: quotedBlock },
   { name: "célula", lead: "", trail: "", around: celled },
   { name: "célula com espaço nas pontas", lead: " ", trail: " ", around: celled },
+  { name: "parágrafo com dois espaços entre as palavras", lead: "", trail: "", gap: "  ", around: alone },
+  { name: "célula com dois espaços entre as palavras", lead: "", trail: "", gap: "  ", around: celled },
   { name: "linha entre quebras", lead: "", trail: "", around: between("", "") },
   { name: "linha entre quebras, com espaços ao lado delas", lead: "  ", trail: " ", around: between(" ", " ") },
 ];
 
 /** O texto do Yjs que tem a primeira das palavras, e onde cada uma começa nele. */
-const linePlaces = (doc: Y.Doc, line: string, lead: number, words: string[]) => {
+const linePlaces = (doc: Y.Doc, line: string, lead: number, words: string[], gap: number) => {
   const text = textsOf(doc.getXmlFragment(DOC_FIELD)).find((each) => plain(each).includes(line)) as Y.XmlText;
   let at = plain(text).indexOf(line) + lead;
-  return { text, starts: words.map((word) => [at, (at += word.length + 1)][0]) };
+  return { text, starts: words.map((word) => [at, (at += word.length + gap)][0]) };
 };
 
 const combine = (size: number): number[][] => (size ? combine(size - 1).flatMap((head) => OPS.map((_, k) => [...head, k])) : [[]]);
@@ -629,11 +633,14 @@ const manyEdits = (spread: Spread, words: string[], ops: number[], backwards: bo
   const fresh = words.map((word, k) => OPS[ops[k]].fresh(word, k));
   // Nada a trocar, ou a linha inteira sai: não é o caso daqui.
   if (fresh.every((one) => one === null) || fresh.every((one) => one === "")) return;
-  const line = `${spread.lead}${words.join(" ")}${spread.trail}`;
+  const gap = spread.gap ?? " ";
+  const line = `${spread.lead}${words.join(gap)}${spread.trail}`;
+  // Com quatro espaços no começo, o Markdown passa a ler o parágrafo como código.
+  if (spread.around === alone && words.map((word, k) => fresh[k] ?? word).join(gap).startsWith("    ")) return;
   const pairs = words.flatMap((word, k): [string, string][] => (fresh[k] === null ? [] : [[word, fresh[k] as string]]));
   if (backwards) pairs.reverse();
   const direct = (doc: Y.Doc) => {
-    const { text, starts } = linePlaces(doc, line, spread.lead.length, words);
+    const { text, starts } = linePlaces(doc, line, spread.lead.length, words, gap.length);
     for (let k = words.length - 1; k >= 0; k--) {
       const [word, one, at] = [words[k], fresh[k], starts[k]];
       if (one === null) continue;
@@ -649,7 +656,7 @@ const manyEdits = (spread: Spread, words: string[], ops: number[], backwards: bo
   const acts = (name: string, act: (text: Y.XmlText, starts: number[]) => void): Person => ({
     name,
     does: (doc) => {
-      const { text, starts } = linePlaces(doc, line, spread.lead.length, words);
+      const { text, starts } = linePlaces(doc, line, spread.lead.length, words, gap.length);
       act(text, starts);
       return true;
     },
@@ -726,6 +733,36 @@ for (const c of AHEAD) {
   counts.combinations++;
   test(`o que entra antes de um espaço escondido, ${c.name}`, () => {
     const got = editDocument([stored(...c.doc)], swaps(c.pair)) as { state: Uint8Array };
+    assert.equal(keyOf(contentOf(opened(4_000_002, got.state))), keyOf(c.want));
+  });
+}
+
+/** A troca que põe ou tira uma quebra ao lado de um espaço que a leitura não devolve continua a ser feita. */
+const BROKEN: { name: string; doc: JSONContent[]; pairs: [string, string][]; want: JSONContent[] }[] = [
+  {
+    name: "uma quebra entra antes de dois espaços, e a palavra depois deles muda",
+    doc: [p(t("7 alfa  ação"))],
+    pairs: [
+      ["lfa", "  \n"],
+      ["ação", "7"],
+    ],
+    want: [p(t("7 a  "), br, t("7"))],
+  },
+  {
+    name: "sai a quebra antes dos espaços, e a palavra depois deles muda",
+    doc: [p(t("eco"), br, t("  cão"))],
+    pairs: [
+      ["cão\n", "-"],
+      [" \n", " "],
+    ],
+    want: [p(t("eco    -"))],
+  },
+];
+for (const c of BROKEN) {
+  counts.combinations++;
+  test(`ao lado de uma quebra, ${c.name}`, () => {
+    const got = editDocument([stored(...c.doc)], swaps(...c.pairs)) as { state?: Uint8Array };
+    assert.ok(got.state, `não foi feita: ${JSON.stringify(got)}`);
     assert.equal(keyOf(contentOf(opened(4_000_002, got.state))), keyOf(c.want));
   });
 }
