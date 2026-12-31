@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -406,6 +407,36 @@ func TestRegisteringIsBounded(t *testing.T) {
 		t.Error("a client with a connection was dropped")
 	}
 	e.want(e.agent("GET", "/api/v1/me", kept.Access, nil), 200)
+}
+
+// Registrations that arrive together on a list over the limit drop the excess once, not
+// once each.
+func TestRegisteringTogetherOverTheLimitDropsOnlyTheExcess(t *testing.T) {
+	e := setup(t)
+	full := testConn(t)
+	// The race does not show every time.
+	for round := range 20 {
+		e.sql(`DELETE FROM oauth_clients`)
+		e.sql(`INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
+			SELECT gen_random_uuid(), 'x', ARRAY['https://a.test/cb'], now() - interval '1 hour' FROM generate_series(1, 509)`)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 40 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if _, err := e.srv.store.RegisterClient(context.Background(), "novo", []string{callback}, 500, oauthGrace); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		if n := countRows(t, full, "oauth_clients", ""); n != 500 {
+			t.Fatalf("round %d: clients = %d, want 500", round, n)
+		}
+	}
 }
 
 // Many /64 of one /48 count together; IPv4 and another /48 do not.

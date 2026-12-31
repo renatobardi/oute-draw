@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -258,7 +259,8 @@ func (s *Server) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 	c, err := s.store.RegisterClient(r.Context(), cleanClientName(body.Name), slices.Compact(body.RedirectURIs), maxOAuthClients, oauthGrace)
 	if errors.Is(err, store.ErrTooMany) {
 		s.log.Warn("oauth: the list of registered clients is full")
-		w.Header().Set("Retry-After", "3600")
+		// Room opens when the oldest client that nobody approved has had its time.
+		w.Header().Set("Retry-After", strconv.Itoa(int(oauthGrace/time.Second)))
 		oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "no room for another client now")
 		return
 	}

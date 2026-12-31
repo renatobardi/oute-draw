@@ -73,6 +73,10 @@ func (s *Store) RegisterClient(ctx context.Context, name string, redirectURIs []
 		return c, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	// One at a time: two that counted the same excess would each drop it.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('oute-draw: oauth clients'))`); err != nil {
+		return c, err
+	}
 	// A client nobody approved has no code and no connection. Registrations that arrive
 	// together can leave the list a little over the limit: the excess leaves too.
 	if _, err := tx.Exec(ctx, `DELETE FROM oauth_clients WHERE id IN (SELECT id FROM oauth_clients
