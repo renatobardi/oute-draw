@@ -804,6 +804,177 @@ test("trocar o Preenchimento à mão acerta a tinta de dentro: nas duas ordens, 
   assert.equal(bad.length, 0, `${bad.length}:\n${bad.slice(0, 12).join("\n")}`);
 });
 
+// ---------------------------------------------------------------- a regra inteira da tinta (#425)
+// Depois que a pessoa troca a trama de uma forma, a tinta do app sobre ela (texto, campo, chave, legenda e ícone) é escura
+// na hachura e no cruzado, e clara no fundo cheio e escuro. A cor que não é a tinta nem o papel do app fica como está.
+// Varia: o diagrama, a peça e a cópia; o que foi escolhido (tudo, só o quadrado, só as laterais); a ordem e a repetição de
+// repintar, trocar a trama, a cor da borda (nas formas ou na seleção inteira), o fundo, colar estilo, girar e reabrir.
+
+/** A geometria do teste, própria dele: os limites de um elemento (pelos pontos, quando há) e o giro. */
+const bounds = (e: El) => {
+  const points = (e.points ?? [[0, 0], [e.width, e.height]]) as [number, number][];
+  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
+  return { left: e.x + Math.min(...xs), right: e.x + Math.max(...xs), top: e.y + Math.min(...ys), bottom: e.y + Math.max(...ys) };
+};
+const centre = (e: El) => {
+  const b = bounds(e);
+  return [(b.left + b.right) / 2, (b.top + b.bottom) / 2] as [number, number];
+};
+const turned = ([x, y]: [number, number], [cx, cy]: [number, number], by: number): [number, number] => [
+  cx + (x - cx) * Math.cos(by) - (y - cy) * Math.sin(by),
+  cy + (x - cx) * Math.sin(by) + (y - cy) * Math.cos(by),
+];
+const covers = (shape: El, point: [number, number]) => {
+  const [x, y] = turned(point, centre(shape), -((shape.angle as number) ?? 0));
+  if (shape.type !== "line") {
+    const b = bounds(shape);
+    return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+  }
+  const corners = (shape.points as [number, number][]).map(([px, py]) => [shape.x + px, shape.y + py]);
+  return corners.reduce((inside, [ax, ay], i) => {
+    const [bx, by] = corners[(i + corners.length - 1) % corners.length];
+    return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !inside : inside;
+  }, false);
+};
+const INNER = ["nlabel", "ncaption", "nfield", "nkey", "nrule", "cell", "icon"];
+/** A forma atrás de cada parte: o contêiner do texto preso; senão a lateral do bloco, ou o quadrado, sob o meio dela. */
+const holderOf = (elements: El[]) => {
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const key = (e: El) => `${(e.customData?.dsl as { id?: string } | undefined)?.id} ${(e.groupIds as string[] | undefined)?.[0]}`;
+  const shapes = new Map<string, El[]>();
+  for (const e of elements)
+    if (kind(e) === "nside") shapes.set(key(e), [...(shapes.get(key(e)) ?? []), e]);
+  for (const e of elements) if (kind(e) === "node") shapes.set(key(e), [...(shapes.get(key(e)) ?? []), e]);
+  return (e: El) => {
+    if (typeof e.containerId === "string") return byId.get(e.containerId);
+    return INNER.includes(kind(e) ?? "") ? shapes.get(key(e))?.find((s) => covers(s, centre(e))) : undefined;
+  };
+};
+/** "clara" e "escura" são as duas tintas do app; o resto é cor escolhida. */
+const inkOf = (e: El) => {
+  const value = String(kind(e) === "icon" ? e.fileId : e.strokeColor).toLowerCase();
+  return value.includes(LIGHT) ? "clara" : value.includes(INK.slice(1).toLowerCase()) ? "escura" : "outra";
+};
+const shape = (e: El) => ["node", "nside"].includes(kind(e) ?? "") || (e.id.replace("copia-", "").startsWith("hand-") && e.type !== "text");
+
+type Gesture = { name: string; paint?: StyleChange; touch?: (e: El) => Record<string, unknown> | undefined; turn?: boolean; reload?: boolean };
+const on = (which: (e: El) => boolean, patch: Record<string, unknown>) => (e: El) => (which(e) ? patch : undefined);
+const tileOnly = (e: El) => shape(e) && kind(e) !== "nside";
+const GESTURES: Gesture[] = [
+  { name: "Forte", paint: { style: { color: "strong" } } },
+  { name: "Contorno", paint: { style: { color: "outline" } } },
+  { name: "Alto contraste", paint: { style: { palette: "contraste" } } },
+  { name: "Fonte", paint: { style: { font: "mono" } } },
+  { name: "Cruzado", touch: on(shape, { fillStyle: "cross-hatch" }) },
+  { name: "Hachura só no quadrado", touch: on(tileOnly, { fillStyle: "hachure" }) },
+  { name: "Hachura só nas laterais", touch: on((e) => kind(e) === "nside", { fillStyle: "hachure" }) },
+  { name: "Sólido", touch: on(shape, { fillStyle: "solid" }) },
+  { name: "Sólido só no quadrado", touch: on(tileOnly, { fillStyle: "solid" }) },
+  { name: "borda vermelha", touch: on(shape, { strokeColor: ROLE_COLORS.seguranca.stroke }) },
+  { name: "borda tinta", touch: on(shape, { strokeColor: INK }) },
+  { name: "seleção vermelha", touch: on(() => true, { strokeColor: ROLE_COLORS.seguranca.stroke }) },
+  { name: "seleção tinta", touch: on(() => true, { strokeColor: INK }) },
+  { name: "fundo branco", touch: on(shape, { backgroundColor: "#ffffff" }) },
+  { name: "colar estilo Forte", touch: on(shape, { strokeColor: ROLE_COLORS.servico.stroke, backgroundColor: ROLE_COLORS.servico.stroke, fillStyle: "solid" }) },
+  { name: "girar", turn: true },
+  { name: "reabrir", reload: true },
+];
+
+const POINTED = [
+  ["borda vermelha", "Cruzado", "Sólido"],
+  ["Cruzado", "borda vermelha", "Sólido"],
+  ["Contorno", "Cruzado", "Forte", "borda vermelha", "Sólido"],
+  ["Cruzado", "Sólido"],
+  ["Contorno", "Cruzado", "Forte", "Sólido"],
+];
+
+const sweep = (start: El[], length: number, label: string, bad: string[], seen: { hatched: number; full: number }) => {
+  const tail = [GESTURES.find((g) => g.name === "Cruzado")!, GESTURES.find((g) => g.name === "Sólido")!];
+  const step = (now: El[], watch: (elements: El[]) => ReadonlySet<string>, gesture: Gesture, path: string) => {
+    let next = now;
+    if (gesture.paint) next = apply(now, gesture.paint);
+    else if (gesture.touch) next = now.map((e) => ({ ...e, ...gesture.touch!(e) })) as El[];
+    else if (gesture.turn)
+      next = now.map((e) => {
+        const middle = centre(e);
+        const [x, y] = turned(middle, [0, 0], Math.PI / 2);
+        return { ...e, x: e.x + x - middle[0], y: e.y + y - middle[1], angle: ((e.angle as number) ?? 0) + Math.PI / 2 };
+      }) as El[];
+    let watching = watch;
+    if (gesture.reload) {
+      watching = watchFill!() as typeof watch;
+      watching(next);
+    }
+    const changed = watching(next);
+    const { patches } = inkOnFill!(next, changed);
+    const out = patches.size ? (next.map((e) => ({ ...e, ...patches.get(e.id) })) as El[]) : next;
+    if (!changed.size) return { out, watching };
+    const holder = holderOf(out);
+    for (const [i, e] of out.entries()) {
+      if (e.type !== "text" && kind(e) !== "icon" && kind(e) !== "nrule") continue;
+      const back = holder(e);
+      if (!back || !changed.has(back.id)) continue;
+      const hatched = (back.fillStyle ?? "solid") !== "solid";
+      const full = !hatched && /^#[0-9a-f]{6}$/i.test(String(back.backgroundColor)) && ratio(PAPER, back.backgroundColor) > ratio(INK, back.backgroundColor);
+      const ink = inkOf(e);
+      if (hatched) seen.hatched++;
+      else if (full) seen.full++;
+      const was = inkOf(next[i]);
+      // O repintar escolhe a cor de tudo; fora dele, a cor escolhida pela pessoa não muda.
+      if (hatched && ink === "clara") bad.push(`${label} [${path}] ${e.id}: clara sobre trama`);
+      else if (full && ink === "escura") bad.push(`${label} [${path}] ${e.id}: escura sobre fundo cheio`);
+      else if (!gesture.paint && was === "outra" && (e.strokeColor !== next[i].strokeColor || e.fileId !== next[i].fileId)) bad.push(`${label} [${path}] ${e.id}: trocou a cor escolhida`);
+    }
+    return { out, watching };
+  };
+  const walk = (now: El[], watch: (elements: El[]) => ReadonlySet<string>, path: string[]) => {
+    const rest = path.length < length ? GESTURES : [];
+    // Cada gesto parte de uma cópia do que o vigia já viu.
+    for (const gesture of rest) {
+      const fork = watchFill!() as typeof watch;
+      fork(now);
+      const { out, watching } = step(now, fork, gesture, [...path, gesture.name].join(" > "));
+      walk(out, watching, [...path, gesture.name]);
+    }
+    if (rest.length) return;
+    let at = now;
+    let watching = watch;
+    for (const gesture of tail) ({ out: at, watching } = step(at, watching, gesture, [...path, gesture.name].join(" > ")));
+  };
+  const opened = () => {
+    const watch = watchFill!() as (elements: El[]) => ReadonlySet<string>;
+    watch(start);
+    return watch;
+  };
+  walk(start, opened(), []);
+  // As ordens que as auditorias apontaram, por inteiro e em todo diagrama.
+  for (const names of POINTED) {
+    let at = start;
+    let watching = opened();
+    for (const [i, name] of names.entries())
+      ({ out: at, watching } = step(at, watching, GESTURES.find((g) => g.name === name)!, names.slice(0, i + 1).join(" > ")));
+  }
+};
+
+test("a regra inteira da tinta: depois de trocar a trama, em todo diagrama, parte, cópia e ordem de gestos", async () => {
+  const bad: string[] = [];
+  const seen = { hatched: 0, full: 0 };
+  const sources = { ...WITH_CAPTION, peças: `a "Um" [icone: peca-servidor, papel: servico]\nb "Dois" [papel: dados]\na > b` };
+  // Três gestos livres onde há lateral, legenda, campo e chave; dois nos outros.
+  const DEEP = new Set(["legenda", "legenda isométrica", "tabela"]);
+  for (const [name, source] of Object.entries(sources)) {
+    const nodes = await scene(source);
+    const own = [...nodes, ...handShapes().slice(2, 4), ...handLabels().slice(2, 4)];
+    // As formas feitas à mão ficam uma longe da outra e das peças do código.
+    const placed = own.map((e) => (e.id.includes("hand-") || e.id.includes("text-") ? { ...e, x: -3000 - ROLES.indexOf(e.id.split("-")[1] as (typeof ROLES)[number]) * 200 } : e)) as El[];
+    const start = apply([...placed, ...copiesFar(placed)], { style: { color: "strong" } });
+    sweep(start, DEEP.has(name) ? 3 : 2, name, bad, seen);
+  }
+  assert.ok(seen.hatched > 100_000 && seen.full > 100_000, `a varredura mede pouco: ${seen.hatched} sobre trama, ${seen.full} sobre fundo cheio`);
+  const kinds = new Set(bad.map((b) => b.split(": ").pop()));
+  assert.equal(bad.length, 0, `${bad.length} de ${seen.hatched + seen.full} (${[...kinds].join(", ")}):\n${[...new Map(bad.map((b) => [b.split(" [")[0] + b.split(": ").pop(), b])).values()].slice(0, 30).join("\n")}`);
+});
+
 test("teto: trocar o Preenchimento de 5.000 nós no mesmo lugar acerta a tinta", async () => {
   const base = await scene(SOURCE);
   const parts = base.filter((e) => ["node", "nlabel"].includes(kind(e) ?? "") && (e.customData!.dsl as { id: string }).id === "app");
