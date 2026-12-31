@@ -408,6 +408,79 @@ func TestCleanCeilingWithGradients(t *testing.T) {
 			b.WriteString(`</svg>`)
 			return b.String()
 		},
+		// The most rects that say one radius, each with a see-through gradient: every one is
+		// rewritten twice (the radius, the colour) and painted with round corners (#398).
+		"cantos de um raio só sob sombra transparente": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><linearGradient id="g"><stop stop-opacity="0.3"/><stop offset="1" stop-opacity="0"/></linearGradient>`)
+			for b.Len() < MaxSize-64 {
+				b.WriteString(`<rect width="24" height="24" rx="25%" fill="url(#g)"/>`)
+			}
+			b.WriteString(`</svg>`)
+			return b.String()
+		},
+		// The most rules and class names the style and the rects can carry between them.
+		"milhares de regras e de classes": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><style>`)
+			for i := 0; b.Len() < MaxSize/2; i++ {
+				fmt.Fprintf(&b, `.c%d{rx:4;fill:#f00}`, i)
+			}
+			b.WriteString(`</style>`)
+			names := ""
+			for i := range 100 {
+				names += fmt.Sprintf("c%d ", i)
+			}
+			for b.Len() < MaxSize-1024 {
+				b.WriteString(`<rect width="24" height="24" class="` + names + `"/>`)
+			}
+			b.WriteString(`</svg>`)
+			return b.String()
+		},
+		// The largest rewritten file: every url(#g) of a style becomes a see-through colour.
+		"a maior saída, de um style": func() string {
+			return `<svg ` + ns + ` viewBox="0 0 24 24"><linearGradient id="g"><stop stop-color="#fff" stop-opacity=".15"/></linearGradient>` +
+				`<rect width="24" height="24" style="` + strings.Repeat("fill:url(#g);", 4900) + `"/></svg>`
+		},
+		// What is read as it is found (#398): half the file in rules that give a stop its colour
+		// and a rect its radius, the other half in stops and rects of a hundred classes each.
+		"milhares de regras de cor e de raio, e cem classes por elemento": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><style>`)
+			for i := 0; b.Len() < MaxSize/2; i++ {
+				fmt.Fprintf(&b, `.c%d{stop-color:hsl(%d 100%% 50%% / 50%%);stop-opacity:50%%;rx:1in;ry:2pc !important}`, i, i)
+			}
+			b.WriteString(`</style><linearGradient id="g">`)
+			names := ""
+			for i := range 100 {
+				names += fmt.Sprintf("c%d ", i)
+			}
+			for b.Len() < 3*MaxSize/4 {
+				b.WriteString(`<stop class="` + names + `"/>`)
+			}
+			b.WriteString(`</linearGradient>`)
+			for b.Len() < MaxSize-1024 {
+				b.WriteString(`<rect width="24" height="24" fill="url(#g)" class="` + names + `"/>`)
+			}
+			b.WriteString(`</svg>`)
+			return b.String()
+		},
+		// One style as long as the file, every declaration a colour to work out.
+		"um style com milhares de cores": func() string {
+			return `<svg ` + ns + ` viewBox="0 0 24 24"><linearGradient id="g"><stop style="` +
+				strings.Repeat("stop-color:hsla(1turn, 100%, 50%, 50%);stop-opacity:5e-1 !important;", 900) + `"/></linearGradient>` +
+				`<rect width="24" height="24" fill="url(#g)"/></svg>`
+		},
+		// One rule for as many selectors as fit, on as many stops as fit.
+		"uma regra com milhares de seletores": func() string {
+			var b strings.Builder
+			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><style>` + strings.Repeat(".a,", MaxSize/8) + `.a{stop-color:#f00;stop-opacity:.5}</style><linearGradient id="g">`)
+			for i := 0; i < maxElements-8 && b.Len() < MaxSize-1024; i++ {
+				b.WriteString(`<stop class="a a a"/>`)
+			}
+			b.WriteString(`</linearGradient><rect width="24" height="24" fill="url(#g)"/></svg>`)
+			return b.String()
+		},
 		"cadeia de 821 que não resolve": func() string {
 			var b strings.Builder
 			b.WriteString(`<svg ` + ns + ` viewBox="0 0 24 24"><defs><linearGradient id="g0"><stop stop-color="#f00"/></linearGradient>`)

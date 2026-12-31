@@ -538,6 +538,18 @@ func TestCloudIconGradient(t *testing.T) {
 	}
 }
 
+// The scene painter is the other reader of an icon, and it lost the alpha too: azure-a's left
+// leg is a blue shape under a gradient of see-through black, and it came out black.
+func TestCloudIconSeeThroughShadow(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#0000ff"/><rect width="24" height="24" fill="url(#g)"/><defs><linearGradient id="g"><stop stop-opacity="0.3"/><stop offset="1" stop-opacity="0"/></linearGradient></defs></svg>`
+	img := paint(t, Request{Elements: []json.RawMessage{frame(400, 300),
+		el("image", 50, 50, 240, 240, `"fileId":"i","status":"saved"`),
+	}, Files: map[string]render.File{"i": {MimeType: "image/svg+xml", Data: []byte(svg)}}, Width: 400})
+	if got := img.RGBAAt(170, 170); !near(got, 0, 0, 217) {
+		t.Errorf("the middle of the icon is %v, want the blue under a light shadow (0, 0, 217)", got)
+	}
+}
+
 // A file left out, or painted in part, is said in the log; it was silence before.
 func TestIconLeftOutIsLogged(t *testing.T) {
 	var logged bytes.Buffer
