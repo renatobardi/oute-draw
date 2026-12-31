@@ -423,9 +423,7 @@ func (c *canvas) read(id string, data []byte) *oksvg.SvgIcon {
 	if len(dropped) > 0 {
 		c.say("image %q painted without its %s", id, strings.Join(dropped, ", "))
 	}
-	// currentColor has no meaning outside a page: oksvg refuses the whole file on it.
-	// Black is the initial value of `color`.
-	got, err := oksvg.ReadReplacingCurrentColor(bytes.NewReader(clean), "#000000", oksvg.IgnoreErrorMode)
+	got, err := svgicon.Read(clean)
 	if err != nil {
 		c.say("image %q left out: %v", id, err)
 		return nil

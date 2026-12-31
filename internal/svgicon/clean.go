@@ -10,20 +10,25 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"image/color"
 	"io"
 	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/srwiley/oksvg"
 )
 
 const (
 	// MaxSize is the largest upload read.
 	MaxSize = 64 << 10
+	// maxClean is the largest rebuilt file painted. It is above twice the upload, the ceiling
+	// while colours were written as short as the url(#g) they replace: a see-through one takes
+	// up to 23 letters for those 7. Four times holds every icon of the cloud pack and each
+	// worst case the tests build, and still refuses a file whose every byte is escaped into
+	// five. It does not hold everything the old ceiling held: a file put together to swell in
+	// three ways at once (a radius in % on each of two thousand rects, thousands of escaped
+	// apostrophes and thousands of url(#g) in one attribute) goes past it and is refused.
+	maxClean = 4 * MaxSize
 
 	maxElements = 2000
 	maxDepth    = 32
@@ -111,9 +116,14 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 	if !affordable(root) {
 		return nil, nil, ErrTooHeavy
 	}
-	if flatGradients(root) {
+	rules := classRules(root)
+	if flatGradients(root, rules) {
 		dropped = append(dropped, "gradient")
 	}
+	side := strings.Fields(box)
+	w, _ := strconv.ParseFloat(side[2], 64)
+	h, _ := strconv.ParseFloat(side[3], 64)
+	roundCorners(root, rules, w, h)
 	kept := []xml.Attr{attr("xmlns", svgSpace), attr("viewBox", box)}
 	for _, a := range root.attrs {
 		switch a.Name.Local {
@@ -125,10 +135,54 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 	root.attrs = kept
 	var out bytes.Buffer
 	write(&out, root)
-	if out.Len() > 2*MaxSize {
+	if out.Len() > maxClean {
 		return nil, nil, ErrInvalid
 	}
 	return out.Bytes(), dropped, nil
+}
+
+// roundCorners writes out the two radii of a rect as numbers, in a picture of w by h. With
+// only one of rx and ry, or the other "auto", SVG rounds both by it, and the renderer (oksvg)
+// took the other as zero and painted a square corner (the Azure icons: #398). The renderer
+// reads them from the attributes only, and refuses the whole file on one it cannot read: here
+// they are read as CSS has them (said.go) and written back as two numbers.
+func roundCorners(n *node, rules classes, w, h float64) {
+	if n.name == "rect" {
+		said := rules.look(n)
+		rx, ry := said.rx.or(auto), said.ry.or(auto)
+		// A side in pt, cm or mm is drawn as that many user units, unconverted: the rect is
+		// smaller than SVG has it, and the corner keeps its proportion to it.
+		perX, perY := taken(get(n, "width")), taken(get(n, "height"))
+		x, y := rx.in(w, w, h, perX), ry.in(h, w, h, perY)
+		if rx == auto {
+			x = ry.in(h, w, h, perX)
+		}
+		if ry == auto {
+			y = rx.in(w, w, h, perY)
+		}
+		n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool { return a.Name.Local == "rx" || a.Name.Local == "ry" })
+		if rx != auto || ry != auto {
+			// Every digit of the number, so it is read back as the one it is: the last bit of a
+			// radius moves a pixel, and a radius the renderer already read is worked out here by
+			// the sum it does, so the rect is painted to the pixel as it was. And a number the
+			// renderer reads: it keeps a radius to half the side, whatever its size.
+			digits := func(f float64) string { return strconv.FormatFloat(math.Min(f, math.MaxFloat64), 'g', -1, 64) }
+			n.attrs = append(n.attrs, attr("rx", digits(x)), attr("ry", digits(y)))
+		}
+	}
+	for _, c := range n.children {
+		roundCorners(c, rules, w, h)
+	}
+}
+
+// taken is how many user units SVG makes of each one the renderer takes a side to have.
+func taken(side string) float64 {
+	for _, unit := range []string{"pt", "cm", "mm"} {
+		if strings.HasSuffix(strings.TrimSpace(side), unit) {
+			return units[unit]
+		}
+	}
+	return 1
 }
 
 // flatGradients replaces every `url(#id)` that points at a gradient by one colour, the average
@@ -138,7 +192,7 @@ func clean(data []byte, partial bool) ([]byte, []string, error) {
 // is refused along with the whole file (the Azure icons: #398). A flat colour is what that
 // reduces to when it is painted right; a gradient is lost, a drawing is not. It says whether
 // there was any gradient, so CleanPartial can name it among what the painting lacks.
-func flatGradients(root *node) bool {
+func flatGradients(root *node, rules classes) bool {
 	grads := map[string]*node{}
 	var take func(n *node)
 	take = func(n *node) {
@@ -161,7 +215,7 @@ func flatGradients(root *node) bool {
 	}
 	flat := map[string]string{}
 	for id := range grads {
-		if c, ok := averageStop(grads, id, 0); ok {
+		if c, ok := averageStop(grads, rules, id, 0); ok {
 			flat[id] = c
 		}
 	}
@@ -192,79 +246,73 @@ func flatGradients(root *node) bool {
 // urlRef is a reference to an id of the file; the id has the form `local` lets through.
 var urlRef = regexp.MustCompile(`url\(\s*["']?#([A-Za-z0-9_.-]+)["']?\s*\)`)
 
-// averageStop is the colour of a gradient averaged over its length, as #rrggbb. A gradient
-// without stops of its own takes the ones of the gradient its href names.
-func averageStop(grads map[string]*node, id string, depth int) (string, bool) {
+// averageStop is the colour of a gradient averaged over its length, as #rrggbb, or as
+// rgba() when the gradient lets something show through. The colour of each point weighs by
+// what it covers: black at 30% that fades out is a light shadow, not black (azure-a: #398).
+// A gradient without stops of its own takes the ones of the gradient its href names.
+func averageStop(grads map[string]*node, rules classes, id string, depth int) (string, bool) {
 	g := grads[id]
 	if g == nil || depth > 8 {
 		return "", false
 	}
 	type stop struct {
-		at      float64
-		r, g, b float64
+		at     float64
+		colour [3]float64
+		p      [4]float64 // the colour already multiplied by the alpha, and the alpha
 	}
 	var stops []stop
 	for _, c := range g.children {
 		if c.name != "stop" {
 			continue
 		}
-		prop := func(name string) string {
-			if v := get(c, name); v != "" {
-				return v
-			}
-			for _, decl := range strings.Split(get(c, "style"), ";") {
-				if k, v, ok := strings.Cut(decl, ":"); ok && strings.TrimSpace(k) == name {
-					return strings.TrimSpace(v)
-				}
-			}
-			return ""
-		}
-		col := prop("stop-color")
-		if col == "" {
-			col = "#000000"
-		}
-		rgba, err := oksvg.ParseSVGColor(col)
-		if err != nil || rgba == nil {
-			return "", false
-		}
-		n := color.NRGBAModel.Convert(rgba).(color.NRGBA)
-		at := 0.0
-		if v := strings.TrimSpace(prop("offset")); v != "" {
-			pct := strings.HasSuffix(v, "%")
-			f, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64)
-			if err != nil || math.IsNaN(f) {
-				return "", false
-			}
-			if pct {
-				f /= 100
-			}
-			at = f
-		}
+		said := rules.look(c)
+		n := said.colour.or(black)
+		alpha := float64(n.A) / 0xFF * said.opacity.or(1)
+		at := said.offset.or(0)
 		if len(stops) > 0 {
 			at = math.Max(at, stops[len(stops)-1].at)
 		}
-		stops = append(stops, stop{math.Min(math.Max(at, 0), 1), float64(n.R), float64(n.G), float64(n.B)})
+		colour := [3]float64{float64(n.R), float64(n.G), float64(n.B)}
+		stops = append(stops, stop{at, colour, [4]float64{colour[0] * alpha, colour[1] * alpha, colour[2] * alpha, alpha}})
 	}
 	if len(stops) == 0 {
 		if href := get(g, "href"); local(href) {
-			return averageStop(grads, href[1:], depth+1)
+			return averageStop(grads, rules, href[1:], depth+1)
 		}
 		return "", false
 	}
-	// The part before the first stop and after the last has their colour; between two,
-	// the mean of the two.
-	var sum [3]float64
+	// The part before the first stop and after the last has their colour. Between two, SVG
+	// takes the colour and the alpha each in a straight line, and what is painted is their
+	// product: its mean is the mean of the two ends less a term for both changing at once,
+	// which is 0 when the two stops have one colour or one alpha.
+	var sum [4]float64
 	add := func(w float64, a, b stop) {
-		sum[0] += w * (a.r + b.r) / 2
-		sum[1] += w * (a.g + b.g) / 2
-		sum[2] += w * (a.b + b.b) / 2
+		for i := range sum {
+			sum[i] += w * (a.p[i] + b.p[i]) / 2
+		}
+		for i := range a.colour {
+			sum[i] -= w * (a.colour[i] - b.colour[i]) * (a.p[3] - b.p[3]) / 6
+		}
 	}
 	add(stops[0].at, stops[0], stops[0])
 	for i := 1; i < len(stops); i++ {
 		add(stops[i].at-stops[i-1].at, stops[i-1], stops[i])
 	}
 	add(1-stops[len(stops)-1].at, stops[len(stops)-1], stops[len(stops)-1])
-	return fmt.Sprintf("#%02x%02x%02x", int(math.Round(sum[0])), int(math.Round(sum[1])), int(math.Round(sum[2]))), true
+	// An opaque gradient is left out of the division: the weights add up to 1 only nearly,
+	// and the hair would round a half the other way.
+	alpha := sum[3]
+	opaque := alpha > 1-1e-9
+	if !opaque && alpha > 0 {
+		for i := range 3 {
+			sum[i] /= alpha
+		}
+	}
+	red, green, blue := int(math.Round(sum[0])), int(math.Round(sum[1])), int(math.Round(sum[2]))
+	if opaque {
+		return fmt.Sprintf("#%02x%02x%02x", red, green, blue), true
+	}
+	return fmt.Sprintf("rgba(%d,%d,%d,%.3f)", red, green, blue, alpha), true
 }
 
 func attr(name, value string) xml.Attr { return xml.Attr{Name: xml.Name{Local: name}, Value: value} }
