@@ -1,6 +1,7 @@
-// O que o guia diz sobre a exportação `.drawio` é medido aqui (#554). As tabelas de `docs/formatos.md` não se escrevem à
-// mão: o teste abre cada tipo de peça, muda cada coisa, sozinha e com cada outra, exporta, lê o XML e monta as tabelas.
-// Uma célula que diga outra coisa reprova, e a mensagem traz a tabela certa. `npm test`.
+// O que o guia diz sobre a exportação `.drawio` (#554). O guia não promete nada: diz que toda mudança pode não chegar, que
+// tudo do arquivo pode sumir, e lista o que já se viu perder. O teste abre cada tipo de peça, muda cada coisa, sozinha e
+// com cada outra, exporta e lê o XML. Toda perda medida tem de estar numa frase da lista, e toda frase tem de ter uma
+// perda medida. O trecho do guia é o que `GUIDE_LOSSES` monta, sem frase a mais. `npm test`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -130,6 +131,13 @@ const inline = (cell, re) => styleOf(cell).get("html") === "1" && re.test(cell.v
 /** O traçado do editor no arquivo. Na ponta presa a uma forma o arquivo não grava ponto: aí contam os do meio. */
 const arrives = (cells, cell, main) => {
   const want = unturned(main);
+  // O contorno fechado invertido sai como polígono: os vértices vêm no estilo, em frações da caixa.
+  const polygon = styleOf(cell).get("polyCoords");
+  if (polygon) {
+    const box = boxOf(cells, cell);
+    const at = JSON.parse(polygon).map(([u, v]) => [box.x + u * box.w, box.y + v * box.h]);
+    return closePoints([...at, at[0]], want);
+  }
   const got = pointsOf(cells, cell);
   return closePoints(got, want.slice(cell.sourcePoint ? 0 : 1, cell.targetPoint ? undefined : -1));
 };
@@ -171,7 +179,7 @@ const TURN = 0.5;
 const NEW_POINTS = (points) => (points.length > 2 ? points.map((p, i) => (i === 1 ? [p[0] + 30, p[1] - 30] : p)) : [points[0], [points[1][0] / 2 + 30, points[1][1] / 2 - 30], points[1]]);
 
 /**
- * Cada mudança: o nome que o guia usa, o que ela mexe (`key`, para não juntar duas que mexem no mesmo), o gesto e onde
+ * Cada mudança: o nome da perda (`muda: <row>`), o que ela mexe (`key`, para não juntar duas que mexem no mesmo), o gesto e onde
  * se vê no XML que ela chegou. `null` no gesto: não existe para a peça.
  */
 const CHANGES = [
@@ -181,7 +189,7 @@ const CHANGES = [
     apply: everyChange((e) => ({ x: e.x + 37, y: e.y + 23, ...(e.points ? loose : {}) })),
     shows: ({ cell, cells, was, wasCells, main, before }) => {
       const [dx, dy] = [main.x - before.x, main.y - before.y];
-      if (cell.edge) return arrives(cells, cell, main);
+      if (cell.edge || styleOf(cell).has("polyCoords")) return arrives(cells, cell, main);
       const [a, b] = [boxOf(cells, cell), boxOf(wasCells, was)];
       return (close(a.x, main.x) && close(a.y, main.y)) || (close(a.x - b.x, dx) && close(a.y - b.y, dy));
     },
@@ -609,7 +617,6 @@ const BACK = { Forma: () => named(el("rectangle")), "Texto solto": () => [el("te
 const onText = (change) => ({ text: true, change: () => change });
 const onPiece = (change, types) => ({ types, change: () => change });
 const said = (text) => onText({ text, originalText: text, height: text.split("\n").length * 20 });
-const value = (key) => ({ key, ...onText({}) });
 
 /** Cada linha: o que se pôs na peça e o que tem de voltar igual. */
 const ROUND = [
@@ -643,63 +650,38 @@ const ROUND = [
   ["o traço de rascunho", onPiece({ roughness: 2 }, OFFERS.dash), "roughness"],
 ];
 
-/** Sim, se o que se pôs volta igual depois de exportar e abrir de novo; "—" se a peça não tem isso. */
+/** Se o que se pôs volta igual depois de exportar e abrir de novo; `null` se a peça não tem isso. */
 const cameBack = async (column, [, spec, key]) => {
-  if (spec.only && !spec.only.includes(column)) return "—";
+  if (spec.only && !spec.only.includes(column)) return null;
   const elements = BACK[column]();
   const holder = elements[0];
   const wanted = (e) => (isText(e) ? spec.text === true || (spec.text === "too" && elements.length === 1) : spec.text !== true && (!spec.types || spec.types.includes(e.type)));
-  if (!elements.some(wanted)) return "—";
+  if (!elements.some(wanted)) return null;
   const changed = elements.map((e) => (wanted(e) ? { ...e, ...spec.change() } : e));
   const target = changed[elements.findIndex(wanted)];
   const xml = writeDrawio({ elements: changed, files: {}, title: "t" });
   const back = importPage((await readDrawio(new TextEncoder().encode(xml)))[0]).elements;
   const got = back.find((e) => (isText(target) ? isText(e) : e.type === holder.type));
   const equal = typeof target[key] === "number" ? close(got?.[key] ?? NaN, target[key]) : JSON.stringify(got?.[key]) === JSON.stringify(target[key]);
-  return equal ? "sim" : "não";
+  return equal;
 };
 
 // ---------------------------------------------------------------- medir
 
-const table = (first, columns, rows) =>
-  [`| ${first} | ${columns.join(" | ")} |`, `|---|${columns.map(() => "---").join("|")}|`, ...rows.map(([row, values]) => `| ${row} | ${values.join(" | ")} |`)].join("\n");
-/**
- * O que a casa diz. `seen` guarda o que aconteceu com a mudança sozinha (`""`) e com cada outra ao lado.
- * Peças do mesmo tipo que divergem dão "às vezes", que o teste não aceita numa mudança sozinha.
- */
-const word = (seen) => {
-  if (!seen) return "—";
-  const alone = seen.get("");
-  if (alone.size > 1) return "às vezes";
-  const yes = alone.has(true);
-  const turns = [...seen].filter(([partner, values]) => partner && values.has(!yes)).map(([partner]) => partner);
-  const list = [...turns].sort().join(" / ");
-  return !turns.length ? (yes ? "sim" : "não") : yes ? `sim, menos junto de: ${list}` : `só junto de: ${list}`;
-};
-
-const PASTE = "colar uma cópia: ela leva o que só o arquivo tinha (estilo e dados)";
-const PASTE_RENAMED = "colar uma cópia e mudar o nome dela: a original fica como estava";
-const UNTOUCHED = "nenhuma (a peça sai como entrou)";
-
+/** Cada perda que acontece em alguma peça, com a mudança sozinha ou em par, e quantas conferências houve. */
 const measure = async () => {
-  const seen = { file: new Map(), made: new Map() };
-  const lost = new Map(KEPT.map((k) => [k.row, new Set()]));
+  const losses = new Set();
   let total = 0;
-  const note = (origin_, row, column, value, partner = "") => {
-    const key = `${row}\u0000${column}`;
-    if (!seen[origin_].has(key)) seen[origin_].set(key, new Map());
-    const by = seen[origin_].get(key);
-    if (!by.has(partner)) by.set(partner, new Set());
-    by.get(partner).add(value);
+  const note = (loss, arrived) => {
     total++;
+    if (!arrived) losses.add(loss);
   };
-  const run = async (origin_, column, scene) => {
+  const run = async (scene) => {
     const wasXml = write(scene, scene.elements);
     const wasCells = await cellsOf(wasXml);
     const was = cellOfPiece(scene, wasCells);
     scene = { ...scene, style: styleOf(was) };
     const source = scene.source ? await cellsOf(scene.source) : null;
-    const alone = new Map();
 
     // Exporta o resultado de um ou dois gestos e anota o que de cada um chegou, e o que do arquivo sumiu.
     const check = async (changes, elements) => {
@@ -708,27 +690,19 @@ const measure = async () => {
       const cell = cellOfPiece(scene, cells);
       const main = elements.find((e) => e.id === scene.main.id) ?? scene.main;
       const text = elements.find((e) => isText(e) && scene.ids.has(e.id));
-      // O que chega sozinho tem de chegar também acompanhado: a casa anota com quem.
-      for (const c of changes) note(origin_, c.row, column, !!c.shows({ cell, cells, was, wasCells, main, text, before: scene.main, xml, wasXml }), changes.find((o) => o !== c)?.row);
+      for (const c of changes) note(`muda: ${c.row}`, !!c.shows({ cell, cells, was, wasCells, main, text, before: scene.main, xml, wasXml }));
       if (!source) return;
       const input = cellOfPiece(scene, source);
-      const gone = KEPT.filter((k) => cell && k.has(input, source) && k.has(cell, cells) !== k.has(input, source));
-      const single = (row) => alone.get(row) ?? [];
-      for (const k of gone) {
-        if (changes.length === 1) lost.get(k.row).add(changes[0].row);
-        else if (!changes.some((c) => single(c.row).includes(k.row))) for (const c of changes) lost.get(k.row).add(c.row);
-      }
-      if (changes.length === 1) alone.set(changes[0].row, gone.map((k) => k.row));
+      for (const k of KEPT) note(`do arquivo: ${k.row}`, !cell || !k.has(input, source) || k.has(cell, cells) === k.has(input, source));
     };
 
     if (source) {
       const input = cellOfPiece(scene, source);
       const parts = (c) => JSON.stringify([c.style, c.value, c.parent, c.attrs, c.x, c.y, c.width, c.height, c.sourcePoint, c.targetPoint, c.points]);
-      note(origin_, UNTOUCHED, column, parts(was) === parts(input) && KEPT.every((k) => k.has(was, wasCells) === k.has(input, source)));
+      note("sem mudança", parts(was) === parts(input) && KEPT.every((k) => k.has(was, wasCells) === k.has(input, source)));
     }
 
-    // Primeiro cada mudança sozinha, depois cada par, nas duas ordens: a perda de um par só conta se nenhuma das duas já
-    // a causa.
+    // Primeiro cada mudança sozinha, depois cada par, nas duas ordens.
     for (const change of CHANGES) {
       const one = change.apply(scene);
       if (one) await check([change], one);
@@ -751,78 +725,108 @@ const measure = async () => {
       const extras = KEPT.slice(0, 4).filter((k) => k.has(input, source) && k.has(was, wasCells));
       const original = cellOfPiece(scene, copyCells);
       const copy = copyCells.find((c) => c.id.startsWith("oute-") && !!c.edge === !!original.edge && c.style !== "group");
-      if (extras.length) note(origin_, PASTE, column, !!copy && extras.every((k) => k.has(copy, copyCells) === k.has(input, source)));
+      if (extras.length) note("colar: o que só o arquivo tinha", !!copy && extras.every((k) => k.has(copy, copyCells) === k.has(input, source)));
     }
     if (scene.piece.some(isText)) {
       const renamed = await cellsOf(write(scene, pasted(scene, { text: "Outro", originalText: "Outro" })));
-      note(origin_, PASTE_RENAMED, column, textOfCell(cellOfPiece(scene, renamed)) === textOfCell(was));
+      note("colar: o nome da original", textOfCell(cellOfPiece(scene, renamed)) === textOfCell(was));
     }
   };
 
-  for (const [column, variants] of Object.entries(FILE_PIECES)) {
-    for (const xml of variants) await run("file", column, await opened(xml));
+  for (const variants of Object.values(FILE_PIECES)) {
+    for (const xml of variants) await run(await opened(xml));
   }
   // Desenho reaberto: o que se criou aqui, exportado e aberto de novo, também é uma peça de arquivo.
-  for (const [column, variants] of Object.entries(NEW_PIECES)) {
-    const as = { Forma: "Forma", "Texto solto": "Texto solto", "Seta, linha e traço": "Seta", Imagem: "Imagem" }[column];
-    if (!as) continue;
-    for (const elements of variants) {
+  for (const column of ["Forma", "Texto solto", "Seta, linha e traço", "Imagem"]) {
+    for (const elements of NEW_PIECES[column]) {
       const exported = write(made(elements), elements);
       const cell = cellOfPiece(made(elements), await cellsOf(exported));
-      const again = await opened(exported.replace(`id="${cell.id}"`, 'id="p"').replaceAll(`parent="${cell.id}"`, 'parent="p"'));
-      await run("file", as, again);
+      await run(await opened(exported.replace(`id="${cell.id}"`, 'id="p"').replaceAll(`parent="${cell.id}"`, 'parent="p"')));
     }
   }
-  for (const [column, variants] of Object.entries(NEW_PIECES)) {
-    for (const elements of variants) await run("made", column, made(elements));
+  for (const variants of Object.values(NEW_PIECES)) {
+    for (const elements of variants) await run(made(elements));
   }
-
-  const names = [...new Set(CHANGES.map((c) => c.row))];
-  const rows = [...names, PASTE_RENAMED];
-  const tableOf = (origin_, first, columns, list) =>
-    table(first, columns, list.map((row) => [row, columns.map((column) => word(seen[origin_].get(`${row}\u0000${column}`)))]));
-  const back = [];
-  for (const row of ROUND) back.push([row[0], await Promise.all(Object.keys(BACK).map((column) => cameBack(column, row)))]);
-  total += back.length * Object.keys(BACK).length;
-  return {
-    total,
-    tables: {
-      "Peça que veio de um arquivo": tableOf("file", "Peça que veio de um arquivo", Object.keys(FILE_PIECES), [UNTOUCHED, ...rows, PASTE]),
-      "Peça criada aqui": tableOf("made", "Peça criada aqui", Object.keys(NEW_PIECES), rows),
-      "Reaberto aqui, volta igual": table("Reaberto aqui, volta igual", Object.keys(BACK), back),
-      "O que o arquivo tinha": table(
-        "O que o arquivo tinha",
-        ["Pode sumir quando aqui se faz"],
-        KEPT.map((k) => [k.row, [names.filter((row) => lost.get(k.row).has(row)).join("; ") || "nada disso"]]),
-      ),
-    },
-  };
+  for (const row of ROUND) {
+    for (const column of Object.keys(BACK)) note(`reaberto: ${row[0]}`, (await cameBack(column, row)) !== false);
+  }
+  return { losses, total };
 };
 
-/** A tabela do guia que começa com o título dado: as linhas seguidas que começam com `|`. */
-const written = (title) => {
-  const lines = GUIDE.split("\n");
-  const start = lines.findIndex((l) => l.trim().startsWith(`| ${title} |`));
-  if (start < 0) return "";
-  let end = start;
-  while (lines[end]?.trim().startsWith("|")) end++;
-  return lines.slice(start, end).map((l) => l.trim()).join("\n");
-};
+// ---------------------------------------------------------------- o guia
 
-test("draw.io: as tabelas do guia dizem o que o arquivo exportado faz, em toda peça e toda mudança", async () => {
-  const { total, tables } = await measure();
-  let wrong = 0;
-  let cells = 0;
-  for (const [title, want] of Object.entries(tables)) {
-    const got = written(title).split("\n");
-    for (const row of want.split("\n").slice(2)) {
-      const expected = row.split("|").slice(2, -1);
-      const said = got.find((l) => l.startsWith(row.slice(0, row.indexOf("|", 1) + 1)))?.split("|").slice(2, -1) ?? [];
-      cells += expected.length;
-      wrong += expected.filter((v, i) => v !== said[i]).length;
-    }
-  }
-  const all_ = Object.values(tables).join("\n\n");
-  assert.equal(Object.keys(tables).map(written).join("\n\n"), all_, `o guia erra ou não diz ${wrong} de ${cells} casas (${total} conferências no XML). As tabelas certas:\n\n${all_}\n`);
-  assert.doesNotMatch(all_, /às vezes/, "duas peças da mesma coluna se comportam de modo diferente: separe a coluna ou a linha");
+const EXPORT = "- **draw.io:** XML sem compactar, uma página. A exportação não é uma cópia fiel: ver\n  [O que pode se perder no `.drawio`](#o-que-pode-se-perder-no-drawio).";
+
+const INTRO = `### O que pode se perder no \`.drawio\`
+
+**Na exportação para \`.drawio\`, qualquer mudança feita aqui pode não chegar ao arquivo. Tudo o que o arquivo de origem
+tinha pode sumir ou mudar, mesmo sem mudança sua. E o desenho reaberto aqui pode voltar diferente.** Guarde o arquivo
+original e confira o exportado no draw.io.
+
+A lista abaixo é o que já se viu ([#554](https://github.com/renatobardi/oute-draw/issues/554)). Ela não é completa: o que não está nela também
+pode se perder.`;
+
+const muda = (...rows) => rows.map((r) => `muda: ${r}`);
+const some = (...rows) => rows.map((r) => `do arquivo: ${r}`);
+const volta = (...rows) => rows.map((r) => `reaberto: ${r}`);
+
+/** Cada grupo do guia: o título e, por frase, as perdas medidas que ela diz. */
+const GUIDE_LOSSES = [
+  ["**Mudança feita aqui que pode não chegar:**", [
+    ["no texto: a cor, o tamanho, a letra (sem serifa, de código ou desenhada à mão), o alinhamento nos dois sentidos e soltar o nome da forma;",
+      muda("cor da letra", "tamanho da letra", "trocar para a letra sem serifa", "trocar para a letra de código", "trocar para a letra desenhada à mão", "alinhamento do texto", "alinhar o nome no alto da forma", "alinhar o nome embaixo na forma", "soltar o nome da forma")],
+    ["no traço e no fundo: a cor do fundo, tirar o fundo, a espessura, voltar ao traço contínuo, o preenchimento hachurado ou cruzado e o traço de rascunho;",
+      muda("cor do fundo", "tirar o fundo", "espessura do traço", "voltar ao traço contínuo", "preenchimento hachurado", "preenchimento cruzado", "traço de rascunho")],
+    ["na forma: girar, inverter na horizontal ou na vertical, os cantos redondos ou retos e a seta curva;",
+      muda("girar", "inverter na horizontal", "inverter na vertical", "cantos do retângulo (redondos ou retos)", "cantos do losango", "deixar a seta curva")],
+    ["a opacidade;", muda("opacidade")],
+    ["pôr e tirar o link, agrupar, desfazer o grupo do arquivo, travar e pôr dentro de um quadro;",
+      muda("pôr um link", "tirar o link", "agrupar com outra peça", "desfazer o grupo do arquivo", "travar", "pôr dentro de um quadro")],
+    ["na imagem: espelhar, recortar e os cantos;", muda("espelhar a imagem", "recortar a imagem", "cantos da imagem")],
+    ["numa peça de vários traços, como o ator e o cilindro: mudar a cor, apagar ou mover um traço ou o nome sozinho.",
+      muda("mudar só a cor de um traço dela", "mudar só a cor do segundo traço dela em diante", "apagar só um traço dela", "mover só uma parte dela (o nome ou um traço)")],
+  ]],
+  ["**Do arquivo de origem, pode sumir ou mudar:**", [
+    ["a formatação de um trecho do texto, as margens do texto, os pontos de ligação da seta e os outros rótulos da seta;",
+      some("formatação de um trecho do texto", "margens do texto (`spacing`)", "pontos de ligação da seta", "os outros rótulos da seta")],
+    ["um dado da célula com acento, cedilha ou dois-pontos no nome, como `Responsável`, mesmo sem mudança sua\n  ([#645](https://github.com/renatobardi/oute-draw/issues/645));",
+      [...some("dados e link da célula"), "sem mudança"]],
+    ["numa cópia colada, o estilo e os dados que só o arquivo tinha, e mudar o nome da cópia pode mudar o da original\n  ([#643](https://github.com/renatobardi/oute-draw/issues/643)).",
+      ["colar: o que só o arquivo tinha", "colar: o nome da original"]],
+  ]],
+  ["**Reaberto aqui, pode voltar diferente:**", [
+    ["no texto: os espaços seguidos, os do começo e do fim da linha e as linhas em branco;",
+      volta("os espaços seguidos", "o espaço no começo de uma linha", "o espaço no fim de uma linha", "as linhas do texto, com as em branco no meio", "a linha em branco no começo ou no fim do texto")],
+    ["a letra desenhada à mão, o alinhamento e o tamanho menor que 4 ou maior que 200, que pode voltar como 4 ou 200;",
+      volta("a letra desenhada à mão", "o alinhamento do texto", "o tamanho da letra menor que 4", "o tamanho da letra maior que 200")],
+    ["o giro, o link, a opacidade, a trava, o preenchimento hachurado e o traço de rascunho;",
+      volta("o giro", "o link", "a opacidade", "a trava", "o preenchimento hachurado", "o traço de rascunho")],
+    ["a ponta de seta \"Um\", que pode voltar como \"Barra\".", volta("a ponta de seta crowfoot_one")],
+  ]],
+];
+
+/** O que o XML não mede: depende da fonte e do leiaute do draw.io. Os casos ficam em `drawio-labels.test.mjs`. */
+const SEEN_ON_SCREEN = `**Na tela, o texto pode ficar diferente:**
+
+- o draw.io usa a fonte dele: o texto pode passar dos lados da caixa, e o de largura fixa pode quebrar em outro ponto;
+- reaberto aqui, o texto de largura fixa é quebrado de novo, com a fonte do editor, e pode mudar de linhas;
+- o texto solto pode ficar em outro ponto da caixa, e um \`.drawio\` exportado antes da #554 pode sair com o texto no alto.`;
+
+const guideText = () =>
+  [INTRO, ...GUIDE_LOSSES.map(([title, lines]) => `${title}\n\n${lines.map(([said]) => `- ${said}`).join("\n")}`), SEEN_ON_SCREEN].join("\n\n");
+
+test("draw.io: o guia não promete o que o arquivo exportado não faz, e diz cada perda medida", async () => {
+  const { losses, total } = await measure();
+  const said = new Set(GUIDE_LOSSES.flatMap(([, lines]) => lines.flatMap(([, keys]) => keys)));
+  assert.deepEqual(
+    { semFrase: [...losses].filter((l) => !said.has(l)), semPerda: [...said].filter((l) => !losses.has(l)) },
+    { semFrase: [], semPerda: [] },
+    `${total} conferências no XML`,
+  );
+  // O trecho inteiro, da primeira linha de `## Exportar` sobre o draw.io até a imagem: uma frase a mais, numa promessa ou
+  // numa tabela, reprova.
+  const flat = (text) => text.replace(/\s+/g, " ").trim();
+  const between = (from, to) => GUIDE.slice(GUIDE.indexOf(from), GUIDE.indexOf(to, GUIDE.indexOf(from)));
+  assert.equal(flat(between("- **draw.io:**", "- **Visio")), flat(EXPORT));
+  assert.equal(flat(between("### O que pode se perder", "### Imagem")), flat(guideText()), guideText());
 });

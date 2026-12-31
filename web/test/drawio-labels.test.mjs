@@ -556,8 +556,8 @@ test("Visio e draw.io: o rótulo fica no mesmo ponto da caixa nos dois, no meio"
   }
 });
 
-// As tabelas do guia se conferem em `drawio-perdas.test.mjs`; aqui ficam as frases dele fora das tabelas.
-test("draw.io: o que o guia diz em frase sobre o texto de arquivo, a letra fora do limite e o `.drawio` de antes", async () => {
+// A lista de perdas do guia se confere em `drawio-perdas.test.mjs`; aqui ficam os casos do texto que o XML sozinho não diz.
+test("draw.io: a caixa do texto de arquivo, a letra fora do limite e o estilo do `.drawio` de antes", async () => {
   // Texto solto de arquivo: só movido ou girado, sai na caixa do arquivo; com o texto trocado, na do editor.
   const OLD = "text;html=1;strokeColor=none;fillColor=none;whiteSpace=wrap;verticalAlign=top;fontSize=12;";
   const [page] = await readDrawio(new TextEncoder().encode(fileWith("a", OLD)));
