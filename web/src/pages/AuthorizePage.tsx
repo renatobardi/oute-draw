@@ -10,7 +10,7 @@ import { loginPath, useSession } from "../session";
 import { Button, Label, Select, Skeleton } from "../ui/components";
 import { Loading } from "../ui/Loading";
 import { AUTHORIZE_PATH, ROLE_LABEL } from "../workspace";
-import { leaveTo, problemText, readRequest } from "./authorize";
+import { leaveTo, problemText, readRequest, refusalOf, type Refusal } from "./authorize";
 import { FootLink, SIGN_OUT, Standalone } from "./Standalone";
 
 const roleLabel = (role: string) => (Object.hasOwn(ROLE_LABEL, role) ? ROLE_LABEL[role as keyof typeof ROLE_LABEL] : role);
@@ -19,7 +19,7 @@ export const AuthorizePage = () => {
   const session = useSession();
   const [request] = useState(() => readRequest(location.search));
   const [ask, setAsk] = useState<ConnectionAsk | null>(null);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState<Refusal | null>(null);
   const [slug, setSlug] = useState("");
   const [scopes, setScopes] = useState<Scope[]>([]);
   const [busy, setBusy] = useState(false);
@@ -34,7 +34,7 @@ export const AuthorizePage = () => {
 
   const leave = (raw: string) => {
     const to = leaveTo(raw);
-    if (!to) return setProblem(problemText(undefined));
+    if (!to) return setProblem({ text: problemText(undefined) });
     setLeft(true);
     location.assign(to);
   };
@@ -53,9 +53,9 @@ export const AuthorizePage = () => {
       })
       .catch((e: unknown) => {
         if (!alive) return;
-        // O servidor decide quando é o aplicativo quem deve saber do erro: aí ele manda o endereço.
-        if (e instanceof ApiError && e.redirect) return leave(e.redirect);
-        setProblem(e instanceof ApiError && e.status === 400 ? problemText(e.code) : e instanceof ApiError ? e.message : problemText(undefined));
+        const text = e instanceof ApiError && e.status === 400 ? problemText(e.code) : e instanceof ApiError ? e.message : problemText(undefined);
+        // O servidor manda o endereço quando é o aplicativo quem deve saber do erro. Ir até lá é escolha da pessoa.
+        setProblem(refusalOf(text, e instanceof ApiError ? e.redirect : undefined));
       });
     return () => {
       alive = false;
@@ -73,14 +73,29 @@ export const AuthorizePage = () => {
   );
 
   if (left) return <Standalone title="Voltando ao aplicativo" lead="Se nada acontecer, volte ao aplicativo que pediu a conexão. Esta aba pode ser fechada." footer={footer} />;
-  if (problem)
+  if (problem) {
+    const { back } = problem;
     return (
-      <Standalone title="Este pedido de conexão não abre" lead={problem} footer={footer}>
-        <Button variant="outline" className="self-start" onClick={() => navigate("/")}>
-          Ir para os meus desenhos
-        </Button>
+      <Standalone title="Este pedido de conexão não abre" lead={problem.text} footer={footer}>
+        {back && (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
+            <dt>Volta para</dt>
+            <dd className="font-mono text-xs leading-5">{back.where}</dd>
+          </dl>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {back && (
+            <Button variant="outline" onClick={() => leave(back.to)}>
+              Voltar ao aplicativo
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => navigate("/")}>
+            Ir para os meus desenhos
+          </Button>
+        </div>
       </Standalone>
     );
+  }
   if (!ask)
     return (
       <Standalone title="Conectar um aplicativo" footer={footer}>
