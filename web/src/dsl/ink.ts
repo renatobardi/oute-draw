@@ -84,7 +84,8 @@ const outline = (shape: SceneElement): ((point: Point) => boolean) => {
   const turn = -Number(shape.angle ?? 0);
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
   const [halfWidth, halfHeight] = [Number(shape.width) / 2, Number(shape.height) / 2];
-  const corners = shape.type === "line" ? points!.map(([px, py]) => [Number(shape.x) + px - cx, Number(shape.y) + py - cy]) : [];
+  // Só a linha os usa. Sem pontos (dado de fora), nenhum canto, e o ponto não cai dentro.
+  const corners = (points ?? []).map(([px, py]) => [Number(shape.x) + px - cx, Number(shape.y) + py - cy]);
   return ([px, py]) => {
     const x = (px - cx) * cos - (py - cy) * sin;
     const y = (px - cx) * sin + (py - cy) * cos;
