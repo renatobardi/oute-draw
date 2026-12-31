@@ -39,15 +39,11 @@ before(async () => {
   );
 });
 
-const escolher = (m, els, { texto }) => {
-  const caixa = m.caixaDe(els, texto);
-  return { caixa, pecas: m.irmaosDe(els, caixa) };
-};
 /** O que o módulo escolhe em cada caso, só com os ids. */
 const escolhas = (m) =>
   casos.map(({ caso, els }) => {
     try {
-      return JSON.stringify(escolher(m, els, caso), (_, v) => v?.id ?? v);
+      return JSON.stringify(m.noDe(els, caso.no), (_, v) => v?.id ?? v);
     } catch {
       return "erro";
     }
@@ -65,6 +61,16 @@ test("nas partes 4 e 8 o roteiro não escolhe no desenho por conta própria", ()
   assert.equal(partes.length, 2);
   const proprias = partes.flatMap(nos).filter((no) => no.type === "CallExpression" && /^(antes|depois)\.(filter|find|some)$/.test(trecho(roteiro, no.callee)));
   assert.deepEqual(proprias.map((no) => trecho(roteiro, no)), []);
+});
+
+test("cada caso acha no desenho a caixa e o nome do nó, e o roteiro usa tudo o que o módulo devolve", () => {
+  assert.deepEqual(Object.keys(modulo), ["MOVER", "REDIMENSIONAR", "noDe"]);
+  for (const { caso, els } of casos) {
+    const no = modulo.noDe(els, caso.no);
+    assert.ok(no.pecas.includes(no.caixa) && no.pecas.includes(no.titulo), `${caso.nome}, ${caso.no}`);
+    assert.ok(no.presas.every((seta) => seta.startBinding && seta.endBinding), `${caso.nome}, ${caso.no}: seta presa só de um lado`);
+    for (const campo of Object.keys(no)) assert.match(roteiro, new RegExp(`\\b${campo}\\b`));
+  }
 });
 
 test("toda coluna das tabelas de casos varia", () => {
