@@ -60,6 +60,6 @@ test("a volta de um erro mostra o destino, e um endereço que não serve não vi
   assert.deepEqual(refusalOf("m", "https://evil.test/cb?error=x"), { text: "m", back: { to: "https://evil.test/cb?error=x", where: "evil.test" } });
   assert.equal(refusalOf("m", "https://exemplo.test@evil.test/cb").back?.where, "evil.test"); // o destino de verdade
   assert.equal(refusalOf("m", "http://127.0.0.1:7/cb").back?.where, "127.0.0.1:7");
-  assert.equal(refusalOf("m", "cursor://anysphere.cursor-mcp/cb").back?.where, "cursor:");
+  for (const app of ["cursor://anysphere.cursor-mcp/cb", "googlechromes://evil.test/cb", "x-safari-https:/evil.test", "app://open?url=https://evil.test"]) assert.equal(refusalOf("m", app).back?.where, app);
   for (const bad of ["javascript:alert(1)", "http://evil.test/cb", "//evil.test", "", undefined]) assert.deepEqual(refusalOf("m", bad), { text: "m" }, String(bad));
 });

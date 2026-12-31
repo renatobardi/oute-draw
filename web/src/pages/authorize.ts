@@ -58,5 +58,6 @@ export const refusalOf = (text: string, redirect: unknown): Refusal => {
   const to = leaveTo(redirect);
   if (!to) return { text };
   const url = new URL(to);
-  return { text, back: { to, where: url.protocol === "https:" || url.protocol === "http:" ? url.host : url.protocol } };
+  // Como no consentimento: fora da web, o esquema sozinho não diz o destino, e a pessoa lê o endereço inteiro.
+  return { text, back: { to, where: url.protocol === "https:" || url.protocol === "http:" ? url.host : to } };
 };

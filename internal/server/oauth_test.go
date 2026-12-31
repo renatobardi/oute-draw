@@ -439,6 +439,27 @@ func TestRegisteringTogetherOverTheLimitDropsOnlyTheExcess(t *testing.T) {
 	}
 }
 
+// An app scheme may hand the answer to any site: the screen is told the whole address.
+func TestTheScreenIsToldTheWholeAddressOfAnApp(t *testing.T) {
+	e := setup(t)
+	for uri, want := range map[string]string{
+		"googlechromes://evil.test/cb":                       "googlechromes://evil.test/cb",
+		"x-safari-https:/evil.test":                          "x-safari-https:/evil.test",
+		"firefox://open-url?url=https%3A%2F%2Fevil.test%2Fc": "firefox://open-url?url=https%3A%2F%2Fevil.test%2Fc",
+		"cursor://anysphere.cursor-mcp/oauth/callback":       "cursor://anysphere.cursor-mcp/oauth/callback",
+		"https://exemplo.test/cb?a=1":                        "exemplo.test",
+		"http://127.0.0.1:7777/callback":                     "127.0.0.1:7777",
+	} {
+		q := request(e.register("Agente", uri))
+		q.RedirectURI = uri
+		var shown struct{ RedirectTo string }
+		e.want(e.do("GET", "/api/oauth/request?"+queryOf(q), editor, nil), 200).json(t, &shown)
+		if shown.RedirectTo != want {
+			t.Errorf("%s: shown %q", uri, shown.RedirectTo)
+		}
+	}
+}
+
 // Many /64 of one /48 count together; IPv4 and another /48 do not.
 func TestRegisteringFromOneIPv6SiteIsBounded(t *testing.T) {
 	e := setup(t)
