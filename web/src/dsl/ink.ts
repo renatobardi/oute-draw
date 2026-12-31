@@ -1,8 +1,9 @@
 // A tinta de dentro segue o que está atrás dela (#425). Trocar o Preenchimento à mão não repinta: sobre hachura ou cruzado o
 // papel aparece entre as linhas, e o texto, o traço de tabela, a chave e o ícone no papel do app vão na tinta escura; sobre
-// fundo cheio e escuro, a tinta escura do app vai no papel. A regra não lembra o que havia antes nem olha a borda: decide pela
-// trama e pelo fundo, e não toca em cor que não seja uma das duas do app. O motor do canvas chama isto a cada troca de
-// trama, venha de onde vier (painel, "colar estilo", desfazer).
+// fundo cheio e escuro, vão no papel a tinta escura do app e a letra que ficou da própria cor do fundo ("colar estilo" leva
+// a cor da borda à letra solta, e ela sumiria). A regra não lembra o que havia antes: decide pela trama e pelo fundo, e
+// outra cor escolhida fica. O motor do canvas chama isto a cada troca de trama, venha de onde vier (painel, "colar estilo",
+// desfazer).
 import { INK, PAPER } from "./colors.ts";
 import type { DslMeta, ModelFile } from "./compile.ts";
 import type { SceneElement } from "./decompile.ts";
@@ -134,7 +135,7 @@ export const inkOnFill = (elements: readonly SceneElement[], changed: ReadonlySe
         files.set(to.id, to);
       } else if (hatched) {
         if (String(el.strokeColor).startsWith(PAPER)) patches.set(el.id, { strokeColor: INK });
-      } else if (el.strokeColor === INK) patches.set(el.id, { strokeColor: m?.k === "nrule" ? `${PAPER}80` : PAPER });
+      } else if (el.strokeColor === INK || el.strokeColor === back.backgroundColor) patches.set(el.id, { strokeColor: m?.k === "nrule" ? `${PAPER}80` : PAPER });
     }
   }
   return { patches, files: [...files.values()] };
