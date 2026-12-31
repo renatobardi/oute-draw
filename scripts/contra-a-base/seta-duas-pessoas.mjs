@@ -1,5 +1,6 @@
 // "Contra a base" da seta levada entre duas telas (#641): o motor que acerta o diagrama (web/src/engine/diagram.ts).
-// Roda o módulo da base (OUTE_BASE) e o desta árvore lado a lado, sem servidor. Antes, `npm ci` em web/ das duas.
+// Roda o módulo da base (OUTE_BASE) e o desta árvore lado a lado, sem servidor. Antes, em web/ das duas:
+// `npm ci && npm run icons` (os `*.gen.json` que a linguagem importa não são versionados).
 // Na raiz do repositório:
 //   OUTE_BASE=<checkout da base> [OUTE_SEMENTE=<n>] node scripts/contra-a-base/seta-duas-pessoas.mjs compara|carga
 //
