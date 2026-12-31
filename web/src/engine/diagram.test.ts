@@ -2296,6 +2296,28 @@ for (const [rotulo, codigo, gid, copias] of [["grupo", GRUPO_15, "g1", 360], ["g
   });
 }
 
+/**
+ * O relógio do CI varia mais de duas vezes entre máquinas (#644), então a ordem do algoritmo é conferida pela contagem: quantas vezes a
+ * soltura lê o giro de cada faixa. Comparar cada faixa movida com todas dá milhares por faixa e cresce com o desenho.
+ */
+for (const quem of ["metade", "todas"] as const) test(`soltar ${quem} das cópias da raia empilhadas: as leituras por faixa não crescem com o número de cópias (#644)`, async () => {
+  const base = await scene(LANES);
+  const porFaixa = (copias: number) => {
+    const todos = [...base, ...Array.from({ length: copias - 1 }, (_, j) => pasted(base, `~c${j}`, 0, undefined, 3000 * (j + 1))).flat()];
+    const movida = (e: El) => gframe("g1")(e) && (quem === "todas" || Number(/~c(\d+)$/.exec(e.id)?.[1] ?? -1) < copias / 2);
+    const follow = followDiagram();
+    follow.behind(todos, true);
+    let leituras = 0;
+    const contada = (e: El) => (dsl(e).k === "group" ? Object.defineProperty({ ...e }, "angle", { enumerable: true, get: () => (leituras++, e.angle) }) : e);
+    follow.behind(drag(todos, movida, 10, 10).map(contada), false, true);
+    return leituras / todos.filter((e) => dsl(e).k === "group").length;
+  };
+  const [poucas, muitas] = [porFaixa(100), porFaixa(800)];
+  console.log(`# diagram leituras por faixa, ${quem}: ${poucas.toFixed(1)} com 100 cópias, ${muitas.toFixed(1)} com 800`);
+  assert.ok(poucas > 0, "a contagem vê a soltura");
+  assert.ok(muitas < poucas * 1.5, `${poucas} e ${muitas}`);
+});
+
 /** O desenho com uma cópia inteira ao lado (mesmos códigos, sufixo ~b), fora da raia ou do grupo de origem. */
 const comCopiaAoLado = (one: El[], axis: "x" | "y" | null) => {
   const ext = (a: "x" | "y") => Math.max(...one.map((e) => e[a] + (a === "x" ? e.width : e.height))) - Math.min(...one.map((e) => e[a]));
