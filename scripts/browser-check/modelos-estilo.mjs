@@ -14,7 +14,7 @@
 // Uso: PLAYWRIGHT_CORE=… DRAW_URL=… DRAW_PR=<n> [BROWSER=firefox|chromium|webkit] [DRAW_FASE=antes|depois] [DRAW_SO=1,2,3] node modelos-estilo.mjs
 // Dados de teste só: o repositório é público.
 import { api, base, launch, log, open, shot } from "./lib.mjs";
-import { caixaDe, irmaosDe, MOVER, REDIMENSIONAR } from "./modelos-estilo-casos.mjs";
+import { MOVER, noDe, REDIMENSIONAR } from "./modelos-estilo-casos.mjs";
 import { box, group, node } from "../../web/src/models/build.ts";
 
 const PR = Number(process.env.DRAW_PR ?? 0);
@@ -191,13 +191,13 @@ const daBorda = (el, [x, y]) => {
 const DX = 40;
 const DY = 90;
 
-/** Arrasta a caixa que tem `texto` e confere quem foi junto. */
-const arrasta = async ({ nome, slug, rotulo, texto }) => {
+/** Arrasta a caixa do nó `no` e confere quem foi junto. */
+const arrasta = async ({ nome, slug, rotulo, no }) => {
   const { ctx, page } = await nova(1280);
   const id = await criar(page, nome);
   await abrir(page, id);
   const antes = await salvo(page, id);
-  const alvo = caixaDe(antes, texto);
+  const { caixa: alvo, pecas, presas, vida } = noDe(antes, no);
   const tela = await paraTela(page, antes);
   // Perto do canto: longe do texto e das setas.
   const [x, y] = alvo.type === "rectangle" ? tela(alvo.x + 16, alvo.y + 8) : tela(alvo.x + alvo.width / 2, alvo.y + alvo.height * 0.2);
@@ -209,20 +209,18 @@ const arrasta = async ({ nome, slug, rotulo, texto }) => {
   const depois = await salvo(page, id);
   const porId = new Map(depois.map((e) => [e.id, e]));
   const andou = (e) => [porId.get(e.id).x - e.x, porId.get(e.id).y - e.y];
-  const moveu = antes.filter((e) => e.type !== "arrow" && Math.hypot(...andou(e)) > 1);
   const [mx, my] = andou(alvo);
   confere(Math.hypot(mx, my) > 50, `${rotulo}: a caixa arrastada andou`, `${mx.toFixed(0)}, ${my.toFixed(0)}`);
-  // Grupo: quem divide o grupo mais de fora com o alvo anda igual.
-  const irmaos = irmaosDe(antes, alvo);
-  confere(irmaos.every((e) => Math.abs(andou(e)[0] - mx) <= 2 && Math.abs(andou(e)[1] - my) <= 2), `${rotulo}: o grupo (a caixa e o nome) andou junto`, `${irmaos.length} elementos`);
-  for (const seta of depois.filter((e) => e.type === "arrow" && (e.startBinding || e.endBinding))) {
+  // Grupo: o que o nó tem no grupo dele anda igual à caixa.
+  confere(pecas.every((e) => Math.abs(andou(e)[0] - mx) <= 2 && Math.abs(andou(e)[1] - my) <= 2), `${rotulo}: o grupo (a caixa e o nome) andou junto`, `${pecas.length} elementos`);
+  for (const { id: presa } of presas) {
+    const seta = porId.get(presa);
     const pontas = [[seta.startBinding, seta.points[0]], [seta.endBinding, seta.points.at(-1)]];
     const d = pontas.map(([bind, p]) => daBorda(porId.get(bind.elementId), [seta.x + p[0], seta.y + p[1]]));
-    const ligada = pontas.some(([bind]) => moveu.some((m) => m.id === bind.elementId));
-    if (ligada) confere(d.every((v) => v <= 12), `${rotulo}: a seta presa segue nas duas formas`, `pontas a ${d.map((v) => v.toFixed(1)).join(" e ")} px da borda`);
+    confere(d.every((v) => v <= 12), `${rotulo}: a seta presa segue nas duas formas`, `pontas a ${d.map((v) => v.toFixed(1)).join(" e ")} px da borda`);
   }
   await shot(page, PR, `05-editor-${slug}-depois-movido-1280`);
-  if (antes.some((e) => e.customData?.dsl?.k === "life")) await sequencia(page, id, rotulo, antes, depois, alvo, mx);
+  if (vida) await sequencia(page, id, rotulo, antes, depois, alvo, mx);
   await ctx.close();
 };
 
@@ -387,12 +385,12 @@ if (SO.includes("7") && FASE === "depois") {
 
 if (SO.includes("8") && FASE === "depois") {
   log("-- 8. redimensionar uma caixa leva o nome e a seta presa");
-  for (const { nome, slug, texto } of REDIMENSIONAR) {
+  for (const { nome, slug, no } of REDIMENSIONAR) {
     const { ctx, page } = await nova(1280);
     const id = await criar(page, nome);
     await abrir(page, id);
     const antes = await salvo(page, id);
-    const alvo = caixaDe(antes, texto);
+    const { caixa: alvo } = noDe(antes, no);
     const tela = await paraTela(page, antes);
     await page.mouse.click(...tela(alvo.x + 16, alvo.y + 8));
     await page.waitForTimeout(800);
@@ -406,18 +404,17 @@ if (SO.includes("8") && FASE === "depois") {
       await page.mouse.up();
       await page.waitForTimeout(1200);
       depois = await salvo(page, id);
-      if (depois.find((e) => e.id === alvo.id).width > alvo.width + 20) break;
+      if (noDe(depois, no).caixa.width > alvo.width + 20) break;
       await page.keyboard.press("Control+z");
       await page.waitForTimeout(600);
     }
-    const agora = depois.find((e) => e.id === alvo.id);
-    confere(agora.width > alvo.width + 20 && agora.height > alvo.height + 20, `${nome}: a caixa "${texto}" cresceu`, `${alvo.width.toFixed(0)}x${alvo.height.toFixed(0)} → ${agora.width.toFixed(0)}x${agora.height.toFixed(0)}`);
-    const t = depois.find((e) => e.type === "text" && e.text === texto);
-    const meio = [t.x + t.width / 2 - agora.x - agora.width / 2, t.y + t.height / 2 - agora.y - agora.height / 2];
+    const { caixa: agora, titulo, presas } = noDe(depois, no);
+    confere(agora.width > alvo.width + 20 && agora.height > alvo.height + 20, `${nome}: a caixa "${titulo.text}" cresceu`, `${alvo.width.toFixed(0)}x${alvo.height.toFixed(0)} → ${agora.width.toFixed(0)}x${agora.height.toFixed(0)}`);
+    const meio = [titulo.x + titulo.width / 2 - agora.x - agora.width / 2, titulo.y + titulo.height / 2 - agora.y - agora.height / 2];
     confere(Math.abs(meio[0]) <= 3 && Math.abs(meio[1]) <= 3, `${nome}: o texto segue no meio da caixa`, `desvio ${meio.map((v) => v.toFixed(1)).join(", ")} px`);
-    for (const seta of depois.filter((e) => e.type === "arrow")) {
+    for (const seta of presas) {
       for (const [bind, p] of [[seta.startBinding, seta.points[0]], [seta.endBinding, seta.points.at(-1)]]) {
-        if (bind?.elementId !== alvo.id) continue;
+        if (bind.elementId !== alvo.id) continue;
         const d = daBorda(agora, [seta.x + p[0], seta.y + p[1]]);
         confere(d <= 12, `${nome}: a seta presa segue na borda`, `${d.toFixed(1)} px`);
       }

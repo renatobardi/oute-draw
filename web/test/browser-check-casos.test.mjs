@@ -7,7 +7,6 @@ import { before, test } from "node:test";
 import { parseAst } from "rolldown/parseAst";
 
 import { applyCode } from "../src/agent/apply.ts";
-import { loadBrands, loadClouds } from "../src/dsl/packs.ts";
 import { MODELS } from "../src/models/index.ts";
 
 const ler = (nome) => readFileSync(new URL(`../../scripts/browser-check/${nome}`, import.meta.url), "utf8");
@@ -31,8 +30,6 @@ const cortes = () =>
 let modulo;
 let casos;
 before(async () => {
-  await loadBrands();
-  await loadClouds().catch(() => undefined);
   modulo = await importar(fonte);
   casos = await Promise.all(
     [...modulo.MOVER, ...modulo.REDIMENSIONAR].map(async (caso) => ({ caso, els: (await applyCode(MODELS.find((m) => m.name === caso.nome).code, [])).elements })),
